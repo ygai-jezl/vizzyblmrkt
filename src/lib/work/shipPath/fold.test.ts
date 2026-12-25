@@ -49,8 +49,14 @@ describe("a run laid over a repo's document", () => {
   it("counts a promotion only among the merges GitHub's listing goes back to", () => {
     // It starts after tasks 1 and 2 merged: whether they were promoted isn't in it.
     const late = pulls.filter((p) => p.mergedAt! > at(25));
-    const d = foldShipPath(null, read({ github: { ok: true, pulls: late, from: at(25), checks: [] } }));
-    expect(d.path!.steps.map((s) => `${s.kind} ${s.seen}/${s.of}`)).toEqual(["pull_request 4/4", "merged 4/4", "promoted 2/2"]);
+    const d = foldShipPath(null, read({ tasks: [1, 2, 3, 4, 5, 6].map((n) => reading(n)), github: { ok: true, pulls: late, from: at(25), checks: [] } }));
+    const counted = (x: ShipPathDoc) => x.path!.steps.map((s) => `${s.kind} ${s.seen}/${s.of}`);
+    expect(counted(d)).toEqual(["pull_request 6/6", "merged 6/6", "promoted 4/4"]);
+    expect(d.github.from).toBe(at(25));
+    // Nor when the repo can't be read any more: that listing is still all there is.
+    const gone = foldShipPath(d, read({ tasks: [], github: { ok: false, why: "not_installed" }, day: "2026-11-25", now: LATER }));
+    expect(counted(gone)).toEqual(counted(d));
+    expect(gone).toMatchObject({ pathAt: LATER, github: { readAt: NOW, from: at(25), why: "not_installed" } });
   });
 
   it("keeps the last check names when they weren't read in full", () => {
@@ -78,7 +84,7 @@ describe("a run laid over a repo's document", () => {
     const first = foldShipPath(null, read());
     const said = reading(9, { delivery: [], rows: [logged({ kind: "pushed", at: at(90) })] });
     expect(foldShipPath(first, read({ tasks: [said], github: null, now: LATER })).github).toEqual(first.github);
-    expect(foldShipPath(null, read({ tasks: [said], github: null })).github).toEqual({ readAt: null, why: null, triedAt: null });
+    expect(foldShipPath(null, read({ tasks: [said], github: null })).github).toEqual({ readAt: null, from: null, why: null, triedAt: null });
   });
 
   it("uses logged steps alone, and no check names, while this copy doesn't follow pull requests", () => {

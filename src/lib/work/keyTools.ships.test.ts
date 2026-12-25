@@ -21,7 +21,7 @@ import { typedLinkKey, type TypedLink, type WorkTask } from "./types";
 type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const PR: TypedLink = { kind: "pull_request", provider: "github", repo: REPO, number: 251 };
 const LINKED = "Pull request 251 is linked. A person reviews and merges it. Log what's left.";
-const NEXT = "Pull request 251 is merged. This team's next step, seen on 10 of 10 tasks: a promotion from dev to main. A person merges it. Check it hasn't happened yet: Work last read GitHub on 7 Nov. Log what's left.";
+const NEXT = "Pull request 251 is merged. This team's next step, seen on 10 of 10 tasks: a promotion from dev to main. A person merges it. Check it hasn't happened yet: Work last looked for promotions on 7 Nov. Log what's left.";
 const JUST_MERGED = "Pull request 251 is merged. Log what's left.";
 const MERGED = "2026-11-26T12:00:00.000Z";
 let w: World;
@@ -117,7 +117,7 @@ describe("get_task's next after a merge", () => {
 
   it("says where a merge was read when only the Log knows of it", async () => {
     vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
-    const steps = (n: number) => [logged({ kind: "merged", where: "dev", by: "person", at: at(n * 10) }), logged({ kind: "promoted", where: "main", by: "person", at: at(n * 10 + 5) })];
+    const steps = (n: number) => [logged({ kind: "merged", where: "dev", by: "person", at: at(n * 24) }), logged({ kind: "promoted", where: "main", by: "person", at: at(n * 24 + 5) })];
     await learned(REPO, { tasks: [1, 2, 3].map((n) => task(n, steps(n))) });
     expect((await run("get_task", { ref: t.ref })).next).toBe(LINKED);
     await run("add_log_entry", { ref: t.ref, workstream: "Export notes", state: "done", step: "merged", where: "dev", by: "person" });

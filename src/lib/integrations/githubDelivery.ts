@@ -26,7 +26,9 @@ import { stampedRefs } from "@/lib/work/delivery/stamp";
  *   names of checks, and which failed). Each body is read to LIST_PAGE_BYTES at most, and an answer
  *   with fewer requests left than the caller's reserve ends its read, so the delivery line keeps its
  *   share. How you ship (Work task 63, WORK_SHIP_PATH_ENABLED) reads each repo a team's tasks ship
- *   from the same way, for when its pull requests opened and merged, and the names of its checks.
+ *   from the same way: when its pull requests opened and merged, the names of its checks, which
+ *   merges a promotion held (listPullCommits: the ids of a pull request's commits, never a message,
+ *   an author or a file) and which branches have one open now, and since when (listOpenPulls).
  * - What's new from pull requests (Work task 39, ADR-0038 addendum of 2026-12-18) reads a product's
  *   own repositories with the same token, never code: listMergedPullNotes (a merged pull request's
  *   number, title, labels, base, merge time and description, the description cut to
@@ -689,8 +691,8 @@ function belowReserve(res: Response, reserve: number | undefined): boolean {
 
 const cutOf = (f: DeliveryReadFailure): ListCut => (f.kind === "slow_down" ? "slow_down" : isDeadlineCut(f.code) ? "deadline" : "error");
 
-/** One closed pull request from GitHub's list, or null when it doesn't read as one. Only these fields leave. */
-function closedPullOf(v: unknown): ClosedPull | null {
+/** One pull request from GitHub's list, or null when it doesn't read as one. Only these fields leave. */
+function listedPullOf(v: unknown): ClosedPull | null {
   const b = (v ?? {}) as {
     number?: unknown;
     title?: unknown;
@@ -752,7 +754,7 @@ export async function listClosedPulls(owner: string, repo: string, since: string
     pages += 1;
     const items = Array.isArray(r.body) ? r.body : [];
     for (const item of items) {
-      const p = closedPullOf(item);
+      const p = listedPullOf(item);
       if (p) pulls.push(p);
     }
     const oldest = items.length ? isoOf((items[items.length - 1] as { updated_at?: unknown } | null)?.updated_at) : null;
@@ -766,6 +768,69 @@ export async function listClosedPulls(owner: string, repo: string, since: string
     if (page === opts.maxPages) cut = "pages";
   }
   return { kind: "ok", pulls, pages, cut, belowReserve: low, slowDownUntil: last ? lowRateUntil(last, (opts.now ?? Date.now)()) : null };
+}
+
+/** The most commits GitHub lists for one pull request: past it, the oldest are left out. */
+export const PULL_COMMITS_MAX = 250;
+
+export type PullCommitsRead =
+  | {
+      kind: "ok";
+      /** Their ids, each once. */
+      commits: string[];
+      /** False when GitHub listed as many as it ever does, so the oldest may be missing. */
+      whole: boolean;
+      belowReserve: boolean;
+      slowDownUntil: string | null;
+    }
+  | DeliveryReadFailure;
+
+/**
+ * The ids of one pull request's commits (GET .../pulls/{number}/commits, 100 a page, at most
+ * PULL_COMMITS_MAX), which GitHub keeps after it merged. It asks for no more than reading pull
+ * requests does. Only the ids leave: never a message, an author or a file. A page that isn't read
+ * fails the read, since a part of the list says nothing of the rest: so does an answer under the
+ * reserve with pages still to come, as a slow down.
+ */
+export async function listPullCommits(owner: string, repo: string, number: number, opts: ListReadOpts): Promise<PullCommitsRead> {
+  const base = repoPath(owner, repo);
+  if (!base || !Number.isInteger(number) || number <= 0) return { kind: "error", code: "github_commits_refused" };
+  const commits = new Set<string>();
+  let listed = 0;
+  for (let page = 1; ; page += 1) {
+    const r = await getCapped(`${base}/pulls/${number}/commits?per_page=100&page=${page}`, "commits", opts);
+    if (r.kind === "too_big") return { kind: "error", code: "github_commits_failed:size" };
+    if (r.kind !== "ok") return r;
+    if (!Array.isArray(r.body)) return { kind: "error", code: "github_commits_failed:shape" };
+    listed += r.body.length;
+    for (const item of r.body) {
+      const sha = shaOf((item as { sha?: unknown } | null)?.sha);
+      if (sha) commits.add(sha);
+    }
+    const now = (opts.now ?? Date.now)();
+    const [low, until] = [belowReserve(r.res, opts.reserve), lowRateUntil(r.res, now)];
+    if (r.body.length < 100 || page * 100 >= PULL_COMMITS_MAX) return { kind: "ok", commits: [...commits], whole: listed < PULL_COMMITS_MAX, belowReserve: low, slowDownUntil: until };
+    if (low) return { kind: "slow_down", until: until ?? new Date(now + MIN_WAIT_MS).toISOString(), code: "github_commits_failed:reserve" };
+  }
+}
+
+/** One pull request open now: the branch it is from, its newest commit, and when it was opened. */
+export type OpenPull = Pick<ClosedPull, "headRef" | "headInRepo" | "headSha" | "createdAt">;
+export type OpenPullsRead = { kind: "ok"; pulls: OpenPull[]; belowReserve: boolean; slowDownUntil: string | null } | DeliveryReadFailure;
+
+/** The repository's open pull requests, the 100 most recently updated (GET .../pulls?state=open). Only OpenPull's fields leave. */
+export async function listOpenPulls(owner: string, repo: string, opts: ListReadOpts): Promise<OpenPullsRead> {
+  const base = repoPath(owner, repo);
+  if (!base) return { kind: "error", code: "github_open_pulls_refused" };
+  const r = await getCapped(`${base}/pulls?state=open&sort=updated&direction=desc&per_page=100`, "open_pulls", opts);
+  if (r.kind === "too_big") return { kind: "error", code: "github_open_pulls_failed:size" };
+  if (r.kind !== "ok") return r;
+  if (!Array.isArray(r.body)) return { kind: "error", code: "github_open_pulls_failed:shape" };
+  const pulls = r.body.flatMap((item): OpenPull[] => {
+    const p = listedPullOf(item);
+    return p ? [{ headRef: p.headRef, headInRepo: p.headInRepo, headSha: p.headSha, createdAt: p.createdAt }] : [];
+  });
+  return { kind: "ok", pulls, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
 }
 
 /** Names from a list, each once, one line and capped, empty ones left out. */

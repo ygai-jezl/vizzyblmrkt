@@ -23,15 +23,17 @@ export const SHIP_LIMITS = {
   waiting: 10,
   /** Steps one task keeps: up to 10 pull requests, each opened, merged, here and promoted, and its logged ones. */
   facts: 60,
-  /** A step shows once this many tasks took it, so one odd day never becomes the way a team ships. */
+  /** A step shows once this many tasks took it, and a promotion once there were this many of them, so one odd day never becomes the way a team ships. */
   minTasks: 2,
   /** Steps a path shows, at most. */
   steps: 12,
+  /** Branches a promotion's step says it carries, at most. */
+  heads: 3,
   /** A branch's or a check's name, as src/lib/integrations/githubDelivery.ts cuts them. */
   name: 100,
   /** Branches whose check names are read. */
   branches: 3,
-  /** Check names kept for a branch: the ones only it runs. */
+  /** Check names kept for a branch: the ones seen on its newest merges and on no other branch's. */
   checks: 5,
   /** A repo's full name. */
   repo: 200,
@@ -91,7 +93,8 @@ const ShipWhoSchema = z.enum(SHIP_BY).nullable();
 export const ShipPathStepSchema = z.object({
   kind: z.enum(SHIP_STEPS),
   where: Name.nullable(),
-  head: Name.nullable(),
+  /** The branches a promotion carries on, the most usual first: each that at least 2 of its tasks came from. */
+  heads: z.array(Name).max(SHIP_LIMITS.heads),
   /** This copy of YouGrow's own step, which Work reads by itself. */
   here: z.boolean(),
   /** How many tasks took it, of the ones that got far enough to. */
@@ -100,7 +103,7 @@ export const ShipPathStepSchema = z.object({
   who: ShipWhoSchema,
   /** The middle wait in hours since the step before it on the same task, over the tasks with both times. */
   waitHours: z.number().min(0).nullable(),
-  /** Checks that run on merges into its branch and on no other branch's. */
+  /** Checks seen on the newest merges into its branch and on no other branch's. */
   checks: z.array(Name).max(SHIP_LIMITS.checks),
 });
 export type ShipPathStep = z.infer<typeof ShipPathStepSchema>;
@@ -145,6 +148,8 @@ export const ShipPathDocSchema = z.object({
   github: z.object({
     /** When GitHub last answered with its pull requests. */
     readAt: Canonical.nullable(),
+    /** How far back they say what went on, or null for all of the repo's: whether an older merge was promoted isn't known. */
+    from: Canonical.nullable(),
     /** Why the last try didn't read it, and when; null once it did. */
     why: z.enum(SHIP_GITHUB_WHY).nullable(),
     triedAt: Canonical.nullable(),

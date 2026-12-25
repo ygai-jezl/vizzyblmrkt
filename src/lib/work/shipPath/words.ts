@@ -9,7 +9,7 @@ import type { ShipGithubWhy, ShipPath, ShipPathDoc, ShipPathStep } from "./types
  * quote them. Pure, so the browser can use it.
  */
 
-type Named = Pick<ShipPathStep, "kind" | "where" | "head" | "here">;
+type Named = Pick<ShipPathStep, "kind" | "where" | "heads" | "here">;
 
 const NOUN: Record<ShipStep, string> = {
   pushed: "push",
@@ -23,10 +23,12 @@ const NOUN: Record<ShipStep, string> = {
   checked: "check",
 };
 
+const orList = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`);
+
 /** A step as a thing: "promotion from dev to main", "deploy to production", "code in this copy of YouGrow". */
 export function shipStepWords(s: Named): string {
   if (s.here) return s.kind === "switched_on" ? "switch on in this copy of YouGrow" : "code in this copy of YouGrow";
-  return `${NOUN[s.kind]}${s.kind === "promoted" && s.head ? ` from ${s.head}` : ""}${s.where ? ` ${SHIP_STEP_WHERE[s.kind]} ${s.where}` : ""}`;
+  return `${NOUN[s.kind]}${s.kind === "promoted" && s.heads.length > 0 ? ` from ${orList(s.heads)}` : ""}${s.where ? ` ${SHIP_STEP_WHERE[s.kind]} ${s.where}` : ""}`;
 }
 
 /** The same with its article, in a sentence: "a promotion from dev to main", "its switch on in this copy of YouGrow". */
@@ -62,10 +64,15 @@ export function shipEndWords(path: Pick<ShipPath, "toEnd">): string | null {
 
 /**
  * Branches, and places other agents named, are data. One goes into an agent's words only as a short
- * name, and in quotes unless it is a single plain word, as anything not to be followed is.
+ * name, and in quotes unless it is one short plain word, as anything not to be followed is.
  */
-const nameForAgent = (name: string | null): string | null => (name === null || !isShipPlace(name) ? null : /^[\p{L}\p{N}]+$/u.test(name) ? name : `“${name}”`);
-const forAgent = <T extends Named>(s: T): T => ({ ...s, where: nameForAgent(s.where), head: nameForAgent(s.head) });
+const nameForAgent = (name: string | null): string | null => (name === null || !isShipPlace(name) ? null : /^[A-Za-z0-9]{1,20}$/.test(name) ? name : `“${name}”`);
+/** The branches a promotion carries, or none of them where one can't be named: the rest would read as all of them. */
+const headsForAgent = (heads: readonly string[]): string[] => {
+  const names = heads.flatMap((h) => nameForAgent(h) ?? []);
+  return names.length === heads.length ? names : [];
+};
+const forAgent = <T extends Named>(s: T): T => ({ ...s, where: nameForAgent(s.where), heads: headsForAgent(s.heads) });
 
 /** What an agent does about a step: people merge, promote and switch on, and the rest still needs its person's OK. */
 function whoTakes(s: ShipPathStep): string {
@@ -81,7 +88,7 @@ function whoTakes(s: ShipPathStep): string {
  */
 export function nextShipWords(step: ShipPathStep, readOn: string | null = null): string {
   const s = forAgent(step);
-  const check = s.kind === "promoted" ? ` Check it hasn't happened yet${readOn ? `: Work last read GitHub on ${readOn}` : ""}.` : "";
+  const check = s.kind === "promoted" ? ` Check it hasn't happened yet${readOn ? `: Work last looked for promotions on ${readOn}` : ""}.` : "";
   return `This team's next step, seen on ${shipSeenWords(s)}: ${aStep(s)}. ${whoTakes(s)}${check}`;
 }
 
@@ -107,8 +114,8 @@ export const SHIP_COPY = {
   about: "Work learned this from your team's last tasks. It never does or approves a step.",
   /** The same where coding agents work from Work (WORK_KEYS_ENABLED). */
   aboutAgents: "Work learned this from your team's last tasks, and your coding agents read it too. It never does or approves a step.",
-  /** Under a step only its branch's checks show on. */
-  checks: "Checks that run only there",
+  /** Under a step: the checks on its branch's newest merges and on no other branch's. They may run elsewhere too, such as on pull requests, so this says what was seen. */
+  checks: "Checks seen only on these merges",
   logOnly: "This copy doesn't follow pull requests, so this comes from the Log's steps alone.",
   gitlab: "Work can't read merge requests on GitLab, so this comes from the Log's steps alone.",
 } as const;
@@ -131,7 +138,7 @@ export const shipMoreShown = (n: number): string => `${plural(n, "more repo isn'
  * What a path rests on and when it was worked out, so an old or partial one says so. `day` gives a
  * day in the reader's zone ("23 Dec").
  */
-export function shipSourceLine(o: { at: string; followed: boolean; github: ShipPathDoc["github"] }, day: (iso: string) => string): string {
+export function shipSourceLine(o: { at: string; followed: boolean; github: Omit<ShipPathDoc["github"], "from"> }, day: (iso: string) => string): string {
   if (!o.followed) return SHIP_COPY.logOnly;
   const { why, readAt, triedAt } = o.github;
   if (why === "gitlab") return SHIP_COPY.gitlab;

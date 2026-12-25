@@ -1,5 +1,5 @@
 import { shipPath } from "../shipPath/path";
-import { withPulls, type ShipPull } from "../shipPath/promotions";
+import { readPulls, toRead, withPulls, type ShipListed, type ShipPull } from "../shipPath/promotions";
 import type { ShipFact, ShipPath, ShipPathDoc, ShipTask } from "../shipPath/types";
 import { ORG } from "./fixtures";
 
@@ -27,9 +27,69 @@ export const pr = (n: number, base: string, mergedAt: string, by: "agent" | null
 export const here = (n: number, seen: string | null): ShipFact => ({ kind: "deployed", where: null, head: null, at: seen, by: null, from: "delivery", here: true, pr: n });
 export const on = (seen: string | null): ShipFact => ({ kind: "switched_on", where: null, head: null, at: seen, by: null, from: "delivery", here: true });
 export const task = (n: number, facts: ShipFact[], switches = false): ShipTask => ({ id: id(n), movedAt: [...facts.map((f) => f.at ?? ""), at(0)].sort().at(-1)!, switches, facts });
-export const pull = (number: number, headRef: string, base: string, mergedAt: string | null, createdAt: string | null = null, headInRepo = true): ShipPull => ({ number, headRef, base, mergedAt, createdAt, headInRepo });
+/** A closed pull request. `prs` are the ones whose merges its commits held, when a test has them read. */
+export const pull = (number: number, headRef: string, base: string, mergedAt: string | null, createdAt: string | null = null, prs: number[] | null = null): ShipPull => ({
+  number,
+  headRef,
+  base,
+  createdAt,
+  mergedAt,
+  held: prs,
+});
+
+/**
+ * A made-up repo: a small git, where each branch holds commits and a pull request lists the ones its
+ * branch had and the other didn't, as GitHub does. An hour passes with each merge. `pulls` reads it
+ * as the daily run does: only the pull requests worth reading have their commits.
+ */
+export class MadeUpRepo {
+  readonly listed: ShipListed[] = [];
+  private readonly commits = new Map<number, number[]>();
+  private readonly branches = new Map<string, Set<number>>();
+  private commit = 0;
+  private hour = 0;
+
+  private on = (branch: string): Set<number> => this.branches.get(branch) ?? this.branches.set(branch, new Set()).get(branch)!;
+  /** When the last merge was. */
+  get now(): string {
+    return at(this.hour);
+  }
+  /** A branch cut from another as it is now, or started again from it. */
+  cut(branch: string, from: string): this {
+    this.branches.set(branch, new Set(this.on(from)));
+    return this;
+  }
+  /** Commits pushed straight to a branch. */
+  push(branch: string, times = 1): this {
+    for (let i = 0; i < times; i++) this.on(branch).add(++this.commit);
+    return this;
+  }
+  /** A branch merged by a pull request: its commits go with the merge's own or, squashed, only that one does. */
+  merge(number: number, head: string, into: string, how: { squash?: boolean; fork?: boolean } = {}): this {
+    this.hour += 1;
+    const [from, to] = [this.on(head), this.on(into)];
+    this.commits.set(number, [...from].filter((c) => !to.has(c)));
+    const made = ++this.commit;
+    if (!how.squash) for (const c of from) to.add(c);
+    to.add(made);
+    this.listed.push({ number, headRef: head, headInRepo: !how.fork, base: into, createdAt: at(this.hour - 0.5), mergedAt: at(this.hour), mergeCommit: sha(made) });
+    return this;
+  }
+  /** One piece of work: a branch cut from another, a commit, and merged into it. */
+  work(number: number, into: string, head = `feat/${number}`, how: { squash?: boolean; fork?: boolean } = {}): this {
+    return this.cut(head, into).push(head).merge(number, head, into, how);
+  }
+  /** As the daily run reads it: at most `cap` commits of each, the newest, as GitHub lists 250. */
+  pulls({ cap = 250, listed = this.listed }: { cap?: number; listed?: ShipListed[] } = {}): ShipPull[] {
+    const ids = (n: number) => [...this.commits.get(n)!].sort((a, b) => a - b).slice(-cap).map(sha);
+    return readPulls(listed, new Map(toRead(listed).map((p) => [p.number, { ids: ids(p.number), whole: ids(p.number).length < cap }])));
+  }
+}
+/** A commit's id. */
+export const sha = (n: number): string => n.toString(16).padStart(40, "0");
+
 /** Each step in a few words: what, where from and to, who, seen, wait. */
-export const say = (p: ShipPath | null) => (p?.steps ?? []).map((s) => [`${s.kind}${s.here ? "*" : ""}${s.head ? ` ${s.head}` : ""}${s.where ? ` > ${s.where}` : ""}`, s.who, `${s.seen}/${s.of}`, s.waitHours]);
+export const say = (p: ShipPath | null) => (p?.steps ?? []).map((s) => [`${s.kind}${s.here ? "*" : ""}${s.heads.length ? ` ${s.heads.join("/")}` : ""}${s.where ? ` > ${s.where}` : ""}`, s.who, `${s.seen}/${s.of}`, s.waitHours]);
 
 /**
  * The notes app's last 11 tasks: each pull request opened by an agent into dev and merged 0.7 hours
@@ -46,7 +106,7 @@ export function notesApp(): { tasks: ShipTask[]; pulls: ShipPull[] } {
     pulls.push(pull(100 + n, `feat/work-${n}-notes`, "dev", at(merged), at(merged - 0.7)));
     // One promotion for each pair, so the first of a pair waits longer.
     const carried = n === 11 ? null : (n % 2 ? n + 1 : n) * 10 + 2;
-    if (carried !== null && n % 2 === 0) pulls.push(pull(200 + n, `promote/dev-2026-11-${String(n).padStart(2, "0")}`, "main", at(carried), at(carried - 0.5)));
+    if (carried !== null && n % 2 === 0) pulls.push(pull(200 + n, `promote/dev-2026-11-${String(n).padStart(2, "0")}`, "main", at(carried), at(carried - 0.5), [99 + n, 100 + n]));
     const facts = pr(100 + n, "dev", at(merged));
     if (carried !== null) facts.push(here(100 + n, at(carried + 1 / 3)));
     if (n === 1 || n === 3 || n === 5) facts.push(on(at(merged + 36)));
@@ -70,7 +130,7 @@ export function storedPath(over: Partial<ShipPathDoc> = {}): ShipPathDoc {
     path: shipPath(tasks),
     pathAt: seen,
     foldedDay: "2026-11-06",
-    github: { readAt: seen, why: null, triedAt: seen },
+    github: { readAt: seen, from: null, why: null, triedAt: seen },
     updatedAt: seen,
     ...over,
   };

@@ -66,7 +66,7 @@ const EXPIRING_EXAMPLE = keyExpiryWords(
  */
 
 /** The next step after a merge and a step in the Log, as an agent reads them (Work task 63), for a made-up team. */
-const SHIP_NEXT = nextShipWords({ kind: "promoted", where: "main", head: "dev", here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] }, "25 Nov");
+const SHIP_NEXT = nextShipWords({ kind: "promoted", where: "main", heads: ["dev"], here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] }, "25 Nov");
 const SHIP_LOGGED = entryShipWords({ step: "deployed", where: "production", by: "agent" });
 
 const n = (x: number) => x.toLocaleString("en-GB");

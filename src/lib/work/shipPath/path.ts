@@ -9,9 +9,10 @@ import { SHIP_LIMITS, shipRepoKey, type ShipBranchChecks, type ShipFact, type Sh
  *   line; the promotions that carried its merge on to other branches, from GitHub (./promotions.ts);
  *   and the steps its Log entries say. A logged step that says again what Work read is that step,
  *   and only adds who took it.
- * - The path: every step at least 2 of the last 20 delivered tasks took, in the order most of them
- *   took it, with how many of the tasks that got that far took it, who usually does, and the middle
- *   wait since the step before. A step teams stop taking drops off as its tasks do.
+ * - The path: every step at least 2 of the last 20 delivered tasks took, and for a promotion, in at
+ *   least 2 of them: one carries many tasks at once. In the order most tasks took it, with how many
+ *   of the tasks that got that far took it, who usually does, and the middle wait since the step
+ *   before. A step teams stop taking drops off as its tasks do.
  * - What's next for one task: the first step after the last it took that at least half of the tasks
  *   that got that far took.
  */
@@ -28,9 +29,11 @@ const CARRIES: ReadonlySet<ShipStep> = new Set(["promoted", "deployed", "switche
 /** Work's own rule for coding agents: they never merge, promote or turn a switch on, so a person does unless a Log entry says otherwise. */
 const PEOPLE_TAKE: ReadonlySet<ShipStep> = new Set(["merged", "promoted", "switched_on"]);
 /** Places that aren't the people who use the work, as teams name them, alone or in a longer name ("eu staging"). */
-const NOT_USERS = /(?:^|[\s./_-])(?:dev|develop|development|test|testing|qa|uat|stage|staging|preview|sandbox|local|localhost)(?=$|[\s./_-])/i;
+const NOT_USERS = /(?:^|[\s./_-])(?:dev|develop|development|integration|test|testing|qa|uat|sit|stg|stage|staging|acceptance|pre[\s_-]?prod(?:uction)?|preview|sandbox|local|localhost)(?=$|[\s./_-])/i;
+/** Whether a place is one of those. An address that ends in .dev can be anyone's ("notes.pages.dev"), and dev.to is where people read posts. */
+const isTestPlace = (where: string): boolean => NOT_USERS.test(where.replace(/\.dev(?=$|\/)|^dev\.to(?=$|\/)/i, ""));
 /** Two spellings of one place. */
-const SAME_PLACE: Readonly<Record<string, string>> = { prod: "production", stage: "staging" };
+const SAME_PLACE: Readonly<Record<string, string>> = { prd: "production", prod: "production", stage: "staging", stg: "staging" };
 
 const ms = (at: string | null): number | null => (at === null ? null : Date.parse(at));
 const placeKey = (where: string): string => SAME_PLACE[where.toLowerCase()] ?? where.toLowerCase();
@@ -110,7 +113,7 @@ export function rowFact(row: WorkLogRow | ShipRow): ShipFact | null {
 export const factKey = (f: ShipFact): string => (f.row ? f.row : `${f.kind}${f.here ? "*" : ""}#${f.pr ?? ""}`);
 
 /** A task with a merge, or something past one: one a path can be worked out from. A preview or a test deploy is part of building it. */
-export const isDelivered = (t: Pick<ShipTask, "facts">): boolean => t.facts.some((f) => f.kind === "merged" || (CARRIES.has(f.kind) && !(f.where !== null && NOT_USERS.test(f.where))));
+export const isDelivered = (t: Pick<ShipTask, "facts">): boolean => t.facts.some((f) => f.kind === "merged" || (CARRIES.has(f.kind) && !(f.where !== null && isTestPlace(f.where))));
 
 /** The newest steps, up to what a task keeps; ones with no time go first of all. */
 export function newestFacts(facts: ShipFact[]): ShipFact[] {
@@ -240,6 +243,27 @@ function groupsOf(tasks: ReadonlyArray<readonly Took[]>): Group[] {
   return [...groups.values()];
 }
 
+/** Whether enough tasks took a step to say it is how the team ships. One promotion carries every task on its branch, so that takes two of them: two pull requests or, as Log entries name none, two days. */
+function isHabit(g: Group): boolean {
+  if (g.tasks.size < SHIP_LIMITS.minTasks) return false;
+  if (g.kind !== "promoted") return true;
+  const all = [...g.tasks.values()].flat();
+  const prs = new Set(all.flatMap((s) => s.pr ?? []));
+  const days = new Set(all.flatMap((s) => (s.at === null ? [] : [Math.floor(s.at / DAY_MS)])));
+  return Math.max(prs.size, days.size) >= SHIP_LIMITS.minTasks;
+}
+
+/** The branches a promotion carries on, the most usual first. One that a single task came from, such as a release's own, is left out as a step only one took is. */
+function headsOf(g: Group): string[] {
+  const from = new Map<string, number>();
+  for (const own of g.tasks.values()) for (const head of new Set(own.flatMap((s) => s.head ?? []))) from.set(head, (from.get(head) ?? 0) + 1);
+  return [...from]
+    .filter(([, tasks]) => tasks >= SHIP_LIMITS.minTasks)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, SHIP_LIMITS.heads)
+    .map(([head]) => head);
+}
+
 const times = (steps: readonly Took[] | undefined): number[] => (steps ?? []).flatMap((s) => (s.at === null ? [] : [s.at])).sort((a, b) => a - b);
 
 /** The groups in the order most tasks took them: each pair decided by the tasks with both times, else by the order steps usually come in. */
@@ -269,7 +293,7 @@ const usual = (s: Pick<ShipPathStep, "kind" | "here" | "seen" | "of">, task: Pic
 
 /** A step that puts work in front of the people who use it. A logged deploy or switch that names no place may be anywhere, so it says nothing of them. */
 const reachesUsers = (s: Pick<ShipPathStep, "kind" | "where" | "here">): boolean =>
-  CARRIES.has(s.kind) && s.kind !== "promoted" && (s.where === null ? s.here || s.kind === "published" || s.kind === "released" : !NOT_USERS.test(s.where));
+  CARRIES.has(s.kind) && s.kind !== "promoted" && (s.where === null ? s.here || s.kind === "published" || s.kind === "released" : !isTestPlace(s.where));
 
 /**
  * Who usually takes a step. A merge, a promotion or a switch is a person's on every task that
@@ -284,8 +308,9 @@ function whoTakes(g: Group): ShipBy | null {
 
 /**
  * The path of one repo's kept tasks, or null while no step was taken by 2 of them. `checks` are the
- * ones only one branch runs, shown on the step into that branch. `from` is when GitHub's listing
- * starts, null for a whole one: whether an older merge was promoted isn't known, so it isn't counted.
+ * ones seen on one branch's merges alone, shown on the step into it. `from` is how far back
+ * GitHub's pull requests say what went on, null for all of them: whether an older merge was promoted
+ * isn't known, so it isn't counted.
  */
 export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchChecks[] = [], from: string | null = null): ShipPath | null {
   const tasks = kept.filter(isDelivered).slice(0, SHIP_LIMITS.tasks);
@@ -297,7 +322,7 @@ export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchC
 
   const groups = inOrder(
     groupsOf(took)
-      .filter((g) => g.tasks.size >= SHIP_LIMITS.minTasks)
+      .filter(isHabit)
       .sort((a, b) => b.tasks.size - a.tasks.size)
       .slice(0, SHIP_LIMITS.steps),
   );
@@ -324,7 +349,7 @@ export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchC
     return {
       kind: g.kind,
       where,
-      head: most(all.flatMap((s) => (s.head === null ? [] : [s.head]))),
+      heads: headsOf(g),
       here: g.here,
       seen: g.tasks.size,
       of,
@@ -361,7 +386,7 @@ export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchC
 /**
  * The step that comes next for one task whose newest pull request merged: the first after the last
  * it took since that merge which tasks like it usually take. Null when its merge isn't on the path,
- * or nothing usually comes after.
+ * nothing usually comes after, or its work may be further on already.
  */
 export function nextShipStep(path: ShipPath, task: Pick<ShipTask, "switches" | "facts">): ShipPathStep | null {
   const steps = taken(task.facts);
@@ -376,12 +401,16 @@ export function nextShipStep(path: ShipPath, task: Pick<ShipTask, "switches" | "
     return kind.length === 1 ? path.steps.indexOf(kind[0]!) : -1;
   };
   if (at(merge) < 0) return null;
-  const last = Math.max(...since.map(at));
-  const branches = new Set(since.flatMap((s) => ((s.kind === "merged" || s.kind === "promoted") && s.where !== null ? [placeKey(s.where)] : [])));
-  const next = path.steps.slice(last + 1).find((s) => {
+  const left = path.steps.slice(Math.max(...since.map(at)) + 1);
+  const branches = (own: readonly Took[]): Set<string> => new Set(own.flatMap((s) => (s.where === null ? [] : [placeKey(s.where)])));
+  const on = branches(since.filter((s) => s.kind === "merged" || s.kind === "promoted"));
+  const direct = branches(steps.filter((s) => s.kind === "merged"));
+  // A hotfix merged into main by itself, and then into dev, is on main already: dev's next promotion isn't its own.
+  if (left.some((s) => s.kind === "promoted" && s.where !== null && direct.has(placeKey(s.where)) && !on.has(placeKey(s.where)))) return null;
+  const next = left.find((s) => {
     if (NO_PLACE.has(s.kind) || s.kind === "merged" || !usual(s, task)) return false;
-    // A promotion is next only for work that is on the branch it carries, and not yet on the one it goes to.
-    return s.kind !== "promoted" || (s.where !== null && !branches.has(placeKey(s.where)) && (s.head === null || branches.has(placeKey(s.head))));
+    // A promotion is next only for work that is on a branch it carries, and not yet on the one it goes to.
+    return s.kind !== "promoted" || (s.where !== null && !on.has(placeKey(s.where)) && (s.heads.length === 0 || s.heads.some((h) => on.has(placeKey(h)))));
   });
   return next ?? null;
 }

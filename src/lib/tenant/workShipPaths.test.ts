@@ -42,7 +42,7 @@ const doc = (over: Partial<ShipPathDoc> = {}): ShipPathDoc => ({
   path: shipPath(tasks),
   pathAt: NOW,
   foldedDay: DAY,
-  github: { readAt: NOW, why: null, triedAt: NOW },
+  github: { readAt: NOW, from: null, why: null, triedAt: NOW },
   updatedAt: NOW,
   ...over,
 });

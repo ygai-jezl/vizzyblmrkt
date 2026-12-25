@@ -1,10 +1,10 @@
 import { deliveryToken, forgetDeliveryToken, githubAppConfig, installationDeliveryGate, type GitHubAppConfig } from "@/lib/integrations/githubApp";
-import { isDeadlineCut, listClosedPulls, readCheckNames, readStatusContexts, type DeliveryReadFailure, type ListReadOpts } from "@/lib/integrations/githubDelivery";
+import { isDeadlineCut, listClosedPulls, listOpenPulls, listPullCommits, readCheckNames, readStatusContexts, type DeliveryReadFailure, type ListReadOpts } from "@/lib/integrations/githubDelivery";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { repoAccess, type AccessRun, type RepoAccess } from "../delivery/access";
 import { mapLimit } from "../scope";
 import type { WorkTask } from "../types";
-import { branchesOf, type ShipPull } from "./promotions";
+import { branchesOf, readPulls, toRead, type ShipPull } from "./promotions";
 import { SHIP_LIMITS, type ShipBranchChecks, type ShipGithubWhy, type ShipRepo } from "./types";
 
 /**
@@ -16,19 +16,24 @@ import { SHIP_LIMITS, type ShipBranchChecks, type ShipGithubWhy, type ShipRepo }
  * 1. The closed pull requests, most recently updated first, back to `since`, at most 3 pages: when
  *    each was opened and merged, and from which branch into which. No title, author or description
  *    goes further than the reader.
- * 2. Where work merges into two branches or more, the names of the checks and commit statuses on
- *    3 of the newest merges into each of up to 3 of them. Kept for a branch: the ones that ran on
- *    most of its merges and on none of the others', such as a deploy.
+ * 2. Where work merges into two branches or more, the ids of the commits in up to 30 pull requests,
+ *    the ones most likely to have carried others first (toRead in ./promotions.ts): which merges
+ *    each held, and so what it carried. No message, author or file goes further than the reader.
+ * 3. There too, the names of the checks and commit statuses on 3 of the newest merges into each of
+ *    up to 3 branches. Kept for a branch: the ones that ran on most of its merges and on none of the
+ *    others', such as a deploy.
  *
  * The delivery line shares the installation's hourly limit, so the read ends at the first answer
  * under LOOP_RULES.repoReserve requests left, a slow down or the deadline. A first page that wasn't
- * read is a failed read, with why. After it, what was read counts: `from` says where the listing
- * starts, and checks not read in full are null, so the last ones known stay.
+ * read is a failed read, with why. After it, what was read counts: `from` says how far back it can
+ * tell what went on, and checks not read in full are null, so the last ones known stay.
  */
 
 export const SHIP_GITHUB = {
   /** Pages of closed pull requests a read lists, 100 each. */
   pages: 3,
+  /** Pull requests whose commits are read: the newest likely to have carried others, then the newest of the rest. */
+  promotions: 30,
   /** Merges into each branch whose check names are read. */
   checkMerges: 3,
   /** Calls at once. */
@@ -101,24 +106,45 @@ export async function readShipGithub(run: AccessRun, input: ShipGithubInput, dep
     const listed = await listClosedPulls(owner, name, input.since, { ...opts, maxPages: SHIP_GITHUB.pages });
     if (listed.kind !== "ok") return not(whyOf(listed));
     if (listed.pages === 0) return not("error");
+    let stopped = listed.belowReserve || (listed.cut !== null && listed.cut !== "pages" && listed.cut !== "size");
+
+    const wanted = toRead(listed.pulls);
+    const commits = new Map<number, { ids: string[]; whole: boolean }>();
+    await mapLimit(wanted.slice(0, SHIP_GITHUB.promotions), SHIP_GITHUB.atOnce, async ({ number }) => {
+      if (stopped) return;
+      const r = await listPullCommits(owner, name, number, opts);
+      if (r.kind === "ok") commits.set(number, { ids: r.commits, whole: r.whole });
+      if (r.kind === "ok" ? r.belowReserve : r.kind === "slow_down") stopped = true;
+    });
+    const pulls = readPulls(listed.pulls, commits);
     // A short last page ends the repo's history; otherwise the listing holds all that changed since its oldest.
     const whole = listed.cut === null && listed.pulls.length < listed.pages * 100;
-    const from = whole ? null : listed.pulls.reduce<string | null>((oldest, p) => (p.updatedAt !== null && (oldest === null || p.updatedAt < oldest) ? p.updatedAt : oldest), null);
-    const pulls = listed.pulls.map((p): ShipPull => ({ number: p.number, headRef: p.headRef, headInRepo: p.headInRepo, base: p.base, createdAt: p.createdAt, mergedAt: p.mergedAt }));
+    const oldest = whole ? null : (listed.pulls.flatMap((p) => p.updatedAt ?? []).sort()[0] ?? null);
+    // One that may well have carried others and wasn't read may have carried anything merged before it.
+    const unread = wanted.find((p) => p.likely && !commits.has(p.number))?.at ?? null;
+    const from = [oldest, unread].filter((at) => at !== null).sort().at(-1) ?? null;
 
+    const busiest = branchesOf(pulls).slice(0, SHIP_LIMITS.branches);
+    if (busiest.length < 2) return { ok: true, pulls, from, checks: [] };
+    const now = stopped ? null : await listOpenPulls(owner, name, opts);
+    if (now === null || now.kind !== "ok" || now.belowReserve) return { ok: true, pulls, from, checks: null };
+    /** Every pull request, with how long it was open. */
+    const every = [...listed.pulls.map((p) => ({ ...p, until: p.mergedAt ?? p.updatedAt ?? "~" })), ...now.pulls.map((p) => ({ ...p, until: "~" }))];
     const commit = new Map(listed.pulls.flatMap((p) => (p.mergeCommit ? [[p.number, p.mergeCommit] as const] : [])));
-    // Where a merge is the head of another pull request, as dev's newest is when it is promoted, that
-    // one's checks ran on it too: what it ran says which checks its branch may run, not that it does.
-    const heads = new Set(listed.pulls.flatMap((p) => p.headSha ?? []));
-    const branches = branchesOf(pulls)
-      .slice(0, SHIP_LIMITS.branches)
-      .map(({ branch, merges }) => {
-        const shas = merges.flatMap((n) => commit.get(n) ?? []);
-        const own = shas.filter((s) => !heads.has(s));
-        return { branch, sure: own.length > 0, shas: (own.length ? own : shas).slice(0, SHIP_GITHUB.checkMerges), ran: new Map<string, number>() };
-      });
-    if (branches.length < 2) return { ok: true, pulls, from, checks: [] };
-    let stopped = listed.belowReserve || (listed.cut !== null && listed.cut !== "pages" && listed.cut !== "size") || branches.some((b) => b.shas.length === 0);
+    // Where a merge is the newest commit of another pull request too, as dev's is while it is being
+    // promoted, that one's checks ran on it as well: they may not be its branch's own.
+    const heads = new Set(every.flatMap((p) => p.headSha ?? []));
+    const mergedAt = new Map(pulls.map((p) => [p.number, p.mergedAt]));
+    const shared = (branch: string, merges: readonly number[], i: number): boolean => {
+      const [made, next] = [mergedAt.get(merges[i]!) ?? "", mergedAt.get(merges[i - 1] ?? 0) ?? "~"];
+      return every.some((p) => p.headRef === branch && p.headInRepo && (p.createdAt ?? "") < next && p.until >= made);
+    };
+    const branches = busiest.map(({ branch, merges }) => {
+      const shas = merges.flatMap((n) => commit.get(n) ?? []);
+      const own = merges.flatMap((n, i) => (shared(branch, merges, i) ? [] : (commit.get(n) ?? []))).filter((s) => !heads.has(s));
+      return { branch, sure: own.length > 0, shas: (own.length ? own : shas).slice(0, SHIP_GITHUB.checkMerges), ran: new Map<string, number>() };
+    });
+    if (branches.some((b) => b.shas.length === 0)) stopped = true;
     const reads = branches.flatMap((b) => b.shas.map((sha) => ({ sha, ran: b.ran })));
     await mapLimit(reads, SHIP_GITHUB.atOnce, async ({ sha, ran }) => {
       if (stopped) return;

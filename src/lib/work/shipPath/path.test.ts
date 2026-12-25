@@ -40,7 +40,7 @@ describe("a repo whose dev branch is carried on to main, in this copy", () => {
     for (const t of tasks) expect(ShipTaskSchema.parse(t)).toEqual(t);
   });
 
-  it("shows a check only its branch runs on the step into that branch", () => {
+  it("shows a check seen on one branch's merges alone on the step into that branch", () => {
     const withChecks = shipPath(tasks, [
       { branch: "dev", names: [] },
       { branch: "main", names: ["Release build"] },
@@ -73,6 +73,13 @@ describe("a team with a preview and a production deploy", () => {
   );
   const path = shipPath(tasks)!;
 
+  it("reads each short name as the place it is short for", () => {
+    for (const names of [["stg", "stage", "staging"], ["prd", "prod", "production"]]) {
+      const one = shipPath(names.map((where, i) => task(i + 1, [...pr(i + 1, "main", at(i * 10)), logged({ kind: "deployed", where, at: at(i * 10 + 1) })])))!;
+      expect(say(one).filter(([what]) => String(what).startsWith("deployed")).map(([what, , seen]) => [what, seen])).toEqual([[`deployed > ${names[0]}`, "3/3"]]);
+    }
+  });
+
   it("puts the preview before the merge, as most tasks took it, and reads prod and production as one place", () => {
     expect(say(path)).toEqual([
       ["pull_request", null, "4/4", null],
@@ -87,6 +94,45 @@ describe("a team with a preview and a production deploy", () => {
     expect(path.toEnd).toEqual({ hours: 5, tasks: 3, branch: null });
     const previewOnly = shipPath(tasks.map((t) => ({ ...t, facts: t.facts.filter((f) => f.where !== "production" && f.where !== "prod") })))!;
     expect(previewOnly.toEnd).toBeNull();
+  });
+});
+
+describe("a team with two ways into one branch", () => {
+  const promo = (n: number, head: string, where: string, h: number): ShipFact => ({ kind: "promoted", where, head, at: at(h), by: null, from: "github", pr: 700 + n });
+  /** Merged into dev: the first ones promoted straight to main, the rest through staging. */
+  const team = (straight: number, through: number) =>
+    Array.from({ length: straight + through }, (_, i) => {
+      const [n, h] = [i + 1, (i + 1) * 10];
+      return task(n, [...pr(n, "dev", at(h)), ...(i < straight ? [promo(n, "dev", "main", h + 2)] : [promo(n, "dev", "staging", h + 1), promo(40 + n, "staging", "main", h + 2)])]);
+    });
+  const into = (tasks: ReturnType<typeof team>, facts = pr(99, "dev", at(300))) => nextShipStep(shipPath(tasks)!, { switches: false, facts });
+
+  it("names each branch at least 2 of its tasks came from, the most usual first", () => {
+    expect(say(shipPath(team(3, 4))).map(([what, , seen]) => [what, seen])).toEqual([
+      ["pull_request", "7/7"],
+      ["merged > dev", "7/7"],
+      ["promoted dev > staging", "4/7"],
+      ["promoted staging/dev > main", "7/7"],
+    ]);
+    // One task's own way there, such as a fix merged into a release, isn't the team's, however often it took it.
+    const [last, ...others] = team(3, 1).reverse();
+    expect(shipPath([{ ...last!, facts: [...last!.facts, promo(90, "staging", "main", 45)] }, ...others])!.steps.at(-1)).toMatchObject({ where: "main", heads: ["dev"], seen: 4 });
+    expect(shipPath(team(1, 1))!.steps.at(-1)).toMatchObject({ where: "main", heads: [], seen: 2 });
+  });
+
+  it("has the promotion from any of them next, for work that is on one", () => {
+    expect(into(team(3, 4))).toMatchObject({ kind: "promoted", where: "staging" });
+    // Staging is left out by most of them.
+    expect(into(team(4, 3))).toMatchObject({ kind: "promoted", where: "main", heads: ["dev", "staging"] });
+    expect(into(team(4, 3), [...pr(99, "dev", at(300)), promo(99, "dev", "staging", 301)])).toMatchObject({ where: "main" });
+    // Dev goes into staging by hand here, so most of what gets to main comes from a branch no step names.
+    const byHand = team(3, 4).map((t) => ({ ...t, facts: t.facts.filter((f) => f.where !== "staging") }));
+    expect(shipPath(byHand)!.steps.at(-1)).toMatchObject({ where: "main", heads: ["staging", "dev"] });
+    expect(into(byHand)).toMatchObject({ where: "main" });
+    expect(into(team(1, 1))).toMatchObject({ where: "main", heads: [] });
+    // Work merged into a branch none of them carries isn't on its way.
+    const docs = [51, 52].map((n) => task(n, pr(n, "docs-site", at(n * 5))));
+    expect(into([...team(3, 4), ...docs], pr(99, "docs-site", at(300)))).toBeNull();
   });
 });
 
@@ -139,6 +185,17 @@ describe("the tasks a path is worked out from", () => {
     expect(shipPath([task(1, pr(1, "main", at(1))), task(2, pr(2, "trunk", at(2)))])!.steps.map((s) => s.kind)).toEqual(["pull_request"]);
   });
 
+  it("were promoted twice before a promotion is how the team ships: the first carries every task on the branch", () => {
+    const promo = (n: number, by: number): ShipFact => ({ kind: "promoted", where: "demo", head: "main", at: at(60 + by), by: null, from: "github", pr: 200 + by });
+    const carried = (by: (n: number) => number) => say(shipPath([1, 2, 3, 4, 5].map((n) => task(n, [...pr(n, "main", at(n * 10)), promo(n, by(n))])))).map(([what, , seen]) => `${what} ${seen}`);
+    expect(carried(() => 1)).toEqual(["pull_request 5/5", "merged > main 5/5"]);
+    expect(carried((n) => (n > 4 ? 2 : 1))).toEqual(["pull_request 5/5", "merged > main 5/5", "promoted main > demo 5/5"]);
+    // Entries name no pull request: ones on two days are two, and each task's own on one day may be the same one.
+    const said = (hours: (n: number) => number) => say(shipPath([1, 2].map((n) => task(n, [...pr(n, "main", at(n)), logged({ kind: "promoted", where: "production", by: "person", at: at(hours(n)) })])))).at(-1);
+    expect(said((n) => n * 24 - 14)).toEqual(["promoted > production", "person", "2/2", 20.5]);
+    expect(said((n) => 5 + n)).toEqual(["merged > main", "person", "2/2", null]);
+  });
+
   it("are the 20 that moved last, so a step a team stops taking drops off", () => {
     const tasks = Array.from({ length: 25 }, (_, i) => i + 1).map((n) => task(n, [...pr(n, "main", at(n)), ...(n <= 6 ? [logged({ kind: "published", where: "npm", at: at(n + 0.5) })] : [])]));
     expect(shipPath(tasks.slice(0, 20))!.steps.at(-1)).toMatchObject({ kind: "published", seen: 6 });
@@ -151,8 +208,9 @@ describe("the tasks a path is worked out from", () => {
 
   it("hold no task still being built: a preview or a test deploy comes before the merge", () => {
     const open = (where: string) => task(9, [logged({ kind: "deployed", where, by: "agent", at: at(60) })]);
-    for (const where of ["preview", "Staging", "eu staging", "dev"]) expect(isDelivered(open(where)), where).toBe(false);
-    for (const where of ["production", "Vizzy", "stagecoach.example"]) expect(isDelivered(open(where)), where).toBe(true);
+    for (const where of ["preview", "Staging", "eu staging", "dev", "env/dev", "dev.notes.example", "acme-dev.example.app", "staging.acme.dev", "stg", "stg-eu", "sit", "integration", "acceptance", "preprod", "pre-prod", "Pre production", "notes_pre_prod"]) expect(isDelivered(open(where)), where).toBe(false);
+    // An address can end in .dev and be anyone's.
+    for (const where of ["production", "prod-eu", "canary", "beta", "Vizzy", "pre-orders", "integrations page", "stagecoach.example", "notes.pages.dev", "acme.dev/app", "dev.to", "dev.to/acme"]) expect(isDelivered(open(where)), where).toBe(true);
     // A deploy that names no place may be the one that counts, on a team that never logs its merge.
     expect(isDelivered(task(9, [logged({ kind: "deployed", at: at(60) })]))).toBe(true);
     // Six open pull requests with a preview each would make production look rare, and Next would go quiet.
@@ -186,7 +244,7 @@ describe("what the path doesn't know", () => {
     for (const kind of ["deployed", "switched_on"] as const) {
       expect(end(kind), kind).toBeNull();
       expect(end(kind, "staging"), kind).toBeNull();
-      expect(end(kind, "production"), kind).toEqual({ hours: 5, tasks: 2, branch: null });
+      for (const where of ["production", "notes.pages.dev"]) expect(end(kind, where), `${kind} ${where}`).toEqual({ hours: 5, tasks: 2, branch: null });
     }
     // A release is for the people who use it wherever it goes.
     expect(end("released")).toEqual({ hours: 5, tasks: 2, branch: null });
@@ -391,6 +449,16 @@ describe("what comes next for one task", () => {
     expect(mixed.steps.map((s) => `${s.kind}${s.where ? ` > ${s.where}` : ""}`)).toEqual(expect.arrayContaining(["merged > dev", "merged > main", "promoted > main"]));
     expect(nextShipStep(mixed, { switches: false, facts: pr(600, "main", at(130)) })).toMatchObject({ kind: "deployed", here: true });
     expect(nextShipStep(mixed, { switches: false, facts: pr(601, "dev", at(130)) })).toMatchObject({ kind: "promoted", where: "main" });
+    // Merged into main twice, it is still only there.
+    expect(nextShipStep(mixed, { switches: false, facts: [...pr(600, "main", at(120)), ...pr(602, "main", at(130))] })).toMatchObject({ kind: "deployed", here: true });
+  });
+
+  it("is nothing for a hotfix merged into main by itself and then into dev: it is on main already", () => {
+    expect(next([...pr(299, "main", at(120)), ...merged])).toBeNull();
+    // Into dev first, it still goes on with the rest: only its own merge into main ends that.
+    expect(next([...pr(299, "dev", at(120)), ...merged])).toBe("promoted > main");
+    // Once dev has gone on to main with it, what comes after main is next.
+    expect(next([...pr(299, "main", at(120)), ...merged, promoted])).toBe("deployed*");
   });
 
   it("is nothing before a merge, or for one into a branch the path doesn't know", () => {

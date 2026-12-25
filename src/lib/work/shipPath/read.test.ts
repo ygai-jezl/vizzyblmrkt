@@ -7,7 +7,7 @@ import { at, logged, notesApp, pr, SHIP_REPO, storedPath, task as shipTask } fro
 import { FERNHILL, makeWorld, PEOPLE, type World } from "../testing/world";
 import { typedLinkKey, type DeliveryPr, type EntryShip, type TypedLink, type WorkDelivery, type WorkTask } from "../types";
 import { shipPath } from "./path";
-import { mergedNextFor, mergedPull, mergeLogged, pathsShown, shipPathsFor } from "./read";
+import { mergedNextFor, mergedPull, mergeLogged, pathsShown, shipCardFor, shipPathsFor } from "./read";
 import type { ShipPathDoc, ShipRepo } from "./types";
 
 /**
@@ -84,6 +84,16 @@ describe("which paths a reader gets", () => {
     expect((await shipPathsFor(await w.scope(PEOPLE.priya), w.deps)).ships).toEqual([]);
     vi.stubEnv("WORK_SHIP_PATH_ENABLED", "false");
     expect(await shipPathsFor(nina, w.deps)).toEqual({ ships: [], unanswered: [] });
+  });
+
+  it("say on the card that coding agents read them too, only where agents work from Work", async () => {
+    await put(storedPath());
+    const nina = await w.scope(PEOPLE.nina);
+    expect(await shipCardFor(nina, w.deps)).toMatchObject({ repos: [{ repo: "Lumen-Example/notes-app" }], more: 0, agents: true });
+    vi.stubEnv("WORK_KEYS_ENABLED", "false");
+    expect(await shipCardFor(nina, w.deps)).toMatchObject({ agents: false });
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "false");
+    expect(await shipCardFor(nina, w.deps)).toBeNull();
   });
 
   it("name a region that didn't answer", async () => {
@@ -174,15 +184,17 @@ describe("where a task's pull requests are", () => {
 });
 
 describe("what comes next for a merged task", () => {
-  const next = async (task: WorkTask, deps = w.deps) => mergedNextFor(await w.scope(PEOPLE.nina), task, "Europe/London", deps);
+  const next = async (task: WorkTask, deps = w.deps, timeZone = "Europe/London") => mergedNextFor(await w.scope(PEOPLE.nina), task, timeZone, deps);
   const PROMOTE = "This team's next step, seen on 10 of 10 tasks: a promotion from dev to main. A person merges it. Check it hasn't happened yet";
   /** Merged, with nothing to name after it. */
   const MERGED = { pullRequest: 5, words: null };
 
   it("is the step its team usually takes after a merge, and for a promotion the day Work last looked for one", async () => {
     await put(storedPath());
-    expect(await next(await withPulls([5]))).toEqual({ pullRequest: 5, words: `${PROMOTE}: Work last read GitHub on 7 Nov.` });
-    await put(storedPath({ github: { readAt: null, why: "error", triedAt: at(130) } }));
+    expect(await next(await withPulls([5]))).toEqual({ pullRequest: 5, words: `${PROMOTE}: Work last looked for promotions on 7 Nov.` });
+    // 19:00 in London is the next morning in Tokyo: the day is the task's own.
+    expect((await next(await withPulls([5]), w.deps, "Asia/Tokyo"))!.words).toBe(`${PROMOTE}: Work last looked for promotions on 8 Nov.`);
+    await put(storedPath({ github: { readAt: null, from: null, why: "error", triedAt: at(130) } }));
     expect(await next(await withPulls([5]))).toEqual({ pullRequest: 5, words: `${PROMOTE}.` });
   });
 

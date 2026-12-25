@@ -139,7 +139,7 @@ export function isWorkSignalsEnabled(): boolean {
 /**
  * How you ship (Work task 63, piece 1 of learning from coding sessions): Work learns each repo's
  * path from a merge to the people who use it, from the tasks' own delivery, the steps coding agents
- * log and, once a day, the repo's promotions and check names. The path shows on the Log's Today,
+ * log and, once a day, what the repo's promotions carried and its check names. The path shows on the Log's Today,
  * whoami and get_task tell coding agents the next step and who usually takes it, and the weekly
  * retro says how long a merge takes to reach people. It informs and never does or blocks a step.
  * Its GitHub reads also need WORK_DELIVERY_ENABLED; with that off, the path comes from logged steps

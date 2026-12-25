@@ -1,7 +1,7 @@
 import type { Region } from "@/lib/types/tenant";
 import type { ShipGithubRead } from "./github";
 import { foldTask, keepTasks, loggedOnly, shipPath, type ShipTaskRead } from "./path";
-import { promotionsOf, withPulls } from "./promotions";
+import { carriedOn, withPulls } from "./promotions";
 import type { ShipGithubWhy, ShipPathDoc, ShipRepo, ShipTask } from "./types";
 
 /**
@@ -49,10 +49,11 @@ export function foldShipPath(was: ShipPathDoc | null, read: ShipRepoRead): ShipP
   const { github } = read;
   let tasks = foldTasks(was?.tasks ?? [], read.tasks);
   if (github?.ok) {
-    const promotions = promotionsOf(github.pulls);
-    tasks = tasks.map((t) => withPulls(t, github.pulls, github.from, promotions));
+    const carried = carriedOn(github.pulls);
+    tasks = tasks.map((t) => withPulls(t, github.pulls, github.from, carried));
   }
   const checks = (github?.ok ? github.checks : null) ?? was?.checks ?? [];
+  const from = github?.ok ? github.from : (was?.github.from ?? null);
   const stays = github !== null && !github.ok && PASSING.has(github.why) && was !== null && was.path !== null && was.github.readAt !== null;
   return {
     organisationId: read.organisationId,
@@ -61,15 +62,15 @@ export function foldShipPath(was: ShipPathDoc | null, read: ShipRepoRead): ShipP
     repo: read.repo.repo.trim(),
     tasks,
     checks,
-    path: stays ? was.path : read.followed ? shipPath(tasks, checks, github?.ok ? github.from : null) : shipPath(tasks.map(loggedOnly)),
+    path: stays ? was.path : read.followed ? shipPath(tasks, checks, from) : shipPath(tasks.map(loggedOnly)),
     pathAt: stays ? was.pathAt : read.now,
     foldedDay: was !== null && was.foldedDay > read.day ? was.foldedDay : read.day,
     github:
       github === null
-        ? (was?.github ?? { readAt: null, why: null, triedAt: null })
+        ? (was?.github ?? { readAt: null, from: null, why: null, triedAt: null })
         : github.ok
-          ? { readAt: read.now, why: null, triedAt: read.now }
-          : { readAt: was?.github.readAt ?? null, why: github.why, triedAt: read.now },
+          ? { readAt: read.now, from, why: null, triedAt: read.now }
+          : { readAt: was?.github.readAt ?? null, from, why: github.why, triedAt: read.now },
     updatedAt: read.now,
   };
 }

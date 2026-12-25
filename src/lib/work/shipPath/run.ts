@@ -31,9 +31,9 @@ import { SHIP_LIMITS, shipRepoKey, type ShipRepo, type ShipRow } from "./types";
  * 4. The tasks they name, by id, and the repos those tasks ship from: each pull request link's. A
  *    logged step belongs to the repo the task linked last or, with none linked, to its brand's only
  *    connected repo; with several to choose from it is left out rather than guessed.
- * 5. Each repo once: GitHub's merged pull requests and check names (./github.ts), then one write of
- *    its document (./fold.ts, src/lib/tenant/workShipPaths.ts). One that holds the day already is
- *    passed over.
+ * 5. Each repo once: at least a month of GitHub's merged pull requests, and check names
+ *    (./github.ts), then one write of its document (./fold.ts, src/lib/tenant/workShipPaths.ts).
+ *    One that holds the day already is passed over.
  * 6. The bookmark moves once every repo of the region holds the day. Until then the next run, about
  *    10 minutes later, does what is left, starting from another organisation so none waits behind
  *    the same one. A run checks something like a hundred busy organisations a region; past that,
@@ -58,8 +58,8 @@ export const SHIP_LANE = {
   ORG_TASKS: 60,
   /** Task reads at once. */
   AT_ONCE: 8,
-  /** No organisation or repo starts with less than this left. */
-  MIN_LEFT_MS: 6_000,
+  /** No organisation or repo starts with less than this left: a busy repo's read of GitHub takes up to 10 seconds, and one cut short says less until a task there moves again. */
+  MIN_LEFT_MS: 10_000,
   /** The memory guard, as the delivery lane's. */
   RSS_MAX_MIB: 600,
   LIMIT_SHARE: 0.6,
@@ -143,7 +143,8 @@ export async function runShipPathLane(opts: { deadlineMs: number }, deps: ShipLa
   }
 
   const stores: WorkStores = { regionDb: deps.regionDb, controlDb: deps.controlDb };
-  const access = newAccessRun(stores);
+  // A brand that couldn't be read says nothing of its connection: that repo's read fails, and its last path stays.
+  const access = newAccessRun(stores, true);
   const readGithub = deps.readGithub ?? readShipGithub;
   const run: ShipRun = {
     stores,
@@ -255,7 +256,9 @@ async function shipOrganisation(run: ShipRun, region: Region, organisationId: st
       const was = await getWorkShipPath(region, organisationId, repo, run.stores);
       if (was && was.foldedDay >= day) continue;
       if (run.timeLeft() < SHIP_LANE.MIN_LEFT_MS) return false;
-      const since = oldestMerge(foldTasks(was?.tasks ?? [], its));
+      const oldest = oldestMerge(foldTasks(was?.tasks ?? [], its));
+      // Back to the oldest merge, and at least a month: from a few days' pull requests, which branch comes first could change from one day to the next.
+      const since = oldest && [oldest, `${addDaysToKey(day, -SHIP_LIMITS.days)}T00:00:00.000Z`].sort()[0]!;
       const github: ShipGithubRead | null = !run.followed ? { ok: false, why: "off" } : since === null ? null : await run.askGithub(repo, tasks, since);
       if (run.followed && github && !github.ok) run.result.failedReads += 1;
       const read = { organisationId, region, repo, tasks: its, github, followed: run.followed, day, now: run.now.toISOString() };

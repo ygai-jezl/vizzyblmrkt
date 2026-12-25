@@ -52,7 +52,7 @@ const screen = (today: boolean): LogScreen => ({
   draft: null,
   agents: NO_LOG_AGENTS,
 });
-const card: ShipCard = { repos: [{ provider: "github", repo: "Lumen-Example/notes-app", path: shipPath(notesApp().tasks)!, at: at(120), followed: true, github: { readAt: at(120), why: null, triedAt: at(120) } }], more: 0, agents: true };
+const card: ShipCard = { repos: [{ provider: "github", repo: "Lumen-Example/notes-app", path: shipPath(notesApp().tasks)!, at: at(120), followed: true, github: { readAt: at(120), from: null, why: null, triedAt: at(120) } }], more: 0, agents: true };
 const draw = async (query: Record<string, string> = {}) => renderToStaticMarkup(await WorkLogPage({ searchParams: Promise.resolve(query) }));
 
 beforeEach(() => {

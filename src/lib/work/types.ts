@@ -999,19 +999,24 @@ export type ShipStep = (typeof SHIP_STEPS)[number];
 export const SHIP_BY = ["agent", "person"] as const;
 export type ShipBy = (typeof SHIP_BY)[number];
 const SHIP_WHERE = /^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: [\p{L}\p{N}][\p{L}\p{N}._/-]*){0,2}$/u;
+/** Letters that are drawn as a quote mark: the modifier letters, and the ones of Greek, NKo, Latin and Japanese. */
+const QUOTE_LIKE = /[\u02B0-\u02FF\u0374\u07F4\u07F5\uA78B\uA78C\uFF9E\uFF9F]/;
+const partsOf = (s: string): number => s.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 /**
  * Where a step went: up to three words ("production", "npm", "eu west", "my-notes.example.app") of
- * letters, digits, dots, slashes, dashes and underscores, and at most six parts between those. No
- * letter that looks like a quote mark (U+02B0 to U+02FF). Other agents read it back in what they are
- * told to do next, so it is a name and never a sentence or a command.
+ * letters, digits, dots, slashes, dashes and underscores, with at most six parts between those and
+ * four joined by dashes or underscores ("prod-eu-west-1"). No letter that looks like a quote mark.
+ * Other agents read it back in what they are told to do next, so it is a name and never a sentence
+ * or a command.
  */
-export const isShipPlace = (s: string): boolean => s.length <= WORK_LIMITS.shipWhere && SHIP_WHERE.test(s) && !/[\u02B0-\u02FF]/.test(s) && s.match(/[\p{L}\p{N}]+/gu)!.length <= 6;
+export const isShipPlace = (s: string): boolean =>
+  s.length <= WORK_LIMITS.shipWhere && SHIP_WHERE.test(s) && !QUOTE_LIKE.test(s) && partsOf(s) <= 6 && s.split(/[ ./]/).every((label) => partsOf(label) <= 4);
 // A refine, not a regex: a tool's JSON Schema would carry the pattern, and not every client reads \p{L}.
 export const ShipWhereSchema = z
   .string()
   .trim()
   .max(WORK_LIMITS.shipWhere)
-  .refine(isShipPlace, { message: "a short name such as production or app.example.com: up to 3 words and 6 parts, with letters, digits, dots, slashes, dashes and underscores" });
+  .refine(isShipPlace, { message: "a short name such as production or app.example.com: up to 3 words and 6 parts, no more than 4 of them joined by dashes, with letters, digits, dots, slashes, dashes and underscores" });
 export const EntryShipSchema = z.object({ step: z.enum(SHIP_STEPS), where: ShipWhereSchema.optional(), by: z.enum(SHIP_BY).optional() });
 export type EntryShip = z.infer<typeof EntryShipSchema>;
 

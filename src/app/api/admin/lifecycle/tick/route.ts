@@ -95,7 +95,7 @@ export const dynamic = "force-dynamic";
  * brand's read only GitHub App, a few installations at once (src/lib/work/delivery/lane.ts).
  *
  * How you ship's daily run (WORK_SHIP_PATH_ENABLED, Work task 63) looks every 5th tick at offset 0
- * (5@0), the one after the delivery lane's, within its own 20 second budget. Most runs read one
+ * (5@0), the one after the delivery lane's, within its own 30 second budget. Most runs read one
  * bookmark and stop. Once a day it reads the day's Log and the repos' promotions, and writes how
  * each repo ships (src/lib/work/shipPath/run.ts). It runs with the delivery lane off too, from the
  * steps the Log's entries say.
@@ -156,8 +156,8 @@ const VOICE_INSIGHTS_BUDGET_MS = 70_000;
 const BQ_ANONYMISE_BUDGET_MS = 100_000;
 /** Work's delivery lane (WORK_DELIVERY_ENABLED): every 5th tick at offset 4, at most 60 pull requests a run. */
 const DELIVERY_BUDGET_MS = 15_000;
-/** How you ship's daily run (WORK_SHIP_PATH_ENABLED): every 5th tick at offset 0, and nothing to do but once a day. */
-const SHIP_PATH_BUDGET_MS = 20_000;
+/** How you ship's daily run (WORK_SHIP_PATH_ENABLED): every 5th tick at offset 0, and nothing to do but once a day. Up to 10 s for each busy repo. */
+const SHIP_PATH_BUDGET_MS = 30_000;
 
 export async function POST(req: Request) {
   const started = Date.now();

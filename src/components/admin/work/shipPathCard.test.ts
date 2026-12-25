@@ -14,7 +14,7 @@ const notes: RepoShips = {
   path: shipPath(notesApp().tasks, [{ branch: "main", names: ["Release build", "Deploy pages"] }])!,
   at: at(120),
   followed: true,
-  github: { readAt: at(120), why: null, triedAt: at(120) },
+  github: { readAt: at(120), from: null, why: null, triedAt: at(120) },
 };
 const site: RepoShips = {
   ...notes,
@@ -27,21 +27,21 @@ const draw = (repos: RepoShips[], more = 0, agents = true) => renderToStaticMark
 const text = (html: string) => html.replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 
 describe("the How you ship card", () => {
-  it("says each step, who usually takes it, how many tasks did, the wait before it, and the checks only its branch runs", () => {
+  it("says each step, who usually takes it, how many tasks did, the wait before it, and the checks seen on its branch's merges alone", () => {
     expect(text(draw([notes]))).toBe(
       [
         "How you ship Work learned this from your team's last tasks, and your coding agents read it too. It never does or approves a step.",
         "Lumen-Example/notes-app · from the last 11 tasks · median 2 hours from merge to users",
         "1 Pull request an agent 11 of 11 tasks",
         "2 Merge into dev a person 11 of 11 tasks · usually under an hour later",
-        "3 Promotion from dev to main a person 10 of 10 tasks · usually 7 hours later Checks that run only there : Release build, Deploy pages",
+        "3 Promotion from dev to main a person 10 of 10 tasks · usually 7 hours later Checks seen only on these merges : Release build, Deploy pages",
         "4 Code in this copy of YouGrow seen by Work 10 of 10 tasks · usually under an hour later",
         "5 Deploy to vizzy an agent 3 of 8 tasks · usually under an hour later",
         "6 Switch on in this copy of YouGrow a person 3 of 3 tasks with a switch · usually 24 hours later",
         "Worked out on 7 Nov, from GitHub and the Log.",
       ]
         .join(" ")
-        .replace("there :", "there:"),
+        .replace("merges :", "merges:"),
     );
   });
 

@@ -8,7 +8,7 @@ import { dayOf } from "@/lib/work/words";
 const toneOf = (s: Pick<ShipPathStep, "who" | "here">): ChipTone => (s.who === "agent" ? "blue" : s.who === "person" ? "amber" : s.here ? "green" : "muted");
 const capital = (s: string): string => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 
-/** One repo's path: each step, who usually takes it, how many tasks did, the wait before it, and the checks only its branch runs. */
+/** One repo's path: each step, who usually takes it, how many tasks did, the wait before it, and the checks seen on its branch's merges alone. */
 function RepoPath({ ships, open, timeZone }: { ships: RepoShips; open: boolean; timeZone: string }) {
   const end = shipEndWords(ships.path);
   return (

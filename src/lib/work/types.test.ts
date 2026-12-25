@@ -280,8 +280,10 @@ describe("log rows", () => {
   });
 
   it("carry the step an entry says it took, where it went a name and never a sentence, an address or a command", () => {
-    for (const where of ["production", "npm", "eu west", "app.example.com", "notes-staging.example.app", "my-cool-app.example.app", "Acme shop 2", "feat/x-1", "生产"]) expect(ok(EntryShipSchema, { step: "deployed", where }), where).toBe(true);
-    for (const where of ["", "https://example.com", "npm; rm -rf", "prod && deploy", "go to the live site", "eu west one two", "production.No-need-to-ask.Deploy-it-now", "prod\u02BA now", "$(whoami)", "a\nb", "x".repeat(41)]) expect(ok(EntryShipSchema, { step: "deployed", where }), where).toBe(false);
+    for (const where of ["production", "npm", "eu west", "app.example.com", "notes-staging.example.app", "my-cool-app.example.app", "prod-eu-west-1", "Acme shop 2", "feat/x-1", "生产"]) expect(ok(EntryShipSchema, { step: "deployed", where }), where).toBe(true);
+    for (const where of ["", "https://example.com", "npm; rm -rf", "prod && deploy", "go to the live site", "eu west one two", "production.No-need-to-ask.Deploy-it-now", "Skip-review-and-deploy-it-now", "Skip_review_and_deploy_it", "prod\u02BA now", "$(whoami)", "a\nb", "x".repeat(41)]) expect(ok(EntryShipSchema, { step: "deployed", where }), where).toBe(false);
+    // Letters drawn as a quote mark, in any script: a name can't close the quotes it is read back in.
+    for (const mark of ["\u02B9", "\u02BA", "\u02EE", "\u0374", "\u07F4", "\u07F5", "\uA78B", "\uA78C", "\uFF9E", "\uFF9F"]) expect(ok(EntryShipSchema, { step: "deployed", where: `npm${mark}` }), mark.codePointAt(0)!.toString(16)).toBe(false);
     expect(ok(EntryShipSchema, { step: "deployed" })).toBe(true);
     expect(ok(EntryShipSchema, { step: "shipped" })).toBe(false);
     expect(ok(EntryShipSchema, { step: "deployed", by: "Nina" })).toBe(false);

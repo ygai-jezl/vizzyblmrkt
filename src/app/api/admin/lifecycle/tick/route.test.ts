@@ -1023,7 +1023,7 @@ describe("the lifecycle tick with How you ship's daily run", () => {
     vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
   };
 
-  it("runs for the scheduler with only WORK_ENABLED and WORK_SHIP_PATH_ENABLED on, within its own 20 seconds", async () => {
+  it("runs for the scheduler with only WORK_ENABLED and WORK_SHIP_PATH_ENABLED on, within its own 30 seconds", async () => {
     on();
     const before = Date.now();
     const res = await POST(machine());
@@ -1032,7 +1032,7 @@ describe("the lifecycle tick with How you ship's daily run", () => {
     expect(await res.json()).toEqual({ ok: true, mode: "all_tenants", shipPath: { regions: 2, repos: 1, tasks: 6, failed: 1, left: 0 } });
     expect(delivery.runDeliveryLane).not.toHaveBeenCalled();
     const [{ deadlineMs }] = shipPath.runShipPathLane.mock.calls[0] as unknown as [{ deadlineMs: number }];
-    expect(deadlineMs - before).toBeLessThanOrEqual(20_000 + 50);
+    expect(deadlineMs - before).toBeLessThanOrEqual(30_000 + 50);
     expect(tickLines().some((line) => /^\[tick\] ship-path \d+ms repos=1 tasks=6 failed=1 left=0$/.test(line))).toBe(true);
   });
 

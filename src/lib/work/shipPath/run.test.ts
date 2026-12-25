@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkTask, getWorkShipPath, TenantValidationError, WORK_LOG, WORK_SHIP_PATHS, WORK_TASKS, writeWorkShipPath, type WorkStores } from "@/lib/tenant";
 import { LOOP_LANE, moveShipLane, readShipLane, SHIP_LANE_DOC_ID } from "@/lib/tenant/loopLane";
+import { watchQueriesAtOnce } from "@/lib/tenant/testing/countReads";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Region } from "@/lib/types/tenant";
@@ -105,7 +106,8 @@ const pulls = (...ns: number[]): ShipGithubRead => ({
   ok: true,
   from: null,
   checks: [{ branch: "main", names: ["Release build"] }],
-  pulls: ns.flatMap((n) => [pull(n, `feat/work-${n}`, "dev", `${DAY}T10:00:00.000Z`, `${DAY}T09:00:00.000Z`), pull(500 + n, `promote/dev-${n}`, "main", `${DAY}T14:00:00.000Z`, `${DAY}T13:00:00.000Z`)]),
+  // A promotion for each: the first one's at 10:20, and the rest in the afternoon.
+  pulls: ns.flatMap((n, i) => [pull(n, `feat/work-${n}`, "dev", `${DAY}T10:00:00.000Z`, `${DAY}T09:00:00.000Z`), pull(500 + n, `promote/dev-${n}`, "main", `${DAY}T${i ? "14:00" : "10:20"}:00.000Z`, `${DAY}T${i ? "13:00" : "10:15"}:00.000Z`, [n])]),
 });
 
 const readGithub: ReadShipGithub = async (_run, input) => {
@@ -183,8 +185,8 @@ describe("the daily run", () => {
     expect(await run()).toEqual({ regions: 2, repos: 1, tasks: 2, failedReads: 0, left: 0, regionsSkipped: [] });
     expect(await steps()).toEqual(["pull_request 2/2", "merged dev 2/2", "promoted main 2/2"]);
     expect(await pathOf()).toMatchObject({ foldedDay: DAY, pathAt: NOW.toISOString(), github: { readAt: NOW.toISOString(), why: null }, checks: [{ branch: "main", names: ["Release build"] }] });
-    // GitHub is asked back to the oldest merge, through the tasks' own brands, newest first.
-    expect(asked).toEqual([{ repo: REPO, readAs: [expect.objectContaining({ brandId: LUMEN_US }), expect.objectContaining({ brandId: LUMEN_US })], since: `${DAY}T10:00:00.000Z`, deadlineMs: NOW.getTime() + 20_000 }]);
+    // GitHub is asked for a month at least, through the tasks' own brands, newest first.
+    expect(asked).toEqual([{ repo: REPO, readAs: [expect.objectContaining({ brandId: LUMEN_US }), expect.objectContaining({ brandId: LUMEN_US })], since: "2026-10-25T00:00:00.000Z", deadlineMs: NOW.getTime() + 20_000 }]);
     expect(await readShipLane(control)).toEqual({ days: { us: DAY, eu: DAY } });
 
     // Ten minutes later there is nothing behind: the bookmark is the only read.
@@ -203,9 +205,18 @@ describe("the daily run", () => {
     said(t, "2026-11-26T08:00:00.000Z", { step: "deployed", where: "Vizzy", by: "agent" });
     const later = new Date("2026-11-27T12:10:00.000Z");
     expect(await run({ now: () => later })).toMatchObject({ repos: 1, tasks: 1 });
-    expect((await pathOf())!.tasks.find((x) => x.id === t.id)!.facts.map((f) => `${f.kind} ${f.from}`)).toEqual(["pull_request delivery", "merged delivery", "promoted github", "deployed log"]);
+    expect((await pathOf())!.tasks.find((x) => x.id === t.id)!.facts.map((f) => `${f.kind} ${f.from}`)).toEqual(["pull_request delivery", "merged delivery", "deployed log", "promoted github"]);
     expect(await pathOf()).toMatchObject({ foldedDay: "2026-11-26" });
     expect(asked).toHaveLength(2);
+  });
+
+  it("asks GitHub back to its tasks' oldest merge, where that is more than a month ago", async () => {
+    const l = link(1);
+    const t = await add({ typedLinks: [l], delivery: line([mergedLine(l, "2026-10-20T10:00:00.000Z")]) });
+    moved(t, `${DAY}T10:00:00.000Z`, "in_this_copy", 1);
+    await shipped(2, `${DAY}T10:30:00.000Z`);
+    await run();
+    expect(asked.map((a) => a.since)).toEqual(["2026-10-20T10:00:00.000Z"]);
   });
 
   it("reads the days it missed in one pass, and changes nothing by reading one twice", async () => {
@@ -213,7 +224,6 @@ describe("the daily run", () => {
     await shipped(2, `${DAY}T10:30:00.000Z`);
     await moveShipLane("us", "2026-11-21", control);
     expect(await run()).toMatchObject({ repos: 1, tasks: 2 });
-    expect(asked.map((a) => a.since)).toEqual(["2026-11-22T10:00:00.000Z"]);
     const once = await pathOf();
     // The bookmark lost, as if the write had failed: the repo already holds the day.
     forgetBookmark();
@@ -234,7 +244,7 @@ describe("the daily run", () => {
   it("keeps each region's own, and one that doesn't answer waits for the next run alone", async () => {
     await shipped(1, `${DAY}T10:00:00.000Z`);
     await shipped(2, `${DAY}T10:30:00.000Z`);
-    for (const n of [3, 4]) await shipped(n, `${DAY}T11:00:00.000Z`, { region: "eu", brandId: LUMEN_EU, addedFrom: LUMEN_EU });
+    for (const n of [3, 4]) await shipped(n, `${DAY}T1${n - 3}:00:00.000Z`, { region: "eu", brandId: LUMEN_EU, addedFrom: LUMEN_EU });
     const down = { regionDb: (r: Region) => (r === "eu" ? failingFirestore(eu, { collections: [WORK_LOG] }) : dbOf(r)) } as Partial<ShipLaneDeps>;
     expect(await run(down)).toMatchObject({ regions: 1, repos: 1, regionsSkipped: ["eu"] });
     expect(await readShipLane(control)).toEqual({ days: { us: DAY } });
@@ -392,14 +402,23 @@ describe("a run that can't finish", () => {
     expect(await run({ regions: ["us"], clock: () => clock })).toMatchObject({ regions: 1, repos: 0, left: 1 });
     expect([asked, us.dump(WORK_SHIP_PATHS), await readShipLane(control)]).toEqual([[], [], { days: {} }]);
     us.getFails = undefined;
-    expect(await run()).toMatchObject({ regions: 2, repos: 1, left: 0 });
+    // A busy repo's read takes up to 10 seconds: cut short, it would say less until a task there moved again.
+    for (const [left, repos] of [[9_999, 0], [10_000, 1]] as const) {
+      clock = NOW.getTime();
+      us.getFails = (collection) => {
+        if (collection === WORK_SHIP_PATHS) clock = NOW.getTime() + 20_000 - left;
+        return false;
+      };
+      expect(await run({ regions: ["us"], clock: () => clock }), String(left)).toMatchObject({ repos, left: 1 - repos });
+    }
   });
 
   it("starts from another region and another organisation each time, so none always waits behind the same slow one", async () => {
-    await shipped(1, `${DAY}T10:00:00.000Z`);
-    await shipped(1, `${DAY}T10:00:00.000Z`, { organisationId: OTHER_ORG, brandId: FERNHILL, addedFrom: FERNHILL });
-    /** The region read first, and the organisation GitHub is asked for first, when one uses up the run. */
+    /** The region read first, and the organisation GitHub is asked for first, when one uses up the run. Each time as if for the first time. */
     const first = async (minutes: number) => {
+      us = new FakeFirestore();
+      await shipped(1, `${DAY}T10:00:00.000Z`);
+      await shipped(1, `${DAY}T10:00:00.000Z`, { organisationId: OTHER_ORG, brandId: FERNHILL, addedFrom: FERNHILL });
       forgetBookmark();
       const now = new Date(NOW.getTime() + minutes * 60_000);
       let clock = now.getTime();
@@ -415,12 +434,18 @@ describe("a run that can't finish", () => {
           return { ok: false, why: "error" };
         },
       }, now.getTime() + 20_000);
-      for (const row of us.dump(WORK_SHIP_PATHS)) us.seed(WORK_SHIP_PATHS, String(row.id), { foldedDay: "2026-11-01" });
-      return [regions[0], orgs];
+      return [regions.find((r) => r !== "asia"), orgs];
     };
     const runs = [await first(0), await first(10)];
     expect(new Set(runs.map(([region]) => region))).toEqual(new Set(["us", "eu"]));
     expect(runs.map(([, orgs]) => orgs)).toEqual(expect.arrayContaining([[ORG], [OTHER_ORG]]));
+  });
+
+  it("reads the Log's days 8 at a time, so a month of them fits in one run", async () => {
+    await shipped(1, `${DAY}T10:00:00.000Z`);
+    const log = watchQueriesAtOnce(us, WORK_LOG);
+    expect(await run({ regions: ["us"], regionDb: ((r: Region) => (r === "us" ? log.db : dbOf(r))) as ShipLaneDeps["regionDb"] })).toMatchObject({ regions: 1, repos: 1 });
+    expect(log.most()).toBe(SHIP_LANE.AT_ONCE);
   });
 
   it("does the repos it has time for, and only the others next time", async () => {
@@ -463,6 +488,38 @@ describe("a run that can't finish", () => {
     brand(LUMEN_US, ORG, [REPO.repo], { rootDomain: 42 });
     said(await add(), "2026-11-25T10:00:00.000Z", { step: "released", where: "npm" });
     expect(await run({ now: () => new Date("2026-11-26T12:10:00.000Z") })).toMatchObject({ repos: 0, left: 0 });
+  });
+
+  it("waits too when where a brand's Work is kept didn't answer", async () => {
+    brand("ten_solo", ORG, [REPO.repo], { organisationId: null });
+    said(await add({ organisationId: "org_ten_solo", brandId: "ten_solo", addedFrom: "ten_solo" }), `${DAY}T10:00:00.000Z`, { step: "released", where: "npm" });
+    control.getFails = (collection, id) => collection === "organisations" && id === "org_ten_solo";
+    expect(await run()).toMatchObject({ repos: 0, left: 1 });
+    control.getFails = undefined;
+    expect(await run()).toMatchObject({ repos: 1, left: 0 });
+    expect((await pathOf(REPO, "us", "org_ten_solo"))!.tasks).toHaveLength(1);
+  });
+
+  it("keeps the last path when the brand it reads GitHub through didn't answer: that is no answer, not a missing connection", async () => {
+    await shipped(1, `${DAY}T10:00:00.000Z`);
+    await shipped(2, `${DAY}T10:30:00.000Z`);
+    await run();
+    const first = (await pathOf())!;
+    await shipped(3, "2026-11-25T09:00:00.000Z");
+    control.getFails = (collection, id) => collection === "tenants" && id === LUMEN_US;
+    expect(await run({ now: () => new Date("2026-11-26T12:10:00.000Z"), readGithub: undefined, app: null })).toMatchObject({ repos: 1, failedReads: 1 });
+    expect(await pathOf()).toMatchObject({ path: first.path, pathAt: first.pathAt, github: { why: "error" } });
+  });
+
+  it("comes back to a repo whose write failed, and moves no bookmark past it", async () => {
+    await shipped(1, `${DAY}T10:00:00.000Z`);
+    us.onBeforeCommit = () => {
+      throw new Error("unavailable");
+    };
+    expect(await run({ regions: ["us"] })).toMatchObject({ repos: 0, left: 1 });
+    expect(await readShipLane(control)).toEqual({ days: {} });
+    us.onBeforeCommit = undefined;
+    expect(await run({ regions: ["us"] })).toMatchObject({ repos: 1, left: 0 });
   });
 
   it("goes on past a repo whose name is too long to keep, and learns the others", async () => {

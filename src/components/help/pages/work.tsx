@@ -102,7 +102,7 @@ const STAMP_LINE = stampLine(76);
 const SLOW_DOWN_LINE = slowDownLine("14:20");
 
 /** How you ship's words for a made-up team that carries dev on to main (Work task 63), each built as the card builds it. */
-const SHIP_STEP: ShipPathStep = { kind: "promoted", where: "main", head: "dev", here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] };
+const SHIP_STEP: ShipPathStep = { kind: "promoted", where: "main", heads: ["dev"], here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] };
 const SHIP_STEP_NAME = `${shipStepWords(SHIP_STEP).charAt(0).toUpperCase()}${shipStepWords(SHIP_STEP).slice(1)}`;
 const SHIP_END = shipEndWords({ toEnd: { hours: 26, tasks: 9, branch: null } });
 const SHIP_NEXT = nextShipWords(SHIP_STEP, "25 Nov");
@@ -1141,11 +1141,14 @@ function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKey
         </li>
         {workDelivery ? (
           <li>
-            <strong>{SHIP_COPY.checks}</strong> names the checks GitHub runs on merges into that branch and no other, such as a
-            release build.
+            <strong>{SHIP_COPY.checks}</strong> names the checks GitHub ran on the last few merges into that branch and on no other
+            branch&apos;s, such as a release build. The same check may also run on pull requests.
           </li>
         ) : null}
-        <li>A step shows once {SHIP_LIMITS.minTasks} tasks took it, so one odd day never reads as how you ship.</li>
+        <li>
+          A step shows once {SHIP_LIMITS.minTasks} tasks took it{workDelivery ? `, and a promotion once there were ${SHIP_LIMITS.minTasks} of them` : ""}, so
+          one odd day never reads as how you ship.
+        </li>
       </UL>
 
       <H3>Where the steps come from</H3>
@@ -1153,18 +1156,23 @@ function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKey
         {workDelivery ? (
           <>
             <li>
-              GitHub: the pull requests your tasks link, and the merges that carry one branch on into another. Work reads them
-              with the same read only access as <Open href="/help/work#delivery">Delivery</Open>.
+              GitHub: the pull requests your tasks link, and the repo&apos;s other merged ones, such as dev into main. Work compares
+              the ids of the commits in those with your tasks&apos; merges, so it says a task went on only when its merge was in
+              one. It knows the branches by their usual names, such as main, staging or production, and leaves out what it
+              can&apos;t tell: main into staging shows only when staging goes on to a production branch, as it may be there to try
+              things. It reads them with the same read only access as <Open href="/help/work#delivery">Delivery</Open>, and never
+              your code.
             </li>
             <li>This copy of YouGrow, for its own repo only: when the code gets here, and when the switches a task names go on.</li>
           </>
         ) : null}
         {workKeys ? (
           <li>
-            The Log, for what GitHub can&apos;t show, such as a deploy from a laptop or a package published. A coding agent names
-            the step in its Log entry, and Today shows it under In flight, such as &quot;{SHIP_LOGGED}&quot;, until its workstream
-            is done. The agent can leave the step out: the entry is kept the same, and Work can&apos;t learn that step. A step
-            belongs to the repo of the pull request the task linked last or, with none linked, to its brand&apos;s only repo.
+            The Log, for what GitHub can&apos;t show, such as a deploy from a laptop, a package published or a branch with a name
+            of your own. A coding agent names the step in its Log entry, and Today shows it under In flight, such as &quot;
+            {SHIP_LOGGED}&quot;, until that workstream&apos;s next entry or until it is done. The agent can leave the step out: the
+            entry is kept the same, and Work can&apos;t learn that step. A step belongs to the repo of the pull request the task
+            linked last or, with none linked, to its brand&apos;s only repo.
           </li>
         ) : null}
       </UL>

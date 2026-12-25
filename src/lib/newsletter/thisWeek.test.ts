@@ -4,15 +4,15 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
 import { issueBroadcastOf, issueStateOf, lastSentOf, loadThisWeek, whatsNewProductsOf } from "./thisWeek";
 import { normalizeNewsletterSettings } from "./settings";
-import { seedNewsletter, seedProgramme } from "./testing/seed";
-import { THIS_WEEK_WORDS, issueSendError } from "./words";
+import { seedClipping, seedNewsletter, seedProgramme } from "./testing/seed";
+import { ISSUE_GAP_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const ctxA: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_a", role: "admin" } as TenantContext;
 const CLOCK = () => new Date("2026-12-23T10:00:00.000Z");
 const PLAN_ID = "issue_2026-12-21";
 
-function plan(id: string, body: string, status = "generated") {
+function plan(id: string, body: string, status = "generated", warnings: string[] = []) {
   return ContentPlanSchema.parse({
     id,
     tenantId: "ten_A",
@@ -22,7 +22,7 @@ function plan(id: string, body: string, status = "generated") {
     scope: {},
     knowledge: {},
     topology: { hubChannel: "newsletter" },
-    graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "Hub: Newsletter", position: { x: 0, y: 0 }, body, status }], edges: [] },
+    graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "Hub: Newsletter", position: { x: 0, y: 0 }, body, status, warnings }], edges: [] },
     createdAt: "2026-12-21T09:00:00.000Z",
     updatedAt: "2026-12-21T09:00:00.000Z",
   });
@@ -86,6 +86,7 @@ describe("the This week page's states", () => {
       ...Object.values(THIS_WEEK_WORDS).map((v) => (typeof v === "function" ? (v as (a: string, b: string) => string)("Hello", "23 Dec 2026") : v)),
       ...["already_sent", "issue_not_ready", "too_far_ahead", "already_sending", "not_scheduled", "invalid_input", "forbidden", "no_newsletter", "newsletter_nobody", undefined].map(issueSendError),
     ];
+    texts.push(...[null, 0, 1, 4].flatMap((n) => [true, false].map((first) => THIS_WEEK_WORDS.clippings(n, first))), ...[1, 2].map(THIS_WEEK_WORDS.wordless));
     for (const t of texts) expect([...dashesIn(t), ...aiTellsIn(t)], t).toEqual([]);
     expect(issueSendError("newsletter_nobody")).toContain("Nobody is on the sign-up lists");
   });
@@ -121,17 +122,40 @@ describe("loading This week", () => {
       reach: { listCount: 1, people: null },
       canSend: true,
     });
-    expect(empty!.chips[0]).toBe("Opening");
+    // Until it is written: the sections switched on, and what the opening has to go on.
+    expect(empty).toMatchObject({ chips: ["Opening", "From the blog"], leftOut: [], clippings: { count: 0, wordless: 0, firstIssue: true } });
 
     db.seed("workspaces/ws_nl/content_plans", PLAN_ID, plan(PLAN_ID, "# This week at Acme\n\nHello all."));
     db.seed("broadcasts", "b_1", { tenantId: "ten_A", ...bc("b_1", { status: "failed", lastError: "newsletter_nobody" }), campaignId: null });
     db.seed("broadcasts", "b_0", { tenantId: "ten_A", ...bc("b_0", { status: "sent", sentAt: "2026-12-14T09:00:00.000Z", sourcePlanId: "issue_2026-12-14" }), campaignId: null });
     const written = await loadThisWeek({ ...ctxA, role: "member" } as TenantContext, { id: "ws_nl" }, deps(db));
     expect(written).toMatchObject({
-      issue: { kind: "written", subject: "This week at Acme" },
+      issue: { kind: "written", subject: "This week at Acme", snippet: "Hello all." },
+      clippings: null,
       broadcast: { id: "b_1", status: "failed", lastError: "newsletter_nobody" },
       lastSent: { subject: "Subject b_0" },
       canSend: false,
     });
+  });
+
+  it("shows the sections the written issue really holds, and why each other one was left out", async () => {
+    const db = seeded();
+    const body = "# Hi\n\nHello.\n\n## From the blog\n\n[How we price](https://acme.example.com/blog/pricing)";
+    db.seed("workspaces/ws_nl/content_plans", PLAN_ID, plan(PLAN_ID, body, "generated", ["whats_new_none_approved"]));
+    expect(await loadThisWeek(ctxA, { id: "ws_nl" }, deps(db))).toMatchObject({ chips: ["Opening", "From the blog"], leftOut: [ISSUE_GAP_WORDS.whats_new_none_approved] });
+    // A person took the section out by hand: it isn't claimed any more.
+    db.seed("workspaces/ws_nl/content_plans", PLAN_ID, plan(PLAN_ID, "# Hi\n\nHello."));
+    expect(await loadThisWeek(ctxA, { id: "ws_nl" }, deps(db))).toMatchObject({ chips: ["Opening"], leftOut: [] });
+  });
+
+  it("says what the opening will be written from, and what stopped an issue with nothing in it", async () => {
+    const db = seeded();
+    db.seed("broadcasts", "b_0", { tenantId: "ten_A", ...bc("b_0", { status: "sent", sentAt: "2026-12-14T09:00:00.000Z", createdAt: "2026-12-14T08:00:00.000Z", sourcePlanId: "issue_2026-12-14" }), campaignId: null });
+    db.seed("workspaces/ws_nl/content_plans", PLAN_ID, plan(PLAN_ID, "", "empty", ["opening_no_clippings", "from_blog_none_live"]));
+    const none = await loadThisWeek(ctxA, { id: "ws_nl" }, deps(db));
+    expect(none).toMatchObject({ issue: { kind: "laid_out" }, leftOut: [ISSUE_GAP_WORDS.opening_no_clippings, ISSUE_GAP_WORDS.from_blog_none_live], clippings: { count: 0, firstIssue: false } });
+    seedClipping(db, "ten_A", "ws_nl", "c1");
+    seedClipping(db, "ten_A", "ws_nl", "c2", { text: null, url: "https://acme.example.com" });
+    expect(await loadThisWeek(ctxA, { id: "ws_nl" }, deps(db))).toMatchObject({ clippings: { count: 1, wordless: 1, firstIssue: false } });
   });
 });

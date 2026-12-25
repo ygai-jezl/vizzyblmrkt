@@ -9,6 +9,7 @@ import { CHANNELS, channelLabel, formatLabel } from "@/lib/content/channels";
 import { CORE_ANGLES, frameworkLabel } from "@/lib/content/frameworks";
 import { EMAIL_FRAMEWORKS } from "@/lib/content/emailFrameworks";
 import type { ContentNode } from "@/lib/types/contentPlan";
+import { warningTexts } from "@/lib/newsletter/gaps";
 import {
   SOCIAL_ASPECTS,
   SOCIAL_IMAGE_STYLES,
@@ -102,6 +103,7 @@ export function ContentNodeInspector({
   const onChannel = templates.filter((t) => t.channel === node.channel);
   const others = templates.filter((t) => t.channel !== node.channel);
   const isEmail = node.type === "email";
+  const warnings = warningTexts(node);
   const isStructural =
     node.type === "trigger" || node.type === "wait" || node.type === "condition";
   // Only spokes/promos atomize upstream content — the hub is the root, so it can't be
@@ -450,9 +452,11 @@ export function ContentNodeInspector({
         />
       ) : null}
 
-      {node.warnings.length ? (
-        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50/60 p-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
-          ⚠ {node.warnings.join(", ")}
+      {warnings.length ? (
+        <div className="mb-4 space-y-1 rounded-md border border-amber-200 bg-amber-50/60 p-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+          {warnings.map((w) => (
+            <p key={w}>⚠ {w}</p>
+          ))}
         </div>
       ) : null}
 

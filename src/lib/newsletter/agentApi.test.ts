@@ -3,6 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { AGENT_WORDS, agentNewsletter } from "./agentApi";
 import { seedBrand, seedNewsletter } from "./testing/seed";
+import { ISSUE_GAP_WORDS } from "./words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const ctxA = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_a" } as TenantContext;
@@ -60,7 +61,7 @@ describe("get_newsletter", () => {
         { kind: "from_blog", on: true },
       ],
       whatsNew: { heading: "Shipped", products: [{ id: "pcn_a", name: "Example App", ticked: true, whatsNewOn: true }] },
-      thisWeek: { week: "week of 21 Dec 2026", planId: "issue_2026-12-21", issue: { state: "none" }, send: null },
+      thisWeek: { week: "week of 21 Dec 2026", planId: "issue_2026-12-21", issue: { state: "none", leftOut: [], openingFrom: "No clippings yet, so the opening is yours to write. Save some first and it's written from them." }, send: null },
       lastSent: null,
     });
     expect(Object.keys(body.meanings as object).sort()).toEqual(["listPeople", "newsletterReach"]);
@@ -68,6 +69,32 @@ describe("get_newsletter", () => {
     expect(sizes).toHaveBeenCalledTimes(1);
     // Never another brand's list.
     expect(JSON.stringify(body)).not.toContain("cmp_x");
+  });
+
+  it("says what the written issue holds and what was left out, apart from the sections switched on", async () => {
+    const db = seeded();
+    db.seed("workspaces/ws_nl/content_plans", "issue_2026-12-21", {
+      id: "issue_2026-12-21",
+      tenantId: "ten_A",
+      workspaceId: "ws_nl",
+      name: "Acme weekly, week of 21 Dec 2026",
+      strategy: { objective: "newsletter_signups" },
+      scope: {},
+      knowledge: {},
+      topology: { hubChannel: "newsletter" },
+      graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "This week's issue", position: { x: 0, y: 0 }, body: "LABEL\n\n# Bakers sell out by ten\n\nHello.", status: "generated", warnings: ["whats_new_none_approved", "from_blog_none_live"] }], edges: [] },
+      createdAt: "2026-12-21T09:00:00.000Z",
+      updatedAt: "2026-12-21T09:00:00.000Z",
+    });
+    const body = (await agentNewsletter(ctxA, deps(db))).body as { thisWeek: { issue: unknown }; sectionsNote: string };
+    expect(body.thisWeek.issue).toEqual({
+      state: "written",
+      subject: "Bakers sell out by ten",
+      snippet: "Hello.",
+      holds: ["Opening"],
+      leftOut: [ISSUE_GAP_WORDS.whats_new_none_approved, ISSUE_GAP_WORDS.from_blog_none_live],
+    });
+    expect(body.sectionsNote).toBe(AGENT_WORDS.sections);
   });
 
   it("leaves the counts out, and says why, when Mailchimp isn't connected", async () => {

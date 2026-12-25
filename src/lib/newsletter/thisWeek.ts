@@ -2,12 +2,17 @@ import { forTenant } from "@/lib/tenant";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { listReadyHubs, type ReadyHub } from "@/lib/distribute/weeklyHubs";
+import { metaSnippet } from "@/components/admin/workspace/create/preview/contentPreviewHelpers";
 import type { Broadcast } from "@/lib/types/broadcast";
 import type { ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { getNewsletter, type NewsletterApiDeps, type NewsletterView } from "./adminApi";
 import { reachOf, sectionChips } from "./form";
+import { issueClippings } from "./clippings";
+import { openGaps, sectionsIn } from "./gaps";
+import { issueHead } from "./head";
 import { issueHref, issuePlanId, issueWeek, weekOf } from "./issue";
+import { ISSUE_GAP_WORDS, SECTION_WORDS } from "./words";
 
 /**
  * The newsletter's This week page (Work task 57): this week's issue and where it is, who gets it,
@@ -76,7 +81,12 @@ export interface ThisWeekView {
   broadcast: IssueBroadcastView | null;
   lastSent: { subject: string; sentAt: string } | null;
   reach: { listCount: number; people: number | null };
+  /** The sections switched on in Settings, or, once the issue is written, the ones it really holds. */
   chips: string[];
+  /** What was left out of the issue and why, in plain words. */
+  leftOut: string[];
+  /** What the opening will be written from, until the issue is written: null then, and `count` null when the clippings can't be read. */
+  clippings: { count: number | null; wordless: number; firstIssue: boolean } | null;
   whatsNew: Array<{ id: string; name: string }>;
   /** Only admins send or schedule; members can still write the issue. */
   canSend: boolean;
@@ -110,20 +120,28 @@ export async function loadThisWeek(
     broadcasts.find({ where: [["newsletterId", "==", nl.id]], limit: SENT_LOOKBACK }).catch(() => []),
   ]);
   const hub = plan ? (listReadyHubs([plan])[0] ?? null) : null;
+  // The piece itself, written or not: what was left out is kept on it.
+  const piece = plan?.graph.nodes.find((n) => (hub ? n.id === hub.nodeId : n.type === "hub" && n.channel === "newsletter")) ?? null;
+  const heading = nl.settings.whatsNew.heading;
+  const read = hub ? null : await issueClippings(ctx, { newsletterId: nl.id, planId, broadcasts: recent }, deps.db);
+  const settingChips = sectionChips(nl.settings, view.products);
 
   return {
     newsletter: { id: nl.id, name: nl.name },
     weekLabel: weekOf(week),
     planId,
     href: issueHref(nl.id, planId),
-    issue: issueStateOf(plan, hub),
+    // The snippet is the opening's: the headline is already the line above it.
+    issue: issueStateOf(plan, hub && piece ? { subject: hub.subject, snippet: metaSnippet(issueHead(piece.body).rest || piece.body) } : null),
     broadcast: issueBroadcastOf(forIssue, nl.id, planId),
     lastSent: lastSentOf(recent, nl.id),
     reach: (() => {
       const r = reachOf(nl.settings.lists, view.launches);
       return { listCount: r.listCount, people: view.counts.ok ? r.people : null };
     })(),
-    chips: sectionChips(nl.settings, view.products),
+    chips: hub && piece ? sectionsIn(piece, nl.settings).map((k) => settingChips.find((c) => c.startsWith(SECTION_WORDS[k].label)) ?? SECTION_WORDS[k].label) : settingChips,
+    leftOut: piece ? openGaps(piece, heading).map((g) => ISSUE_GAP_WORDS[g]) : [],
+    clippings: hub ? null : { count: read ? read.items.length : null, wordless: read?.wordless ?? 0, firstIssue: !read?.since },
     whatsNew: whatsNewProductsOf({ products: view.products, newsletter: nl }),
     canSend: ctx.role === "admin",
   };

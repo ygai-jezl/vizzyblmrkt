@@ -13,7 +13,7 @@ import { appendPatternVersion } from "@/lib/tenant/patternVersions";
 import type { WhatsNewDraft, WhatsNewKind } from "@/lib/types/whatsNew";
 import { choicesOf } from "./adminApi";
 import { draftWhatsNew, type DraftInput } from "./draft";
-import { changedTicks } from "./picks";
+import { changedTicks, pickRows } from "./picks";
 import type { ReadPull } from "./read";
 import { approveDraft } from "./store";
 
@@ -83,6 +83,8 @@ async function taught(): Promise<string[]> {
   const pairs = await WHATS_NEW_PICKS_LOOP.readPairs(A, SCOPE, db);
   return (await WHATS_NEW_PICKS_LOOP.prepare(A, pairs, db)).shown.map((s) => `${s.draft}\n---\n${s.sent}`);
 }
+/** How many of a draft's ticks teach something. */
+const taughtTicks = (d: WhatsNewDraft): number => pickRows(d).filter((r) => r.changed).length;
 /** The week's counts, by version. */
 const counted = async () => (sumWeek(db, "ten_A", loopWeekOf(at(0))) as { c?: Record<string, Record<string, Record<string, unknown>>> }).c?.[SCOPE]?.whats_new_pulls ?? {};
 
@@ -126,10 +128,32 @@ describe("a tick is read against the draft it was made on", () => {
     for (const [i, sorts] of [{ ...SORTED, [RESET]: { kind: "improvement" } } as Sorts, null].entries()) {
       const second = await draft(i + 1, [RESET, CSV], sorts, { input: from(first, { [RESET]: "in" }) });
       expect(second.pulls.find((p) => p.key === key(RESET)), String(i)).toMatchObject({ ticked: "in", written: true });
+      expect(taughtTicks(second), String(i)).toBe(0);
       expect(changedTicks(second), String(i)).toBe(0);
-      // Nor does the draft after that one, once the sorter says what it did at first.
-      expect(changedTicks(await draft(i + 1.5, [RESET, CSV], SORTED, { input: from(second) })), String(i)).toBe(0);
+      // Nor does the draft after that one, once the sorter says what it did at first. The tick goes against that answer all the same.
+      const third = await draft(i + 1.5, [RESET, CSV], SORTED, { input: from(second) });
+      expect(taughtTicks(third), String(i)).toBe(0);
+      expect(changedTicks(third), String(i)).toBe(1);
     }
+  });
+
+  it("counts a tick against this sort's own answer as a change, though it can't say what it was chosen over", async () => {
+    await learned(1, "Leave out changes to the admin pages.");
+    const first = await draft(0, [RESET, CSV]);
+    // Something else this time, and out again: the tick still says the sorter was wrong.
+    const internal: Sorts = { ...SORTED, [RESET]: { kind: "internal" } };
+    const second = await draft(1, [RESET, CSV], internal, { input: from(first, { [RESET]: "in" }) });
+    const reset = second.pulls.find((p) => p.key === key(RESET))!;
+    expect(reset).toMatchObject({ kind: "internal", ticked: "in", written: true, overruled: true });
+    expect(reset).not.toHaveProperty("byDefault");
+    await approve(second, 2);
+    expect(await taught()).toEqual([]);
+    const byVersion = (await counted()) as Record<string, Record<string, Record<string, number>>>;
+    expect(Object.values(byVersion.v1!)).toEqual([{ made: 1, edited: 1 }]);
+    // Told it's an improvement as well, that kind's own rule already writes about it, so the tick changes nothing.
+    const kinds = await draft(3, [RESET, CSV], internal, { input: from(first, { [RESET]: "in" }, { [RESET]: "improvement" }) });
+    expect(kinds.pulls.find((p) => p.key === key(RESET))).not.toHaveProperty("overruled");
+    expect(changedTicks(kinds)).toBe(0);
   });
 
   it("teaches nothing from one that waited on a rule, once sorting again no longer says it waits", async () => {
@@ -139,6 +163,7 @@ describe("a tick is read against the draft it was made on", () => {
     // On now, they say, and this time the sorter neither marks it off nor groups the two.
     const second = await draft(1, [INVITE, EMAILS, CSV], SORTED, { input: from(first, { [INVITE]: "in", [EMAILS]: "in" }) });
     expect(second.pulls.map((p) => [p.title, p.ticked, p.written])).toEqual(expect.arrayContaining([[INVITE, "in", true], [EMAILS, "in", true]]));
+    expect(taughtTicks(second)).toBe(0);
     expect(changedTicks(second)).toBe(0);
   });
 

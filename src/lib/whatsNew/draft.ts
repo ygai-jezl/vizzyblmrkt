@@ -160,9 +160,15 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const verdicts = mergeVerdicts(cands, analysis, coded, kinds);
   // The sorter's stamp only when it sorted them all: with some left for a person, a tick isn't over its answer.
   const pullsStamp = analysis.sorted ? stamped(learnedPicks?.stamp) : null;
-  const defaults = isPicksKeptEnabled()
-    ? defaultsChosenOver(defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded), cands, { ...input, ticks, kinds }, { verdicts: analysis.verdicts, stamp: pullsStamp })
-    : null;
+  const ownDefaults = isPicksKeptEnabled() ? defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded) : null;
+  const defaults = ownDefaults ? defaultsChosenOver(ownDefaults, cands, { ...input, ticks, kinds }, { verdicts: analysis.verdicts, stamp: pullsStamp }) : null;
+  // A tick that can't be read against what it was chosen over may still go against this sort's own answer.
+  const overruled = (c: Candidate): boolean => {
+    const tick = ticks[keyOf(c)];
+    const own = ownDefaults?.get(c.ref);
+    if (!tick || own === undefined || defaults?.has(c.ref) || coded.get(keyOf(c))) return false;
+    return (tick === "in") !== (kinds[keyOf(c)] ? writtenByDefault(verdicts.get(c.ref)!.verdict) : own);
+  };
 
   // 4. Write what code chose, then check its meaning.
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
@@ -187,7 +193,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const keyOfRef = new Map(cands.map((c) => [c.ref, keyOf(c)]));
   const writtenRefs = new Set(changes.flatMap((c) => c.refs));
   const pulls: WhatsNewDraftPull[] = [
-    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref), defaults?.get(c.ref))),
+    ...cands.map((c) => ({ ...draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref), defaults?.get(c.ref)), ...(overruled(c) ? { overruled: true } : {}) })),
     // One a person ticked out that newer ones pushed past 150 keeps the default they chose over.
     ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null, defaults && ticks[keyOf(p)] ? defaultsThen(input).get(keyOf(p)) : undefined)),
   ];

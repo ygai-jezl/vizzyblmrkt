@@ -53,20 +53,30 @@ export interface PickRow {
  *
  * A kind a person set is a fact, so the default beside their tick is the rule for that kind.
  */
-export function pickRows(draft: Pick<WhatsNewDraft, "pulls" | "groups" | "ai" | "lines">): PickRow[] {
-  const pulls = draft.pulls ?? [];
-  const waits = waitingOn(draft);
-  const inLines = new Set((draft.lines ?? []).flatMap((l) => l.pulls ?? []));
-  const takenOut = new Set((draft.ai ?? []).flatMap((l) => l.pulls ?? []).filter((k) => !inLines.has(k)));
-  return pulls.flatMap((pull) => {
-    if (pull.byDefault === undefined || pull.sortedBy === "code" || isUnanswered(pull.reason) || waits.has(pull.key) || takenOut.has(pull.key)) return [];
+export function pickRows(draft: Picked): PickRow[] {
+  return sorted(draft).flatMap((pull) => {
+    if (pull.byDefault === undefined) return [];
     const before = pull.sortedBy === "person" ? writtenByDefault(pull) : pull.byDefault;
     const after = pull.written;
     return [{ pull, before, after, changed: before !== after && pull.ticked === (after ? "in" : "out") }];
   });
 }
 
-/** How many ticks a person changed on a draft: none means it was taken as offered. */
-export function changedTicks(draft: Pick<WhatsNewDraft, "pulls" | "groups" | "ai" | "lines">): number {
-  return pickRows(draft).filter((r) => r.changed).length;
+type Picked = Pick<WhatsNewDraft, "pulls" | "groups" | "ai" | "lines">;
+
+/** The pull requests the sorter put in or out itself, whose line, if they have one, nobody took out. */
+function sorted(draft: Picked): WhatsNewDraftPull[] {
+  const waits = waitingOn(draft);
+  const inLines = new Set((draft.lines ?? []).flatMap((l) => l.pulls ?? []));
+  const takenOut = new Set((draft.ai ?? []).flatMap((l) => l.pulls ?? []).filter((k) => !inLines.has(k)));
+  return (draft.pulls ?? []).filter((p) => p.sortedBy !== "code" && !isUnanswered(p.reason) && !waits.has(p.key) && !takenOut.has(p.key));
+}
+
+/**
+ * How many of a draft's ticks go against the sorting, for what approving it counts: none means it was
+ * taken as offered. One that goes against this draft's own sorting alone (`overruled`) is one too,
+ * though what it was chosen over isn't known, so it teaches nothing.
+ */
+export function changedTicks(draft: Picked): number {
+  return pickRows(draft).filter((r) => r.changed).length + sorted(draft).filter((p) => p.byDefault === undefined && p.overruled).length;
 }

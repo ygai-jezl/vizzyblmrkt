@@ -130,6 +130,11 @@ export interface WhatsNewDraftPull {
    * where their choice can't be read against one (defaultsChosenOver in src/lib/whatsNew/draft.ts).
    */
   byDefault?: boolean;
+  /**
+   * With no `byDefault` to read their tick against, whether it still goes against what this draft's
+   * own sorting would do: it teaches nothing, and counts as a change when the draft is approved.
+   */
+  overruled?: boolean;
 }
 
 export type WhatsNewCheck = "passed" | "rewritten" | "flagged" | "unchecked";

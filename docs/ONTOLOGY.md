@@ -509,7 +509,7 @@ A brand's link to an outside source of numbers, such as a Cloudflare zone, a Sea
   - Gap: a files connection's own id is derived from its brand and the Google account it signed in with, so someone who already knows both (the brand's id and that person's Google id, which Drive shows on any file they share) can recognise whose account it is; the id stays on the record after Disconnect and the purge
 - Export: none. A sealed secret and its settings, never exported.
 - Search: none. Credentials and settings, never searched.
-- Numbers: `cfRequests`, `cfPageViews`, `cfVisits`, `cfUniqueVisitors`, `searchClicks`, `searchImpressions`, `searchCtr`, `searchPosition`, `merged`, `ga4Sessions`, `ga4ActiveUsers`, `ga4Views`, `ga4KeyEvents`, `aiShareOfVoice`, `aiMentions`, `aiRank`, `aiSentiment`, `promptEngines`, `promptBrandMentions`, `promptCompetitors`, `promptCitations`, `aiCitations`, `aiCitationShare`, `capFullyDiluted`, `capAuthorizedShares`, `capPoolReserved`, `capPoolAvailable`, `capFmvPerShare`, `capCashRaised`, `capCashRaisedEntries`, `capPostMoney`, `capConvertiblesInvested`, `capNotesOutstanding`, `capSafeCount`, through `read_connected_live`
+- Numbers: `cfRequests`, `cfPageViews`, `cfVisits`, `cfUniqueVisitors`, `searchClicks`, `searchImpressions`, `searchCtr`, `searchPosition`, `merged`, `ga4Sessions`, `ga4ActiveUsers`, `ga4Views`, `ga4KeyEvents`, `aiShareOfVoice`, `aiMentions`, `aiRank`, `aiSentiment`, `promptEngines`, `promptBrandMentions`, `promptCompetitors`, `promptCitations`, `aiCitations`, `aiCitationShare`, `capFullyDiluted`, `capAuthorizedShares`, `capPoolReserved`, `capPoolAvailable`, `capFmvPerShare`, `capCashRaised`, `capCashRaisedEntries`, `capPostMoney`, `capConvertiblesInvested`, `capNotesOutstanding`, `capSafeCount`, `customerChurn`, `netRevenueRetention`, through `read_connected_live`
 
 ### Organisation connection (`organisation_connection`)
 
@@ -1711,7 +1711,7 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
   - `readApplication` in `src/lib/raise/applications/store.ts`, on the team member themselves (anyone on the team copies an application's answers on its page (Copy all))
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on: the data room items whose last Papermark check names them, by name, with when they last opened each and for how long)
 - Search: `raise_doc`, `raise_application`
-- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `customerChurn`, `netRevenueRetention`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
 - Made by: `raise_write`, `deck_outline`, `canvas.raise_deck`, `canvas.raise_application` (see Learning)
 
 ### Room question (`room_question`)
@@ -1758,7 +1758,7 @@ A monthly update for the people on the brand's private updates list, one record 
 - Export:
   - `readUpdate` in `src/lib/raise/updates/store.ts`, on the team member themselves (anyone on the team opens the update on its page)
 - Search: none. A short monthly email read whole on its page and by Vizzy, not searched.
-- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, through `get_raise_update`
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `customerChurn`, `netRevenueRetention`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, through `get_raise_update`
 - Made by: `raise_write`, `canvas.raise_update` (see Learning)
 
 ### Work task (`work_task`)

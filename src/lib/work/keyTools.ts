@@ -628,7 +628,7 @@ const EntryShipInput = EntryInput.extend({
     .enum(SHIP_STEPS)
     .optional()
     .describe("The step this took towards the people who use it, when it was one. Name the task with ref. Leave it out to skip it, and Work can't learn that step of how your team ships."),
-  where: ShipWhereSchema.optional().describe("With a step: where it went, a name of up to 3 words, such as production, npm or app.example.com."),
+  where: ShipWhereSchema.optional().describe("With a step: where it went, a name of up to 3 words and 6 parts between dots, slashes and dashes, such as production, npm or app.example.com."),
   by: z.enum(SHIP_BY).optional().describe("With a step: who took it, agent or person."),
 })
   .strict()

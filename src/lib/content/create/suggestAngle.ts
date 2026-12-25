@@ -253,7 +253,8 @@ export async function suggestAngle(
   if (!spark) return { ok: false, status: 502, error: "suggest_failed" };
   // Their angles may colour the Spark: the numbers in the ones shown ride with it, so none counts as checked in the article.
   const theirFigures = isTheirFiguresEnabled() ? theirFiguresIn((theirs?.angles ?? []).map((a) => a.angle)) : [];
-  const ids = { questionId: hit?.question.id ?? null, subjectId: hit?.subject.id ?? null };
+  // While the map can't be read its question is still the one asked for, so Suggest another for it stays one chain.
+  const ids = { questionId: (map ? hit?.question.id : input.questionId) || null, subjectId: hit?.subject.id ?? null };
   // A read that failed wrote the angle with nothing learned, so its stamp says so.
   const made = learned?.stamp ?? notReachedStamp("content_angle");
   return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}), about: ids, made };

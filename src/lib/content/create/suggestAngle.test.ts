@@ -280,7 +280,7 @@ describe("following what the team's angles taught (ANGLE_LEARNING_ENABLED)", () 
     const generate = angle("ANGLE: The front desk is where no shows are won.");
     const r = await suggestAngle(ctx, ws, body(over), { db: db as never, modelReady: () => true, now: () => new Date(NOW), generate: generate as never, loadMap: (async () => MAP) as never, retrieve: (async () => knowledge) as never, competitors: async () => null, ...more });
     if (!r.ok) throw new Error(r.error);
-    return { prompt: generate.mock.calls[0]![0], made: r.made };
+    return { prompt: generate.mock.calls[0]![0], made: r.made, about: r.about };
   }
 
   /** The nth topic whose workflow is (or isn't) asked without the learnings. */
@@ -331,6 +331,17 @@ describe("following what the team's angles taught (ANGLE_LEARNING_ENABLED)", () 
       // Words typed that would fall on the other side say nothing: the question is what it is for.
       expect((await suggest({ questionId, name: topicWhere(!held) }, down)).made, questionId).toMatchObject({ arm: held ? "holdback" : "learned" });
     }
+  });
+
+  it("says which question it was for while the map can't be read, and none the map no longer has", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    onTestFinished(() => void vi.restoreAllMocks());
+    const down = { loadMap: (async () => { throw new Error("map down"); }) as never };
+    const [questionId, name] = ["q_aaaaaaaa", "No shows"];
+    expect((await suggest({ questionId, name })).about).toEqual({ questionId, subjectId: "sub_aaaaaaaa" });
+    expect((await suggest({ questionId, name }, down)).about).toEqual({ questionId, subjectId: null });
+    expect((await suggest({ questionId: "q_gone", name })).about).toEqual({ questionId: null, subjectId: null });
+    for (const typed of [null, ""]) expect((await suggest({ questionId: typed, name }, down)).about).toEqual({ questionId: null, subjectId: null });
   });
 
   it("asks exactly as before with learning off or nothing learned, reading nothing while off", async () => {

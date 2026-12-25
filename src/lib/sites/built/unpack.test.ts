@@ -90,7 +90,7 @@ describe("opening the zip an editor sent", () => {
     // Each small enough, and squeezed to almost nothing in the zip: together they are too much.
     const bomb = zip({ "index.html": HTML, "a.png": big, "b.png": big });
     expect(bomb.length).toBeLessThan(20_000);
-    expect(problem(unpackPage(bomb))).toBe("too_big");
+    expect(problem(unpackPage(bomb))).toBe("page_too_big");
   });
 
   it("never lets a file grow past the size it was counted at, by lying or by sharing bytes", () => {

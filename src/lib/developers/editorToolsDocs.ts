@@ -1,3 +1,5 @@
+import { UNPACK_PROBLEMS } from "@/lib/sites/built/unpack";
+import { builtLine, UNPACK_WORDS, UPLOAD_WORDS } from "@/lib/sites/built/words";
 import { PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { panelWords, YOUR_PAGES_ERRORS } from "@/lib/sites/words";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
@@ -79,4 +81,34 @@ export const PRODUCTS_TOOL_ERRORS: readonly SitesErrorRow[] = [
   { code: "analysis_in_progress", status: 409, message: PRODUCTS_WORDS.learning, tool: "propose_catalog" },
   { code: "code_map_waiting", status: 409, message: PRODUCTS_WORDS.codeMapWaiting, tool: "propose_catalog" },
   { code: "proposals_daily_cap", status: 429, message: PRODUCTS_WORDS.dailyCap, tool: "propose_catalog" },
+];
+
+/** What the hosting tools answer when they refuse (Work task 28, SITES_HOSTING_ENABLED), past the ones every tool can answer. */
+export const HOSTING_TOOL_ERRORS: readonly SitesErrorRow[] = [
+  { code: "not_allowed", status: 403, message: UPLOAD_WORDS.notAllowed },
+  { code: "no_storage", status: 503, message: UPLOAD_WORDS.noStorage, tool: "save_page_draft" },
+  { code: "no_pass", status: 503, message: UPLOAD_WORDS.noPass, tool: "save_page_draft" },
+];
+
+/**
+ * What the upload (PUT /api/sites/draft) answers when it takes no page: the pass and the brand, then
+ * how it arrived, then what is in the zip, whose status is always 422.
+ */
+export const UPLOAD_ERRORS: readonly SitesErrorRow[] = [
+  { code: "sites_hosting_off", status: 404, message: UPLOAD_WORDS.off },
+  { code: "pass_missing", status: 401, message: UPLOAD_WORDS.passMissing },
+  { code: "pass_invalid", status: 401, message: UPLOAD_WORDS.passInvalid },
+  { code: "pass_over", status: 401, message: UPLOAD_WORDS.passOver },
+  { code: "key_stopped", status: 401, message: UPLOAD_WORDS.keyStopped },
+  { code: "not_allowed", status: 403, message: UPLOAD_WORDS.notAllowed },
+  { code: "read_only", status: 403, message: UPLOAD_WORDS.readOnly },
+  { code: "idea_missing", status: 404, message: UPLOAD_WORDS.ideaMissing },
+  { code: "no_storage", status: 503, message: UPLOAD_WORDS.noStorage },
+  { code: "too_many", status: 429, message: UPLOAD_WORDS.tooMany },
+  { code: "busy", status: 503, message: UPLOAD_WORDS.busy },
+  { code: "too_big", status: 413, message: UPLOAD_WORDS.tooBig },
+  { code: "too_slow", status: 408, message: UPLOAD_WORDS.tooSlow },
+  { code: "cut_short", status: 400, message: UPLOAD_WORDS.cutShort },
+  ...UNPACK_PROBLEMS.map((code) => ({ code, status: 422, message: builtLine(UNPACK_WORDS[code], { name: "A file" }) })),
+  { code: "unavailable", status: 503, message: UPLOAD_WORDS.unavailable },
 ];

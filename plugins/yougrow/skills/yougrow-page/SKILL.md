@@ -20,8 +20,13 @@ description: >-
    `astro`. Put its code where it says, as it is. Link the look's CSS when it gives one.
 5. Build the page in this project and show it to your person. Sign ups work only on the brand's
    verified sites, which the kit names, so a local preview shows the form but takes no sign ups.
-6. Once the page is live on a verified site, connect it with `connect_page` and tell your person
-   what the check found.
+6. When YouGrow's tools include `save_page_draft`, YouGrow can keep the page and host it. Offer that
+   to your person. Build the page as plain files with relative paths, call `save_page_draft`, and send
+   the built folder as it says, never the whole project. Fix what comes back under `stops`, save it
+   again, and tell your person what's left under advice. `check_page` reads the checks again. It stays
+   a draft: an admin decides in YouGrow what goes live.
+7. Once the page is live on a verified site of the brand's own, connect it with `connect_page` and
+   tell your person what the check found.
 
 Never build a sign up form of your own, never put an email address in the page, and never publish
 or deploy without your person's OK.

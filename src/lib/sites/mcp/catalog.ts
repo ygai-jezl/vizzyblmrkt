@@ -1,4 +1,5 @@
 import { PRODUCTS_TOOLS } from "./connect";
+import { HOSTING_TOOLS } from "./hosting";
 import { SITES_WRITE_TOOLS } from "./pageKit";
 import { SITES_READ_TOOLS } from "./reads";
 import type { SitesTool } from "./tools";
@@ -13,5 +14,8 @@ export const SITES_TOOLS: readonly SitesTool[] = [...SITES_READ_TOOLS, ...SITES_
 /** The Products tools (Work task 34), from connect.ts: only for a key with Products ticked. */
 export { PRODUCTS_TOOLS };
 
-/** What the Sites server offers: the Sites tools, then the Products tools when this copy has them. */
-export const SERVER_TOOLS: readonly SitesTool[] = [...SITES_TOOLS, ...PRODUCTS_TOOLS];
+/** The hosting tools (Work task 28), from hosting.ts: only for a brand this copy lets host. */
+export { HOSTING_TOOLS };
+
+/** What the Sites server offers: the Sites tools, then the hosting and the Products tools when this copy has them. */
+export const SERVER_TOOLS: readonly SitesTool[] = [...SITES_TOOLS, ...HOSTING_TOOLS, ...PRODUCTS_TOOLS];

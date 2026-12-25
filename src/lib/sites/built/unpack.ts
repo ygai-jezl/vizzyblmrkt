@@ -43,7 +43,7 @@ export const PAGE_FILE_TYPES: Readonly<Record<string, string>> = {
 };
 
 /** Why a zip was refused. The words are in ./words.ts (UPLOAD_WORDS). */
-export const UNPACK_PROBLEMS = ["not_a_zip", "damaged", "empty", "too_many_files", "file_too_big", "too_big", "bad_path", "same_file_twice", "project_folder", "file_type", "no_index"] as const;
+export const UNPACK_PROBLEMS = ["not_a_zip", "damaged", "empty", "too_many_files", "file_too_big", "page_too_big", "bad_path", "same_file_twice", "project_folder", "file_type", "no_index"] as const;
 export type UnpackProblem = (typeof UNPACK_PROBLEMS)[number];
 
 export interface PageFiles {
@@ -138,7 +138,7 @@ export function unpackPage(zip: Uint8Array): Unpacked {
       packed += f.size;
       total += f.originalSize;
       if (entries.size + 1 > LIMITS.files) throw new Refused("too_many_files");
-      if (total > LIMITS.pageBytes) throw new Refused("too_big");
+      if (total > LIMITS.pageBytes) throw new Refused("page_too_big");
       // Files that share the same packed bytes, to unpack to more than was sent.
       if (packed > zip.length) throw new Refused("damaged", path);
       entries.set(path, { path: f.name, size: f.originalSize });

@@ -30,7 +30,7 @@ export const UNPACK_WORDS: Record<UnpackProblem, string> = {
   empty: "The zip has no page files in it. Zip the built folder, with its index.html.",
   too_many_files: `The page has more than ${L.files} files. Send the built folder only, with nothing it doesn't use.`,
   file_too_big: `{name} is over ${FILE}, the most one file can be. Make it smaller, then send the page again.`,
-  too_big: `The page's files come to more than ${PAGE} together. Make its pictures smaller, then send it again.`,
+  page_too_big: `The page's files come to more than ${PAGE} together. Make its pictures smaller, then send it again.`,
   bad_path: "{name} isn't a name YouGrow can keep. Use letters, numbers, dashes and dots, with every file inside the page's folder.",
   same_file_twice: "{name} is in the zip twice. Zip the folder again and send it again.",
   project_folder: "The zip holds the whole project ({name}). Build the page, then send only the built folder, such as dist, out or build. Nothing was kept.",
@@ -108,6 +108,14 @@ export const CHECK_WORDS = {
   /** One field a page asks with, such as "an email field in index.html". */
   fieldIn: "{field} in {file}",
   fields: { email: "an email field", phone: "a phone field", password: "a password field", card: "a card or bank field", file: "a file upload", text: "a text field in a form" },
+} as const;
+
+/** What the server adds to its instructions for a brand that may host, and the hosting tools' own words. */
+export const HOSTING_INSTRUCTIONS =
+  "YouGrow can also keep the page you built, to host it for this brand: call save_page_draft, send the built folder with the pass it gives, and fix what the checks say stops it. check_page reads them again. A saved page is a draft: an admin decides in YouGrow what goes live.";
+export const HOSTING_TOOL_WORDS = {
+  build: "Build the page as plain files first, with index.html at the top of the folder and relative paths such as ./assets/app.js. In Vite that's base set to \"./\"; in Next.js, output set to export.",
+  noDraft: "No page from an editor is saved for this idea yet. save_page_draft saves one.",
 } as const;
 
 /** A line with its `{name}` filled in. A function fills it, so a name holding $& stays as it was sent. */

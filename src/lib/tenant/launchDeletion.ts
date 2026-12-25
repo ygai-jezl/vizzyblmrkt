@@ -157,9 +157,12 @@ export async function deleteLaunch(
     }
     // Its page built in an editor (SITES_HOSTING_ENABLED): the files first, so a failure leaves the
     // record to find them by and the deletion can be tried again.
-    if (await repo.builtPages.getById(campaignId)) {
+    const builtPage = await repo.builtPages.getById(campaignId);
+    if (builtPage) {
       const files = builtPageStoreOf(opts);
       if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
+      // A copy that no longer says where drafts are kept can't delete this one's files: stop, so it's put right.
+      else if (builtPage.draft) throw new Error("built_page_storage_not_set");
       await repo.builtPages.delete(campaignId);
       deleted.builtPages = 1;
     }

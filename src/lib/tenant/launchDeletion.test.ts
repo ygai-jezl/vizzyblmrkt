@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { FakeBuiltPageStore } from "./testing/fakeBuiltPageStore";
 import { deleteLaunch } from "./launchDeletion";
@@ -104,7 +104,12 @@ describe("deleteLaunch", () => {
     expect(db.raw("built_pages", "camp1")).toBeDefined();
     expect(db.raw("campaigns", "camp1")).toBeDefined();
 
+    // Nor when this copy no longer says where drafts are kept: its files would be left behind.
     builtPages.failIn.clear();
+    const ready = vi.spyOn(builtPages, "ready").mockReturnValue(false);
+    await expect(deleteLaunch(ctxAdmin, "camp1", { builtPages }, db, new FakeAuditSink())).rejects.toThrow("built_page_storage_not_set");
+    expect(db.raw("built_pages", "camp1")).toBeDefined();
+    ready.mockRestore();
     const result = await deleteLaunch(ctxAdmin, "camp1", { builtPages }, db, new FakeAuditSink());
     expect(result.deleted).toMatchObject({ builtPages: 1 });
     expect(db.raw("built_pages", "camp1")).toBeUndefined();

@@ -19,7 +19,7 @@ import type { DocRefLike, FirestoreLike, TenantContext, TransactionLike } from "
 
 /**
  * Tenant layer access for `loop_days` (regional, learning loops step 4): the loops' counts and
- * pointers per brand, with no words and no person (the nine kinds are in src/lib/types/loopDay.ts).
+ * pointers per brand, with no words and no person (the ten kinds are in src/lib/types/loopDay.ts).
  * Reads and counter writes go through `forTenant(ctx).loopDays`, which checks each document is
  * this brand's; the transaction that moves `lb:` with its version row reaches the collection here,
  * the only other place allowed to (ESLint exempts src/lib/tenant/**).
@@ -50,6 +50,14 @@ function hashPart(h12: string): string {
 function weekPart(isoWeek: string): string {
   if (!ISO_WEEK_RE.test(isoWeek)) throw new TenantValidationError(`loop_days needs an ISO week such as 2026-W48, not ${isoWeek}`);
   return isoWeek;
+}
+
+/** A place and a situation a choice is kept by (src/lib/types/loopPicks.ts): a name from a fixed list, or a hash. */
+const PICK_PART_RE = /^[A-Za-z0-9_]{1,40}$/;
+
+function pickPart(part: string): string {
+  if (!PICK_PART_RE.test(part)) throw new TenantValidationError("loop_days needs a place and a situation of letters, digits and underscores only");
+  return part;
 }
 
 /** The ids of a brand's loop documents (src/lib/types/loopDay.ts). */
@@ -87,6 +95,10 @@ export const loopDayId = {
   part(tenantId: string, h12: string): string {
     return `${LOOP_DOC_PREFIXES.part}:${tenantPart(tenantId)}:${hashPart(h12)}`;
   },
+  /** What people picked in one situation of one place (src/lib/loops/picks/keep.ts). */
+  picks(tenantId: string, place: string, situation: string): string {
+    return `${LOOP_DOC_PREFIXES.picks}:${tenantPart(tenantId)}:${pickPart(place)}:${pickPart(situation)}`;
+  },
 };
 
 /** The Monday an ISO week starts on, at midnight UTC. */
@@ -113,6 +125,21 @@ export function loopDayTtlAt(kind: "week" | "folded" | "vizzy", isoWeek: string)
 /** When an inputs document (`in:` or `ip:`) goes, by the time to live policy on ttlAt: LOOP_RULES.inputsDays after it was last used. */
 export function inputsTtlAt(now: Date): Date {
   return new Date(now.getTime() + LOOP_RULES.inputsDays * DAY_MS);
+}
+
+/**
+ * When a situation's choices (`lp:`) go, by the time to live policy on ttlAt: LOOP_RULES.picksDays
+ * after the last one's day. A day and never a time, as a time could be matched to when one decision
+ * was made elsewhere.
+ */
+export function picksTtlAt(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + LOOP_RULES.picksDays));
+}
+
+/** The same for counts of investor follow-ups, at the start of that month: a follow-up's own record keeps whose it was and when it was decided, so even a day could lead to one. */
+export function pickCountsTtlAt(now: Date): Date {
+  const at = picksTtlAt(now);
+  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1));
 }
 
 const regionalDb = (ctx: TenantContext, db?: FirestoreLike): FirestoreLike => db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);

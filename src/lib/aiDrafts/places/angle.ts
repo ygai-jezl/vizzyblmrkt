@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Made } from "@/lib/types/loopStamp";
-import type { DraftPart } from "@/lib/types/aiDraft";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import type { AngleAsk, DraftPart } from "@/lib/types/aiDraft";
 import { isAiDraftsKeptEnabled } from "../flags";
 import { keepDraft, pairDraft, type DraftDeps } from "../keep";
 
@@ -17,12 +18,14 @@ export const angleParts = (spark: string): DraftPart[] => (spark.trim() ? [{ key
 /**
  * Keep an angle as it is suggested (Work task 56), before any plan exists, and return the id the
  * wizard sends back with Suggest another or Create; null with the switch off or when nothing was
- * kept. It goes with the brand. Never throws.
+ * kept. With PICKS_KEPT_ENABLED on it also keeps what it was suggested for, by id, and the angle it
+ * replaced (Work task 54). It goes with the brand, or with the plan Create makes from it. Never throws.
  */
-export async function keepAngle(ctx: TenantContext, args: { workspaceId: string; spark: string; made: Made }, deps: DraftDeps = {}): Promise<string | null> {
+export async function keepAngle(ctx: TenantContext, args: { workspaceId: string; spark: string; made: Made; ask?: AngleAsk }, deps: DraftDeps = {}): Promise<string | null> {
   if (!isAiDraftsKeptEnabled()) return null;
   const id = newAngleDraftId();
-  const kept = await keepDraft(ctx, { id, kind: "content_angle", parts: angleParts(args.spark), made: args.made, workspaceId: args.workspaceId }, deps);
+  const angle = args.ask && isPicksKeptEnabled() ? { angle: args.ask } : {};
+  const kept = await keepDraft(ctx, { id, kind: "content_angle", parts: angleParts(args.spark), made: args.made, workspaceId: args.workspaceId, ...angle }, deps);
   return kept ? id : null;
 }
 
@@ -34,10 +37,15 @@ export async function declineAngle(ctx: TenantContext, id: string | null, deps: 
 
 /**
  * Create: the angle is used as written or as edited, counted kept or edited. A Spark emptied
- * before Create used none of it, so it counts as turned down. Never throws.
+ * before Create used none of it, so it counts as turned down. With PICKS_KEPT_ENABLED on, the
+ * record joins the plan Create made (Work task 54): when, and the plan's id, so deleting the plan
+ * deletes it. What it was used for is read from the plan and never copied here, as the wizard may
+ * have been opened with a search from collected numbers, which a person can take off the plan later.
+ * Never throws.
  */
-export async function pairUsedAngle(ctx: TenantContext, args: { id: string | null; spark: string }, deps: DraftDeps = {}): Promise<boolean> {
+export async function pairUsedAngle(ctx: TenantContext, args: { id: string | null; spark: string; planId: string }, deps: DraftDeps = {}): Promise<boolean> {
   if (!args.id) return false;
   const parts = angleParts(args.spark);
-  return Boolean(await pairDraft(ctx, { id: args.id, parts, trigger: "create", ...(parts.length ? {} : { declined: true }) }, deps));
+  const joins = isPicksKeptEnabled() ? { also: (at: string) => ({ pairedAt: at, planId: args.planId }) } : {};
+  return Boolean(await pairDraft(ctx, { id: args.id, parts, trigger: "create", ...joins, ...(parts.length ? {} : { declined: true }) }, deps));
 }

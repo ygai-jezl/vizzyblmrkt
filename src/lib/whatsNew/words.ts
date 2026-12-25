@@ -96,6 +96,7 @@ export const WHATS_NEW_WORDS = {
   pullsHeading: (all: number, written: number) => `${all} pull ${all === 1 ? "request" : "requests"}, ${written} written about`,
   tickHint: "Tick a pull request in or out, or change what it is, then draft again.",
   draftAgainToUse: "Draft again to use your changes.",
+  approveWaits: "You changed which pull requests to write about, or what one is. Draft again to use that, or put it back, then approve.",
   tickLabel: (title: string) => `Write about ${title}`,
   sortedBy: { code: "sorted by your rules", ai: "sorted by AI", person: "sorted by a person" } satisfies Record<WhatsNewSortedBy, string>,
   repoCut: (repo: string, why: string) => `${repo}: ${why}`,

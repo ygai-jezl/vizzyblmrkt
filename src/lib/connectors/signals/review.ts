@@ -13,6 +13,7 @@ import { partLive, readableOnly, type SourceDeps } from "../sources";
 import { siteName } from "../keys";
 import { searchConsoleManifest } from "../manifests/searchConsole";
 import { DATA_SIGNAL_ACTION, PROPOSE_QUESTION_ACTION, SIGNALS_AGENT } from "./names";
+import { keepSignalPick } from "./picks";
 import { blankSignal, getSignal, QUIET_DAYS } from "./store";
 import { signalLines, signalTitle } from "./words";
 
@@ -27,7 +28,9 @@ import { signalLines, signalTitle } from "./words";
  *   away 30 days. The link kept on the action has no search words or page in it (agent actions
  *   have no time to live); the full one goes only to the person who pressed it.
  * - Dismiss: declined (dismissed), values cleared, the row blanked and kept away 30 days.
- * Both forget the cached Review count. The decision lives on the agent action only.
+ * Both forget the cached Review count. The decision lives on the agent action only. With
+ * PICKS_KEPT_ENABLED, the rule, its Search Console numbers and which of the two it was are kept
+ * (./picks.ts), read before the row is blanked, with no search and no page.
  */
 
 export interface OpenSuggestion {
@@ -204,6 +207,7 @@ export async function planFromSignal(
   const kept = own ? refreshHref(own) : keptHref(workspaceId, open.row);
   const r = await transitionAgentAction(ctx, open.action.id, { to: "acted", by: memberOf(ctx), at: now.toISOString(), expectRev: open.action.rev, result: { href: kept }, clearDetails: true }, { db: deps.db });
   if (!r.ok) return { ok: false, error: r.error === "not_found" ? "not_found" : "changed" };
+  await keepSignalPick(ctx, open.row, "planned", { db: deps.db, now });
   await blankSignal(ctx, open.row.id, { db: deps.db, now, quietDays: QUIET_DAYS });
   forgetReviewCount(ctx.tenantId);
   return { ok: true, value: { href } };
@@ -216,6 +220,7 @@ export async function dismissSignal(ctx: TenantContext, signalId: string, deps: 
   const now = deps.now ?? new Date();
   const r = await transitionAgentAction(ctx, open.action.id, { to: "declined", reason: "dismissed", by: memberOf(ctx), at: now.toISOString(), expectRev: open.action.rev, clearDetails: true }, { db: deps.db });
   if (!r.ok) return { ok: false, error: r.error === "not_found" ? "not_found" : "changed" };
+  await keepSignalPick(ctx, open.row, "dismissed", { db: deps.db, now });
   await blankSignal(ctx, open.row.id, { db: deps.db, now, quietDays: QUIET_DAYS });
   forgetReviewCount(ctx.tenantId);
   return { ok: true, value: { dismissedUntil: new Date(now.getTime() + QUIET_DAYS * 86_400_000).toISOString() } };

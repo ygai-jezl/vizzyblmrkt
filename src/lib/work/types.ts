@@ -55,6 +55,8 @@ export const WORK_LIMITS = {
   recent: 20,
   /** Signals a Vizzy suggestion's origin keeps. */
   evidence: 10,
+  /** The most tasks Review's Ready to start lists, and a Start's row keeps the numbers of. */
+  readyShown: 10,
   linkUrl: 2000,
   linkLabel: 120,
   waitingOn: 120,
@@ -372,11 +374,21 @@ const RunsBetterFields = { kind: z.literal("runs_better"), what: z.enum(RUNS_BET
 export const ThenSchema = z.discriminatedUnion("kind", [z.object(UsedFields), z.object(MovesFields), z.object(RunsBetterFields)]);
 export type ThenMeasure = z.infer<typeof ThenSchema>;
 
+/** Which branch of the rule in measureKind.ts proposed the kind, first match wins, kept so picks can be counted per branch (Work task 54). */
+export const KIND_RULES = ["set_up", "billing_tax", "legal", "runs", "switch", "idea", "brand"] as const;
+export type KindRule = (typeof KIND_RULES)[number];
+
 /**
  * The kind proposed for the task, set by the server: the rule's (measureKind.ts), Vizzy's, a coding
- * agent's or the weekly retro's (learning loops step 6, src/lib/loops/retro/measure.ts).
+ * agent's or the weekly retro's (learning loops step 6, src/lib/loops/retro/measure.ts). `rule` says
+ * which one matched, kept while PICKS_KEPT_ENABLED is on (Work task 54).
  */
-export const ProposedKindSchema = z.object({ kind: z.enum(MEASURE_KINDS), reason: oneLine(WORK_LIMITS.proposedReason).min(1), by: z.enum(["rule", "vizzy", "coding_agent", "retro"]) });
+export const ProposedKindSchema = z.object({
+  kind: z.enum(MEASURE_KINDS),
+  reason: oneLine(WORK_LIMITS.proposedReason).min(1),
+  by: z.enum(["rule", "vizzy", "coding_agent", "retro"]),
+  rule: z.enum(KIND_RULES).optional(),
+});
 export type ProposedKind = z.infer<typeof ProposedKindSchema>;
 
 const SetFields = { setBy: MemberId, setAt: Canonical, proposed: ProposedKindSchema.nullable().optional() };
@@ -1032,6 +1044,12 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
     /** The value before and after, each at its field's own cap, so text keeps its full words. */
     before: z.unknown(),
     after: z.unknown(),
+    /**
+     * The numbers of the tasks Review's Ready to start listed when a person started this one, in
+     * order, as the page had them: one started from the same page a moment before is still there
+     * (PICKS_KEPT_ENABLED, Work task 54). Numbers only, for a later learner: no screen gets them.
+     */
+    shown: z.array(WorkRefSchema).max(WORK_LIMITS.readyShown).optional(),
   }),
   z.object({ ...RowBase, kind: z.literal("check"), taskId: WorkTaskIdSchema, check: CheckRowSchema }),
   z.object({ ...RowBase, kind: z.literal("decision"), taskId: WorkTaskIdSchema, decision: DecisionSchema }),

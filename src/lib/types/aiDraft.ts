@@ -101,6 +101,18 @@ export interface AiDraftPair {
   declined?: true;
 }
 
+/**
+ * What an angle was suggested for (PICKS_KEPT_ENABLED, Work task 54): its question and subject on the
+ * brand map, by id, when it has them, and the record of the angle it replaced, so three angles and a
+ * Create read as one chain.
+ */
+export interface AngleAsk {
+  questionId: string | null;
+  subjectId: string | null;
+  /** The angle turned down with Suggest another just before this one, by its record's id. */
+  after: string | null;
+}
+
 /** At most this many pairs are kept per record, newest first. */
 export const DRAFT_PAIRS_KEPT = 3;
 
@@ -121,6 +133,10 @@ export interface AiDraftDoc {
   chapterId?: string;
   /** Edits the studio's chat made to the AI's version since it was made (an eBook chapter). */
   chatEdits?: number;
+  /** What an angle was suggested for, and the one it replaced (PICKS_KEPT_ENABLED). */
+  angle?: AngleAsk;
+  /** When Create ended an angle's chain (PICKS_KEPT_ENABLED), with the plan's id from then on: a wizard that was closed has neither. */
+  pairedAt?: string;
   original: AiDraftVersion;
   /** Times the AI made it again since the last pair. */
   regenerations: number;

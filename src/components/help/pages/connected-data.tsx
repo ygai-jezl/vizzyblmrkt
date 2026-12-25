@@ -6,6 +6,8 @@ import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsColle
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { LOOP_RULES } from "@/lib/loops/registry";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
@@ -218,7 +220,8 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
  * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
  * line. `findInvestors` is whether admins find investors through a connected tool
  * (isConnectorInvestorsEnabled): the tools that do only that, and their marks, are on the page only
- * then. The How to drawer passes what the server said.
+ * then. The How to drawer passes what the server said. `picksKept` is whether what your team did with
+ * a suggestion is kept with its numbers (isPicksKeptEnabled); the drawer leaves that line out.
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -232,7 +235,8 @@ export default function ConnectedDataHelp({
   roomViews = isRoomViewsEnabled(),
   knowledgeDrive = isKnowledgeDriveEnabled(),
   findInvestors = isConnectorInvestorsEnabled(),
-}: HelpBodyProps = {}) {
+  picksKept = isPicksKeptEnabled(),
+}: HelpBodyProps & { picksKept?: boolean } = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
   // Disconnect words, each only while it is offered.
   const help = connectedDataHelp(allConnectors().filter((m) => findInvestors || !givesFirms(m)).map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
@@ -474,6 +478,14 @@ export default function ConnectedDataHelp({
             {connectorsChat ? <li>{SIGNALS_HELP.vizzy}</li> : null}
           </UL>
           <P>{SIGNALS_HELP.erase}</P>
+          {picksKept ? (
+            <P>
+              When your team plans an article from a suggestion, adds its question or dismisses it, YouGrow keeps which they did
+              with its Search Console numbers, for up to {LOOP_RULES.picksDays} days after the last one, and never the search or
+              the page. Disconnect and Change property delete these too. See{" "}
+              <Open href="/help/what-yougrow-learned#picks-kept">What your team picks</Open>.
+            </P>
+          ) : null}
         </>
       ) : null}
 

@@ -737,6 +737,8 @@ export const BlogHeroSchema = z.object({
   styleId: z.string().max(40).nullable().default(null),
   /** The article's own style pick; absent = the brand's. */
   styleOverride: z.string().max(40).nullable().optional(),
+  /** Who made that pick (PICKS_KEPT_ENABLED): absent on a pick from before it was kept, and with none. */
+  styleBy: z.enum(["person", "vizzy"]).nullable().optional().catch(undefined),
   /** Workspace-asset filenames: the 1600x900 hero and the 1200x630 share card. */
   heroRef: z.string().max(2000).nullable().default(null),
   shareRef: z.string().max(2000).nullable().default(null),

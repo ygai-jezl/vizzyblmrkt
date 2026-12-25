@@ -179,3 +179,67 @@ describe("holds following what a person does to an article's notes", () => {
     expect((await getNote(A, id, deps))?.uses).toBeUndefined();
   });
 });
+
+describe("the articles a person took a note out of (PICKS_KEPT_ENABLED, Work task 54)", () => {
+  const TEXT = "x".repeat(20);
+  /** A brief with YouGrow's notes, the person's own, those offered beside them, and those taken out. */
+  const with_ = (v: { put?: string[]; added?: string[]; near?: string[]; removed?: string[] }) =>
+    brief({
+      seen: {
+        notes: [...(v.put ?? []).map((id) => ({ id, text: TEXT, why: "It answers the question" })), ...(v.added ?? []).map((id) => ({ id, text: TEXT, why: ADDED_BY_YOU }))],
+        near: (v.near ?? []).map((id) => ({ id, text: TEXT, why: "" })),
+        removed: v.removed ?? [],
+      },
+    });
+  beforeEach(() => vi.stubEnv("PICKS_KEPT_ENABLED", "true"));
+
+  it("keeps each article once with when, lets one go when the note is put back, and works with notes resting off", async () => {
+    vi.stubEnv("BRAND_NOTES_REST_ENABLED", "");
+    const { deps, make } = await setup();
+    const id = await make("A brand dropped out of answers for two weeks.");
+    const out = async () => (await getNote(A, id, deps))?.takenOutOf;
+    await syncSeenHolds(A, { article: P1, before: with_({ put: [id] }), after: with_({ removed: [id] }) }, deps);
+    const later = { ...deps, now: () => new Date(NOW.getTime() + 86_400_000) };
+    // The same brief saved again, and a save from a page that still shows the note, add nothing.
+    await syncSeenHolds(A, { article: P1, before: with_({ removed: [id] }), after: with_({ removed: [id] }) }, later);
+    await syncSeenHolds(A, { article: P1, before: with_({ put: [id] }), after: with_({ removed: [id] }) }, later);
+    expect(await out()).toEqual([{ ref: P1.ref, at: NOW.toISOString() }]);
+    await syncSeenHolds(A, { article: P2, before: with_({ put: [id] }), after: with_({ removed: [id] }) }, later);
+    expect((await out())?.map((t) => t.ref)).toEqual([P1.ref, P2.ref]);
+    await syncSeenHolds(A, { article: P1, before: with_({ removed: [id] }), after: with_({ added: [id] }) }, later);
+    expect((await out())?.map((t) => t.ref)).toEqual([P2.ref]);
+    expect((await getNote(A, id, deps))?.uses).toBeUndefined();
+  });
+
+  it("keeps the newest 20 articles of a note, and none it was taken out of before this was kept", async () => {
+    const { deps, make } = await setup();
+    const id = await make("A brand dropped out of answers for two weeks.");
+    // Taken out earlier: a later save of that article isn't when a person did it.
+    await syncSeenHolds(A, { article: P1, before: with_({ removed: [id] }), after: with_({ removed: [id] }) }, deps);
+    expect((await getNote(A, id, deps))?.takenOutOf).toBeUndefined();
+    const refs = Array.from({ length: 21 }, (_, i) => `ws1/a${i + 1}`);
+    for (const ref of refs) await syncSeenHolds(A, { article: { ref, title: ref }, before: with_({ put: [id] }), after: with_({ removed: [id] }) }, deps);
+    expect((await getNote(A, id, deps))?.takenOutOf?.map((t) => t.ref)).toEqual(refs.slice(1));
+  });
+
+  it("keeps nothing for a note the person had added, one a new match left out, or an article that was deleted", async () => {
+    const { deps, make } = await setup();
+    const id = await make("A brand dropped out of answers for two weeks.");
+    await syncSeenHolds(A, { article: P1, before: with_({ added: [id] }), after: with_({ removed: [id] }) }, deps);
+    // Added from the ones offered and taken out again before anything was saved.
+    await syncSeenHolds(A, { article: P1, before: with_({ near: [id] }), after: with_({ removed: [id] }) }, deps);
+    await syncSeenHolds(A, { article: P1, before: with_({ put: [id] }), after: with_({}) }, deps);
+    await syncSeenHolds(A, { article: P1, before: with_({ put: [id] }), after: null }, deps);
+    expect((await getNote(A, id, deps))?.takenOutOf).toBeUndefined();
+  });
+
+  it("keeps nothing with the switch off, and never touches another brand's note", async () => {
+    const { deps, make } = await setup();
+    const id = await make("A brand dropped out of answers for two weeks.");
+    const change = { article: P1, before: with_({ put: [id] }), after: with_({ removed: [id] }) };
+    await syncSeenHolds({ ...A, tenantId: "ten_B" }, change, deps);
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    await syncSeenHolds(A, change, deps);
+    expect((await getNote(A, id, deps))?.takenOutOf).toBeUndefined();
+  });
+});

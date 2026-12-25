@@ -3,7 +3,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { countDraftOutcome, countSignal, countsFor, isLoopKind } from "@/lib/loops/count";
 import type { Made } from "@/lib/types/loopStamp";
 import type { OriginalBy } from "@/lib/types/aiOriginal";
-import { DRAFT_PAIRS_KEPT, type AiDraftDoc, type AiDraftKind, type AiDraftPair, type AiDraftVersion, type DraftPart, type DraftTrigger, type PartChange, type SourceMark } from "@/lib/types/aiDraft";
+import { DRAFT_PAIRS_KEPT, type AngleAsk, type AiDraftDoc, type AiDraftKind, type AiDraftPair, type AiDraftVersion, type DraftPart, type DraftTrigger, type PartChange, type SourceMark } from "@/lib/types/aiDraft";
 import { isAiDraftsKeptEnabled } from "./flags";
 import { draftMeasures } from "./measure";
 
@@ -83,6 +83,8 @@ export interface KeepArgs {
   planId?: string;
   nodeId?: string;
   chapterId?: string;
+  /** What an angle was suggested for (Work task 54). */
+  angle?: AngleAsk;
 }
 
 const IDS = ["journeyId", "campaignId", "workspaceId", "planId", "nodeId", "chapterId"] as const;
@@ -105,8 +107,9 @@ export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftD
       await forgetDraft(ctx, args.id, deps);
       return false;
     }
-    const ids: Partial<Record<(typeof IDS)[number], string>> = {};
+    const ids: Partial<Record<(typeof IDS)[number], string>> & Pick<AiDraftDoc, "angle"> = {};
     for (const k of IDS) if (args[k]) ids[k] = args[k];
+    if (args.angle) ids.angle = args.angle;
     await forTenant(ctx, deps.db).aiDrafts.upsert(
       args.id,
       () => ({ kind: args.kind, ...ids, original, regenerations: 0, pairs: [], createdAt: at, updatedAt: at }),
@@ -155,6 +158,8 @@ export interface PairArgs {
   mark?: (changes: PartChange[]) => PartChange[];
   /** Turned down, not used: the team's version is nothing, and the pair counts declined. */
   declined?: boolean;
+  /** What else the record keeps from this pair on, given when it was (an angle's Create, Work task 54). */
+  also?: (at: string) => Pick<AiDraftDoc, "pairedAt" | "planId">;
 }
 
 /**
@@ -206,7 +211,7 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
           ...(args.declined ? { declined: true as const } : {}),
         };
         made = { pair, kind: current.kind };
-        return { pairs: fitPairs(current.original, [pair, ...current.pairs]), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), updatedAt: at };
+        return { pairs: fitPairs(current.original, [pair, ...current.pairs]), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), ...args.also?.(at), updatedAt: at };
       },
     );
     const kept = made as { pair: AiDraftPair; kind: AiDraftKind } | null;

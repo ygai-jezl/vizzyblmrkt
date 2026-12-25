@@ -14,7 +14,8 @@ vi.mock("@/lib/plans/meter", async (orig) => ({
 import { isHeldBack } from "@/lib/loops/read";
 import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersion } from "@/lib/tenant/patternVersions";
-import { draftWhatsNew, type DraftDeps } from "./draft";
+import { choicesOf } from "./adminApi";
+import { defaultsChosenOver, defaultsOf, draftWhatsNew, type DraftDeps } from "./draft";
 import type { ProductRead } from "./read";
 import { listDrafts } from "./store";
 import { WHATS_NEW_EXAMPLES } from "./testing/examples";
@@ -154,6 +155,83 @@ describe("drafting What's new: the run", () => {
     expect(counted.actions).toEqual([["whats_new_draft", 1]]);
   });
 
+  /** 154 for the sorter, which reads 150: numbers 650 to 653 are past it. */
+  const pastTheCap = () =>
+    Array.from({ length: 154 }, (_, i) => ({
+      ...WHATS_NEW_EXAMPLES[0]!.pull,
+      number: 500 + i,
+      title: i >= 150 ? `feat(reports): CSV export ${i}` : `feat(reports): change ${i}`,
+      url: `https://github.com/acme-example/app/pull/${500 + i}`,
+      mergedAt: new Date(NOW.getTime() - (i + 1) * 60_000).toISOString(),
+    }));
+
+  it("reads and writes one past 150 that a person ticks in or gives a kind, and leaves the rest waiting", async () => {
+    const many = pastTheCap();
+    const { generate, prompts } = model();
+    const input = {
+      connectionId: "pcn_1",
+      by: "usr_a",
+      ticks: { "acme-example/app#650": "in" as const, "acme-example/app#653": "out" as const },
+      kinds: { "acme-example/app#651": "improvement" as const },
+    };
+    const r = await draftWhatsNew(A, input, deps(seed(), { generate, readPulls: async () => readOk(many) }));
+    if (!r.ok) throw new Error("expected a draft");
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    expect(byNumber.get(650)).toMatchObject({ written: true, ticked: "in", kind: "feature", sortedBy: "ai", evidence: "CSV export" });
+    expect(byNumber.get(651)).toMatchObject({ written: true, ticked: null, kind: "improvement", sortedBy: "person" });
+    expect(r.draft.lines.map((l) => l.pulls)).toEqual([["acme-example/app#650"], ["acme-example/app#651"]]);
+    // The two nobody asked for wait, the ticked out one with its tick.
+    expect(byNumber.get(652)).toMatchObject({ written: false, ticked: null, reason: "not_analysed" });
+    expect(byNumber.get(653)).toMatchObject({ written: false, ticked: "out", reason: "not_analysed" });
+    expect(r.draft.left.notAnalysed).toBe(2);
+    expect(r.draft.pulls).toHaveLength(154);
+    // The first 150 keep their places, so nothing that was read drops out for them.
+    const sortPrompts = prompts.filter((t) => t.includes("You sort the pull requests"));
+    expect(sortPrompts.map((t) => (t.match(/^P\d+ \(acme-example\/app\)$/gm) ?? []).length)).toEqual([50, 50, 50, 2]);
+  });
+
+  it("carries a kind the sorter agrees with from one draft to the next, so a line past 150 stays", async () => {
+    const run = async (choices: Pick<Parameters<typeof draftWhatsNew>[1], "ticks" | "kinds">) => {
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ...choices }, deps(seed(), { generate: model().generate, readPulls: async () => readOk(pastTheCap()) }));
+      if (!r.ok) throw new Error("expected a draft");
+      return r.draft;
+    };
+    let draft = await run({ kinds: { "acme-example/app#650": "feature" } });
+    for (const time of ["Draft", "Draft again", "Draft again"]) {
+      expect(draft.pulls.find((p) => p.number === 650), time).toMatchObject({ written: true, ticked: null, kind: "feature", sortedBy: "person" });
+      draft = await run(choicesOf(draft));
+    }
+  });
+
+  it("keeps no default for one past 150: without a person's ask it would not have been read", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const ticks = { "acme-example/app#650": "in", "acme-example/app#500": "in" } as const;
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ticks }, deps(seed(), { generate: model().generate, readPulls: async () => readOk(pastTheCap()) }));
+    if (!r.ok) throw new Error("expected a draft");
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    expect(byNumber.get(500)).toMatchObject({ ticked: "in", byDefault: expect.any(Boolean) });
+    for (const n of [650, 651]) expect(byNumber.get(n), String(n)).not.toHaveProperty("byDefault");
+  });
+
+  it("keeps the default behind a tick once newer pull requests push it past 150, and none behind no tick", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const [ticked, waiting] = ["acme-example/app#653", "acme-example/app#652"];
+    const run = async (byDefault?: boolean) => {
+      const chosenOn = { pulls: [ticked, waiting].map((key) => ({ key, ...(byDefault === undefined ? {} : { byDefault }) })) } as never;
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ticks: { [ticked!]: "out" }, chosenOn }, deps(seed(), { generate: model().generate, readPulls: async () => readOk(pastTheCap()) }));
+      if (!r.ok) throw new Error("expected a draft");
+      const of = (key: string) => r.draft.pulls.find((p) => p.key === key)!;
+      expect(of(ticked!)).toMatchObject({ ticked: "out", reason: "not_analysed" });
+      expect(of(waiting!)).not.toHaveProperty("byDefault");
+      return of(ticked!);
+    };
+    expect(await run(true)).toMatchObject({ byDefault: true });
+    // It had none when they chose, so there is none to keep.
+    expect(await run()).not.toHaveProperty("byDefault");
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    expect(await run(true)).not.toHaveProperty("byDefault");
+  });
+
   it("leaves out a change whose group has a pull request that ships turned off, and says why on the card", async () => {
     const base = WHATS_NEW_EXAMPLES[0]!.pull;
     const at = (i: number) => new Date(NOW.getTime() - (i + 1) * 60_000).toISOString();
@@ -242,6 +320,65 @@ describe("drafting What's new: the run", () => {
     expect(written).not.toContain("acme-example/app#101");
     expect(r.draft.pulls.find((p) => p.key === bump)).toMatchObject({ kind: "improvement", sortedBy: "person" });
     expect(r.draft.pulls.find((p) => p.key === fix)?.ticked).toBe("in");
+  });
+
+  it("keeps the default beside a tick or a kind, only with the switch on, and none where nothing sorted it", async () => {
+    const key = (i: number) => `acme-example/app#${WHATS_NEW_EXAMPLES[i]!.pull.number}`;
+    const input = { connectionId: "pcn_1", by: "usr_a", ticks: { [key(7)]: "in", [key(0)]: "out" } as const, kinds: { [key(4)]: "improvement" } as const };
+    const run = async (opts?: Parameters<typeof model>[0]) => {
+      const r = await draftWhatsNew(A, input, deps(seed(), { generate: model(opts).generate }));
+      if (!r.ok) throw new Error("expected a draft");
+      return new Map(r.draft.pulls.map((p) => [p.key, p]));
+    };
+    expect([...(await run()).values()].some((p) => "byDefault" in p)).toBe(false);
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const pulls = await run();
+    // A fix ticked in was out by default; the feature ticked out was in; the version bump a person called an improvement was out.
+    expect(pulls.get(key(7))).toMatchObject({ ticked: "in", written: true, byDefault: false });
+    expect(pulls.get(key(0))).toMatchObject({ ticked: "out", written: false, byDefault: true });
+    expect(pulls.get(key(4))).toMatchObject({ kind: "improvement", sortedBy: "person", written: true, byDefault: false });
+    // The sorter didn't answer: there was no default to choose over, but code's own sorting still has one.
+    const unsorted = await run({ sort: false });
+    expect(unsorted.get(key(0))).not.toHaveProperty("byDefault");
+    expect(unsorted.get(key(4))).toMatchObject({ byDefault: false });
+  });
+
+  it("keeps the default a person chose over when a second draft sorts it the other way, and none stays none", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const key = `acme-example/app#${WHATS_NEW_EXAMPLES[0]!.pull.number}`;
+    const run = async (input: Partial<Parameters<typeof draftWhatsNew>[1]>, opts?: Parameters<typeof model>[0]) => {
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ...input }, deps(seed(), { generate: model(opts).generate }));
+      if (!r.ok) throw new Error("expected a draft");
+      return r.draft;
+    };
+    const first = await run({});
+    expect(first.pulls.find((p) => p.key === key)).toMatchObject({ ticked: null, byDefault: true });
+    // They take it out, and the sorter doesn't answer the second time: it was still in when they did.
+    const choices = { ticks: { [key]: "out" } as const };
+    const second = await run({ ...choices, chosenOn: first }, { sort: false });
+    expect(second.pulls.find((p) => p.key === key)).toMatchObject({ ticked: "out", byDefault: true });
+    // Chosen on a draft that had no default: a later sort's answer isn't what they chose over.
+    const unsorted = await run({}, { sort: false });
+    const after = await run({ ...choices, chosenOn: unsorted });
+    expect(after.pulls.find((p) => p.key === key)).not.toHaveProperty("byDefault");
+  });
+
+  it("reads each pull request nobody chose on, or one new since, by the newest sort", () => {
+    const cands = [1, 2, 3, 4].map((n) => ({ ref: `P${n}`, repo: "acme-example/app", number: 700 + n }) as never);
+    const sorted = new Map([["P1", false], ["P2", false], ["P3", false], ["P4", true]]);
+    const was = (n: number, byDefault?: boolean) => ({ key: `acme-example/app#${700 + n}`, ...(byDefault === undefined ? {} : { byDefault }) }) as never;
+    const chosenOn = { pulls: [was(1, true), was(2, true), was(3)] };
+    const ticks = { "acme-example/app#701": "out", "acme-example/app#704": "out" } as const;
+    const kinds = { "acme-example/app#703": "feature" } as const;
+    expect([...defaultsChosenOver(sorted, cands, { ticks, kinds, chosenOn })]).toEqual([["P1", true], ["P2", false], ["P4", true]]);
+    expect([...defaultsChosenOver(sorted, cands, { ticks, kinds })]).toEqual([...sorted]);
+  });
+
+  it("reads a change held back by its group as out by default, whatever was ticked", () => {
+    const cands = ["P1", "P2", "P3"].map((ref, i) => ({ ref, repo: "acme-example/app", number: 700 + i }) as never);
+    const verdict = (ref: string, off = false) => ({ ref, kind: "feature" as const, off, why: "", evidence: "" });
+    const analysis = { verdicts: { P1: verdict("P1", true), P2: verdict("P2"), P3: verdict("P3") }, groups: [["P1", "P2"]], sorted: true };
+    expect([...defaultsOf(cands, analysis, new Map())]).toEqual([["P1", false], ["P2", false], ["P3", true]]);
   });
 
   it("saves a draft that says the model couldn't sort, and counts nothing", async () => {

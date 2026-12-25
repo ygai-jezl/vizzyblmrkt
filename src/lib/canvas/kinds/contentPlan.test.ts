@@ -243,6 +243,15 @@ describe("content_plan canvas kind", () => {
     expect(slow.r.summary).toContain("(its hero image is made when you open it)");
     const hub = (Object.values(plans(slow.db))[0] as { graph: { nodes: ContentNode[] } }).graph.nodes.find((n) => n.type === "hub")!;
     expect(hub.blog?.hero).toMatchObject({ status: "pending", startedAt: null, styleOverride: "soft_3d", heroRef: null });
+    expect(hub.blog?.hero).not.toHaveProperty("styleBy");
+
+    // With picks kept (Work task 54), it says Vizzy picked the style, so it is never read as a person's.
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    __resetRateLimitState();
+    const asked = await run(() => (t += 130_000));
+    const askedHub = (Object.values(plans(asked.db))[0] as { graph: { nodes: ContentNode[] } }).graph.nodes.find((n) => n.type === "hub")!;
+    expect(askedHub.blog?.hero).toMatchObject({ styleOverride: "soft_3d", styleBy: "vizzy" });
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
   });
 
   it("leaves a newsletter hub, and a blog hub with the flag off, exactly as before", async () => {

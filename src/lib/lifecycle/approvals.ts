@@ -9,6 +9,8 @@ import { validateAiLine, validateAiSubject } from "./insightValidator";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { personHref } from "@/lib/audience/paths";
 import { countStamped, lineDecisionSignal } from "@/lib/loops/decisions";
+import { keepPick, pickHash } from "@/lib/loops/picks/keep";
+import type { LinePick } from "@/lib/types/loopPicks";
 
 /**
  * The Approvals queue for AI lines: what's waiting (soonest send first), what
@@ -123,6 +125,21 @@ const DecideInput = z.object({
   attestedTerms: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
 });
 
+/**
+ * Which journey email a kept answer about an AI line is for (PICKS_KEPT_ENABLED, Work task 54): a hash
+ * of the journey, the email's pool and the email, whose own id is unique only inside its pool. Nothing
+ * says whose line it was: a draft's id would.
+ */
+export function emailPickKey(d: Pick<AiDraft, "journeyId" | "poolId" | "itemId">): string {
+  return pickHash(d.journeyId, d.poolId, d.itemId);
+}
+
+/** What a first decision keeps for that email: the line kept or edited, swapped for the standard version, or the email skipped. */
+function linePick(action: z.infer<typeof DecideInput>["action"], signal: "kept" | "edited" | "declined"): LinePick {
+  if (action === "approve") return signal === "edited" ? "edited" : "kept";
+  return action === "fallback" ? "swapped" : "skipped";
+}
+
 export async function decideApproval(
   ctx: TenantContext,
   draftId: string,
@@ -182,7 +199,10 @@ export async function decideApproval(
   const signal = from
     ? lineDecisionSignal(from, action === "approve" ? { action, line: patch.aiLine ?? "", subject: patch.subjectVariant ?? null } : { action })
     : null;
-  if (from && signal) await countStamped(ctx, from.made, { [signal]: 1 }, { db });
+  if (from && signal) {
+    await countStamped(ctx, from.made, { [signal]: 1 }, { db });
+    await keepPick(ctx, "lifecycle_lines", emailPickKey(from), { picked: linePick(action, signal) }, { db, now: new Date(nowMs) });
+  }
   const [shown] = await view(ctx, [done], nowMs, db);
   return ok({ draft: shown });
 }

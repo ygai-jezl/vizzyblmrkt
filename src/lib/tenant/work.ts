@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { isAlreadyExists, isNotFound } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
@@ -65,7 +66,8 @@ import {
  * Every change to a task writes its log rows in the same transaction: one change row per field
  * changed, with the value before and after, or a check row for a check marked, moved or read. The
  * task keeps its last 20 changes in `recent`. Log rows are append only and have no time to live;
- * the one change ever made to one is its organisation, when its brand moves (repointBrandWork).
+ * the one change ever made to one is when its brand moves (repointBrandWork): its organisation, and
+ * the task numbers a Start's row lists (`shown`) go, as they are the old organisation's.
  * The store works `open` and `hasCheck` out itself, never from the caller.
  *
  * Queries: (organisationId, open, closedAt desc) for the list across brands, (organisationId, at
@@ -156,6 +158,8 @@ export interface WorkChangePlan {
   patch: WorkTaskPatch;
   /** A check marked, moved on or read: written as a check row, so the check field itself writes no change row. */
   checkRow?: WorkCheckRow;
+  /** The tasks Ready to start listed, by number, when this change is its Start: kept on the status row. */
+  shown?: readonly number[];
 }
 
 export type WorkChangeResult =
@@ -235,7 +239,7 @@ function stageRow(txn: TransactionLike, store: FirestoreLike, row: WorkLogRow): 
   txn.create(store.collection(WORK_LOG).doc(id), doc as unknown as Record<string, unknown>);
 }
 
-function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "region">, write: WorkWrite, field: WorkChangeField, before: unknown, after: unknown): WorkLogRow {
+function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "region">, write: WorkWrite, field: WorkChangeField, before: unknown, after: unknown, shown?: readonly number[]): WorkLogRow {
   return parsedRow({
     id: newWorkLogId(),
     organisationId: task.organisationId,
@@ -249,6 +253,7 @@ function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "r
     field,
     before: before ?? null,
     after: after ?? null,
+    ...(shown?.length ? { shown } : {}),
   });
 }
 
@@ -449,7 +454,7 @@ export async function changeWorkTask(
       const before = (current as Record<string, unknown>)[k];
       const after = parsed[k] ?? null;
       // The row follows the task: a change of brand is filed under the brand it names now.
-      if (stable(before) !== stable(after)) rows.push(changeRow({ ...current, brandId: read.data.brandId }, write, k as WorkChangeField, before, after));
+      if (stable(before) !== stable(after)) rows.push(changeRow({ ...current, brandId: read.data.brandId }, write, k as WorkChangeField, before, after, k === "status" ? planned.shown : undefined));
     }
     if (planned.checkRow) {
       rows.push(
@@ -704,7 +709,8 @@ export type DraftedRowResult = { ok: true; row: WorkLogRow; action: AgentAction 
  *
  * A draft decided already answers wrong_state, one that moved since it was read answers changed,
  * and nothing is written twice. Once the draft's move is saved, it counts once against the draft's
- * stamp (learning loops step 5): kept, or edited when the person changed a field of the note.
+ * stamp (learning loops step 5): kept, or edited when the person changed a field of the note or
+ * chose another option than the one a decision recommended.
  */
 export async function saveDraftedWorkLog(ctx: TenantContext, input: NewWorkLogRow & { id: string }, accept: DraftAccept, stores: WorkStores = {}): Promise<DraftedRowResult> {
   if ((input as { kind: string }).kind !== "entry" && (input as { kind: string }).kind !== "decision") invalid("log:a draft saves an entry or a decision");
@@ -990,6 +996,7 @@ export const WORK_LOG_LEAN_FIELDS = [
   "decision",
   "moment",
   "detail",
+  "shown",
 ] as const;
 
 /**
@@ -1606,7 +1613,7 @@ export async function repointBrandWork(
   for (let i = 0; i < rows.length; i += PAGE) {
     const page = rows.slice(i, i + PAGE);
     await store.runTransaction(async (txn) => {
-      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId });
+      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId, shown: FieldValue.delete() });
     });
   }
   const plans = [...planIds];

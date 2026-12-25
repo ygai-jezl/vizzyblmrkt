@@ -68,6 +68,33 @@ describe("writeIdeaPage", () => {
     expect(counts.countMade).toHaveBeenCalledWith(A, "site_write", expect.anything(), expect.objectContaining({ type: "site_page" }));
   });
 
+  it("keeps the looks dealt beside the one it was written in, for a new page and a rewritten one (Work task 54)", async () => {
+    const db = world();
+    await writeIdeaPage(A, { campaignId: "box", look: "showcase" }, deps(db));
+    expect(await getSitePage(A, "box", { db })).not.toHaveProperty("lookChosen");
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    try {
+      await writeIdeaPage(A, { campaignId: "box", look: "friendly", replace: true }, deps(db));
+      // The brand's own look first, then the two that suit a plant shop.
+      const offered = ["paper", "showcase", "friendly"];
+      const page = (await getSitePage(A, "box", { db }))!;
+      expect(page.lookChosen).toEqual({ offered, used: "friendly" });
+      // A person's own save changes the look on the draft, and leaves what it was written in.
+      await saveSitePageDraft(A, "box", { ...page.draft, look: "dark" }, { db, tenant, nowMs: NOW + 1000, expectUpdatedAt: page.updatedAt });
+      expect(await getSitePage(A, "box", { db })).toMatchObject({ draft: { look: "dark" }, lookChosen: { offered, used: "friendly" } });
+      // Written again while picks aren't kept: the looks were kept with the draft that is gone.
+      vi.stubEnv("PICKS_KEPT_ENABLED", "");
+      await writeIdeaPage(A, { campaignId: "box", look: "paper", replace: true }, deps(db));
+      expect(await getSitePage(A, "box", { db })).toMatchObject({ draft: { look: "paper" }, lookChosen: null });
+      vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+      const fresh = world();
+      await writeIdeaPage(A, { campaignId: "box", look: "showcase" }, deps(fresh));
+      expect((await getSitePage(A, "box", { db: fresh }))!.lookChosen).toEqual({ offered, used: "showcase" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("replaces a draft only when asked, and never touches the live version", async () => {
     const db = world();
     await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });

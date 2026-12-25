@@ -145,9 +145,11 @@ export const EditTaskBodySchema = z
     /** Tick or untick Agent can build (K's Work slice): who and when are the server's. */
     agentCanBuild: z.boolean().optional(),
     baseUpdatedAt: SeenAtSchema.optional(),
+    /** With via review_ready: the numbers of the tasks Ready to start listed (PICKS_KEPT_ENABLED). */
+    shown: z.array(RefSchema).max(WORK_LIMITS.readyShown).optional(),
   })
   .strict()
-  .refine((b) => Object.keys(b).some((k) => k !== "via" && k !== "baseUpdatedAt"), { message: "nothing to change" });
+  .refine((b) => Object.keys(b).some((k) => k !== "via" && k !== "baseUpdatedAt" && k !== "shown"), { message: "nothing to change" });
 export type EditTaskBody = z.infer<typeof EditTaskBodySchema>;
 
 // --- The list's filters ------------------------------------------------------------------------

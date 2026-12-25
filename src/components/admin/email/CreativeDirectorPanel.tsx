@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
+import { useStylePick } from "@/components/admin/imageStyle/useStylePick";
 import { IMAGE_LIMIT_MESSAGE } from "@/lib/plans/resources";
 
 /**
@@ -25,12 +26,15 @@ const IMAGE_ERRORS: Record<string, string> = {
 
 export function CreativeDirectorPanel({
   campaignId,
+  emailId,
   performanceHint,
   onApplyVariant,
   onApplyImage,
   heroStyleId = null,
 }: {
   campaignId: string;
+  /** Which of the launch's emails this is: the style menu follows it, and a style kept for one never takes another's place. */
+  emailId?: string;
   performanceHint?: string;
   onApplyVariant: (v: CopyVariant) => void;
   /** The style the hero was made in comes along (null = the brand's). */
@@ -38,7 +42,7 @@ export function CreativeDirectorPanel({
   /** The hero's own style, saved with the email; null = the brand's. */
   heroStyleId?: string | null;
 }) {
-  const [styleId, setStyleId] = useState<string | null>(heroStyleId);
+  const { styleId, stylePicked, pickStyle } = useStylePick(heroStyleId, emailId);
   const [brief, setBrief] = useState("");
   const [variants, setVariants] = useState<CopyVariant[]>([]);
   const [source, setSource] = useState<"agent3" | "fallback" | null>(null);
@@ -85,7 +89,7 @@ export function CreativeDirectorPanel({
       const res = await fetch("/api/admin/email/image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignId, brief, styleId: styleId ?? "brand" }),
+        body: JSON.stringify({ campaignId, ...(emailId ? { emailId } : {}), brief, styleId: styleId ?? "brand", ...(stylePicked ? { stylePicked } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.imageUrl) {
@@ -123,7 +127,7 @@ export function CreativeDirectorPanel({
         <ImageStylePicker
           surface="launchEmail"
           value={styleId}
-          onChange={setStyleId}
+          onChange={pickStyle}
           disabled={loadingImage}
           className="mt-1"
           selectClassName="w-full rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm font-normal dark:border-neutral-700 dark:bg-neutral-900"

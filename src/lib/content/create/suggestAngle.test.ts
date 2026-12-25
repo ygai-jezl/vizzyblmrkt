@@ -97,7 +97,7 @@ describe("suggesting a new workflow's angle", () => {
       loadMap: loadMap as never,
       retrieve: (async () => knowledge) as never,
     });
-    expect(r).toEqual({ ok: true, spark: "Rankings no longer show whether buyers see you; AI answers do.", basis: "map" });
+    expect(r).toEqual({ ok: true, spark: "Rankings no longer show whether buyers see you; AI answers do.", basis: "map", about: { questionId: "q_aaaaaaaa", subjectId: "sub_aaaaaaaa" } });
     expect(loadMap).toHaveBeenCalledWith(ctx, { db: undefined }, { pages: true, ask: { primaryRef: "q_aaaaaaaa", situationId: "sit_aaaaaaaa" } });
     const prompt = generate.mock.calls[0]![0];
     for (const said of [
@@ -157,7 +157,7 @@ describe("suggesting a new workflow's angle", () => {
     expect(prompt).toContain("- 37signals (2026-11-02): Clinics lose 40% of patients");
     expect(prompt).toContain("- 3M Health (2026-11-01): Call every new patient back");
     // The numbers in the angles it was shown, not in names or titles it wasn't.
-    expect(r).toEqual({ ok: true, spark: "Clinics lose 40% of patients", basis: "map", theirFigures: ["40"] });
+    expect(r).toEqual({ ok: true, spark: "Clinics lose 40% of patients", basis: "map", theirFigures: ["40"], about: { questionId: "q_aaaaaaaa", subjectId: "sub_aaaaaaaa" } });
 
     // The Spark carries their number. Kept as suggested, with their numbers, it never counts as checked
     // (CONTENT_THEIR_FIGURES_ENABLED); the brand's own study still does, and so does a Spark the person edited.
@@ -178,7 +178,7 @@ describe("suggesting a new workflow's angle", () => {
       loadMap: (async () => null) as never,
       retrieve: (async () => null) as never,
     });
-    expect(r).toEqual({ ok: true, spark: "Weekly writing compounds trust faster than ads.", basis: "brand" });
+    expect(r).toEqual({ ok: true, spark: "Weekly writing compounds trust faster than ads.", basis: "brand", about: { questionId: null, subjectId: null } });
     const prompt = generate.mock.calls[0]![0];
     expect(prompt).toContain('the brand "Blog"');
     expect(prompt).toContain("What it answers or is about: Why weekly writing builds trust\n");

@@ -54,6 +54,8 @@ vi.mock("@/lib/loops/count", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/loops/count")>();
   return { ...real, countMade: vi.fn(async () => undefined) };
 });
+const picks = vi.hoisted(() => ({ keepPick: vi.fn(async (..._a: unknown[]) => true) }));
+vi.mock("@/lib/loops/picks/keep", async (original) => ({ ...(await original<typeof import("@/lib/loops/picks/keep")>()), keepPick: picks.keepPick }));
 const loopsRead = await import("@/lib/loops/read");
 const loopsRemake = await import("@/lib/loops/remake");
 const loopsCount = await import("@/lib/loops/count");
@@ -96,6 +98,25 @@ describe("POST post-image", () => {
     await POST(req({ brief: "A desk", aspect: "1:1", styleId: "soft_3d" }), params);
     expect(lastCall()).toMatchObject({ style: "soft_3d", direction: { label: "Soft 3D" } });
     expect(lastPatch()).toMatchObject({ imageStyleId: "soft_3d" });
+  });
+
+  it("keeps the style it was made in beside the brand's, once the image is on the post", async () => {
+    await POST(req({ brief: "A desk", aspect: "1:1", styleId: "soft_3d", stylePicked: true }), params);
+    expect(lastCall()).toMatchObject({ styleChosen: { by: "person", offered: "natural_photo" } });
+    expect(picks.keepPick).toHaveBeenLastCalledWith(admin, "image_style_pick", "linkedin", { offered: "natural_photo", picked: "soft_3d", piece: expect.stringMatching(/^[0-9a-f]{12}$/) }, {}, { onlyReplaces: false });
+    // A drawn style too, on its library row and in what is kept.
+    await POST(req({ aspect: "1:1", styleId: "headline_card", stylePicked: true }), params);
+    expect(kit.recordImageAsset.mock.calls.at(-1)![1]).toMatchObject({ styleChosen: { by: "person", offered: "natural_photo" } });
+    expect(picks.keepPick).toHaveBeenLastCalledWith(admin, "image_style_pick", "linkedin", expect.objectContaining({ picked: "headline_card" }), {}, { onlyReplaces: false });
+    // No image, no choice.
+    creative.generateSocialPostImage.mockResolvedValueOnce({ imageAssetRef: null } as never);
+    await POST(req({ brief: "A desk", aspect: "1:1", styleId: "soft_3d", stylePicked: true }), params);
+    expect(picks.keepPick).toHaveBeenCalledTimes(2);
+    // The style the menu opened on, the brand's or the post's own, only takes the place of a pick.
+    for (const [styleId, picked] of [["brand", "natural_photo"], ["soft_3d", "soft_3d"]] as const) {
+      await POST(req({ brief: "A desk", aspect: "1:1", styleId }), params);
+      expect(picks.keepPick).toHaveBeenLastCalledWith(admin, "image_style_pick", "linkedin", expect.objectContaining({ picked }), {}, { onlyReplaces: true });
+    }
   });
 
   it("an old preset picked for one post is still that old look", async () => {

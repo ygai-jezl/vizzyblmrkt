@@ -52,7 +52,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   if (fields.blog && runId && isTheirFiguresEnabled()) fields.blog = await briefWithRun(ctx, fields.blog, runId);
   const plan = await createContentPlan(ctx, workspaceId, fields);
   // A suggested angle the wizard sent back is used as written or as edited (AI_DRAFTS_KEPT_ENABLED; soft).
-  await pairUsedAngle(ctx, { id: angleDraftIdOf(body?.angleDraftId), spark: fields.scope.spark });
+  await pairUsedAngle(ctx, { id: angleDraftIdOf(body?.angleDraftId), spark: fields.scope.spark, planId: plan.id });
   // Written from one of Next up's picks: the pick counts kept once (LOOPS_ENABLED), read on the server by the brief's question.
   if (fields.blog?.primaryRef) await usedPick(ctx, fields.blog.primaryRef);
   // A plan made with its article's address: Found live checks it at its next look.

@@ -250,6 +250,28 @@ export async function releaseHolds(ctx: TenantContext, ids: string[], ref: strin
   );
 }
 
+/**
+ * A person took these notes out of an article, or put them back (PICKS_KEPT_ENABLED, Work task 54):
+ * each note keeps the articles it was taken out of, once each, with when it first was. One put back
+ * lets that article go. The rest rules read none of it yet.
+ */
+export async function keepTakenOut(ctx: TenantContext, change: { out: readonly string[]; back: readonly string[] }, ref: string, deps: NotesDeps = {}): Promise<void> {
+  const notes = notesOf(ctx, deps);
+  const at = nowIso(deps);
+  const listOf = (n: BrandNote) => (Array.isArray(n.takenOutOf) ? n.takenOutOf : []);
+  const out = new Set(change.out);
+  await Promise.all([
+    ...[...out].map((id) =>
+      notes
+        .claim(id, (n) => (listOf(n).some((t) => t.ref === ref) ? null : { takenOutOf: [...listOf(n), { ref, at }].slice(-BRAND_NOTE_LIMITS.MAX_TAKEN_OUT) }))
+        .catch(() => null),
+    ),
+    ...[...new Set(change.back)]
+      .filter((id) => !out.has(id))
+      .map((id) => notes.claim(id, (n) => (listOf(n).some((t) => t.ref === ref) ? { takenOutOf: listOf(n).filter((t) => t.ref !== ref) } : null)).catch(() => null)),
+  ]);
+}
+
 /** Kept notes linked to any of these brand map subjects. */
 export async function notesForSubjects(ctx: TenantContext, subjectIds: string[], deps: NotesDeps = {}): Promise<BrandNote[]> {
   const ids = [...new Set(subjectIds.filter(Boolean))].slice(0, 30);

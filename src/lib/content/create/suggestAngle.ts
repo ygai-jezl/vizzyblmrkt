@@ -10,6 +10,7 @@ import { clean, fence, hasAddress, hasEmail, hasPhone, oneLine } from "@/lib/bra
 import { mapQuestion, type ArticleMap } from "@/lib/content/blog/articleMap";
 import { loadArticleMap, softly } from "@/lib/content/blog/mapActions";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { AngleAsk } from "@/lib/types/aiDraft";
 import type { BlogIntent } from "@/lib/types/contentPlan";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
@@ -38,8 +39,11 @@ export const SuggestAngleBody = z.object({
 export type SuggestAngleInput = z.infer<typeof SuggestAngleBody>;
 
 export type SuggestAngleResult =
-  /** theirFigures: the numbers in the competitors' angles it was shown, carried onto the brief (absent = none). */
-  | { ok: true; spark: string; basis: "map" | "brand"; theirFigures?: string[] }
+  /**
+   * theirFigures: the numbers in the competitors' angles it was shown, carried onto the brief (absent = none).
+   * about: what it was suggested for on the brand map, by id, kept with the angle and never sent to the wizard.
+   */
+  | { ok: true; spark: string; basis: "map" | "brand"; theirFigures?: string[]; about: Pick<AngleAsk, "questionId" | "subjectId"> }
   | { ok: false; status: number; error: string };
 
 export interface SuggestAngleDeps {
@@ -215,5 +219,6 @@ export async function suggestAngle(
   if (!spark) return { ok: false, status: 502, error: "suggest_failed" };
   // Their angles may colour the Spark: the numbers in the ones shown ride with it, so none counts as checked in the article.
   const theirFigures = isTheirFiguresEnabled() ? theirFiguresIn((theirs?.angles ?? []).map((a) => a.angle)) : [];
-  return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}) };
+  const ids = { questionId: hit?.question.id ?? null, subjectId: hit?.subject.id ?? null };
+  return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}), about: ids };
 }

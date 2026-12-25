@@ -86,6 +86,7 @@ export const RULE_DECISIONS = {
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
   whats_new_presort: { label: "Pull requests What's new leaves out first", file: "src/lib/whatsNew/presort.ts" },
+  whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/write.ts" },
   newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
@@ -133,6 +134,7 @@ export const LEARNED_STORES = {
   brand_strategy:
     "The brand strategy keeps the newest 50 names a person marked Not a competitor, and the monthly suggestions a person put off with Not now with their reasons, beside the stars, ticks, groups and edits people made.",
   lifecycle_journey: "A launch's journey on the lifecycle engine keeps each email test winner a person picked, with when and the versions it was picked from.",
+  agent_action: "The record of what an agent suggested keeps each weekly retro card with whether the team added it, dismissed it or let it expire, and the reason a person gave.",
   press_signals: "Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.",
 } as const satisfies Record<string, string>;
 
@@ -261,8 +263,10 @@ const PAGES_BY = "2027-06-16";
  * them with the edit loops yet (Work task 55): each line says what is missing first.
  */
 const EDITS_LATER = "2027-06-23";
-/** Journey lines wait for the learner that reads choices (approve, swap, skip), planned next. */
+/** Places that keep what people pick beside what was suggested (Work task 54) and learn from it next: by reading the choices or by counting them. */
 const PICKS_NEXT = "2027-03-23";
+/** Places that keep what people pick and need more of it, or a rule's cut offs to move, before they can learn. */
+const PICKS_LATER = "2027-06-24";
 /** Outlines wait for the format test (Work task 72), which adds how each format did. */
 const OUTLINES_NEXT = "2027-03-25";
 
@@ -301,7 +305,10 @@ export const LOOPS = {
   content_email: own("post_learning", "Where turned on, a workflow email follows the emails your team approved, kept as examples of the brand's own writing, though how your team edited each draft teaches it nothing yet."),
   content_hub: own("post_learning", "Where turned on, a newsletter or blog hub follows the hub pieces your team approved or put live, kept as examples, though an eBook hub reads none and edits to each draft teach it nothing yet."),
   content_brief: none("A brief is a short instruction a person can rewrite before writing starts, and the piece written from it is what gets judged."),
-  content_angle: gap("With drafts kept, an angle you turn down with Suggest another is kept and counted as a no, and Create counts the one you used as kept or edited, but the next suggestion does not learn from them yet.", LATER),
+  content_angle: gap(
+    "With drafts and picks kept, an angle your team used keeps which plan it became and the angles turned down before it, and each one is counted kept, edited or turned down, but the next suggestion does not learn from them yet.",
+    PICKS_NEXT,
+  ),
   edit_mode: own("vizzy_memory", "Where learning from edits is on for a brand, through its plan or, where this copy allows it, through Vizzy in Edit mode with its data where Vizzy runs, Vizzy remembers how each team member edits in Edit mode, and each of them can turn it off or make it forget."),
   ebook: gap("With drafts kept, each chapter keeps its draft until it is confirmed, with the studio chat edits it took, but nothing learns from them yet, and the outline and chat turns are not answered, so its kept share reads low.", LATER),
   templates: none("It copies the shape of a piece your team picked into a reusable template, so the choice is already theirs."),
@@ -313,7 +320,7 @@ export const LOOPS = {
   email_copy: own("broadcast", "Email assist reads the open and click rates of the launch's last five one off emails with a report before it writes, though invite wave copy reads none."),
   journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),
   lifecycle_lines: gap(
-    "Each AI line in a journey is written for one person, so no learner may read its words, and what is left, the line approved, swapped for the fallback or skipped, is a choice that waits for a learner that reads choices.",
+    "Each AI line in a journey is written for one person, so no learner may read its words, and with picks kept each journey email keeps only whether its lines were approved, edited, swapped for the standard version or skipped, which no learner reads yet.",
     PICKS_NEXT,
   ),
   translation: gap(
@@ -377,7 +384,10 @@ export const LOOPS = {
   "canvas.journey_style": none("A journey's own email look is a single choice a person saves on that journey, so nothing repeats that could be learned."),
   "canvas.person_plan": none("Each plan is about one named person and staff approve it, so learning from it would carry that person's details into plans for others."),
   "canvas.brand_map": own("brand_map", "A change a person dismissed is kept on the brand map and Vizzy does not file it again, though a buying situation a person asks Vizzy for in chat comes back as a suggestion."),
-  "canvas.image_style": gap("Vizzy suggests an image style without reading the thumbs on the brand's images or the look each style learned, and with the agent record on a dismissed suggestion is kept as a record that nothing learns from yet.", IMAGES_BY),
+  "canvas.image_style": gap(
+    "With picks kept, the styles Vizzy suggested are kept beside whether your team saved, changed or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.",
+    IMAGES_BY,
+  ),
   "canvas.person_fields": none("Each suggestion is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
   "canvas.new_person": none("Vizzy copies details from the chat into the New person form, and a person checks the facts and records consent, so no taste is involved."),
   "canvas.raise_deck": none("The deck only gathers slides, and the words on each slide are counted under Writing decks, which says how they learn."),
@@ -389,12 +399,24 @@ export const LOOPS = {
   ),
   "canvas.list_entries": none("Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste."),
   "canvas.list_entry": none("A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
-  "canvas.site_page": gap("Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.", PAGES_BY),
+  "canvas.site_page": gap(
+    "With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.",
+    PAGES_BY,
+  ),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
-  rising_search: gap("A rising search your team plans or dismisses in Review stays away for 30 days, and one proposed as a question on a large brand map never comes back, but neither changes which searches count as rising.", LATER),
-  losing_page: gap("Pages losing clicks are flagged by fixed cut offs, and what the team did with earlier flags, or whether a refresh won clicks back, never tunes them.", LATER),
-  within_reach: gap("Questions whose search averages position 5 to 20 on Google are offered by fixed cut offs, and whether an article then moved them up is never looked at.", LATER),
+  rising_search: gap(
+    "With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from them yet.",
+    PICKS_LATER,
+  ),
+  losing_page: gap(
+    "With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, but neither those nor whether a refresh won clicks back moves the fixed cut offs that flag one yet.",
+    PICKS_LATER,
+  ),
+  within_reach: gap(
+    "With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but neither those nor whether an article moved it up changes the fixed cut offs yet.",
+    PICKS_LATER,
+  ),
 
   // ----- Rule decisions (RULE_DECISIONS above) -----
   send_time: gap("Product journeys send in a weekday morning window unless a person changes it, waitlist journeys send at any time, and opens by hour never move either.", LATER),
@@ -404,7 +426,10 @@ export const LOOPS = {
   journey_shape: gap("The templates start from default email counts and days between emails that a person or Vizzy can change, and how earlier journeys did never moves those defaults.", LATER),
   insight_pick: gap("Each email features the product's highest weighted insight not used yet, and whether emails with that insight got clicks never changes the pick.", LATER),
   autopilot_cadence: none("The brand chooses the weekday and how many articles a week, and the autopilot keeps to that pace rather than setting its own."),
-  notes_rest: gap("A note the team keeps taking out of articles can go straight into the next one, because each removal is kept on that article alone and never makes the note rest.", LATER),
+  notes_rest: gap(
+    "With picks kept, a note keeps the articles your team took it out of, but taking it out again and again never makes it rest yet, so it can go straight into the next one.",
+    PICKS_NEXT,
+  ),
   next_up_order: own("learned", "Questions the team skipped in the last 30 days are left out of the shortlist, read from the Learned list, and where turned on a subject counts by its size as well as its share answered."),
   repeat_match: own("learned", "A question your team wrote anyway, added to an article or unlinked is kept on the Learned list and not matched that way again, though the closeness cut offs never move."),
   ai_answer_match: gap("A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and the picks your team skips never change which prompt is matched.", LATER),
@@ -419,10 +444,16 @@ export const LOOPS = {
   competitor_profile: none("Each profile counts a watched competitor's articles of the last 90 days by kind, stage, ask and buying situation, which anyone can check against the articles themselves."),
   competitor_claim_match: gap("A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.", LATER),
   competitor_points: gap("Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and nothing a person does on the brief moves either cut off yet.", LATER),
-  strategy_check: gap("The weekly strategy check keeps each row your team acted on with Propose or dismissed, but how many new articles or names make a row never changes from them yet.", LATER),
+  strategy_check: gap(
+    "The weekly strategy check keeps each row your team acted on with Propose or dismissed, but with one row a week at most and 30 quiet days after a no there are too few to move how many new articles or names make a row.",
+    PICKS_LATER,
+  ),
   strategy_month: none("How it went adds up plain counts anyone can check, each from a source it names, and chooses nothing for the brand, so it has nothing to learn."),
   strategy_suggest: own("brand_strategy", "A suggestion your team put off with Not now stays away 60 days, or 90 for one about connecting a tool, and the reason they gave is kept with the strategy."),
-  image_style_pick: gap("Where image versions are on, each painted style learns its own look from votes, but which style an image uses is still the brand's pick or a fixed preset for its surface, and votes never change it.", IMAGES_BY),
+  image_style_pick: gap(
+    "With picks kept, the style your team chose for an image is kept beside the one YouGrow would have used, but which style the next image uses is still the brand's pick or a fixed preset for its surface.",
+    IMAGES_BY,
+  ),
   pattern_holdout: none("A fixed share of posts is written without the learned patterns so their effect can be measured, and that share must not drift with results."),
   waitlist_rank: none("The waitlist order is the rule promised to people who signed up: referrals, any bonus for finishing the voice chat and a teammate's Move up, then sign up time, so it must never shift on its own."),
   spintax_variant: gap("A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.", POSTS_BY),
@@ -433,12 +464,21 @@ export const LOOPS = {
   work_check_due: none(
     "A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due, and with the delivery line on a measure looks from the later of Done and On for users.",
   ),
-  work_ready: gap("Which ready task to start first could learn from what people pick; Work records the picks now, and learns once the votes learner can read them.", LATER),
+  work_ready: gap(
+    "With picks kept, Start keeps which of the ready tasks shown your team began and the order they were shown in, but that order never changes from those choices yet.",
+    PICKS_LATER,
+  ),
   work_delivery: none(
     "Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.",
   ),
-  work_measure_kind: gap("The kind people pick over the suggested one could teach the suggestion; Work keeps both now, and learns once the votes learner can read them.", LATER),
-  investor_quiet: gap("A follow-up comes up after 14 quiet days or a past next step date, and the follow-ups your team dismisses never change that rule.", LATER),
+  work_measure_kind: gap(
+    "With picks kept, the kind of win your team set is kept beside the one suggested and the rule that suggested it, but the rule goes on suggesting the same kind.",
+    PICKS_NEXT,
+  ),
+  investor_quiet: gap(
+    "With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.",
+    PICKS_LATER,
+  ),
   three_alike: gap(
     "A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.",
     LATER,
@@ -463,9 +503,9 @@ export const LOOPS = {
   list_templates: none("A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making."),
   publisher_suggest: own("press_signals", "A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested."),
   press_sources: none("A figure the press reported is kept only when its original states it, the publication's own research or a page we read with the figure on it, a fact anyone can check there, so there is no taste in it."),
-  retro_pick: gap(
-    "The weekly retro picks up to 3 tasks a week by fixed rules and rests a kind the team keeps turning down, but which signals deserve a card learns nothing from what people added or dismissed until the votes learner reads them.",
-    LATER,
+  retro_pick: own(
+    "agent_action",
+    "Where the weekly retro is on, a card the team dismissed for good stays away while what it is about is the same, and a kind of card dismissed or left to expire more than half the time over 4 weeks rests for 4 weeks.",
   ),
   retro_measure: gap(
     "No model writes a retro task's measure, which comes from a fixed table, and only whoever runs this copy changes it, at most 3 a week, so there is no brand's writing here for the edit loops to learn from yet.",
@@ -484,6 +524,10 @@ export const LOOPS = {
   ),
   whats_new_presort: none(
     "Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.",
+  ),
+  whats_new_pulls: gap(
+    "With picks kept, a draft keeps which pull requests YouGrow would have written about beside the ones your team ticked in or out, but the next draft still starts from the same rule: features and improvements that don't ship turned off.",
+    PICKS_NEXT,
   ),
   newsletter_home: none(
     "The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.",
@@ -550,6 +594,12 @@ export const LOOP_RULES = {
   quietDays: 30,
   /** A thing YouGrow made that is still unused 14 days later counts as unused, the guard for the edits learner. */
   unusedAfterDays: 14,
+  /** A situation keeps its newest 10 choices, twice what a suggestion needs, so a change of mind shows within a few picks and older habits drop out. */
+  picksKept: 10,
+  /** A rule over collected numbers keeps its newest 50 answers, because moving a cut off needs answers on both sides of it, not a run of the same one. */
+  signalPicksKept: 50,
+  /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
+  picksDays: 400,
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,
   /** Or once it stays there 28 days, whichever comes first: the stages' own window, so a quiet brand's stall still shows. */

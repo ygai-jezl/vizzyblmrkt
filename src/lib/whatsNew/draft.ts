@@ -2,6 +2,7 @@ import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { writingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { WHATS_NEW_SCOPES } from "@/lib/loops/registry";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage, countAction } from "@/lib/plans/meter";
@@ -38,7 +39,7 @@ import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeL
  * 2. Read its pull requests merged since the last approved draft (read.ts), with file names only
  *    for the ones the pre-sort leaves.
  * 3. Pre-sort by fixed rules, then sort the rest with the model (analyse.ts), up to
- *    MAX_CANDIDATES in calls of SORT_BATCH side by side.
+ *    MAX_CANDIDATES in calls of SORT_BATCH side by side, plus any past that a person asked for.
  * 4. Write the features and improvements, and anything a person ticked in (write.ts), following
  *    what was learned from the team's edits when WHATS_NEW_LEARNING_ENABLED is on, and check each
  *    line's meaning (meaning.ts).
@@ -60,6 +61,8 @@ export interface DraftInput {
   ticks?: Record<string, "in" | "out">;
   /** A person's kinds, by key, over the sorter's. */
   kinds?: Record<string, WhatsNewKind>;
+  /** The draft they ticked and set kinds on, for the defaults they chose over (PICKS_KEPT_ENABLED). */
+  chosenOn?: Pick<WhatsNewDraft, "pulls">;
 }
 
 export interface DraftDeps {
@@ -119,22 +122,29 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   if (!read.pulls.length) return { ok: false, status: 409, error: "nothing_merged", window: read.window };
 
   // 3. Pre-sort, then the model for the rest. Pre-sorted ones go last, so a person can still tick one in.
-  // MAX_CANDIDATES caps only what the sorter reads: a pre-sorted one keeps its verdict however many merged.
+  // MAX_CANDIDATES caps only what the sorter reads: a pre-sorted one keeps its verdict however many merged,
+  // and one past it that a person ticked in or gave a kind is read too, or their choice would do nothing.
   // The sorter takes them SORT_BATCH to a call (analyse.ts).
   const coded = new Map(read.pulls.map((p) => [keyOf(p), presort(p)]));
   const unsorted = read.pulls.filter((p) => !coded.get(keyOf(p)));
   const presorted = read.pulls.filter((p) => coded.get(keyOf(p)));
-  const cands = candidatesFrom([...unsorted.slice(0, MAX_CANDIDATES), ...presorted], conn.linkDomains ?? [], MAX_CANDIDATES + presorted.length);
-  const overflow = unsorted.slice(MAX_CANDIDATES);
+  const ticks = input.ticks ?? {};
+  const kinds = input.kinds ?? {};
+  const asked = (p: ReadPull) => ticks[keyOf(p)] === "in" || !!kinds[keyOf(p)];
+  const past = unsorted.slice(MAX_CANDIDATES);
+  const pastKeys = new Set(past.map(keyOf));
+  const overflow = past.filter((p) => !asked(p));
+  const toRead = [...unsorted.slice(0, MAX_CANDIDATES), ...past.filter(asked), ...presorted];
+  const cands = candidatesFrom(toRead, conn.linkDomains ?? [], toRead.length);
   const forModel = cands.filter((c) => !coded.get(keyOf(c)));
   const usage = aiUsage(ctx, "whats_new", { db: deps.db, tenant });
   const map = await latestMap(ctx, conn.id, { db: deps.db });
   const vocabulary = vocabularyOf(conn, map);
   const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate });
-  const verdicts = mergeVerdicts(cands, analysis, coded, input.kinds ?? {});
+  const verdicts = mergeVerdicts(cands, analysis, coded, kinds);
+  const defaults = isPicksKeptEnabled() ? defaultsChosenOver(defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded), cands, { ...input, ticks, kinds }) : null;
 
   // 4. Write what code chose, then check its meaning.
-  const ticks = input.ticks ?? {};
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
   const tickRefs = (t: "in" | "out") => Object.entries(ticks).filter(([, v]) => v === t).map(([k]) => refOfKey.get(k)).filter((r): r is string => !!r);
   const sorted = { verdicts: Object.fromEntries([...verdicts].map(([ref, v]) => [ref, v.verdict])), groups: analysis.groups };
@@ -161,8 +171,9 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const keyOfRef = new Map(cands.map((c) => [c.ref, keyOf(c)]));
   const writtenRefs = new Set(changes.flatMap((c) => c.refs));
   const pulls: WhatsNewDraftPull[] = [
-    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref))),
-    ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null)),
+    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref), defaults?.get(c.ref))),
+    // One a person ticked out that newer ones pushed past 150 keeps the default they chose over.
+    ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null, defaults && ticks[keyOf(p)] ? defaultsThen(input).get(keyOf(p)) : undefined)),
   ];
   const lines: WhatsNewDraftLine[] = checked.map((l) => ({
     id: l.id,
@@ -229,14 +240,51 @@ export function mergeVerdicts(cands: readonly Candidate[], analysis: Analysis, c
       ? { verdict: { ref: c.ref, kind: code.kind, off: false, why: "", evidence: "" }, by: "code", reason: code.reason }
       : { verdict: ai ?? { ref: c.ref, kind: "unclear", off: false, why: "", evidence: "", reason: "no_answer" }, by: "ai", reason: ai?.reason ?? null };
     const mine = kinds[key];
-    if (mine && mine !== s.verdict.kind) s = { verdict: { ...s.verdict, kind: mine }, by: "person", reason: null };
+    // Theirs where the sorter agrees too, so the next Draft again still carries it (choicesOf).
+    if (mine) s = { verdict: { ...s.verdict, kind: mine }, by: "person", reason: null };
     out.set(c.ref, s);
   }
   return out;
 }
 
+/**
+ * What each candidate's default was before a person ticked it or gave it a kind: in or out, by ref.
+ * One the model never answered for has none, and the draft leaves out those past MAX_CANDIDATES that
+ * were read only because a person asked. Pure.
+ */
+export function defaultsOf(cands: readonly Candidate[], analysis: Analysis, coded: ReadonlyMap<string, PresortVerdict | null>): Map<string, boolean> {
+  const sorted = mergeVerdicts(cands, analysis, coded, {});
+  const held = heldByOffGroup({ verdicts: Object.fromEntries([...sorted].map(([ref, s]) => [ref, s.verdict])), groups: analysis.groups });
+  const out = new Map<string, boolean>();
+  for (const [ref, s] of sorted) {
+    if (s.reason === "no_answer" || s.reason === "ai_unavailable") continue;
+    out.set(ref, writtenByDefault(s.verdict) && !held.has(ref));
+  }
+  return out;
+}
+
+/** The default each pull request had on the draft a person made their choices on, by key. Pure. */
+const defaultsThen = (input: Pick<DraftInput, "chosenOn">): Map<string, boolean | undefined> => new Map((input.chosenOn?.pulls ?? []).map((p) => [p.key, p.byDefault]));
+
+/**
+ * The same, but for one a person ticked or gave a kind, the default on the draft they did it on, or
+ * none where that draft had none: sorting again may answer differently, and their choice was not over
+ * the new answer. Pure.
+ */
+export function defaultsChosenOver(sorted: ReadonlyMap<string, boolean>, cands: readonly Candidate[], input: Pick<DraftInput, "ticks" | "kinds" | "chosenOn">): Map<string, boolean> {
+  const then = defaultsThen(input);
+  return new Map(
+    cands.flatMap((c) => {
+      const key = keyOf(c);
+      const chosen = !!input.ticks?.[key] || !!input.kinds?.[key];
+      const is = chosen && then.has(key) ? then.get(key) : sorted.get(c.ref);
+      return is === undefined ? [] : [[c.ref, is] as const];
+    }),
+  );
+}
+
 /** `held`: its group has one that ships turned off, so it waits (heldByOffGroup), and the card says so. */
-function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null, held = false): WhatsNewDraftPull {
+function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null, held = false, byDefault?: boolean): WhatsNewDraftPull {
   return {
     key: keyOf(c),
     repo: c.repo,
@@ -252,10 +300,11 @@ function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "ou
     evidence: s.verdict.evidence,
     written,
     ticked,
+    ...(byDefault === undefined ? {} : { byDefault }),
   };
 }
 
-function overflowPull(p: ReadPull, ticked: "in" | "out" | null): WhatsNewDraftPull {
+function overflowPull(p: ReadPull, ticked: "in" | "out" | null, byDefault?: boolean): WhatsNewDraftPull {
   return {
     key: keyOf(p),
     repo: p.repo,
@@ -271,5 +320,6 @@ function overflowPull(p: ReadPull, ticked: "in" | "out" | null): WhatsNewDraftPu
     evidence: "",
     written: false,
     ticked,
+    ...(byDefault === undefined ? {} : { byDefault }),
   };
 }

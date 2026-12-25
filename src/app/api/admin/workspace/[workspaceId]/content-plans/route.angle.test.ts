@@ -20,6 +20,7 @@ vi.mock("@/lib/content/blog/pageActions", () => ({ syncPlanPageSoftly: async () 
 const { POST: create } = await import("./route");
 const { POST: suggestRoute } = await import("./suggest-angle/route");
 const { forTenant } = await import("@/lib/tenant");
+const { deleteContentPlan } = await import("@/lib/tenant/workspaceContent");
 const { readDraft } = await import("@/lib/aiDrafts/keep");
 const { __resetRateLimitState } = await import("@/lib/tenant/rateLimit");
 
@@ -68,6 +69,49 @@ describe("the wizard's suggested angle", () => {
     expect(await pairsOf(draftId)).toEqual([]);
     expect((await make(ANGLE, { angleDraftId: draftId })).status).toBe(200);
     expect(await pairsOf(draftId)).toEqual([expect.objectContaining({ trigger: "create", measures: expect.objectContaining({ keptAsMade: true }) })]);
+  });
+
+  it("three angles then Create read as one chain, in order, and a wizard that was closed is never paired", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const about = { questionId: "q_1", subjectId: "sub_1" };
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "map", about });
+    const next = async (draftId: string | null) => (await (await ask({ previous: ANGLE, draftId })).json()) as { draftId: string };
+    const one = await next(null);
+    // What it was suggested for stays on the server.
+    expect(one).toEqual({ spark: ANGLE, basis: "map", draftId: one.draftId });
+    const two = await next(one.draftId);
+    const three = await next(two.draftId);
+    const closed = await next(null);
+    const { plan } = (await (await make(ANGLE, { angleDraftId: three.draftId })).json()) as { plan: { id: string } };
+    const read = async (id: string) => (await readDraft(admin, id, { db: store.db as FakeFirestore }))!;
+    const used = await read(three.draftId);
+    expect(used).toMatchObject({ planId: plan.id, pairedAt: used.pairs[0]!.final.at });
+    expect(used.angle).toEqual({ ...about, after: two.draftId });
+    const passed = await read(two.draftId);
+    expect(passed.pairs).toEqual([expect.objectContaining({ declined: true })]);
+    expect(passed.angle).toEqual({ ...about, after: one.draftId });
+    expect((await read(one.draftId)).angle).toEqual({ ...about, after: null });
+    for (const id of [one.draftId, two.draftId, closed.draftId]) for (const k of ["pairedAt", "planId"]) expect(await read(id)).not.toHaveProperty(k);
+    expect((await read(closed.draftId)).pairs).toEqual([]);
+    // An id that wasn't an angle of this brand's is never the one it replaced.
+    expect((await read((await next("ad_an_ffffffffffffffffffff")).draftId)).angle?.after).toBeNull();
+    // Deleting the plan takes the angle it was made from with it.
+    await deleteContentPlan(admin, "ws_1", plan.id, store.db as FakeFirestore);
+    expect(await readDraft(admin, three.draftId, { db: store.db as FakeFirestore })).toBeNull();
+    expect((await read(two.draftId)).pairs).toHaveLength(1);
+  });
+
+  it("the plan's name and question stay on the plan, where a person can reword them: a search it was opened with is never copied", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "brand", about: { questionId: null, subjectId: null } });
+    const search = "nora okafor sourdough class";
+    const { draftId } = (await (await ask({ name: search, question: search })).json()) as { draftId: string };
+    const article = { name: search, topology: { hubChannel: "blog", spokeChannels: [] }, blog: { primaryQuestion: search, buyerQuestions: "" } };
+    const { plan } = (await (await make(ANGLE, { ...article, angleDraftId: draftId })).json()) as { plan: { id: string; blog: { primaryQuestion: string } } };
+    expect(plan.blog.primaryQuestion).toBe(search);
+    const db = store.db as FakeFirestore;
+    expect(await readDraft(admin, draftId, { db })).toMatchObject({ planId: plan.id, pairedAt: expect.any(String) });
+    expect(JSON.stringify(db.dump("ai_drafts"))).not.toMatch(/okafor|sourdough class/i);
   });
 
   it("creates as before with no id, an id of another shape, or the switch off", async () => {

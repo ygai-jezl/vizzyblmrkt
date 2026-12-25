@@ -4,7 +4,7 @@ import { forTenant, getPageTakedown, getTenantById, TenantIsolationError } from 
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
-import { sitePageVersionId, type PageCheck, type SitePage, type SitePageVersion } from "@/lib/types/sitePage";
+import { sitePageVersionId, type LookChosen, type PageCheck, type SitePage, type SitePageVersion } from "@/lib/types/sitePage";
 import { firstDraft } from "../blocks/firstDraft";
 import { orderChange } from "../blocks/order";
 import { isSitesFullEditorEnabled } from "../flags";
@@ -37,6 +37,8 @@ export interface PageDeps {
 export interface VizzyDraft {
   draft: PageDraft;
   by: "vizzy";
+  /** The looks dealt and the one it is written in (PICKS_KEPT_ENABLED). */
+  lookChosen?: LookChosen;
 }
 
 /** The most versions a page lists. */
@@ -122,7 +124,7 @@ export async function makeSitePage(ctx: TenantContext, campaignId: string, deps:
       createdBy: userOf(ctx),
       updatedAt: now,
       updatedBy: userOf(ctx),
-      ...(deps.vizzy ? { draftBy: "vizzy" as const } : {}),
+      ...(deps.vizzy ? { draftBy: "vizzy" as const, ...(deps.vizzy.lookChosen ? { lookChosen: deps.vizzy.lookChosen } : {}) } : {}),
     });
     return ok(page);
   } catch (err) {
@@ -168,7 +170,7 @@ export async function saveSitePageDraft(
   ctx: TenantContext,
   campaignId: string,
   input: unknown,
-  deps: PageDeps & { expectUpdatedAt: string; by?: "vizzy" },
+  deps: PageDeps & { expectUpdatedAt: string; by?: "vizzy"; lookChosen?: LookChosen },
 ): Promise<ServiceResult<SavedDraft>> {
   const parsed = PageDraftSchema.safeParse(input);
   if (!parsed.success) {
@@ -200,7 +202,11 @@ export async function saveSitePageDraft(
       changed = true;
       return null;
     }
-    return { draft, draftChecks, draftChanged, updatedAt, updatedBy: userOf(ctx), ...(deps.by === "vizzy" ? { draftBy: "vizzy" as const } : {}) };
+    const patch = { draft, draftChecks, draftChanged, updatedAt, updatedBy: userOf(ctx) };
+    if (deps.by !== "vizzy") return patch;
+    // The looks kept with Vizzy's draft are that draft's, so one written with none kept clears them.
+    const looks = deps.lookChosen ? { lookChosen: deps.lookChosen } : current.lookChosen ? { lookChosen: null } : {};
+    return { ...patch, draftBy: "vizzy" as const, ...looks };
   });
   if (changed) return fail(409, "draft_changed");
   if (!saved) return fail(404, "no_page");

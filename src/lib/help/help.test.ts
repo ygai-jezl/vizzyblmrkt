@@ -1725,6 +1725,16 @@ describe("What your numbers suggest (CONNECTOR_SIGNALS_ENABLED)", () => {
     expect(connected(false, true)).not.toContain("What your numbers suggest");
   });
 
+  it("says a decided suggestion's numbers are kept longer than the 90 days, and what deletes them, only while picks are kept (PICKS_KEPT_ENABLED)", () => {
+    const page = (picksKept: boolean) =>
+      docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsCollect: true, connectorSignals: true, picksKept } as HelpBodyProps), "https://app.example.com");
+    const line = page(true).split("\n").find((l) => l.includes("YouGrow keeps which they did")) ?? "";
+    for (const said of [`for up to ${LOOP_RULES.picksDays} days after the last one`, "never the search or the page", "Disconnect and Change property delete these too"]) expect(line).toContain(said);
+    expect(dashesIn(line)).toEqual([]);
+    expect(aiTellsIn(line)).toEqual([]);
+    expect(page(false)).not.toContain("YouGrow keeps which they did");
+  });
+
   it("lists What your numbers suggest in Review, with Plan an article and Dismiss, only while both are on", () => {
     const text = review(true, true);
     expect(text).toContain("**What your numbers suggest**: searches and pages from Search Console worth an article");
@@ -2197,6 +2207,34 @@ describe("What YouGrow learned: drafts your team changes (AI_DRAFTS_KEPT_ENABLED
   });
 });
 
+describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () => {
+  const page = (props: Record<string, boolean>) => docToMarkdown(HELP_BODIES["what-yougrow-learned"]!(props as HelpBodyProps), "https://app.example.com");
+
+  it("says what is kept, for how long and what never is, in both layouts, only while picks are kept", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = page({ ...layout, draftsKept: true, picksKept: true });
+      const from = on.indexOf("## What your team picks");
+      expect(from, JSON.stringify(layout)).toBeGreaterThan(-1);
+      const next = on.indexOf("\n## ", from + 3);
+      const picks = on.slice(from, next === -1 ? undefined : next);
+      for (const kept of ["What's new would have written about", "angle in the Create wizard", "the style your team chose for an image", "the kind of win your team set", "took one of your notes out of", "the looks Vizzy offered"]) expect(picks).toContain(kept);
+      for (const never of ["never whose they were", "never the search or the page", "never which investor"]) expect(picks).toContain(never);
+      expect(picks).toContain(`for up to ${LOOP_RULES.picksDays} days after the last one`);
+      // What stays longer than those lists: on the image, on the task and its Log, and on an angle with no plan to go with.
+      for (const longer of ["also on the image in Content › Library, for as long as you keep it", "newsletters and launch emails aren't there, so for those only a style your team picked is kept", "also on the task and in Work's Log", "until it goes. An angle your team didn't use", "so it stays with your brand"]) expect(picks).toContain(longer);
+      expect(picks).toContain("deletes the numbers kept from it");
+      expect(picks).toContain("Nothing learns from these choices yet.");
+      for (const line of picks.split("\n")) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+      // An angle is kept as a draft, so without drafts kept there is none to say.
+      for (const angle of ["angle in the Create wizard", "An angle your team didn't use"]) expect(page({ ...layout, draftsKept: false, picksKept: true })).not.toContain(angle);
+      expect(page({ ...layout, draftsKept: true, picksKept: false })).not.toContain("What your team picks");
+    }
+  });
+});
+
 describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
   const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
   const section = (text: string, heading: string) => {
@@ -2563,6 +2601,7 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
       WHATS_NEW_WORDS.notWritten,
       WHATS_NEW_WORDS.reasons.group_off,
       WHATS_NEW_WORDS.reasons.not_analysed,
+      WHATS_NEW_WORDS.approveWaits,
     ]) {
       expect(text).toContain(`"${m}"`);
     }

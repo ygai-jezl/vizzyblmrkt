@@ -5,6 +5,7 @@ import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { DATA_SIGNAL_ACTION, EXPIRY_DAYS, PROPOSE_QUESTION_ACTION, SIGNALS_AGENT } from "./names";
+import { keepSignalPick } from "./picks";
 import { dropSearchConsolePicks } from "./planning";
 import { blankSignal } from "./store";
 
@@ -22,7 +23,9 @@ import { blankSignal } from "./store";
  *   declined (superseded). A question still undecided when its action expires (30 days) is
  *   withdrawn with removeQuestion, not dismissed, so its words don't stay and don't block a later
  *   proposal. One whose action someone else already closed (the lifecycle tick's expiry) is found
- *   by its connection (`fromConnectionId`) and withdrawn too.
+ *   by its connection (`fromConnectionId`) and withdrawn too. A question kept or dismissed is also
+ *   kept as that choice, with its rule's Search Console numbers and no words (PICKS_KEPT_ENABLED,
+ *   ./picks.ts), on the day this finds it.
  * - Planning (pick 6): a Search Console connection that no longer lets both members and Vizzy read
  *   it stops feeding planning at once. Its open suggestions are declined as stale with their values
  *   cleared, the questions it proposed that nobody has decided are withdrawn, and Next up picks
@@ -175,11 +178,17 @@ export async function reconcileProposals(
     const q = parseQuestion(await store.get("q", a.target.id).catch(() => null));
     if (q?.status === "decided") {
       const r = await transitionAgentAction(ctx, a.id, { to: "acted", by: { type: "system", id: SIGNALS_AGENT }, at: now, expectRev: a.rev, result: { questionId: q.id }, clearDetails: true }, { db: deps.db });
-      if (r.ok) out.acted += 1;
+      if (r.ok) {
+        out.acted += 1;
+        await keepSignalPick(ctx, a.proposal, "kept", { db: deps.db, now: nowDate });
+      }
     } else if (!q || q.mergedInto) {
       if (await declineAs(ctx, a, "superseded", deps)) out.declined += 1;
     } else if (q.status === "dismissed") {
-      if (await declineAs(ctx, a, "dismissed", deps)) out.declined += 1;
+      if (await declineAs(ctx, a, "dismissed", deps)) {
+        out.declined += 1;
+        await keepSignalPick(ctx, a.proposal, "dismissed", { db: deps.db, now: nowDate });
+      }
     } else if (a.expiresAt <= now) {
       if (await withdrawQuestion(ctx, q.id, deps)) out.withdrawn += 1;
       if (await declineAs(ctx, a, "expired", deps)) out.declined += 1;

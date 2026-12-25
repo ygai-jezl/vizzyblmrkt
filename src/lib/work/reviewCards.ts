@@ -32,7 +32,13 @@ export type WorkReviewPayload =
       /** When the check was set: a tap on it once it moved since (answered elsewhere, moved) is refused. */
       setAt: string;
     }
-  | { kind: "ready"; ref: number; title: string }
+  | {
+      kind: "ready";
+      ref: number;
+      title: string;
+      /** The numbers of the tasks listed with it, itself included, sent back with Start (PICKS_KEPT_ENABLED). Missing while the switch is off. */
+      shown?: number[];
+    }
   | {
       kind: "suggestion";
       actionId: AgentActionId;

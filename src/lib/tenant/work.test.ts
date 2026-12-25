@@ -517,6 +517,17 @@ describe("a brand moving to another organisation", () => {
     expect((await findWorkTaskByRef(OTHER_ORG, 3, stores)).task?.id).toBe(mine.task.id);
   });
 
+  it("drops the task numbers a Start's row listed, which were the old organisation's, and leaves them on a task that stays", async () => {
+    const mine = await createWorkTask(aTask({ ref: 7, title: "Lumen US task" }), aWrite(), stores);
+    const whole = await createWorkTask(aTask({ ref: 8, brandId: null, title: "Whole business" }), aWrite(), stores);
+    for (const t of [mine, whole]) await changeWorkTask(ORG, t.task.id, "us", () => ({ patch: { status: "in_progress" }, shown: [7, 8] }), aWrite(), stores);
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1));
+    const start = (id: string) => rowsOf(us).find((x) => x.taskId === id && x.field === "status");
+    expect(start(mine.task.id)).toMatchObject({ organisationId: OTHER_ORG, after: "in_progress" });
+    expect(start(mine.task.id)).not.toHaveProperty("shown");
+    expect(start(whole.task.id)).toMatchObject({ organisationId: ORG, shown: [7, 8] });
+  });
+
   it("leaves behind every row of a task that stays, even those filed under the brand before it was retagged", async () => {
     const secret = await createWorkTask(aTask({ ref: 4, title: "Plan the price change" }), aWrite(), stores);
     await appendWorkLog(

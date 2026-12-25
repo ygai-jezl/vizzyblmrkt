@@ -44,6 +44,8 @@ export const BRAND_NOTE_LIMITS = {
   MAX_USED_BY: 50,
   /** Dated uses kept per note (BRAND_NOTES_REST_ENABLED), newest last. */
   MAX_USES: 50,
+  /** The articles a person took a note out of, kept per note (PICKS_KEPT_ENABLED), newest last. */
+  MAX_TAKEN_OUT: 20,
   MAX_QUESTION: 300,
   /** The articles an open question was asked for. */
   MAX_ASKED_FOR: 20,
@@ -92,6 +94,12 @@ export interface NoteUse {
   written: boolean;
 }
 
+/** An article a person took a note out of (PICKS_KEPT_ENABLED), one per article, and when, so a use after it can be told from one before. Never who. */
+export interface NoteTakenOut {
+  ref: string;
+  at: string;
+}
+
 /** An article a note is linked to: `<workspaceId>/<planId>`, and what it was called. */
 export interface NoteArticle {
   ref: string;
@@ -118,6 +126,8 @@ export interface BrandNote {
   usedBy: string[];
   /** The same with dates, and the drafts holding it (BRAND_NOTES_REST_ENABLED), newest last, capped. */
   uses?: NoteUse[];
+  /** The articles YouGrow put it in and a person took it out of (PICKS_KEPT_ENABLED), newest last, capped. Nothing reads it yet. */
+  takenOutOf?: NoteTakenOut[];
   /** The question it answers, when an article asked its team (source `question`). */
   question?: string | null;
   /** The articles that asked that question, oldest first, capped; the title is as it was then. */

@@ -45,8 +45,9 @@ describe("connectorFetch", () => {
     expect(((init as RequestInit).headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
   });
 
-  it("sends the token as the user name of a Basic sign in, with no password, for a provider that takes it so", async () => {
-    await connectorFetch(call({ scheme: "Basic", method: "GET", json: undefined }), deps());
+  it("sends the token as the user name of a Basic sign in, with no password, where the manifest says so", async () => {
+    const basic = { ...manifest, connect: manifest.connect.map((c) => (c.method === "token_fields" ? { ...c, auth: { ...c.auth, scheme: "Basic" as const } } : c)) };
+    await connectorFetch(call({ manifest: basic, method: "GET", json: undefined }), deps());
     const sent = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
     expect(sent.authorization).toBe(`Basic ${Buffer.from(`${TOKEN}:`).toString("base64")}`);
     expect(Buffer.from(sent.authorization!.slice("Basic ".length), "base64").toString()).toBe(`${TOKEN}:`);

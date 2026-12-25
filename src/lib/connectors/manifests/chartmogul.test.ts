@@ -5,7 +5,7 @@ import { MEANINGS } from "@/lib/metrics/meanings";
 import { SMALL_BASE } from "@/lib/metrics/measures";
 import { readByUse } from "../byUse";
 import type { ConnectorActor } from "../grants";
-import { accountCheck, NO_CURRENCY_NOTE, NO_ZONE_NOTE, noCentsNote, RETENTION_BASE, RETENTION_SMALL_NOTE, RETENTION_UNREAD_NOTE } from "../handlers/chartmogul";
+import { accountCheck, CHURN_NOTE, NO_CURRENCY_NOTE, NO_ZONE_NOTE, noCentsNote, noNumbersNote, RETENTION_BASE, RETENTION_NOTE, RETENTION_SMALL_NOTE } from "../handlers/chartmogul";
 import { connectorHelp } from "../helpText";
 import { checkLiveRequest, readLive } from "../live";
 import { collectedStream, parseManifest, pastedFieldsOf } from "../manifest";
@@ -128,13 +128,14 @@ describe("checking a key", () => {
     expect(await accountCheck({ ...input, account: "" }, deps(madeUpChartMogul({ answers: { metrics: { entries: [] } }, name: " " })))).toEqual({ ok: true, account: CHARTMOGUL_ACCOUNT });
   });
 
-  it("tells a key it doesn't know (401) from a plan with no API (403), on either call", async () => {
+  it("tells a key it doesn't know (401) from an account with no API (403), and a key whose person can't see the numbers (403 on them) as turned down", async () => {
     const wrong = await accountCheck({ ...input, account: "", token: "another-made-up-key-0000" }, deps(madeUpChartMogul()));
     expect(wrong).toEqual({ ok: false, code: "token_refused", retryAfterSec: null });
     for (const where of ["account", "metrics"] as const) {
       const refusal = async (status: number) => accountCheck({ ...input, account: "" }, deps(madeUpChartMogul({ answers: { [where]: status } })));
-      expect(await refusal(403), where).toMatchObject({ ok: false, code: "plan_refused" });
-      expect(await refusal(404), where).toMatchObject({ ok: false, code: "tool_missing" });
+      expect(await refusal(403), where).toMatchObject({ ok: false, code: where === "account" ? "plan_refused" : "token_refused" });
+      // Nothing a person typed is in a question, so one it won't take is ours to change.
+      for (const status of [400, 404, 422]) expect(await refusal(status), `${where} ${status}`).toMatchObject({ ok: false, code: "tool_missing" });
       expect(await refusal(429), where).toMatchObject({ ok: false, code: "rate_limited" });
       expect(await refusal(500), where).toMatchObject({ ok: false, code: "provider_error" });
     }
@@ -212,7 +213,14 @@ describe("reading by day", () => {
     }
   });
 
-  it("leaves amounts out, never 100 times out, in a currency whose cents ChartMogul doesn't explain, and with none named", async () => {
+  it("reads amounts from cents in every currency that has them, whatever this computer's own currency data says", async () => {
+    for (const currency of ["HUF", "COP", "IDR", "PKR"]) {
+      const r = await days(madeUpChartMogul({ currency }));
+      expect(r.ok && [r.answer.rows[0], r.answer.notes], currency).toEqual([{ day: "2026-11-30", currency, mrr: 7400, arr: 89300, payingCustomers: 74 }, []]);
+    }
+  });
+
+  it("leaves amounts out, never 100 times out, in a currency with no cents or three decimal places, and with none named", async () => {
     for (const currency of ["JPY", "KWD"]) {
       const r = await days(madeUpChartMogul({ currency }));
       expect(r.ok && r.answer.rows[0], currency).toEqual({ day: "2026-11-30", currency, mrr: null, arr: null, payingCustomers: 74 });
@@ -246,10 +254,17 @@ describe("reading by day", () => {
   });
 
   it("fails as a whole when the numbers are refused, naming the plan apart from the key", async () => {
-    expect(await days(madeUpChartMogul({ answers: { metrics: 401 } }))).toMatchObject({ ok: false, code: "token_refused" });
-    expect(await days(madeUpChartMogul({ answers: { metrics: 403 } }))).toMatchObject({ ok: false, code: "plan_refused" });
-    expect(await days(madeUpChartMogul({ answers: { metrics: 400 } }))).toMatchObject({ ok: false, code: "query_refused" });
+    expect(await days(madeUpChartMogul({ answers: { account: 403 } }))).toMatchObject({ ok: false, code: "plan_refused" });
+    for (const status of [401, 403]) expect(await days(madeUpChartMogul({ answers: { metrics: status } })), String(status)).toMatchObject({ ok: false, code: "token_refused" });
+    expect(await days(madeUpChartMogul({ answers: { metrics: 400 } }))).toMatchObject({ ok: false, code: "tool_missing" });
     expect(await days(madeUpChartMogul({ answers: { metrics: { summary: {} } } }))).toMatchObject({ ok: false, code: "bad_response" });
+  });
+
+  it("says ChartMogul gave nothing when its list is empty, and nothing else", async () => {
+    const byDay = await days(madeUpChartMogul({ currency: "JPY", answers: { metrics: { entries: [] } } }));
+    expect(byDay.ok && [byDay.answer.rows, byDay.answer.notes, byDay.answer.unpriced]).toEqual([[], [noNumbersNote("2026-11-30", "2026-12-02")], undefined]);
+    const byMonth = await months(madeUpChartMogul({ answers: { metrics: { entries: [] }, retention: { entries: [] } } }));
+    expect(byMonth.ok && [byMonth.answer.rows, byMonth.answer.notes]).toEqual([[], [noNumbersNote("2026-09-01", "2026-11-30")]]);
   });
 });
 
@@ -281,19 +296,21 @@ describe("reading by month", () => {
   it("keeps a month nobody left at 0% churn, and has none for the first month, which nobody started", async () => {
     const r = await months(madeUpChartMogul({ first: "2026-10-01", customers: () => 12, churn: () => 0 }));
     expect(r.ok && r.answer.rows.map((x) => [x.day, x.payingCustomers, x.customerChurn])).toEqual([["2026-09-01", 0, null], ["2026-10-01", 12, null], ["2026-11-01", 12, 0]]);
+    expect(r.ok && r.answer.notes).toEqual([CHURN_NOTE, RETENTION_SMALL_NOTE]);
   });
 
   it("gives no churn for a share it doesn't know", async () => {
     for (const churn of [null, undefined, "3.1", -1, 100.1, Number.NaN]) {
       const r = await months(madeUpChartMogul({ churn: () => churn }));
       expect(r.ok && r.answer.rows.every((x) => x.customerChurn === null), String(churn)).toBe(true);
+      expect(r.ok && r.answer.notes, String(churn)).toEqual([CHURN_NOTE]);
     }
   });
 
   it("gives an account three months old no net retention, and says why", async () => {
     const r = await months(madeUpChartMogul({ first: "2026-09-01", customers: (i) => 20 + i, retention: () => 0 }));
     expect(r.ok && r.answer.rows.map((x) => [x.day, x.mrr, x.netRevenueRetention])).toEqual([["2026-09-01", 2000, null], ["2026-10-01", 2100, null], ["2026-11-01", 2200, null]]);
-    expect(r.ok && r.answer.notes).toEqual([RETENTION_SMALL_NOTE]);
+    expect(r.ok && r.answer.notes).toEqual([CHURN_NOTE, RETENTION_SMALL_NOTE]);
   });
 
   it("leaves net retention out for fewer than 10 paying customers a year before, and gives it from 10", async () => {
@@ -304,21 +321,28 @@ describe("reading by month", () => {
     expect(ten.ok && [ten.answer.rows[0]!.netRevenueRetention, ten.answer.notes]).toEqual([108.4, []]);
   });
 
-  it("gives no net retention over less than 12 months, or in a shape it doesn't know", async () => {
+  it("gives no net retention over less than 12 months, in a shape it doesn't know, or at 0, which may mean there is none", async () => {
     const short = { entries: [{ date: "2026-11-30", YoY_net_mrr_retention: 140, YoY_interval_start: "2026-03-01" }] };
     const r = await months(madeUpChartMogul({ answers: { retention: short } }), { from: "2026-11-01" });
-    expect(r.ok && r.answer.rows[0]!.netRevenueRetention).toBeNull();
-    for (const share of [null, "108.4", -3]) {
+    expect(r.ok && [r.answer.rows[0]!.netRevenueRetention, r.answer.notes]).toEqual([null, [RETENTION_NOTE]]);
+    for (const share of [null, "108.4", -3, 0]) {
       const x = await months(madeUpChartMogul({ retention: () => share }), { from: "2026-11-01" });
-      expect(x.ok && x.answer.rows[0]!.netRevenueRetention, String(share)).toBeNull();
+      expect(x.ok && [x.answer.rows[0]!.netRevenueRetention, x.answer.notes], String(share)).toEqual([null, [RETENTION_NOTE]]);
     }
+  });
+
+  it("gives no net retention when the year before is missing, without calling it small", async () => {
+    // Only the month asked for and the one before it: nothing for November 2025.
+    const entries = [{ date: "2026-10-31", customers: 73, mrr: 7_300_00 }, { date: "2026-11-30", customers: 74, mrr: 7_400_00, "customer-churn-rate": 3.1 }];
+    const r = await months(madeUpChartMogul({ answers: { metrics: { entries } } }), { from: "2026-11-01" });
+    expect(r.ok && [r.answer.rows, r.answer.notes]).toEqual([[{ day: "2026-11-01", currency: "GBP", mrr: 7400, arr: null, payingCustomers: 74, customerChurn: 3.1, netRevenueRetention: null }], [RETENTION_NOTE]]);
   });
 
   it("still gives the other numbers when only net retention can't be read, and says so", async () => {
     for (const retention of [403, 404, 429, 500, {}, { entries: [{ day: "2026-11-30" }] }]) {
       const r = await months(madeUpChartMogul({ answers: { retention } }));
       expect(r.ok && r.answer.rows.at(-1), JSON.stringify(retention)).toMatchObject({ day: "2026-11-01", mrr: 7400, customerChurn: 3.1, netRevenueRetention: null });
-      expect(r.ok && r.answer.notes, JSON.stringify(retention)).toEqual([RETENTION_UNREAD_NOTE]);
+      expect(r.ok && r.answer.notes, JSON.stringify(retention)).toEqual([RETENTION_NOTE]);
     }
   });
 
@@ -412,7 +436,10 @@ describe("connecting ChartMogul, and what reads it", () => {
     const wrong = await connect(A, admin, "chartmogul", { fields: { apiKey: "another-made-up-key-0000" } }, service());
     expect(wrong).toMatchObject({ ok: false, status: 502, error: "token_refused", message: tokenRefusedMessage("ChartMogul", "connecting", false) });
     expect(tokenRefusedMessage("ChartMogul", "connecting", false)).toBe("ChartMogul turned the token down, so nothing was saved. Paste the whole token again, or make a new one with the permissions listed here.");
+    // A key whose person can't see the numbers is turned down too: a new one is what the words ask for.
     on({ answers: { metrics: 403 } });
+    expect(await paste()).toMatchObject({ ok: false, status: 502, error: "token_refused", message: tokenRefusedMessage("ChartMogul", "connecting", false) });
+    on({ answers: { account: 403 } });
     const plan = await paste();
     expect(plan).toMatchObject({ ok: false, status: 409, error: "plan_refused", message: planRefusedMessage("ChartMogul", manifest.planNeeded) });
     expect(!plan.ok && plan.message).toBe("This ChartMogul plan has no API. Check in ChartMogul that your plan includes it and hasn't passed its limit, then connect again.");
@@ -429,6 +456,12 @@ describe("connecting ChartMogul, and what reads it", () => {
     expect(JSON.stringify(db.raw("data_connections", ID))).toBe(before);
     // Check now finds the same.
     expect(await check(A, admin, ID, service())).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused" }, connection: { health: { state: "broken" } } } });
+  });
+
+  it("needs attention once the numbers are refused, as when its person loses access there, so nothing goes on asking it", async () => {
+    await paste();
+    on({ answers: { metrics: 403 } });
+    expect(await check(A, admin, ID, service())).toMatchObject({ ok: true, value: { check: { ok: false, code: "token_refused" }, connection: { health: { state: "broken" } } } });
   });
 
   it("feeds readByUse for revenue only once members and Vizzy may both read it, by day and by month", async () => {

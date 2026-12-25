@@ -268,6 +268,7 @@ const TokenFieldsMethodSchema = z
     /**
      * The secret field, and how it goes out: `Authorization: Bearer <value>`, or, for a provider
      * that takes its key as the user name of a Basic sign in with no password (ChartMogul), Basic.
+     * connectorFetch reads it here, so no call says it; such a key is its connector's only way in.
      */
     auth: z.object({ field: FieldKey, scheme: z.enum(["Bearer", "Basic"]) }).strict(),
     /** What the token must be allowed to do, in the provider's own words. */
@@ -1126,6 +1127,8 @@ export const ConnectorManifestSchema = z
         }
         // A connection stores its account and its sealed secrets, nothing else a person typed.
         for (const f of c.fields) if (!f.secret && f.key !== c.account) ctx.addIssue({ code: "custom", message: `${f.key} is neither the account nor a secret` });
+        // connectorFetch sends every call of a connector the one way, so a Basic key can't sit beside another way in.
+        if (c.auth.scheme === "Basic" && m.connect.length > 1) ctx.addIssue({ code: "custom", message: "a Basic sign in is its connector's only way in" });
         const auth = c.fields.find((f) => f.key === c.auth.field);
         if (!auth || !auth.secret) ctx.addIssue({ code: "custom", message: "auth.field must name a secret field" });
         for (const p of c.permissions) if (!needs.has(p)) ctx.addIssue({ code: "custom", message: `the permission "${p}" has no shares line` });

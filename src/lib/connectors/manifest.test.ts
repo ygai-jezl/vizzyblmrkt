@@ -341,6 +341,9 @@ describe("a pasted token that names its own account", () => {
     expect(issues(oneKey())).toEqual([]);
     expect(issues(oneKey({ auth: { field: "token", scheme: "Bearer" } }))).toEqual([]);
     expect(issues(oneKey({ auth: { field: "token", scheme: "Digest" as "Basic" } })).length).toBeGreaterThan(0);
+    // Every call of a connector goes out one way, so a Basic key is its only way in.
+    const both = oneKey();
+    expect(issues({ ...both, connect: [both.connect[0]!, { ...(both.connect[0] as Token), auth: { field: "token", scheme: "Bearer" } }] }).join()).toContain("a Basic sign in is its connector's only way in");
     expect(pastedFieldsOf(parseManifest(oneKey()))).toMatchObject({ bearer: "token", account: null, fields: [{ key: "token" }] });
     expect(pastedFieldsOf(parseManifest(base()))).toMatchObject({ bearer: "token", account: "zoneId" });
   });

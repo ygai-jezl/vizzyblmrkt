@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { counted } = vi.hoisted(() => ({ counted: vi.fn() }));
+vi.mock("@/lib/loops/count", async (original) => ({ ...(await original<typeof import("@/lib/loops/count")>()), countMade: counted }));
+
 import { NO_USAGE } from "@/lib/agents/gemini";
 import { setBlogOutline } from "@/lib/tenant/workspaceContent";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, ContentPlanSchema, OUTLINE_FORMATS, type BlogBrief, type BlogOutline, type ContentPlan } from "@/lib/types/contentPlan";
-import { isFreshOutline, makeOutline, numbered, OUTLINE_MS, outlineOn, outlinePrompt, readOutline } from "./articleOutline";
+import { isFreshOutline, keepOutline, makeOutline, numbered, OUTLINE_MS, outlineOn, outlinePrompt, readOutline } from "./articleOutline";
 import { evidenceItems, keptEvidence, OWN_NOTE } from "./outlineEvidence";
 import { textMark } from "./brief";
 
@@ -255,6 +259,18 @@ describe("keeping it on the brief", () => {
     const stored = ContentPlanSchema.parse(db.raw(PATH, "plan_1"));
     expect(stored.blog).toEqual({ ...brief({ author: "Saved meanwhile" }), outline });
     expect(stored.graph).toEqual(planOf(brief()).graph);
+  });
+
+  it("counts one kept as made, and none when it couldn't be kept (LOOPS_ENABLED)", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = new FakeFirestore();
+    db.seed(PATH, "plan_1", planOf(brief()));
+    counted.mockClear();
+    expect(await keepOutline(A, { workspaceId: WS, planId: "plan_2", outline }, { db })).toBe(false);
+    expect(counted).not.toHaveBeenCalled();
+    expect(await keepOutline(A, { workspaceId: WS, planId: "plan_1", outline }, { db })).toBe(true);
+    expect(counted).toHaveBeenCalledTimes(1);
+    expect(counted.mock.calls[0]!.slice(1, 2)).toEqual(["blog_outline"]);
   });
 
   it("leaves another brand's plan alone, and says when there is no plan", async () => {

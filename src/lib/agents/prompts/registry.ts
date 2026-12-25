@@ -496,9 +496,9 @@ Return ONLY JSON:
   },
   "content.blog_draft": {
     id: "content.blog_draft",
-    version: 5,
+    version: 6,
     description:
-      "Create pillar — write a blog hub to the CITABLE structure (answer-first, sourced, block-structured) from its brief, following the team's style learned from their edits when there is one (BLOG_EDITS_LEARNING_ENABLED).",
+      "Create pillar — write a blog hub to the CITABLE structure (answer-first, sourced, block-structured) from its brief, following its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one.",
     template: `Write ONE finished blog article for the brand "[[brand_name]]" — one that AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) can retrieve, quote and cite, and that a buyer can act on. It should need only a light edit before publishing.
 
 The buyer's primary question (this is the title): [[primary_question]]
@@ -519,7 +519,7 @@ SOURCES YOU MAY CITE — the ONLY third-party links allowed. Each is written out
 
 YOUR OWN PAGES YOU MAY LINK TO — the ONLY other links allowed. Copy each URL exactly:
 [[links]]
-[[team_style]]
+[[outline]][[team_style]]
 STRUCTURE — Markdown, in exactly this order:
 1. "# " then the primary question, plainly worded (70 characters or fewer when possible).
 2. One line: *Last updated: [[today]]*
@@ -579,9 +579,9 @@ SLUG: <lowercase-words-joined-by-hyphens>
   },
   "content.blog_draft_editorial": {
     id: "content.blog_draft_editorial",
-    version: 4,
+    version: 5,
     description:
-      "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes, and the team's style learned from their edits when there is one (BLOG_EDITS_LEARNING_ENABLED).",
+      "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes, and its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one.",
     template: `Write ONE finished blog article for the brand "[[brand_name]]". It should read as if someone who does this work for a living wrote it for a reader who does too: plain, specific and confident, with a point of view. AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) must still find the answer and be able to quote it, so the answer comes first and every section opens by answering its heading. It should need only a light edit before publishing.
 
 The question the article answers (this is the title): [[primary_question]]
@@ -603,7 +603,7 @@ SOURCES YOU MAY CITE: the ONLY third-party links allowed. Each is written out as
 
 YOUR OWN PAGES YOU MAY LINK TO: the ONLY other links allowed. Copy each URL exactly:
 [[links]]
-[[team_style]]
+[[outline]][[team_style]]
 SHAPE: Markdown, in this order:
 1. "# " then the title: the question, plainly worded, or a plain statement of the answer (70 characters or fewer when possible).
 2. One line: *Last updated: [[today]]*

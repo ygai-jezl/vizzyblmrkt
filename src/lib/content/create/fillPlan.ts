@@ -1,5 +1,5 @@
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import type { BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { getContentPlan, getTemplate, updateContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { activeBrandVoiceText } from "./activeBrandVoice";
@@ -7,6 +7,9 @@ import { generateNode } from "./generateNode";
 import { aiDraftFor } from "./aiDraft";
 import { postEditPreferencesFor } from "@/lib/distribute/learnFromPostEdit";
 import { askOfPlan, loadArticleMap, type MapDeps } from "@/lib/content/blog/mapActions";
+import { isFreshOutline, keepOutline, makeOutline, outlineOn, type OutlineDeps } from "@/lib/content/blog/articleOutline";
+import type { ArticleMap } from "@/lib/content/blog/articleMap";
+import { isBlogCitableEnabled } from "@/lib/content/blog/flags";
 import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { saveVersion } from "@/lib/content/blog/versions";
@@ -39,7 +42,8 @@ const WRITTEN_ACTION: Partial<Record<string, CreditActionId>> = {
  * way. Brand voice comes from activeBrandVoiceText (the brand voice wins).
  */
 
-export type FillResult = { ok: true; node: ContentNode } | { ok: false; status: number; error: string };
+/** `outline`: the one made on the way (CREATE_BLOG_OUTLINE_ENABLED), now on the brief, so the page can show it. */
+export type FillResult = { ok: true; node: ContentNode; outline?: BlogOutline } | { ok: false; status: number; error: string };
 
 export interface FillDeps {
   db?: FirestoreLike;
@@ -55,9 +59,33 @@ export interface FillDeps {
   preferences?: typeof postEditPreferencesFor;
   /** The agent writing it (Vizzy's canvas, the autopilot), for the stamp's `by`; none for a person. */
   by?: AgentName;
+  /** Making an article's outline (tests inject stubs). */
+  outline?: Pick<OutlineDeps, "canUse"> & { make?: typeof makeOutline };
 }
 
 type WorkspaceBits = Pick<Workspace, "id" | "brandVoice" | "audience"> & Partial<Pick<Workspace, "name">>;
+
+/**
+ * The outline an article is written from (CREATE_BLOG_OUTLINE_ENABLED and the brand granted), or null:
+ * then it is written as before. A fresh one on the brief is used by every writer. When there is none,
+ * only a person's Generate makes one, and keeps it on the brief: an agent's write (Vizzy, the
+ * autopilot) has a deadline the writing needs, and the autopilot makes its own in a step before.
+ */
+export async function outlineForWrite(
+  ctx: TenantContext,
+  args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null },
+  deps: Pick<FillDeps, "db" | "quick" | "deadlineMs" | "by" | "outline"> = {},
+): Promise<{ outline: BlogOutline; made: boolean } | null> {
+  if (!(await outlineOn(ctx, deps.outline))) return null;
+  const { plan } = args;
+  if (plan.blog?.outline && isFreshOutline(plan.blog)) return { outline: plan.blog.outline, made: false };
+  if (deps.quick || deps.deadlineMs || deps.by) return null;
+  const outline = await (deps.outline?.make ?? makeOutline)(ctx, args, { db: deps.db }).catch(() => null);
+  if (!outline) return null;
+  // One that couldn't be kept still plans this article; the page is only told of one it will find again.
+  const made = await keepOutline(ctx, { workspaceId: args.workspaceId, planId: plan.id, outline }, { db: deps.db });
+  return { outline, made };
+}
 
 /** Fill ONE node and flip the plan to "ready" once nothing is left empty. */
 export async function fillPlanNode(
@@ -86,6 +114,8 @@ export async function fillPlanNode(
     // Empty unless learning from post edits is on and this is a LinkedIn or X post.
     (deps.preferences ?? postEditPreferencesFor)(ctx, node.channel),
   ]);
+  // Planned before it is written: a CITABLE article only, never one filling a template's skeleton.
+  const planned = blogHub && !skeletonBody?.trim() && isBlogCitableEnabled() ? await outlineForWrite(ctx, { workspaceId: ws.id, plan, map: brandMap }, deps) : null;
   const patch = await (deps.generate ?? generateNode)({
     ctx,
     workspaceId: ws.id,
@@ -98,6 +128,7 @@ export async function fillPlanNode(
     quick: deps.quick,
     deadlineMs: deps.deadlineMs,
     ...(brandMap ? { brandMap } : {}),
+    ...(planned ? { outline: planned.outline } : {}),
     ...(editPreferences.length ? { editPreferences } : {}),
     ...(deps.by ? { by: deps.by } : {}),
     ...(deps.db ? { db: deps.db } : {}),
@@ -191,7 +222,7 @@ export async function fillPlanNode(
   if (blogHub && fresh) await syncPlanPageSoftly(ctx, { workspaceId: ws.id, planId: plan.id, plan: fresh }, { db: deps.db });
   // A written article is one Found live watches for on the brand's site.
   if (blogHub && fresh) await wakeLiveWatch(ctx, { db: deps.db });
-  return { ok: true, node: updated };
+  return { ok: true, node: updated, ...(planned?.made ? { outline: planned.outline } : {}) };
 }
 
 /**

@@ -4,6 +4,9 @@ import { fencedContext } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
+import { countMade } from "@/lib/loops/count";
+import { learnedFor } from "@/lib/loops/read";
+import { setBlogOutline } from "@/lib/tenant/workspaceContent";
 import { briefCoverage } from "@/lib/competitors/planning";
 import { readContentStrategy } from "@/lib/contentStrategy/store";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
@@ -231,4 +234,17 @@ export async function makeOutline(
     console.warn(`[blog outline] not made: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return null;
   }
+}
+
+/**
+ * Keep an outline the model made on the plan's brief, and count it made where it is saved
+ * (LOOPS_ENABLED). False when the plan is gone or the save failed: nothing is counted then.
+ */
+export async function keepOutline(ctx: TenantContext, args: { workspaceId: string; planId: string; outline: BlogOutline }, deps: { db?: FirestoreLike } = {}): Promise<boolean> {
+  const kept = await setBlogOutline(ctx, args.workspaceId, args.planId, args.outline, deps.db).catch((err) => {
+    console.error("[blog outline] keeping it failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return false;
+  });
+  if (kept) await countMade(ctx, "blog_outline", (await learnedFor(ctx, "blog_outline", { promptId: "content.blog_outline" })).stamp, { type: "content_plan", db: deps.db });
+  return kept;
 }

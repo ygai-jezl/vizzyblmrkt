@@ -73,7 +73,7 @@ export const FORMAT_MEANS: Record<OutlineFormat, string> = {
 
 /** The writer's instruction for the outline. */
 export const FOLLOW_OUTLINE =
-  "Write the article it plans: open with its answer, use its sections under these headings and in this order in place of the ones you would have chosen, argue each section's claim, and back it with what is named beside it. Where a figure is missing, make the claim without a number and don't mention that it is missing. A number in the outline counts only when the material below or above holds it. The other parts the structure below asks for stay, and every rule below wins over the outline.";
+  "Write the article it plans: open with its answer, use its sections under these headings and in this order in place of the ones you would have chosen, argue each section's claim, and back it with what is named beside it. Where a figure is missing, make the claim without a number and don't mention that it is missing. A number in the outline counts only when the material above holds it. The other parts the structure below asks for stay, and every rule below wins over the outline.";
 
 /** A quote of proof or a note long enough to know it by; the whole of it is in the writer's own blocks. */
 const SHOWN_CHARS = 160;

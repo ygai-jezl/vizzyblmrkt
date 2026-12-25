@@ -26,9 +26,14 @@ export async function listDrafts(ctx: TenantContext, connectionId: string, deps:
   return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1));
 }
 
+/** The newest approved draft: the one the period in hand starts from. */
+export function lastApproved(drafts: readonly WhatsNewDraft[]): WhatsNewDraft | null {
+  return drafts.find((d) => d.status === "approved") ?? null;
+}
+
 /** The end of the newest approved draft's window: where the next read starts. */
 export function lastApprovedEnd(drafts: readonly WhatsNewDraft[]): string | null {
-  return drafts.find((d) => d.status === "approved")?.window.to ?? null;
+  return lastApproved(drafts)?.window.to ?? null;
 }
 
 /** Drafts made in the 24 hours before `nowMs`. */

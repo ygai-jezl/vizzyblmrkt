@@ -384,8 +384,9 @@ function TicksLearned() {
           Vizzy learns once there are {LOOP_RULES.editsFloor.pairs} approved drafts whose ticks you changed, from{" "}
           {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
           {LOOP_RULES.ruleItems} rules are kept. A draft approved with the ticks it came with teaches nothing. Neither does ticking
-          in a pull request the fixed rules above left out, or one that says it ships turned off. Drafts approved before it was
-          switched on count too, from when YouGrow began to keep what you tick.
+          in a pull request the fixed rules above left out, or one that says it ships turned off. Nor does a tick on one the AI
+          sorts as something else when you press <strong>{W.draftAgain}</strong>, though your tick still holds. Drafts approved
+          before it was switched on count too, from when YouGrow began to keep what you tick.
         </li>
         <li>
           It reads as many of a draft&apos;s pull requests as fit, those whose ticks you changed first: each one&apos;s title and labels, what

@@ -31,8 +31,9 @@ export interface WhatsNewPicksPair extends EditPair {
   /** Ticks a person changed. */
   changed: number;
   /**
-   * Everything the draft says of its pull requests, and its lines: a word any of it writes as a name
-   * is one in a title too, and a plain word that only starts a title is seen in lower case elsewhere.
+   * Everything the draft says of its pull requests, their labels too, and its lines: a word any of it
+   * writes as a name is one everywhere, and a plain word that only starts a title is seen in lower
+   * case elsewhere.
    */
   texts: string[];
 }
@@ -50,7 +51,7 @@ function pairOf(d: WhatsNewDraft | null): WhatsNewPicksPair | null {
   if (!d || d.status !== "approved" || !d.approvedAt) return null;
   const rows = pickRows(d);
   const texts = [
-    ...(d.pulls ?? []).flatMap((p) => [said("title", p.title), said("change", p.why), said("words", p.evidence)]),
+    ...(d.pulls ?? []).flatMap((p) => [said("title", p.title), ...(p.labels ?? []).map((l) => said("label", l)), said("change", p.why), said("words", p.evidence)]),
     ...[...(d.ai ?? []), ...(d.lines ?? [])].map((l) => said("line", [l.title, l.text].filter(Boolean).join(": "))),
   ].filter(Boolean);
   return { id: d.id, at: d.approvedAt, connectionId: d.connectionId, rows, changed: rows.filter((r) => r.changed).length, texts };

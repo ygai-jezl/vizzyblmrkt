@@ -638,7 +638,7 @@ describe("drafting What's new: what was learned from ticks (Work task 54)", () =
     expect(cell(db, 1, "learned")).toEqual({ made: 1 });
     // The period ends at the section approved: the next draft is another choice.
     const [latest] = await listDrafts(A, "pcn_1", { db });
-    db.seed("whats_new_drafts", "wnd_next", { ...(latest as WhatsNewDraft), id: "wnd_next", status: "approved", approvedAt: NOW.toISOString(), createdAt: new Date(NOW.getTime() + 1000).toISOString() });
+    db.seed("whats_new_drafts", "wnd_next", { ...(latest as WhatsNewDraft), id: "wnd_next", status: "approved", createdAt: new Date(NOW.getTime() + 1000).toISOString(), approvedAt: new Date(NOW.getTime() + 2000).toISOString() });
     const later = await draft(db, {}, { now: () => new Date(NOW.getTime() + 60_000) });
     expect(later.draft.pullsStamp).toMatchObject({ scope: SCOPE, v: 1 });
     const cells = [cell(db, 1, "learned"), cell(db, 1, "holdback")] as Array<{ made: number } | undefined>;

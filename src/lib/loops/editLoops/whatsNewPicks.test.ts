@@ -158,6 +158,16 @@ describe("the What's new ticks loop", () => {
     expect(prepared.namesSomeone("Leave out what Lindqvist asked for")).toBe(true);
   });
 
+  it("takes a name out of a label as out of a title, and keeps a plain label", async () => {
+    const labels = ["customer: Lindqvist", "Priya Okonkwo", "requested by Dana", "admin", "bug"];
+    seedDraft({ pulls: [pull(7, "A new admin table", { labels, why: "Staff can sort it", written: false, ticked: "out" }), pull(8, "Dark mode for the app")] });
+    const prepared = await WHATS_NEW_PICKS_LOOP.prepare(ctx, await WHATS_NEW_PICKS_LOOP.readPairs(ctx, SCOPE, db), db);
+    expect(prepared.shown[0]!.draft).toContain("(labels: customer: [name], [name] [name], requested by [name], admin, bug)");
+    // So no learning may name them either.
+    for (const text of ["Leave out what is labelled for Lindqvist.", "Leave out what Priya worked on.", "Leave out what Dana asked for."]) expect(prepared.namesSomeone(text), text).toBe(true);
+    expect(prepared.namesSomeone("Leave out what is labelled admin or bug.")).toBe(false);
+  });
+
   it("puts what a person changed first when a long week doesn't all fit, and keeps the draft's order", () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ pull: pull(i + 10, `A change to the bookings page number ${"x".repeat(60)}`), before: true, after: true, changed: false }));
     const last = { pull: pull(99, "Dates in the wrong time zone", { kind: "fix" }), before: false, after: true, changed: true };

@@ -2382,6 +2382,7 @@ describe("Choices that teach (Work task 54)", () => {
     expect(on).toContain("Your own ticks always win");
     expect(on).toContain("never writes about a pull request that says it ships turned off");
     expect(on).toContain("Neither does ticking in a pull request the fixed rules above left out, or one that says it ships turned off.");
+    expect(on).toContain("Nor does a tick on one the AI sorts as something else");
     // What each kind means is said once, above, and says there that a rule can change it.
     const sorted = (props: Record<string, boolean>) => section(md("whats-new-from-pull-requests", props), "What we read, and what we never read");
     expect(sorted({ whatsNewPicksLearning: true })).toContain("its rules can change which of these are written about");

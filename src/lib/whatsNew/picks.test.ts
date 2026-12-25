@@ -51,6 +51,12 @@ describe("what a person chose over the default", () => {
     expect(pickRows(d)).toEqual([]);
   });
 
+  it("leaves out one the sorter gave no answer for: what it is isn't known", () => {
+    expect(pickRows(draft([pull(1, { ...IN, kind: "unclear", reason: "ai_unavailable" }), pull(2, { ...IN, kind: "unclear", reason: "no_answer" })]))).toEqual([]);
+    // An answer with nothing to back it is still an answer.
+    expect(seen(draft([pull(3, { ...IN, kind: "unclear", reason: "unbacked" })]))).toEqual([[3, false, true, true]]);
+  });
+
   it("leaves out what ships turned off and what is grouped with it: a tick there says it's on now", () => {
     const d = draft([pull(1, { off: true, byDefault: false, ticked: "in" }), pull(2, { byDefault: false }), pull(3, OUT)], { groups: [["acme-example/app#1", "acme-example/app#2"]] });
     expect(seen(d)).toEqual([[3, true, false, true]]);

@@ -1,4 +1,4 @@
-import { NOTES_REST_DEFAULTS, type BrandNote, type NoteUse, type NotesRest } from "@/lib/types/brandNote";
+import { NOTES_REST_DEFAULTS, type BrandNote, type NotesRestRules, type NoteUse } from "@/lib/types/brandNote";
 
 /**
  * Whether a note rests (BRAND_NOTES_REST_ENABLED): the match leaves a resting note out of an
@@ -6,10 +6,14 @@ import { NOTES_REST_DEFAULTS, type BrandNote, type NoteUse, type NotesRest } fro
  * `maxUses` articles, counting the undated ones in `usedBy` from before dates were kept), when an
  * article was written with it in the last `restDays`, or when another article's draft took it in
  * that time and hasn't been written yet. The article asking never counts against itself.
- * Pure + client-safe.
+ *
+ * With NOTES_REMOVED_REST_ENABLED on (`takenOut` in the rules, Work task 54) it also rests once a
+ * person took it out of that many articles since one was last written with it: no end date, until
+ * a person puts it in an article again. Every such article is counted once, however often the note
+ * was taken out of it. Pure + client-safe.
  */
 
-export type RestReason = "used_up" | "recent" | "held";
+export type RestReason = "used_up" | "taken_out" | "recent" | "held";
 
 export interface NoteRestState {
   /** Articles written with it, the one asking left out. */
@@ -22,6 +26,8 @@ export interface NoteRestState {
   until: string | null;
   /** The article behind the reason: the last one written with it, or the draft holding it. */
   by: NoteUse | null;
+  /** How many articles a person took it out of, for `taken_out`. */
+  takenOut?: number;
 }
 
 const DAY = 86_400_000;
@@ -41,9 +47,19 @@ export function usesOf(note: Pick<BrandNote, "uses">): NoteUse[] {
   return [...byRef.values()];
 }
 
+/**
+ * The articles a person took a note out of since one was last written with it, the one asking left
+ * out. Any later use counts, the asking article's too: the note proved wanted. Pure.
+ */
+function takenOutSince(note: Pick<BrandNote, "uses" | "takenOutOf">, articleRef?: string): number {
+  const used = Math.max(0, ...usesOf(note).filter((u) => u.written).map((u) => time(u.at)));
+  const out = (Array.isArray(note.takenOutOf) ? note.takenOutOf : []).filter((t) => t && t.ref !== articleRef && time(t.at) > used);
+  return new Set(out.map((t) => t.ref)).size;
+}
+
 export function noteRest(
-  note: Pick<BrandNote, "uses" | "usedBy">,
-  settings: Partial<NotesRest> | null | undefined,
+  note: Pick<BrandNote, "uses" | "usedBy" | "takenOutOf">,
+  settings: Partial<NotesRestRules> | null | undefined,
   now: Date,
   articleRef?: string,
 ): NoteRestState {
@@ -56,7 +72,10 @@ export function noteRest(
   const last = written.reduce<NoteUse | null>((a, u) => (!a || time(u.at) > time(a.at) ? u : a), null);
   const base = { written: refs.size, last };
 
+  // The two with no end first, so a note never reads as resting until a day it won't wake on.
   if (refs.size >= maxUses) return { ...base, reason: "used_up", until: null, by: last };
+  const takenOut = settings?.takenOut ? takenOutSince(note, articleRef) : 0;
+  if (settings?.takenOut && takenOut >= settings.takenOut) return { ...base, reason: "taken_out", until: null, by: null, takenOut };
   const ends = (u: NoteUse) => time(u.at) + restDays * DAY;
   if (last && ends(last) > now.getTime()) return { ...base, reason: "recent", until: new Date(ends(last)).toISOString(), by: last };
   const held = others
@@ -65,6 +84,9 @@ export function noteRest(
   if (held) return { ...base, reason: "held", until: new Date(ends(held)).toISOString(), by: held };
   return { ...base, reason: null, until: null, by: null };
 }
+
+/** Why a note rests for `taken_out`, the same words on What we've seen and in an article's brief. */
+export const tookItOut = (articles: number): string => `Your team took it out of ${articles} ${articles === 1 ? "article" : "articles"}`;
 
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const DAY_MONTH_YEAR = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });

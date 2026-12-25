@@ -456,9 +456,9 @@ export const LOOPS = {
   journey_shape: gap("The templates start from default email counts and days between emails that a person or Vizzy can change, and how earlier journeys did never moves those defaults.", LATER),
   insight_pick: gap("Each email features the product's highest weighted insight not used yet, and whether emails with that insight got clicks never changes the pick.", LATER),
   autopilot_cadence: none("The brand chooses the weekday and how many articles a week, and the autopilot keeps to that pace rather than setting its own."),
-  notes_rest: gap(
-    "With picks kept, a note keeps the articles your team took it out of, but taking it out again and again never makes it rest yet, so it can go straight into the next one.",
-    PICKS_NEXT,
+  notes_rest: counted(
+    "NOTES_REMOVED_REST_ENABLED",
+    "A note your team took out of 2 articles since it was last used rests, and goes into no other article by itself until someone uses it again.",
   ),
   next_up_order: own("learned", "Questions the team skipped in the last 30 days are left out of the shortlist, read from the Learned list, and where turned on a subject counts by its size as well as its share answered."),
   repeat_match: own("learned", "A question your team wrote anyway, added to an article or unlinked is kept on the Learned list and not matched that way again, though the closeness cut offs never move."),

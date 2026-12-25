@@ -242,4 +242,33 @@ describe("the articles a person took a note out of (PICKS_KEPT_ENABLED, Work tas
     await syncSeenHolds(A, change, deps);
     expect((await getNote(A, id, deps))?.takenOutOf).toBeUndefined();
   });
+
+  // NOTES_REMOVED_REST_ENABLED: the rules an article is matched with then carry `takenOut` (notesRestRules).
+  it("sets a note taken out of 2 articles apart in a third, until an article is written with it", async () => {
+    const { deps, make } = await setup();
+    const id = await make("A brand dropped out of answers for two weeks.");
+    const RULES = { ...REST, takenOut: 2 };
+    const P3 = { ref: "ws1/p3", title: "A third article" };
+    const third = (rest: typeof REST, d = deps) => matchSeen(A, { plan, brief: brief(), brandName: "Acme", article: P3, rest }, d);
+
+    await syncSeenHolds(A, { article: P1, before: with_({ put: [id] }), after: with_({ removed: [id] }) }, deps);
+    expect((await third(RULES)).notes.map((n) => n.id)).toEqual([id]);
+    await syncSeenHolds(A, { article: P3, before: with_({ put: [id] }), after: null }, deps);
+
+    await syncSeenHolds(A, { article: P2, before: with_({ put: [id] }), after: with_({ removed: [id] }) }, deps);
+    const seen = await third(RULES);
+    expect(seen.notes).toEqual([]);
+    // Its reason stays one a copy of the app from before this can read; `takenOut` says why.
+    expect(seen.resting).toEqual([expect.objectContaining({ id, reason: "used_up", takenOut: 2, until: null, byTitle: null, usedIn: 0 })]);
+    expect(BlogBriefSchema.parse({ ...brief(), seen }).seen?.resting?.[0]).toMatchObject({ takenOut: 2 });
+    expect((await getNote(A, id, deps))?.uses ?? []).toEqual([]);
+    // The switch off: the rules don't carry the number, and it goes in as before.
+    expect((await third(REST)).notes.map((n) => n.id)).toEqual([id]);
+
+    // A person adds it to the third article and it is written: wanted again, so once the rest after use is over it goes in by itself.
+    await keepArticleSeen(A, { article: P3.ref, brief: with_({ added: [id] }), used: true, title: P3.title }, { ...deps, now: () => new Date(NOW.getTime() + 60_000) });
+    const later = { ...deps, now: () => new Date(NOW.getTime() + 40 * 86_400_000) };
+    const fourth = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article: { ref: "ws1/p4", title: "A fourth" }, rest: RULES }, later);
+    expect(fourth.notes.map((n) => n.id)).toEqual([id]);
+  });
 });

@@ -8,6 +8,7 @@ import {
   isBrandNotesQuestionsUiEnabled,
   isBrandNotesRestEnabled,
   isBrandNotesRestUiEnabled,
+  isNotesRemovedRestOn,
 } from "./flags";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -55,6 +56,17 @@ describe("the switches for editorial articles and What we've seen", () => {
     expect([isBrandNotesRestEnabled(), isBrandNotesRestUiEnabled()]).toEqual([true, true]);
     vi.stubEnv("BRAND_NOTES_REST_ENABLED", "yes");
     expect(isBrandNotesRestEnabled()).toBe(false);
+  });
+
+  it("a note taken out rests only with notes resting and picks being kept", () => {
+    const on = ["BRAND_NOTES_ENABLED", "BRAND_NOTES_QUESTIONS_ENABLED", "BRAND_NOTES_REST_ENABLED", "PICKS_KEPT_ENABLED", "NOTES_REMOVED_REST_ENABLED"];
+    for (const v of on) vi.stubEnv(v, "true");
+    expect(isNotesRemovedRestOn()).toBe(true);
+    for (const v of on) {
+      vi.stubEnv(v, "");
+      expect(isNotesRemovedRestOn(), v).toBe(false);
+      vi.stubEnv(v, "true");
+    }
   });
 
   it("are in the switch list, off until a deployment turns them on, like every switch", () => {

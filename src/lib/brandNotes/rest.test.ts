@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { NoteUse } from "@/lib/types/brandNote";
-import { noteRest, restDate, usesOf } from "./rest";
+import type { NoteTakenOut, NoteUse } from "@/lib/types/brandNote";
+import { noteRest, restDate, tookItOut, usesOf } from "./rest";
 
 const NOW = new Date("2026-10-29T12:00:00.000Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
@@ -52,6 +52,60 @@ describe("whether a note rests", () => {
     expect(usesOf(n).map((u) => u.ref)).toEqual(["w/a", "w/b"]);
     expect(noteRest(n, null, NOW)).toMatchObject({ written: 2, last: { ref: "w/b" }, reason: "recent" });
     expect(usesOf({ uses: undefined })).toEqual([]);
+  });
+});
+
+describe("a note a person took out of articles (NOTES_REMOVED_REST_ENABLED)", () => {
+  const out = (ref: string, days: number): NoteTakenOut => ({ ref, at: daysAgo(days) });
+  const RULES = { restDays: 30, maxUses: 3, takenOut: 2 };
+
+  it("rests from the second article, with no end", () => {
+    expect(noteRest({ usedBy: [], takenOutOf: [out("w/a", 9)] }, RULES, NOW).reason).toBeNull();
+    expect(noteRest({ usedBy: [], takenOutOf: [out("w/a", 300), out("w/b", 2)] }, RULES, NOW)).toEqual({
+      written: 0,
+      last: null,
+      reason: "taken_out",
+      until: null,
+      by: null,
+      takenOut: 2,
+    });
+  });
+
+  it("counts the same article once, and never the one asking", () => {
+    expect(noteRest({ usedBy: [], takenOutOf: [out("w/a", 9), out("w/a", 2)] }, RULES, NOW).reason).toBeNull();
+    const n = { usedBy: [], takenOutOf: [out("w/a", 9), out("w/b", 2)] };
+    expect(noteRest(n, RULES, NOW, "w/b").reason).toBeNull();
+    expect(noteRest(n, RULES, NOW, "w/c").reason).toBe("taken_out");
+  });
+
+  it("wakes once an article is written with it, and rests again only after 2 more", () => {
+    // Used 40 days ago, after both: past the rest period too, so it is ready.
+    const woken = { usedBy: ["w/c"], uses: [use("w/c", 40)], takenOutOf: [out("w/a", 60), out("w/b", 50)] };
+    expect(noteRest(woken, RULES, NOW).reason).toBeNull();
+    expect(noteRest({ ...woken, takenOutOf: [...woken.takenOutOf, out("w/d", 30)] }, RULES, NOW).reason).toBeNull();
+    expect(noteRest({ ...woken, takenOutOf: [...woken.takenOutOf, out("w/d", 30), out("w/e", 3)] }, RULES, NOW)).toMatchObject({ reason: "taken_out", takenOut: 2 });
+    // A draft holding it isn't a use yet: it says why it rests, not until when.
+    expect(noteRest({ ...woken, uses: [use("w/f", 1, false)], usedBy: [] }, RULES, NOW)).toMatchObject({ reason: "taken_out", until: null });
+    // Written into the article asking: wanted there, so wanted.
+    expect(noteRest(woken, RULES, NOW, "w/c").reason).toBeNull();
+  });
+
+  it("says used up first, and why it rests before a rest with an end", () => {
+    const two = [out("w/a", 3), out("w/b", 2)];
+    expect(noteRest({ usedBy: ["w/x", "w/y", "w/z"], takenOutOf: two }, RULES, NOW).reason).toBe("used_up");
+    expect(noteRest({ usedBy: ["w/x"], uses: [use("w/x", 6)], takenOutOf: two }, RULES, NOW)).toMatchObject({ reason: "taken_out", until: null, written: 1 });
+  });
+
+  it("changes nothing with the switch off, or for a note nobody took out", () => {
+    const n = { usedBy: [], takenOutOf: [out("w/a", 9), out("w/b", 2)] };
+    expect(noteRest(n, { restDays: 30, maxUses: 3 }, NOW)).toEqual({ written: 0, last: null, reason: null, until: null, by: null });
+    expect(noteRest(n, null, NOW).reason).toBeNull();
+    expect(noteRest({ usedBy: [] }, RULES, NOW)).toEqual({ written: 0, last: null, reason: null, until: null, by: null });
+  });
+
+  it("reads one way on the page and in a brief", () => {
+    expect(tookItOut(2)).toBe("Your team took it out of 2 articles");
+    expect(tookItOut(1)).toBe("Your team took it out of 1 article");
   });
 });
 

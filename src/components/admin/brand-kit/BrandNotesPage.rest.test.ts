@@ -77,6 +77,27 @@ describe("Brand › What we've seen with notes resting after use", () => {
     expect(member).not.toMatch(/<input[^>]*value="30"/);
   });
 
+  it("says why a note taken out of 2 articles rests, even one no article has used", () => {
+    const out = (n: BrandNote): BrandNote => ({ ...n, takenOutOf: ["ws_1/p_6", "ws_1/p_7"].map((ref) => ({ ref, at: daysAgo(3) })) });
+    const notes = [out(NOTES[4]!), out(NOTES[3]!), NOTES[0]!];
+    const on = html({ initialNotes: notes, rest: { settings: { restDays: 30, maxUses: 3, takenOut: 2 }, now: NOW } });
+    expect(on.match(/Your team took it out of 2 articles, so it rests until someone uses it in one again\./g)).toHaveLength(2);
+    // The pill beside each, with no day it ends.
+    expect(on.match(/tracking-normal [^"]*">Resting</g)).toHaveLength(2);
+    expect(on).toContain("Resting · 3");
+    expect(on).toContain("Ready · 0");
+    // Only the ones an article was written with have uses to open.
+    expect(on.match(/Where it was used · Show/g)).toHaveLength(2);
+    expect(on).toContain("A note your team takes out of 2 articles rests too, until someone uses it in one again.");
+    expect(html({ initialNotes: notes, canEdit: false, rest: { settings: { restDays: 30, maxUses: 3, takenOut: 2 }, now: NOW } })).toContain("A note your team takes out of 2 articles rests too");
+
+    // The switch off: the page doesn't get the number, and says nothing of it.
+    const off = html({ initialNotes: notes });
+    expect(off).not.toContain("took it out");
+    expect(off).not.toContain("takes out of");
+    expect(off).toContain("Ready · 2");
+  });
+
   it("shows none of it with the switch off", () => {
     const out = html({ rest: null });
     expect(out).not.toContain("How often a note goes in");

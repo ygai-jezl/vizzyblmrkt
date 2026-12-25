@@ -1,4 +1,5 @@
 import { parseFirstJson } from "@/lib/agents/gemini";
+import { fence } from "@/lib/brandMap/lineChecks";
 import { LOOP_RULES } from "../registry";
 import type { ShownPair } from "./types";
 
@@ -77,10 +78,10 @@ const SIDES = {
   choices: ["What YouGrow offered:", "What the team chose:"],
 } as const;
 
-/** The pairs as the learning prompt shows them, numbered from 1, each already cleaned. */
+/** The pairs as the learning prompt shows them, numbered from 1, each already cleaned. No pair can close the list it sits in: a pull request's title is anyone's to write. */
 export function pairsText(pairs: readonly ShownPair[], reads: keyof typeof SIDES = "edits"): string {
   const [first, second] = SIDES[reads];
-  return pairs.map((p, i) => `Pair ${i + 1}\n${first}\n${p.draft}\n${second}\n${p.sent}`).join("\n\n");
+  return pairs.map((p, i) => `Pair ${i + 1}\n${first}\n${fence("pairs", p.draft)}\n${second}\n${fence("pairs", p.sent)}`).join("\n\n");
 }
 
 /** What was learned before, as the prompt shows it. */

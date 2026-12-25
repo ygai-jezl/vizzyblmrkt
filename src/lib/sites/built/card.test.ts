@@ -6,6 +6,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Tenant } from "@/lib/types/tenant";
 import { builtCardOf } from "./card";
 import { checkPage, passForDraft, saveDraft } from "./drafts";
+import type { WorkKey } from "@/lib/work/keys/types";
 import { passHash } from "./pass";
 import { BUILT_CARD_WORDS, CHECKS_OLD_WORDS } from "./words";
 
@@ -16,6 +17,7 @@ const ctx: TenantContext = { tenantId: "ten_a", region: "eu", userId: "uid_nina"
 const fern = { id: "fern" };
 const SWITCHES = ["SITES_HOSTING_ENABLED", "SITES_COMPONENTS_ENABLED", "SITES_PAGE_KEYS_ENABLED", "SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_MCP_ENABLED", "SITES_MORE_EDITORS_ENABLED", "SITES_EDITOR_DOOR_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
 const HTML = `<!doctype html><title>Fern club</title>`;
+const key = { id: "wk_secretkeyid" } as WorkKey;
 
 let db: FakeFirestore;
 let builtPages: FakeBuiltPageStore;
@@ -24,7 +26,8 @@ const card = (campaign: { id: string; linkOnly?: boolean } = fern, c: TenantCont
 
 async function save() {
   const deps = { db, builtPages };
-  const pass = (await passForDraft(ctx, fern, "wk_secretkeyid", deps))!;
+  const pass = await passForDraft(ctx, fern, key, deps);
+  if (typeof pass === "string") throw new Error(pass);
   const files = new Map([["index.html", strToU8(HTML)]]);
   const checked = await checkPage(ctx, brand, "fern", files, ORIGIN, deps);
   await saveDraft(ctx, "fern", { hash: passHash(pass.pass), page: { files, bytes: HTML.length, leftOut: [] }, checked, by: "uid_nina", app: "cursor" }, deps);
@@ -36,6 +39,7 @@ beforeEach(() => {
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "a-test-signing-key");
   vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "");
   db = new FakeFirestore();
+  db.seed("campaigns", "fern", { tenantId: "ten_a", waitlistName: "Fern club", createdAt: "2026-06-01T10:00:00.000Z" });
   builtPages = new FakeBuiltPageStore();
   brand = { id: "ten_a", grantedFeatures: ["site_hosting"] } as unknown as Tenant;
 });
@@ -45,7 +49,7 @@ afterEach(() => {
 });
 
 describe("Page from your editor's facts", () => {
-  it("are none with the switch off, for a brand not allowed, a brand that can't be read, or a link only list", async () => {
+  it("are none with the switch off, for a brand not allowed, a brand that isn't there, or a link only list", async () => {
     await save();
     expect(await card()).not.toBeNull();
     expect(await card({ id: "fern", linkOnly: true })).toBeNull();
@@ -60,7 +64,7 @@ describe("Page from your editor's facts", () => {
 
   it("say nothing is saved before the first save, a pass given out or not", async () => {
     expect(await card()).toEqual({ draft: null, problem: null });
-    await passForDraft(ctx, fern, "wk_secretkeyid", { db, builtPages });
+    await passForDraft(ctx, fern, key, { db, builtPages });
     expect(await card()).toEqual({ draft: null, problem: null });
   });
 
@@ -84,5 +88,7 @@ describe("Page from your editor's facts", () => {
       throw new Error("down");
     });
     expect(await card()).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable });
+    const noBrand = async () => Promise.reject(new Error("down"));
+    expect(await builtCardOf(ctx, fern as never, ORIGIN, { db, builtPages, loadTenant: noBrand })).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable });
   });
 });

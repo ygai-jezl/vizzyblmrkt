@@ -45,9 +45,14 @@ describe("the second lock on the admin", () => {
   });
 
   it("keeps ids, addresses and names out of the note", () => {
-    expect(doorPathShape("/admin/people/pu_a8Xk29/history")).toBe("/admin/people/:id/history");
+    expect(doorPathShape("/admin/people/pu_a8Xk29/history")).toBe("/admin/people/:id/:id");
     expect(doorPathShape("/api/admin/people/jo@example.com")).toBe("/api/admin/people/:id");
-    expect(doorPathShape("/api/admin/campaigns/spring-2026/site-page")).toBe("/api/admin/campaigns/:id/site-page");
+    expect(doorPathShape("/api/admin/campaigns/spring-2026/site-page")).toBe("/api/admin/campaigns/:id/:id");
+    // An idea's id reads like any word: it is its name.
+    expect(doorPathShape("/waitlist/rare-plant-box/preview")).toBe("/waitlist/:id/:id");
+    expect(doorPathShape("/admin/launches/rare-plant-box/widget")).toBe("/admin/launches/:id/:id");
+    expect(doorPathShape("/admin-preview/rare-plant-box")).toBe("/admin-preview/:id");
+    expect(["/admin", "/admin/", "/admin/home", "/api/auth/session", "/oauth/authorize", "/admin/Jo", "/admin/jo.smith"].map(doorPathShape)).toEqual(["/admin", "/admin", "/admin/home", "/api/auth/session", "/oauth/authorize", "/admin/:id", "/admin/:id"]);
     expect(ask("GET", "/api/admin/x", { "sec-fetch-site": "Someone's name", "sec-fetch-mode": "<b>" })).toMatchObject({ site: "other", mode: "other" });
   });
 

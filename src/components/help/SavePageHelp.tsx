@@ -27,8 +27,8 @@ export function SavePageSection({ one, own, name }: { one: string; own: string; 
       </P>
       <Steps>
         <li>
-          In your editor, ask: &quot;{builtLine(W.askSave, { one, name })}&quot;. The line to copy is on the Page &amp; widget tab, under{" "}
-          <strong>{W.title}</strong>.
+          In your editor, ask: &quot;{builtLine(W.askSave, { one, name })}&quot;. Until something is saved, the line to copy is
+          on the Page &amp; widget tab, under <strong>{W.title}</strong>.
         </li>
         <li>
           Its AI builds the page, gets a pass from <C>save_page_draft</C> and sends the built folder as one zip. The pass works once, for{" "}
@@ -56,14 +56,15 @@ export function SavePageSection({ one, own, name }: { one: string; own: string; 
         <li>It loads scripts, fonts or styles from other sites.</li>
       </UL>
       <P>
-        <strong>{W.results.advice}</strong> covers pictures with no description, pictures and videos from other sites, and a page that
-        isn&apos;t set up for phones. <strong>{W.results.unchecked}</strong> is what YouGrow can&apos;t see for itself, so a person has to look:
+        <strong>{W.results.advice}</strong> covers links to pages that aren&apos;t in the folder, files and other sites that only a
+        script&apos;s text names, pictures with no description, pictures and videos from other sites, and a page that isn&apos;t set up for
+        phones. <strong>{W.results.unchecked}</strong> is what YouGrow can&apos;t see for itself, so a person has to look:
         whether the text is easy to read against its background, and pages a script draws.
       </P>
       <UL>
         <li>The checks catch mistakes. Look the page over yourself too.</li>
         <li>They run again when your privacy policy link or the {own} page key changes.</li>
-        <li>Any key that may write back can save a draft, a member&apos;s too.</li>
+        <li>Any key that may write back can save a draft, a member&apos;s too. Keys for Base44 can&apos;t: Base44 hosts its own pages.</li>
         <li>Deleting the {one} deletes the draft and its files.</li>
       </UL>
     </>

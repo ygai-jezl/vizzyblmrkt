@@ -16,8 +16,8 @@ export interface BuiltCard {
 
 /**
  * Page from your editor for an idea, or null where there is none: the switch is off, the brand may
- * not host, or it's a link only list, whose address stays private. A read that fails is said on the
- * card, never shown as nothing saved.
+ * not host, or it's a link only list, whose address stays private. A read that fails, the brand's
+ * too, is said on the card: never shown as nothing saved, and never by the card going away.
  */
 export async function builtCardOf(
   ctx: TenantContext,
@@ -26,9 +26,9 @@ export async function builtCardOf(
   deps: BuiltDeps & { loadTenant?: (id: string) => Promise<Tenant | null> } = {},
 ): Promise<BuiltCard | null> {
   if (!isSitesHostingEnabled() || campaign.linkOnly) return null;
-  const brand = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
-  if (!tenantMayHost(brand)) return null;
   try {
+    const brand = await (deps.loadTenant ?? getTenantById)(ctx.tenantId);
+    if (!tenantMayHost(brand)) return null;
     const { draft, old } = await draftNow(ctx, brand, await getBuiltPage(ctx, campaign.id, deps), origin, deps);
     return {
       draft: draft && {

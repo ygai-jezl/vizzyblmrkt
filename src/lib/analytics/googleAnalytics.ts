@@ -13,8 +13,9 @@
  *
  * Its cookies stay on this exact address (`cookie_domain: 'none'`). By default Google sets them for
  * the whole domain, so any page on an address under it could read them, and brands' own pages can
- * live there (SITES_HOSTING_ENABLED). The older, shared copies are cleared on the next visit, so a
- * returning visitor counts as new once.
+ * live there (SITES_HOSTING_ENABLED). The older copies set for this address and all under it are
+ * cleared on the next visit, so a returning visitor counts as new once. On an address such as
+ * app.example.com, ones set for example.com stay: they may belong to a site there.
  */
 
 /** GA4 measurement IDs are `G-` + uppercase alphanumerics. */

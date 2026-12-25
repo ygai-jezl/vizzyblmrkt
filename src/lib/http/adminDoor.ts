@@ -16,7 +16,7 @@
 const DOOR_PATHS = [/^\/admin(?:\/|$)/, /^\/admin-preview(?:\/|$)/, /^\/api\/admin(?:\/|$)/, /^\/api\/auth(?:\/|$)/, /^\/oauth\/(?:authorize|consent)(?:\/|$)/, /^\/waitlist\/[^/]+\/preview(?:\/|$)/];
 
 export interface DoorNote {
-  /** The path's shape, with ids left out: never whose page it was. */
+  /** The path's area and depth (doorPathShape): never whose page it was. */
   path: string;
   method: string;
   site: string;
@@ -24,10 +24,17 @@ export interface DoorNote {
   dest: string | null;
 }
 
-/** A path with every part but plain lower case words replaced, so ids and addresses go: `/admin/people/:id`. */
+/** The part of the app a path is in, up to the first part that can be an id. */
+const AREA = /^\/(?:api\/)?(?:admin-preview|waitlist|(?:admin|auth|oauth)(?:\/[a-z][a-z-]{0,30}(?=\/|$))?)/;
+
+/**
+ * A path as its area and how deep it goes: `/admin/people/:id/:id`. An idea's id is made of its
+ * name's own words, so no part after the area is kept, whatever it looks like.
+ */
 export function doorPathShape(pathname: string): string {
-  const parts = pathname.split("/").filter(Boolean).slice(0, 8);
-  return `/${parts.map((p) => (/^[a-z][a-z0-9]{0,2}$|^[a-z][a-z-]{0,30}$/.test(p) ? p : ":id")).join("/")}`;
+  const area = AREA.exec(pathname)?.[0] ?? "";
+  const rest = pathname.slice(area.length).split("/").filter(Boolean).slice(0, 8);
+  return `${area}${"/:id".repeat(rest.length)}`;
 }
 
 /**

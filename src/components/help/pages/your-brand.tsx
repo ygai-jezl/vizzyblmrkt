@@ -210,8 +210,8 @@ export default function YourBrandHelp({
       {imagePicks ? (
         <P>
           When your team picks the same other style for {LOOP_RULES.picksFloor.same} of the last {LOOP_RULES.picksFloor.picks} images it
-          chose a style for in one channel, over at least {LOOP_RULES.picksFloor.days} different days, the page asks if new images there
-          should start from it, such as <strong>{STYLE_OFFER_WORDS.title("Line art", "LinkedIn")}</strong> Press{" "}
+          chose a style for in one channel, and on at least {LOOP_RULES.picksFloor.days} different days, the page asks if new images
+          there should start from it, such as <strong>{STYLE_OFFER_WORDS.title("Line art", "LinkedIn")}</strong> Press{" "}
           <strong>{STYLE_OFFER_WORDS.take("Line art")}</strong>, or keep the one you have and it won&apos;t ask about that channel again for{" "}
           {LOOP_RULES.quietDays} days. Nothing changes until an admin presses one. Only a style someone picked for an image counts, and
           each image counts once.

@@ -480,7 +480,7 @@ export const LOOPS = {
   strategy_suggest: own("brand_strategy", "A suggestion your team put off with Not now stays away 60 days, or 90 for one about connecting a tool, and the reason they gave is kept with the strategy."),
   image_style_pick: counted(
     "IMAGE_PICKS_LEARNING_ENABLED",
-    "The style your team picked 4 of the last 5 times it chose one for a channel, over 3 days or more, is offered on Image style as that channel's own, and an admin decides.",
+    "The style your team picked 4 of the last 5 times it chose one for a channel, and on at least 3 different days, is offered on Image style as that channel's own, and an admin decides.",
   ),
   pattern_holdout: none("A fixed share of posts is written without the learned patterns so their effect can be measured, and that share must not drift with results."),
   waitlist_rank: none("The waitlist order is the rule promised to people who signed up: referrals, any bonus for finishing the voice chat and a teammate's Move up, then sign up time, so it must never shift on its own."),
@@ -502,7 +502,7 @@ export const LOOPS = {
   work_ship_path: own("work_ship_path", "Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next."),
   work_measure_kind: counted(
     "WORK_KIND_LEARNING_ENABLED",
-    "The kind of win your team set for 4 of the last 5 tasks a rule matched, over 3 days or more, is suggested in place of the rule's own, with that count beside it.",
+    "The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.",
   ),
   investor_quiet: gap(
     "With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.",
@@ -630,13 +630,13 @@ export const LOOP_RULES = {
   quietDays: 30,
   /** A thing YouGrow made that is still unused 14 days later counts as unused, the guard for the edits learner. */
   unusedAfterDays: 14,
-  /** A situation keeps its newest 10 choices, twice what a suggestion needs, so a change of mind shows within a few picks and older habits drop out. */
-  picksKept: 10,
+  /** A situation keeps its newest 20 choices, enough for four sittings of 5, so a team that picks in batches still shows it on 3 days; only the newest 5 say what it picks, so a change of mind shows as fast. */
+  picksKept: 20,
   /** A rule over collected numbers keeps its newest 50 answers, because moving a cut off needs answers on both sides of it, not a run of the same one. */
   signalPicksKept: 50,
   /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
   picksDays: 400,
-  /** A suggestion moves to what a team picks once 4 of its last 5 choices agree and those 5 fall on 3 days, so neither one odd pick nor one busy afternoon moves it. */
+  /** A suggestion moves to what a team picks once 4 of its last 5 choices agree and it was picked on 3 different days, so one odd pick never moves it, and one busy afternoon alone never starts it. */
   picksFloor: { picks: 5, days: 3, same: 4 },
   /** A note rests once a person took it out of 2 different articles, since one says as much about that article as about the note. */
   noteTakenOut: 2,

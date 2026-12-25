@@ -23,17 +23,23 @@ export interface Habit<T extends string = string> {
 
 /**
  * What the newest choices agree on, oldest first as they are kept: LOOP_RULES.picksFloor. The days
- * are counted over those same choices, so one afternoon can end a suggestion but never start one. A
- * choice that says nothing about this suggestion comes as null: one of the last, and never the same
- * as another. Null while there are too few, or they don't agree.
+ * are the ones that option was picked on, over every choice kept and not only the newest: a team
+ * that picks in one sitting a week still shows its habit, and saying yes to a suggestion a few times
+ * in an afternoon never ends it. One afternoon can end a suggestion by picking something else, and
+ * can start one only for an option picked on earlier days too. A choice that says nothing about this
+ * suggestion comes as null: one of the last, and never the same as another. Null while there are too
+ * few, or they don't agree.
  */
 export function habitOf<T extends string>(choices: ReadonlyArray<{ picked: T | null; on: string }>): Habit<T> | null {
   const { picks, days, same } = LOOP_RULES.picksFloor;
   const last = choices.slice(-picks);
-  if (last.length < picks || new Set(last.map((c) => c.on)).size < days) return null;
+  if (last.length < picks) return null;
   for (const picked of new Set(last.map((c) => c.picked))) {
     const times = last.filter((c) => c.picked === picked).length;
-    if (picked !== null && times >= same) return { picked, times, of: picks };
+    if (picked === null || times < same) continue;
+    // More than half of the newest are this one, so no other can be: either it is a habit or nothing is.
+    const on = new Set(choices.filter((c) => c.picked === picked).map((c) => c.on));
+    return on.size >= days ? { picked, times, of: picks } : null;
   }
   return null;
 }

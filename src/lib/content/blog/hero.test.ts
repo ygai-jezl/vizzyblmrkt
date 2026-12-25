@@ -3,6 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { keepPick, pickHash, readPicks } from "@/lib/loops/picks/keep";
+import { LOOP_RULES } from "@/lib/loops/registry";
 import { BlogArticleMetaSchema, ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { updateBlogHero, updateContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { cleanAlt, heroFromUpload, heroTitle, makeBlogHero, setHeroAlt, type HeroDeps } from "./hero";
@@ -139,7 +140,7 @@ describe("makeBlogHero", () => {
     tick(60 * 86_400_000);
     await makeBlogHero(input(brand), { ...deps, db });
     expect(await kept()).toEqual(first);
-    for (let i = 0; i < 10; i++) await keepPick(ctx, "image_style_pick", "blogHero", { offered: "soft_3d", picked: "line_art", piece: pickHash("other", String(i)) }, { db });
+    for (let i = 0; i < LOOP_RULES.picksKept; i++) await keepPick(ctx, "image_style_pick", "blogHero", { offered: "soft_3d", picked: "line_art", piece: pickHash("other", String(i)) }, { db });
     const others = await kept();
     expect(others.map((p) => p.piece)).not.toContain(first[0]!.piece);
     tick(200_000);

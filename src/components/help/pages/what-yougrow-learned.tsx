@@ -493,15 +493,15 @@ function PicksCounted({ kinds, styles, notes, lines }: Counted) {
       <UL>
         {kinds ? (
           <li>
-            <strong>The kind of win for a task.</strong> When your team sets the same kind for {often} tasks like it, over at least{" "}
-            {days} different days, Work suggests that kind and says how often your team picked it (
+            <strong>The kind of win for a task.</strong> When your team sets the same other kind for {often} tasks like it, and on at
+            least {days} different days, Work suggests that kind and says how often your team picked it (
             <Open href="/help/work#measure">How we&apos;ll know it worked</Open>).
           </li>
         ) : null}
         {styles ? (
           <li>
             <strong>The style of an image.</strong> When your team picks the same other style for {often} images it chose a style for
-            in one channel, over at least {days} different days, Brand › Image style asks if that channel should start from it (
+            in one channel, and on at least {days} different days, Brand › Image style asks if that channel should start from it (
             <Open href="/help/your-brand#image-style">Pick your image style</Open>).
           </li>
         ) : null}

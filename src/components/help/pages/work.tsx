@@ -412,8 +412,8 @@ export default function WorkHelp({
         {kindLearning ? (
           <li>
             When your team sets the same other kind for {LOOP_RULES.picksFloor.same} of the last {LOOP_RULES.picksFloor.picks} tasks
-            like it, over at least {LOOP_RULES.picksFloor.days} different days, Work suggests that kind instead and says how often, such
-            as &quot;{teamsKindReason({ times: LOOP_RULES.picksFloor.same, of: LOOP_RULES.picksFloor.picks })}&quot; It counts the kinds
+            like it, and on at least {LOOP_RULES.picksFloor.days} different days, Work suggests that kind instead and says how often,
+            such as &quot;{teamsKindReason({ times: LOOP_RULES.picksFloor.same, of: LOOP_RULES.picksFloor.picks })}&quot; It counts the kinds
             people set, for each brand, with no AI, and suggests its own again when your team goes back to it.
           </li>
         ) : null}

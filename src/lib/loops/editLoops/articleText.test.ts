@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LOOP_RULES } from "../registry";
-import { articleNames, articleNamesSomeone, articlePromptBlock, changedPassages, cleanArticleText, shownArticle } from "./articleText";
+import { articleNames, articleNamesSomeone, articlePromptBlock, changedPassages, cleanArticleText, opened, shownArticle } from "./articleText";
 
 /**
  * What the article edit loop shows the learner (Work task 55): only the passages a person changed,
@@ -137,6 +137,21 @@ describe("articleNamesSomeone", () => {
   it("reads the same answer twice in a row", () => {
     const n = names();
     expect([articleNamesSomeone("Sam opens", n), articleNamesSomeone("Sam opens", n)]).toEqual([true, true]);
+  });
+});
+
+describe("opened", () => {
+  it("takes the capital off a word that opens a line or a sentence", () => {
+    expect(opened("Price is the main thing. Timing matters too… Staff said: Wait! Why? No; Not yet")).toBe("price is the main thing. timing matters too… staff said: wait! why? no; not yet");
+    expect(opened("- Price\n- Timing\n\n“Margins are better”, they say, ¿Verdad que sí?")).toBe("- price\n- timing\n\n“margins are better”, they say, ¿verdad que sí?");
+    expect(opened("Élodie's idea. It’s Daniel’s")).toBe("élodie's idea. It’s Daniel’s");
+  });
+
+  it("leaves one with another capital after it, one after a title, and every capital inside a sentence", () => {
+    for (const text of ["Swift Vans answered", "Daniel Mensah", "Flat Fee or Hourly Rate?", "3 Vans"]) expect(opened(text), text).toBe(text);
+    expect(opened("We asked Priya. Then Dr. Patel, Mrs. Okafor and Prof. Lind")).toBe("we asked Priya. Then Dr. Patel, Mrs. Okafor and Prof. Lind");
+    expect(opened("Yes. Harbour Post did. Daniel, Priya")).toBe("yes. Harbour Post did. Daniel, Priya");
+    expect(opened("価格を下げる。春まで待つ")).toBe("価格を下げる。春まで待つ");
   });
 });
 

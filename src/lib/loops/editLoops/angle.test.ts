@@ -171,6 +171,20 @@ describe("the angle loop", () => {
     expect(prepared.namesSomeone("Say what the front desk does, and name Acme Studio")).toBe(false);
   });
 
+  it("shows the word an angle opens with, and never learns a name by itself there", async () => {
+    const angles = ["Preview Acme Studio with one clinic.", "Reminders alone won't fix no shows. Deposits might.", "Okafor cut no shows, but patients forget for other reasons."];
+    const id = await wizard(angles, `${angles[2]} Receptionists know them.`);
+    const prepared = await ANGLE_LOOP.prepare(ctx, await ANGLE_LOOP.readPairs(ctx, SCOPE, db), db);
+    expect(prepared.shown[0]!.draft).toContain(angles.map((a, i) => `(${i + 1}) ${a}`).join("\n"));
+    expect(prepared.shown[0]!.sent).toContain("Receptionists know them.");
+    const evidence = await ANGLE_LOOP.readEvidence(ctx, SCOPE, [id], db);
+    if ("code" in evidence) throw new Error("expected evidence");
+    for (const read of [prepared, evidence]) {
+      expect(read.namesSomeone("Write about Okafor first.")).toBe(true);
+      for (const plain of ["Reminders come first.", "Say what receptionists know."]) expect(read.namesSomeone(plain), plain).toBe(false);
+    }
+  });
+
   it("says what was used as written, and what was emptied", async () => {
     const written = shownAngles({ topic: "No shows", turnedDown: [FIRST], suggested: THIRD, used: THIRD }, articleNames([], [], []));
     expect(written.sent).toBe("Turned down: (1)\nUsed: (2)");

@@ -183,6 +183,18 @@ export function cleanArticleText(text: string, names: ArticleNames): string {
   return aside.back(markNamed(unpeopled, names.named));
 }
 
+/** A word that opens a line or a sentence with a capital, where the next word has none. A title's full stop ends no sentence ("Dr. Patel"). */
+const OPENING = /(?<=(?:^|(?<!\b(?:[DM]r|Mrs|M[sx]|Prof))[.!?…:;\n“‘«¿¡])[^\p{L}\p{N}]*)\p{Lu}[\p{L}\p{M}'’]*(?![\p{L}\p{M}'’]|[^\p{L}\p{N}.!?…:;\n]*\p{Lu})/gu;
+
+/**
+ * A text as names are read from it where a pair is only a sentence or two (./angle.ts,
+ * ./decisionText.ts): the word that opens one has its capital only when the next word has one too
+ * ("Swift Vans"). A whole article writes its plain words in lower case somewhere; these may not, and
+ * the word that opens one may be all there is to learn from ("Price matters more"). So a name by
+ * itself there goes through, and a learning is held to the names read from the texts as written.
+ */
+export const opened = (text: string): string => text.replace(OPENING, (w) => w.toLowerCase());
+
 /**
  * One short part of a draft as names are read from it: opened as a sentence, so a title of two words
  * is never read as a line that is only a name, while one written all in lower case still says

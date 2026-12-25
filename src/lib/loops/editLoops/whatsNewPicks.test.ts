@@ -55,6 +55,8 @@ const TICKED_IN = pull(3, "Dates in the wrong time zone", { kind: "fix", why: "T
 const LEFT_OUT = pull(4, "Move the queue to a new worker", { kind: "internal", written: false, byDefault: false });
 const PULLS = [KEPT_IN, TICKED_OUT, TICKED_IN, LEFT_OUT];
 const AS_OFFERED = [KEPT_IN, LEFT_OUT];
+/** The same choices on other pull requests, as the next period's are. */
+const later = (pulls: readonly WhatsNewDraftPull[], by = 100): WhatsNewDraftPull[] => pulls.map((p) => ({ ...p, number: p.number + by, key: `acme-example/app#${p.number + by}` }));
 
 let db: FakeFirestore;
 let n = 0;
@@ -106,7 +108,7 @@ describe("the What's new ticks loop", () => {
 
   it("reads only this brand's approved drafts whose ticks a person changed, newest approval first", async () => {
     const older = seedDraft({ approvedAt: at(1) });
-    const newer = seedDraft({ approvedAt: at(3) });
+    const newer = seedDraft({ approvedAt: at(3), pulls: later(PULLS) });
     seedDraft({ status: "draft", approvedAt: null });
     seedDraft({ status: "declined", approvedAt: null });
     // Taken as offered: it says so and teaches nothing.
@@ -120,6 +122,21 @@ describe("the What's new ticks loop", () => {
     // One tick is a whole choice.
     expect(WHATS_NEW_PICKS_LOOP.changedEnough({ ...got[0]!, changed: 1 })).toBe(true);
     expect(await WHATS_NEW_PICKS_LOOP.readPairs(ctx, "whats_new.line", db)).toEqual([]);
+  });
+
+  it("reads each of a product's pull requests once, from the newest approved draft that holds it", async () => {
+    // Two drafts of one period, both approved: the ticks they share are one choice.
+    const [mine] = later([TICKED_OUT], 200);
+    const older = seedDraft({ approvedAt: at(1), pulls: [...PULLS, mine!] });
+    const newer = seedDraft({ approvedAt: at(3) });
+    const got = await WHATS_NEW_PICKS_LOOP.readPairs(ctx, SCOPE, db);
+    expect(got.map((p) => [p.id, p.changed, p.rows.map((r) => r.pull.number)])).toEqual([[newer, 2, [1, 2, 3, 4]], [older, 1, [202]]]);
+    // One the newer draft holds is its to say, though it says nothing of a choice there.
+    db.seed("whats_new_drafts", newer, { ...db.raw("whats_new_drafts", newer), pulls: PULLS.map(({ byDefault: _, ...p }) => p) });
+    expect((await WHATS_NEW_PICKS_LOOP.readPairs(ctx, SCOPE, db)).map((p) => [p.id, p.rows.length])).toEqual([[older, 1]]);
+    // Another product that shares the repo has choices of its own.
+    const theirs = seedDraft({ connectionId: "pcn_2", approvedAt: at(2) });
+    expect((await WHATS_NEW_PICKS_LOOP.readPairs(ctx, SCOPE, db)).map((p) => [p.id, p.changed])).toEqual([[theirs, 2], [older, 1]]);
   });
 
   it("shows the learner the same pull requests on both sides, with the customer and figures out and the product's names in", async () => {
@@ -199,7 +216,7 @@ describe("the What's new ticks loop", () => {
 
   it("checks a learning's evidence: this brand's approved drafts whose ticks a person changed", async () => {
     const a = seedDraft({ approvedAt: at(1) });
-    const b = seedDraft({ approvedAt: at(4) });
+    const b = seedDraft({ approvedAt: at(4), pulls: later(PULLS) });
     const got = await WHATS_NEW_PICKS_LOOP.readEvidence(ctx, SCOPE, [a, b], db);
     expect(got).toMatchObject({ changed: 2, newestAt: at(4) });
     if ("code" in got) throw new Error("expected evidence");
@@ -212,6 +229,8 @@ describe("the What's new ticks loop", () => {
     expect(await WHATS_NEW_PICKS_LOOP.readEvidence(ctx, SCOPE, [a, seedDraft({ tenantId: "ten_B" })], db)).toEqual(evidence);
     expect(await WHATS_NEW_PICKS_LOOP.readEvidence(ctx, SCOPE, [a, seedDraft({ pulls: AS_OFFERED })], db)).toEqual(evidence);
     expect(await WHATS_NEW_PICKS_LOOP.readEvidence(ctx, SCOPE, [a, seedDraft({ status: "draft", approvedAt: null })], db)).toEqual(evidence);
+    // A second draft of the same period, its choices the first's.
+    expect(await WHATS_NEW_PICKS_LOOP.readEvidence(ctx, SCOPE, [a, seedDraft({ approvedAt: at(2) })], db)).toEqual(evidence);
     // Another brand reads none of Acme's.
     expect(await WHATS_NEW_PICKS_LOOP.readEvidence(other, SCOPE, [a, b], db)).toEqual(evidence);
     // A read that fails throws, so the learner tries again instead of remembering a refusal.

@@ -63,10 +63,29 @@ function pairOf(d: WhatsNewDraft | null): WhatsNewPicksPair | null {
 
 const taught = (p: WhatsNewPicksPair | null): p is WhatsNewPicksPair => p !== null && p.changed > 0;
 
+/**
+ * Approved drafts as pairs, newest approval first, with each of a product's pull requests read once,
+ * from the newest that holds it: two drafts approved for one period carry the same ticks, and those
+ * are one choice. Pure.
+ */
+function pairsOf(drafts: readonly (WhatsNewDraft | null)[]): Array<WhatsNewPicksPair | null> {
+  const read = new Set<string>();
+  return [...drafts]
+    .sort((a, b) => (b?.approvedAt ?? "").localeCompare(a?.approvedAt ?? ""))
+    .map((d) => {
+      const pair = pairOf(d);
+      if (!d || !pair) return null;
+      const id = (key: string) => `${d.connectionId}:${key}`;
+      const rows = pair.rows.filter((r) => !read.has(id(r.pull.key)));
+      for (const p of d.pulls ?? []) read.add(id(p.key));
+      return { ...pair, rows, changed: rows.filter((r) => r.changed).length };
+    });
+}
+
 /** The brand's approved drafts, newest first, whose ticks a person changed. */
 async function readChangedDrafts(ctx: TenantContext, db?: FirestoreLike): Promise<WhatsNewPicksPair[]> {
   const docs = await forTenant(ctx, db).whatsNewDrafts.find({ where: [["status", "==", "approved"]], orderBy: [["approvedAt", "desc"]], limit: PAIRS_READ_MAX });
-  return docs.map(pairOf).filter(taught);
+  return pairsOf(docs).filter(taught);
 }
 
 /** The names for these pairs: the products' and the brand map's stay, every other name goes. A failed read throws, so the learner tries again. */
@@ -104,13 +123,13 @@ async function prepare(ctx: TenantContext, pairs: readonly WhatsNewPicksPair[], 
   return { kept: [...pairs], shown: pairs.map((p) => shownPicks(p.rows, names)), namesSomeone: (text) => articleNamesSomeone(text, names) };
 }
 
-/** Each id must be this brand's approved draft whose ticks a person changed; then no learning may name a name its pull requests hold. */
+/** Each id must be this brand's approved draft with a tick of its own a person changed; then no learning may name a name its pull requests hold. */
 async function readEvidence(ctx: TenantContext, scope: string, ids: readonly string[], db?: FirestoreLike): Promise<EditEvidence | { code: string }> {
   if (scope !== SCOPE) return { code: "evidence" };
   const repo = forTenant(ctx, db).whatsNewDrafts;
   // getById checks each row is this brand's: another brand's id reads as missing. A failed read
   // throws, so the writer counts an error the learner tries again, never a refusal it remembers.
-  const pairs = (await Promise.all(ids.map((id) => repo.getById(id)))).map(pairOf);
+  const pairs = pairsOf(await Promise.all(ids.map((id) => repo.getById(id))));
   if (!pairs.every(taught)) return { code: "evidence" };
   const evidence = pairs as WhatsNewPicksPair[];
   const names = await namesFor(ctx, evidence, db);

@@ -174,6 +174,23 @@ describe("approving counts which pull requests were kept or changed (Work task 5
     expect(cell(db)).toEqual({ kept: 1, edited: 1 });
   });
 
+  it("counts two drafts approved for one period once, and a new period's own answer even when an older draft is approved in it", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = new FakeFirestore();
+    const draft = () => createDraft(A, { ...draftOf(), pullsStamp, pulls: AS_OFFERED }, { db, now: tick });
+    const approve = async (d: { id: string }) => expect((await approveDraft(A, "pcn_1", d.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    // One period, picked twice: the draft approved first is its answer.
+    const [first, again] = [await draft(), await draft()];
+    await approve(again);
+    expect(cell(db)).toEqual({ kept: 1 });
+    // The next period's draft, then the older one approved late from a page left open.
+    const next = await draft();
+    await approve(first);
+    expect(cell(db)).toEqual({ kept: 1 });
+    await approve(next);
+    expect(cell(db)).toEqual({ kept: 2 });
+  });
+
   it("counts nothing for a decline, a draft with no stamp for them, or with LOOPS_ENABLED off", async () => {
     const db = new FakeFirestore();
     await approved(db, { pulls: CHANGED });

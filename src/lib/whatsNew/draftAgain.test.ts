@@ -201,4 +201,28 @@ describe("a tick is read against the draft it was made on", () => {
     await draft(4, [INVITE], SORTED, { input: from(next) });
     expect(await counted()).toEqual({ v0: { none: { made: 2, kept: 1 } } });
   });
+
+  it.each([
+    ["the first draft first", [0, 1]],
+    ["the second draft first", [1, 0]],
+  ] as const)("teaches and counts one choice once when both drafts of a period are approved, %s", async (_, order) => {
+    const first = await draft(0, [RESET, CSV]);
+    const second = await draft(1, [RESET, CSV], SORTED, { input: from(first, { [RESET]: "in" }) });
+    const again = await draft(2, [RESET, CSV], SORTED, { input: from(second) });
+    const both = [second, again];
+    await approve(both[order[0]]!, 26);
+    await approve(both[order[1]]!, 50);
+    expect((await WHATS_NEW_PICKS_LOOP.readPairs(A, SCOPE, db)).map((p) => [p.id, p.changed])).toEqual([[both[order[1]]!.id, 1]]);
+    expect(await counted()).toEqual({ v0: { none: { made: 1, edited: 1 } } });
+    // A tick in the next period is a choice of its own, and each is still evidence.
+    const next = await draft(60, [INVITE, EMAILS]);
+    const theirs = await draft(61, [INVITE, EMAILS], SORTED, { input: from(next, { [EMAILS]: "out" }) });
+    await approve(theirs, 62);
+    const ids = (await WHATS_NEW_PICKS_LOOP.readPairs(A, SCOPE, db)).map((p) => p.id);
+    expect(ids).toEqual([theirs.id, both[order[1]]!.id]);
+    expect(await WHATS_NEW_PICKS_LOOP.readEvidence(A, SCOPE, [...ids].reverse(), db)).toMatchObject({ changed: 2, newestAt: at(62).toISOString() });
+    // Never both drafts of the one period.
+    expect(await WHATS_NEW_PICKS_LOOP.readEvidence(A, SCOPE, both.map((d) => d.id), db)).toEqual({ code: "evidence" });
+    expect(await counted()).toEqual({ v0: { none: { made: 2, edited: 2 } } });
+  });
 });

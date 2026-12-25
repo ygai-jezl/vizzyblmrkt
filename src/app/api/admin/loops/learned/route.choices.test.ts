@@ -36,14 +36,14 @@ const DAY = 86_400_000;
 let db: FakeFirestore;
 let n = 0;
 
-/** A What's new draft approved that day, with one of its two pull requests ticked out. */
+/** A What's new draft approved that day, with one of its two pull requests ticked out. Each draft has pull requests of its own, as each period does. */
 async function ticks(day: number): Promise<string> {
   const pull = (number: number, title: string, over: Record<string, unknown> = {}) => ({
     ...{ key: `acme-example/app#${number}`, repo: "acme-example/app", number, title, url: `https://example.test/${number}`, labels: [], kind: "feature", off: false, sortedBy: "ai", reason: null, why: "", evidence: "" },
     ...{ written: true, ticked: null, byDefault: true, ...over },
   });
   const id = `wnd_${++n}`;
-  const pulls = [pull(1, "Fill cancelled visits"), pull(2, "A new table for staff", { written: false, ticked: "out" })];
+  const pulls = [pull(n * 10 + 1, "Fill cancelled visits"), pull(n * 10 + 2, "A new table for staff", { written: false, ticked: "out" })];
   db.seed("whats_new_drafts", id, { ...whatsNewDraftRow({ tenantId: admin.tenantId, connectionId: "pcn_1", status: "approved", lines: [], approvedAt: at(day), approvedBy: "usr_maya" } as never), pulls, id });
   return id;
 }

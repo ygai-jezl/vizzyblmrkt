@@ -151,14 +151,16 @@ describe("the open row", () => {
 
   it("hands How we'll know it worked what the task page does, so the picker words an operator's loop kinds as the page's", () => {
     const counting = { loops: true, images: false, meter: true };
-    const screen = { ...DUE, options: { ...DUE.options, operator: true, counting } };
+    // And what the brand's team keeps setting (WORK_KIND_LEARNING_ENABLED).
+    const kindHabits = { runs: { picked: "done", times: 4, of: 5 } } as const;
+    const screen = { ...DUE, kindHabits, options: { ...DUE.options, operator: true, counting } };
     handed.length = 0;
     renderToStaticMarkup(createElement(TaskPage, { screen }));
     draw(openDue({ screen }));
     expect(handed).toHaveLength(2);
     const [page, row] = handed.map(({ onSave: _, ...rest }) => rest);
     expect(row).toEqual(page);
-    expect(row).toMatchObject({ operator: true, counting });
+    expect(row).toMatchObject({ operator: true, counting, kindHabits });
   });
 
   it("repeats no id, so one open row keeps them unique", () => {

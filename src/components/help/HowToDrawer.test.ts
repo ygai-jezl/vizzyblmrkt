@@ -129,6 +129,31 @@ describe("the How to drawer's help bodies", () => {
     expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("learning={learningHelpProps()}");
   });
 
+  it("says on /help each place that learns by counting only while its own switch is on, on every page that names it", async () => {
+    const { HELP_BODIES } = await import("./bodies");
+    const pages: Record<string, Array<keyof typeof HELP_BODIES>> = {
+      kindLearning: ["what-yougrow-learned", "work"],
+      imagePicks: ["what-yougrow-learned", "your-brand"],
+      notesRemovedRest: ["what-yougrow-learned", "your-brand", "write-and-schedule"],
+      linesTurnedDown: ["what-yougrow-learned", "review-and-approvals", "onboarding-journeys"],
+    };
+    // As /help draws them: told nothing, each reads its switches.
+    const page = (slug: string, props: Record<string, boolean> = {}) => renderToStaticMarkup(createElement(HELP_BODIES[slug] as ComponentType<HelpBodyProps>, props as HelpBodyProps));
+    for (const name of SWITCH_NAMES) vi.stubEnv(name, "true");
+    for (const [prop, slugs] of Object.entries(pages)) {
+      const name = LEARNING[prop as keyof typeof LEARNING];
+      for (const slug of slugs) {
+        const on = page(slug);
+        vi.stubEnv(name, "");
+        const off = page(slug);
+        vi.stubEnv(name, "true");
+        expect(on, `${slug} with ${name} on`).not.toBe(off);
+        expect(on === page(slug, { [prop]: true }), `${slug} with ${name} on`).toBe(true);
+        expect(off === page(slug, { [prop]: false }), `${slug} with ${name} off`).toBe(true);
+      }
+    }
+  });
+
   it("says in the drawer what is learned as /help says it, with every switch read as off in the browser", async () => {
     for (const name of SWITCH_NAMES) vi.stubEnv(name, "");
     const { drawerBodyProps } = await import("./HowToDrawer");

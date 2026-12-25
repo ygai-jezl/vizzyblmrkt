@@ -81,6 +81,23 @@ describe("a journey opened at one email", () => {
     expect(opened()).toEqual(["Month one"]);
   });
 
+  it("is asked for once: another tab and back opens the pool at its first email", async () => {
+    await draw(createElement(JourneyEditor, { journeyId: "lj_1", canEdit: true, openAt: { poolId: "p_later", itemId: "i_two" } }));
+    await press("Canvas");
+    expect(container.textContent).toContain("The canvas");
+    await press("Content");
+    expect(opened()).toEqual(["Month one"]);
+    expect(lineOf(document.activeElement)).toBeNull();
+  });
+
+  it("shows it to a person who can't edit too, with its AI line to read and nothing to change", async () => {
+    await draw(createElement(JourneyEditor, { journeyId: "lj_1", canEdit: false, openAt: { poolId: "p_later", itemId: "i_two" } }));
+    expect(opened()).toEqual(["Month two"]);
+    const line = [...container.querySelectorAll("label")].find((l) => l.textContent?.startsWith("AI line"))!.querySelector("select")!;
+    expect([line.value, line.disabled]).toEqual(["ai_line", true]);
+    expect(calls.map((c) => c.method)).toEqual(["GET"]);
+  });
+
   it("opens at the first email when that one is gone, and at the canvas with no email asked for", async () => {
     await draw(createElement(JourneyEditor, { journeyId: "lj_1", canEdit: true, openAt: { poolId: "p_gone", itemId: "i_two" } }));
     // Its pool is gone: the first pool shows, and the email of the same id there isn't the one asked for.

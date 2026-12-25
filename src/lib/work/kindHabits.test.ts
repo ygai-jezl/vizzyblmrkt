@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { databaseIdForRegion } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { kindHabits } from "./kindHabits";
 import { suggestMeasureKind } from "./measureKind";
@@ -10,6 +11,9 @@ import { FERNHILL, makeWorld, PEOPLE, type World } from "./testing/world";
 
 // The kind of win a team keeps setting where Work's rule suggests one (WORK_KIND_LEARNING_ENABLED,
 // Work task 54): counted from its own choices, the same on every screen and on save. Made-up Lumen.
+const live = vi.hoisted(() => ({ db: (_id?: string): unknown => null }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: (id?: string) => live.db(id) }));
+
 let w: World;
 beforeEach(() => {
   for (const sw of ["WORK_ENABLED", "PICKS_KEPT_ENABLED", "WORK_KIND_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
@@ -89,6 +93,25 @@ describe("the kind of win a team keeps setting", () => {
     expect((await addScreen(eu, w.deps)).kindHabits![LUMEN_EU]).toEqual({});
     expect(value(await addTask(eu, { ...TITLE, brandId: LUMEN_EU, measure: MEASURES.moves }, w.deps)).task.task.measure?.proposed).toMatchObject({ rule: "runs", kind: "runs_better" });
     expect((await addScreen(await w.scope(PEOPLE.priya), w.deps)).kindHabits).toEqual({ [FERNHILL]: {} });
+  });
+
+  it("is that of the brand a task is for, whichever brand the person works in", async () => {
+    await choose(21, ["done", "done", "done", "done", "done"]);
+    // For Lumen Europe, from Lumen Notes' own pages.
+    await choose(26, ["moves", "moves", "moves", "moves"], { brandId: LUMEN_EU });
+    w.at("2026-11-30T15:00:00.000Z");
+    const nina = await w.scope(PEOPLE.nina);
+    const theirs = value(await addTask(nina, { ...TITLE, brandId: LUMEN_EU, measure: MEASURES.moves }, w.deps)).task.task;
+    const [ours, europes] = [{ runs: { picked: "done", times: 5, of: 5 } }, { runs: { picked: "moves", times: 5, of: 5 } }];
+    expect((await addScreen(nina, w.deps)).kindHabits).toEqual({ [LUMEN_US]: ours, [LUMEN_EU]: europes });
+    expect((await taskScreen(nina, theirs.ref, w.deps))!.kindHabits).toEqual(europes);
+    // Set again there, it is suggested as that brand's team sets it.
+    const next = value(await addTask(nina, { ...TITLE, brandId: LUMEN_EU, measure: MEASURES.done }, w.deps)).task.task;
+    expect(next.measure?.proposed).toMatchObject({ rule: "runs", kind: "moves", reason: "Your team picked it for 5 of the last 5 tasks like this." });
+    // With no database handed to it, as when the app runs, it reads the brand's own region.
+    live.db = (id) => (id === databaseIdForRegion("eu") ? w.eu : w.us);
+    const europe = nina.brands.find((b) => b.id === LUMEN_EU);
+    expect(await kindHabits(europe, { ...w.deps, regionDb: undefined })).toEqual({ runs: { picked: "moves", times: 4, of: 5 } });
   });
 
   it("counts a task once however often its kind is changed, and only what a person set", async () => {

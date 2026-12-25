@@ -471,6 +471,18 @@ describe("the edits learner", () => {
     expect(r.tried).toBeUndefined();
     expect((await runEditsLearner(w.ctx, run(), deps({ tried: r.tried }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
   });
+
+  it("runs the loops after one whose drafts can't be read, such as with an index still being made, and says the visit failed", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(1) });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down: EditLoop = { ...INTRO_EDIT_LOOP, scopes: ["intro.email"], readPairs: async () => { throw new Error("The query requires an index."); } };
+    const r = await runEditsLearner(w.ctx, run(), deps({ loops: [down, INTRO_EDIT_LOOP] }));
+    expect(r.failed).toBe(true);
+    expect(r.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    expect(warned).toHaveBeenCalledWith("[loops] the edits learner failed for intro.email", "The query requires an index.");
+    warned.mockRestore();
+  });
 });
 
 describe("the one writer for intro rules", () => {

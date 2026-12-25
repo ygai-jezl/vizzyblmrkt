@@ -174,7 +174,16 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         continue;
       }
       for (const scope of loop.scopes) {
-        const learned = await learnScope(ctx, run, loop, scope, pointers, goBack, { ...deps, now, clock }, log);
+        // One scope's failed read, such as an index still being made, stops only that scope: the
+        // lane tries it again on its next visit.
+        const learned = await learnScope(ctx, run, loop, scope, pointers, goBack, { ...deps, now, clock }, log).catch((err: unknown) => {
+          console.warn(`[loops] the edits learner failed for ${scope}`, err instanceof Error ? err.message.slice(0, 200) : "error");
+          return null;
+        });
+        if (!learned) {
+          failed = true;
+          continue;
+        }
         rows += learned.rows;
         outcomes.push(learned.outcome);
         if (learned.tried !== undefined) tried[scope] = learned.tried;

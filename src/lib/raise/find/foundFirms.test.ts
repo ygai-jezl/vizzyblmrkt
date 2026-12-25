@@ -125,7 +125,7 @@ describe("someone new at a firm", () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     const r = await addAtFirm(ADMIN, jo(firm), deps());
     const id = byProfile("jo-example");
-    expect(r).toEqual({ ok: true, status: 201, value: { outcome: "added", person: { id, name: "Jo Example" }, stage: "Research" } });
+    expect(r).toEqual({ ok: true, status: 201, value: { outcome: "added", person: { id, name: "Jo Example" }, stage: "Research", intro: true } });
     expect(person(id)).toMatchObject({
       companyId: firm,
       email: null,
@@ -183,7 +183,7 @@ describe("someone already in People", () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     const id = await board.add({ email: "jo@teal.example", first: "Joanna", tier: "a" });
     const r = await addAtFirm(ADMIN, jo(firm, { reach: "jo@teal.example" }), deps());
-    expect(r).toEqual({ ok: true, status: 200, value: { outcome: "placed", person: { id, name: "Joanna Example" }, stage: "Research" } });
+    expect(r).toEqual({ ok: true, status: 200, value: { outcome: "placed", person: { id, name: "Joanna Example" }, stage: "Research", intro: true } });
     expect(person(id)).toMatchObject({ firstName: "Joanna", lastName: "Example", companyId: firm, fields: { [board.ids.stage]: board.stage("research"), [board.ids.firm]: "Teal Ventures", [board.ids.tier]: expect.any(String) } });
     // They weren't added here, so nothing says so.
     expect(person(id)).not.toHaveProperty("addedBy");
@@ -202,10 +202,17 @@ describe("someone already in People", () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     const id = await board.add({ email: "jo@teal.example", first: "Jo", stage: "contacted", firm: "Teal" });
     expect(await names()).toEqual(["Teal Ventures"]);
-    expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps())).toEqual({ ok: true, status: 200, value: { outcome: "here", person: { id, name: "Jo" }, stage: "Contacted" } });
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps())).toEqual({ ok: true, status: 200, value: { outcome: "here", person: { id, name: "Jo" }, stage: "Contacted", intro: true } });
     expect(person(id)).toMatchObject({ companyId: firm, fields: { [board.ids.stage]: board.stage("contacted"), [board.ids.firm]: "Teal" } });
     expect(await names()).toEqual([]);
     expect(db.raw("companies", firm)).toMatchObject({ contactCount: 1 });
+  });
+
+  it("with only a phone number goes on the board, but no intro can go to them", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const id = await board.add({ email: "jo@teal.example", first: "Jo" });
+    await forTenant(ADMIN, db).contacts.update(id, { email: null, phone: "+44 20 7946 0000" });
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research", intro: false } });
   });
 
   it("at another company is left alone, and the answer says where", async () => {

@@ -30,6 +30,7 @@ import {
   reviewFirms,
   searchFirms,
   startPicks,
+  takesFocus,
   type FindAnswer,
   type FindAsk,
   type FindPicks,
@@ -167,7 +168,6 @@ export function FindPanel({
   onTick,
   onReview,
   onClose,
-  panelRef,
 }: {
   tools: readonly FindTool[];
   tool: FindTool;
@@ -184,14 +184,12 @@ export function FindPanel({
   onTick: (domain: string, on: boolean) => void;
   onReview: () => void;
   onClose: () => void;
-  /** The panel, for focus to move to when it opens. */
-  panelRef?: Ref<HTMLElement>;
 }) {
   const waiting = busy !== null;
   const used = usageLine(answer?.usage ?? null);
   const firms = answer?.firms ?? [];
   return (
-    <section ref={panelRef} tabIndex={-1} aria-label={FIND_WORDS.button} className="space-y-3 rounded-lg border border-neutral-200 p-4 text-sm outline-none dark:border-neutral-800">
+    <section ref={takesFocus} tabIndex={-1} aria-label={FIND_WORDS.button} className="space-y-3 rounded-lg border border-neutral-200 p-4 text-sm outline-none dark:border-neutral-800">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <ConnectorTile id={tool.connectorId} name={tool.name} initials={tool.initials ?? undefined} icon={tool.icon} size="sm" />
         <h3 className="font-semibold">{FIND_WORDS.button}</h3>
@@ -280,15 +278,20 @@ export function FindPanel({
  * header (the suggestion, or the panel while it is open). Nothing loads while `on` is false.
  * `addedFirms`: a new array once a list was added. Its firms are in Companies now, so they can't be
  * ticked again; the rest of the search stays, as another search uses one of the brand's reads.
+ * `opens`: open the panel now, or as soon as a tool is found to search with, told back with `onOpened`.
  */
 export function useFindInvestors({
   on,
   onReview,
   addedFirms,
+  opens,
+  onOpened,
 }: {
   on: boolean;
   onReview: (batchId: string, notice: string | null) => void;
   addedFirms?: readonly string[];
+  opens: boolean;
+  onOpened: () => void;
 }): { button: ReactNode; below: ReactNode } {
   const [state, setState] = useState<FindState>({ show: "nothing" });
   const [open, setOpen] = useState(false);
@@ -301,12 +304,12 @@ export function useFindInvestors({
   const [hiding, setHiding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLElement>(null);
 
-  // Opened from the keyboard, the next Tab is in the panel. Close hands focus back to the button.
   useEffect(() => {
-    if (open) panel.current?.focus();
-  }, [open]);
+    if (!on || !opens) return;
+    setOpen(true);
+    onOpened();
+  }, [on, opens, onOpened]);
 
   useEffect(() => {
     if (!on) return;
@@ -413,7 +416,6 @@ export function useFindInvestors({
           setOpen(false);
           button.current?.focus();
         }}
-        panelRef={panel}
       />
     ) : null,
   };

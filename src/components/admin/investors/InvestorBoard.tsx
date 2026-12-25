@@ -11,6 +11,7 @@ import { BOARD_WORDS } from "@/lib/raise/pipeline/words";
 import { HowToLink } from "@/components/help/HowToLink";
 import { Banner } from "../connect/ui";
 import { useFindInvestors } from "./FindInvestors";
+import { useFoundFirms } from "./FoundFirms";
 import { PassReasonDialog } from "./PassReasonDialog";
 import { boardErrorText, loadBoard, moveCard, type BoardAnswer, type BoardCard, type BoardColumn } from "./investorsApi";
 
@@ -208,7 +209,7 @@ export function BoardView({
   board: BoardAnswer;
   /** Buttons beside How the board works. */
   actions?: ReactNode;
-  /** Under the header, over the columns: finding investors. */
+  /** Under the header, over the columns: finding investors, and the firms found that have nobody here. */
   below?: ReactNode;
   error?: string | null;
   onMove?: (card: BoardCard, to: string) => void;
@@ -266,35 +267,56 @@ export function BoardView({
   );
 }
 
+/** What the board can be opened with: the search for investors, or a person at each firm found. */
+export type BoardOpens = "find" | "people";
+const nothing = () => undefined;
+
 type Loaded = { state: "loading" } | { state: "failed" } | { state: "not_set_up" } | { state: "ready"; board: BoardAnswer };
 
 /**
  * The board on People: loads it, moves cards and asks why on Passed. `onFound`: finding investors is
  * on for this admin (isFindInvestorsEnabled), told the card a review made, by its id, to open.
  * `addedFirms`: a new array each time a list was added, with its firms' web addresses. The board loads
- * again and keeps an open search, where those firms are in Companies now.
+ * again and keeps an open search, where those firms are in Companies now. `atFirms`: a person at each
+ * firm found is on for this admin (isFoundFirmsEnabled). `opens`: open one of the two now, told back
+ * with `onOpened` (the same function each time), so it opens once.
  */
 export function InvestorBoard({
   onPaste,
   onFound,
   addedFirms,
+  atFirms = false,
+  opens = null,
+  onOpened = nothing,
 }: {
   onPaste?: (openPublicList: boolean) => void;
   onFound?: (batchId: string, notice: string | null) => void;
   addedFirms?: readonly string[];
+  atFirms?: boolean;
+  opens?: BoardOpens | null;
+  onOpened?: () => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [error, setError] = useState<string | null>(null);
   const [passing, setPassing] = useState<{ card: BoardCard; to: string } | null>(null);
-  const find = useFindInvestors({ on: !!onFound, onReview: (batchId, notice) => onFound?.(batchId, notice), addedFirms });
+  const find = useFindInvestors({ on: !!onFound, onReview: (batchId, notice) => onFound?.(batchId, notice), addedFirms, opens: opens === "find", onOpened });
 
-  const reload = useCallback(() => {
+  /** `keep`: a board on screen stays when it can't load again. */
+  const reload = useCallback((keep = false) => {
     void loadBoard().then((r) => {
-      if (!r.ok) return setLoaded({ state: "failed" });
+      if (!r.ok) return setLoaded((l) => (keep && l.state === "ready" ? l : { state: "failed" }));
       setLoaded(r.data.setUp ? { state: "ready", board: r.data as BoardAnswer } : { state: "not_set_up" });
     });
   }, []);
   useEffect(() => reload(), [reload, addedFirms]);
+  const firms = useFoundFirms({
+    on: atFirms,
+    opens: opens === "people",
+    onOpened,
+    addedFirms,
+    onBoard: loaded.state === "ready" ? loaded.board.columns.flatMap((c) => c.cards.map((card) => card.firm)) : [],
+    onPlaced: () => reload(true),
+  });
 
   // Paste a list stays on the tab while the board loads, can't load or isn't set up: the tab row's
   // own button steps aside on this tab.
@@ -343,7 +365,14 @@ export function InvestorBoard({
       <BoardView
         board={board}
         actions={board.kind === "raising" ? find.button : null}
-        below={board.kind === "raising" ? find.below : null}
+        below={
+          board.kind === "raising" ? (
+            <>
+              {firms}
+              {find.below}
+            </>
+          ) : null
+        }
         error={error}
         onMove={requestMove}
         onPaste={onPaste}

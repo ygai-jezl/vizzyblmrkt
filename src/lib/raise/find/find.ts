@@ -81,6 +81,9 @@ export function allCountries(): FindChoice[] {
 
 const filtersOf = (find: McpFind): FindFilter[] => FIND_FILTERS.filter((f) => !!find.filters[f]);
 
+/** The investor board with its search open. */
+export const FIND_PATH = "/admin/crm?tab=investors&find=1";
+
 /** Whether the brand has an investor board: set up for raising, not only for loans and grants. */
 export async function hasInvestorBoard(ctx: TenantContext, deps: Pick<FindDeps, "db"> = {}): Promise<boolean> {
   const rf = raiseFieldsOf((await readFieldList(ctx, "person", deps.db)).items);

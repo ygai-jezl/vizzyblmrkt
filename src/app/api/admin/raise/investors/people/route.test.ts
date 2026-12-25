@@ -70,7 +70,7 @@ describe("a person at a firm", () => {
     expect(await (await get()).json()).toMatchObject({ firms: [], total: 0 });
     // The same press again opens them where they are.
     const again = await post({ companyId: firm, personId: person.id });
-    expect([again.status, await again.json()]).toEqual([200, { outcome: "here", person, stage: "Research" }]);
+    expect([again.status, await again.json()]).toEqual([200, { outcome: "here", person, stage: "Research", intro: true }]);
   });
 
   it("is turned down in words, and anything but the fields it takes is refused", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ClipboardPaste } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { Contact } from "@/lib/types/contact";
@@ -12,11 +12,11 @@ import { EngagedView } from "./EngagedView";
 import { ProductUsersView } from "./ProductUsersView";
 import { PeopleList } from "../people/PeopleList";
 import { AudienceList } from "../audience/AudienceList";
-import { InvestorBoard } from "../investors/InvestorBoard";
+import { InvestorBoard, type BoardOpens } from "../investors/InvestorBoard";
 import { ListsIndex } from "../lists/ListsIndex";
 import { LIST_WORDS } from "@/lib/lists/words";
 import { PASTE_WORDS } from "@/lib/crm/paste/words";
-import { PasteListSheet } from "./PasteListSheet";
+import { PasteListSheet, type ToolNext } from "./PasteListSheet";
 import type { BoardChoice } from "@/lib/crm/paste/board";
 import { withoutPaste } from "./pasteApi";
 import { isCompanyId } from "@/lib/audience/paths";
@@ -93,8 +93,9 @@ export function CrmClient({
   /**
    * The investor or funding board (RAISE_PIPELINE_ENABLED, with the one People list), for a brand
    * set up for it: its tab's name, Investors or Funding. Null: no tab, and ?tab=investors lands on People.
+   * `atFirms`: a person at each firm found is on (isFoundFirmsEnabled), for an admin who can paste.
    */
-  investors?: { tab: string; board?: BoardChoice | null } | null;
+  investors?: { tab: string; board?: BoardChoice | null; atFirms?: boolean } | null;
   /**
    * An admin with Paste a list on (RAISE_PASTE_ENABLED): Paste a list beside the tabs, and Remove
    * company on a company with no people.
@@ -162,16 +163,33 @@ export function CrmClient({
     }
     setPasting(null);
   };
-  /** After adding firms a tool found: Companies, or an empty box for the people there, who go on the board. */
-  const afterTool = (next: "companies" | "paste") => {
+  const atFirms = canPaste && !!investors?.atFirms;
+  /** What the board opens next, until it has. */
+  const [opens, setOpens] = useState<BoardOpens | null>(null);
+  const opened = useCallback(() => setOpens(null), []);
+  // From a tool's page (?find=1): the search, once. Dropped from the address, so coming back doesn't open it again.
+  const asksToFind = canPaste && canFind && tab === "investors" && params.get("find") === "1";
+  useEffect(() => {
+    if (!asksToFind) return;
+    setOpens("find");
+    const url = new URL(window.location.href);
+    url.searchParams.delete("find");
+    window.history.replaceState(null, "", url);
+  }, [asksToFind]);
+  /** After adding firms a tool found: Companies, a person at each on the board, or an empty box for the people there, who go on the board. */
+  const afterTool = (next: ToolNext) => {
     if (next === "paste") {
       closePaste();
       return setPasting({ batchId: null, fromBoard: true });
     }
     setPasting(null);
+    if (next === "people") setOpens("people");
+    const to: Tab = next === "people" ? "investors" : "companies";
+    if (!personView) return setPicked(to);
     // One change of address for both the tab and ?paste=, so neither puts the other back.
-    if (personView) router.replace(withoutPaste(window.location.pathname, window.location.search, "companies"));
-    else setPicked("companies");
+    const { pathname, search } = window.location;
+    const address = withoutPaste(pathname, search, to);
+    if (address !== `${pathname}${search}`) router.replace(address);
   };
   return (
     <div className="space-y-4">
@@ -228,6 +246,7 @@ export function CrmClient({
           keepAll={pasteKeepAll}
           notice={pasting.notice ?? null}
           onNext={afterTool}
+          atFirms={atFirms}
           onClose={closePaste}
           onAdded={(firms) => setAdded((a) => ({ times: a.times + 1, firms }))}
           listsOn={!!lists}
@@ -264,6 +283,9 @@ export function CrmClient({
           addedFirms={addedFirms}
           onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList, fromBoard: true }) : undefined}
           onFound={canPaste && canFind ? (batchId, notice) => setPasting({ batchId, notice }) : undefined}
+          atFirms={atFirms}
+          opens={opens}
+          onOpened={opened}
         />
       ) : tab === "companies" ? (
         <CompaniesView

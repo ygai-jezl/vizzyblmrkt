@@ -13,6 +13,7 @@ import { actorOf } from "@/lib/ontology/events";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { valuePath } from "@/lib/raise/pipeline/board";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { linkedInProfileUrl } from "@/lib/raise/said/links";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Company } from "@/lib/types/company";
@@ -68,6 +69,8 @@ const PEOPLE_NAMED = 3;
 const firmName = (c: Pick<Company, "name" | "domain">): string => c.name?.trim() || c.domain;
 const personName = (p: Pick<Contact, "firstName" | "lastName" | "email" | "phone" | "linkedin">): string =>
   [p.firstName, p.lastName].filter(Boolean).join(" ").trim() || p.email || p.phone || p.linkedin?.replace(/^https:\/\/www\./, "") || "Unnamed person";
+/** As the Intro panel decides whether to show: it writes to an address or a LinkedIn page. */
+const canWrite = (p: Pick<Contact, "email" | "linkedin">): boolean => !!p.email?.includes("@") || !!linkedInProfileUrl(p.linkedin);
 /** Only someone in Everyone has the tags the board reads. */
 const inEveryone = (p: Pick<Contact, "memberOf">): boolean => (p.memberOf ?? []).includes("all");
 
@@ -161,6 +164,8 @@ export interface AtFirmAnswer {
   person: { id: string; name: string };
   /** The stage they are in now. */
   stage: string;
+  /** An intro can go to them, by email or LinkedIn. False for someone in People with only a phone number. */
+  intro: boolean;
 }
 type Refused = { ok: false; status: 400 | 404 | 409; error: FindMessage | "elsewhere"; message: string; personId?: string };
 export type AtFirmResult = { ok: true; status: 200 | 201; value: AtFirmAnswer } | Refused;
@@ -229,7 +234,7 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
   if (r.outcome === "rejected") return refused(409, r.error === "no_user" ? "failed" : "board_changed");
   if (r.outcome === "created" && r.fields === "saved") {
     await recount(ctx, at, deps);
-    return { ok: true, status: 201, value: { outcome: "added", person: { id: r.personId, name: personName({ ...typed, email: null, phone: null }) }, stage: fill.stageLabel } };
+    return { ok: true, status: 201, value: { outcome: "added", person: { id: r.personId, name: personName({ ...typed, email: null, phone: null }) }, stage: fill.stageLabel, intro: true } };
   }
   // In People already by that address or page, or added a moment ago with the board's values not saved.
   return place(ctx, r.personId, typed, at, deps, r.outcome === "created");
@@ -275,7 +280,7 @@ async function place(ctx: TenantContext, personId: string, typed: { firstName: s
     if (set?.ok) {
       await recount(ctx, at, deps);
       const outcome: AtFirmOutcome = was !== null ? "here" : fresh ? "added" : "placed";
-      return { ok: true, status: fresh ? 201 : 200, value: { outcome, person: { id: personId, name }, stage: was === null ? fill.stageLabel : valueText(stage, was) } };
+      return { ok: true, status: fresh ? 201 : 200, value: { outcome, person: { id: personId, name }, stage: was === null ? fill.stageLabel : valueText(stage, was), intro: canWrite(held) } };
     }
     if (set?.error !== "stale") break;
   }

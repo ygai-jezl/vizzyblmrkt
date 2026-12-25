@@ -97,6 +97,20 @@ describe("a style offered for a channel", () => {
     expect(above("Couldn't keep that. Try again.")).toBe(true);
   });
 
+  it("gives a brand with no style one to Reset, and says its painted images carry no logo or headline until the page is saved", async () => {
+    const line = "Images made by the image model carry neither until this page is saved.";
+    await draw({ initial: null, offers: [EMAIL] });
+    expect(button("Reset")).toBeUndefined();
+    expect(container.textContent).not.toContain(line);
+    answer = () => new Response(JSON.stringify({ imageStyle: { defaultStyleId: null, channels: { launchEmail: "paper_collage" }, bareArt: true } }), { status: 200 });
+    await press(button("Use Paper collage")!);
+    expect(button("Reset")).toBeDefined();
+    expect(container.textContent).toContain(line);
+    answer = () => new Response(JSON.stringify({ imageStyle: { defaultStyleId: null, channels: { launchEmail: "paper_collage" }, logoOnSocial: true, headlineOnSocial: true } }), { status: 200 });
+    await press(button("Save")!);
+    expect(container.textContent).not.toContain(line);
+  });
+
   it("takes one after another, each for its own channel", async () => {
     await draw({ offers: [LINKEDIN, EMAIL] });
     answer = () => new Response(JSON.stringify({ imageStyle: { ...SAVED, channels: { ...SAVED.channels, linkedin: "soft_3d" } } }), { status: 200 });

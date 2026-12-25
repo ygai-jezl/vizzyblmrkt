@@ -28,6 +28,8 @@ export const STYLE_OFFER_WORDS = {
   keep: (now: string | null) => (now ? `Keep ${now}` : "Keep today's presets"),
   used: (style: string, channel: string) => `Saved. New images for ${channel} start from ${style}. Any image can still switch when it's made.`,
   kept: (channel: string) => `Kept as it is. YouGrow won't ask about ${channel} again for ${LOOP_RULES.quietDays} days.`,
+  /** Under the logo and headline boxes, ticked for whoever saves the page first, while all a brand has came from an offer. */
+  bareArt: "Images made by the image model carry neither until this page is saved.",
   /** Keep couldn't be saved. */
   keepFailed: "Couldn't keep that. Try again.",
 } as const;

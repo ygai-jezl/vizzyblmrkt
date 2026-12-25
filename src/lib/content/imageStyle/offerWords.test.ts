@@ -8,7 +8,7 @@ describe("a style offer's words", () => {
   it("read as sentences for every channel, in house style", () => {
     for (const ideas of [true, false]) {
       for (const channel of IMAGE_STYLE_CHANNELS.map((c) => channelInWords(c, ideas))) {
-        for (const text of [OFFER.title("Soft 3D", channel), OFFER.why({ times: 4, of: 5 }, channel), OFFER.used("Soft 3D", channel), OFFER.kept(channel)]) {
+        for (const text of [OFFER.title("Soft 3D", channel), OFFER.why({ times: 4, of: 5 }, channel), OFFER.used("Soft 3D", channel), OFFER.kept(channel), OFFER.bareArt]) {
           expect(dashesIn(text), text).toEqual([]);
           expect(aiTellsIn(text), text).toEqual([]);
         }

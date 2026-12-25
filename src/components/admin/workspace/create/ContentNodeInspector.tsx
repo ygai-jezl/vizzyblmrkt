@@ -28,7 +28,7 @@ import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
 import { useStylePick } from "@/components/admin/imageStyle/useStylePick";
 import { FormatFields, FORMAT_OPTIONS, formatReady } from "@/components/admin/imageStyle/FormatFields";
-import { laidOverArt, resolveImageStyle } from "@/lib/content/imageStyle/resolve";
+import { resolveImageStyle, showsHeadline } from "@/lib/content/imageStyle/resolve";
 import { useBrandImageStyle, useImageStyleVersions } from "@/components/admin/imageStyle/useBrandImageStyle";
 import { useImageVote } from "@/components/admin/brand-kit/learnedClient";
 import { LookNotice, PostImageVotes } from "./PostImageLearning";
@@ -603,7 +603,7 @@ function SocialImageControls({
   const learning = useImageVote(versions, { file: node.imageAssetRef ?? null, style: resolved.engine === "model" ? resolved.id : null });
   const drawn = resolved.engine === "template";
   const drawnId = resolved.engine === "template" ? resolved.id : null;
-  const showWords = drawn || (resolved.engine === "model" && laidOverArt(brandStyle).headline);
+  const showWords = showsHeadline(resolved, brandStyle);
   const [headline, setHeadline] = useState(node.imageHeadline ?? "");
   // v2 drawn styles: Data story's numbers (shown once found, or when the person adds theirs),
   // Type poster's big number, and Line art's attempt (each Make again draws anew).

@@ -66,6 +66,11 @@ export function laidOverArt(brand: StoredImageStyle | null | undefined): { headl
   return { headline: brand.headlineOnSocial !== false, logo: brand.logoOnSocial !== false };
 }
 
+/** Whether a social image in this style shows the post's headline: a drawn one always, a painted one where it is laid over. */
+export function showsHeadline(resolved: ResolvedImageStyle, brand: StoredImageStyle | null | undefined): boolean {
+  return resolved.engine === "template" || (resolved.engine === "model" && laidOverArt(brand).headline);
+}
+
 /** Surfaces a template can be rendered for (a template needs a fixed, known frame). */
 const TEMPLATE_SURFACES: ReadonlySet<ImageSurface> = new Set(["social", "blogHero"]);
 

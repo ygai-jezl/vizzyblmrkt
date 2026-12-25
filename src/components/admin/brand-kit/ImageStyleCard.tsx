@@ -462,6 +462,7 @@ export function ImageStyleCard({
           />
           The post&apos;s headline on social images, in your brand font
         </label>
+        {saved?.bareArt ? <p className="text-sm text-neutral-500 dark:text-neutral-400">{OFFER.bareArt}</p> : null}
       </section>
 
       {atOffers ? null : said}

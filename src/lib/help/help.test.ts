@@ -82,7 +82,7 @@ import {
 } from "@/lib/onboarding/words";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
-import { FIND_MESSAGES, FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
+import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -2874,6 +2874,48 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
       expect(find(p)).not.toContain("Find seed funds");
     }
     for (const line of on.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+  });
+
+  it("says how to add a person at each firm found only while that is on as well, quoting the list and its messages", () => {
+    const all: HelpBodyProps = { raiseFollowUps: true, paste: true, findInvestors: true, foundFirms: true };
+    const page = (p: HelpBodyProps) => docToMarkdown(HELP_BODIES[SLUG]!({ ...all, ...p }), "https://app.example.com");
+    const on = page({});
+    expect(on).toMatch(/^## A person at each firm$/m);
+    const ids = elements(HELP_BODIES[SLUG]!(all)).filter((e) => e.type === H2).map((e) => String(e.props.id));
+    expect(ids).toEqual(["set-up", "board", "find-investors", "a-person-at-each-firm", "passed", "follow-ups", "vizzy", "check", "messages"]);
+    for (const w of [FIND_WORDS.addPeople, FIND_WORDS.profile, FIND_WORDS.lookOnLinkedIn, FIND_WORDS.addToBoard, FIND_WORDS.draftIntro, FIND_WORDS.putOnBoard, FIND_WORDS.someoneElse]) {
+      expect(on).toContain(`**${w}**`);
+    }
+    for (const w of [
+      nobodyLine(3),
+      startLine("Research"),
+      worksThere("Jo Example"),
+      placedLine("placed", "Jo Example", "Research"),
+      elsewhereLine("Jo Example", "Teal Ventures", "Stage"),
+      FIND_MESSAGES.bad_reach,
+      FIND_MESSAGES.company_page,
+      FIND_MESSAGES.not_in_everyone,
+      FIND_MESSAGES.not_placed,
+      FIND_MESSAGES.firms_not_loaded,
+    ]) {
+      expect(on).toContain(`"${w}"`);
+    }
+    expect(on).toContain(`${FOUND_DAYS} days after you added it`);
+    expect(on).toContain("Which firms still need a person?");
+    for (const line of on.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+
+    // Off, the page is what it was; and with no search, or no Paste a list to add firms with, there is no firm to add anyone at.
+    for (const p of [{ foundFirms: false }, { paste: false }, { findInvestors: false }]) {
+      expect(page(p)).not.toMatch(/person at each firm$|Add a person at each|still need a person|nobody on the board|Look on LinkedIn/m);
+    }
+    expect(page({ foundFirms: false })).toContain(`"${NEXT_LINE}"`);
+
+    const intros = (foundFirms: boolean) => docToMarkdown(HELP_BODIES["investor-intros"]!({ foundFirms }), "https://app.example.com");
+    expect(intros(true)).toContain("starts ticked for people from a pasted list, and for anyone you added at a firm a tool found.");
+    expect(intros(false)).toContain("starts ticked for people from a pasted list.");
+
+    expect(drawerBodyProps({ foundFirms: true } as never).foundFirms).toBe(true);
+    expect(drawerBodyProps(null as never).foundFirms).toBe(false);
   });
 
   it("puts Follow-ups from your board on Review and approvals only while they are on", () => {

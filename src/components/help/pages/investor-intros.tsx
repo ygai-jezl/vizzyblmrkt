@@ -2,6 +2,7 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
 import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_PAGE_OLD, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
@@ -26,6 +27,7 @@ export default function InvestorIntrosHelp({
   introKeep = isRaiseIntroKeepEnabled(),
   messageHistory = isRaiseMessageHistoryEnabled(),
   introLearning = isIntroLearningOn(),
+  foundFirms = isFoundFirmsEnabled(),
 }: HelpBodyProps & { introKeep?: boolean; messageHistory?: boolean; introLearning?: boolean } = {}) {
   // The brand's one look for pages and decks (SITES_LOOKS_ENABLED); read on the server only.
   const brandLook = isSitesLooksEnabled();
@@ -108,7 +110,8 @@ export default function InvestorIntrosHelp({
           Change Route in after that, and the panel says who the draft was written to.
         </li>
         <li>
-          <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list. Ask your lawyer about its wording.
+          <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list
+          {foundFirms ? ", and for anyone you added at a firm a tool found" : ""}. Ask your lawyer about its wording.
         </li>
         <li>LinkedIn allows 300 characters in a note with a connection request; the count shows how many you have used.</li>
       </UL>

@@ -85,7 +85,7 @@ export const FIND_MESSAGES = {
   bad_reach: "That isn't a LinkedIn page or an email address. A page looks like linkedin.com/in/jo-example.",
   company_page: "That's the firm's page. Add the person's own, such as linkedin.com/in/jo-example, or their work email.",
   person_gone: "They aren't in People any more. Close this and open it again.",
-  not_in_everyone: "They aren't in Everyone any more, so the board can't show them. Open their page to see why.",
+  not_in_everyone: "They've left everything they signed up for, so the board can't show them. Add someone else there.",
   board_changed: "Your board's stages changed just now. Try again.",
   not_placed: "They're in People, but didn't go on the board. Try Put them on the board.",
   slow_down: "That's a lot of people at once. Wait a minute, then try again.",

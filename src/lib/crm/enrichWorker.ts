@@ -19,7 +19,9 @@ type JobOutcome = "done" | "drop";
 /**
  * Link every contact at this company's domain to the company, and (when the
  * company is enriched) propagate the enrichment snapshot onto each contact.
- * Also refreshes the denormalised contactCount.
+ * One already linked to another company stays there: an admin or a list put them
+ * at it, whatever domain their address is on. Also refreshes the denormalised
+ * contactCount, of everyone linked, as some have no address at the domain.
  */
 async function associateContacts(
   repo: TenantRepositories,
@@ -31,6 +33,7 @@ async function associateContacts(
     where: [["emailDomain", "==", company.domain]],
   });
   for (const c of contacts) {
+    if (c.companyId && c.companyId !== company.id) continue;
     const patch: Record<string, unknown> = {};
     if (c.companyId !== company.id) patch.companyId = company.id;
     const e = c.enrichment;
@@ -49,7 +52,7 @@ async function associateContacts(
     if (Object.keys(patch).length > 0) await repo.contacts.update(c.id, patch);
   }
   await repo.companies.update(company.id, {
-    contactCount: contacts.length,
+    contactCount: await repo.contacts.count([["companyId", "==", company.id]]),
     updatedAt: new Date().toISOString(),
   });
 }

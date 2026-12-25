@@ -229,6 +229,23 @@ describe("a subscriptions tool's numbers inserted by hand (ChartMogul)", () => {
       expect(again.answer.doc!.checks.map((c) => c.code)).not.toContain("two_tools");
     });
 
+    it("says on a save which tool couldn't be read for a number just inserted, and on a refresh while it still can't be", async () => {
+      await seedStripe(ACME, db);
+      const made = await deck();
+      const slides = made.current.slides.map((s, i) => (i === 5 ? { ...s, blocks: [mrr()] as never } : s));
+      const line = "Stripe couldn't be read just now, so there's no figure yet for monthly recurring revenue.";
+      const saved = (await (await saveFromRequest(ACME, made.id, saveBody(made.version, made.title, slides), deps({ down: true }))).json()) as Answer;
+      expect(saved.warnings).toEqual([line]);
+      expect(saved.doc!.slides[5]!.blocks[0]).toMatchObject({ meaning: "mrr", value: null, display: "" });
+      const refresh = async (version: number, over: Parameters<typeof deps>[0] = {}) => (await (await refreshFromRequest(ACME, made.id, { baseVersion: version }, deps(over))).json()) as Answer;
+      const { version } = saved.doc!;
+      const still = await refresh(version, { down: true });
+      expect(still.warnings).toEqual([line]);
+      const filled = await refresh(still.doc!.version);
+      expect(filled.warnings).toEqual([]);
+      expect(filled.doc!.slides[5]!.blocks[0]).toMatchObject({ meaning: "mrr", display: "£6,200", source: { connector: "Stripe" } });
+    });
+
     it("answers a refresh with what changed and what to say about it, and with no change when a tool only fails", async () => {
       const doc = await stripesDeck();
       const refresh = async (version: number, over: Parameters<typeof deps>[0] = {}) => (await (await refreshFromRequest(ACME, doc.id, { baseVersion: version }, deps(over))).json()) as Answer;

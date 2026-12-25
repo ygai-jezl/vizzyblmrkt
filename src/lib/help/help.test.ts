@@ -447,6 +447,8 @@ function isAppMessage(message: string): boolean {
   // The same for a number one month gives, built from a made-up month: too few customers, too few a year before, and none given on a refresh.
   const shares = [MONTH_NUMBER_WORDS.tooFew("Monthly customer churn", 10, "Oct 2026", 8), MONTH_NUMBER_WORDS.noneOrFewYearAgo("ChartMogul", "net revenue retention", "Oct 2026", 10)].map(MONTH_NUMBER_WORDS.leftOut);
   if ([...shares, CHANGE_WARNINGS.keptWhy(MONTH_NUMBER_WORDS.none("ChartMogul", "monthly customer churn", "Nov 2026"), 2, "26 Nov")].includes(message)) return true;
+  // A number whose tool couldn't be read, on a deck and an investor update.
+  if (message === CHANGE_WARNINGS.noFigure("ChartMogul", "monthly customer churn")) return true;
   // Two made-up tools' numbers on one deck, and a number that moved from one to the other, on a deck and an investor update.
   if ([DECK_CHECK_WORDS.two_tools(["Stripe", "ChartMogul"]), CHANGE_WARNINGS.movedTool(2, "monthly recurring revenue", "ChartMogul", "Stripe")].includes(message)) return true;
   if ([NUMBER_NOTES.kept("Stripe", "monthly recurring revenue", "26 Nov"), NUMBER_NOTES.moved("Monthly recurring revenue", "ChartMogul", "Stripe")].includes(message)) return true;

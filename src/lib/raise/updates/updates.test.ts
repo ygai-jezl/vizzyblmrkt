@@ -18,7 +18,7 @@ import { termsIn, updateChecks } from "./checks";
 import { draftUpdate, updateMonth, wordsFromAnswer } from "./draft";
 import { LIST_ID, findList, listPeople, setUpList } from "./list";
 import { changeWords, emailLabel, withWas } from "./numberText";
-import { draftNumbers, refreshNumbers } from "./numbers";
+import { draftNumbers, noFigureNote, refreshNumbers } from "./numbers";
 import { renderUpdateEmail, updateBodyHtml } from "./render";
 import { previewHash, processRaiseUpdateJob, sendTestUpdate, sendUpdate } from "./send";
 import { createUpdate, deleteUpdate, lastSentOf, listAllUpdates, markSent, readUpdate, saveUpdate, type NewUpdate } from "./store";
@@ -183,6 +183,10 @@ describe("numbers from a subscriptions tool (ChartMogul)", () => {
     // The tool can't be read, or reading by month is off.
     const down = metricReader(ACME, { db, now: () => LATER, catalog: chartmogulCatalog, live: (async () => ({ ok: false, status: 409, error: "unavailable" })) as never });
     expect((await refreshNumbers(down, [{ block: was }], null)).warnings).toEqual(["ChartMogul couldn't be read, so monthly customer churn keeps its 26 Nov figure."]);
+    // One added while it can't be read has no figure to keep.
+    const added = await fillBlock(down, { meaning: "customerChurn", grain: "total", connectionId: CHARTMOGUL_CONNECTION });
+    expect(noFigureNote(added)).toBe("ChartMogul couldn't be read just now, so there's no figure yet for monthly customer churn.");
+    expect((await refreshNumbers(down, [{ block: added.block }], null)).warnings).toEqual([noFigureNote(added)]);
     vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
     const off = await refreshNumbers(reader(LATER), [{ block: was }], null);
     expect(off).toMatchObject({ changed: 0, warnings: ["Reading by month is off here, so monthly customer churn keeps its 26 Nov figure."], numbers: [{ block: was }] });

@@ -2,7 +2,7 @@ import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
-import { BLOCK_SHORT } from "@/lib/raise/docs/words";
+import { BLOCK_SHORT, CHANGE_WARNINGS } from "@/lib/raise/docs/words";
 import { CHECK_WORDS, NUMBER_NOTES, UPDATE_ERRORS, UPDATE_WORDS } from "@/lib/raise/updates/words";
 
 /**
@@ -196,6 +196,7 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
           [CHECK_WORDS.noList, "An admin chooses Set up updates on the Updates tab."],
           [CHECK_WORDS.empty, "Write an opening line, or add a number or a line to a list."],
           [NUMBER_NOTES.kept("Stripe", BLOCK_SHORT.mrr, "26 Nov"), "Check the connection on Connected, then refresh the numbers again."],
+          [CHANGE_WARNINGS.noFigure("ChartMogul", BLOCK_SHORT.customerChurn), "Check the connection on Connected, then refresh the numbers again."],
           [
             NUMBER_NOTES.moved("Monthly recurring revenue", "ChartMogul", "Stripe"),
             "Read the new figure before you send: two tools can count customers and revenue differently. It isn't compared with the last update.",

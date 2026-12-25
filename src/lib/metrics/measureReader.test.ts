@@ -450,7 +450,7 @@ describe("a tool's numbers", () => {
 
   it("give null for a failed read, never 0, and say why when no connection gives it", async () => {
     const failing = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "token_refused" }));
-    expect(await readMeasure(reader({ catalog, live: failing }), { key: "ga4Sessions" })).toMatchObject({ value: null, why: "failed" });
+    expect(await readMeasure(reader({ catalog, live: failing }), { key: "ga4Sessions" })).toMatchObject({ value: null, why: "failed", failedTool: traffic.name, source: { kind: "own" } });
     // Nothing declares searches here, and connectors off reads nothing at all.
     expect((await readMeasure(reader(deps()), { key: "searchClicks" })).why).toBe("not_connected");
     vi.stubEnv("CONNECTORS_ENABLED", "false");
@@ -799,6 +799,17 @@ describe("a subscriptions tool's numbers: ARR, monthly churn and net retention (
     db = new FakeFirestore();
     await seedChartMogul(ACME, db, { health: { state: "check", failures: 1 } });
     expect(await beside({ db }).toolOf("customerChurn")).toBe("ChartMogul");
+  });
+
+  it("name the tool when it is broken, as when one read of it fails", async () => {
+    db = new FakeFirestore();
+    await seedChartMogul(ACME, db, { health: { state: "broken", failures: 1 } });
+    expect(await readMeasure(chartmogul().r, { key: "customerChurn" })).toMatchObject({ value: null, why: "failed", failedTool: "ChartMogul", source: { kind: "own" } });
+    // One not shared, or not connected, wasn't read at all.
+    db = new FakeFirestore();
+    await seedChartMogul(ACME, db, { grants: [{ to: "members", can: "read" }] });
+    const closed = await readMeasure(chartmogul().r, { key: "customerChurn" });
+    expect([closed.why, closed.failedTool]).toEqual(["not_shared", undefined]);
   });
 
   it("keep a number from the tool it is already shown from, and the kept list apart for each", async () => {

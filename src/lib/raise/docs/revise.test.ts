@@ -10,7 +10,7 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
 const { mergeLines, numbersIn, parseOps, quoteHas, readQuote, reviseDeck, reviseSchema, settledNeeds } = await import("./revise");
 const { createRaiseDoc, readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
-const { OP_ISSUES } = await import("./words");
+const { CHANGE_WARNINGS, OP_ISSUES } = await import("./words");
 const { ACME, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
 const { CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, CAP_TOOL_FAILED, capTable } = await import("@/lib/raise/testing/capTable");
 const { typedBlock } = await import("./metrics");
@@ -1179,5 +1179,10 @@ describe("a subscriptions tool's numbers from Vizzy (ChartMogul)", () => {
         "ChartMogul gave no net revenue retention for Oct 2026, or fewer than 10 customers were paying a year before, so it's left out.",
       ]),
     );
+    // The tool itself couldn't be read.
+    const down = deps({ metrics: { ...deps().metrics, catalog: chartmogulCatalog, live: (async () => ({ ok: false, status: 409, error: "unavailable" })) as never } });
+    const failed = await revise(r.value.doc, [{ change: "number", slide: 6, meaning: "customerChurn" }], {}, down);
+    if (!failed.ok) throw new Error(JSON.stringify(failed));
+    expect(failed.value.warnings).toEqual(expect.arrayContaining([CHANGE_WARNINGS.noData(6, "monthly customer churn"), "ChartMogul couldn't be read just now, so there's no figure yet for monthly customer churn."]));
   });
 });

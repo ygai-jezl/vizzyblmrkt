@@ -766,12 +766,14 @@ export const CHANGE_WARNINGS = {
   notRewritten: (n: number) => `I couldn't rewrite slide ${n} just now, so it is as it was.`,
   /** The fix pass after a draft (RAISE_NUMBERS_ENABLED). */
   claimsFixed: (n: number) => `Vizzy changed the words on slide ${n} to match its number.`,
-  /** A refresh that couldn't read a tool's number again: the block keeps its figure. */
-  keptFigure: (tool: string | number, n: number | string, day: string | number) => `${tool} couldn't be read, so slide ${n} keeps its ${day} figure.`,
+  /** A refresh that couldn't read a tool's number again: the block keeps its figure. `many`: several on the slide, said once. */
+  keptFigure: (tool: string | number, n: number | string, day: string | number, many = false) => `${tool} couldn't be read, so slide ${n} keeps its ${day} ${many ? "figures" : "figure"}.`,
   /** The same, when the tool was read and gave none for a reason we can say (MONTH_NUMBER_WORDS). */
-  keptWhy: (why: string, n: number | string, day: string | number) => `${why}, so slide ${n} keeps its ${day} figure.`,
+  keptWhy: (why: string, n: number | string, day: string | number, many = false) => `${why}, so slide ${n} keeps its ${day} ${many ? "figures" : "figure"}.`,
   /** The same, for a number read from a tool's month rows after they are turned off (CONNECTOR_MONTHS_ENABLED). */
-  keptMonthsOff: (n: number | string, day: string | number) => `Reading by month is off here, so slide ${n} keeps its ${day} figure.`,
+  keptMonthsOff: (n: number | string, day: string | number, many = false) => `Reading by month is off here, so slide ${n} keeps its ${day} ${many ? "figures" : "figure"}.`,
+  /** A number with no figure yet, on a save, a draft or a refresh, because its tool couldn't be read. */
+  noFigure: (tool: string | number, what: string) => `${tool} couldn't be read just now, so there's no figure yet for ${what}.`,
   /** A refresh whose tool is gone, filled by the other tool that gives the number. */
   movedTool: (n: number | string, what: string, to: string, from: string) => `Slide ${n}'s ${what} now comes from ${to}, as ${from} is no longer connected and shared with your team and Vizzy.`,
   addOutline: (n: number) => `I couldn't write slide ${n} just now, so it says what goes there.`,

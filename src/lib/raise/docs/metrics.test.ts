@@ -205,21 +205,22 @@ describe("real numbers (RAISE_NUMBERS_ENABLED)", () => {
     const blocks = await Promise.all(asks.map(async (a) => (await fillBlock(on, a)).block));
     expect(blocks.map((b) => b.value === null)).toEqual([false, false, false, false]);
     const deck = [slide({ blocks: [] }), slide({ blocks })];
-    const monthsOff = CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov");
-    expect(monthsOff).toBe("Reading by month is off here, so slide 2 keeps its 26 Nov figure.");
+    // Said once for the slide's three.
+    const monthsOff = CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov", true);
+    expect(monthsOff).toBe("Reading by month is off here, so slide 2 keeps its 26 Nov figures.");
     // Rolled back: the three read by month keep their figures, saying why; three months read from days again.
     vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
     const off = await refreshBlocks(metricReader(FERNHILL, { db, now: () => LATER, catalog: stripeCatalog, live: stripeLive({ now: LATER }) }), deck);
-    expect(off.warnings).toEqual([monthsOff, monthsOff, monthsOff]);
+    expect(off.warnings).toEqual([monthsOff]);
     expect(off.slides[1]!.blocks.slice(0, 3)).toEqual(blocks.slice(0, 3));
     expect(off.changed.map((c) => [c.slideN, c.from])).toEqual([[2, blocks[3]!.display]]);
     // Stripe really unreadable keeps dev's words, off for the 3 months read from days, and on for every one.
     const down = vi.fn(async () => ({ ok: false as const, error: "unavailable" as const }));
     const offDown = await refreshBlocks(metricReader(FERNHILL, { db, now: () => LATER, catalog: stripeCatalog, live: down as never }), deck);
-    expect(offDown.warnings).toEqual([monthsOff, monthsOff, monthsOff, CHANGE_WARNINGS.keptFigure("Stripe", 2, "26 Nov")]);
+    expect(offDown.warnings).toEqual([monthsOff, "Stripe couldn't be read, so slide 2 keeps its 26 Nov figure."]);
     vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
     const onDown = await refreshBlocks(metricReader(FERNHILL, { db, now: () => LATER, catalog: stripeCatalog, live: down as never }), deck);
-    expect(onDown.warnings).toEqual(Array(4).fill("Stripe couldn't be read, so slide 2 keeps its 26 Nov figure."));
+    expect(onDown.warnings).toEqual(["Stripe couldn't be read, so slide 2 keeps its 26 Nov figures."]);
   });
 
   it("name a level read by month for its last month, the figure it shows away from a chart, and a flow for its months", async () => {
@@ -494,9 +495,14 @@ describe("a month's churn and net revenue retention, from a subscriptions tool (
     ]);
     // Really unreadable, and month reads turned off, keep the words they have today.
     const down = metricReader(ACME, { db, now: () => LATER, catalog: chartmogulCatalog, live: (async () => ({ ok: false as const, status: 409 as const, error: "unavailable" as const })) as never });
-    expect((await refreshBlocks(down, deck)).warnings).toEqual(Array(2).fill("ChartMogul couldn't be read, so slide 2 keeps its 26 Nov figure."));
+    expect((await refreshBlocks(down, deck)).warnings).toEqual(["ChartMogul couldn't be read, so slide 2 keeps its 26 Nov figures."]);
+    // A line for each slide, and one number is one figure.
+    expect((await refreshBlocks(down, [slide({ blocks: [blocks[0]!] }), slide({ blocks })])).warnings).toEqual([
+      "ChartMogul couldn't be read, so slide 1 keeps its 26 Nov figure.",
+      "ChartMogul couldn't be read, so slide 2 keeps its 26 Nov figures.",
+    ]);
     vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
-    expect(await refreshBlocks(reading({}, LATER), deck)).toMatchObject({ slides: deck, changed: [], warnings: Array(2).fill("Reading by month is off here, so slide 2 keeps its 26 Nov figure.") });
+    expect(await refreshBlocks(reading({}, LATER), deck)).toMatchObject({ slides: deck, changed: [], warnings: ["Reading by month is off here, so slide 2 keeps its 26 Nov figures."] });
   });
 
   it("leave one with no figure as it is on a refresh that still finds none, saying why, and fill it once there is one", async () => {
@@ -508,6 +514,31 @@ describe("a month's churn and net revenue retention, from a subscriptions tool (
     const later = await refreshBlocks(reading(few, JANUARY), deck);
     expect(later.warnings).toEqual([]);
     expect(later.changed).toEqual([{ slideN: 1, name: "monthly customer churn", from: "none", to: "3.1% (of 10 customers, Dec 2026)" }]);
+  });
+
+  it("say which tool couldn't be read when a number has no figure yet, once for each number on a refresh, and fill it once the tool answers", async () => {
+    const down = metricReader(ACME, { db, now: () => NOW, catalog: chartmogulCatalog, live: (async () => ({ ok: false as const, status: 409 as const, error: "unavailable" as const })) as never });
+    const unread = async (meaning: "customerChurn" | "payingCustomers") => {
+      const f = await fillBlock(down, { meaning, grain: "total" });
+      expect(f.block).toMatchObject({ value: null, display: "" });
+      // Nothing was read, so the number isn't tied to this tool.
+      expect(f.block).not.toHaveProperty("connectionId");
+      return f;
+    };
+    const churn = await unread("customerChurn");
+    expect(churn.warning).toBe("ChartMogul couldn't be read just now, so there's no figure yet for monthly customer churn.");
+    expect(dashesIn(churn.warning!)).toEqual([]);
+    expect(aiTellsIn(churn.warning!)).toEqual([]);
+    const paying = await unread("payingCustomers");
+    const deck = [slide({ blocks: [churn.block] }), slide({ blocks: [(await unread("customerChurn")).block, paying.block] })];
+    expect(await refreshBlocks(down, deck)).toEqual({ slides: deck, changed: [], warnings: [churn.warning, "ChartMogul couldn't be read just now, so there's no figure yet for paying customers."] });
+    const back = await refreshBlocks(reading(), deck);
+    expect(back.warnings).toEqual([]);
+    expect(back.changed.map((c) => [c.slideN, c.name, c.from])).toEqual([
+      [1, "monthly customer churn", "none"],
+      [2, "monthly customer churn", "none"],
+      [2, "paying customers", "none"],
+    ]);
   });
 
   it("keep a chart with nothing to draw a chart, so a later refresh draws it", async () => {

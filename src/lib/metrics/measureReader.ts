@@ -188,6 +188,8 @@ export interface MeasureValue {
   clockDays?: number;
   source: MeasureSource;
   why?: MeasureGap;
+  /** The tool that couldn't be read, by name (why is "failed"). It gave nothing, so it is never the `source`. */
+  failedTool?: string;
   asOf: string;
 }
 
@@ -550,7 +552,7 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (cov === null) return none("unreadable");
   const kind = cov.find((c) => c.kind === e.key);
   const id = ask.connectionId ?? (kind?.state === "measured" ? kind.connectionId : null);
-  if (!id) return none(kind?.state === "not_shared" || kind?.state === "failed" ? kind.state : "not_connected");
+  if (!id) return kind?.state === "failed" ? none("failed", { failedTool: kind.connector }) : none(kind?.state === "not_shared" ? "not_shared" : "not_connected");
   const conn = (await connections(r))?.find((c) => c.id === id);
   const manifest = conn ? manifestFor(r)(conn.connectorId) : null;
   const onlyMonths = monthOnly(e);
@@ -576,7 +578,7 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
       () => null,
     ),
   );
-  if (result === null || result.failed.some((f) => f.connectionId === id)) return none("failed");
+  if (result === null || result.failed.some((f) => f.connectionId === id)) return none("failed", { failedTool: manifest?.name });
   const read = result.reads.find((x) => x.connectionId === id);
   if (!read) return none(keptOnly ? "not_kept" : "nothing");
   const source: MeasureSource = { kind: "connected", connectionId: id, connectorId: read.connectorId, connector: read.connector, from: read.from, more: read.more };

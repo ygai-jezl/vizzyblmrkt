@@ -290,7 +290,9 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOp
             ? MONEY_WORDS.noCurrency(tool, BLOCK_SHORT[req.meaning])
             : why
               ? MONTH_NUMBER_WORDS.leftOut(why)
-              : undefined;
+              : v.failedTool
+                ? CHANGE_WARNINGS.noFigure(v.failedTool, BLOCK_SHORT[req.meaning])
+                : undefined;
   // Whole months past a daily read, and a number only a month has, are read only from month rows: with
   // those off, that is the one reason.
   const needsMonths = (v.why === "window" && req.months !== undefined && e.byMonth !== undefined) || (v.why === "off" && monthOnly(e));
@@ -550,13 +552,20 @@ export interface NumberChange {
  * own connection again (another tool's only when that one is gone, which counts as a change); when
  * that can't be read it keeps its figure, with a warning (that month reads are off, when only they
  * could read it, or why the tool gave no figure for the month). One with no figure that still gets
- * none is no change, with the same reason.
+ * none is no change, with the same reason. Each reason is said once, however many numbers it covers.
  */
 export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[], lang?: string): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
   // A deck already in a currency keeps showing it, whatever is offered now.
   const held = deckCurrencies(slides);
   const changed: NumberChange[] = [];
-  const warnings: string[] = [];
+  /** What the refresh says, in slide order: the words for one number and for several, and how many it is said for. */
+  const said: Array<{ one: string; several: string; times: number }> = [];
+  const say = (words: (many: boolean) => string) => {
+    const one = words(false);
+    const before = said.find((x) => x.one === one);
+    if (before) before.times += 1;
+    else said.push({ one, several: words(true), times: 1 });
+  };
   const out: Slide[] = [];
   for (const [i, s] of slides.entries()) {
     const blocks: MetricBlock[] = [];
@@ -566,31 +575,32 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
         blocks.push(b);
         continue;
       }
-      const { block, monthsOff, why } = await fillAgain(reader, req, { held, language: lang });
+      const { block, monthsOff, why, warning } = await fillAgain(reader, req, { held, language: lang });
       if (block.value === null && b.value === null) {
         blocks.push(b);
-        if (why) warnings.push(MONTH_NUMBER_WORDS.leftOut(why));
+        if (warning) say(() => warning);
         continue;
       }
       if (block.value === null && b.value !== null && b.source.kind === "connected") {
         blocks.push(b);
         const day = dayWords(b.asOf, reader.now);
-        warnings.push(monthsOff ? CHANGE_WARNINGS.keptMonthsOff(i + 1, day) : why ? CHANGE_WARNINGS.keptWhy(why, i + 1, day) : CHANGE_WARNINGS.keptFigure(b.source.connector || BLOCK_SHORT[b.meaning], i + 1, day));
+        const tool = b.source.connector || BLOCK_SHORT[b.meaning];
+        say((many) => (monthsOff ? CHANGE_WARNINGS.keptMonthsOff(i + 1, day, many) : why ? CHANGE_WARNINGS.keptWhy(why, i + 1, day, many) : CHANGE_WARNINGS.keptFigure(tool, i + 1, day, many)));
         continue;
       }
       // A number only a whole month has is a new month's by now, even when it reads the same.
       const newMonth = block.value !== null && monthOnly(measureOf(req.meaning)) && block.periodWords !== b.periodWords;
       const moved = movedTools(b, block);
-      if (moved) warnings.push(CHANGE_WARNINGS.movedTool(i + 1, BLOCK_SHORT[b.meaning], moved.to, moved.from));
+      if (moved) say(() => CHANGE_WARNINGS.movedTool(i + 1, BLOCK_SHORT[b.meaning], moved.to, moved.from));
       const same = !newMonth && !moved && block.value === b.value && block.display === b.display && JSON.stringify(block.series ?? []) === JSON.stringify(b.series ?? []);
       if (same) blocks.push(b);
       else {
         blocks.push(block);
-        const said = (x: MetricBlock) => `${x.display || "none"}${newMonth && x.value !== null && x.periodWords ? ` (${x.periodWords})` : ""}${moved ? ` from ${x.source.connector}` : ""}`;
-        changed.push({ slideN: i + 1, name: BLOCK_SHORT[b.meaning], from: said(b), to: said(block) });
+        const figure = (x: MetricBlock) => `${x.display || "none"}${newMonth && x.value !== null && x.periodWords ? ` (${x.periodWords})` : ""}${moved ? ` from ${x.source.connector}` : ""}`;
+        changed.push({ slideN: i + 1, name: BLOCK_SHORT[b.meaning], from: figure(b), to: figure(block) });
       }
     }
     out.push({ ...s, blocks });
   }
-  return { slides: out, changed, warnings };
+  return { slides: out, changed, warnings: said.map((x) => (x.times > 1 ? x.several : x.one)) };
 }

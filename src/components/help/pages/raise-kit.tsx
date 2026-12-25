@@ -871,6 +871,10 @@ export default function RaiseKitHelp({
                   "Check the connection on Connected, and that your team and Vizzy can both read it, then refresh the numbers again.",
                 ],
                 [
+                  CHANGE_WARNINGS.noFigure("ChartMogul", BLOCK_SHORT.customerChurn),
+                  "Check the connection on Connected, then refresh the numbers again. Where the slide says what it needs instead, insert the number.",
+                ],
+                [
                   CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"),
                   "Your copy of YouGrow no longer reads tools by month. Ask whoever runs it to turn that back on, or type the figure on the slide.",
                 ],

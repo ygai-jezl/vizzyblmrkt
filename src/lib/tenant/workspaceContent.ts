@@ -9,6 +9,7 @@ import { TemplateSchema, type Template } from "@/lib/types/template";
 import { EmailTemplateSchema, type EmailTemplate } from "@/lib/types/emailTemplate";
 import {
   BlogArticleMetaSchema,
+  BlogBriefSchema,
   ContentPlanSchema,
   ContentNodeSchema,
   EbookDocSchema,
@@ -16,6 +17,7 @@ import {
   CONTENT_PLAN_LIMITS,
   type BlogArticleDates,
   type BlogArticleMeta,
+  type BlogOutline,
   type BlogArticleFreshness,
   type BlogArticleLive,
   type BlogHero,
@@ -573,6 +575,23 @@ function keepsLiveApproval(
   stored: { live: BlogArticleLive | null | undefined; status: ContentNode["status"]; body: string },
 ): boolean {
   return Boolean(stored.live?.approvedOnLive) && stored.status === "approved" && incoming.status !== "approved" && incoming.body === stored.body;
+}
+
+/**
+ * Put an outline on a plan's blog brief (CREATE_BLOG_OUTLINE_ENABLED) and touch nothing else: the
+ * stored brief is read in the same transaction, so what a person or research saved while the outline
+ * was being made stays. False when the plan is gone or no longer reads.
+ */
+export async function setBlogOutline(ctx: TenantContext, workspaceId: string, planId: string, outline: BlogOutline, db?: FirestoreLike): Promise<boolean> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const ref = database.collection(`workspaces/${workspaceId}/${CONTENT_PLANS}`).doc(planId);
+  return database.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
+    if (!current?.success || current.data.tenantId !== ctx.tenantId) return false;
+    tx.update(ref, { blog: { ...(current.data.blog ?? BlogBriefSchema.parse({})), outline }, updatedAt: new Date().toISOString() });
+    return true;
+  });
 }
 
 /** The node without its stamps (written only by updateContentPlanNode, never by a Save or a create). */

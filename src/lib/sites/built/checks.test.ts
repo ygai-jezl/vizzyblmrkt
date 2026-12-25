@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import type { BuiltPageCheckCode } from "@/lib/types/builtPage";
-import { checkBuiltPage, factsFingerprint, type CheckFacts } from "./checks";
+import { checkBuiltPage, checkSteps, factsFingerprint, type CheckFacts } from "./checks";
 import { readScriptFields, readStyles, readTags, type FieldKind } from "./markup";
 
 const FACTS: CheckFacts = { privacyUrl: "https://www.rareplants.example/privacy/", privacyPlace: "Sending", pageKey: "pk_box", origins: ["https://app.example"] };
@@ -10,9 +10,14 @@ const HEAD = `<meta charset="utf-8"><meta name="viewport" content="width=device-
 const BODY = `<h1>Rare plant box</h1><p>${"A small box of unusual plants, posted each month. ".repeat(5)}</p><yg-waitlist key="pk_box"></yg-waitlist><a href="https://rareplants.example/privacy">Privacy</a>`;
 const html = (body = "", head = "") => `<!doctype html><html lang="en"><head>${HEAD}${head}</head><body>${BODY}${body}</body></html>`;
 
+const enc = new TextEncoder();
+const held = (files: Record<string, string>) => new Map(Object.entries(files).map(([k, v]) => [k, enc.encode(v)]));
 function run(files: Record<string, string>, facts: Partial<CheckFacts> = {}) {
-  const enc = new TextEncoder();
-  return checkBuiltPage(new Map(Object.entries(files).map(([k, v]) => [k, enc.encode(v)])), { ...FACTS, ...facts });
+  const steps = checkSteps(held(files), { ...FACTS, ...facts });
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }
 /** What a check came out as, with what it named. */
 function of(files: Record<string, string>, code: BuiltPageCheckCode, facts: Partial<CheckFacts> = {}) {
@@ -48,6 +53,19 @@ describe("what stops a page", () => {
   it("no title on index.html", () => {
     for (const t of ["", "<title> </title>", "<!-- <title>Hidden</title> -->"]) expect(stops({ "index.html": html().replace("<title>Rare plant box</title>", t) }), t).toEqual(["title"]);
     expect(run({ "index.html": html().replace("Rare plant box</title>", "Fern &amp; moss</title>") }).title).toBe("Fern & moss");
+    // Cut at a whole character.
+    expect(run({ "index.html": `<title>${"🌿".repeat(300)}</title>` }).title).toBe("🌿".repeat(200));
+    expect(run({ "index.html": "<title>Fern&#xD83D;</title>" }).title).toBe("Fern\ufffd");
+  });
+
+  it("nothing hidden by a drawing's own empty tags", () => {
+    const drawing = `<svg><title/><style/><path d="M0 0"/></svg>`;
+    const files = { "index.html": html().replace("<h1>", `${drawing}<h1>`) };
+    expect(stops(files)).toEqual([]);
+    expect(of({ "index.html": html(`${drawing}<form><input type="email"></form>`) }, "own_form")).toEqual([["stops", "an email field in index.html"]]);
+    // In a page's own HTML the slash means nothing, as in a browser: the title holds what comes after it.
+    expect(run({ "index.html": "<title/>Ferns</title>" }).title).toBe("Ferns");
+    expect(of({ ...page(), "logo.xml": `<x><title/><input type="password"/></x>` }, "own_form")).toEqual([["stops", "a password field in logo.xml"]]);
   });
 
   it("a title that only names a drawing", () => {
@@ -55,10 +73,15 @@ describe("what stops a page", () => {
     expect(run({ "index.html": html().replace("<title>Rare plant box</title>", "<svg/><title>After</title>") }).title).toBe("After");
   });
 
-  it("a file its scripts ask for from the top, when it's in the folder; one that isn't is advice", () => {
+  it("no stop for a file only its scripts name from the top: one may put the folder in front", () => {
     const js = `s.jsx("img",{src:"/hero.png",alt:""}),s.jsx("img",{src:"/gone.png"}),fetch(base+"/data.json"),x("//cdn.example/a.png")`;
     const files = { ...page("", `<script type="module" src="./app.js"></script>`), "app.js": js, "hero.png": "x", "data.json": "{}" };
-    expect(of(files, "files")).toEqual([["stops", "/hero.png"], ["advice", "/gone.png"]]);
+    expect(of(files, "files")).toEqual([["advice", "/hero.png", "/gone.png"]]);
+  });
+
+  it("no stop for its tab's icon or app manifest, whatever a build tool wrote", () => {
+    const files = { ...page("", `<link rel="icon" href="/favicon.ico" sizes="any"><link rel="apple-touch-icon" href="touch.png"><link rel="manifest" href="./app.webmanifest">`), "favicon.ico": "x", "app.webmanifest": "{}" };
+    expect(of(files, "files")).toEqual([["advice", "/favicon.ico", "touch.png"], ["passed"]]);
   });
 
   it("reads a long list of picture sizes only as far as a whole one", () => {
@@ -104,6 +127,11 @@ describe("what stops a page", () => {
     const linked = (href: string) => stops({ "index.html": html().replace("https://rareplants.example/privacy", href) });
     for (const same of ["http://www.rareplants.example/privacy/", "https://rareplants.example/privacy#cookies"]) expect(linked(same), same).toEqual([]);
     for (const other of ["https://rareplants.example/", "https://rareplants.example/privacy-old", "https://rareplants.example.evil.example/privacy", "privacy.html"]) expect(linked(other), other).toEqual(["privacy"]);
+    // In a script, however its address is written there.
+    const drawn = (code: string, privacyUrl = FACTS.privacyUrl) => stops({ "index.html": html().replace("https://rareplants.example/privacy", "#"), "a.js": code }, { privacyUrl });
+    for (const code of ["`<a href=https://rareplants.example/privacy>Privacy</a>`", `h("a",{href:"https:\\/\\/rareplants.example\\/privacy"})`, "'[Privacy](https://www.rareplants.example/privacy)'"]) expect(drawn(code), code).toEqual([]);
+    for (const code of [`"https://rareplants.example/privacy-old"`, `"https://not.example/rareplants.example/privacy"`]) expect(drawn(code), code).toEqual(["privacy"]);
+    for (const code of [`"https://bücher.example/datenschutzerklärung"`, `"https://xn--bcher-kva.example/datenschutzerkl%C3%A4rung"`, `"https://b\\xFCcher.example/datenschutzerkl\\u00e4rung"`]) expect(drawn(code, "https://bücher.example/datenschutzerklärung"), code).toEqual([]);
     const none = run(page(), { privacyUrl: "" }).checks.find((c) => c.code === "privacy")!;
     expect([none.result, none.message]).toEqual(["stops", "The brand has no privacy policy link yet. Add it in Sending, then link to it on the page."]);
   });
@@ -115,7 +143,10 @@ describe("what stops a page", () => {
     ["a password", `<input type=password>`, "a password field in index.html"],
     ["a card, by its name", `<input name="cardNumber">`, "a card or bank field in index.html"],
     ["a file upload", `<input type="file">`, "a file upload in index.html"],
-    ["any words, in a form", `<form action="https://forms.example"><textarea></textarea></form>`, "a text field in a form in index.html"],
+    ["a message, in a form", `<form action="https://forms.example"><textarea name="message"></textarea></form>`, "a field for a name, an address or a message in index.html"],
+    ["a name, in a form", `<form><input name="first_name"></form>`, "a field for a name, an address or a message in index.html"],
+    ["an address, in a form", `<form><input id="x" placeholder="Street and number"></form>`, "a field for a name, an address or a message in index.html"],
+    ["a card, typed as a number", `<input type="number" name="cardnumber" autocomplete="cc-number">`, "a card or bank field in index.html"],
   ])("a form of its own: %s", (_n, field, name) => {
     expect(of(page(field), "own_form")).toEqual([["stops", name]]);
   });
@@ -123,8 +154,14 @@ describe("what stops a page", () => {
   it("no stop for a field that asks for nothing of a person's own", () => {
     const fine = `<form><input type="range"><input type="checkbox"><input type="number"><input type="search"><select><option>1</option></select><button>Go</button></form><input type="text" id="grams"><!-- <input type="email"> -->`;
     expect(of(page(fine), "own_form")).toEqual([["passed"]]);
-    // Looking something up, and a kind of phone.
-    for (const look of [`<form role="search"><input name="term"></form>`, `<form><input name="q"></form>`, `<input id="mobile-search">`, `<input id="phone-model">`]) expect(of(page(look), "own_form"), look).toEqual([["passed"]]);
+    // Looking something up, a kind of phone, how many, and a price.
+    for (const look of [`<form role="search"><input name="term"></form>`, `<form><input name="q"></form>`, `<input id="mobile-search">`, `<input id="phone-model">`, `<input type="number" placeholder="How many phones?">`, `<form><input inputmode="decimal" name="price"></form>`]) expect(of(page(look), "own_form"), look).toEqual([["passed"]]);
+  });
+
+  it("advice, and no stop, for a text field that may be a quiz, a calculator or a search", () => {
+    for (const field of [`<form><input name="answer"></form>`, `<form><input name="term" placeholder="Find a plant"></form>`, `<form><textarea></textarea></form>`, `<form><input id="voicemail-greeting"></form>`, `<form><input name="plant-name" placeholder="Plant name"></form>`, `<input name="name" placeholder="Your name">`]) expect(of(page(field), "own_form"), field).toEqual([["advice", "a text field in index.html"]]);
+    // The same answer from a script, which can't show whether it's in a form.
+    expect(of({ ...page("", `<script type="module" src="./app.js"></script>`), "app.js": `s.jsx("input",{name:"name"}),s.jsx("input",{inputMode:"decimal",name:"price"})` }, "own_form")).toEqual([["advice", "a text field in app.js"]]);
   });
 
   it("a form in a picture or a data file opened on its own", () => {
@@ -149,7 +186,7 @@ describe("code from other sites in a script", () => {
   const js = (code: string) => of({ ...page("", `<script type="module" src="./app.js"></script>`), "app.js": code }, "outside_files");
 
   it("stops a page that loads it", () => {
-    for (const code of [`import{a as b}from"https://esm.example/a"`, `x();import "https://cdn.example/a.js"`, `const m=await import("https://cdn.example/a.mjs")`, `j.async=true;j.src=\n'https://www.googletagmanager.com/gtm.js?id='+i;`]) expect(js(code)[0]![0], code).toBe("stops");
+    for (const code of [`import{reimport as a}from "https://esm.example/a"`, `import${" ".repeat(30)}x from "https://esm.example/x"`, `import{a as b}from"https://esm.example/a"`, `x();import "https://cdn.example/a.js"`, `const m=await import("https://cdn.example/a.mjs")`, `j.async=true;j.src=\n'https://www.googletagmanager.com/gtm.js?id='+i;`]) expect(js(code)[0]![0], code).toBe("stops");
   });
 
   it("is advice when its text only names it, and nothing when it's just a link", () => {
@@ -172,7 +209,7 @@ describe("advice", () => {
   it("says when a page isn't set up for phones, and when a link leads nowhere", () => {
     const files = { "index.html": html(`<a href="about/">About</a><a href="faq.html">FAQ</a><a href="/">Home</a><a href="#top">Top</a><a href="mailto:hi@example.com">Write</a>`), "about/index.html": `<title>About</title>` };
     expect(of(files, "phone")).toEqual([["advice", "about/index.html"]]);
-    expect(of(files, "files")).toEqual([["advice", "faq.html", "/"], ["passed"]]);
+    expect(of(files, "files")).toEqual([["advice", "faq.html"], ["advice", "/"], ["passed"]]);
   });
 
   it("says when a script draws the page, so it can't be seen", () => {
@@ -180,20 +217,25 @@ describe("advice", () => {
     expect(run(drawn).checks.map((c) => [c.code, c.result]).slice(0, 2)).toEqual([["drawn_by_script", "unchecked"], ["contrast", "unchecked"]]);
     expect(stops(drawn)).toEqual([]);
   });
+
+  it("doesn't say so of a short page that has its own words", () => {
+    const short = (more = "") => ({ "index.html": `<!doctype html><head>${HEAD}</head><body><h1>Ferns</h1><p>One box a month.</p><yg-waitlist key="pk_box"></yg-waitlist><a href="https://rareplants.example/privacy">Privacy</a>${more}</body>` });
+    for (const more of ["", `<script>console.log(1)</script>`]) expect(of(short(more), "drawn_by_script"), more).toEqual([]);
+    // Only the waitlist's own script, and data.
+    expect(of({ "index.html": `<!doctype html><head>${HEAD}<script type="application/ld+json">{"a":1}</script></head><body><yg-waitlist key="pk_box"></yg-waitlist></body>` }, "drawn_by_script")).toEqual([]);
+  });
 });
 
 describe("the fields a script draws", () => {
   const fields = (js: string) => {
-    const out: FieldKind[] = [];
-    readScriptFields(js, (k) => out.push(k));
-    return out;
+    return [...readScriptFields(js)].filter((k): k is FieldKind => k !== null);
   };
 
   it.each<[string, string, FieldKind[]]>([
     ["React", `s.jsx("input",{value:e,onChange:n=>{t(n.target.value)},type:"email"})`, ["email"]],
     ["React, a component of the page's own", `(0,s.jsx)(Fe,{id:"p",type:"tel",placeholder:"Yours"})`, ["phone"]],
     ["React, a component that is handed the rest", `s.jsx(Fe,{type:"email",...r("contact")})`, ["email"]],
-    ["React, with only a name to go by", `s.jsxs("form",{children:[s.jsx("input",{name:"email",placeholder:"Your email"}),s.jsx("textarea",{name:"message"})]})`, ["email"]],
+    ["React, with only a name to go by", `s.jsxs("form",{children:[s.jsx("input",{name:"email",placeholder:"Your email"}),s.jsx("textarea",{name:"message"})]})`, ["email", "words"]],
     ["React, over a list", `const F=[{key:"m",type:"email",placeholder:"You"}];F.map(f=>s.jsx("input",{type:f.type}))`, ["email"]],
     ["Angular", `consts:[["type","email","formControlName","mail"]]`, ["email"]],
     ["React, before the new way", `h.createElement("input",Object.assign({},{type:"password"},r))`, ["password"]],
@@ -223,34 +265,74 @@ describe("the fields a script draws", () => {
 describe("reading a page's code", () => {
   it("reads tags as a browser first does", () => {
     const seen: string[] = [];
-    const { letters } = readTags(`<!doctype html><p>1 < 2</p><a href=x.html title='a>b'>go</a><script>if (a<b) "<img src=no>"</script><textarea><img src=no></textarea><img src="y&amp;z.png"/><broken href="`, (t) => seen.push(`${t.name} ${t.attr("href") ?? t.attr("src") ?? ""}`.trim()));
+    const letters = { letters: 0 };
+    for (const t of readTags(`<!doctype html><p>1 < 2</p><a href=x.html title='a>b'>go</a><script>if (a<b) "<img src=no>"</script><textarea><img src=no></textarea><img src="y&amp;z.png"/><broken href="`, letters)) if (t) seen.push(`${t.name} ${t.attr("href") ?? t.attr("src") ?? ""}`.trim());
     expect(seen).toEqual(["p", "a x.html", "script", "textarea", "img y&z.png", "broken \""]);
-    expect(letters).toBe(4);
+    expect(letters.letters).toBe(4);
   });
 
   it("reads the addresses in styles, past comments and quotes", () => {
-    const seen: string[] = [];
-    readStyles(`@import "a.css"; @import url(b.css) screen; @font-face{src:local("X"),url( 'c.woff2' )} a{background:URL(d.png),url("e)f.png")} /* url(no.png) */ b{background:url(`, (address, use) => seen.push(`${use} ${address}`));
+    const seen = [...readStyles(`@import "a.css"; @import url(b.css) screen; @font-face{src:local("X"),url( 'c.woff2' )} a{background:URL(d.png),url("e)f.png")} /* url(no.png) */ b{background:url(`)].flatMap((x) => (x ? [`${x.use} ${x.address}`] : []));
     expect(seen).toEqual(["import a.css", "import b.css", "font c.woff2", "picture d.png", "picture e)f.png"]);
   });
 
-  it("takes no longer over a script made to be slow, whatever run of spaces it repeats", () => {
+  /** The longest the thread was held at once, and how long the whole of it took, for a page checked as an upload is. */
+  async function timed(files: Record<string, string>, withinMs?: number) {
+    let longest = 0;
+    let last = performance.now();
+    let on = true;
+    const beat = () => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+      if (on) setImmediate(beat);
+    };
+    const page = held(files);
+    const started = performance.now();
+    last = started;
+    setImmediate(beat);
+    const r = await checkBuiltPage(page, FACTS, withinMs);
+    beat();
+    on = false;
+    return { r, longest, took: performance.now() - started };
+  }
+  const rep = (s: string, n = 1_000_000) => s.repeat(Math.floor(n / s.length));
+  const accents = "\u0301".repeat(1_990) + "\u0316".repeat(1_990);
+  const hanzi = String.fromCodePoint(...Array.from({ length: 3_900 }, (_, i) => 0x4e00 + i));
+
+  // Shapes that once took seconds to minutes. Whatever comes next is held to the same: others run in
+  // between, and it ends. The times are wide, as the machine that runs this may be busy.
+  it.each<[string, string, string]>([
+    ["many small scripts of fields", "index.html", rep(`<script>${"<input ".repeat(400)}</script>`, 3_000_000)],
+    ["many small scripts of props", "index.html", rep(`<script>${'"input",{'.repeat(400)}</script>`)],
+    ["one script of props", "a.js", rep(`{type:"email" `)],
+    ["imports with room in them", "a.js", rep(`; import${" ".repeat(380)}from ("//ab.c"`)],
+    ["accents to join", "index.html", rep(`<img src="${accents}">`, 3_000_000)],
+    ["accents in a style", "a.css", rep(`url(${accents})`)],
+    ["hosts in no alphabet", "a.css", rep(`url(//${hanzi})`)],
+    ["picture sizes", "index.html", rep(`<img srcset="${"a, ".repeat(1_300)}">`, 3_000_000)],
+    ["pictures", "index.html", rep("<img src=a>", 3_000_000)],
+    ["one tag with no end of attributes", "index.html", `<a ${rep("b ", 3_000_000)}`],
+    ["closing tags", "index.html", rep("</p>", 3_000_000)],
+  ])("lets others run while it reads a page made to be slow, and ends: %s", async (_n, name, code) => {
+    const { r, longest, took } = await timed({ "index.html": "<title>x</title>", [name]: code }, 1_000);
+    expect(r.checks.length).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(800);
+    expect(took).toBeLessThan(10_000);
+  }, 30_000);
+
+  it("stops a page it couldn't finish, and says why, with nothing said to have passed", async () => {
+    expect(await checkBuiltPage(held(page(rep("<img src=a>"))), FACTS, 1)).toEqual({ title: null, checks: [{ code: "too_much", result: "stops", message: expect.stringContaining("couldn't finish checking") }] });
+    expect((await checkBuiltPage(held(page()), FACTS)).title).toBe("Rare plant box");
+  });
+
+  it("reads any run of spaces in a script once", () => {
     const n = 1_000_000;
     const starts = ["import", "from", `import(`, "import a from", "type:", "type", `type:x"text"`, `"type"`, `"type","email"`, "autocomplete", "autocomplete:", "createElement(", ".type", ".type=", `"input"`, `"input",`, `"input",a(`, `"input",a({}`, `.src`, `+`, `"/a`, `<input `, "url(", "@import", "{", `"input",{`, `type:"email"`];
     const started = performance.now();
-    for (const start of starts) {
-      for (const js of [start + " ".repeat(n), (start + " ".repeat(30)).repeat(Math.floor(n / (start.length + 30))), start.repeat(Math.floor(n / start.length))]) run({ "index.html": `<title>x</title>`, "a.js": js });
-    }
-    expect((performance.now() - started) / (starts.length * 3)).toBeLessThan(250);
+    for (const start of starts) run({ "index.html": `<title>x</title>`, "a.js": start + " ".repeat(n) });
+    expect((performance.now() - started) / starts.length).toBeLessThan(400);
   }, 60_000);
-
-  it("takes no longer over a page made to be slow", () => {
-    const n = 1_000_000;
-    const rep = (s: string) => s.repeat(Math.floor(n / s.length));
-    const started = performance.now();
-    run({ "index.html": rep("<div>"), "a.html": rep("<!--"), "b.html": rep("<title>x"), "c.html": rep(`<a b='c" `), "d.html": `<img srcset="${rep("a 1x,")}">`, "a.css": rep("url(a"), "b.css": rep("/*"), "a.js": rep(`type:"email"}`), "b.js": rep("type      ") });
-    expect(performance.now() - started).toBeLessThan(5_000);
-  });
 });
 
 describe("when a draft's checks are out of date", () => {

@@ -30,7 +30,7 @@ const savePageDraft = sitesTool({
   name: "save_page_draft",
   title: "Save the page to YouGrow",
   description:
-    "Save the page you built as the idea's draft in YouGrow, which can host it. Gives a one time pass and the line that sends the built folder as a zip; the answer to that says what the checks found. It never publishes: an admin does that in YouGrow.",
+    "Save the page you built as the idea's draft in YouGrow. Gives a one time pass and the line that sends the built folder as a zip; the answer to that says what the checks found. It never makes a page public.",
   kind: "write",
   needs: "hosting",
   input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),

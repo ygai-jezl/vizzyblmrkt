@@ -30,9 +30,10 @@ export const BUILT_PAGE_LIMITS = {
 
 /**
  * What a check looks at. The first six stop Publish when they fail; the next three are advice; the
- * last two are what YouGrow can't see.
+ * two after are what YouGrow can't see. `too_much` is a page YouGrow couldn't finish checking, which
+ * stops Publish too.
  */
-export const BUILT_PAGE_CHECK_CODES = ["title", "files", "waitlist", "privacy", "own_form", "outside_files", "picture_description", "outside_media", "phone", "contrast", "drawn_by_script"] as const;
+export const BUILT_PAGE_CHECK_CODES = ["title", "files", "waitlist", "privacy", "own_form", "outside_files", "picture_description", "outside_media", "phone", "contrast", "drawn_by_script", "too_much"] as const;
 export type BuiltPageCheckCode = (typeof BUILT_PAGE_CHECK_CODES)[number];
 
 /** How a check came out: it stops Publish, it's advice, YouGrow couldn't check, or it passed. */

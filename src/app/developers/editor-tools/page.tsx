@@ -74,8 +74,9 @@ export default function EditorToolsDocs() {
         YouGrow&apos;s Sites server lets the AI in a person&apos;s own editor, such as Antigravity, build a page for one of their
         brand&apos;s ideas: it reads the brand, its look and the idea, gives the code that puts the waitlist on the page, and connects
         the live page so its visits and sign ups come back.{" "}
-        {hosting ? "For a brand that may host, it takes the built page as a draft too." : ""} It never publishes anything, and never reads who
-        signed up.
+        {hosting
+          ? "For a brand that may host, it takes the built page as a draft too. It never publishes anything, and never reads who signed up."
+          : "It never publishes or hosts anything, and never reads who signed up."}
       </Lead>
       <Note>
         People start from <strong>{door}</strong> on an idea&apos;s Page &amp; widget tab. The steps, for the people who use it, are in{" "}

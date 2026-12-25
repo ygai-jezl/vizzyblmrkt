@@ -66,7 +66,7 @@ export const SAVED_WORDS = {
   replaces: "It replaces the draft that's there now.",
   saved: "Saved as the idea's draft. Nothing is public.",
   fixStops: "Fix what's under stops, build again and save it again with a new pass from save_page_draft: those keep the page from going live.",
-  lookItOver: "Nothing in the page keeps it from going live. Ask your person to look it over on the idea's Page & widget tab.",
+  lookItOver: "Nothing YouGrow checked keeps it from going live. Ask your person to look the page over in their browser too. What the checks found is on the idea's Page & widget tab.",
   leftOut: "Left out: hidden files, source maps and files a computer adds by itself.",
 } as const;
 
@@ -88,8 +88,10 @@ export const CHECK_WORDS = {
   missingFiles: "The page uses files that aren't in its folder: {names}. Add them, or take out what uses them. Names must match exactly, capitals too.",
   fromTheTop:
     "The page asks for files from the top of the site: {names}. A hosted page has a folder of its own, so its paths must be relative, such as ./assets/app.js. In Vite, set base to \"./\" and build again; other build tools have a setting like it.",
-  topInScripts: "The page's scripts name files from the top of the site that aren't in its folder: {names}. If the page uses them, add them, with paths that start with ./ and not /.",
+  topInScripts: "The page's scripts name files from the top of the site: {names}. A hosted page has a folder of its own, so they're only found if the script puts that folder in front. Use paths that start with ./, with each file in the page's folder.",
+  icons: "The browser tab's icon or the app manifest won't load: {names}. Put it in the page's folder and link to it with a path that starts with ./.",
   deadLinks: "These links lead to pages that aren't in the folder: {names}.",
+  topLinks: "These links go to the top of the site, outside the page's own folder: {names}. Start them with ./ instead.",
   waitlist: "This idea's waitlist is on the page.",
   noPageKey: "This idea has no page key yet, so its waitlist can't be on a page. An admin's get_page_kit makes one and gives the code.",
   noWaitlist: "The page has no YouGrow waitlist. Add this idea's with the code from get_page_kit.",
@@ -100,6 +102,7 @@ export const CHECK_WORDS = {
   noPrivacyLink: "The page doesn't link to the brand's privacy policy. Add a link to {url}.",
   noOwnForm: "YouGrow found no form of the page's own asking for details.",
   ownForm: "The page asks for people's details itself: {names}. Take that out. Sign ups go through YouGrow's waitlist, which has the consent words and keeps the details safe.",
+  ownText: "The page has text fields of its own: {names}. That's fine for a search, a quiz or a calculator. Don't ask for people's details with them: sign ups go through YouGrow's waitlist.",
   noOutsideFiles: "YouGrow found no scripts, fonts or styles from other sites.",
   outsideFiles: "The page loads scripts, fonts or styles from other sites: {names}. A hosted page can't. Put them in the page's folder, or leave them out.",
   outsideInScripts: "The page's scripts name scripts, fonts or styles on other sites: {names}. A hosted page can't load them. If the page uses them, put them in its folder.",
@@ -108,14 +111,15 @@ export const CHECK_WORDS = {
   notForPhones: "The page isn't set up for phones: {names}. Add a viewport line to the head: <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.",
   drawnByScript: "A script draws this page, so YouGrow could read its code but not see what visitors see. Look it over yourself, on a phone too.",
   contrast: "YouGrow can't tell whether the text is easy to read against its background. Check that yourself.",
+  tooMuch: "YouGrow couldn't finish checking this page: there's too much in it to read. Make it smaller, such as fewer pages or less code in each, then save it again.",
   /** One field a page asks with, such as "an email field in index.html". */
   fieldIn: "{field} in {file}",
-  fields: { email: "an email field", phone: "a phone field", password: "a password field", card: "a card or bank field", file: "a file upload", text: "a text field in a form" },
+  fields: { email: "an email field", phone: "a phone field", password: "a password field", card: "a card or bank field", file: "a file upload", details: "a field for a name, an address or a message", words: "a text field" },
 } as const;
 
 /** What the server adds to its instructions for a brand that may host, and the hosting tools' own words. */
 export const HOSTING_INSTRUCTIONS =
-  "YouGrow can also keep the page you built, to host it for this brand: call save_page_draft, send the built folder with the pass it gives, and fix what the checks say stops it. check_page reads them again. A saved page is a draft: an admin decides in YouGrow what goes live.";
+  "YouGrow can also keep the page you built, as the idea's draft: call save_page_draft, send the built folder with the pass it gives, and fix what the checks say stops it. check_page reads them again. Saving never makes a page public.";
 export const HOSTING_TOOL_WORDS = {
   build: "Build the page as plain files first, with index.html at the top of the folder and relative paths such as ./assets/app.js. In Vite that's base set to \"./\". Next.js builds for the top of a site, so it takes output set to export and assetPrefix set to \"./\", without next/font, and with pictures, fonts and the styles that name them in the public folder, asked for with ./ paths.",
   noDraft: "No page from an editor is saved for this idea yet. save_page_draft saves one.",

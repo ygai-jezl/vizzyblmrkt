@@ -49,16 +49,17 @@ export function SavePageSection({ one, own, name }: { one: string; own: string; 
       </P>
       <UL>
         <li>The page has no title.</li>
-        <li>It uses files that aren&apos;t in its folder.</li>
+        <li>It uses files that aren&apos;t in its folder, or asks for them from the top of the site.</li>
         <li>It has no YouGrow waitlist, or one that isn&apos;t this {one}&apos;s.</li>
         <li>It doesn&apos;t link to your privacy policy, or your brand has no privacy policy link yet.</li>
         <li>It asks for people&apos;s details with a form of its own.</li>
         <li>It loads scripts, fonts or styles from other sites.</li>
+        <li>There&apos;s too much in it for YouGrow to finish checking.</li>
       </UL>
       <P>
-        <strong>{W.results.advice}</strong> covers links to pages that aren&apos;t in the folder, files and other sites that only a
-        script&apos;s text names, pictures with no description, pictures and videos from other sites, and a page that isn&apos;t set up for
-        phones. <strong>{W.results.unchecked}</strong> is what YouGrow can&apos;t see for itself, so a person has to look:
+        <strong>{W.results.advice}</strong> covers links to pages that aren&apos;t in the folder, a tab icon that won&apos;t load, text
+        fields of the page&apos;s own, files and other sites that only a script&apos;s text names, pictures with no description, pictures
+        and videos from other sites, and a page that isn&apos;t set up for phones. <strong>{W.results.unchecked}</strong> is what YouGrow can&apos;t see for itself, so a person has to look:
         whether the text is easy to read against its background, and pages a script draws.
       </P>
       <UL>

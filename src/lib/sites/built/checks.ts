@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { domainToUnicode } from "node:url";
 import type { BuiltPageCheck, BuiltPageCheckCode, BuiltPageCheckResult } from "@/lib/types/builtPage";
-import { fieldKind, readOutsideCode, readScriptFields, readStyles, readTags, readTopFiles, unescapeHtml, type FieldKind, type Tag } from "./markup";
+import { fieldKind, readOutsideCode, readScriptFields, readStyles, readTags, readTopFiles, unescapeHtml, type FieldKind } from "./markup";
+import { inTurns } from "./turns";
 import { extensionOf } from "./unpack";
 import { builtLine, CHECK_WORDS as W } from "./words";
 
@@ -12,16 +14,17 @@ import { builtLine, CHECK_WORDS as W } from "./words";
  * | Check                | Result                                                                  |
  * | -------------------- | ----------------------------------------------------------------------- |
  * | title                | stops when index.html has none                                          |
- * | files                | stops when a file it uses isn't in the folder; advice for a link to a page that isn't, or a file only a script names |
+ * | files                | stops when a file it uses isn't in the folder, or is asked for from the top of the site; advice for its icon, for a link to a page that isn't there, and for a file only a script names |
  * | waitlist             | stops with no YouGrow waitlist, or not this idea's                       |
  * | privacy              | stops with no link to the brand's privacy policy                         |
- * | own_form             | stops on a form of its own asking for details, a password or a card      |
+ * | own_form             | stops on a form of its own asking for details, a password or a card; advice for any other text field |
  * | outside_files        | stops on a script, font or style from another site; advice for one only a script's text names |
  * | picture_description  | advice for a picture with none                                          |
  * | outside_media        | advice: a picture, video or frame from another site won't show           |
  * | phone                | advice when it isn't set up for phones                                  |
  * | contrast             | never checked: YouGrow says so                                          |
  * | drawn_by_script      | not checked when a script draws the page: YouGrow says so                |
+ * | too_much             | stops, on its own, when a page takes too long to check                  |
  *
  * It reads code, and code can hide things, so it catches mistakes and the plain cases, not someone
  * set on getting past it. What holds against that is around it: only admins of brands this copy
@@ -40,6 +43,9 @@ export interface CheckFacts {
   /** This copy's own addresses, where sites.js and the look's CSS come from. */
   origins: readonly string[];
 }
+
+/** How long a page's checks may run, in turns with everyone's requests. A page of 10 MB of ordinary code takes a small part of it. */
+const CHECKS_WITHIN_MS = 5_000;
 
 /** Goes up when a check changes, so drafts saved before are checked again. */
 const CHECKS_VERSION = 1;
@@ -71,6 +77,9 @@ class Names {
 const HERE = "https://page.invalid/here/";
 const NOT_A_FILE = /^\s*(?:$|#|\?|(?:data|blob|mailto|tel|sms|javascript|about|whatsapp|facetime):)/i;
 
+/** An address longer than this is read this far: a host and a file's path are well within it. */
+const ADDRESS_MAX = 1_000;
+
 type Address = { at: "folder"; path: string } | { at: "top"; path: string } | { at: "outside"; url: URL } | null;
 
 /** What an address in a page means: a file in its folder, one from the top of the site, or another site. */
@@ -78,7 +87,7 @@ function addressOf(address: string, base: URL): Address {
   if (NOT_A_FILE.test(address)) return null;
   let url: URL;
   try {
-    url = new URL(address, base);
+    url = new URL(address.slice(0, ADDRESS_MAX), base);
   } catch {
     return null;
   }
@@ -107,6 +116,10 @@ function srcsetOf(value: string): string[] {
 }
 
 const USES_FILE = /\b(?:stylesheet|icon|apple-touch-icon|mask-icon|preload|modulepreload|manifest)\b/i;
+/** What a page works without: its tab's icon, and what a phone adds to its home screen. */
+const ICONS = /\b(?:icon|apple-touch-icon|mask-icon|manifest)\b/i;
+/** A script's type that runs. Any other, such as JSON, only holds data. */
+const RUNS = /^\s*(?:$|module\b|(?:text|application)\/(?:x-)?(?:java|ecma)script\b)/i;
 const FIELD_WORDS: Record<FieldKind, string> = W.fields;
 
 const text = (data: Uint8Array) => new TextDecoder().decode(data);
@@ -121,22 +134,56 @@ function plainUrl(address: string): string {
   }
 }
 
-/** Every check on a page's files: what stops it first, then advice, then what YouGrow can't check, then what passed. */
-export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: CheckFacts): { title: string | null; checks: BuiltPageCheck[] } {
+/** The policy's address as a script may hold it: as a browser sends it, and as a person types it, with letters of any language. */
+function linkForms(address: string): string[] {
+  const plain = plainUrl(address);
+  if (!plain) return [];
+  const slash = plain.search(/[/?]|$/);
+  const [host, rest] = [plain.slice(0, slash), plain.slice(slash)];
+  let typed = rest;
+  try {
+    typed = decodeURI(rest);
+  } catch {
+    // Not percent codes a browser reads as letters: as it is.
+  }
+  return [...new Set([host, domainToUnicode(host) || host].flatMap((h) => [`${h}${rest}`, `${h}${typed}`]))];
+}
+
+export interface PageChecks {
+  title: string | null;
+  checks: BuiltPageCheck[];
+}
+
+/**
+ * Every check on a page's files: what stops it first, then advice, then what YouGrow can't check,
+ * then what passed. It runs in turns with everyone's requests, and a page that takes too long, which
+ * no ordinary one does, gets one line that says so and stops it.
+ */
+export async function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: CheckFacts, withinMs = CHECKS_WITHIN_MS): Promise<PageChecks> {
+  const r = await inTurns(checkSteps(files, facts), withinMs);
+  return r.done ? r.value : { title: null, checks: [{ code: "too_much", result: "stops", message: W.tooMuch }] };
+}
+
+/** The checks, one small step at a time (checkBuiltPage runs them). */
+export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: CheckFacts): Generator<unknown, PageChecks> {
   /** A file, or a folder with a page of its own. */
   const has = (path: string) => files.has(path) || files.has(!path || path.endsWith("/") ? `${path}index.html` : `${path}/index.html`);
   const missing = new Names();
   const topInScripts = new Names();
   const top = new Names();
+  const icons = new Names();
   const deadLinks = new Names();
+  const topLinks = new Names();
   const outsideFiles = new Names();
   const outsideInScripts = new Names();
   const outsideMedia = new Names();
   const noDescription = new Names();
   const fields = new Names();
+  const textFields = new Names();
   const notForPhones = new Names();
   const ours = new Set(facts.origins.filter(Boolean).map((o) => o.toLowerCase()));
   const privacy = plainUrl(facts.privacyUrl);
+  const privacyInCode = linkForms(facts.privacyUrl);
 
   let title: string | null = null;
   let drawnByScript = false;
@@ -155,33 +202,48 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
     else if (kind === "code" && !isAllowed(a.url, ours)) outsideFiles.add(shortUrl(a.url));
   };
 
-  const readCss = (css: string, base: URL) => readStyles(css, (address, use) => uses(address, base, use === "picture" ? "media" : "code"));
+  const asks = (kind: FieldKind, file: string) => (kind === "words" ? textFields : fields).add(builtLine(W.fieldIn, { field: FIELD_WORDS[kind], file }));
 
-  const readJs = (js: string, file: string, held: Held) => {
-    readScriptFields(js, (kind) => fields.add(builtLine(W.fieldIn, { field: FIELD_WORDS[kind], file })));
-    readOutsideCode(js, (address, loaded) => {
-      const a = addressOf(address, new URL(HERE));
-      if (a?.at === "outside" && !isAllowed(a.url, ours)) (loaded ? outsideFiles : outsideInScripts).add(shortUrl(a.url));
-    });
-    // One that is in the folder is the page's own, asked for in the wrong place. One that isn't may only be named.
-    readTopFiles(js, (path) => (files.has(path.slice(1)) ? top : topInScripts).add(path));
+  function* readCss(css: string, base: URL): Generator<unknown, void> {
+    for (const found of readStyles(css)) {
+      if (found) uses(found.address, base, found.use === "picture" ? "media" : "code");
+      yield;
+    }
+  }
+
+  function* readJs(js: string, file: string, held: Held): Generator<unknown, void> {
+    for (const kind of readScriptFields(js)) {
+      if (kind) asks(kind, file);
+      yield;
+    }
+    for (const found of readOutsideCode(js)) {
+      const a = found && addressOf(found.address, new URL(HERE));
+      if (a?.at === "outside" && !isAllowed(a.url, ours)) (found!.loaded ? outsideFiles : outsideInScripts).add(shortUrl(a.url));
+      yield;
+    }
+    for (const path of readTopFiles(js)) {
+      if (path) topInScripts.add(path);
+      yield;
+    }
     if (js.includes("yg-waitlist")) {
       held.part = true;
       if (facts.pageKey && js.includes(facts.pageKey)) held.key = true;
     }
     if ([...ours].some((o) => js.includes(`${o}/sites.js`))) held.script = true;
-    if (!held.privacy && privacy) held.privacy = linksTo(js, privacy);
-  };
+    yield;
+    if (!held.privacy) held.privacy = linksTo(js, privacyInCode);
+  }
 
   for (const [path, data] of files) {
+    yield;
     const ext = extensionOf(path);
     const here = new URL(encodeURI(path).replace(/[?#]/g, encodeURIComponent), HERE);
     if (ext === "css") {
-      readCss(text(data), here);
+      yield* readCss(text(data), here);
       continue;
     }
     if (ext === "js" || ext === "mjs") {
-      readJs(text(data), path, inScripts);
+      yield* readJs(text(data), path, inScripts);
       continue;
     }
     const isPage = ext === "html" || ext === "htm";
@@ -192,69 +254,68 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
     if (isPage) pages.set(path, held);
     let forPhones = false;
     let scripts = false;
-    const { letters } = readTags(text(data), (t: Tag) => {
-      const kind = fieldKindOf(t);
-      if (kind) fields.add(builtLine(W.fieldIn, { field: FIELD_WORDS[kind], file: path }));
-      if (!isPage) return;
+    let hasWords = false;
+    const seen = { letters: 0 };
+    for (const t of readTags(text(data), seen, !isPage)) {
+      yield;
+      if (!t) continue;
+      const kind = fieldKind(t.name, t.attr, t.inForm);
+      if (kind) asks(kind, path);
+      if (!isPage) continue;
       const src = t.attr("src");
       const href = t.attr("href");
-      switch (t.name) {
-        case "base":
-          if (href !== undefined && base === here) base = baseOf(href, here);
-          return;
-        case "title":
-          if (path === "index.html" && title === null && !t.inSvg) title = unescapeHtml(t.text).replace(/\s+/g, " ").trim().slice(0, 200) || null;
-          return;
-        case "meta":
-          if (t.attr("name")?.toLowerCase() === "viewport" && /width/i.test(t.attr("content") ?? "")) forPhones = true;
-          return;
-        case "script": {
-          scripts = true;
-          if (src !== undefined) {
-            uses(src, base, "code");
-            const a = addressOf(src, base);
-            if (a?.at === "outside" && ours.has(a.url.origin) && a.url.pathname === "/sites.js") held.script = true;
-          } else if (/importmap/i.test(t.attr("type") ?? "")) {
-            for (const m of t.text.matchAll(/"(https?:\/\/[^"\s]{1,300})"/g)) uses(m[1]!, base, "code");
-          } else readJs(t.text, path, held);
-          return;
-        }
-        case "style":
-          readCss(t.text, base);
-          return;
-        case "link":
-          if (href === undefined || !USES_FILE.test(t.attr("rel") ?? "")) return;
-          // A tab's own picture from another site just doesn't show; a style or a script is the page's code.
-          uses(href, base, /icon/i.test(t.attr("rel") ?? "") || /^image$/i.test(t.attr("as") ?? "") ? "media" : "code");
-          return;
-        case "a":
-        case "area": {
-          if (href === undefined) return;
+      const rel = t.attr("rel") ?? "";
+      if (t.name === "base") {
+        if (href !== undefined && base === here) base = baseOf(href, here);
+      } else if (t.name === "title") {
+        if (path === "index.html" && title === null && !t.inSvg) title = titleOf(t.text);
+      } else if (t.name === "meta") {
+        if (t.attr("name")?.toLowerCase() === "viewport" && /width/i.test(t.attr("content") ?? "")) forPhones = true;
+      } else if (t.name === "script") {
+        const type = t.attr("type") ?? "";
+        const a = src === undefined ? null : addressOf(src, base);
+        const waitlists = a?.at === "outside" && ours.has(a.url.origin) && a.url.pathname === "/sites.js";
+        if (waitlists) held.script = true;
+        else if (RUNS.test(type)) scripts = true;
+        if (src !== undefined) uses(src, base, "code");
+        else if (/importmap/i.test(type)) {
+          for (const m of t.text.matchAll(/"(https?:\/\/[^"\s]{1,300})"/g)) {
+            uses(m[1]!, base, "code");
+            yield;
+          }
+        } else yield* readJs(t.text, path, held);
+      } else if (t.name === "style") yield* readCss(t.text, base);
+      else if (t.name === "link") {
+        if (href === undefined || !USES_FILE.test(rel)) continue;
+        if (ICONS.test(rel)) {
           const a = addressOf(href, base);
-          if (a?.at === "folder" && a.path && !has(a.path)) deadLinks.add(a.path);
-          else if (a?.at === "top") deadLinks.add(a.path);
-          else if (a?.at === "outside" && privacy && plainUrl(a.url.href) === privacy) held.privacy = true;
-          return;
+          if (a?.at === "top" || (a?.at === "folder" && !has(a.path))) icons.add(a.path);
+          else uses(href, base, "media");
+        } else uses(href, base, /^image$/i.test(t.attr("as") ?? "") ? "media" : "code");
+      } else if (t.name === "a" || t.name === "area") {
+        const a = href === undefined ? null : addressOf(href, base);
+        if (a?.at === "folder" && a.path && !has(a.path)) deadLinks.add(a.path);
+        else if (a?.at === "top") topLinks.add(a.path);
+        else if (a?.at === "outside" && privacy && plainUrl(a.url.href) === privacy) held.privacy = true;
+      } else if (t.name === "yg-waitlist") {
+        held.part = true;
+        if (facts.pageKey && (t.attr("page-key") ?? t.attr("key")) === facts.pageKey) held.key = true;
+      } else {
+        if (/^(?:h[1-6]|p|li)$/.test(t.name)) hasWords = true;
+        if (t.name === "img" && t.attr("alt") === undefined) noDescription.add(lastPart(src) || path);
+        if (MEDIA.has(t.name)) {
+          for (const address of [src, t.attr("poster"), t.name === "object" ? t.attr("data") : undefined]) if (address !== undefined) uses(address, base, "media");
+          for (const address of srcsetOf(t.attr("srcset") ?? "")) uses(address, base, "media");
         }
-        case "img":
-          if (t.attr("alt") === undefined) noDescription.add(lastPart(src) || path);
-          break;
-        case "yg-waitlist":
-          held.part = true;
-          if (facts.pageKey && (t.attr("page-key") ?? t.attr("key")) === facts.pageKey) held.key = true;
-          return;
+        if (t.name === "use" || t.name === "image") uses(href ?? t.attr("xlink:href") ?? "", base, "media");
+        const style = t.attr("style");
+        if (style?.includes("url(")) yield* readCss(style, base);
       }
-      if (MEDIA.has(t.name)) {
-        for (const address of [src, t.attr("poster"), t.name === "object" ? t.attr("data") : undefined]) if (address !== undefined) uses(address, base, "media");
-        for (const address of srcsetOf(t.attr("srcset") ?? "")) uses(address, base, "media");
-      }
-      if (t.name === "use" || t.name === "image") uses(href ?? t.attr("xlink:href") ?? "", base, "media");
-      const style = t.attr("style");
-      if (style?.includes("url(")) readCss(style, base);
-    });
+    }
     if (!isPage) continue;
     if (!forPhones) notForPhones.add(path);
-    if (path === "index.html" && scripts && letters < 150) drawnByScript = true;
+    // What a build tool leaves for its script to fill: next to no words, and no heading or paragraph of its own.
+    if (path === "index.html" && scripts && !hasWords && seen.letters < 150) drawnByScript = true;
   }
 
   const out: BuiltPageCheck[] = [];
@@ -268,7 +329,9 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
   if (missing.any) say("files", "stops", W.missingFiles, missing);
   if (topInScripts.any) say("files", "advice", W.topInScripts, topInScripts);
   if (!top.any && !missing.any && !topInScripts.any) say("files", "passed", W.files);
+  if (icons.any) say("files", "advice", W.icons, icons);
   if (deadLinks.any) say("files", "advice", W.deadLinks, deadLinks);
+  if (topLinks.any) say("files", "advice", W.topLinks, topLinks);
 
   // The waitlist, its key and its script have to meet on one page.
   const withWaitlist = [...pages.values()].map((p) => ({ part: p.part || inScripts.part, key: p.key || inScripts.key, script: p.script || inScripts.script })).filter((p) => p.part);
@@ -283,7 +346,8 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
   else say("privacy", "passed", W.privacy);
 
   if (fields.any) say("own_form", "stops", W.ownForm, fields);
-  else say("own_form", "passed", W.noOwnForm);
+  if (textFields.any) say("own_form", "advice", W.ownText, textFields);
+  if (!fields.any && !textFields.any) say("own_form", "passed", W.noOwnForm);
 
   if (outsideFiles.any) say("outside_files", "stops", W.outsideFiles, outsideFiles);
   if (outsideInScripts.any) say("outside_files", "advice", W.outsideInScripts, outsideInScripts);
@@ -310,8 +374,10 @@ const newHeld = (): Held => ({ part: false, key: false, script: false, privacy: 
 
 const MEDIA = new Set(["img", "source", "video", "audio", "track", "embed", "object", "iframe", "input"]);
 
-function fieldKindOf(t: Tag): FieldKind | null {
-  return fieldKind(t.name, t.attr, t.inForm);
+/** A title as its tab shows it, 200 characters at most, never half of one. */
+function titleOf(held: string): string | null {
+  const words = unescapeHtml(held.slice(0, 5_000)).replace(/\s+/g, " ").trim();
+  return [...words].slice(0, 200).join("").trim() || null;
 }
 
 function lastPart(src: string | undefined): string {
@@ -333,12 +399,16 @@ function isAllowed(url: URL, ours: ReadonlySet<string>): boolean {
   return url.protocol === "https:" && (url.host === "www.google.com" || url.host === "www.gstatic.com") && url.pathname.startsWith("/recaptcha/");
 }
 
-/** Whether a script's text holds the privacy policy's address, whole and from its start. */
-function linksTo(js: string, plain: string): boolean {
-  const source = js.includes("\\/") ? js.replace(/\\\//g, "/") : js;
-  for (let i = source.indexOf(plain); i >= 0; i = source.indexOf(plain, i + 1)) {
-    const starts = source.slice(i - 2, i) === "//" || source.slice(Math.max(0, i - 6), i) === "//www.";
-    if (starts && /^\/?["'`#?\\]/.test(source.slice(i + plain.length, i + plain.length + 2))) return true;
-  }
-  return false;
+/** Whether a script's text holds the privacy policy's address in one of its forms, whole and from its start. */
+function linksTo(js: string, forms: readonly string[]): boolean {
+  let source = js.includes("\\/") ? js.replaceAll("\\/", "/") : js;
+  // A build tool may write a letter outside English as its number.
+  if (forms.length > 1 && /\\[xu]/.test(source)) source = source.replace(/\\x([0-9a-f]{2})|\\u([0-9a-f]{4})/gi, (_all, x?: string, u?: string) => String.fromCharCode(parseInt((x ?? u)!, 16)));
+  return forms.some((plain) => {
+    for (let i = source.indexOf(plain); i >= 0; i = source.indexOf(plain, i + 1)) {
+      const starts = source.slice(i - 2, i) === "//" || source.slice(Math.max(0, i - 6), i) === "//www.";
+      if (starts && /^\/?(?:["'`#?\\>)\s]|$)/.test(source.slice(i + plain.length, i + plain.length + 2))) return true;
+    }
+    return false;
+  });
 }

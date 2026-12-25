@@ -641,7 +641,7 @@ function ArticlesLearned() {
           About 1 article in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. Rules your team
           set with Edit or kept with {ARTICLE_KEEP} are always used, and so are all rules when{" "}
           <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
-          If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {ARTICLE_KEEP}.
+          If the rules read worse, a Go back card waits in <Open href="/admin/approvals">Review</Open>: Go back, or {ARTICLE_KEEP}.
         </li>
         <li>
           The rules show on <Open href="/admin/brand-kit/voice#learned-articles">Brand › Brand voice</Open>, under the voice.

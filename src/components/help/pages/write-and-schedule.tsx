@@ -1071,7 +1071,7 @@ function AnglesLearned() {
           another keeps the same side while the piece is about the same thing. Rules your team set with Edit or kept with{" "}
           {ANGLE_KEEP} are always used, and so are all rules when <strong>Help check that learning works</strong> is off in{" "}
           <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
-          <Open href="/admin/review">Review</Open>: Go back, or {ANGLE_KEEP}.
+          <Open href="/admin/approvals">Review</Open>: Go back, or {ANGLE_KEEP}.
         </li>
         <li>
           The rules show on <Open href="/admin/brand-kit/voice#learned-angles">Brand › Brand voice</Open>, under the voice. Admins can

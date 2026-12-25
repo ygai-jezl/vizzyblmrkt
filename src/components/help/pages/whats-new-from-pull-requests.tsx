@@ -354,7 +354,7 @@ function WhatsNewLearned() {
           same side until a draft is approved, and a draft you decline counts as not used. Rules your team set with Edit or kept with{" "}
           {WHATS_NEW_KEEP} are always used, and so are all rules when <strong>Help check that learning works</strong> is off in{" "}
           <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
-          <Open href="/admin/review">Review</Open>: Go back, or {WHATS_NEW_KEEP}.
+          <Open href="/admin/approvals">Review</Open>: Go back, or {WHATS_NEW_KEEP}.
         </li>
         <li>
           The rules show under {W.title} on the <strong>Settings</strong> tab of each product with What&apos;s new on, in{" "}
@@ -404,7 +404,7 @@ function TicksLearned() {
           same side until a draft is approved. Rules your team set with Edit or kept with {WHATS_NEW_PICKS_KEEP} are always used, and
           so are all rules when <strong>Help check that learning works</strong> is off in{" "}
           <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
-          <Open href="/admin/review">Review</Open>: Go back, or {WHATS_NEW_PICKS_KEEP}.
+          <Open href="/admin/approvals">Review</Open>: Go back, or {WHATS_NEW_PICKS_KEEP}.
         </li>
         <li>
           The rules show under {W.title} on the <strong>Settings</strong> tab of each product with What&apos;s new on, in{" "}

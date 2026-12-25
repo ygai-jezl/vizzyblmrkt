@@ -1236,7 +1236,7 @@ function WorkLearned() {
           On about 1 day in 20 for each person, Vizzy writes without what it learned, so YouGrow can check that learning helps.
           Rules your team set with Edit or kept with {WORK_KEEP} are always used, and so are all rules when{" "}
           <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
-          If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {WORK_KEEP}.
+          If the rules read worse, a Go back card waits in <Open href="/admin/approvals">Review</Open>: Go back, or {WORK_KEEP}.
         </li>
         <li>
           The rules show at the foot of <Open href="/admin/work">Work</Open>&apos;s Tasks page. Admins can Undo, Edit the rules (set

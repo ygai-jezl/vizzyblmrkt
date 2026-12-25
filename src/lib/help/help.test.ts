@@ -557,6 +557,15 @@ describe("the help pages", () => {
     }
   });
 
+  // Read from the source, so a section only a switch shows is checked too: the pages above are drawn with every switch off.
+  it("link only to app pages that exist in the sections a switch shows", () => {
+    for (const file of sourceFiles(join(SRC, "components/help/pages"))) {
+      for (const [, href] of readFileSync(file, "utf8").matchAll(/href="(\/admin[^"]*)"/g)) {
+        expect(adminRouteExists(href!), `${file.slice(SRC.length + 1)} links to ${href}`).toBe(true);
+      }
+    }
+  });
+
   it("quote only messages the app really shows", () => {
     for (const { page, els } of pages) {
       for (const el of els.filter((e) => e.type === Messages)) {

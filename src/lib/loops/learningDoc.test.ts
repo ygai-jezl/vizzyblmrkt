@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CallSites } from "./callSites";
 import { kindLabel, learningCounts, renderLearningSection } from "./learningDoc";
-import { counted, gap, LOOPS, none, own, type Decision, type LoopKind } from "./registry";
+import { counted, gap, learns, LOOPS, none, own, type Decision, type LoopKind } from "./registry";
 
 /** Every kind with no call site, plus a few made in made-up files. */
 const empty = Object.fromEntries(Object.keys(LOOPS).map((k) => [k, []])) as unknown as CallSites;
@@ -45,6 +45,13 @@ describe("the Learning section", () => {
     const counting = { notes_rest: counted("IMAGE_STYLE_VERSIONS_ENABLED", "Hearth Bakery's team is offered what it keeps picking.") } as unknown as Readonly<Record<LoopKind, Decision>>;
     expect(learningCounts(sites, counting).kinds).toEqual({ learns: 1, fleet: 0, own: 0, gap: 0, none: 0 });
     expect(renderLearningSection(sites, counting).join("\n")).toContain("- `notes_rest` (rule, Notes rest), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns by counting what people pick. Hearth Bakery's team is offered what it keeps picking.");
+  });
+
+  it("says where a line learns behind a second switch too", () => {
+    const two = { content_write: learns("BLOG_EDITS_LEARNING_ENABLED", "edits", ["hearth_post"], { also: [{ switch: "ANGLE_LEARNING_ENABLED", scopes: ["hearth_pick"] }] }) } as unknown as Readonly<Record<LoopKind, Decision>>;
+    expect(renderLearningSection(sites, two).join("\n")).toContain(
+      "- `content_write` (AI purpose, Writing posts), behind `BLOG_EDITS_LEARNING_ENABLED`: learns from edits in `hearth_post`, checked by `editShare` and guarded by `unusedShare`. Behind `ANGLE_LEARNING_ENABLED`, it learns in `hearth_pick` too, checked the same way.",
+    );
   });
 
   it("names each group of kinds plainly", () => {

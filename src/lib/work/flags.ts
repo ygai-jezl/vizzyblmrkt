@@ -35,6 +35,16 @@ export function isWorkDraftLearningOn(): boolean {
 }
 
 /**
+ * Decision learning (WORK_DECISION_LEARNING_ENABLED, Work task 54): learnings from the decisions
+ * Vizzy drafted where the team overruled its pick, which Vizzy reads with get_work and follows when
+ * it picks again. It needs Vizzy's Work tools and LOOPS_ENABLED, as Work draft learning does, and
+ * not that switch. Off: Vizzy picks as before.
+ */
+export function isWorkDecisionLearningOn(): boolean {
+  return isWorkVizzyEnabled() && isLoopsEnabled() && LOOP_SWITCHES.WORK_DECISION_LEARNING_ENABLED();
+}
+
+/**
  * Kind of win learning (WORK_KIND_LEARNING_ENABLED, Work task 54): where Work's rule suggests a kind
  * of win and the team keeps setting another for tasks like it, that one is suggested, with the count
  * beside it. Counted from the choices picks keep, with no model. Off: the rule suggests as before.

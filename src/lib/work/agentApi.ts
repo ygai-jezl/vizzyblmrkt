@@ -176,9 +176,9 @@ async function workLearned(ctx: TenantContext, today: string, stamps: boolean, d
  * LOOPS_ENABLED off, `{ unstamped: "loops_off" }`, which no record keeps.
  */
 async function workStamp(ctx: TenantContext, scope: DraftScope | "work_decision", sent: string | undefined, deps: WorkDeps): Promise<{ made: Made; refused: StampRefusal | null }> {
-  if (scope === "work_decision" || !isWorkDraftLearningOn()) return { made: (await learnedFor(ctx, "vizzy_chat", { scope, by: "vizzy" })).stamp, refused: null };
   const now = nowOf(deps);
   const db = deps.regionDb?.(ctx.region);
+  if (scope === "work_decision" || !isWorkDraftLearningOn()) return { made: (await learnedFor(ctx, "vizzy_chat", { scope, by: "vizzy" }, { now, ...(db ? { db } : {}) })).stamp, refused: null };
   const notReached = (refused: StampRefusal | null = null) => ({ made: notReachedStamp("vizzy_chat", { scope, by: "vizzy" }, { now }), refused });
   if (sent === undefined) return notReached();
   let checked: VerifiedStamp;

@@ -159,8 +159,9 @@ describe("the Work edit loop", () => {
     expect(WORK_EDIT_LOOP.scopes).toEqual(["work_task", "work_log"]);
     for (const s of WORK_EDIT_LOOP.scopes) expect(editLoopOfScope(s)).toBe(WORK_EDIT_LOOP);
     expect(editLoopOfKind("vizzy_chat")).toBe(WORK_EDIT_LOOP);
-    // A decision Vizzy drafts is a pick, not words: no loop learns from it.
-    expect(editLoopOfScope("work_decision")).toBeNull();
+    // A decision Vizzy drafts is a pick, not words: a loop of its own learns from it (workDecision.test.ts).
+    expect(WORK_EDIT_LOOP.scopes).not.toContain("work_decision");
+    expect(editLoopOfScope("work_decision")).not.toBe(WORK_EDIT_LOOP);
   });
 
   it("is on only with Work, Vizzy's Work tools, the loops and its own switch all on", () => {

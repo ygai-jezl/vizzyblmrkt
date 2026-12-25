@@ -38,7 +38,8 @@ export function kindLabel(kind: LoopKind): string {
 function detail(d: Decision): string {
   if ("loop" in d) {
     const l = d.loop;
-    return `, behind ${code(l.switch)}: learns from ${l.learner} in ${l.scopes.map(code).join(", ")}, checked by ${code(l.check)} and guarded by ${code(l.guard)}.`;
+    const also = (l.also ?? []).map((a) => ` Behind ${code(a.switch)}, it learns in ${a.scopes.map(code).join(", ")} too, checked the same way.`).join("");
+    return `, behind ${code(l.switch)}: learns from ${l.learner} in ${l.scopes.map(code).join(", ")}, checked by ${code(l.check)} and guarded by ${code(l.guard)}.${also}`;
   }
   if ("counted" in d) return `, behind ${code(d.counted.switch)}: learns by counting what people pick. ${d.how}`;
   if ("fleet" in d) return `, checked by ${code(d.check)} and guarded by ${code(d.guard)}. ${d.fleet}`;

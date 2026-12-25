@@ -1,8 +1,6 @@
 import { changedWords } from "@/lib/content/editMeasures";
 import { getAgentAction, listRecentAgentActionsKept } from "@/lib/ontology/agentActions";
 import { LEARN_MIN_WORDS, PAIRS_READ_MAX } from "@/lib/raise/said/introPairs";
-import { A_TEAM_MEMBER, teamMembersNow } from "@/lib/team/names";
-import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isAgentActionId, type AgentAction } from "@/lib/types/agentAction";
 import { logDraftOf, WORK_LOG_DRAFT_ACTION } from "@/lib/work/draft";
@@ -13,6 +11,7 @@ import { LOOP_RULES, WORK_SCOPES, type WorkScope } from "../registry";
 import { articleNames, articleNamesSomeone, changedPassages, shownArticle, type ArticleNames } from "./articleText";
 import { brandMapOf, brandTermsOf } from "./brandTerms";
 import { WORK_FACTS } from "./facts";
+import { teamNames } from "./teamNames";
 import type { EditEvidence, EditLoop, EditPair, PreparedPairs } from "./types";
 
 /**
@@ -107,24 +106,16 @@ async function readChanged(ctx: TenantContext, scope: WorkScope, db?: FirestoreL
   return teach(rows.map((a) => workPairOf(a, scope)));
 }
 
-/** The most team members whose names one learn reads, as teamMembersNow reads at most 100; the drafts' own people come first. */
-const TEAM_MAX = 100;
-
-/**
- * The brand's team by name: everyone with a membership row, and whoever added or saved these
- * drafts. A read that fails throws, so the learner tries again rather than learning with fewer
- * names known.
- */
-async function teamNames(ctx: TenantContext, pairs: readonly WorkPair[], db?: FirestoreLike): Promise<string[]> {
-  const rows = await forTenant(ctx, db).members.find({ limit: TEAM_MAX });
-  const team = await teamMembersNow(ctx, [...pairs.map((p) => p.by), ...rows.map((r) => r.userId)], { ...(db ? { db } : {}), addresses: false });
-  if (!team) throw new Error("team_names_unread");
-  return Object.values(team.names).filter((n) => n !== A_TEAM_MEMBER);
-}
-
 /** The names for these pairs: the brand map's stay, the team's go as [person], and every other name goes. A failed read throws, so the learner tries again. */
 async function namesFor(ctx: TenantContext, pairs: readonly WorkPair[], db?: FirestoreLike): Promise<ArticleNames> {
-  const [map, team] = await Promise.all([brandMapOf(ctx, db), teamNames(ctx, pairs, db)]);
+  const [map, team] = await Promise.all([
+    brandMapOf(ctx, db),
+    teamNames(
+      ctx,
+      pairs.map((p) => p.by),
+      db,
+    ),
+  ]);
   return articleNames(
     pairs.flatMap((p) => [p.original, p.final]),
     brandTermsOf(map),

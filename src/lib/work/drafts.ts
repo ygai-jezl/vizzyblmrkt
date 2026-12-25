@@ -17,6 +17,7 @@ import {
   logDraftOf,
   LogDraftSchema,
   optionOf,
+  questionKey,
   WORK_DECISION_DRAFT_ACTION,
   WORK_LOG_DRAFT_ACTION,
   type DecisionDraft,
@@ -238,12 +239,6 @@ export async function draftWorkDecision(scope: WorkScope, input: unknown, deps: 
   if (drafted.ok && chat) await setAsideAnswered(scope, drafted.value.action.id, draft.data, deps);
   return drafted;
 }
-
-/** The same question with the same options, whatever their order, case or spacing. */
-const questionKey = (d: Pick<DecisionDraft, "taskId" | "question" | "options">): string => {
-  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-  return JSON.stringify([d.taskId, norm(d.question), d.options.map((o) => norm(o.label)).sort()]);
-};
 
 /**
  * The person answered in chat, so what their agents drafted earlier on the same question is set

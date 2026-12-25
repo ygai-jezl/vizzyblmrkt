@@ -2,6 +2,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { FIELD_VALUES_KEY, type AgentAction } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
 import { countSignals, type CountDeps, type CountedSignal } from "./count";
+import { WORK_DECISION_SCOPES } from "./registry";
 
 /**
  * What a person's decision on a made thing counts (learning loops step 5, 4.4 of the plan for
@@ -38,7 +39,7 @@ function fieldValues(part: Record<string, unknown> | null | undefined): unknown 
 const WORD_FIELDS: Readonly<Record<string, readonly string[]>> = { work_task: ["title", "description"], work_log: ["workstream", "note"] };
 
 /** The scope of a decision Vizzy drafts for a task: what a person chose is a pick, not words. */
-const DECISION_SCOPE = "work_decision";
+const DECISION_SCOPE = WORK_DECISION_SCOPES[0];
 
 /** Whether an acted result says a person changed the draft first: the agent record's `true`, or Work's list of the fields they changed (only words, in a scope WORD_FIELDS names). */
 function editedFirst(result: Record<string, unknown> | null | undefined, scope: string | null): boolean {

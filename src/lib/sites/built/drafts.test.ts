@@ -1,0 +1,113 @@
+import { strToU8 } from "fflate";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TenantContext } from "@/lib/tenant";
+import { FakeBuiltPageStore } from "@/lib/tenant/testing/fakeBuiltPageStore";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { Tenant } from "@/lib/types/tenant";
+import { checkPage, draftNow, getBuiltPage, passForDraft, saveDraft, type BuiltDeps } from "./drafts";
+import { passHash } from "./pass";
+import { PAGES_AT_ONCE, takeRoom } from "./room";
+import type { PageFiles } from "./unpack";
+
+// A draft's checks as they are now: run again when what they read from the brand has changed.
+
+const T0 = "2026-06-01T10:00:00.000Z";
+const ORIGIN = "https://app.example";
+const ctx: TenantContext = { tenantId: "ten_a", region: "eu", userId: "uid_nina", role: "admin", source: "idtoken" };
+const other: TenantContext = { ...ctx, tenantId: "ten_b" };
+const brand = (privacyPolicyUrl: string) => ({ id: "ten_a", emailSenderConfig: { privacyPolicyUrl } }) as unknown as Tenant;
+const HTML = `<!doctype html><meta name="viewport" content="width=device-width"><title>Fern club</title><script src="${ORIGIN}/sites.js"></script><yg-waitlist key="pk_a"></yg-waitlist><a href="https://ferns.example/privacy">Privacy</a>`;
+const page: PageFiles = { files: new Map([["index.html", strToU8(HTML)]]), bytes: HTML.length, leftOut: [] };
+
+let db: FakeFirestore;
+let store: FakeBuiltPageStore;
+let deps: BuiltDeps;
+const rec = async () => (await getBuiltPage(ctx, "fern", deps))!;
+const stops = (d: { checks: Array<{ code: string; result: string }> }) => d.checks.filter((c) => c.result === "stops").map((c) => c.code);
+
+async function saved(b = brand("https://ferns.example/privacy")) {
+  const pass = (await passForDraft(ctx, { id: "fern" }, "k1", deps))!;
+  const checked = await checkPage(ctx, b, "fern", page.files, ORIGIN, deps);
+  return (await saveDraft(ctx, "fern", { hash: passHash(pass.pass), page, checked, by: "uid_nina", app: "claude_code" }, deps))!;
+}
+
+beforeEach(() => {
+  vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "a-test-signing-key");
+  vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "");
+  db = new FakeFirestore();
+  store = new FakeBuiltPageStore();
+  deps = { db, builtPages: store, now: () => new Date(T0) };
+  db.seed("launch_page_keys", "fern", { tenantId: "ten_a", campaignId: "fern", keyId: "pk_a", createdBy: null, createdAt: T0, updatedAt: T0, replacedAt: null, replacedBy: null });
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("a draft's checks", () => {
+  it("come back as they were saved while nothing they read has changed, with no file read", async () => {
+    const draft = await saved();
+    expect(stops(draft)).toEqual([]);
+    const read = vi.spyOn(store, "read");
+    expect(await draftNow(ctx, brand("https://ferns.example/privacy"), await rec(), ORIGIN, deps)).toEqual({ draft, old: null });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("run again once the brand's privacy link or the idea's page key changes, and are kept", async () => {
+    await saved();
+    const moved = await draftNow(ctx, brand("https://ferns.example/new-privacy"), await rec(), ORIGIN, deps);
+    expect([moved.old, stops(moved.draft!)]).toEqual([null, ["privacy"]]);
+    expect((await rec()).draft).toEqual(moved.draft);
+    db.seed("launch_page_keys", "fern", { ...db.raw("launch_page_keys", "fern")!, keyId: "pk_b" });
+    expect(stops((await draftNow(ctx, brand("https://ferns.example/privacy"), await rec(), ORIGIN, deps)).draft!)).toEqual(["waitlist"]);
+  });
+
+  it("say they may be old when they can't run again: storage down, files gone, or no room", async () => {
+    const draft = await saved();
+    const now = brand("https://ferns.example/new-privacy");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    store.failIn.add("eu");
+    expect(await draftNow(ctx, now, await rec(), ORIGIN, deps)).toEqual({ draft, old: "not_now" });
+    store.failIn.clear();
+    const places = Array.from({ length: PAGES_AT_ONCE }, () => takeRoom()!);
+    expect(takeRoom()).toBeNull();
+    expect(await draftNow(ctx, now, await rec(), ORIGIN, deps)).toEqual({ draft, old: "not_now" });
+    // A place given back twice is one place.
+    for (const back of [...places, ...places]) back();
+    store.zips.clear();
+    expect(await draftNow(ctx, now, await rec(), ORIGIN, deps)).toEqual({ draft, old: "files_gone" });
+    expect((await rec()).draft).toEqual(draft);
+  });
+
+  it("never land on a newer draft that was saved in the meantime", async () => {
+    await saved();
+    const before = await rec();
+    vi.spyOn(store, "read").mockImplementationOnce(async (o, id) => {
+      const zip = store.zips.get(`eu/p/ten_a/fern/${id}.zip`)!;
+      await saved(brand("https://ferns.example/new-privacy"));
+      return o.tenantId === "ten_a" ? zip : null;
+    });
+    await draftNow(ctx, brand("https://ferns.example/third"), before, ORIGIN, deps);
+    const after = await rec();
+    expect(after.draft!.id).not.toBe(before.draft!.id);
+    expect(after.draft!.checkedAgainst).toBe((await checkPage(ctx, brand("https://ferns.example/new-privacy"), "fern", page.files, ORIGIN, deps)).checkedAgainst);
+  });
+
+  it("have nothing to say before a draft is saved", async () => {
+    await passForDraft(ctx, { id: "fern" }, "k1", deps);
+    expect(await draftNow(ctx, null, await rec(), ORIGIN, deps)).toEqual({ draft: null, old: null });
+    expect(await draftNow(ctx, null, null, ORIGIN, deps)).toEqual({ draft: null, old: null });
+  });
+});
+
+describe("another brand", () => {
+  it("can't read a draft, take over its idea's record or use its pass", async () => {
+    const pass = (await passForDraft(ctx, { id: "fern" }, "k1", deps))!;
+    expect(await getBuiltPage(other, "fern", deps)).toBeNull();
+    await expect(passForDraft(other, { id: "fern" }, "k2", deps)).rejects.toThrow(/refusing to overwrite/);
+    const checked = { title: null, checks: [], checkedAgainst: "" };
+    expect(await saveDraft(other, "fern", { hash: passHash(pass.pass), page, checked, by: null, app: null }, deps)).toBeNull();
+    expect(store.zips.size).toBe(0);
+    expect((await rec()).upload!.keyId).toBe("k1");
+  });
+});

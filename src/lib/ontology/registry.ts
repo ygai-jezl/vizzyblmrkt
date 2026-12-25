@@ -353,7 +353,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.",
     place: "idea",
     status: "built",
-    madeBy: [],
+    madeBy: ["built_page_checks"],
     home: "brand",
     personal: "team",
     stores: [

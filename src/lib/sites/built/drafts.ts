@@ -1,10 +1,15 @@
 import { forTenant, newBuiltDraftId, builtPageStoreOf, type BuiltPageOwner, type BuiltPageStores, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import type { BuiltPage, BuiltPageDraft } from "@/lib/types/builtPage";
+import type { BuiltPage, BuiltPageCheckResult, BuiltPageDraft } from "@/lib/types/builtPage";
 import type { Campaign } from "@/lib/types/campaign";
+import type { Tenant } from "@/lib/types/tenant";
 import type { WorkKeyApp } from "@/lib/work/types";
+import { checkFacts } from "./brand";
+import { checkBuiltPage, factsFingerprint } from "./checks";
 import { canMakeUploadPass, makeUploadPass, sameHash } from "./pass";
-import { packPage, type PageFiles } from "./unpack";
+import { takeRoom } from "./room";
+import { packPage, unpackPage, type PageFiles } from "./unpack";
+import { sizeWords } from "./words";
 
 /**
  * An idea's draft of a page built in an editor (Work task 28): the pass that lets one upload in,
@@ -59,6 +64,51 @@ export function passStillWorks(page: BuiltPage | null, hash: string, now: Date):
 
 /** What the checks found in a page, and what they read from the brand to find it. */
 export type Checked = Pick<BuiltPageDraft, "title" | "checks" | "checkedAgainst">;
+
+/** Run the checks on a page's files, with what they read from the brand now. */
+export async function checkPage(ctx: TenantContext, brand: Tenant | null, campaignId: string, files: ReadonlyMap<string, Uint8Array>, origin: string, deps: Pick<BuiltDeps, "db"> = {}): Promise<Checked> {
+  const facts = await checkFacts(ctx, brand, campaignId, origin, deps);
+  return { ...checkBuiltPage(files, facts), checkedAgainst: factsFingerprint(facts) };
+}
+
+/** Why a draft's checks may be out of date: its files aren't there any more, or they couldn't be run again now. */
+export type ChecksOld = "files_gone" | "not_now";
+
+/**
+ * The idea's draft with its checks as they are now. They ran when it was saved; once the brand's
+ * privacy link, the idea's page key or the checks themselves have changed since, they run again on
+ * the stored files and are kept. When that can't be done, the draft comes back as it was with why,
+ * so whoever reads it is told rather than shown an old pass.
+ */
+export async function draftNow(ctx: TenantContext, brand: Tenant | null, page: BuiltPage | null, origin: string, deps: BuiltDeps = {}): Promise<{ draft: BuiltPageDraft | null; old: ChecksOld | null }> {
+  const draft = page?.draft ?? null;
+  if (!page || !draft) return { draft: null, old: null };
+  let giveBack: (() => void) | null = null;
+  try {
+    const against = factsFingerprint(await checkFacts(ctx, brand, page.campaignId, origin, deps));
+    if (against === draft.checkedAgainst) return { draft, old: null };
+    giveBack = takeRoom();
+    if (!giveBack) return { draft, old: "not_now" };
+    const zip = await builtPageStoreOf(deps).read(ownerOf(ctx, page.campaignId), draft.id);
+    const opened = zip ? unpackPage(zip) : null;
+    if (!opened?.ok) return { draft, old: "files_gone" };
+    const checked = await checkPage(ctx, brand, page.campaignId, opened.page.files, origin, deps);
+    // Kept only while this is still the draft: a newer one has checks of its own.
+    await forTenant(ctx, deps.db).builtPages.claim(page.campaignId, (current) => (current.draft?.id === draft.id ? { draft: { ...current.draft, ...checked } } : null));
+    return { draft: { ...draft, ...checked }, old: null };
+  } catch (err) {
+    console.warn(JSON.stringify({ severity: "WARNING", message: "[built_pages] checks not run again", tenantId: ctx.tenantId, campaignId: page.campaignId, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
+    return { draft, old: "not_now" };
+  } finally {
+    giveBack?.();
+  }
+}
+
+/** A draft as an editor's agent reads it: how big it is, and what the checks found, by what it means for going live. */
+export function draftAnswer(draft: BuiltPageDraft): Record<string, unknown> {
+  const of = (result: BuiltPageCheckResult) => draft.checks.filter((c) => c.result === result).map((c) => c.message);
+  return { title: draft.title, files: draft.files.length, size: sizeWords(draft.bytes), stops: of("stops"), advice: of("advice"), cantCheck: of("unchecked"), passed: of("passed") };
+}
 
 /**
  * Keep the files as the idea's draft and use up the pass. Null when the pass stopped working in the

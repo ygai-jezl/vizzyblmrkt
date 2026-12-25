@@ -1,6 +1,7 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import { place } from "@/lib/nav/places";
 import { FakeBuiltPageStore } from "@/lib/tenant/testing/fakeBuiltPageStore";
 import { BUILT_PAGE_LIMITS } from "@/lib/types/builtPage";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
@@ -10,8 +11,9 @@ import { storedConnection, storedKey } from "@/lib/work/testing/keys";
 import { makeWorld, PRIYA, T0, type World } from "@/lib/work/testing/world";
 import { getBuiltPage, passForDraft } from "./drafts";
 import { unpackPage } from "./unpack";
-import { handleDraftUpload, UPLOAD_LIMIT, UPLOADS_AT_ONCE, type UploadDeps } from "./upload";
-import { UPLOAD_WORDS } from "./words";
+import { PAGES_AT_ONCE } from "./room";
+import { handleDraftUpload, UPLOAD_LIMIT, type UploadDeps } from "./upload";
+import { CHECK_WORDS, SAVED_WORDS, UPLOAD_WORDS } from "./words";
 
 // The door an editor sends a built page through, on the made up Work world: Nina's key for Lumen
 // Notes asks for the pass, and the door takes one page with it.
@@ -42,6 +44,7 @@ beforeEach(async () => {
   for (const k of ON) vi.stubEnv(k, "true");
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "a-test-signing-key");
   vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+  vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "");
   clock = Date.now();
   w = makeWorld(new Date(clock).toISOString());
   w.us.seed("campaigns", "spring", { tenantId: LUMEN_US, waitlistName: "Offline notes", createdAt: T0, archivedAt: null });
@@ -62,13 +65,21 @@ describe("sending a built page", () => {
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
     const body = await json(r);
-    expect(body).toMatchObject({ saved: true, idea: "spring", name: "Offline notes", files: 2, leftOut: [".DS_Store", "app.js.map"] });
+    expect(body).toMatchObject({ saved: true, idea: "spring", name: "Offline notes", title: "Offline notes", files: 2, size: "1 KB", leftOut: [".DS_Store", "app.js.map"] });
     const kept = (await page())!;
     expect(kept).toMatchObject({ tenantId: LUMEN_US, campaignId: "spring", upload: null });
     expect(kept.draft).toMatchObject({ savedBy: NINA, savedWith: "claude_code", files: [{ path: "assets/app.js", bytes: 1 }, { path: "index.html", bytes: 43 }], bytes: 44 });
     expect([...store.zips.keys()]).toEqual([`us/p/${LUMEN_US}/spring/${kept.draft!.id}.zip`]);
     const zip = unpackPage([...store.zips.values()][0]!);
     expect(zip.ok && [...zip.page.files.keys()]).toEqual(["assets/app.js", "index.html"]);
+  });
+
+  it("answers with what the checks found, stops first, and what to do next", async () => {
+    const body = await json(await send(await pass()));
+    expect(body.stops).toEqual([CHECK_WORDS.noPageKey, CHECK_WORDS.noPolicy.replace("{place}", place("sending").label)]);
+    expect(body.cantCheck).toContain(CHECK_WORDS.contrast);
+    expect(body.next).toBe(SAVED_WORDS.fixStops);
+    expect((await page())!.draft!.checks.filter((c) => c.result === "stops").map((c) => c.message)).toEqual(body.stops);
   });
 
   it("writes one log line with ids and sizes, never the pass or a file's name", async () => {
@@ -236,7 +247,7 @@ describe("what the door refuses", () => {
     };
     vi.spyOn(console, "error").mockImplementation(() => {});
     const p = await pass();
-    const held = Array.from({ length: UPLOADS_AT_ONCE }, () => send(p));
+    const held = Array.from({ length: PAGES_AT_ONCE }, () => send(p));
     await vi.waitFor(async () => expect((await send(p)).status).toBe(503));
     const busy = await send(p);
     expect([(await json(busy)).error, busy.headers.get("retry-after")]).toEqual(["busy", "5"]);

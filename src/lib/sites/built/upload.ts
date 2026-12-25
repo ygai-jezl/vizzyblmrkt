@@ -1,5 +1,6 @@
 import { readRequestBytesCapped } from "@/lib/http/readBody";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
+import { lookOriginFrom } from "@/lib/looks/view";
 import { forTenant, isRateLimited, organisationIdFor, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import { BUILT_PAGE_LIMITS } from "@/lib/types/builtPage";
 import type { Tenant } from "@/lib/types/tenant";
@@ -8,9 +9,10 @@ import { keyAccessOf, type WorkKeyHttpDeps } from "@/lib/work/keys/http";
 import type { WorkKey } from "@/lib/work/keys/types";
 import { isSitesHostingEnabled } from "../flags";
 import { tenantMayHost } from "./access";
-import { cannotSave, getBuiltPage, passStillWorks, saveDraft, type BuiltDeps, type Checked } from "./drafts";
+import { cannotSave, checkPage, draftAnswer, getBuiltPage, passStillWorks, saveDraft, type BuiltDeps } from "./drafts";
 import { readUploadPass } from "./pass";
-import { unpackPage, type PageFiles } from "./unpack";
+import { takeRoom } from "./room";
+import { unpackPage } from "./unpack";
 import { builtLine, SAVED_WORDS, UNPACK_WORDS, UPLOAD_WORDS as W } from "./words";
 
 /**
@@ -33,19 +35,15 @@ import { builtLine, SAVED_WORDS, UNPACK_WORDS, UPLOAD_WORDS as W } from "./words
  */
 
 export interface UploadDeps extends WorkKeyHttpDeps, BuiltDeps {
-  /** What the checks find in a page (checks.ts through checkRunner.ts; tests pass their own). */
-  check?: (ctx: TenantContext, brand: Tenant, campaignId: string, page: PageFiles) => Promise<Checked>;
+  /** Runs the checks on a page (tests pass their own). */
+  check?: typeof checkPage;
 }
 
 /** A brand's uploads: far more than anyone builds, few enough that a loop can't keep the app busy. */
 export const UPLOAD_LIMIT: RateLimitConfig = { prefix: "site_draft_upload", burstLimit: 10, hourlyLimit: 120 };
-/** How many are held in memory at once on one server. */
-export const UPLOADS_AT_ONCE = 3;
 /** How long a zip may take to arrive. */
 const ARRIVES_WITHIN_MS = 120_000;
 const RETRY_SECONDS = 5;
-
-let open = 0;
 
 type Said = { status: number; error: string; message: string; retryAfter?: number };
 
@@ -54,8 +52,6 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 }
 
 const say = (status: number, error: string, message: string, retryAfter?: number): Said => ({ status, error, message, ...(retryAfter ? { retryAfter } : {}) });
-
-const noChecks = async (): Promise<Checked> => ({ title: null, checks: [], checkedAgainst: "" });
 
 /** The pass, to the brand and the idea it lets one page in for, or why not: steps 2 to 5. */
 async function letIn(req: Request, now: Date, deps: UploadDeps): Promise<{ ok: true; ctx: TenantContext; brand: Tenant; key: WorkKey; campaignId: string; name: string; hash: string } | { ok: false; said: Said; tenantId?: string }> {
@@ -115,8 +111,8 @@ async function take(req: Request, deps: UploadDeps, line: Record<string, unknown
   Object.assign(line, { tenantId: ctx.tenantId, campaignId, organisationId: brand.organisationId ?? organisationIdFor(brand.id), app: key.app });
   const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
   if (await limit(`tenant:${ctx.tenantId}`, UPLOAD_LIMIT)) return { said: say(429, "too_many", W.tooMany, 60) };
-  if (open >= UPLOADS_AT_ONCE) return { said: say(503, "busy", W.busy, RETRY_SECONDS) };
-  open += 1;
+  const giveBack = takeRoom();
+  if (!giveBack) return { said: say(503, "busy", W.busy, RETRY_SECONDS) };
   try {
     const sent = await readRequestBytesCapped(req, { maxBytes: BUILT_PAGE_LIMITS.zipBytes, withinMs: ARRIVES_WITHIN_MS });
     if (!sent.ok) return { said: { too_big: say(413, "too_big", W.tooBig), too_slow: say(408, "too_slow", W.tooSlow), cut_short: say(400, "cut_short", W.cutShort) }[sent.why] };
@@ -125,21 +121,22 @@ async function take(req: Request, deps: UploadDeps, line: Record<string, unknown
     if (!unpacked.ok) return { said: say(422, unpacked.problem, builtLine(UNPACK_WORDS[unpacked.problem], { name: unpacked.name ?? "A file" })) };
     const { page } = unpacked;
     Object.assign(line, { files: page.files.size, bytes: page.bytes });
-    const checked = await (deps.check ?? noChecks)(ctx, brand, campaignId, page);
-    const draft = await saveDraft(ctx, campaignId, { hash, page, checked, by: ctx.userId ?? null, app: key.app }, { ...deps, db: dbOf(ctx, deps) });
+    const own = { ...deps, db: dbOf(ctx, deps) };
+    const checked = await (deps.check ?? checkPage)(ctx, brand, campaignId, page.files, lookOriginFrom(req.headers), own);
+    const draft = await saveDraft(ctx, campaignId, { hash, page, checked, by: ctx.userId ?? null, app: key.app }, own);
     if (!draft) return { said: say(401, "pass_over", W.passOver) };
     return {
       body: {
         saved: true,
         idea: campaignId,
         name: who.name,
-        files: draft.files.length,
-        bytes: draft.bytes,
+        ...draftAnswer(draft),
         ...(page.leftOut.length ? { leftOut: page.leftOut, leftOutWhy: SAVED_WORDS.leftOut } : {}),
         says: SAVED_WORDS.saved,
+        next: draft.checks.some((c) => c.result === "stops") ? SAVED_WORDS.fixStops : SAVED_WORDS.lookItOver,
       },
     };
   } finally {
-    open -= 1;
+    giveBack();
   }
 }

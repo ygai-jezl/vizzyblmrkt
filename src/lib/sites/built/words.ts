@@ -64,7 +64,50 @@ export const SAVED_WORDS = {
   folder: "Change dist to the folder your build makes, such as out or build. For a page with no build, name the folder that holds index.html.",
   replaces: "It replaces the draft that's there now.",
   saved: "Saved as the idea's draft. Nothing is public.",
+  fixStops: "Fix what's under stops, build again and save it again with a new pass from save_page_draft: those keep the page from going live.",
+  lookItOver: "Nothing in the page keeps it from going live. Ask your person to look it over on the idea's Page & widget tab.",
   leftOut: "Left out: hidden files, source maps and files a computer adds by itself.",
+} as const;
+
+/** When a draft's checks may be out of date, said wherever they show (drafts.ts, draftNow). */
+export const CHECKS_OLD_WORDS = {
+  not_now: "Something these checks read has changed, and YouGrow couldn't run them again just now. Look again in a minute.",
+  files_gone: "This draft's files aren't there any more, so its checks may be out of date. Save the page again from your editor.",
+} as const;
+
+/**
+ * What the checks say (checks.ts). `{names}` is what a check is about, `{place}` where the brand
+ * sets its privacy policy link and `{url}` that link. The editor's agent and the person on the card
+ * read the same words.
+ */
+export const CHECK_WORDS = {
+  title: "The page has a title.",
+  noTitle: "The page has no title. Add a <title> to the head of index.html: browser tabs, search results and shared links show it.",
+  files: "Every file the page uses is in its folder.",
+  missingFiles: "The page uses files that aren't in its folder: {names}. Add them, or take out what uses them. Names must match exactly, capitals too.",
+  fromTheTop:
+    "The page asks for files from the top of the site: {names}. A hosted page has a folder of its own, so its paths must be relative, such as ./assets/app.js. In Vite, set base to \"./\" and build again.",
+  deadLinks: "These links lead to pages that aren't in the folder: {names}.",
+  waitlist: "This idea's waitlist is on the page.",
+  noPageKey: "This idea has no page key yet, so its waitlist can't be on a page. An admin's get_page_kit makes one and gives the code.",
+  noWaitlist: "The page has no YouGrow waitlist. Add this idea's with the code from get_page_kit.",
+  otherWaitlist: "The waitlist on the page isn't this idea's, or its page key was replaced. Use the code get_page_kit gives for this idea.",
+  noScript: "The waitlist is on the page, but the script that draws it isn't. Load sites.js as get_page_kit shows.",
+  privacy: "The page links to the brand's privacy policy.",
+  noPolicy: "The brand has no privacy policy link yet. Add it in {place}, then link to it on the page.",
+  noPrivacyLink: "The page doesn't link to the brand's privacy policy. Add a link to {url}.",
+  noOwnForm: "The page has no form of its own asking for details.",
+  ownForm: "The page asks for people's details itself: {names}. Take that out. Sign ups go through YouGrow's waitlist, which has the consent words and keeps the details safe.",
+  noOutsideFiles: "The page's scripts, fonts and styles are its own.",
+  outsideFiles: "The page loads scripts, fonts or styles from other sites: {names}. A hosted page can't. Put them in the page's folder, or leave them out.",
+  noDescription: "These pictures have no description for people who can't see them: {names}. Add alt text, or alt=\"\" for one that's only decoration.",
+  outsideMedia: "Pictures, videos and frames from other sites won't show: {names}. Put pictures in the page's folder.",
+  notForPhones: "The page isn't set up for phones: {names}. Add a viewport line to the head: <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.",
+  drawnByScript: "A script draws this page, so YouGrow could read its code but not see what visitors see. Look it over yourself, on a phone too.",
+  contrast: "YouGrow can't tell whether the text is easy to read against its background. Check that yourself.",
+  /** One field a page asks with, such as "an email field in index.html". */
+  fieldIn: "{field} in {file}",
+  fields: { email: "an email field", phone: "a phone field", password: "a password field", card: "a card or bank field", file: "a file upload", text: "a text field in a form" },
 } as const;
 
 /** A line with its `{name}` filled in. A function fills it, so a name holding $& stays as it was sent. */

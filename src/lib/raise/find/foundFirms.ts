@@ -3,7 +3,8 @@ import { addPerson } from "@/lib/audience/addPerson";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { comparableFields, matchField } from "@/lib/audience/fieldMatch";
 import { setFieldValues, valueText } from "@/lib/audience/fields";
-import { isLinkedInCompanyPage, linkedinKey, linkedinPages, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
+import { isLinkedInCompanyPage, linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
+import { linkedinHolders } from "@/lib/audience/linkedinHolders";
 import { EMAIL_RE, NAME_MAX } from "@/lib/audience/newPerson";
 import { isCompanyId } from "@/lib/audience/paths";
 import { personIdOf, syncPersonSafe } from "@/lib/audience/personSync";
@@ -14,6 +15,7 @@ import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { valuePath } from "@/lib/raise/pipeline/board";
 import { boardKind, raiseFieldsOf, type StageOption } from "@/lib/raise/pipeline/fields";
 import { FUNDING_ONLY } from "@/lib/raise/pipeline/presets";
+import { foldText } from "@/lib/raise/said/introNames";
 import { linkedInProfileUrl } from "@/lib/raise/said/links";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -34,8 +36,8 @@ import { elsewhereLine, FIND_MESSAGES, FOUND_DAYS, type AtFirmOutcome, type Find
  * - Someone new is added by hand (addPerson): never with consent, linked to the firm, on the board's
  *   first stage. Nothing is looked up and nothing is sent.
  * - Someone already in People keeps everything they have: only an empty name, firm link, Stage or Firm
- *   is filled, so a stage never moves back. Someone linked to another company is left as they are,
- *   and the answer says where they work.
+ *   is filled, so a stage never moves back. Someone at another firm, by their company in Companies or
+ *   by the Firm on their card, is left as they are, and the answer names it.
  */
 
 export interface FoundFirm {
@@ -53,8 +55,8 @@ export interface FoundFirm {
   more: number;
 }
 
-/** Nothing on a brand with no investor board; else the firms that wait, the newest first, and the stage people start at. */
-export type FoundFirms = { show: false } | { show: true; firms: FoundFirm[]; total: number; stage: string };
+/** Nothing on a brand with no investor board; else the firms that wait, the newest first, how many were added in that time, and the stage people start at. */
+export type FoundFirms = { show: false } | { show: true; firms: FoundFirm[]; total: number; added: number; stage: string };
 
 export interface FoundFirmsDeps {
   db?: FirestoreLike;
@@ -181,7 +183,7 @@ export async function readFoundFirms(ctx: TenantContext, deps: FoundFirmsDeps = 
       },
     ];
   });
-  return { show: true, firms: firms.slice(0, FIRMS_SENT), total: firms.length, stage: stageLabel };
+  return { show: true, firms: firms.slice(0, FIRMS_SENT), total: firms.length, added: found.length, stage: stageLabel };
 }
 
 const FirmId = z.string().refine((id) => id.startsWith("co_") && isCompanyId(id));
@@ -205,13 +207,13 @@ export type AtFirmResult = { ok: true; status: 200 | 201; value: AtFirmAnswer } 
 
 const refused = (status: Refused["status"], error: FindMessage, personId?: string): Refused => ({ ok: false, status, error, message: FIND_MESSAGES[error], ...(personId ? { personId } : {}) });
 
-/** Without what a copy brings along: characters with no width, a name before an address in angle brackets, a mail link's start, and any brackets, quotes and punctuation around it. */
+/** Without what a copy brings along: marks nobody can see, a name before an address in angle brackets, a mail link's start, and any brackets, quotes and punctuation around it. */
 function tidyReach(raw: string): string {
-  const v = raw.replace(/[\u200b-\u200d\u2060\ufeff]/g, "").trim();
+  const v = raw.replace(/\p{Cf}/gu, "").trim();
   return (/<([^<>\s]+)>[\s,;.]*$/.exec(v)?.[1] ?? v)
-    .replace(/^[<(["']+/, "")
+    .replace(/^[<(["'“”‘’«»]+/, "")
     .replace(/^mailto:([^?]*).*$/i, "$1")
-    .replace(/[>)\]"',;.]+$/, "");
+    .replace(/[>)\]"'“”‘’«»,;.]+$/, "");
 }
 
 /** What was typed as a way to reach them: their LinkedIn page or an email address. A page on another site can hold an @ too, so an address has none of an address bar's own marks. */
@@ -226,7 +228,7 @@ export function readReach(raw: string): { email: string | null; profile: LinkedI
 
 interface At {
   board: NonNullable<Awaited<ReturnType<typeof boardOf>>>;
-  firm: { id: string; name: string };
+  firm: { id: string; name: string; domain: string };
   nowIso: string;
 }
 
@@ -238,7 +240,7 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
   const company = await repo.companies.getById(ask.companyId);
   // Only a firm a tool found: any other company has its own ways to add people.
   if (company?.addedBy?.via !== "tool") return refused(404, "firm_gone");
-  const at: At = { board, firm: { id: company.id, name: firmName(company) }, nowIso: (deps.now ?? new Date()).toISOString() };
+  const at: At = { board, firm: { id: company.id, name: firmName(company), domain: company.domain }, nowIso: (deps.now ?? new Date()).toISOString() };
 
   if ("personId" in ask) return place(ctx, ask.personId, null, at, deps);
 
@@ -249,9 +251,9 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
   if (reach.profile) {
     // Someone known by an address can hold this profile too, so it is looked for before their key is.
     const own = personIdOf(ctx.tenantId, linkedinKey(reach.profile));
-    const holders = await repo.contacts.find({ where: [["linkedin", "in", linkedinPages(reach.profile)]], limit: 10 });
-    // Of two people who hold it: one the board can show, then the one known by it, then one already at this firm.
-    const rank = (h: Contact) => (inEveryone(h) ? 0 : 4) + (h.id === own ? 0 : h.companyId === at.firm.id ? 1 : 2);
+    const holders = await linkedinHolders(repo.contacts, reach.profile, 10);
+    // Of two people who hold it: one the board can show, then one already at this firm, then the one known by it.
+    const rank = (h: Contact) => (inEveryone(h) ? 0 : 4) + (h.companyId === at.firm.id ? 0 : h.id === own ? 1 : 2);
     const [held] = holders.sort((a, b) => rank(a) - rank(b));
     if (held) return place(ctx, held.id, typed, at, deps);
   }
@@ -285,12 +287,47 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
 
 type Typed = { firstName: string; lastName: string | null } | null;
 
-/** Their link to the firm and the name typed, each only where they have none. */
-function emptyOf(p: Contact, typed: Typed, firmId: string): Partial<Contact> {
+/** A name's words, as two names are compared: no capitals, no accents. */
+const wordsOf = (name: string | null | undefined): string[] => foldText(name ?? "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Whether two names can be one firm's: one starts the other, as "Teal" does "Teal Ventures LLP". */
+function sameFirm(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((name) => wordsOf(name.replace(/^\s*the\s/i, ""))) as [string[], string[]];
+  const n = Math.min(x.length, y.length);
+  return n > 0 && x.slice(0, n).join(" ") === y.slice(0, n).join(" ");
+}
+
+/** The firm someone's Firm names, when that is another one and nothing links them to this one. */
+function otherFirm(p: Pick<Contact, "companyId" | "fields">, { board: { fill }, firm }: At): string | null {
+  const named = fill.firmKey && p.companyId !== firm.id ? p.fields?.[fill.firmKey] : null;
+  if (typeof named !== "string" || !wordsOf(named).length) return null;
+  return sameFirm(named, firm.name) || sameFirm(named, firm.domain) ? null : named.trim();
+}
+
+/**
+ * The names someone has, with what was typed where they have none. An address a firm shares can be
+ * someone else's too, so nothing typed counts once a part of it can't be their name: "Jo" can be
+ * Joanna, "Sam Sample" can't.
+ */
+function namesOf(p: Pick<Contact, "firstName" | "lastName">, typed: Typed): { firstName: string | null; lastName: string | null } {
+  const [first, last] = [p.firstName || null, p.lastName || null];
+  const alike = (a: string | null, b: string | null) => {
+    const [x, y] = [a, b].map((name) => wordsOf(name).join(" ")) as [string, string];
+    return x.startsWith(y) || y.startsWith(x);
+  };
+  if (!typed || !alike(first, typed.firstName) || !alike(last, typed.lastName)) return { firstName: first, lastName: last };
+  // A whole name kept as a first name has the last name in it.
+  const whole = wordsOf(first).slice(1).some((w) => wordsOf(typed.lastName).includes(w));
+  return { firstName: first ?? typed.firstName, lastName: last ?? (whole ? null : typed.lastName) };
+}
+
+/** What they get where they have nothing: their link to the firm, and the name typed. `guess`: a link that counts as none. */
+function emptyOf(p: Contact, typed: Typed, firmId: string, guess: string | null): Partial<Contact> {
+  const { firstName, lastName } = namesOf(p, typed);
   const patch: Partial<Contact> = {
-    ...(p.companyId ? {} : { companyId: firmId }),
-    ...(typed?.firstName && !p.firstName ? { firstName: typed.firstName } : {}),
-    ...(typed?.lastName && !p.lastName ? { lastName: typed.lastName } : {}),
+    ...(p.companyId && p.companyId !== guess ? {} : { companyId: firmId }),
+    ...(firstName && !p.firstName ? { firstName } : {}),
+    ...(lastName && !p.lastName ? { lastName } : {}),
   };
   if (patch.firstName || patch.lastName) patch.searchTokens = buildSearchTokens([...(p.searchTokens ?? []), patch.firstName, patch.lastName]);
   return patch;
@@ -309,7 +346,7 @@ async function place(ctx: TenantContext, personId: string, typed: Typed, at: At,
   for (let tries = 0; tries < TRIES; tries++) {
     const held = await repo.contacts.getById(personId);
     if (!held) return refused(404, "person_gone");
-    const name = personName({ ...held, firstName: held.firstName ?? typed?.firstName, lastName: held.lastName ?? typed?.lastName });
+    const name = personName({ ...held, ...namesOf(held, typed) });
     if (!inEveryone(held)) {
       if (!held.needsSync) return refused(409, "not_in_everyone", personId);
       // Someone who has just signed up is in Everyone once they are synced, which the sweep hasn't done yet.
@@ -317,15 +354,15 @@ async function place(ctx: TenantContext, personId: string, typed: Typed, at: At,
       continue;
     }
     const was = held.fields?.[fill.stageKey] ?? null;
-    if (held.companyId && held.companyId !== at.firm.id) {
-      const other = await repo.companies.getById(held.companyId);
-      return { ok: false, status: 409, error: "elsewhere", message: elsewhereLine(name, other && firmName(other), was === null ? stage.label : null), personId };
-    }
-    if (Object.keys(emptyOf(held, typed, at.firm.id)).length) {
-      const linked = await repo.contacts.claim(personId, (now) =>
-        inEveryone(now) && (!now.companyId || now.companyId === at.firm.id) ? { ...emptyOf(now, typed, at.firm.id), updatedAt: at.nowIso } : null,
-      );
-      if (!linked) continue;
+    const linked = held.companyId && held.companyId !== at.firm.id ? held.companyId : null;
+    const company = linked ? await repo.companies.getById(linked) : null;
+    // A company that isn't in Companies was only worked out from their address, so it gives way to this firm.
+    const guess = company ? null : linked;
+    const elsewhere = company ? firmName(company) : otherFirm(held, at);
+    if (elsewhere) return { ok: false, status: 409, error: "elsewhere", message: elsewhereLine(name, elsewhere, was === null ? stage.label : null), personId };
+    if (Object.keys(emptyOf(held, typed, at.firm.id, guess)).length) {
+      const free = (now: Contact) => inEveryone(now) && (!now.companyId || now.companyId === at.firm.id || now.companyId === guess) && !otherFirm(now, at);
+      if (!(await repo.contacts.claim(personId, (now) => (free(now) ? { ...emptyOf(now, typed, at.firm.id, guess), updatedAt: at.nowIso } : null)))) continue;
     }
 
     const firm = firmValue(at.firm.name);

@@ -151,7 +151,7 @@ async function needsPerson(ctx: TenantContext, deps: FindDeps): Promise<ApiResul
   const named = firms.slice(0, NEEDS_SENT);
   // With those that were too many to read: never "every firm has someone" while some weren't looked at.
   const total = firms.length + r.total - r.firms.length;
-  if (!total) return { status: 200, body: { ok: true, status: "none_waiting", message: FIND_AGENT.needsNone } };
+  if (!total) return { status: 200, body: { ok: true, status: "none_waiting", message: r.added ? FIND_AGENT.needsNone : FIND_AGENT.needsNoneAdded } };
   return {
     status: 200,
     body: {

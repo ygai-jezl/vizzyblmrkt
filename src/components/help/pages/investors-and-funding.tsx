@@ -283,8 +283,8 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
               moves back a stage.
             </li>
             <li>
-              Their page says who added them, and where you found the firm, such as &quot;Added by hand by Sam Example on 25 Dec
-              2026{atFirmFound(foundSource("Fund Finder", "2026-12-24"))}.&quot;
+              Their page says who added them, and where you found the firm, such as &quot;Added by hand by Sam Example on Fri 25
+              Dec{atFirmFound(foundSource("Fund Finder", "2026-12-24"))}.&quot;
             </li>
             <li>
               A firm stops waiting once someone there has a Stage, or someone on the board has its name as their Firm. It also stops{" "}
@@ -404,10 +404,10 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             ? ([
                 [FIND_MESSAGES.bad_reach, "Open their own page on LinkedIn and copy its address, or use their work email."],
                 [FIND_MESSAGES.company_page, "Find someone who works there first, then paste their page."],
-                [elsewhereLine("Jo Example", "Teal Ventures", "Stage"), "Someone in People keeps the company they have. If Jo has moved, set their Stage and Firm on their page."],
+                [elsewhereLine("Jo Example", "Teal Ventures", "Stage"), "Someone in People keeps the company or Firm they have. If Jo has moved, set their Stage and Firm on their page."],
                 [FIND_MESSAGES.not_in_everyone, "They're still in People, and search finds them. The board shows them again if they come back."],
                 [FIND_MESSAGES.not_placed, "Only their stage wasn't saved. One more press finishes it."],
-                [FIND_MESSAGES.firms_not_loaded, `Nothing is lost: the firms are in Companies. Press ${FIND_WORDS.tryAgain}, under the message.`],
+                [FIND_MESSAGES.firms_not_loaded, `Nothing is lost: the firms are in Companies. Press ${FIND_WORDS.tryAgain}, next to the message.`],
               ] as Array<[string, string]>)
             : []),
           ...(raiseFollowUps ? ([[REVIEW_WORDS.errors.stale, "Someone decided it, or changed them, meanwhile. Open their page to check."]] as Array<[string, string]>) : []),

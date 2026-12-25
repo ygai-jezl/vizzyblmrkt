@@ -88,7 +88,7 @@ export const FIND_MESSAGES = {
   bad_reach: "That isn't a LinkedIn page or an email address. A page looks like linkedin.com/in/jo-example.",
   company_page: "That's the firm's page. Add the person's own, such as linkedin.com/in/jo-example, or their work email.",
   person_gone: "They aren't in People any more.",
-  not_in_everyone: "They've left everything they signed up for, so the board can't show them. Add someone else there.",
+  not_in_everyone: "They left, or their sign-up was removed, so the board can't show them. Add someone else there.",
   board_changed: "Your board's stages changed just now. Try again.",
   not_placed: "They're in People, but didn't go on the board. Try Put them on the board.",
   slow_down: "That's a lot of people at once. Wait a while, then try again.",
@@ -169,8 +169,8 @@ export const NEXT_LINE =
 /** On the board, while firms any admin added from a search have nobody on it: "3 firms added from a search have nobody on the board yet." */
 export const nobodyLine = (n: number) => `${plural(n, "firm", "firms")} added from a search ${n === 1 ? "has" : "have"} nobody on the board yet.`;
 
-/** Under the list's title: where they start, and who writes to them. */
-export const startLine = (stage: string) => `They start in ${stage}. YouGrow never emails them: you send the first message yourself.`;
+/** Under the list's title: where they start, and who writes to them. Someone in People already can be on a list the brand emails, so it speaks of the add alone. */
+export const startLine = (stage: string) => `They start in ${stage}. Adding them sends nothing: you write to them yourself.`;
 
 /** Someone already in People at the firm, offered first. */
 export const worksThere = (name: string) => `${name} is in People and works there.`;
@@ -181,11 +181,11 @@ export type AtFirmOutcome = "added" | "placed" | "here";
 export const placedLine = (outcome: AtFirmOutcome, name: string, stage: string) =>
   outcome === "added" ? `${name} starts in ${stage}.` : outcome === "placed" ? `${name} was already in People. They start in ${stage}.` : `${name} was already on the board, in ${stage}.`;
 
-/** Someone in People who is linked to another company: nothing is changed. `stageField`: Stage's name, for someone who isn't on the board yet. */
-export const elsewhereLine = (name: string, firm: string | null, stageField: string | null) =>
+/** Someone in People who is at another firm: nothing is changed. `stageField`: Stage's name, for someone who isn't on the board yet. */
+export const elsewhereLine = (name: string, firm: string, stageField: string | null) =>
   stageField
-    ? `${name} is already in People, at ${firm ?? "another company"}. Nothing was changed. To put them on the board, set ${stageField} on their page.`
-    : `${name} is already on the board, at ${firm ?? "another company"}. Nothing was changed.`;
+    ? `${name} is already in People, at ${firm}. Nothing was changed. To put them on the board, set ${stageField} on their page.`
+    : `${name} is already on the board, at ${firm}. Nothing was changed.`;
 
 /** How many firms the list shows of those that wait. */
 export const showingFirms = (shown: number, of: number) => `Showing ${shown.toLocaleString("en-GB")} of ${plural(of, "firm", "firms")}.`;
@@ -198,6 +198,7 @@ export const FIND_AGENT = {
   noneConnected: "No tool that finds investors is connected. An admin can connect one from the board on People › Investors.",
   notYours: "Only an admin can find investors, so I can't search for you.",
   needsNone: FIND_WORDS.allDone,
+  needsNoneAdded: `No firm was added from a search in the last ${FOUND_DAYS} days, so none is waiting for a person.`,
   needsHow: "Add a person at each, on the board on People › Investors, takes a first name and their LinkedIn page or work email.",
   needsNoBoard: "This brand has no investor board, so no firm is waiting for a person.",
 } as const;
@@ -246,10 +247,9 @@ export const ALL_FIND_STRINGS: readonly string[] = [
   placedLine("placed", "Jo Example", "Research"),
   placedLine("here", "Jo Example", "Contacted"),
   elsewhereLine("Jo Example", "Teal Ventures", "Stage"),
-  elsewhereLine("Jo Example", null, "Stage"),
   elsewhereLine("Jo Example", "Teal Ventures", null),
   showingFirms(10, 35),
-  `Added by hand by Jo Example on 25 Dec 2026${atFirmFound("Fund Finder on 24 Dec 2026")}.`,
+  `Added by hand by Jo Example on Fri 25 Dec${atFirmFound("Fund Finder on 24 Dec 2026")}.`,
   ...Object.values(FIND_AGENT),
   noChoiceLine("Fund Finder", "stage", "growth"),
   cantFilterLine("Fund Finder", "sector"),

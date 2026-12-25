@@ -2903,7 +2903,7 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
     }
     expect(on).toContain(`${FOUND_DAYS} days after you added it`);
     expect(on).toContain("Which firms still need a person?");
-    expect(on).toContain(`Press ${FIND_WORDS.tryAgain}, under the message.`);
+    expect(on).toContain(`Press ${FIND_WORDS.tryAgain}, next to the message.`);
     for (const line of on.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
 
     // Off, the page is what it was; and with no search, or no Paste a list to add firms with, there is no firm to add anyone at.

@@ -116,13 +116,14 @@ describe("the firms that wait for a person", () => {
     const server = fundServer(funds);
     const all: FindDeps & ServiceDeps = { db, transport: server.transport, limit: async () => false, log: () => {}, now: NOW, newId: () => CONNECTION, tenant: (async () => ({})) as unknown as FindDeps["tenant"], meaning: false };
     await findWorld(db, all);
-    expect(await readFoundFirms(ADMIN, deps())).toEqual({ show: true, firms: [], total: 0, stage: "Research" });
+    expect(await readFoundFirms(ADMIN, deps())).toEqual({ show: true, firms: [], total: 0, added: 0, stage: "Research" });
     const r = await reviewInvestors(ADMIN, { kind: "human", uid: "u_admin", role: "admin" }, { connectionId: CONNECTION, ask: {}, picked: ["harbourtable.example", "larch-capital.example"] }, all);
     if (!r.ok) throw new Error(r.error);
     expect(await addPasteBatch(ADMIN, r.value.batch.id, r.value.batch.rev, { db, nowMs: NOW.getTime() })).toMatchObject({ ok: true, added: { companies: 2 } });
     expect(await readFoundFirms(ADMIN, deps())).toEqual({
       show: true,
       total: 2,
+      added: 2,
       stage: "Research",
       firms: [
         { companyId: deterministicCompanyId("ten_a", "harbourtable.example"), name: "Harbour Table Ventures", place: "Denmark", investsAt: "Pre-seed, Seed", profile: "https://mcp.example.test/funds/one", people: [], more: 0 },
@@ -142,6 +143,8 @@ describe("the firms that wait for a person", () => {
     // Passed is on the board too: someone there has been asked.
     await link(await board.add({ email: "lee@fern.example", stage: "passed" }), seedFirm(db, "fern.example", "Fern Fund"));
     expect(await names()).toEqual(["moss.example", "Teal Ventures"]);
+    // Three a tool found in that time, one of them with someone on the board.
+    expect(await readFoundFirms(ADMIN, deps())).toMatchObject({ total: 2, added: 3 });
   });
 
   it("name the people already there, three of them, the most recently active first", async () => {
@@ -309,6 +312,18 @@ describe("someone already in People", () => {
     expect(person(byProfile("jo-example"))).toBeUndefined();
   });
 
+  it("is found by LinkedIn's own member id typed in lower case, when their page has its capitals", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const id = await board.add({ email: "jo@home.example", first: "Jo" });
+    const word = "acoaabcdefghijklmnopqrstuvwxyz0123456789";
+    await forTenant(ADMIN, db).contacts.update(id, { searchTokens: ["jo", word], linkedin: "https://www.linkedin.com/in/ACoAABcDeFgHiJkLmNoPqRsTuVwXyZ0123456789" });
+    // Someone at this firm with the same word to search by, and another page, isn't who was typed.
+    const other = await board.add({ email: "lee@home.example", first: "Lee" });
+    await forTenant(ADMIN, db).contacts.update(other, { companyId: firm, searchTokens: ["lee", word], linkedin: PAGE });
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: `linkedin.com/in/${word}` }), deps())).toMatchObject({ ok: true, value: { person: { id } } });
+    expect(db.dump("contacts")).toHaveLength(2);
+  });
+
   it("is found by LinkedIn's own member id, which used to be kept in lower case", async () => {
     const page = "https://www.linkedin.com/in/ACoAABcDeFgHiJkLmNoPqRsTuVwXyZ012345678";
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
@@ -327,6 +342,15 @@ describe("someone already in People", () => {
     const here = await board.add({ email: "jo@teal.example", first: "Jo" });
     for (const id of [left, here]) await forTenant(ADMIN, db).contacts.update(id, { linkedin: PAGE });
     expect(await addAtFirm(ADMIN, jo(firm), deps())).toMatchObject({ ok: true, value: { person: { id: here } } });
+  });
+
+  it("is the one already at this firm, when someone at another firm holds the same page", async () => {
+    const [teal, moss] = [seedFirm(db, "teal.example", "Teal Ventures"), seedFirm(db, "moss.example", "Moss Partners")];
+    await addAtFirm(ADMIN, jo(moss), deps());
+    expect(person(byProfile("jo-example"))).toMatchObject({ companyId: moss });
+    const id = await board.add({ email: "jo@teal.example", first: "Jo" });
+    await forTenant(ADMIN, db).contacts.update(id, { companyId: teal, linkedin: PAGE });
+    expect(await addAtFirm(ADMIN, jo(teal), deps())).toMatchObject({ ok: true, value: { outcome: "placed", person: { id } } });
   });
 
   it("goes on the board straight after they sign up, before anything has put them in Everyone", async () => {
@@ -403,10 +427,77 @@ describe("someone already in People", () => {
       personId: id,
     });
     expect(JSON.stringify([db.dump("contacts"), db.dump("companies"), db.dump("ontology_events")])).toBe(before);
-    // On the board already, so there is nothing to set.
+    // On the board already, so there is nothing to set. Jo's last name isn't Sam's.
     const sam = await board.add({ email: "sam@moss.example", first: "Sam", stage: "contacted" });
     await link(sam, deterministicCompanyId("ten_a", "moss.example"));
-    expect(await addAtFirm(ADMIN, jo(firm, { reach: "sam@moss.example" }), deps())).toMatchObject({ ok: false, error: "elsewhere", message: "Sam Example is already on the board, at Moss Partners. Nothing was changed." });
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: "sam@moss.example" }), deps())).toMatchObject({ ok: false, error: "elsewhere", message: "Sam is already on the board, at Moss Partners. Nothing was changed." });
+  });
+
+  it("is put at this firm when their only company was worked out from their address, and isn't in Companies", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const guess = deterministicCompanyId("ten_a", "tealvc.example");
+    const id = await board.add({ email: "jo@tealvc.example", first: "Jo" });
+    await link(id, guess);
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: "jo@tealvc.example" }), deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research" } });
+    expect(person(id)).toMatchObject({ companyId: firm, fields: { [board.ids.firm]: "Teal Ventures" } });
+    expect(await names()).toEqual([]);
+    // With no name typed and none missing, their link is still put right.
+    const sam = await board.add({ email: "sam@tealvc.example", first: "Sam" });
+    await link(sam, guess);
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: sam }, deps())).toMatchObject({ ok: true });
+    expect(person(sam)).toMatchObject({ companyId: firm });
+  });
+
+  it("whose Firm names another firm is left alone, linked to none in Companies or not", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    // From a list with a firm's name and no website, so there was no company to link.
+    const id = await board.add({ email: "jo@home.example", first: "Jo", stage: "contacted", firm: "Larch Capital" });
+    const before = JSON.stringify([db.dump("contacts"), db.dump("companies"), db.dump("ontology_events")]);
+    const answer = { ok: false, status: 409, error: "elsewhere", message: "Jo Example is already on the board, at Larch Capital. Nothing was changed.", personId: id };
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: "jo@home.example" }), deps())).toEqual(answer);
+    expect(JSON.stringify([db.dump("contacts"), db.dump("companies"), db.dump("ontology_events")])).toBe(before);
+    await link(id, deterministicCompanyId("ten_a", "home.example"));
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: "jo@home.example" }), deps())).toEqual(answer);
+    // Someone types it while they are being put on the board.
+    const sam = await board.add({ email: "sam@home.example", first: "Sam" });
+    afterRead(sam, () => db.seed("contacts", sam, { ...(db.raw("contacts", sam) as object), fields: { [board.ids.firm]: "Moss Partners" } }));
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: sam }, deps())).toMatchObject({ ok: false, error: "elsewhere", message: expect.stringContaining("at Moss Partners.") });
+    expect(person(sam)).not.toHaveProperty("companyId");
+  });
+
+  it("whose Firm is this one's name another way is linked to it, and keeps it as it was written", async () => {
+    const firm = seedFirm(db, "asbergvc.example", "Åsberg & Søn Ventures");
+    for (const [i, named] of ["Asberg & Son", "The Åsberg & Søn Ventures LLP", "AsbergVC", "-"].entries()) {
+      const id = await board.add({ email: `p${i}@home.example`, first: "Jo", firm: named });
+      expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps()), named).toMatchObject({ ok: true, value: { outcome: "placed" } });
+      expect(person(id)).toMatchObject({ companyId: firm, fields: { [board.ids.firm]: named } });
+    }
+    for (const [i, named] of ["Åsberg Capital", "Son"].entries()) {
+      const id = await board.add({ email: `q${i}@home.example`, first: "Jo", firm: named });
+      expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps()), named).toMatchObject({ ok: false, error: "elsewhere" });
+      // Someone linked them to this firm since, and that says more than a Firm typed on the board.
+      await link(id, firm);
+      expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps()), named).toMatchObject({ ok: true, value: { outcome: "placed" } });
+      expect(person(id)?.fields?.[board.ids.firm]).toBe(named);
+    }
+  });
+
+  it("keeps the name they have when another's is typed with an address the firm shares", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const add = (firstName: string, lastName?: string) => addAtFirm(ADMIN, { companyId: firm, firstName, ...(lastName ? { lastName } : {}), reach: "hello@teal.example" }, deps());
+    const first = await add("Jo");
+    if (!first.ok) throw new Error(first.error);
+    expect(await add("Sam", "Sample")).toMatchObject({ ok: true, value: { outcome: "here", person: { name: "Jo" } } });
+    expect(person(first.value.person.id)).toMatchObject({ firstName: "Jo", lastName: null });
+    // Theirs, once it is typed in full.
+    expect(await add("JOANNA", "Sandford")).toMatchObject({ ok: true, value: { person: { name: "Jo Sandford" } } });
+    expect(person(first.value.person.id)).toMatchObject({ firstName: "Jo", lastName: "Sandford", searchTokens: expect.arrayContaining(["jo", "sandford"]) });
+    // A last name of another's gives no first name either, and a whole name kept as a first name has its last name already.
+    for (const [has, name] of [[{ firstName: null, lastName: "Rivers" }, "Rivers"], [{ firstName: "Jo Example", lastName: null }, "Jo Example"]] as const) {
+      await forTenant(ADMIN, db).contacts.update(first.value.person.id, has);
+      expect(await add("Jo", "Example")).toMatchObject({ ok: true, value: { person: { name } } });
+      expect(person(first.value.person.id)).toMatchObject(has);
+    }
   });
 
   it("isn't put on the board once they have left Everyone, been erased, or belong to another brand", async () => {
@@ -446,7 +537,9 @@ describe("readReach", () => {
 
   it("reads either as people paste them, with what a copy brings along", () => {
     const zero = String.fromCharCode(0x200b);
-    for (const v of ["mailto:jo@teal.example", "mailto:jo@teal.example?subject=Hi", "<jo@teal.example>", "Jo Example <jo@teal.example>", '"Jo Example" <jo@teal.example>;', "jo@teal.example,", "(jo@teal.example).", `${zero}jo@teal.example${zero}`])
+    // Marks that say which way text runs, as a copy from a mail app brings them, and a hyphen only a line break shows.
+    const [from, to, soft] = [0x202a, 0x202c, 0xad].map((c) => String.fromCharCode(c));
+    for (const v of ["mailto:jo@teal.example", "mailto:jo@teal.example?subject=Hi", "<jo@teal.example>", "Jo Example <jo@teal.example>", '"Jo Example" <jo@teal.example>;', "jo@teal.example,", "(jo@teal.example).", `${zero}jo@teal.example${zero}`, `${from}jo@teal.example${to}`, `jo@teal${soft}.example`, "“jo@teal.example”", "‘jo@teal.example’,", "«jo@teal.example»"])
       expect(readReach(v), v).toEqual({ email: "jo@teal.example", profile: null });
     for (const v of [`${PAGE}.`, `<${PAGE}>`, `${zero}${PAGE}/`]) expect(readReach(v), v).toEqual({ email: null, profile: { handle: "jo-example", url: PAGE } });
     expect(readReach("jo.o'example+seed@teal.example")).toEqual({ email: "jo.o'example+seed@teal.example", profile: null });

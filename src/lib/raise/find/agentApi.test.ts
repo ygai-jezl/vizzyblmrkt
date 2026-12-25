@@ -185,7 +185,8 @@ describe("which firms still need a person", () => {
 
   it("says when none waits, how many more there are, and that a funding board has none", async () => {
     await findWorld(db, deps());
-    expect(await run({ needsPerson: true })).toEqual({ status: 200, body: { ok: true, status: "none_waiting", message: FIND_AGENT.needsNone } });
+    // Never that every firm has someone, when none was added in that time.
+    expect(await run({ needsPerson: true })).toEqual({ status: 200, body: { ok: true, status: "none_waiting", message: FIND_AGENT.needsNoneAdded } });
     for (let i = 0; i < 52; i++) seedFirm(db, `fund-${i}.example`, `Fund ${i}`);
     const many = await run({ needsPerson: true });
     expect(many.body.firms).toHaveLength(50);

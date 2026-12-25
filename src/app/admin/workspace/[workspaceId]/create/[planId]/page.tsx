@@ -16,6 +16,8 @@ import { ContentCanvas } from "@/components/admin/workspace/create/ContentCanvas
 import { AutopilotBanner } from "@/components/admin/autopilot/AutopilotBanner";
 import { autopilotHolds } from "@/lib/autopilot/planLock";
 import { isBlogBarEnabled, isBlogBrandMapEnabled, isBlogEditorialEnabled } from "@/lib/content/blog/flags";
+import { outlineOn as brandHasOutlines } from "@/lib/content/blog/articleOutline";
+import { reviewHolds } from "@/lib/content/blog/refreshHold";
 import { isAiOriginalsEnabled } from "@/lib/content/create/flags";
 import { isSeenOn, isSeenQuestionsOn, isSeenRestOn } from "@/lib/content/blog/hubActions";
 import { refreshAnswers } from "@/lib/content/blog/seen";
@@ -73,6 +75,10 @@ export default async function ContentPlanPage({
     isCompetitorCoverageEnabled() && plan.topology.hubChannel === "blog" ? await brandCanUse(ctx, "competitor_articles").catch(() => false) : false;
   // The bar their articles set (CREATE_BLOG_BAR_ENABLED): above what they cover, for the same brands.
   const barOn = theirCoverageOn && isBlogBarEnabled();
+  // The article's outline (CREATE_BLOG_OUTLINE_ENABLED), for a brand whose plan has it. Only shown while
+  // the autopilot or a refresh review works on the article.
+  const outlineOn = plan.topology.hubChannel === "blog" ? await brandHasOutlines(ctx) : false;
+  const outlineHeld = outlineOn && (autopilotHolds(plan) || (await reviewHolds(ctx, plan.id)));
   // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): a competitor's new points show on the Freshness card only with both grants.
   const theirPointsOn = theirCoverageOn && isRefreshTheirPointsEnabled() ? await brandCanUse(ctx, "article_refresh").catch(() => false) : false;
   // What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED): only for a brand that has publisher articles.
@@ -142,6 +148,8 @@ export default async function ContentPlanPage({
         seenRestOn={isSeenRestOn()}
         theirCoverageOn={theirCoverageOn}
         barOn={barOn}
+        outlineOn={outlineOn}
+        outlineHeld={outlineHeld}
         theirPointsOn={theirPointsOn}
         pressOn={pressOn}
         newerSourceOn={newerSourceOn}

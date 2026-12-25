@@ -267,6 +267,8 @@ const EDITS_LATER = "2027-06-23";
 const PICKS_NEXT = "2027-03-23";
 /** Places that keep what people pick and need more of it, or a rule's cut offs to move, before they can learn. */
 const PICKS_LATER = "2027-06-24";
+/** Outlines wait for the format test (Work task 72), which adds how each format did. */
+const OUTLINES_NEXT = "2027-03-25";
 
 /**
  * A meaning named after one provider (ga4, cf, linkedin, google). A loop's slow outcome and a Work
@@ -294,6 +296,7 @@ export const LOOPS = {
   competitor_site: none("Finding a competitor's sitemap has one right answer, and a person can type the address in when it is wrong."),
   trending: none("It reports what your industry is talking about this week, a fact that changes on its own rather than a taste to learn."),
   enrichment: none("Company details such as size and industry are facts found on the web, and a person corrects a wrong one directly."),
+  blog_outline: gap("A person's changes to an article's outline are kept on its brief, and the finished article keeps its format, but the next outline learns from neither those changes nor how each format did yet.", OUTLINES_NEXT),
   blog_write: learns("BLOG_EDITS_LEARNING_ENABLED", "edits", ARTICLE_SCOPES),
   fact_check: none("A fact check tests each claim against its cited source, and the right answer does not depend on taste."),
   seen_notes: own("content_plan", "A note your team took out of an article is kept with the last 50 on its brief and not matched back into it."),

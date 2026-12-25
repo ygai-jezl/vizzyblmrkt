@@ -37,6 +37,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   next_up: "No new lookups are made, and the autopilot's scheduled runs stop. Saved lookups are kept.",
   // src/lib/autopilot/adminApi.ts (Draft refused), src/lib/autopilot/draftSteps.ts
   article_autopilot: "Draft runs are refused and the autopilot only suggests. Drafts already written are kept.",
+  // src/lib/content/create/fillPlan.ts (outlineForWrite), the outline route, src/lib/autopilot/draftSteps.ts (its outline step)
+  article_outline: "Articles are written with no outline, and the outline box is hidden. Outlines already made are kept.",
   // src/lib/content/blog/refreshGate.ts (every way a review starts asks there)
   article_refresh: "New refresh reviews are refused. Reviews already made, their proposals and article versions are kept.",
   // src/app/api/admin/editor/vizzy/route.ts

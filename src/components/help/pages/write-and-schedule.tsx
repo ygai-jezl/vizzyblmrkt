@@ -2,7 +2,8 @@ import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled } from "@/lib/content/blog/flags";
+import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled, isBlogOutlineEnabled } from "@/lib/content/blog/flags";
+import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
 import { BAR_TITLE } from "@/lib/competitors/barView";
 import {
   isEditModeEnabled,
@@ -322,6 +323,33 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
         You can also ask Vizzy. Press <strong>Ask Vizzy</strong> in the sidebar and say what you want, such as &quot;Draft a
         LinkedIn series about our launch&quot;. Vizzy only drafts. You approve, schedule and publish.
       </P>
+
+      {isBlogOutlineEnabled() ? (
+        <>
+          <H2 id="outline">{OUTLINE_TITLE}</H2>
+          <P>
+            Before a blog article is written, YouGrow plans it. <strong>{OUTLINE_TITLE}</strong> on the blog hub&apos;s{" "}
+            <strong>Brief</strong> says what the article argues, its format, such as a comparison or a how to, and its sections
+            in order. Under each section you see what backs it: your sources, your own proof or what your team has seen.{" "}
+            <strong>Missing figure</strong> marks a claim that has no number behind it yet, and{" "}
+            <strong>Would make it stronger</strong> lists the figures worth adding. The article doesn&apos;t
+            wait for them.
+          </P>
+          <P>
+            Press <strong>{OUTLINE_MAKE}</strong> to see it first, or just generate the article: when it has no outline yet,
+            one is made on the way. Then press <strong>{OUTLINE_WRITE}</strong>, or <strong>{OUTLINE_CHANGE}</strong> to
+            reword what it argues, pick another format, and add, move or remove sections. An outline your team changed stays
+            as you left it until you press <strong>{OUTLINE_MAKE_AGAIN}</strong>. One YouGrow made is made again after new
+            research, and the box says so: &quot;{OUTLINE_STALE}&quot;
+          </P>
+          <P>
+            When an outline can&apos;t be made in time, the article is written as before. An article that fills a template has
+            none, since the template sets its sections.
+            {isAutopilotEnabled() ? " The autopilot makes its own outline before it writes, and leaves one your team changed alone." : null}{" "}
+            Outlines come with some plans: when yours doesn&apos;t have them, the box isn&apos;t shown.
+          </P>
+        </>
+      ) : null}
 
       {isBlogLiveWatchEnabled() ? (
         <>

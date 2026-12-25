@@ -52,7 +52,7 @@ import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { briefWithPress } from "@/lib/publishers/press";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import type { BlogArticleMeta, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import type { BlogArticleMeta, BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { aiOriginalId } from "@/lib/types/aiOriginal";
 import type { AgentName } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
@@ -99,6 +99,8 @@ export interface GenerateNodeInput {
   deadlineMs?: number;
   /** A blog hub's brand map (CREATE_BLOG_BRAND_MAP_ENABLED); null/absent = written as before. */
   brandMap?: ArticleMap | null;
+  /** The outline a blog hub is written from (CREATE_BLOG_OUTLINE_ENABLED); null/absent = written as before. */
+  outline?: BlogOutline | null;
   /** How the person edits Vizzy's LinkedIn and X posts (DISTRIBUTE_LEARN_FROM_EDITS_ENABLED);
    *  empty/absent = written as before. */
   editPreferences?: readonly string[];
@@ -353,6 +355,7 @@ export async function generateNode(
       // The brief keeps its press only with the switch on and the brand granted (briefWithPress above).
       ...(brief.press ? { press: true } : {}),
       ...(teamStyle ? { teamStyle } : {}),
+      ...(input.outline ? { outline: input.outline } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {

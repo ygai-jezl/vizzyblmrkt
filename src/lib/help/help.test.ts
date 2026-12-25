@@ -54,6 +54,7 @@ import {
   onePerBrandMessage,
   tokenRefusedMessage,
 } from "@/lib/connectors/messages";
+import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { CHECK_WORDS, checkLine, PAGE_PICTURE_WORDS } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
@@ -207,6 +208,8 @@ vi.hoisted(() => {
   process.env.COMPETITOR_ARTICLES_ENABLED = "true";
   process.env.COMPETITOR_ARTICLES_PLANNING_ENABLED = "true";
   process.env.COMPETITOR_COVERAGE_ENABLED = "true";
+  process.env.CREATE_BLOG_CITABLE_ENABLED = "true";
+  process.env.CREATE_BLOG_OUTLINE_ENABLED = "true";
   // Publishers: Brand › Who we watch and its section on Your brand, with Suggested publishers.
   process.env.PUBLISHERS_ENABLED = "true";
   // Publisher reads: the articles on your subjects read in full, in the same section.
@@ -1547,6 +1550,20 @@ describe("Search", () => {
     expect(on).toContain(`the list says how many more, such as **${leftOutMoreLine(3)}**`);
     vi.stubEnv("PUBLISHER_SOURCES_ENABLED", "");
     expect(write(md())).not.toContain(PRESS_TITLE);
+    vi.unstubAllEnvs();
+  });
+
+  it("explains the outline on Write and schedule's #outline, in the box's own words, only with CREATE_BLOG_OUTLINE_ENABLED on", () => {
+    const md = () => docToMarkdown(HELP_BODIES["write-and-schedule"]!({}), "https://app.example.com");
+    const on = md();
+    const at = on.indexOf(`## ${OUTLINE_TITLE}`);
+    expect(at).toBeGreaterThan(-1);
+    const section = on.slice(at, on.indexOf("\n## ", at + 1));
+    for (const words of [OUTLINE_MAKE, OUTLINE_WRITE, OUTLINE_CHANGE, OUTLINE_MAKE_AGAIN, "Missing figure", "Would make it stronger"]) expect(section).toContain(`**${words}**`);
+    expect(section).toContain(OUTLINE_STALE);
+    expect(section).toContain("Outlines come with some plans");
+    vi.stubEnv("CREATE_BLOG_OUTLINE_ENABLED", "");
+    expect(md()).not.toContain(`## ${OUTLINE_TITLE}`);
     vi.unstubAllEnvs();
   });
 

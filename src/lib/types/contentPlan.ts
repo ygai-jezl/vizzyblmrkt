@@ -2,6 +2,7 @@ import { z } from "zod";
 import { EmailLayoutSchema, MAX_EMAIL_BLOCKS } from "@/lib/types/emailLayout";
 import { ChartSchema, FormatInputsSchema, ImageFormatIdSchema } from "@/lib/types/imageStyle";
 import { MadeSchema } from "@/lib/types/loopStamp";
+import type { ArticleFormat } from "@/lib/types/competitor";
 
 /**
  * A ContentPlan — the "Create" pillar's saved, recallable workflow. An operator
@@ -564,6 +565,58 @@ export const BlogPressSchema = z.object({
 });
 export type BlogPress = z.infer<typeof BlogPressSchema>;
 
+/**
+ * The formats an article's outline may take (CREATE_BLOG_OUTLINE_ENABLED): the one list competitor
+ * articles already have (ARTICLE_FORMATS), without `listing`, a page of other posts, never an article.
+ */
+export const OUTLINE_FORMATS = ["how_to", "list", "comparison", "case_study", "research", "opinion", "news", "guide", "glossary", "template", "other"] as const satisfies readonly ArticleFormat[];
+export type OutlineFormat = (typeof OUTLINE_FORMATS)[number];
+
+/** Who made an outline: the model, or a person who changed it (theirs until they make it again). */
+export const OutlineBy = z.enum(["model", "person"]);
+export type OutlineBy = z.infer<typeof OutlineBy>;
+
+/**
+ * What backs a section: one of the brief's sources (its address), one of the plan's proof assets
+ * (a hash of its text) or one of What we've seen notes (its id). What it is, not where it was in a
+ * list, so a person's outline still points at the right thing after research runs again; one no
+ * longer on the brief is left out wherever it's read.
+ */
+export const OutlineEvidenceSchema = z.object({
+  kind: z.enum(["source", "proof", "note"]),
+  ref: z.string().min(1).max(2000),
+});
+export type OutlineEvidence = z.infer<typeof OutlineEvidenceSchema>;
+
+export const BlogOutlineSectionSchema = z.object({
+  heading: z.string().trim().min(1).max(120),
+  /** What the section argues, in a sentence. */
+  claim: z.string().max(240).default(""),
+  evidence: z.array(OutlineEvidenceSchema).max(4).default([]),
+  /** A figure that would back the claim and isn't in the brief yet. "" = none. */
+  missing: z.string().max(160).default(""),
+});
+export type BlogOutlineSection = z.infer<typeof BlogOutlineSectionSchema>;
+
+/**
+ * An article's outline (CREATE_BLOG_OUTLINE_ENABLED, the article_outline grant): the question it
+ * argues and its answer in a sentence, its format, a claim per section with what backs it, and the
+ * figures that would make it stronger. Made before writing; a person may change it. The server's:
+ * a canvas save keeps the stored one, and only the outline route changes it. Never part of what
+ * the figure check reads, so a number made up in it is still flagged in the article.
+ */
+export const BlogOutlineSchema = z.object({
+  question: z.string().max(300).default(""),
+  answer: z.string().max(240).default(""),
+  format: z.enum(OUTLINE_FORMATS).catch("other"),
+  sections: z.array(BlogOutlineSectionSchema).min(2).max(9),
+  missing: z.array(z.string().max(160)).max(3).default([]),
+  by: OutlineBy.default("model"),
+  /** When it was made or last changed (ISO). */
+  at: z.string().max(40).default(""),
+});
+export type BlogOutline = z.infer<typeof BlogOutlineSchema>;
+
 /** The blog hub's brief. Lives on the plan; research fills it and the operator edits it. */
 export const BlogBriefSchema = z.object({
   /** The question the article answers — its H1. "" = research (or the writer) picks one. */
@@ -613,6 +666,9 @@ export const BlogBriefSchema = z.object({
   /** What the press says on its question (PUBLISHER_SOURCES_ENABLED), as research last worked it out. The server's,
    *  kept on every save; read leniently (one that doesn't parse reads as none). Absent = none. */
   press: BlogPressSchema.optional().catch(undefined),
+  /** The article's outline (CREATE_BLOG_OUTLINE_ENABLED). The server's, kept on every save; read leniently (one
+   *  that doesn't parse reads as none). Absent = none. */
+  outline: BlogOutlineSchema.optional().catch(undefined),
   /** The author's role, for the byline and the author box (CREATE_BLOG_EDITORIAL_ENABLED).
    *  Optional with no default, so briefs saved before parse exactly as they did. */
   authorRole: z.string().max(120).optional(),
@@ -871,6 +927,10 @@ export const BlogArticleMetaSchema = z.object({
   style: z.enum(["editorial"]).optional(),
   /** The language it was written in, when not English (CONTENT_LANGUAGE_ENABLED): the checks that read English words skip it. */
   language: z.string().max(16).optional(),
+  /** The outline it was written from (CREATE_BLOG_OUTLINE_ENABLED): its format, who made it and when. The
+   *  writer's: a canvas save keeps the stored one. Absent = written with no outline. Never the node's own
+   *  `format`, which names the content template. */
+  fromOutline: z.object({ format: z.enum(OUTLINE_FORMATS).catch("other"), by: OutlineBy, at: z.string().max(40).default("") }).optional().catch(undefined),
   /** The hero image (BLOG_HERO_ENABLED). Optional with no default, so old metas parse exactly as they did. */
   hero: BlogHeroSchema.optional(),
   /** True Published and Updated dates (BLOG_DATES_ENABLED). Optional with no default, like `hero`. */

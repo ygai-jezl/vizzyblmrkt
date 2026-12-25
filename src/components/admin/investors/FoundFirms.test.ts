@@ -184,6 +184,23 @@ describe("the list", () => {
     // The rest weren't sent, so there is nothing more to press for.
     expect(text()).toContain(showingFirms(12, 20));
     expect(button(FIND_WORDS.showMore)).toBeUndefined();
+    // Its button has gone, so the next Tab is in the first of the firms it brought.
+    expect(document.activeElement).toBe(row("Fund K"));
+  });
+
+  it("draws the newest answer when an older one comes in after it", async () => {
+    await show();
+    const waits: Array<(r: Response) => void> = [];
+    const quick = fetch;
+    vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => (path === FIRMS_PATH ? new Promise<Response>((r) => waits.push(r)) : quick(path, init)));
+    const answer = (i: number, firms: FoundFirm[]) => act(async () => waits[i]!(new Response(JSON.stringify(list(firms)))));
+    await press(FIND_WORDS.addPeople);
+    await draw({ addedFirms: ["fern-fund.example"] });
+    expect(waits).toHaveLength(2);
+    await answer(1, [firm("Fern Fund"), TEAL]);
+    await answer(0, [LARCH, TEAL, MOSS]);
+    expect(row("Fern Fund")).toBeDefined();
+    expect(text()).not.toContain("Larch Capital");
   });
 
   it("says when it can't load, and loads again when it is opened again", async () => {
@@ -219,6 +236,11 @@ describe("adding someone", () => {
     expect(document.activeElement?.textContent).toBe(FIND_WORDS.draftIntro);
     await press(FIND_WORDS.close);
     expect(text()).toContain(nobodyLine(2));
+    // Done, so the list opened again has only the ones that wait.
+    answers[`GET ${FIRMS_PATH}`] = { body: list([TEAL, MOSS]) };
+    await press(FIND_WORDS.addPeople);
+    expect(row("Teal Ventures")).toBeDefined();
+    expect(text()).not.toContain(FIND_WORDS.onBoard);
   });
 
   it("counts a firm as done where the board has no Firm to name it by, or can't load again", async () => {
@@ -259,11 +281,18 @@ describe("adding someone", () => {
     let answer!: (r: Response) => void;
     const send = vi.fn(() => new Promise<Response>((r) => (answer = r)));
     vi.stubGlobal("fetch", send);
-    await press(FIND_WORDS.addToBoard, row("Larch Capital"));
+    // Two in one go, before the row is drawn busy, then one more.
+    await act(async () => {
+      button(FIND_WORDS.addToBoard, row("Larch Capital"))!.click();
+      button(FIND_WORDS.addToBoard, row("Larch Capital"))!.click();
+    });
     await press(FIND_WORDS.adding, row("Larch Capital"));
     expect(send).toHaveBeenCalledTimes(1);
     await act(async () => answer(new Response(JSON.stringify({ error: "name_needed", message: FIND_MESSAGES.name_needed }), { status: 400 })));
     expect(row("Larch Capital").textContent).toContain(FIND_MESSAGES.name_needed);
+    // Answered, so the next press is a new try.
+    await press(FIND_WORDS.addToBoard, row("Larch Capital"));
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("says why it didn't work, keeps what was typed, and forgets the message on the next try", async () => {

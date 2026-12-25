@@ -40,6 +40,7 @@ const button = "rounded-md border border-neutral-300 bg-white px-3 py-1 font-med
 /** While a firm's add is on its way its buttons do nothing, but keep focus, for a try that didn't work. */
 const BUSY = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 const introId = (companyId: string) => `firm-${companyId}-next`;
+const rowId = (companyId: string) => `firm-${companyId}`;
 
 /** The line on the board while firms wait. No hooks. */
 export function FirmsLine({ n, onOpen, buttonRef }: { n: number; onOpen: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
@@ -94,7 +95,7 @@ function FirmRow({
   };
   const id = (part: string) => `firm-${firm.companyId}-${part}`;
   return (
-    <li className="space-y-2 border-t border-neutral-200 py-3 dark:border-neutral-800">
+    <li id={rowId(firm.companyId)} tabIndex={-1} className="space-y-2 border-t border-neutral-200 py-3 outline-none dark:border-neutral-800">
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-medium">{firm.name}</span>
         {lines ? <span className="text-xs text-neutral-500">{lines}</span> : null}
@@ -112,7 +113,7 @@ function FirmRow({
           <Typed id={id("reach")} name="reach" max={500} busy={row.busy} wide>
             {FIND_WORDS.reach}
           </Typed>
-          <Button type="submit" tone="primary" aria-disabled={row.busy} className={BUSY}>
+          <Button type="submit" aria-disabled={row.busy} className={BUSY}>
             {row.busy ? FIND_WORDS.adding : FIND_WORDS.addToBoard}
           </Button>
         </form>
@@ -245,9 +246,11 @@ export function useFoundFirms({
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Rows>({});
   const [shown, setShown] = useState(PAGE);
-  /** The link to land on once someone is on the board, by its id. */
+  /** What to land on, by its id, once the button that was pressed has gone. */
   const [landOn, setLandOn] = useState<string | null>(null);
   const loads = useRef(0);
+  /** Firms whose add is on its way. A second press can come before the row is drawn busy. */
+  const sending = useRef(new Set<string>());
   const opener = useRef<HTMLButtonElement>(null);
   const closed = useRef(false);
 
@@ -281,7 +284,7 @@ export function useFoundFirms({
 
   useEffect(() => {
     if (!landOn) return;
-    // The button that was pressed has gone. Someone already typing at another firm stays there.
+    // Someone already typing at another firm stays there.
     if (!document.activeElement || document.activeElement === document.body) document.getElementById(landOn)?.focus();
     setLandOn(null);
   }, [landOn]);
@@ -306,9 +309,11 @@ export function useFoundFirms({
 
   const row = (firm: FoundFirm, next: FirmRowState) => setRows((all) => ({ ...all, [firm.companyId]: { ...all[firm.companyId], ...next } }));
   const send = async (firm: FoundFirm, who: Who) => {
-    if (rows[firm.companyId]?.busy) return;
+    if (sending.current.has(firm.companyId)) return;
+    sending.current.add(firm.companyId);
     row(firm, { busy: true, error: undefined });
     const r = await addAtFirm({ companyId: firm.companyId, ...who });
+    sending.current.delete(firm.companyId);
     if (r.ok) {
       row(firm, { busy: false, done: { firm, answer: r.data } });
       setLandOn(introId(firm.companyId));
@@ -331,6 +336,10 @@ export function useFoundFirms({
   // Those done since it was opened stay, though a newer answer leaves them out.
   const kept = Object.values(rows).flatMap((r) => (r.done && !firms.some((f) => f.companyId === r.done!.firm.companyId) ? [r.done.firm] : []));
   const listed = [...kept, ...firms.filter((f) => isDone(f) || waiting.includes(f))];
+  const more = () => {
+    setLandOn(rowId(listed[shown]!.companyId));
+    setShown((n) => n + PAGE);
+  };
   return (
     <FirmsPanel
       firms={listed.slice(0, shown)}
@@ -340,7 +349,7 @@ export function useFoundFirms({
       state={state}
       onSend={(firm, who) => void send(firm, who)}
       onOther={(firm) => !rows[firm.companyId]?.busy && row(firm, { other: true, error: undefined })}
-      onMore={listed.length > shown ? () => setShown((n) => n + PAGE) : undefined}
+      onMore={listed.length > shown ? more : undefined}
       onClose={close}
     />
   );

@@ -215,6 +215,15 @@ describe("someone already in People", () => {
     expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research", intro: false } });
   });
 
+  it("is read once more when someone else changed them meanwhile, and no more than that", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const [jo, sam] = [await board.add({ email: "jo@teal.example", first: "Jo" }), await board.add({ email: "sam@teal.example", first: "Sam" })];
+    refuse.times = 1;
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: jo }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research" } });
+    refuse.times = 2;
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: sam }, deps())).toMatchObject({ ok: false, status: 409, error: "not_placed", personId: sam });
+  });
+
   it("at another company is left alone, and the answer says where", async () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     const id = await board.add({ email: "jo@moss.example", first: "Jo" });

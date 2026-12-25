@@ -487,7 +487,10 @@ function PicksKept({ drafts }: { drafts: boolean }) {
           choices about image styles, kinds of win, journey emails, Search Console suggestions and investor follow-ups: in short
           lists and counts, for up to {LOOP_RULES.picksDays} days after the last one
         </li>
-        <li>how an image&apos;s style was chosen: also on the image, for as long as you keep it</li>
+        <li>
+          how an image&apos;s style was chosen: also on the image in Content › Library, for as long as you keep it. Pictures made in
+          newsletters and launch emails aren&apos;t there, so for those only a style your team picked is kept
+        </li>
         <li>
           the kind of win suggested for a task: also on the task and in Work&apos;s Log, where the tasks Ready to start showed are
           kept too

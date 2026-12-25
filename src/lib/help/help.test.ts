@@ -2204,7 +2204,7 @@ describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () =
       for (const never of ["never whose they were", "never the search or the page", "never which investor"]) expect(picks).toContain(never);
       expect(picks).toContain(`for up to ${LOOP_RULES.picksDays} days after the last one`);
       // What stays longer than those lists: on the image, on the task and its Log, and on an angle with no plan to go with.
-      for (const longer of ["also on the image, for as long as you keep it", "also on the task and in Work's Log", "until it goes. An angle your team didn't use", "so it stays with your brand"]) expect(picks).toContain(longer);
+      for (const longer of ["also on the image in Content › Library, for as long as you keep it", "newsletters and launch emails aren't there, so for those only a style your team picked is kept", "also on the task and in Work's Log", "until it goes. An angle your team didn't use", "so it stays with your brand"]) expect(picks).toContain(longer);
       expect(picks).toContain("deletes the numbers kept from it");
       expect(picks).toContain("Nothing learns from these choices yet.");
       for (const line of picks.split("\n")) {

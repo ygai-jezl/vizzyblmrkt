@@ -60,6 +60,8 @@ export const STORY_WORDS = {
   off: "Off",
   write: "Write your story",
   change: "Change it",
+  /** Opens the whole story on the card, which shows its first line until then. */
+  readAll: "Read it all",
   startFrom: "Start from",
   deckOption: (title: string, n: number) => `${title}, version ${n}`,
   fill: "Fill from this deck",

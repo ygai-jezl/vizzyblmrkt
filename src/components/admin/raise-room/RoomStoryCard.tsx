@@ -11,9 +11,10 @@ import type { RoomKit } from "@/lib/raise/room/types";
 
 /**
  * Content › Raise kit › Room › Your story (RAISE_ROOM_STORY_ENABLED): the short introduction above the
- * files on every investor's room page. It reads as text until an admin opens it: then a box for each
- * part, filled from one of the brand's decks if they like, and the deck's numbers to tick. Nothing
- * reaches an investor until it is saved and turned on, which asks first. Members read it.
+ * files on every investor's room page. It shows its first line, with the rest a click away, so the
+ * room's list stays near the top; an admin opens it for a box for each part, filled from one of the
+ * brand's decks if they like, and the deck's numbers to tick. Nothing reaches an investor until it is
+ * saved and turned on, which asks first. Members read it.
  */
 
 const BUTTON = "rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
@@ -122,6 +123,8 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
   const saved = read.story && read.story.kit === read.kit ? read.story : null;
   const shown = form ?? formOf(read);
   const parts = STORY_PARTS[read.kit];
+  /** Every part but the opening line, which the card always shows. */
+  const rest = parts.filter((k) => k !== "what");
   const has = parts.some((k) => shown.parts[k]) || shown.ticked.length > 0;
   const stale = saved?.deck && saved.deck.newest !== null && saved.deck.newest > saved.deck.n ? { n: saved.deck.n, newest: saved.deck.newest, id: saved.deck.id } : null;
 
@@ -317,28 +320,38 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
         </div>
       ) : has ? (
         <div className="space-y-2 text-sm">
-          <dl className="space-y-2">
-            {parts.map((k) => (
-              <div key={k} className="space-y-2">
-                {k === numbersAt && shown.ticked.length ? (
-                  <div>
-                    <dt className={QUIET}>{W.numbers}</dt>
-                    <dd>
-                      <Numbers list={shown.offered.filter((n) => shown.ticked.includes(n.id))} />
-                    </dd>
+          {shown.parts.what ? (
+            <p dir="auto" lang={shown.language ?? undefined}>
+              {shown.parts.what}
+            </p>
+          ) : null}
+          {rest.some((k) => shown.parts[k]) || shown.ticked.length ? (
+            <details>
+              <summary className="cursor-pointer text-neutral-600 dark:text-neutral-400">{W.readAll}</summary>
+              <dl className="mt-2 space-y-2">
+                {rest.map((k) => (
+                  <div key={k} className="space-y-2">
+                    {k === numbersAt && shown.ticked.length ? (
+                      <div>
+                        <dt className={QUIET}>{W.numbers}</dt>
+                        <dd>
+                          <Numbers list={shown.offered.filter((n) => shown.ticked.includes(n.id))} />
+                        </dd>
+                      </div>
+                    ) : null}
+                    {shown.parts[k] ? (
+                      <div>
+                        <dt className={QUIET}>{P[k]}</dt>
+                        <dd dir="auto" lang={shown.language ?? undefined}>
+                          {shown.parts[k]}
+                        </dd>
+                      </div>
+                    ) : null}
                   </div>
-                ) : null}
-                {shown.parts[k] ? (
-                  <div>
-                    <dt className={QUIET}>{P[k]}</dt>
-                    <dd dir="auto" lang={shown.language ?? undefined}>
-                      {shown.parts[k]}
-                    </dd>
-                  </div>
-                ) : null}
-              </div>
-            ))}
-          </dl>
+                ))}
+              </dl>
+            </details>
+          ) : null}
           {stale ? (
             <p className="flex flex-wrap items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
               {W.stale(stale.n, stale.newest)}

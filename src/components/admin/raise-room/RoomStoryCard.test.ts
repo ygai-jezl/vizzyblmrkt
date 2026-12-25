@@ -29,9 +29,16 @@ describe("the card", () => {
     expect(html).not.toContain("<textarea");
   });
 
-  it("reads as text with its ticked numbers, and offers an admin Change it, Turn on and a look", () => {
+  it("shows its first line, with the rest closed under it, and offers an admin Change it, Turn on and a look", () => {
     const { text, html } = draw(read());
-    expect(text).toContain("Acme fills empty slots");
+    // The opening line is out in the open; the ask and the numbers wait inside, closed.
+    const [before, inside] = html.split("<details>") as [string, string];
+    expect(before).toContain("Acme fills empty slots");
+    expect(before).not.toContain("raising");
+    expect(textOf(inside.split("</details>")[0]!)).toContain(`${W.readAll} ${W.numbers} £31,400`);
+    expect(inside).toContain("We&#x27;re raising £400,000");
+    // With only the opening line there is nothing to open.
+    expect(draw(read({ story: story({ parts: { what: "Acme fills empty slots" }, ticked: [] }) })).html).not.toContain("<details");
     expect(text).toContain("£31,400 Monthly recurring revenue, Nov 2026 From Stripe, 2 Dec");
     // Offered and not ticked: only in the boxes.
     expect(text).not.toContain("Clinics on a yearly plan");

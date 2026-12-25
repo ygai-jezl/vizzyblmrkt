@@ -65,6 +65,7 @@ export const RULE_DECISIONS = {
   work_ready: { label: "Ready to start", file: "src/lib/work/service.ts" },
   work_measure_kind: { label: "Suggested kind of win", file: "src/lib/work/measureKind.ts" },
   work_delivery: { label: "Delivery line", file: "src/lib/work/delivery/line.ts" },
+  work_ship_path: { label: "How a repo ships", file: "src/lib/work/shipPath/path.ts" },
   investor_quiet: { label: "Investor follow-ups", file: "src/lib/raise/pipeline/due.ts" },
   three_alike: { label: "Three funds passed for one reason", file: "src/lib/raise/said/threeAlike.ts" },
   find_order: { label: "Order found investors are shown in", file: "src/lib/raise/find/find.ts" },
@@ -137,6 +138,7 @@ export const LEARNED_STORES = {
   lifecycle_journey: "A launch's journey on the lifecycle engine keeps each email test winner a person picked, with when and the versions it was picked from.",
   agent_action: "The record of what an agent suggested keeps each weekly retro card with whether the team added it, dismissed it or let it expire, and the reason a person gave.",
   press_signals: "Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.",
+  work_ship_path: "How a repo ships keeps the steps its last 20 delivered tasks took, when, and whether a person or an agent took each, with the path worked out from them.",
 } as const satisfies Record<string, string>;
 
 export type LearnedStore = keyof typeof LEARNED_STORES;
@@ -472,6 +474,7 @@ export const LOOPS = {
   work_delivery: none(
     "Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.",
   ),
+  work_ship_path: own("work_ship_path", "Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next."),
   work_measure_kind: gap(
     "With picks kept, the kind of win your team set is kept beside the one suggested and the rule that suggested it, but the rule goes on suggesting the same kind.",
     PICKS_NEXT,

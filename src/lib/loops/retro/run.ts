@@ -22,7 +22,8 @@ import { registryWeek } from "./registry";
 import { switchesWeek } from "./switches";
 import { checkEpisodesBefore, checkKey, repoSignals, repoWeek } from "./repo";
 import { retroScope } from "./scope";
-import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWaitingDrafts, readWorkWeek, RETRO_READS, RETRO_TASK_SHARES, type HomeBrand, type SoftRead } from "./sources";
+import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readShips, readVizzyHome,
+  readWaitingDrafts, readWorkWeek, RETRO_READS, RETRO_TASK_SHARES, type HomeBrand, type SoftRead } from "./sources";
 import { buildCard } from "./task";
 import {
   RETRO_LIMITS,
@@ -478,7 +479,8 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const days = Array.from({ length: 7 }, (_, n) => addDaysToKey(weekMonday(week), n));
   const since = new Date(Date.parse(window.from) - (SUGGESTION_DAYS - 7) * DAY_MS).toISOString();
   const loopsOn = isLoopsEnabled();
-  const [fleetWeeks, workRead, checksRead, sessionsRead, suggestionsRead, vizzyRead, draftsRead] = await Promise.all([
+  const own = ownRepo(buildFacts())?.toLowerCase() ?? null;
+  const [fleetWeeks, workRead, checksRead, sessionsRead, suggestionsRead, vizzyRead, draftsRead, shipsRead] = await Promise.all([
     loopsOn
       ? readLoopsWeeks([week, addWeeks(week, -1)], deps.controlDb).then(
           (w): LoopsWeekRows[] | null => w,
@@ -491,6 +493,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     readTaskSuggestions(brands, since, deps.regionDb),
     readVizzyHome(homeBrand, week, regionDb(region)),
     readWaitingDrafts(brands, now, deps.regionDb),
+    readShips(org, own, stores),
   ]);
   beforeDeadline("sources");
   const rows: WorkLogRow[] = workRead.state === "read" || workRead.state === "partial" ? workRead.value.rows : [];
@@ -515,7 +518,6 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const actionOf = new Map(actions.map((a) => [a.id, a]));
 
   // --- Tasks, by id: the week's reads and delivery moves, those held off, and those cards became ---
-  const own = ownRepo(buildFacts())?.toLowerCase() ?? null;
   const toRead = taskReads({ cardsAfter: prior?.cardsAfter ?? null, watching: prior?.watching ?? [], cards, rows, homeRegion: region });
   const tasksRead = await readTasks(org, toRead.reads, stores);
   const tasks: Map<string, WorkTask | null> = tasksRead.state === "read" || tasksRead.state === "partial" ? tasksRead.value : new Map();
@@ -535,6 +537,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     suggestions: suggestionsRead.state === "read" || suggestionsRead.state === "partial" ? suggestionsRead.value : null,
     sessions: sessionsRead.state === "read" || sessionsRead.state === "partial" ? sessionsRead.value : null,
     ...(isWorkSignalsEnabled() ? { signals: { drafts: draftsRead.state === "read" || draftsRead.state === "partial" ? draftsRead.value : null } } : {}),
+    ships: shipsRead.state === "read" || shipsRead.state === "partial" ? shipsRead.value : null,
     window,
     now,
   });
@@ -789,6 +792,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     ...(tasksRead.state === "read" || tasksRead.state === "partial" ? tasksRead.unanswered : []),
     ...(checksRead.state === "read" || checksRead.state === "partial" ? checksRead.unanswered : []),
     ...(draftsRead.state === "read" || draftsRead.state === "partial" ? draftsRead.unanswered : []),
+    ...(shipsRead.state === "read" || shipsRead.state === "partial" ? shipsRead.unanswered : []),
   ]);
   const suggestionsState: { state: RetroReadState; why?: string } =
     actionsRead.state === "failed" || suggestionsRead.state === "failed" || draftsRead.state === "failed"

@@ -25,10 +25,12 @@ import {
   newWorkImportId,
   newWorkLogId,
   newWorkTaskId,
+  pageWorkLogSteps,
   repointBrandWork,
   brandWorkHome,
   WORK_LOG,
   WORK_LOG_LEAN_FIELDS,
+  WORK_LOG_STEP_FIELDS,
   WORK_TASKS,
   type NewWorkLogRow,
   type WorkStores,
@@ -266,6 +268,33 @@ describe("the log", () => {
     expect(await countWorkLog(ORG, { day: "2026-11-20", kind: "entry" }, stores)).toEqual({ count: 2, unanswered: [] });
   });
 
+  it("reads a day's steps across organisations with equality alone, a page at a time, and never a note, a link or who wrote it", async () => {
+    const task = (await createWorkTask(aTask(), aWrite(), stores)).task;
+    const theirs = (await createWorkTask(aTask({ organisationId: OTHER_ORG }), aWrite(), stores)).task;
+    const step = (over: Partial<NewWorkLogRow>) => entry({ note: "Secret note", taskId: task.id, ship: { step: "deployed", where: "production", by: "agent" }, ...over } as Partial<NewWorkLogRow>);
+    await appendWorkLog([step({}), step({ organisationId: OTHER_ORG, taskId: theirs.id }), step({ ship: undefined }), step({ taskId: null }), step({ day: "2026-11-21" })], stores);
+    us.seed(WORK_LOG, `wl_${"f".repeat(24)}`, { organisationId: ORG, taskId: task.id, day: "2026-11-20", at: "2026-11-20T09:00:00.000Z", kind: "entry", ship: { step: "teleported" } });
+    const ops: string[] = [];
+    const recorded = { regionDb: by(eu, shapeRecordingFirestore(us, ops), asia) };
+    const all = await pageWorkLogSteps("us", { day: "2026-11-20", kind: "entry" }, recorded);
+    // The three kept back: one with no step, one about no task, and one whose step can't be read.
+    expect(all).toMatchObject({ read: 5, unreadable: 1, full: false });
+    expect(all.rows.map((r) => r.organisationId).sort()).toEqual([OTHER_ORG, ORG].sort());
+    expect(Object.keys(all.rows[0]!).sort()).toEqual(["at", "id", "kind", "organisationId", "ship", "taskId"]);
+    expect(ops).toEqual(["where day ==", "where kind ==", "orderBy __name__", `select ${WORK_LOG_STEP_FIELDS.join(",")}`]);
+    expect(JSON.stringify(all)).not.toContain("Secret");
+
+    const seen: string[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 9; page++) {
+      const p = await pageWorkLogSteps("us", { day: "2026-11-20", kind: "entry", after, limit: 2 }, stores);
+      seen.push(...p.rows.map((r) => r.id));
+      after = p.last;
+      if (!p.full) break;
+    }
+    expect(seen).toEqual(all.rows.map((r) => r.id));
+  });
+
   it("reads lean: every row field but the weekly retro's body, which only a read by id loads", async () => {
     // Every field any log row kind has, but its id (the document's) and the retro's body.
     const fields = new Set(WorkLogRowSchema.options.flatMap((o) => Object.keys(o.shape)));
@@ -459,14 +488,14 @@ describe("erasing an organisation's Work (an empty id taken up again)", () => {
     const other = await createWorkTask(aTask({ organisationId: OTHER_ORG }), aWrite(), stores);
     await allocateWorkRefs(ORG, 2, control);
     await allocateWorkRefs(OTHER_ORG, 1, control);
-    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 2, rows: 2, plans: 0, sessions: 0, sessionNotes: 0, refs: true });
+    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 2, rows: 2, plans: 0, sessions: 0, sessionNotes: 0, shipPaths: 0, refs: true });
     expect(us.dump(WORK_TASKS).map((d) => d.organisationId)).toEqual([OTHER_ORG]);
     expect(eu.dump(WORK_TASKS)).toEqual([]);
     expect(eu.dump(WORK_LOG)).toEqual([]);
     expect(rowsOf(us).map((r) => r.taskId)).toEqual([other.task.id]);
     expect(control.raw(WORK_REFS, ORG)).toBeUndefined();
     expect(control.raw(WORK_REFS, OTHER_ORG)).toBeDefined();
-    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, refs: false });
+    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, shipPaths: 0, refs: false });
   });
 
   it("tries every region and then throws for one that failed, so the id is not taken up", async () => {

@@ -3,12 +3,14 @@ import { getDb } from "./firestore";
 import type { DocRefLike, FirestoreLike, TransactionLike } from "./types";
 import { LaneDocSchema, LaneMarkSchema, type LaneDoc, type LaneMark } from "@/lib/types/loopLane";
 import { RETRO_DOC_ID, RetroLaneDocSchema, type RetroHomeLost, type RetroLaneDoc } from "@/lib/loops/retro/types";
+import { ShipLaneDocSchema, type ShipLaneDoc } from "@/lib/work/shipPath/types";
+import type { Region } from "@/lib/types/tenant";
 
 /**
  * The loops lane's control plane bookkeeping (`loop_lane`, learning loops steps 4 to 6). It is
  * the copy's own, not any brand's, so it lives in the control plane `(default)` database for every
- * region and is written only by the lane (src/lib/loops/tick.ts) and, for the retro document, by
- * an operator's Settings › Loops:
+ * region and is written only by the lane (src/lib/loops/tick.ts), for the retro document by an
+ * operator's Settings › Loops, and for the ship path document by its own daily run:
  *
  * - the `lane` document (step 4): the lane's cursor through the brands, the brand count its page
  *   size follows, and the learner calls made today across the copy;
@@ -21,7 +23,9 @@ import { RETRO_DOC_ID, RetroLaneDocSchema, type RetroHomeLost, type RetroLaneDoc
  *   the last week written, the picks of a run in flight and its tries. Settings › Loops reads it,
  *   for the people who run the copy only. No addresses, no words and no counts. Setting, changing
  *   or losing the home clears the picks, the last week and the tries, so nothing carries from one
- *   home to the next.
+ *   home to the next;
+ * - the `ship_path` document (WORK_SHIP_PATH_ENABLED, src/lib/work/shipPath/run.ts): the last day of
+ *   the Log each region's paths hold (./workShipPaths.ts). Days only.
  *
  * Every mark id is built here from the brand's own record as the lane read it from the registry,
  * never from a request. A mark is erased with its organisation, and a brand's own mark with its
@@ -176,4 +180,31 @@ export async function clearRetroHome(reason: RetroHomeLost, at: string, db?: Fir
     return { ...rest, homeLost: { reason, at, organisationId: home.organisationId, setBy: home.setBy } };
   }, db);
   return cleared;
+}
+
+// --- How you ship: the daily run's bookmark (WORK_SHIP_PATH_ENABLED) ---------------------------
+
+/** The one document the daily run keeps for itself. */
+export const SHIP_LANE_DOC_ID = "ship_path" as const;
+
+const shipLaneOf = (data: Record<string, unknown> | undefined): ShipLaneDoc => {
+  const p = ShipLaneDocSchema.safeParse(data?.d ?? {});
+  return p.success ? p.data : ShipLaneDocSchema.parse({});
+};
+
+/** The last day each region's paths hold, or none for one never run or when it can't be read: the run then starts with the last month, which reading twice changes nothing in. */
+export async function readShipLane(db?: FirestoreLike): Promise<ShipLaneDoc> {
+  const snap = await controlDb(db).collection(LOOP_LANE).doc(SHIP_LANE_DOC_ID).get();
+  return shipLaneOf(snap.exists ? snap.data() : undefined);
+}
+
+/** Say a region's paths hold the Log up to this day. Never moves a day back, so two runs at once keep the later one. */
+export async function moveShipLane(region: Region, day: string, db?: FirestoreLike): Promise<void> {
+  const ref = controlDb(db).collection(LOOP_LANE).doc(SHIP_LANE_DOC_ID);
+  await runLaneTransaction(async (txn) => {
+    const snap = await txn.get(ref);
+    const current = shipLaneOf(snap.exists ? snap.data() : undefined);
+    if ((current.days[region] ?? "") >= day) return;
+    txn.set(ref, { d: ShipLaneDocSchema.parse({ days: { ...current.days, [region]: day } }) });
+  }, db);
 }

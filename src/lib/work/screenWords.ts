@@ -6,7 +6,7 @@ import { stageById, stageLabel, type CompanyStage } from "./stages";
 import { isImageKind } from "@/lib/loops/imageKinds";
 import { dayOf, IMAGES_OFF_LINE, movesWhat, WORK_STATUS_LABEL } from "./words";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
-import type { EntryState, Look, Measure, MeasureKind, RunsBetterWhat, ThenMeasure, WorkChangeField, WorkKeyApp, WorkOrigin, WorkStatus, WorkWho } from "./types";
+import type { EntryShip, EntryState, Look, Measure, MeasureKind, RunsBetterWhat, ShipStep, ThenMeasure, WorkChangeField, WorkKeyApp, WorkOrigin, WorkStatus, WorkWho } from "./types";
 import type { DayOutcome } from "@/lib/agentRecord/dayDrafts";
 import type { KeptWord, RecordKey } from "@/lib/agentRecord/sources";
 import type { DeclineWhy } from "@/lib/types/agentAction";
@@ -79,6 +79,37 @@ export const ENTRY_STATE_TONE: Record<EntryState, WorkTone> = {
   blocked: "red",
   waiting: "amber",
 };
+
+/** A step towards the people who use the work, as a Log entry names it (WORK_SHIP_PATH_ENABLED). */
+export const SHIP_STEP_LABEL: Record<ShipStep, string> = {
+  pushed: "Pushed",
+  pull_request: "Pull request",
+  merged: "Merged",
+  deployed: "Deployed",
+  promoted: "Promoted",
+  switched_on: "Switched on",
+  published: "Published",
+  released: "Released",
+  checked: "Checked",
+};
+
+/** The word between a step and where it went: "Merged into main", "Deployed to production", "Switched on in production". */
+export const SHIP_STEP_WHERE: Record<ShipStep, "into" | "to" | "in"> = {
+  pushed: "to",
+  pull_request: "into",
+  merged: "into",
+  deployed: "to",
+  promoted: "to",
+  switched_on: "in",
+  published: "to",
+  released: "to",
+  checked: "in",
+};
+
+/** A Log entry's step in words: "Deployed to production, by a person". */
+export function entryShipWords(s: EntryShip): string {
+  return `${SHIP_STEP_LABEL[s.step]}${s.where ? ` ${SHIP_STEP_WHERE[s.step]} ${s.where}` : ""}${s.by ? `, by ${s.by === "agent" ? "an agent" : "a person"}` : ""}`;
+}
 
 /** The columns an import knows, as the empty state lists them. */
 export const IMPORT_COLUMNS = ["MVP", "Ref", "Backlog item", "Description", "Notes", "Status", "Clippings", "Stage", "Brand", "Check"] as const;

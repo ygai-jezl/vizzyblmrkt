@@ -121,6 +121,8 @@ import { agentSuggestionOtherRegion } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
 import { APPROVE_REASON_LABEL, SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
+import { SHIP_LIMITS } from "@/lib/work/shipPath/types";
+import { nextShipWords, SHIP_AGENT_NOTE, SHIP_COPY, shipSourceLine } from "@/lib/work/shipPath/words";
 import { DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
@@ -258,6 +260,8 @@ vi.hoisted(() => {
   process.env.WORK_KEYS_ENABLED = "true";
   // Work's delivery line (ADR-0038): Work's #delivery, its messages and Connected accounts' GitHub lines.
   process.env.WORK_DELIVERY_ENABLED = "true";
+  // How you ship (Work task 63): its section on Work, and the lines that link it, are checked too.
+  process.env.WORK_SHIP_PATH_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -415,6 +419,10 @@ let appSource: string | null = null;
  * Whether the app really shows a message a help page quotes: it is in src outside the help, word for
  * word, or the app builds it from a connector's name, as a turned down token's message is.
  */
+const shipLate = (readAt: string | null) => shipSourceLine({ at: "2026-11-23T12:10:00.000Z", followed: true, github: { readAt, why: "slow_down", triedAt: "2026-11-25T12:10:00.000Z" } }, (iso) => (iso.startsWith("2026-11-23") ? "23 Nov" : "25 Nov"));
+const SHIP_LATE = shipLate("2026-11-23T12:10:00.000Z");
+const SHIP_MISSING = shipLate(null);
+
 function isAppMessage(message: string): boolean {
   appSource ??= sourceFiles(SRC)
     .filter((f) => !f.includes(join("components", "help")) && !f.includes(join("app", "help")))
@@ -428,6 +436,8 @@ function isAppMessage(message: string): boolean {
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   // The delivery line's lines built from a made-up GitHub account, task and time (ADR-0038).
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
+  // How you ship's lines when GitHub didn't answer, built with made-up days.
+  if ([SHIP_LATE, SHIP_MISSING].includes(message)) return true;
   // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
   if ([FREE_NOTICE, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling].includes(message)) return true;
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
@@ -3154,7 +3164,7 @@ describe("Delivery on Work's help (WORK_DELIVERY_ENABLED, ADR-0038)", () => {
   const md = (workDelivery: boolean, workKeys = true) => docToMarkdown(HELP_BODIES.work!({ workDelivery, workKeys }), "https://app.example.com");
   const section = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
   const ids = (workDelivery: boolean, workKeys = true) =>
-    elements(HELP_BODIES.work!({ workDelivery, workKeys }))
+    elements(HELP_BODIES.work!({ workDelivery, workKeys, workShipPath: false }))
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
   const hrefs = (workDelivery: boolean) =>
@@ -3740,5 +3750,61 @@ describe("Work's signals (WORK_SIGNALS_ENABLED)", () => {
   it("follows what the How to drawer is told", () => {
     expect(drawerBodyProps({ workSignals: true } as never).workSignals).toBe(true);
     expect(drawerBodyProps(null as never).workSignals).toBe(false);
+  });
+});
+
+describe("How you ship (WORK_SHIP_PATH_ENABLED, Work task 63)", () => {
+  const props = { work: true, workKeys: true, workDelivery: true, loopsRetro: true };
+  const md = (slug: string, over: HelpBodyProps) => docToMarkdown(HELP_BODIES[slug]!({ ...props, ...over }), "https://app.example.com");
+  const ship = (over: HelpBodyProps = {}) => {
+    const text = md("work", { workShipPath: true, ...over });
+    return text.slice(text.indexOf(`## ${SHIP_COPY.title}`), text.indexOf("## Check it worked"));
+  };
+  const NEXT = nextShipWords({ kind: "promoted", where: "main", heads: ["dev"], here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] }, "25 Nov");
+  const LOGGED = '"Deployed to production, by an agent"';
+
+  it("says what the card shows, what agents read and that a step can be left out, only with the switch on", () => {
+    const words: Record<string, string[]> = {
+      work: [`**${SHIP_COPY.title}**, above Today`, `the last ${SHIP_LIMITS.tasks} tasks`, "**Promotion from dev to main**", "9 of 11 tasks", '"median 26 hours from merge to users"', `"${NEXT}"`, LOGGED, "until that workstream's next entry or until it is done", "a promotion once there were 2 of them", "by their usual names, such as main, staging or production", "a branch with a name of your own", "Work can't learn that step", "fewer than half of its tasks say who", SHIP_LATE, SHIP_MISSING, SHIP_COPY.gitlab, SHIP_COPY.logOnly],
+      "work-keys": [`"${NEXT}"`, `"${SHIP_AGENT_NOTE}"`, LOGGED, "Work can't learn that step"],
+      "weekly-retro": ["the middle time from a merge to your users, and how many of the steps people take"],
+      "connected-accounts": ["to learn the steps your code takes to your users"],
+    };
+    for (const [slug, quotes] of Object.entries(words)) {
+      const [on, off] = [md(slug, { workShipPath: true }), md(slug, { workShipPath: false })];
+      for (const q of quotes) {
+        expect(on, slug).toContain(q);
+        expect(off, slug).not.toContain(q);
+      }
+      for (const line of on.split("\n").filter((l) => !off.includes(l))) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+    }
+    expect(md("connected-accounts", { workShipPath: false })).toContain("only Work's delivery line uses them, to show where a task's pull request is");
+  });
+
+  it("names only the places steps come from on this copy", () => {
+    const both = ship();
+    expect(both.indexOf("GitHub: the pull requests your tasks link")).toBeGreaterThan(0);
+    expect(both).toContain("This copy of YouGrow, for its own repo only");
+    expect(both).toContain("The Log, for what GitHub can't show");
+    const logOnly = ship({ workDelivery: false });
+    expect(logOnly).not.toContain("GitHub: the pull requests");
+    expect(logOnly).not.toContain(SHIP_COPY.checks);
+    expect(ship({ workKeys: false })).not.toContain("The Log, for what GitHub can't show");
+    expect(ship({ workKeys: false })).not.toContain(WORK_COPY.nextForAgent);
+  });
+
+  it("has its section after Delivery, before Check it worked", () => {
+    const ids = elements(HELP_BODIES.work!({ ...props, workShipPath: true }))
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+    expect(ids.slice(ids.indexOf("delivery"), ids.indexOf("check") + 1)).toEqual(["delivery", "how-you-ship", "check"]);
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workShipPath: true } as never).workShipPath).toBe(true);
+    expect(drawerBodyProps(null as never).workShipPath).toBe(false);
   });
 });

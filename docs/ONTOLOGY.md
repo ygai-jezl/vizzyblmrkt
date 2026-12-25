@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-134 types: 116 built and 18 planned.
+135 types: 117 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1787,7 +1787,7 @@ One task on an organisation's Work list (ADR-0020): anything the business has to
 
 ### Work log (`work_log`)
 
-The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them, and, with WORK_SIGNALS_ENABLED on, the reason picked for approving and whether the person said they chose in chat, both optional), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
+The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links, and, with WORK_SHIP_PATH_ENABLED on, the step a coding agent says it took towards the people who use the work: its kind, where it went in up to 3 words, and whether an agent or a person took it, all optional), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them, and, with WORK_SIGNALS_ENABLED on, the reason picked for approving and whether the person said they chose in chat, both optional), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
 
 - Status: built
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
@@ -1852,6 +1852,25 @@ One Claude Code chat or Antigravity conversation a person's coding agent ran, re
 - Export: gap. Team member ids stay as ids, with no export by team member; the team reads a session on its task.
 - Search: none. Found on its tasks, on Today and by get_task and get_session.
 - Numbers: none. Turns and compactions are counts of the chat itself; no meaning is defined for them yet.
+
+### How a repo ships (`work_ship_path`)
+
+The path one repo's work takes from a merge to the people who use it, as Work learned it (WORK_SHIP_PATH_ENABLED): the steps its last 20 delivered tasks took (a pull request opened, merged into a branch, promoted to another, its code in this copy, its switch on, and what Log entries say was deployed, published, released or checked), when, and whether an agent or a person took each. From them the path worked out once a day: each step at least 2 of the tasks took, in order, on how many of the tasks that got that far, who usually takes it, the middle wait before it, and the checks only its branch runs; with the last day of the Log it holds and when GitHub was last read for it. Everyone who sees Work and has a brand with the repo reads it on Work's Log, coding agents read the next step in get_task and the whole path in whoami, and the weekly retro says this copy's own. It never does, approves or holds up a step. Holds the repo's name, branch names, places, check names, counts and times, with pull request numbers and the ids of tasks and Log rows; never a title, a person or anyone's words.
+
+- Status: built
+- Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
+- Personal: no
+- Stores:
+  - `work_ship_paths`, the brand's regional Firestore, in `src/lib/tenant/workShipPaths.ts`. One document an organisation and repo in each region its tasks are kept in, its id worked out from both, written by id and read by id or by the organisation alone; the places in it are names coding agents gave, read as data; residency gap: a repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo.
+- Links: `organisation` through organisationId; `work_task` through tasks[].id, the tasks it was worked out from (many); `work_log` through a logged step's row id (many)
+- Erase:
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its learned paths go in every region)
+  - Gap: no path deletes an organisation, so its paths are kept for its life
+  - Gap: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Found on Work's Log, and by coding agents in get_task and whoami.
+- Numbers: gap. The counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences.
+- Made by: `work_ship_path` (see Learning)
 
 ### Legal entity (`legal_entity`)
 
@@ -2156,18 +2175,18 @@ The newest choices a team made where YouGrow suggested one from a short list: th
 
 ### Learning lane bookkeeping (`loop_lane`)
 
-The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy.
+The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy. With how you ship on (WORK_SHIP_PATH_ENABLED), one `ship_path` document says the last day of the Log each region's learned paths hold.
 
 - Status: built
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `loop_lane`, control plane Firestore, in `src/lib/tenant/loopLane.ts`. The `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), and the weekly retro's `retro` document, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only; residency gap: the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts.
+  - `loop_lane`, control plane Firestore, in `src/lib/tenant/loopLane.ts`. The `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), the weekly retro's `retro` document and the `ship_path` document's day for each region, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only; residency gap: the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts.
 - Links: `organisation` through a mark's id, and the retro document's home.organisationId (many); `brand` through the cursor, a brand's own mark, and the retro document's home.brandId (many); `member` through the retro document's home.setBy, the owner who picked where the retro writes, as a user id
 - Erase: gap. A mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next. The retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home.
 - Export: gap. The retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops.
 - Search: none. The lane's own bookkeeping.
-- Numbers: none. The lane's own bookkeeping: a cursor, one mark per organisation and where the weekly retro writes, with no meaning to count.
+- Numbers: none. The lane's own bookkeeping: a cursor, one mark per organisation, where the weekly retro writes and how far the ship paths have read, with no meaning to count.
 
 ### Counts across brands (`fleet_cell`)
 
@@ -2641,6 +2660,10 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it
   - Erase: a brand move leaves transcript parts where they are; their names hold no organisation
   - Export: team member ids stay as ids, with no export by team member; the team reads a session on its task
+- How a repo ships (`work_ship_path`):
+  - Erase: no path deletes an organisation, so its paths are kept for its life
+  - Erase: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
+  - Numbers: the counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences
 - Email job (`email_job`):
   - Erase: a person's erase leaves their queued jobs; a queued send for a deleted sign-up drops when it runs
   - Export: queued jobs are not in a person's export; what they sent is in email sends
@@ -2714,6 +2737,7 @@ Stores that don't keep to the brand's region.
 - Work task: `work_tasks` in `src/lib/tenant/work.ts`. A whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region.
 - Work log: `work_log` in `src/lib/tenant/work.ts`. Rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
 - Work plan version: `work_plans` in `src/lib/tenant/work.ts`. A whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
+- How a repo ships: `work_ship_paths` in `src/lib/tenant/workShipPaths.ts`. A repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo.
 - Mailchimp audience: `audience members` in `src/lib/mailchimp/sync.ts`. Mailchimp keeps it where Mailchimp runs.
 - Mandrill message log: `messages` in `src/lib/email/index.ts`. Mandrill keeps it where Mandrill runs.
 - Organisation connection: `organisation_connections` in `src/lib/tenant/organisationConnections.ts`. Kept in the region of the brand it was connected from, which may not be the region of every brand it serves: only the sign in (its token, read into server memory) and each part's brand id, region and name cross; collected numbers stay in each brand's region.
@@ -2730,11 +2754,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-154 kinds: 9 learn, 0 fleet only, 25 own, 48 gap and 72 none.
+155 kinds: 9 learn, 0 fleet only, 26 own, 48 gap and 72 none.
 
-202 call sites: 12 learn, 0 fleet only, 35 own, 58 gap and 97 none.
+203 call sites: 12 learn, 0 fleet only, 36 own, 58 gap and 97 none.
 
-Not learning: 155 of 202 call sites, under gap and none lines.
+Not learning: 155 of 203 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2752,6 +2776,7 @@ Not learning: 155 of 202 call sites, under gap and none lines.
 - `lifecycle_journey`: A launch's journey on the lifecycle engine keeps each email test winner a person picked, with when and the versions it was picked from.
 - `agent_action`: The record of what an agent suggested keeps each weekly retro card with whether the team added it, dismissed it or let it expire, and the reason a person gave.
 - `press_signals`: Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.
+- `work_ship_path`: How a repo ships keeps the steps its last 20 delivered tasks took, when, and whether a person or an agent took each, with the path worked out from them.
 
 ### Learns
 
@@ -2839,6 +2864,8 @@ No line says this yet.
   - `src/lib/competitors/coverage.ts`
 - `strategy_suggest` (rule, The strategy's suggestion each month), kept in `brand_strategy`. A suggestion your team put off with Not now stays away 60 days, or 90 for one about connecting a tool, and the reason they gave is kept with the strategy.
   - `src/lib/brandStrategy/suggestRules.ts`
+- `work_ship_path` (rule, How a repo ships), kept in `work_ship_path`. Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next.
+  - `src/lib/work/shipPath/path.ts`
 - `publisher_suggest` (rule, Suggested publishers), kept in `press_signals`. A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested.
   - `src/lib/publishers/suggest.ts`
 - `retro_pick` (rule, Weekly retro suggestions), kept in `agent_action`. Where the weekly retro is on, a card the team dismissed for good stays away while what it is about is the same, and a kind of card dismissed or left to expire more than half the time over 4 weeks rests for 4 weeks.

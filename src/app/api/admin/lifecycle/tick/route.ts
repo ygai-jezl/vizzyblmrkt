@@ -24,7 +24,7 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { isBqAnonymiseDeletedEnabled } from "@/lib/analytics/flags";
-import { isWorkDeliveryEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "@/lib/work/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -94,6 +94,12 @@ export const dynamic = "force-dynamic";
  * its own 15 second budget: the pull requests linked to Work tasks that are due, read through each
  * brand's read only GitHub App, a few installations at once (src/lib/work/delivery/lane.ts).
  *
+ * How you ship's daily run (WORK_SHIP_PATH_ENABLED, Work task 63) looks every 5th tick at offset 0
+ * (5@0), the one after the delivery lane's, within its own 30 second budget. Most runs read one
+ * bookmark and stop. Once a day it reads the day's Log and the repos' promotions, and writes how
+ * each repo ships (src/lib/work/shipPath/run.ts). It runs with the delivery lane off too, from the
+ * steps the Log's entries say.
+ *
  * Anonymising deleted rows in the BigQuery mirror (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036) runs in
  * two windows a day, 03:00 to 05:00 and 15:00 to 17:00 UTC, judged by when the tick started. It
  * starts with the tick, beside the journeys, because it only submits BigQuery jobs and waits for
@@ -150,6 +156,8 @@ const VOICE_INSIGHTS_BUDGET_MS = 70_000;
 const BQ_ANONYMISE_BUDGET_MS = 100_000;
 /** Work's delivery lane (WORK_DELIVERY_ENABLED): every 5th tick at offset 4, at most 60 pull requests a run. */
 const DELIVERY_BUDGET_MS = 15_000;
+/** How you ship's daily run (WORK_SHIP_PATH_ENABLED): every 5th tick at offset 0, and nothing to do but once a day. Up to 10 s for each busy repo. */
+const SHIP_PATH_BUDGET_MS = 30_000;
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -178,8 +186,9 @@ export async function POST(req: Request) {
   const voiceInsights = isVoiceInsightsEnabled();
   const bqAnonymise = isBqAnonymiseDeletedEnabled();
   const delivery = isWorkDeliveryEnabled();
+  const shipPath = isWorkShipPathEnabled();
   const journeys = product || waitlist || people;
-  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || pageChecks || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery))) {
+  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || pageChecks || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery || shipPath))) {
     return machine
       ? NextResponse.json({ ok: true, skipped: "lifecycle_disabled" })
       : NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -397,6 +406,21 @@ export async function POST(req: Request) {
             return null;
           })
         : Promise.resolve(null);
+      const shipPathRun = shipPath
+        ? timedTickJob(
+            "ship-path",
+            async () => {
+              const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + SHIP_PATH_BUDGET_MS);
+              const { runShipPathLane } = await import("@/lib/work/shipPath/run");
+              return runShipPathLane({ deadlineMs });
+            },
+            Date.now,
+            (r) => (r.skipped === "tick" || r.skipped === "done" ? "" : `repos=${r.repos} tasks=${r.tasks} failed=${r.failedReads} left=${r.left}${r.skipped ? ` skipped=${r.skipped}` : ""}`),
+          ).catch((err: unknown) => {
+            console.warn(`[ship-path] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return null;
+          })
+        : Promise.resolve(null);
       if (competitors) {
         // The checks, the article reads, the strategy check and the publishers run side by side, each within its own budget.
         const [checks, reads, strategy, publisherRun] = await Promise.all([
@@ -470,6 +494,7 @@ export async function POST(req: Request) {
       const voiceInsightsResult = await voiceInsightsRun;
       const bqAnonymiseResult = await bqAnonymiseRun;
       const deliveryResult = await deliveryRun;
+      const shipPathResult = await shipPathRun;
       return NextResponse.json({
         ok: true,
         mode: "all_tenants",
@@ -499,6 +524,7 @@ export async function POST(req: Request) {
         ...(deliveryResult && !deliveryResult.skipped
           ? { delivery: { regions: deliveryResult.regions, tasks: deliveryResult.tasks, prs: deliveryResult.prs, calls: deliveryResult.calls, failed: deliveryResult.failedReads, open: deliveryResult.open } }
           : {}),
+        ...(shipPathResult && !shipPathResult.skipped ? { shipPath: { regions: shipPathResult.regions, repos: shipPathResult.repos, tasks: shipPathResult.tasks, failed: shipPathResult.failedReads, left: shipPathResult.left } } : {}),
         ...(bqAnonymiseResult ? { bqAnonymise: { window: bqAnonymiseResult.window, docs: bqAnonymiseResult.docs, rows: bqAnonymiseResult.rows, left: bqAnonymiseResult.left } } : {}),
       });
     } finally {

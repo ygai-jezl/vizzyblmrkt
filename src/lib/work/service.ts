@@ -43,6 +43,7 @@ import type { AddTaskBody, CheckActionBody, CheckInput, DecisionBody, EditTaskBo
 import { draftRefusal, invalidInput, ok, refuse, type DraftedSave, type WorkRefused, type WorkResult } from "./result";
 import { checkAfterRead, checkForDonePart, checkOnDone, dayIn, lookAgain, lookStart, morningOf, partOf } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, regionName, seesTask, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { mergedNextFor } from "./shipPath/read";
 import { stageById } from "./stages";
 import {
   agreedOf,
@@ -622,13 +623,14 @@ export async function readTaskPage(scope: WorkScope, ref: number, deps: WorkDeps
   const planLinks = planStates(task.typedLinks, decisions);
   const gate = keys ? gateFor(scope, task, decisions) : null;
   const timeZone = zoneForTask(scope, task);
+  const merged = gate?.state === "in_review" ? await mergedNextFor(scope, task, timeZone, deps) : null;
   return ok({
     ...viewOf(scope, task, map, nowOf(deps)),
     decisions,
     plans: outsidePlans(planLinks),
     planLinks,
     gate,
-    next: gate ? nextWords(gate, { name: (id) => (Object.hasOwn(names, id) ? names[id]! : "A former team member"), timeZone }) : null,
+    next: gate ? nextWords(gate, { name: (id) => (Object.hasOwn(names, id) ? names[id]! : "A former team member"), timeZone, merged }) : null,
     checkLine: checkLineOf(scope, task),
     timeZone,
     names,

@@ -1725,6 +1725,53 @@ Where: `src/lib/whatsNew/` (`read.ts`, `presort.ts`, `analyse.ts`, `write.ts`, `
 `src/app/api/admin/connections/[connectionId]/whats-new/` and `src/app/api/agent/whats-new/`;
 `src/components/admin/whatsNew/`; help `/help/whats-new-from-pull-requests`.
 
+### Addendum, 2026-12-25: How you ship reads the same pull requests (Work task 63)
+
+How you ship learns the steps each repository's work takes from a merge to the people who use it,
+and tells people and their coding agents what usually comes next, behind `WORK_SHIP_PATH_ENABLED`
+(release, off). It reads through this decision's reads and nothing more.
+
+1. **Same install, same reads.** The delivery line's access walk, gate and token for the one
+   repository: pull requests, checks, commit statuses and metadata, read only. No new permission, no
+   contents read and no compare.
+2. **What it reads.** Once a day, for a repository one of whose tasks moved: its closed pull
+   requests of the last month, and further back to the oldest merge its kept tasks need (3 pages of
+   100 at most), when each opened and merged and from which branch into which; the ids of the commits
+   in up to 30 of them, the ones that by a word in their branch's name may carry others first
+   (`GET /pulls/{number}/commits`, which asks for pull requests read alone); the branches with a pull
+   request open now; and the names of the checks on 3 of the newest merges into each of up to 3
+   branches. A check seen on one branch's merges alone is said as that, since it may run on pull
+   requests too.
+3. **Commits say what was carried; the rest only says which way is on.** The first version told
+   promotions by branch names, the order merges stand in and each pull request's newest commit, and
+   its reviews kept finding flows it read wrong, such as a patch release cut from main. A pull
+   request's own commits settle it: work merged into dev went on to main with the first pull request
+   into main that held its merge, whatever that branch is called. Which way is on still has to be
+   told, since a hotfix brought back into main isn't a promotion. The names say it for dev and for
+   production. Main, staging and a `release` branch can stand either way round: the one dev is merged
+   straight into more often is first or, where that says nothing, the one more work got to first,
+   while at most a third of the work merges straight into the other. What went to main before a stop
+   such as staging was there doesn't count against it. Main into such a stop is said only where that
+   goes on to production, as nothing else tells a step from a place to try things. A stop with a name
+   of the team's own looks no different from a long piece of work brought up to date, so a merge into
+   one isn't read or said; work that goes on from it is said to come from it, never from the branch
+   before. What none of these says is left out: a promotion that is missing misleads less than one
+   that never happened.
+4. **Shared limit.** It stops at the first answer with fewer than 1,000 requests left in the
+   install's hour, at a slow down, or when its run's 30 seconds are up. Of merges from before what it
+   read, it says nothing new.
+5. **What it keeps.** One document a repository in `work_ship_paths` (regional): pull request
+   numbers, branch and check names, the places Log entries name, counts and times, with the ids of
+   the tasks and Log rows they come from. Never a title, a description, a commit's id or message, an
+   author or code. No model call. Learning: `work_ship_path` is own, in that store.
+
+Rollback: turning the switch off stops every read, write, screen and agent's line; the documents
+stay, unused, until their organisation is erased.
+
+Where: `src/lib/work/shipPath/`, `src/lib/tenant/workShipPaths.ts`; `listPullCommits` and
+`listOpenPulls` in `src/lib/integrations/githubDelivery.ts`; `src/components/admin/work/ShipPathCard.tsx`;
+help `/help/work#how-you-ship`.
+
 ---
 
 ## ADR-0037 · Vizzy's version: a stamp on every model reply, weekly counts by version, and traces as a safe deploy setting (2026-12-03)

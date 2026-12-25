@@ -1,3 +1,4 @@
+import { ZodError } from "zod";
 import { brandWorkHome, getOrganisation, getTenantById, type WorkStores } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import type { DeliveryReadWhy, TypedLink, WorkTask } from "../types";
@@ -23,11 +24,13 @@ export interface AccessRun {
   tenants: Map<string, Promise<Tenant | null>>;
   homes: Map<string, Promise<string | null>>;
   orgBrands: Map<string, Promise<string[]>>;
+  /** Whether a read that fails throws instead of passing the brand over: "no connection" is then always true. */
+  strict?: boolean;
 }
 
 /** A run's empty caches for the walk. */
-export function newAccessRun(stores: WorkStores): AccessRun {
-  return { stores, tenants: new Map(), homes: new Map(), orgBrands: new Map() };
+export function newAccessRun(stores: WorkStores, strict = false): AccessRun {
+  return { stores, tenants: new Map(), homes: new Map(), orgBrands: new Map(), strict };
 }
 
 export function cached<K, V>(map: Map<K, Promise<V>>, key: K, load: () => Promise<V>): Promise<V> {
@@ -39,10 +42,17 @@ export function cached<K, V>(map: Map<K, Promise<V>>, key: K, load: () => Promis
   return p;
 }
 
-export const tenantOf = (run: AccessRun, id: string) => cached(run.tenants, id, () => getTenantById(id, run.stores.controlDb).catch(() => null));
-const homeOf = (run: AccessRun, t: Tenant) => cached(run.homes, t.id, () => brandWorkHome(t, run.stores.controlDb).catch(() => null));
+/** A record that can't be had is passed over, and so is one this build can't parse; a strict run is told of a read that failed. */
+const passedOver =
+  (run: AccessRun) =>
+  (err: unknown): null => {
+    if (run.strict && !(err instanceof ZodError)) throw err;
+    return null;
+  };
+export const tenantOf = (run: AccessRun, id: string) => cached(run.tenants, id, () => getTenantById(id, run.stores.controlDb).catch(passedOver(run)));
+const homeOf = (run: AccessRun, t: Tenant) => cached(run.homes, t.id, () => brandWorkHome(t, run.stores.controlDb).catch(passedOver(run)));
 const brandsOfOrg = (run: AccessRun, organisationId: string) =>
-  cached(run.orgBrands, organisationId, async () => (await getOrganisation(organisationId, run.stores.controlDb).catch(() => null))?.brandIds ?? []);
+  cached(run.orgBrands, organisationId, async () => (await getOrganisation(organisationId, run.stores.controlDb).catch(passedOver(run)))?.brandIds ?? []);
 
 const WHY_RANK: Record<"no_app" | "classic" | "not_installed", number> = { no_app: 0, classic: 1, not_installed: 2 };
 

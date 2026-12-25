@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendRetroRow, createWorkTask, RETRO_LOG_TOOL, retroRowId, WORK_LOG, WORK_TASKS } from "@/lib/tenant";
+import { appendRetroRow, createWorkTask, RETRO_LOG_TOOL, retroRowId, WORK_LOG, WORK_TASKS, writeWorkShipPath } from "@/lib/tenant";
 import { LOOP_LANE, readRetroLane, setRetroHome, updateRetroLane } from "@/lib/tenant/loopLane";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
 import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
@@ -7,6 +7,7 @@ import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Region } from "@/lib/types/tenant";
 import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
 import * as waiting from "@/lib/work/waiting";
+import { SHIP_REPO, storedPath } from "@/lib/work/testing/shipPath";
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { LOOP_RULES } from "../registry";
@@ -806,6 +807,22 @@ describe("the switch off", () => {
     await run();
     expect(fails).toHaveBeenCalled();
     expect(sourcesOf().suggestions).toEqual({ state: "partial" });
+  });
+
+  it("says how this copy's own code ships, only with WORK_SHIP_PATH_ENABLED on", async () => {
+    vi.stubEnv("LOOPS_SOURCE_REPO", SHIP_REPO.repo);
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    const shipLines = async () => {
+      await writeWorkShipPath("us", ORG, SHIP_REPO, () => storedPath(), w.deps);
+      expect(await run()).toMatchObject({ outcome: "written" });
+      return entryOf()!.retro!.lines.filter((l) => l.signal === "merge_to_users");
+    };
+    expect(await shipLines()).toEqual([]);
+
+    w = makeWorld(READY);
+    await setRetroHome({ organisationId: ORG, brandId: LUMEN_US, setBy: NINA, setAt: SET_AT }, w.control);
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    expect(await shipLines()).toMatchObject([{ words: "From merge to users: median 2 hours, people take 3 of 6 steps.", state: "listed" }]);
   });
 
   it("needs Work: with WORK_ENABLED off it runs nothing", async () => {

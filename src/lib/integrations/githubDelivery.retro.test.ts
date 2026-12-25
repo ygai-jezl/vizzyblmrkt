@@ -37,6 +37,7 @@ function pull(n: number, over: Record<string, unknown> = {}): Record<string, unk
     body: "Secret plans in the description.",
     user: { login: "sam-example" },
     labels: [{ name: "private" }],
+    created_at: "2027-05-05T09:00:00Z",
     merged_at: "2027-05-05T10:00:00Z",
     merge_commit_sha: "c".repeat(40),
     updated_at: "2027-05-05T10:00:00Z",
@@ -61,8 +62,8 @@ describe("listing closed pull requests", () => {
       belowReserve: false,
       slowDownUntil: null,
       pulls: [
-        { number: 512, title: "fix(work): the list", headRef: "feat/thing-512", headInRepo: true, base: "main", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
-        { number: 513, title: "Pull request 513", headRef: "feat/x", headInRepo: false, base: "main", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
+        { number: 512, title: "fix(work): the list", headRef: "feat/thing-512", headInRepo: true, headSha: "b".repeat(40), base: "main", createdAt: "2027-05-05T09:00:00.000Z", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
+        { number: 513, title: "Pull request 513", headRef: "feat/x", headInRepo: false, headSha: null, base: "main", createdAt: "2027-05-05T09:00:00.000Z", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
       ],
     });
     const kept = JSON.stringify(r);
@@ -148,13 +149,13 @@ describe("listing closed pull requests", () => {
   });
 });
 
-describe("reading the names of failed checks", () => {
+describe("reading the names of checks", () => {
   const runs = (list: Array<{ name: unknown; status?: string; conclusion: string | null }>) => ({
     total_count: list.length,
     check_runs: list.map((r) => ({ status: "completed", output: { title: "Secret output", text: "Secret log" }, ...r })),
   });
 
-  it("keeps only the names of runs that failed or timed out, once each, one line and capped", async () => {
+  it("keeps only the names of runs that ran, and which failed or timed out, once each, one line and capped", async () => {
     const { f, calls } = github(() => ({
       status: 200,
       body: runs([
@@ -164,6 +165,7 @@ describe("reading the names of failed checks", () => {
         { name: "lint", conclusion: "success" },
         { name: "smoke", conclusion: "cancelled" },
         { name: "build", status: "in_progress", conclusion: null },
+        { name: "release build", conclusion: "skipped" },
         { name: "two\nlines", conclusion: "failure" },
         { name: "n".repeat(300), conclusion: "failure" },
         { name: 42, conclusion: "failure" },
@@ -171,7 +173,14 @@ describe("reading the names of failed checks", () => {
     }));
     const r = await readCheckNames("acme", "app", SHA, opts(f));
     expect(calls).toEqual([`/repos/acme/app/commits/${SHA}/check-runs?filter=latest&per_page=100`]);
-    expect(r).toEqual({ kind: "ok", failed: ["unit tests", "typecheck", "two lines", "n".repeat(MAX_CHECK_NAME)], total: 9, belowReserve: false, slowDownUntil: null });
+    expect(r).toEqual({
+      kind: "ok",
+      failed: ["unit tests", "typecheck", "two lines", "n".repeat(MAX_CHECK_NAME)],
+      ran: ["unit tests", "typecheck", "lint", "smoke", "build", "two lines", "n".repeat(MAX_CHECK_NAME)],
+      total: 10,
+      belowReserve: false,
+      slowDownUntil: null,
+    });
     expect(JSON.stringify(r)).not.toContain("Secret");
   });
 
@@ -190,7 +199,7 @@ describe("reading the names of failed checks", () => {
 });
 
 describe("reading commit status contexts", () => {
-  it("says whether the repository uses statuses, and keeps the contexts that failed or errored", async () => {
+  it("says whether the repository uses statuses, and keeps the contexts, and which failed or errored", async () => {
     const { f, calls } = github(() => ({
       status: 200,
       body: {
@@ -205,12 +214,12 @@ describe("reading commit status contexts", () => {
     }));
     const r = await readStatusContexts("acme", "app", SHA, opts(f));
     expect(calls).toEqual([`/repos/acme/app/commits/${SHA}/status?per_page=100`]);
-    expect(r).toEqual({ kind: "ok", uses: true, failed: ["ci/deploy-preview", "ci/docs"], belowReserve: false, slowDownUntil: null });
+    expect(r).toEqual({ kind: "ok", uses: true, failed: ["ci/deploy-preview", "ci/docs"], contexts: ["ci/deploy-preview", "ci/docs", "ci/lint"], belowReserve: false, slowDownUntil: null });
     expect(JSON.stringify(r)).not.toContain("Secret");
   });
 
   it("a commit with no statuses (GitHub answers pending) means the repository doesn't use them", async () => {
     const { f } = github(() => ({ status: 200, body: { state: "pending", total_count: 0, statuses: [] } }));
-    expect(await readStatusContexts("acme", "app", SHA, opts(f))).toEqual({ kind: "ok", uses: false, failed: [], belowReserve: false, slowDownUntil: null });
+    expect(await readStatusContexts("acme", "app", SHA, opts(f))).toEqual({ kind: "ok", uses: false, failed: [], contexts: [], belowReserve: false, slowDownUntil: null });
   });
 });

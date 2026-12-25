@@ -872,6 +872,9 @@ it, do these first, then turn it on yourself:
    repository is kept with its task, in that task's region ([Your privacy policy, terms and DPA](#your-privacy-policy-terms-and-dpa)).
    If you turn on the weekly retro, it keeps the numbers of pull requests merged into your branch and
    the names of checks that failed on them, never their titles, descriptions, authors, files or code.
+   If you turn on How you ship (`WORK_SHIP_PATH_ENABLED`), it keeps, for each repository your brands'
+   tasks ship from, the numbers of the pull requests that took them to users, branch and check names,
+   counts and times, never titles, descriptions, commit messages, authors, files or code.
 4. If your pull requests are in a repo other than the one your copy builds from, set
    `LOOPS_SOURCE_REPO` to it, as owner/name ([Building from another repo](#building-from-another-repo)).
 5. Set the switch to `"true"` in your settings file and roll out.

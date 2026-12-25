@@ -93,6 +93,8 @@ export const RETRO_LINE_SIGNALS = {
   fix_after_merge: "work",
   /** Decisions coding agents drafted that have waited more than 3 days for a person (WORK_SIGNALS_ENABLED). */
   decisions_waiting: "work",
+  /** How long this copy's own code takes from a merge to its users, and how many of its steps people take (WORK_SHIP_PATH_ENABLED). */
+  merge_to_users: "work",
   /** A Worse read on a task in another region: listed by ref and region, never a card. */
   worse_elsewhere: "work",
   /** Task suggestions from Vizzy and coding agents at the home organisation, and what became of them. */

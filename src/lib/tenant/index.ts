@@ -363,6 +363,7 @@ export {
   recordWorkDelivery,
   listDueWorkDeliveries,
   deferWorkDeliveries,
+  pageWorkLogSteps,
   pageWorkTasksForDeliverySeed,
 } from "./work";
 export type {
@@ -420,6 +421,9 @@ export type { TranscriptStore, TranscriptStores, TranscriptPartInfo, TranscriptP
 export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";
 // Work's delivery line (ADR-0038): what this copy knows about itself, one control plane document per backend.
 export { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "./deliveryCopy";
+// How you ship (WORK_SHIP_PATH_ENABLED): one learned path per organisation and repo, beside its tasks, and the daily run's bookmark.
+export { WORK_SHIP_PATHS, workShipPathId, getWorkShipPath, listWorkShipPaths, writeWorkShipPath } from "./workShipPaths";
+export type { WorkShipPathRead } from "./workShipPaths";
 export { WORK_REFS, IMPORT_HOLD_MS, allocateWorkRefs, raiseWorkRefs, peekWorkRefs, peekImportRefs, claimImportRefs, releaseImportRefs, deleteWorkRefs } from "./workRefs";
 export type { ImportRefsPeek } from "./workRefs";
 // Who may act for an organisation, read live.

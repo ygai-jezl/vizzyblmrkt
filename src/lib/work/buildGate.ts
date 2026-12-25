@@ -198,9 +198,11 @@ export function versionWords(v: string | null): string {
 
 /**
  * What the gate tells the agent to do (Next for the agent), in words for any repo. `name` gives a
- * person's name by user id; `timeZone` is the task's.
+ * person's name by user id; `timeZone` is the task's. `merged` says the task's pull requests have
+ * merged and what usually comes next, as Work learned how the team ships (WORK_SHIP_PATH_ENABLED,
+ * src/lib/work/shipPath/read.ts): it names a step, and never opens the gate to one.
  */
-export function nextWords(g: Gate, o: { name: (userId: string) => string; timeZone: string }): string {
+export function nextWords(g: Gate, o: { name: (userId: string) => string; timeZone: string; merged?: { pullRequest: number | null; words: string | null } | null }): string {
   const which = g.state.endsWith("build_plan") || (g.state === "stop" && g.plan?.decided?.option === "a") ? g.buildPlan : g.plan;
   const v = versionWords(which?.version ?? null);
   const label = which === g.buildPlan ? "build plan" : "plan";
@@ -234,6 +236,7 @@ export function nextWords(g: Gate, o: { name: (userId: string) => string; timeZo
     case "build":
       return "You may build. Start a new branch from your repo's default branch and follow its own contribution guide (AGENTS.md, CONTRIBUTING.md) if it has one. Ask your person before you push.";
     case "in_review":
+      if (o.merged) return `${o.merged.pullRequest === null ? "The Log says this task's pull request merged." : `Pull request ${o.merged.pullRequest} is merged.`}${o.merged.words ? ` ${o.merged.words}` : ""} Log what's left.`;
       return `Pull request ${g.pullRequest} is linked. A person reviews and merges it. Log what's left.`;
     case "closed":
       return "This task is Done or Dropped.";

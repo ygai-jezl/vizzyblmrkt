@@ -29,6 +29,7 @@ const WORK_REFS = "src/lib/tenant/workRefs.ts";
 const WORK_KEYS = "src/lib/tenant/workKeys.ts";
 const WORK_SESSIONS = "src/lib/tenant/workSessions.ts";
 const WORK_TRANSCRIPTS = "src/lib/tenant/workTranscripts.ts";
+const WORK_SHIP_PATHS = "src/lib/tenant/workShipPaths.ts";
 const WORKSPACE_CONTENT = "src/lib/tenant/workspaceContent.ts";
 const KNOWLEDGE = "src/lib/tenant/knowledge.ts";
 const SCRAPER = "workers/knowledge-scraper/src/pipeline.ts";
@@ -1942,7 +1943,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "loop_lane",
     name: "Learning lane bookkeeping",
     description:
-      "The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy.",
+      "The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy. With how you ship on (WORK_SHIP_PATH_ENABLED), one `ship_path` document says the last day of the Log each region's learned paths hold.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -1952,7 +1953,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       control(
         "loop_lane",
         "src/lib/tenant/loopLane.ts",
-        "the `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), and the weekly retro's `retro` document, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only",
+        "the `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), the weekly retro's `retro` document and the `ship_path` document's day for each region, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only",
         "the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts",
       ),
     ],
@@ -1967,7 +1968,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { gap: "the retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops" },
     search: { none: "the lane's own bookkeeping" },
-    numbers: { none: "the lane's own bookkeeping: a cursor, one mark per organisation and where the weekly retro writes, with no meaning to count" },
+    numbers: { none: "the lane's own bookkeeping: a cursor, one mark per organisation, where the weekly retro writes and how far the ship paths have read, with no meaning to count" },
   },
   {
     id: "fleet_cell",
@@ -2572,7 +2573,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "work_log",
     name: "Work log",
     description:
-      "The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them, and, with WORK_SIGNALS_ENABLED on, the reason picked for approving and whether the person said they chose in chat, both optional), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.",
+      "The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links, and, with WORK_SHIP_PATH_ENABLED on, the step a coding agent says it took towards the people who use the work: its kind, where it went in up to 3 words, and whether an agent or a person took it, all optional), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them, and, with WORK_SIGNALS_ENABLED on, the reason picked for approving and whether the person said they chose in chat, both optional), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.",
     place: "company",
     status: "built",
     madeBy: ["vizzy_chat", "work_delivery", "retro_pick"],
@@ -2743,6 +2744,39 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { gap: "team member ids stay as ids, with no export by team member; the team reads a session on its task" },
     search: { none: "found on its tasks, on Today and by get_task and get_session" },
     numbers: { none: "turns and compactions are counts of the chat itself; no meaning is defined for them yet" },
+  },
+  {
+    id: "work_ship_path",
+    name: "How a repo ships",
+    description:
+      "The path one repo's work takes from a merge to the people who use it, as Work learned it (WORK_SHIP_PATH_ENABLED): the steps its last 20 delivered tasks took (a pull request opened, merged into a branch, promoted to another, its code in this copy, its switch on, and what Log entries say was deployed, published, released or checked), when, and whether an agent or a person took each. From them the path worked out once a day: each step at least 2 of the tasks took, in order, on how many of the tasks that got that far, who usually takes it, the middle wait before it, and the checks only its branch runs; with the last day of the Log it holds and when GitHub was last read for it. Everyone who sees Work and has a brand with the repo reads it on Work's Log, coding agents read the next step in get_task and the whole path in whoami, and the weekly retro says this copy's own. It never does, approves or holds up a step. Holds the repo's name, branch names, places, check names, counts and times, with pull request numbers and the ids of tasks and Log rows; never a title, a person or anyone's words.",
+    place: "company",
+    status: "built",
+    madeBy: ["work_ship_path"],
+    home: "organisation",
+    personal: "none",
+    stores: [
+      side("work_ship_paths", WORK_SHIP_PATHS, {
+        note: "one document an organisation and repo in each region its tasks are kept in, its id worked out from both, written by id and read by id or by the organisation alone; the places in it are names coding agents gave, read as data",
+        residencyGap: "a repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo",
+      }),
+    ],
+    links: [
+      { to: "organisation", via: "organisationId", many: false },
+      { to: "work_task", via: "tasks[].id, the tasks it was worked out from", many: true },
+      { to: "work_log", via: "a logged step's row id", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its learned paths go in every region")],
+      gaps: [
+        "no path deletes an organisation, so its paths are kept for its life",
+        "a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation",
+      ],
+    },
+    export: { none: NOT_PERSONAL },
+    search: { none: "found on Work's Log, and by coding agents in get_task and whoami" },
+    numbers: { gap: "the counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences" },
   },
   {
     id: "social_connection",

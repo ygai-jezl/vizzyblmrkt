@@ -4,17 +4,17 @@ import { addDaysToKey, wallTimeToUtc } from "@/lib/lifecycle/sendWindow";
 import type { Region } from "@/lib/types/tenant";
 import { carryOverOn, deriveDay, LOG_LOOKBACK_DAYS, LOG_RAIL_DAYS, railDays, type InFlight, type LogDay } from "./day";
 import type { CarryBody, LogEntryBody } from "./inputs";
-import { draftRefusal, ok, refuse, type DraftedSave, type WorkResult } from "./result";
+import { draftRefusal, invalidInput, ok, refuse, type DraftedSave, type WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { planKeyOf } from "./screenWords";
 import { brandIn, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
 import { CARRIED_NOTE, CARRY_TOOL } from "./words";
 import { dueChecks, entriesToday, loadTasks, writeOf, type RegionDown, type WorkTaskView } from "./service";
-import { isDay, isOperatorCounted, withoutLoopLines, WORK_LIMITS, type WorkLogRow, type WorkLogRowOf, type WorkStatus } from "./types";
+import { isDay, isOperatorCounted, withoutLoopLines, WORK_LIMITS, type EntryShip, type WorkLogRow, type WorkLogRowOf, type WorkStatus } from "./types";
 import { placeForNew } from "./validate";
 import { REGION_CONFIGS } from "@/lib/tenant";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
-import { isWorkDeliveryEnabled, isWorkVizzyEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkVizzyEnabled } from "./flags";
 import { logDrafts, type LogDraft } from "./logDrafts";
 import { retroLogView, seesRetroRow, type RetroLogView } from "./retro";
 
@@ -176,6 +176,13 @@ export function rowForViewer(scope: Pick<WorkScope, "operator">, stored: WorkLog
   return row;
 }
 
+/** A Log entry's step shows only while WORK_SHIP_PATH_ENABLED is on; off, it stays stored and the entry reads as it did before. */
+export function shipForNow<R extends WorkLogRow>(row: R, on = isWorkShipPathEnabled()): R {
+  if (on || row.kind !== "entry" || row.ship === undefined) return row;
+  const { ship: _ship, ...rest } = row;
+  return rest as R;
+}
+
 /** One day of the Log, today unless a day is given (never one after today). */
 export async function logDay(scope: WorkScope, day: string | null, deps: WorkDeps = {}): Promise<WorkResult<LogDayView>> {
   const now = nowOf(deps);
@@ -201,7 +208,7 @@ export async function logDay(scope: WorkScope, day: string | null, deps: WorkDep
       : Promise.resolve(null),
   ]);
   const mine = mineOf(scope);
-  const rows = read.rows.filter(mine).map((r) => rowForViewer(scope, r));
+  const rows = read.rows.filter(mine).map((r) => shipForNow(rowForViewer(scope, r)));
   const derived = deriveDay(rows, shown, tz, readFrom);
   // The weekly retro's entry that day: one read by id, for an operator only (none for anyone else).
   const retro = await retroLogView(scope, rows, shown, deps);
@@ -297,9 +304,11 @@ export async function carryOver(scope: WorkScope, body: CarryBody, deps: WorkDep
  * apart from them 200 from its coding agents, so agents never use up people's. The row names who
  * wrote it from the scope's actor: a person, or a coding agent by its Work key. Saved from a draft
  * of Vizzy's, the row and the draft's move are written together (src/lib/work/drafts.ts); only a
- * person saves a draft.
+ * person saves a draft. `ship` is the step a coding agent said the entry took (add_log_entry's step,
+ * where and by, WORK_SHIP_PATH_ENABLED): refused while the switch is off, and never carried over.
  */
-export async function addLogEntry(scope: WorkScope, body: LogEntryBody, deps: WorkDeps = {}, opts: { draft?: DraftedSave; tool?: string } = {}): Promise<WorkResult<{ row: WorkLogRowOf<"entry"> }>> {
+export async function addLogEntry(scope: WorkScope, body: LogEntryBody, deps: WorkDeps = {}, opts: { draft?: DraftedSave; tool?: string; ship?: EntryShip } = {}): Promise<WorkResult<{ row: WorkLogRowOf<"entry"> }>> {
+  if (opts.ship && !isWorkShipPathEnabled()) return invalidInput([{ path: ["step"], message: "Unrecognized key" }]);
   const now = nowOf(deps);
   let place = placeForNew(scope, body.brandId === undefined ? scope.session.id : body.brandId);
   let taskId: string | null = null;
@@ -328,6 +337,7 @@ export async function addLogEntry(scope: WorkScope, body: LogEntryBody, deps: Wo
     state: body.state,
     note: body.note ?? "",
     links: body.links ?? [],
+    ...(opts.ship ? { ship: opts.ship } : {}),
   };
   if (opts.draft) {
     const saved = await saveDraftedWorkLog(scope.ctx, { ...entry, id: opts.draft.rowId }, opts.draft.accept, deps);

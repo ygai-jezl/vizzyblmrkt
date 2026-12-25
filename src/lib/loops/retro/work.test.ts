@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { aStoredTask, LUMEN_EU, LUMEN_US, NINA, ORG, SAM } from "@/lib/work/testing/fixtures";
+import { shipPath } from "@/lib/work/shipPath/path";
+import type { ShipPath } from "@/lib/work/shipPath/types";
+import { notesApp } from "@/lib/work/testing/shipPath";
 import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, WorkLogRowSchema, type WorkLogRow, type WorkRead, type WorkTask } from "@/lib/work/types";
 import { retroActionId } from "./pick";
 import { RETRO_KEY, RetroRefSchema, RetroWhoSchema, type RetroSignal } from "./types";
@@ -294,5 +297,27 @@ describe("the lines from Work's signals (WORK_SIGNALS_ENABLED)", () => {
     const names = workSignals(input({ rows: merges, tasks: tasksOf(t) })).map((s) => s.signal);
     expect(names).not.toContain("fix_after_merge");
     expect(of(workSignals(input({ signals: { drafts: null } })), "decisions_waiting")).toEqual([]);
+  });
+});
+
+describe("how this copy's own code ships (WORK_SHIP_PATH_ENABLED)", () => {
+  const path = shipPath(notesApp().tasks)!;
+  const line = (ships: ShipPath | null) => of(workSignals(input({ ships })), "merge_to_users");
+
+  it("says the middle time from a merge to its users, and how many of its steps people take", () => {
+    const signals = line(path);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ family: "work", value: 3, fires: false, words: "From merge to users: median 2 hours, people take 3 of 6 steps." });
+    storable(signals);
+  });
+
+  it("says how far it goes when Work can't see it reach users, and gives no time it doesn't know", () => {
+    expect(line({ ...path, toEnd: { hours: 26, tasks: 5, branch: "main" } })[0]!.words).toBe("From merge to main: median 26 hours, people take 3 of 6 steps.");
+    expect(line({ ...path, steps: path.steps.slice(0, 1), toEnd: null })[0]).toMatchObject({ value: 0, words: "How this copy's code ships: people take 0 of 1 step." });
+  });
+
+  it("makes no line with the switch off, or before a path is learned", () => {
+    expect(line(null)).toEqual([]);
+    expect(of(workSignals(input()), "merge_to_users")).toEqual([]);
   });
 });

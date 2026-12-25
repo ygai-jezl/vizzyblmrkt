@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { isConnectorRevokeEnabled, isConnectorRevokeXEnabled, isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
 import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { isWorkDeliveryEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "@/lib/work/flags";
 import { DELIVERY_WORDS, permissionLine } from "@/lib/work/delivery/words";
 
 /** The GitHub row's line while an install hasn't accepted the delivery reads, for a made-up account. */
@@ -14,9 +14,10 @@ const PERMISSION_EXAMPLE = permissionLine("acme");
  * /help/connected-accounts. With Work's delivery line on (WORK_DELIVERY_ENABLED, ADR-0038, a server
  * switch the How to drawer passes as `workDelivery`), #github says the YouGrow app also reads pull
  * requests, checks and commit statuses for Work, how an owner accepts them on GitHub, and what the
- * GitHub row on Settings › Connections then says, quoting its lines.
+ * GitHub row on Settings › Connections then says, quoting its lines. While Work learns how each repo
+ * ships too (WORK_SHIP_PATH_ENABLED, `workShipPath`), it says those reads are also for that.
  */
-export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEnabled() }: HelpBodyProps = {}) {
+export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEnabled(), workShipPath = isWorkShipPathEnabled() }: HelpBodyProps = {}) {
   // Connecting GitHub authorises first and offers Which GitHub account? (GITHUB_APP_LINK_ENABLED).
   const linking = isGitHubAppLinkEnabled();
   const linkMessages: Array<[string, ReactNode]> = linking
@@ -175,8 +176,19 @@ export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEna
         <>
           <P>
             The YouGrow app also asks GitHub for three more reads: pull requests, checks and commit statuses. They are read
-            only, and only Work&apos;s delivery line uses them, to show where a task&apos;s pull request is (
-            <Open href="/help/work#delivery">Delivery</Open>). Knowledge and Learn from repo keep working without them.
+            only, and only{" "}
+            {workShipPath ? (
+              <>
+                Work uses them: to show where a task&apos;s pull request is (<Open href="/help/work#delivery">Delivery</Open>), and
+                to learn the steps your code takes to your users (<Open href="/help/work#how-you-ship">How you ship</Open>).
+              </>
+            ) : (
+              <>
+                Work&apos;s delivery line uses them, to show where a task&apos;s pull request is (
+                <Open href="/help/work#delivery">Delivery</Open>).
+              </>
+            )}{" "}
+            Knowledge and Learn from repo keep working without them.
           </P>
           <Steps>
             <li>

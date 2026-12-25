@@ -9,14 +9,16 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { DRAFT_DAYS } from "@/lib/work/draft";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
-import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
+import { agentSuggestionOtherRegion, entryShipWords, WORK_COPY } from "@/lib/work/screenWords";
+import { SHIP_LIMITS } from "@/lib/work/shipPath/types";
+import { nextShipWords, SHIP_AGENT_NOTE, SHIP_COPY } from "@/lib/work/shipPath/words";
 import { SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, STALE_WORDS } from "@/lib/oauth/words";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
-import { isMcpSignInEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
 import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
@@ -56,10 +58,16 @@ const EXPIRING_EXAMPLE = keyExpiryWords(
  *
  * While Work's signals are on (WORK_SIGNALS_ENABLED, `workSignals`), the closing note's line says it
  * also lists what the agent found and didn't do, and what an agent that skips it leaves out, and how a
- * session finds its task says what happens with several chats open.
+ * session finds its task says what happens with several chats open. While Work learns how each repo
+ * ships (WORK_SHIP_PATH_ENABLED, `workShipPath`), Agent can build says what the agent reads after a
+ * merge, and that a Log entry can name the step it took.
  *
  * It renders in the browser too (the How to drawer), so it imports only words and plain data.
  */
+
+/** The next step after a merge and a step in the Log, as an agent reads them (Work task 63), for a made-up team. */
+const SHIP_NEXT = nextShipWords({ kind: "promoted", where: "main", heads: ["dev"], here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] }, "25 Nov");
+const SHIP_LOGGED = entryShipWords({ step: "deployed", where: "production", by: "agent" });
 
 const n = (x: number) => x.toLocaleString("en-GB");
 const L = WORK_KEY_CALL_LIMITS;
@@ -72,7 +80,7 @@ const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URL
 /** While SITES_MORE_EDITORS_ENABLED is on (website builder 8): Cursor by its new name, and VS Code. */
 const URLS_MORE = { ...URLS, pluginRepo: { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" } };
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled() }: HelpBodyProps = {}) {
   // Build in your editor (SITES_MORE_EDITORS_ENABLED) needs the Sites tools.
   const more = sitesKeys && moreEditors;
   const claude = lines("claude_code");
@@ -403,6 +411,20 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         It opens a draft pull request with a line such as <C>Work task: 76</C> and links it to the task. Approving a build plan
         lowers no other gate: you still review and merge the pull request, and deploys and switches stay with people.
       </P>
+      {workShipPath ? (
+        <>
+          <P>
+            Once the pull request has merged, <C>get_task</C> names the step your team usually takes next, learned from its last
+            tasks (<Open href="/help/work#how-you-ship">{SHIP_COPY.title}</Open>): &quot;{SHIP_NEXT}&quot; <C>whoami</C> lists
+            every step for up to {SHIP_LIMITS.whoamiRepos} of your repos, and says: &quot;{SHIP_AGENT_NOTE}&quot;
+          </P>
+          <P>
+            When the work moves closer to the people who use it, the agent can name the step in its Log entry, where it went and
+            who took it, such as &quot;{SHIP_LOGGED}&quot;. That is how Work learns the steps GitHub can&apos;t show. The agent
+            can leave the step out: the entry is kept the same, and Work can&apos;t learn that step.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="review">In Review</H2>
       <P>

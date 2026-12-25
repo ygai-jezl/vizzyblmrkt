@@ -218,9 +218,9 @@ export function inferType(values: readonly string[], header = ""): { type: Field
   return { type: "text", options: [] };
 }
 
-/** An example that is never a person's address or phone, cut to 80 characters. */
+/** An example that is never a person's address or phone, cut to 80 characters. A day (2026-11-11) only looks like a phone. */
 function exampleOf(values: readonly string[]): string | null {
-  const v = values.find((x) => x.trim() && !x.includes("@") && !/\+?\d[\d ().-]{6,}/.test(x));
+  const v = values.find((x) => x.trim() && !x.includes("@") && (isCalendarDay(x.trim()) || !/\+?\d[\d ().-]{6,}/.test(x)));
   return v ? v.trim().slice(0, 80) : null;
 }
 

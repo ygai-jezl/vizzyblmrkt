@@ -126,6 +126,14 @@ describe("planColumns: the look-alike check decides", () => {
     expect(plan.items[0]).toMatchObject({ label: "Notes 2", object: "person", ticked: false, filled: 1 });
   });
 
+  it("shows a day as a column's example, and never someone's email or phone", () => {
+    const plan = planColumns(sheetOf("Website,Last close date,Reach\nmeadowseed.test,2026-11-11,+44 7700 900123\noaklane.test,2026-10-02,jo@example.com"), { person: [], company: [] });
+    expect(plan.items.map((i) => [i.label, i.type, i.example])).toEqual([
+      ["Last close date", "date", "2026-11-11"],
+      ["Reach", "text", null],
+    ]);
+  });
+
   it("Vizzy's matches turn new fields into questions, never into answers", () => {
     const ps = field("Liquidity events", "number");
     const plan = planColumns(sheetOf("Website,Exits\nmeadowseed.test,12\noaklane.test,3"), { person: [], company: [ps] });

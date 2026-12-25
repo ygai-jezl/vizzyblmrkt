@@ -103,6 +103,44 @@ describe("a join card read before the LinkedIn only person changed", () => {
   });
 });
 
+describe("a page by LinkedIn's own member id, which used to be kept in lower case", () => {
+  const PAGE = "https://www.linkedin.com/in/ACoAABcDeFgHiJkLmNoPqRsTuVwXyZ012345678";
+  const has = (db: FakeFirestore) => (db.dump("contacts") as unknown as Contact[]).filter((c) => c.linkedin?.toLowerCase() === PAGE.toLowerCase()).map((c) => c.contactKey);
+  /** Someone holds it as it was kept before. */
+  const holds = async (db: FakeFirestore, email: string, at: number) => {
+    await add(db, await read(db, `Email\n${email}`, at), at + 100);
+    await forTenant(ctx, db).contacts.update(personIdOf(TENANT_ID, email), { linkedin: PAGE.toLowerCase() });
+  };
+
+  it("finds them as a card is read", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await holds(db, "kim@example.com", T0);
+    const r = await read(db, `Email,LinkedIn\nlee@example.com,${PAGE}`, T0 + 1000);
+    expect(r.batch.keep!.notes).toEqual([{ row: 2, note: "linkedin_elsewhere" }]);
+  });
+
+  it("finds them at Add, when they took it after the card was read", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const stale = await read(db, `Name,LinkedIn,Title\nKim Sample,${PAGE},Partner`, T0);
+    await holds(db, "kim@example.com", T0 + 1000);
+    expect(await add(db, stale, T0 + 2000)).toMatchObject({ ok: true, added: { people: 0 }, already: { people: 1 } });
+    expect(has(db)).toEqual(["kim@example.com"]);
+  });
+
+  it("isn't given to a second person once the LinkedIn only person has gone", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await add(db, await read(db, `Name,LinkedIn\nKim Sample,${PAGE}`, T0), T0 + 100);
+    const join = await read(db, `Email,LinkedIn\nkim@example.com,${PAGE}`, T0 + 1000);
+    await forTenant(ctx, db).contacts.delete(personIdOf(TENANT_ID, linkedinKey(linkedinProfile(PAGE)!)));
+    await holds(db, "lee@example.com", T0 + 2000);
+    await add(db, join, T0 + 3000);
+    expect(has(db)).toEqual(["lee@example.com"]);
+  });
+});
+
 describe("the words after Add", () => {
   it("say who was kept apart and how many values were left out", () => {
     const lines = keepAddedLines({ fieldsMade: 0, optionsAdded: 0, filled: { values: 0 }, joined: 0, keptApart: 2, notKept: 3 });

@@ -81,11 +81,12 @@ const afterRead = (id: string, write: () => void) => {
   };
 };
 /** An admin takes a stage out of use in Data model. */
-const archiveOption = async (preset: string) => {
+const changeFields = async (change: Parameters<typeof saveFieldListChange>[2]["change"]) => {
   const { rev } = await readFieldList(ADMIN, "person", db);
-  const r = await saveFieldListChange(ADMIN, "person", { baseRev: rev, change: { op: "archive_option", key: board.ids.stage, optionId: board.stage(preset) }, by: { type: "member", id: "u_admin" } }, db);
+  const r = await saveFieldListChange(ADMIN, "person", { baseRev: rev, change, by: { type: "member", id: "u_admin" } }, db);
   if (!r.ok) throw new Error(r.error);
 };
+const archiveOption = (preset: string) => changeFields({ op: "archive_option", key: board.ids.stage, optionId: board.stage(preset) });
 
 beforeEach(async () => {
   refuse.times = 0;
@@ -199,7 +200,9 @@ describe("the firms that wait for a person", () => {
     await archiveStage(ADMIN, db);
     expect(await readFoundFirms(ADMIN, deps())).toEqual({ show: false });
     db = new FakeFirestore();
-    await boardWorld(db, { kit: "funding" });
+    board = await boardWorld(db, { kit: "funding" });
+    // A stage of the team's own, which is no reason to put an investor on a board of loans and grants.
+    await changeFields({ op: "add_option", key: board.ids.stage, label: "Talking" });
     const id = seedFirm(db, "teal.example", "Teal Ventures");
     expect(await readFoundFirms(ADMIN, deps())).toEqual({ show: false });
     expect(await addAtFirm(ADMIN, jo(id), deps())).toMatchObject({ ok: false, status: 409, error: "not_set_up" });
@@ -304,6 +307,18 @@ describe("someone already in People", () => {
     await forTenant(ADMIN, db).contacts.update(id, { linkedin: PAGE });
     expect(await addAtFirm(ADMIN, jo(firm, { reach: "https://uk.linkedin.com/in/Jo-Example/?trk=x" }), deps())).toMatchObject({ ok: true, value: { outcome: "placed", person: { id } } });
     expect(person(byProfile("jo-example"))).toBeUndefined();
+  });
+
+  it("is found by LinkedIn's own member id, which used to be kept in lower case", async () => {
+    const page = "https://www.linkedin.com/in/ACoAABcDeFgHiJkLmNoPqRsTuVwXyZ012345678";
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const id = await board.add({ email: "jo@example.com", first: "Jo" });
+    await forTenant(ADMIN, db).contacts.update(id, { linkedin: page.toLowerCase() });
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: page }), deps())).toMatchObject({ ok: true, value: { person: { id } } });
+    // Someone new keeps its capitals: their page doesn't open without them.
+    const other = page.replace("012345678", "876543210");
+    expect(await addAtFirm(ADMIN, jo(firm, { firstName: "Lee", reach: other }), deps())).toMatchObject({ ok: true, status: 201 });
+    expect((db.dump("contacts") as unknown as Contact[]).map((c) => c.linkedin).sort()).toEqual([other, page.toLowerCase()].sort());
   });
 
   it("is the one the board can show, when someone who left holds the same page", async () => {

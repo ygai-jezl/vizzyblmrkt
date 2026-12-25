@@ -3,7 +3,7 @@ import { addPerson } from "@/lib/audience/addPerson";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { comparableFields, matchField } from "@/lib/audience/fieldMatch";
 import { setFieldValues, valueText } from "@/lib/audience/fields";
-import { isLinkedInCompanyPage, linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
+import { isLinkedInCompanyPage, linkedinKey, linkedinPages, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
 import { EMAIL_RE, NAME_MAX } from "@/lib/audience/newPerson";
 import { isCompanyId } from "@/lib/audience/paths";
 import { personIdOf, syncPersonSafe } from "@/lib/audience/personSync";
@@ -248,9 +248,8 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
   if ("error" in reach) return refused(400, reach.error);
   if (reach.profile) {
     // Someone known by an address can hold this profile too, so it is looked for before their key is.
-    const { url } = reach.profile;
     const own = personIdOf(ctx.tenantId, linkedinKey(reach.profile));
-    const holders = await repo.contacts.find({ where: [["linkedin", "==", url]], limit: 10 });
+    const holders = await repo.contacts.find({ where: [["linkedin", "in", linkedinPages(reach.profile)]], limit: 10 });
     // Of two people who hold it: one the board can show, then the one known by it, then one already at this firm.
     const rank = (h: Contact) => (inEveryone(h) ? 0 : 4) + (h.id === own ? 0 : h.companyId === at.firm.id ? 1 : 2);
     const [held] = holders.sort((a, b) => rank(a) - rank(b));

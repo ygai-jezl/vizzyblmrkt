@@ -64,8 +64,6 @@ export interface RoomPack {
   roomItems: number;
   /** Brand map lines ticked that had words to give. */
   brandLines: number;
-  /** Parts of the brand's story it reads, its numbers as one: 0 while the story is off. */
-  storyParts: number;
 }
 
 export interface PackDeps {
@@ -175,13 +173,11 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
 
   // The story as the page shows it, one source a part, so an answer never joins two of them.
   const told = room && story ? storyShown({ kit: room.kit, story }) : null;
-  const before = sources.length;
   if (told) {
     const page = storyPageView(told, input.brand, deps.now?.() ?? new Date());
     if (page.what) add({ kind: "story", part: page.title, lines: [page.what] });
     for (const b of page.blocks) add({ kind: "story", part: b.head, lines: "numbers" in b ? b.numbers.map((n) => `${n.words}: ${n.display}`) : [b.text] });
   }
-  const storyParts = sources.length - before;
 
   const approved = faq.filter(approvedAnswer);
   for (const q of approved) add({ kind: "faq", context: q.q, faqId: q.id, lines: [q.answer!] });
@@ -209,7 +205,6 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
     faqDrafts: faq.filter((q) => !!q.answer?.trim() && q.answerBy === "vizzy").length,
     roomItems: items.length,
     brandLines,
-    storyParts,
   };
 }
 

@@ -6,6 +6,7 @@ import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type Ten
 import type { Tenant } from "@/lib/types/tenant";
 import { listRaiseDocs, readRaiseDoc } from "@/lib/raise/docs/store";
 import { RAISE_DOC_ID } from "@/lib/raise/docs/types";
+import { isRoomStoryEnabled } from "../flags";
 import { readRoomLinks, type LinkDeps } from "../links";
 import { roomDocId } from "../store";
 import { ROOM_PERSON_ID, RoomDocSchema } from "../types";
@@ -62,7 +63,8 @@ export interface RoomChatRead {
   decks: Array<{ id: string; title: string; kind: string }>;
   /** Brand map lines with words to give. */
   available: BrandLineKey[];
-  knows: { deck: { id: string; title: string; n: number } | null; slides: number; faqAnswers: number; faqDrafts: number; roomItems: number; brandLines: number };
+  /** `story`: this copy has Your story (RAISE_ROOM_STORY_ENABLED), which it answers from while investors see it. */
+  knows: { deck: { id: string; title: string; n: number } | null; slides: number; story: boolean; faqAnswers: number; faqDrafts: number; roomItems: number; brandLines: number };
   used: number;
   /** This month's questions by how they ended, and the team's Right and Wrong (ROOM_QUESTIONS_ENABLED; null when off). */
   counts: RoomCounts | null;
@@ -106,7 +108,7 @@ export async function roomChatRead(ctx: TenantContext, deps: ChatAdminDeps = {})
     settings,
     decks: decks.map((d) => ({ id: d.id, title: d.title, kind: d.fund ? `${d.kindLabel}, ${d.fund}` : d.kindLabel })),
     available,
-    knows: { deck: pack.deck ? { id: pack.deck.docId, title: pack.deck.title, n: pack.deck.n } : null, slides: pack.deck?.slides ?? 0, faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
+    knows: { deck: pack.deck ? { id: pack.deck.docId, title: pack.deck.title, n: pack.deck.n } : null, slides: pack.deck?.slides ?? 0, story: isRoomStoryEnabled(), faqAnswers: pack.faqAnswers, faqDrafts: pack.faqDrafts, roomItems: pack.roomItems, brandLines: pack.brandLines },
     used: await monthUse(ctx, deps),
     counts: isRoomQuestionsEnabled() ? await roomCounts(ctx, { db: deps.db, ...(deps.now ? { now: deps.now } : {}) }).catch(() => null) : null,
     questions: isRoomQuestionsEnabled(),

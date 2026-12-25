@@ -146,6 +146,9 @@ export const ROOM_CHAT_WORDS = {
   deckOf: (title: string, n: number) => `${title}, version ${n}`,
   noDeck: "No deck",
   slides: (n: number) => (n === 1 ? "1 slide" : `${n} slides`),
+  /** Your story (RAISE_ROOM_STORY_ENABLED). Its card above turns it on, so this row never says whether it is. */
+  story: "Your story",
+  storyLine: "Its words and numbers, while it's on the room page.",
   faq: "FAQ answers you wrote or accepted",
   faqLine: (drafts: number) =>
     drafts === 0

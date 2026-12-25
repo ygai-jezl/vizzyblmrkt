@@ -2,9 +2,9 @@ import { strToU8 } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import { deleteLaunch } from "@/lib/tenant/launchDeletion";
-import { beforeFirstRead } from "@/lib/tenant/testing/beforeRead";
 import { FakeBuiltPageStore } from "@/lib/tenant/testing/fakeBuiltPageStore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { beforeFirstRead, loseNextAnswer } from "@/lib/tenant/testing/timing";
 import type { Tenant } from "@/lib/types/tenant";
 import { checkPage, draftNow, getBuiltPage, passForDraft, saveDraft, type BuiltDeps } from "./drafts";
 import type { WorkKey } from "@/lib/work/keys/types";
@@ -102,6 +102,18 @@ describe("a draft's checks", () => {
     const after = await rec();
     expect(after.draft!.id).not.toBe(before.draft!.id);
     expect(after.draft!.checkedAgainst).toBe((await checkPage(ctx, brand("https://ferns.example/new-privacy"), "fern", page.files, ORIGIN, deps)).checkedAgainst);
+  });
+
+  it("are the newer draft's when a save took this one's files away in the meantime", async () => {
+    await saved();
+    const before = await rec();
+    vi.spyOn(store, "read").mockImplementationOnce(async () => {
+      await saved(brand("https://ferns.example/new-privacy"));
+      return null;
+    });
+    const shown = await draftNow(ctx, brand("https://ferns.example/new-privacy"), before, ORIGIN, deps);
+    expect(shown).toEqual({ draft: (await rec()).draft, old: null });
+    expect(shown.draft!.id).not.toBe(before.draft!.id);
   });
 
   it("have nothing to say before a draft is saved", async () => {
@@ -213,6 +225,12 @@ describe("an idea deleted while its page is being saved", () => {
     store.failIn.add("eu");
     await expect(deleteLaunch(ctx, "moss", { builtPages: store }, db, sink as never)).resolves.toMatchObject({ deleted: { campaigns: 1 } });
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("wasn't looked for once more"));
+  });
+
+  it("leaves no pass behind when its write was kept, its answer lost, and the idea went", async () => {
+    loseNextAnswer(db, forget);
+    await expect(passForDraft(ctx, { id: "fern" }, key("k1"), deps)).rejects.toThrow("timed out");
+    expect(kept()).toEqual([undefined, 0]);
   });
 
   it("keeps the draft when the idea can't be read just then", async () => {

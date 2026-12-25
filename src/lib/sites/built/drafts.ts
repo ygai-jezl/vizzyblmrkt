@@ -71,11 +71,17 @@ export async function passForDraft(ctx: TenantContext, campaign: Pick<Campaign, 
   if (!made) return "no_pass";
   const at = now.toISOString();
   const upload = { hash: made.hash, expiresAt: made.expiresAt, keyId: key.id };
-  const { doc } = await forTenant(ctx, deps.db).builtPages.upsert(
-    campaign.id,
-    () => ({ campaignId: campaign.id, upload, draft: null, createdAt: at, updatedAt: at }),
-    () => ({ upload, updatedAt: at }),
-  );
+  const { doc } = await forTenant(ctx, deps.db)
+    .builtPages.upsert(
+      campaign.id,
+      () => ({ campaignId: campaign.id, upload, draft: null, createdAt: at, updatedAt: at }),
+      () => ({ upload, updatedAt: at }),
+    )
+    .catch(async (err: unknown) => {
+      // It may be there all the same, with its answer lost, for an idea that has gone.
+      await ideaGone(ctx, campaign.id, deps);
+      throw err;
+    });
   if (await ideaGone(ctx, campaign.id, deps)) return "idea_missing";
   return { pass: made.pass, expiresAt: made.expiresAt, replaces: Boolean(doc.draft) };
 }
@@ -114,7 +120,13 @@ export async function draftNow(ctx: TenantContext, brand: Tenant | null, page: B
     if (!giveBack) return { draft, old: "not_now" };
     const zip = await builtPageStoreOf(deps).read(ownerOf(ctx, page.campaignId), draft.id);
     const opened = zip ? await unpackPage(zip) : null;
-    if (!opened?.ok) return { draft, old: "files_gone" };
+    if (!opened?.ok) {
+      // A save in the meantime takes the files of the draft it replaces away: then it's that one to show.
+      const after = await getBuiltPage(ctx, page.campaignId, deps);
+      if (!after?.draft || after.draft.id === draft.id) return { draft, old: "files_gone" };
+      giveBack();
+      return await draftNow(ctx, brand, after, origin, deps);
+    }
     const checked = await checkPage(ctx, brand, page.campaignId, opened.page.files, origin, deps);
     // Kept only while this is still the draft: a newer one has checks of its own.
     await forTenant(ctx, deps.db).builtPages.claim(page.campaignId, (current) => (current.draft?.id === draft.id ? { draft: { ...current.draft, ...checked } } : null));

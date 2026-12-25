@@ -101,10 +101,11 @@ RAISE_FIND_BLOCK = (
 )
 
 # The firms added from a search that have nobody on the board (RAISE_FOUND_FIRMS_ENABLED): only while the app
-# sends `raiseFirms` "1" beside `raiseFind`.
+# sends `raiseFirms` "1", with a tool connected or not.
 RAISE_FIRMS_BLOCK = (
-    "When the operator asks which firms they added still need a person on the investor board, delegate to "
-    "`raise_ops_agent` too: it can name them."
+    "## Firms that still need a person\n"
+    "When the operator asks which firms they added from a search still need a person on the investor "
+    "board, delegate to the Raise Ops specialist (`raise_ops_agent`): it can name them."
 )
 
 # Questions from investors (ROOM_QUESTIONS_ENABLED): only while the app sends `raiseRoomQuestions` "1" for
@@ -187,8 +188,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_SHORTLIST_BLOCK}"
     if state and state.get("raiseFind") == "1":
         instruction = f"{instruction}\n\n{RAISE_FIND_BLOCK}"
-        if state.get("raiseFirms") == "1":
-            instruction = f"{instruction} {RAISE_FIRMS_BLOCK}"
+    if state and state.get("raiseFirms") == "1":
+        instruction = f"{instruction}\n\n{RAISE_FIRMS_BLOCK}"
     if state and state.get("raiseRoomQuestions") == "1":
         instruction = f"{instruction}\n\n{RAISE_ROOM_QUESTIONS_BLOCK}"
     if state and state.get("raiseRoom") == "1":

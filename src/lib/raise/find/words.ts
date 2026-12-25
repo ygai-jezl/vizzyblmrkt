@@ -178,9 +178,11 @@ export type AtFirmOutcome = "added" | "placed" | "here";
 export const placedLine = (outcome: AtFirmOutcome, name: string, stage: string) =>
   outcome === "added" ? `${name} starts in ${stage}.` : outcome === "placed" ? `${name} was already in People. They start in ${stage}.` : `${name} was already on the board, in ${stage}.`;
 
-/** Someone in People who is linked to another company: nothing is changed. */
-export const elsewhereLine = (name: string, firm: string | null, stageField: string) =>
-  `${name} is already in People, at ${firm ?? "another company"}. Nothing was changed. To put them on the board, set ${stageField} on their page.`;
+/** Someone in People who is linked to another company: nothing is changed. `stageField`: Stage's name, for someone who isn't on the board yet. */
+export const elsewhereLine = (name: string, firm: string | null, stageField: string | null) =>
+  stageField
+    ? `${name} is already in People, at ${firm ?? "another company"}. Nothing was changed. To put them on the board, set ${stageField} on their page.`
+    : `${name} is already on the board, at ${firm ?? "another company"}. Nothing was changed.`;
 
 /** How many firms the list shows of those that wait. */
 export const showingFirms = (shown: number, of: number) => `Showing ${shown.toLocaleString("en-GB")} of ${plural(of, "firm", "firms")}.`;
@@ -242,6 +244,7 @@ export const ALL_FIND_STRINGS: readonly string[] = [
   placedLine("here", "Jo Example", "Contacted"),
   elsewhereLine("Jo Example", "Teal Ventures", "Stage"),
   elsewhereLine("Jo Example", null, "Stage"),
+  elsewhereLine("Jo Example", "Teal Ventures", null),
   showingFirms(10, 35),
   `Added by hand by Jo Example on 25 Dec 2026${atFirmFound("Fund Finder on 24 Dec 2026")}.`,
   ...Object.values(FIND_AGENT),

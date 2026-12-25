@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServiceDeps } from "@/lib/connectors/service";
+import { upsertContactFromSignup } from "@/lib/crm/contactService";
 import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { addPasteBatch } from "@/lib/crm/paste/apply";
+import { readFieldList, saveFieldListChange } from "@/lib/audience/fieldList";
 import { linkedinKey } from "@/lib/audience/linkedin";
 import { personIdOf } from "@/lib/audience/personSync";
 import { archiveStage, boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
@@ -9,11 +11,14 @@ import { introContext } from "@/lib/raise/said/introContext";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
 import type { Contact } from "@/lib/types/contact";
+import type { Signup } from "@/lib/types/signup";
 import type { FindDeps } from "./find";
 import { reviewInvestors } from "./find";
 import { isFoundFirmsEnabled } from "./flags";
 import { addAtFirm, AtFirmBody, readFoundFirms, readReach } from "./foundFirms";
+import { withNobody } from "./onBoard";
 import { ADMIN, CONNECTION, findWorld, foundFirmsSwitches, fundServer, HARBOUR, LARCH, NOW, seedFirm } from "./testing/world";
 import { FIND_MESSAGES } from "./words";
 
@@ -26,14 +31,27 @@ vi.mock("@/lib/connectors/registry", async (importOriginal) => {
   const m = parseManifest(testFirmsManifest);
   return { ...real, listConnectors: () => [m], getConnector: (id: string) => (id === m.id ? m : real.getConnector(id)), knownConnector: (id: string) => (id === m.id ? m : real.knownConnector(id)) };
 });
-// The board's values, refused this many times as if someone else had just changed them.
+// The board's values: refused this many times as if someone else had just changed them, or saved with no answer coming back.
 const refuse = vi.hoisted(() => ({ times: 0 }));
+const lose = vi.hoisted(() => ({ times: 0 }));
 vi.mock("@/lib/audience/fields", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/audience/fields")>();
-  return { ...real, setFieldValues: async (...a: Parameters<typeof real.setFieldValues>) => (refuse.times > 0 && refuse.times-- ? { ok: false as const, error: "stale" as const } : real.setFieldValues(...a)) };
+  return {
+    ...real,
+    setFieldValues: async (...a: Parameters<typeof real.setFieldValues>) => {
+      if (refuse.times > 0 && refuse.times--) return { ok: false as const, error: "stale" as const };
+      const r = await real.setFieldValues(...a);
+      if (lose.times > 0 && lose.times--) throw new Error("no answer");
+      return r;
+    },
+  };
 });
+// Nothing here can reach a real database, whatever opens the default one.
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
 
 const OTHER: TenantContext = { ...ADMIN, tenantId: "ten_b", userId: "u_b" };
+const PAGE = "https://www.linkedin.com/in/jo-example";
 const deps = () => ({ db, now: NOW });
 let db: FakeFirestore;
 let board: BoardWorld;
@@ -45,10 +63,35 @@ const names = async () => {
   return r.show ? r.firms.map((f) => f.name) : null;
 };
 const jo = (companyId: string, over: Record<string, unknown> = {}) => ({ companyId, firstName: "Jo", lastName: "Example", reach: "linkedin.com/in/jo-example", ...over });
+/** Many people at a firm, none of them on the board. */
+const crowd = (companyId: string, n: number, from = 0) => {
+  for (let i = from; i < from + n; i++) {
+    const id = `ct_${(i + 1).toString(16).padStart(40, "0")}`;
+    db.seed("contacts", id, { tenantId: "ten_a", contactKey: `p${i}@crowd.example`, email: `p${i}@crowd.example`, companyId, memberOf: ["all"], sortKey: `2026-11-01T00:00:00.000Z|${id}` });
+  }
+};
+/** Someone else's write, landing just after the next plain read of a person. */
+const afterRead = (id: string, write: () => void) => {
+  db.getFails = (c, d) => {
+    if (c === "contacts" && d === id) {
+      db.getFails = undefined;
+      queueMicrotask(write);
+    }
+    return false;
+  };
+};
+/** An admin takes a stage out of use in Data model. */
+const archiveOption = async (preset: string) => {
+  const { rev } = await readFieldList(ADMIN, "person", db);
+  const r = await saveFieldListChange(ADMIN, "person", { baseRev: rev, change: { op: "archive_option", key: board.ids.stage, optionId: board.stage(preset) }, by: { type: "member", id: "u_admin" } }, db);
+  if (!r.ok) throw new Error(r.error);
+};
 
 beforeEach(async () => {
   refuse.times = 0;
+  lose.times = 0;
   db = new FakeFirestore();
+  store.db = db;
   foundFirmsSwitches((k, v) => vi.stubEnv(k, v));
   board = await boardWorld(db);
 });
@@ -108,6 +151,49 @@ describe("the firms that wait for a person", () => {
     expect(r).toMatchObject({ show: true, firms: [{ name: "Teal Ventures", people: [{ name: "Bo Example" }, { name: "Cy Example" }, { name: "Di Example" }], more: 1 }] });
   });
 
+  it("are listed beside firms with more people than are read at once, and never one that has that many by itself", async () => {
+    crowd(seedFirm(db, "big.example", "Big Fund"), 1000);
+    seedFirm(db, "teal.example", "Teal Ventures");
+    expect(await names()).toEqual(["Teal Ventures"]);
+    db = new FakeFirestore();
+    await boardWorld(db);
+    // A few people each, and 1,020 between them.
+    for (let i = 0; i < 30; i++) crowd(seedFirm(db, `fund-${i}.example`, `Fund ${i}`), 34, i * 34);
+    expect(await names()).toHaveLength(30);
+  });
+
+  it("include one added today, however many were added before it", async () => {
+    const old = { addedBy: { kind: "member", id: "u_admin", at: "2026-06-01T09:00:00.000Z", via: "tool", source: "Acme Funds on 1 Jun 2026" } };
+    for (let i = 0; i < 1000; i++) seedFirm(db, `old-${i}.example`, `Old ${i}`, old);
+    seedFirm(db, "teal.example", "Teal Ventures");
+    expect(await names()).toEqual(["Teal Ventures"]);
+  });
+
+  it("say when two share a name, so a Firm typed on the board leaves neither out", async () => {
+    const one = seedFirm(db, "blue-horizon.example", "Blue Horizon");
+    seedFirm(db, "bluehorizon-capital.example", "Blue horizon ");
+    seedFirm(db, "teal.example", "Teal Ventures");
+    await addAtFirm(ADMIN, jo(one), deps());
+    const r = await readFoundFirms(ADMIN, deps());
+    if (!r.show) throw new Error("no board");
+    expect(r.firms.map((f) => [f.name, f.sameName])).toEqual([
+      ["Blue horizon", true],
+      ["Teal Ventures", undefined],
+    ]);
+    expect(withNobody(r.firms, ["Blue Horizon", "Teal Ventures"]).map((f) => f.name)).toEqual(["Blue horizon"]);
+  });
+
+  it("start people at the board's first stage in play once Research is out of use, never a loan's or a grant's", async () => {
+    await boardWorld(db, { kit: "funding" });
+    await board.refresh();
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    await archiveOption("research");
+    expect(await readFoundFirms(ADMIN, deps())).toMatchObject({ show: true, total: 1, stage: "Contacted" });
+    const r = await addAtFirm(ADMIN, jo(firm), deps());
+    expect(r).toMatchObject({ ok: true, value: { outcome: "added", stage: "Contacted" } });
+    expect(person(byProfile("jo-example"))?.fields?.[board.ids.stage]).toBe(board.stage("contacted"));
+  });
+
   it("are nowhere on a funding board, or with the board's Stage out of use", async () => {
     seedFirm(db, "teal.example", "Teal Ventures");
     await archiveStage(ADMIN, db);
@@ -145,6 +231,26 @@ describe("someone new at a firm", () => {
     expect(await introContext(ADMIN, id, { db, granted: async () => true })).toMatchObject({ fromPaste: true, onBoard: true, firm: "Teal Ventures", company: { id: firm } });
   });
 
+  it("is one person however their page is written, and when it is sent twice at once", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const both = await Promise.all([addAtFirm(ADMIN, jo(firm), deps()), addAtFirm({ ...ADMIN, userId: "u_two" }, jo(firm), deps())]);
+    expect(both.every((r) => r.ok)).toBe(true);
+    for (const reach of ["HTTPS://UK.LinkedIn.com/IN/Jo-Example/", "https://m.linkedin.com/in/jo-example?trk=x#about", "http://www.linkedin.com/in/jo%2Dexample/details/experience/"]) {
+      expect(await addAtFirm(ADMIN, jo(firm, { reach }), deps()), reach).toMatchObject({ ok: true, value: { outcome: "here" } });
+    }
+    expect(db.dump("contacts")).toHaveLength(1);
+    const events = db.dump("ontology_events") as unknown as Array<{ kind: string }>;
+    expect(events.filter((e) => e.kind === "record.created")).toHaveLength(1);
+    expect(db.raw("companies", firm)).toMatchObject({ contactCount: 1 });
+  });
+
+  it("is counted at the firm beside someone added at the same moment", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    await Promise.all([addAtFirm(ADMIN, jo(firm), deps()), addAtFirm(ADMIN, jo(firm, { firstName: "Sam", reach: "sam@teal.example" }), deps())]);
+    expect(db.dump("contacts")).toHaveLength(2);
+    expect(db.raw("companies", firm)).toMatchObject({ contactCount: 2 });
+  });
+
   it("works at that firm whatever their address says", async () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     const r = await addAtFirm(ADMIN, jo(firm, { reach: "Jo@TealVC.example", lastName: undefined }), deps());
@@ -165,10 +271,12 @@ describe("someone new at a firm", () => {
     expect(db.dump("contacts")).toEqual([]);
   });
 
-  it("is on the board after the values are refused once, and in People with the words for it when they keep being", async () => {
+  it("is on the board after the values are refused once, or saved with no answer, and in People with the words for it when they keep being refused", async () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     refuse.times = 1;
     expect(await addAtFirm(ADMIN, jo(firm), deps())).toMatchObject({ ok: true, status: 201, value: { outcome: "added", stage: "Research" } });
+    lose.times = 1;
+    expect(await addAtFirm(ADMIN, jo(firm, { firstName: "Eve", reach: "linkedin.com/in/eve-example" }), deps())).toMatchObject({ ok: true, status: 201, value: { outcome: "added", stage: "Research" } });
     refuse.times = 9;
     const sam = await addAtFirm(ADMIN, { companyId: firm, firstName: "Sam", reach: "sam@teal.example" }, deps());
     expect(sam).toMatchObject({ ok: false, status: 409, error: "not_placed", message: FIND_MESSAGES.not_placed });
@@ -193,9 +301,27 @@ describe("someone already in People", () => {
   it("is found by a LinkedIn page they have beside an address", async () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     const id = await board.add({ email: "jo@teal.example", first: "Jo" });
-    await forTenant(ADMIN, db).contacts.update(id, { linkedin: "https://www.linkedin.com/in/jo-example" });
+    await forTenant(ADMIN, db).contacts.update(id, { linkedin: PAGE });
     expect(await addAtFirm(ADMIN, jo(firm, { reach: "https://uk.linkedin.com/in/Jo-Example/?trk=x" }), deps())).toMatchObject({ ok: true, value: { outcome: "placed", person: { id } } });
     expect(person(byProfile("jo-example"))).toBeUndefined();
+  });
+
+  it("is the one the board can show, when someone who left holds the same page", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const left = await board.add({ email: "jo.old@home.example", first: "Jo", outside: true });
+    const here = await board.add({ email: "jo@teal.example", first: "Jo" });
+    for (const id of [left, here]) await forTenant(ADMIN, db).contacts.update(id, { linkedin: PAGE });
+    expect(await addAtFirm(ADMIN, jo(firm), deps())).toMatchObject({ ok: true, value: { person: { id: here } } });
+  });
+
+  it("goes on the board straight after they sign up, before anything has put them in Everyone", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const at = NOW.toISOString();
+    const signup = { id: "sig_1", tenantId: "ten_a", campaignId: "launch", email: "jo@teal.example", firstName: "Jo", lastName: null, phone: null, status: "verified_active", verified: true, createdAt: at, amountReferred: 0, score: 1, referralToken: "ABCDEFGHJ" } as unknown as Signup;
+    db.seed("signups", signup.id, signup as unknown as Record<string, unknown>);
+    // As the sign up route leaves them until its own sync, a moment later, or the sweep's.
+    expect((await upsertContactFromSignup(ADMIN, { id: "launch" } as Campaign, signup, { db, now: at }))?.contact).toMatchObject({ needsSync: true });
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: "jo@teal.example" }), deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research" } });
   });
 
   it("keeps the stage they are at, and the firm leaves the list once they are linked to it", async () => {
@@ -215,13 +341,38 @@ describe("someone already in People", () => {
     expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research", intro: false } });
   });
 
-  it("is read once more when someone else changed them meanwhile, and no more than that", async () => {
+  it("is read twice more when someone else changed them meanwhile, and no more than that", async () => {
     const firm = seedFirm(db, "teal.example", "Teal Ventures");
     const [jo, sam] = [await board.add({ email: "jo@teal.example", first: "Jo" }), await board.add({ email: "sam@teal.example", first: "Sam" })];
-    refuse.times = 1;
-    expect(await addAtFirm(ADMIN, { companyId: firm, personId: jo }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research" } });
     refuse.times = 2;
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: jo }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research" } });
+    refuse.times = 3;
     expect(await addAtFirm(ADMIN, { companyId: firm, personId: sam }, deps())).toMatchObject({ ok: false, status: 409, error: "not_placed", personId: sam });
+  });
+
+  it("isn't said to have missed the board, or to have been on it, when they were saved with no answer", async () => {
+    const firm = seedFirm(db, "teal.example", "Teal Ventures");
+    const id = await board.add({ email: "jo@teal.example", first: "Jo" });
+    lose.times = 1;
+    expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research" } });
+  });
+
+  it("put on the board at two firms at once ends at one, the one its answer names", async () => {
+    const [teal, moss] = [seedFirm(db, "teal.example", "Teal Ventures"), seedFirm(db, "moss.example", "Moss Partners")];
+    const id = await board.add({ email: "jo@home.example", first: "Jo" });
+    const answers = await Promise.all([teal, moss].map((companyId) => addAtFirm(ADMIN, { companyId, personId: id }, deps())));
+    expect(answers.map((a) => (a.ok ? a.value.outcome : a.error)).sort()).toEqual(["elsewhere", "placed"]);
+    const [companyId, firm] = answers[0]!.ok ? [teal, "Teal Ventures"] : [moss, "Moss Partners"];
+    expect(person(id)).toMatchObject({ companyId, fields: { [board.ids.firm]: firm } });
+  });
+
+  it("keeps a name and a company saved by someone else in between", async () => {
+    const [teal, moss] = [seedFirm(db, "teal.example", "Teal Ventures"), seedFirm(db, "moss.example", "Moss Partners")];
+    const id = await board.add({ email: "jo@home.example" });
+    await forTenant(ADMIN, db).contacts.update(id, { linkedin: PAGE });
+    afterRead(id, () => db.seed("contacts", id, { ...(db.raw("contacts", id) as object), firstName: "Joanna", lastName: "Rivers", companyId: moss }));
+    expect(await addAtFirm(ADMIN, jo(teal), deps())).toMatchObject({ ok: false, error: "elsewhere" });
+    expect(person(id)).toMatchObject({ firstName: "Joanna", lastName: "Rivers", companyId: moss });
   });
 
   it("at another company is left alone, and the answer says where", async () => {
@@ -237,6 +388,10 @@ describe("someone already in People", () => {
       personId: id,
     });
     expect(JSON.stringify([db.dump("contacts"), db.dump("companies"), db.dump("ontology_events")])).toBe(before);
+    // On the board already, so there is nothing to set.
+    const sam = await board.add({ email: "sam@moss.example", first: "Sam", stage: "contacted" });
+    await link(sam, deterministicCompanyId("ten_a", "moss.example"));
+    expect(await addAtFirm(ADMIN, jo(firm, { reach: "sam@moss.example" }), deps())).toMatchObject({ ok: false, error: "elsewhere", message: "Sam Example is already on the board, at Moss Partners. Nothing was changed." });
   });
 
   it("isn't put on the board once they have left Everyone, been erased, or belong to another brand", async () => {
@@ -272,5 +427,17 @@ describe("readReach", () => {
     expect(readReach("jo@teal.example")).toEqual({ email: "jo@teal.example", profile: null });
     for (const v of ["linkedin.com", "linkedin.com/sales/lead/x", "jo@", `${"x".repeat(320)}@teal.example`]) expect(readReach(v)).toEqual({ error: "bad_reach" });
     expect(readReach("linkedin.com/school/teal")).toEqual({ error: "company_page" });
+  });
+
+  it("reads either as people paste them, with what a copy brings along", () => {
+    const zero = String.fromCharCode(0x200b);
+    for (const v of ["mailto:jo@teal.example", "mailto:jo@teal.example?subject=Hi", "<jo@teal.example>", "Jo Example <jo@teal.example>", '"Jo Example" <jo@teal.example>;', "jo@teal.example,", "(jo@teal.example).", `${zero}jo@teal.example${zero}`])
+      expect(readReach(v), v).toEqual({ email: "jo@teal.example", profile: null });
+    for (const v of [`${PAGE}.`, `<${PAGE}>`, `${zero}${PAGE}/`]) expect(readReach(v), v).toEqual({ email: null, profile: { handle: "jo-example", url: PAGE } });
+    expect(readReach("jo.o'example+seed@teal.example")).toEqual({ email: "jo.o'example+seed@teal.example", profile: null });
+  });
+
+  it("never takes a page on another site for an address", () => {
+    for (const v of ["https://social.example/@jo.example", "social.example/@jo@social.example", "https://jo@teal.example", "jo@teal.example?x=1", "sam@teal.example,jo@teal.example"]) expect(readReach(v), v).toEqual({ error: "bad_reach" });
   });
 });

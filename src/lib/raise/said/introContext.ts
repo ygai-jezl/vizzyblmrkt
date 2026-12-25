@@ -13,6 +13,7 @@ import { keptOf } from "./kept";
 import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
 import { linkedInProfileUrl } from "./links";
+import { typedAtFirm } from "./words";
 
 /**
  * What the Intro panel on a person needs (RAISE_REASONS_ENABLED), read on the server for an admin:
@@ -90,7 +91,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     firstName: str(person.firstName),
     email: str(person.email)?.includes("@") ? str(person.email) : null,
     profile: linkedInProfileUrl(person.linkedin),
-    fromPaste: addedBy?.via === "paste" || !!str(addedBy?.source),
+    fromPaste: addedBy?.via === "paste" || typedAtFirm(addedBy),
     firm,
     routeIn: val("raise.route_in"),
     company: company && companyId ? { id: companyId, name: str(company.name) ?? firm ?? "" } : null,

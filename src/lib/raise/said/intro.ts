@@ -12,6 +12,7 @@ import { learnedFor } from "@/lib/loops/read";
 import { introPromptBlock, introScopeOf } from "@/lib/loops/introRules";
 import { forTenant, getTenantById, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import type { Contact } from "@/lib/types/contact";
 import type { Tenant } from "@/lib/types/tenant";
 import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
@@ -24,7 +25,7 @@ import { canBeTheirFirm } from "./theirFirm";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
 import { isIntroLearningOn, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
 import { keepOffered, newDraftId } from "./kept";
-import { PRIVACY_LINE } from "./words";
+import { PRIVACY_LINE, typedAtFirm } from "./words";
 
 /**
  * An intro to one investor (RAISE_REASONS_ENABLED, decisions 2 to 4): one model call (prompt
@@ -300,7 +301,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     numbers: doc ? deckNumbers(doc) : [],
   };
   // The privacy line is for an investor who didn't give you their details: never on a note to an introducer.
-  const privacyLine = privacy && !routeIn ? PRIVACY_LINE(facts.brand) : null;
+  const privacyLine = privacy && !routeIn ? PRIVACY_LINE(facts.brand, typedAtFirm(person.addedBy as Contact["addedBy"])) : null;
 
   let words: { subject: string; body: string } | null = null;
   // What was learned from how the team changed intros on this channel (src/lib/loops/read.ts), read

@@ -6,13 +6,14 @@ import { setFieldValues, valueText } from "@/lib/audience/fields";
 import { isLinkedInCompanyPage, linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
 import { EMAIL_RE, NAME_MAX } from "@/lib/audience/newPerson";
 import { isCompanyId } from "@/lib/audience/paths";
-import { personIdOf } from "@/lib/audience/personSync";
-import { boardChoiceOf, boardFillOf, firmValue, type BoardFill } from "@/lib/crm/paste/board";
+import { personIdOf, syncPersonSafe } from "@/lib/audience/personSync";
+import { boardFillOf, firmValue, type BoardFill } from "@/lib/crm/paste/board";
 import { buildSearchTokens } from "@/lib/crm/searchTokens";
 import { actorOf } from "@/lib/ontology/events";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { valuePath } from "@/lib/raise/pipeline/board";
-import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { boardKind, raiseFieldsOf, type StageOption } from "@/lib/raise/pipeline/fields";
+import { FUNDING_ONLY } from "@/lib/raise/pipeline/presets";
 import { linkedInProfileUrl } from "@/lib/raise/said/links";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -20,6 +21,7 @@ import type { Company } from "@/lib/types/company";
 import type { Contact } from "@/lib/types/contact";
 import type { FieldValues, RecordField } from "@/lib/types/recordField";
 import { FIRM_COLUMNS } from "./find";
+import { firmKey } from "./onBoard";
 import { elsewhereLine, FIND_MESSAGES, FOUND_DAYS, type AtFirmOutcome, type FindMessage } from "./words";
 
 /**
@@ -30,7 +32,7 @@ import { elsewhereLine, FIND_MESSAGES, FOUND_DAYS, type AtFirmOutcome, type Find
  * - A firm waits here for FOUND_DAYS after it was added, while nobody linked to it has a Stage. One
  *   an admin decides against leaves by itself and stays in Companies.
  * - Someone new is added by hand (addPerson): never with consent, linked to the firm, on the board's
- *   first open stage. Nothing is looked up and nothing is sent.
+ *   first stage. Nothing is looked up and nothing is sent.
  * - Someone already in People keeps everything they have: only an empty name, firm link, Stage or Firm
  *   is filled, so a stage never moves back. Someone linked to another company is left as they are,
  *   and the answer says where they work.
@@ -39,6 +41,8 @@ import { elsewhereLine, FIND_MESSAGES, FOUND_DAYS, type AtFirmOutcome, type Find
 export interface FoundFirm {
   companyId: string;
   name: string;
+  /** Another firm found has this name too, so a Firm typed on the board can't say which of them it is. */
+  sameName?: true;
   place: string | null;
   investsAt: string | null;
   /** The firm's page in the tool that found it. */
@@ -58,13 +62,16 @@ export interface FoundFirmsDeps {
 }
 
 const DAY_MS = 86_400_000;
-/** The most firms read, and sent to the board: a search gives 50 at most, so this is weeks of adding. */
-const FIRMS_READ = 1000;
+/** Firms a tool found, read a page at a time, and the most sent to the board: a search gives 50 at most, so this is weeks of adding. */
+const FIRMS_PAGE = 1000;
+const FIRMS_PAGES = 10;
 const FIRMS_SENT = 200;
 /** Ids in one query, and the most people read for them. */
 const IN_CHUNK = 30;
 const PEOPLE_READ = 1000;
 const PEOPLE_NAMED = 3;
+/** Times someone is read again before their add is left for another press. */
+const TRIES = 3;
 
 const firmName = (c: Pick<Company, "name" | "domain">): string => c.name?.trim() || c.domain;
 const personName = (p: Pick<Contact, "firstName" | "lastName" | "email" | "phone" | "linkedin">): string =>
@@ -74,13 +81,19 @@ const canWrite = (p: Pick<Contact, "email" | "linkedin">): boolean => !!p.email?
 /** Only someone in Everyone has the tags the board reads. */
 const inEveryone = (p: Pick<Contact, "memberOf">): boolean => (p.memberOf ?? []).includes("all");
 
+/** Where people start: Research, or the board's first stage in play once that is out of use. Never a loan's or a grant's own. */
+function firstStage(options: readonly StageOption[]): StageOption | undefined {
+  const live = options.filter((o) => !o.archived && !(o.preset && FUNDING_ONLY.has(o.preset)));
+  return live.find((o) => o.preset === "research") ?? live.find((o) => o.role === "open" || o.role === "active");
+}
+
 /** The investor board as it is now: its Stage, and what someone who joins it gets. Null when there is none to join. */
 async function boardOf(ctx: TenantContext, db?: FirestoreLike): Promise<{ stage: RecordField; fill: BoardFill } | null> {
   const { items } = await readFieldList(ctx, "person", db);
   const rf = raiseFieldsOf(items);
   if (!rf.stage || boardKind(rf.kinds) !== "raising") return null;
-  const first = boardChoiceOf(items)?.first;
-  const fill = first ? boardFillOf(items, first) : null;
+  const first = firstStage(rf.stage.options);
+  const fill = first ? boardFillOf(items, first.optionId) : null;
   return fill && { stage: rf.stage.field, fill };
 }
 
@@ -102,6 +115,24 @@ function firmFacts(items: readonly RecordField[]) {
   };
 }
 
+/** Every firm a tool found, a page at a time by id: reading them by day would need an index of its own. */
+async function toolFirms(ctx: TenantContext, db?: FirestoreLike) {
+  const { companies } = forTenant(ctx, db);
+  const all: Array<Pick<Company, "id" | "name" | "domain" | "addedBy" | "fields">> = [];
+  for (let page = 0; page < FIRMS_PAGES; page++) {
+    const after = all.at(-1)?.id;
+    const rows = await companies.findFields(["name", "domain", "addedBy", "fields"] as const, {
+      where: [["addedBy.via", "==", "tool"]],
+      orderBy: [["__name__", "asc"]],
+      limit: FIRMS_PAGE,
+      ...(after ? { startAfter: [after] } : {}),
+    });
+    all.push(...rows);
+    if (rows.length < FIRMS_PAGE) break;
+  }
+  return all;
+}
+
 type PersonRow = Pick<Contact, "id" | "companyId" | "memberOf" | "firstName" | "lastName" | "email" | "phone" | "linkedin" | "sortKey" | "fields">;
 
 /** The firms added from a tool's search in the last FOUND_DAYS that have nobody on the board. */
@@ -110,10 +141,7 @@ export async function readFoundFirms(ctx: TenantContext, deps: FoundFirmsDeps = 
   if (!board) return { show: false };
   const repo = forTenant(ctx, deps.db);
   const since = new Date((deps.now ?? new Date()).getTime() - FOUND_DAYS * DAY_MS).toISOString();
-  const [companies, list] = await Promise.all([
-    repo.companies.findFields(["name", "domain", "addedBy", "fields"] as const, { where: [["addedBy.via", "==", "tool"]], limit: FIRMS_READ }),
-    readFieldList(ctx, "company", deps.db),
-  ]);
+  const [companies, list] = await Promise.all([toolFirms(ctx, deps.db), readFieldList(ctx, "company", deps.db)]);
   const found = companies
     .filter((c) => (c.addedBy?.at ?? "") >= since)
     .sort((a, b) => b.addedBy!.at.localeCompare(a.addedBy!.at) || firmName(a).localeCompare(firmName(b), "en"));
@@ -122,17 +150,21 @@ export async function readFoundFirms(ctx: TenantContext, deps: FoundFirmsDeps = 
   const select = ["companyId", "memberOf", "firstName", "lastName", "email", "phone", "linkedin", "sortKey", valuePath(stageKey)];
   const chunks = Array.from({ length: Math.ceil(found.length / IN_CHUNK) }, (_, i) => found.slice(i * IN_CHUNK, (i + 1) * IN_CHUNK).map((c) => c.id));
   const waiting = new Map<string, PersonRow[]>();
-  await Promise.all(
-    chunks.map(async (ids) => {
-      const rows = (await repo.contacts.find({ where: [["companyId", "in", ids]], limit: PEOPLE_READ, select })) as PersonRow[];
-      const there = rows.filter(inEveryone);
-      const taken = new Set(there.filter((p) => p.fields?.[stageKey] != null).map((p) => p.companyId));
-      // More people than were read: "nobody" can't be said of these firms, so they are left out.
-      if (rows.length >= PEOPLE_READ) return;
-      for (const id of ids) if (!taken.has(id)) waiting.set(id, there.filter((p) => p.companyId === id));
-    }),
-  );
+  const readPeople = async (ids: readonly string[]): Promise<void> => {
+    const rows = (await repo.contacts.find({ where: [["companyId", "in", [...ids]]], limit: PEOPLE_READ, select })) as PersonRow[];
+    if (rows.length >= PEOPLE_READ) {
+      // More people than were read, so each firm is read alone. "Nobody" can't be said of one with that many by itself.
+      if (ids.length > 1) await Promise.all(ids.map((id) => readPeople([id])));
+      return;
+    }
+    const there = rows.filter(inEveryone);
+    const taken = new Set(there.filter((p) => p.fields?.[stageKey] != null).map((p) => p.companyId));
+    for (const id of ids) if (!taken.has(id)) waiting.set(id, there.filter((p) => p.companyId === id));
+  };
+  await Promise.all(chunks.map(readPeople));
 
+  const names = found.map((c) => firmKey(firmName(c)));
+  const shared = new Set(names.filter((n, i) => names.indexOf(n) !== i));
   const facts = firmFacts(list.items);
   const firms = found.flatMap((c): FoundFirm[] => {
     const there = waiting.get(c.id);
@@ -142,6 +174,7 @@ export async function readFoundFirms(ctx: TenantContext, deps: FoundFirmsDeps = 
       {
         companyId: c.id,
         name: firmName(c),
+        ...(shared.has(firmKey(firmName(c))) ? { sameName: true as const } : {}),
         ...facts(c.fields),
         people: people.slice(0, PEOPLE_NAMED).map((p) => ({ id: p.id, name: personName(p) })),
         more: Math.max(0, people.length - PEOPLE_NAMED),
@@ -172,13 +205,22 @@ export type AtFirmResult = { ok: true; status: 200 | 201; value: AtFirmAnswer } 
 
 const refused = (status: Refused["status"], error: FindMessage, personId?: string): Refused => ({ ok: false, status, error, message: FIND_MESSAGES[error], ...(personId ? { personId } : {}) });
 
-/** What was typed as a way to reach them: their LinkedIn page or an email address. */
+/** Without what a copy brings along: characters with no width, a name before an address in angle brackets, a mail link's start, and any brackets, quotes and punctuation around it. */
+function tidyReach(raw: string): string {
+  const v = raw.replace(/[\u200b-\u200d\u2060\ufeff]/g, "").trim();
+  return (/<([^<>\s]+)>[\s,;.]*$/.exec(v)?.[1] ?? v)
+    .replace(/^[<(["']+/, "")
+    .replace(/^mailto:([^?]*).*$/i, "$1")
+    .replace(/[>)\]"',;.]+$/, "");
+}
+
+/** What was typed as a way to reach them: their LinkedIn page or an email address. A page on another site can hold an @ too, so an address has none of an address bar's own marks. */
 export function readReach(raw: string): { email: string | null; profile: LinkedInProfile | null } | { error: "reach_needed" | "company_page" | "bad_reach" } {
-  const v = raw.trim();
+  const v = tidyReach(raw);
   if (!v) return { error: "reach_needed" };
   const profile = linkedinProfile(v);
   if (profile) return { email: null, profile };
-  if (v.length <= 320 && EMAIL_RE.test(v)) return { email: v, profile: null };
+  if (v.length <= 320 && EMAIL_RE.test(v) && !/[/:?#,;<>()[\]"\\]/.test(v)) return { email: v, profile: null };
   return { error: isLinkedInCompanyPage(v) ? "company_page" : "bad_reach" };
 }
 
@@ -208,8 +250,10 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
     // Someone known by an address can hold this profile too, so it is looked for before their key is.
     const { url } = reach.profile;
     const own = personIdOf(ctx.tenantId, linkedinKey(reach.profile));
-    const holders = await repo.contacts.find({ where: [["linkedin", "==", url]], limit: 3 });
-    const held = holders.find((h) => h.id === own) ?? holders[0];
+    const holders = await repo.contacts.find({ where: [["linkedin", "==", url]], limit: 10 });
+    // Of two people who hold it: one the board can show, then the one known by it, then one already at this firm.
+    const rank = (h: Contact) => (inEveryone(h) ? 0 : 4) + (h.id === own ? 0 : h.companyId === at.firm.id ? 1 : 2);
+    const [held] = holders.sort((a, b) => rank(a) - rank(b));
     if (held) return place(ctx, held.id, typed, at, deps);
   }
   const { fill } = board;
@@ -240,31 +284,51 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
   return place(ctx, r.personId, typed, at, deps, r.outcome === "created");
 }
 
+type Typed = { firstName: string; lastName: string | null } | null;
+
+/** Their link to the firm and the name typed, each only where they have none. */
+function emptyOf(p: Contact, typed: Typed, firmId: string): Partial<Contact> {
+  const patch: Partial<Contact> = {
+    ...(p.companyId ? {} : { companyId: firmId }),
+    ...(typed?.firstName && !p.firstName ? { firstName: typed.firstName } : {}),
+    ...(typed?.lastName && !p.lastName ? { lastName: typed.lastName } : {}),
+  };
+  if (patch.firstName || patch.lastName) patch.searchTokens = buildSearchTokens([...(p.searchTokens ?? []), patch.firstName, patch.lastName]);
+  return patch;
+}
+
 /**
  * Put someone in People on the board at a firm: their link to it, an empty name, their Stage and
- * their Firm, each only when it is empty. Read again once when someone else changed them meanwhile.
+ * their Firm, each only when it is empty as it is written. Read again when someone else changed them
+ * meanwhile, or when no answer came back to say whether they were saved.
  */
-async function place(ctx: TenantContext, personId: string, typed: { firstName: string; lastName: string | null } | null, at: At, deps: FoundFirmsDeps, fresh = false): Promise<AtFirmResult> {
+async function place(ctx: TenantContext, personId: string, typed: Typed, at: At, deps: FoundFirmsDeps, fresh = false): Promise<AtFirmResult> {
   const repo = forTenant(ctx, deps.db);
   const { stage, fill } = at.board;
-  for (let tries = 0; tries < 2; tries++) {
+  /** Their values went out and nothing came back, so a stage they have now can be the one sent here. */
+  let unsure = false;
+  for (let tries = 0; tries < TRIES; tries++) {
     const held = await repo.contacts.getById(personId);
     if (!held) return refused(404, "person_gone");
     const name = personName({ ...held, firstName: held.firstName ?? typed?.firstName, lastName: held.lastName ?? typed?.lastName });
-    if (!inEveryone(held)) return refused(409, "not_in_everyone", personId);
+    if (!inEveryone(held)) {
+      if (!held.needsSync) return refused(409, "not_in_everyone", personId);
+      // Someone who has just signed up is in Everyone once they are synced, which the sweep hasn't done yet.
+      await syncPersonSafe(ctx, held.contactKey, { db: deps.db });
+      continue;
+    }
+    const was = held.fields?.[fill.stageKey] ?? null;
     if (held.companyId && held.companyId !== at.firm.id) {
       const other = await repo.companies.getById(held.companyId);
-      return { ok: false, status: 409, error: "elsewhere", message: elsewhereLine(name, other && firmName(other), stage.label), personId };
+      return { ok: false, status: 409, error: "elsewhere", message: elsewhereLine(name, other && firmName(other), was === null ? stage.label : null), personId };
     }
-    const patch: Partial<Contact> = {
-      ...(held.companyId ? {} : { companyId: at.firm.id }),
-      ...(typed?.firstName && !held.firstName ? { firstName: typed.firstName } : {}),
-      ...(typed?.lastName && !held.lastName ? { lastName: typed.lastName } : {}),
-    };
-    if (patch.firstName || patch.lastName) patch.searchTokens = buildSearchTokens([...(held.searchTokens ?? []), patch.firstName, patch.lastName]);
-    if (Object.keys(patch).length) await repo.contacts.update(personId, { ...patch, updatedAt: at.nowIso });
+    if (Object.keys(emptyOf(held, typed, at.firm.id)).length) {
+      const linked = await repo.contacts.claim(personId, (now) =>
+        inEveryone(now) && (!now.companyId || now.companyId === at.firm.id) ? { ...emptyOf(now, typed, at.firm.id), updatedAt: at.nowIso } : null,
+      );
+      if (!linked) continue;
+    }
 
-    const was = held.fields?.[fill.stageKey] ?? null;
     const firm = firmValue(at.firm.name);
     const changes: Record<string, string> = {
       ...(was === null ? { [fill.stageKey]: fill.stage } : {}),
@@ -279,10 +343,11 @@ async function place(ctx: TenantContext, personId: string, typed: { firstName: s
       : { ok: true as const };
     if (set?.ok) {
       await recount(ctx, at, deps);
-      const outcome: AtFirmOutcome = was !== null ? "here" : fresh ? "added" : "placed";
+      const outcome: AtFirmOutcome = fresh ? "added" : was === null || (unsure && was === fill.stage) ? "placed" : "here";
       return { ok: true, status: fresh ? 201 : 200, value: { outcome, person: { id: personId, name }, stage: was === null ? fill.stageLabel : valueText(stage, was), intro: canWrite(held) } };
     }
-    if (set?.error !== "stale") break;
+    if (set && set.error !== "stale") break;
+    unsure ||= !set;
   }
   await recount(ctx, at, deps);
   return refused(409, "not_placed", personId);
@@ -295,6 +360,6 @@ async function recount(ctx: TenantContext, at: At, deps: FoundFirmsDeps): Promis
     const contactCount = await repo.contacts.count([["companyId", "==", at.firm.id]]);
     await repo.companies.update(at.firm.id, { contactCount, updatedAt: at.nowIso });
   } catch {
-    // The next add, or the enrichment sweep, counts again.
+    // The next add, or the company's own lookup, counts again.
   }
 }

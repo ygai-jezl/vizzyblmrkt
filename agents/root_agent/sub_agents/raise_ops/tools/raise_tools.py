@@ -491,7 +491,7 @@ def shortlist_propose(firm_ids: list[str], list_name: str, tool_context: ToolCon
 
 # ----- Find investors: new firms, through a tool the brand connected (ADR-0051) --------------------
 # Answers "not on" unless the app sends `raiseFind` "1": an admin, with a tool that finds investors connected.
-# With `needs_person` it answers only while the app sends `raiseFirms` "1" too (RAISE_FOUND_FIRMS_ENABLED).
+# With `needs_person` it answers only while the app sends `raiseFirms` "1", tool or no tool (RAISE_FOUND_FIRMS_ENABLED).
 
 
 def find_investors(
@@ -519,7 +519,8 @@ def find_investors(
 
     With `needs_person` it searches nothing and uses no read. It names the firms the brand added from
     a search that have nobody on the board yet: `firms`, each with its `name` and `inPeople` (how
-    many people there are in People already, never who), `how` to add someone, and the board's `url`.
+    many people there are in People already, never who), `showing` (how many wait in all, only when
+    more do than are named), `how` to add someone, and the board's `url`.
 
     Args:
         stage: The stage they invest at, in words, such as "seed". Empty for any.

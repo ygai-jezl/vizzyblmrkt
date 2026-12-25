@@ -4,26 +4,23 @@ import { hasInvestorBoard, investorTools } from "./find";
 import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "./flags";
 
 /**
- * What Vizzy's chat envelope says about finding investors (`raiseFind`): "1" for an admin of a brand
- * with an investor board and a tool that finds investors connected, "" otherwise so a chat that had
- * it loses it, and nothing at all while Vizzy can't work on decks. Nothing is read for a member or
- * with the switches off, and the board only once a tool is connected.
+ * What Vizzy's chat envelope says about finding investors, for an admin of a brand with an investor
+ * board: `raiseFind` "1" once a tool that finds investors is connected, and `raiseFirms` "1" while
+ * naming the firms that still need a person is on (RAISE_FOUND_FIRMS_ENABLED). That one needs no tool:
+ * firms already added wait on the board after theirs is disconnected. Each is "" otherwise, so a chat
+ * that had it loses it, and neither is said while Vizzy can't work on decks. Nothing is read for a
+ * member or with the switches off.
  */
-export async function findInvestorsForVizzy(ctx: TenantContext): Promise<string | undefined> {
-  if (!isVizzyRaiseEnabled()) return undefined;
-  if (!isFindInvestorsEnabled() || ctx.role !== "admin") return "";
+export async function findForVizzy(ctx: TenantContext): Promise<{ raiseFind?: string; raiseFirms?: string }> {
+  if (!isVizzyRaiseEnabled()) return {};
+  const none = { raiseFind: "", raiseFirms: "" };
+  if (!isFindInvestorsEnabled() || ctx.role !== "admin") return none;
+  const firms = isFoundFirmsEnabled();
   try {
-    return (await investorTools(ctx)).length && (await hasInvestorBoard(ctx)) ? "1" : "";
+    const tool = (await investorTools(ctx)).length > 0;
+    if (!(tool || firms) || !(await hasInvestorBoard(ctx))) return none;
+    return { raiseFind: tool ? "1" : "", raiseFirms: firms ? "1" : "" };
   } catch {
-    return "";
+    return none;
   }
-}
-
-/**
- * Whether Vizzy may name the firms that still need a person on the board (`raiseFirms`,
- * RAISE_FOUND_FIRMS_ENABLED): "1" only beside `raiseFind`'s "1", and otherwise as empty or absent as
- * that is. Nothing more is read for it.
- */
-export function foundFirmsForVizzy(raiseFind: string | undefined): string | undefined {
-  return raiseFind === "1" && !isFoundFirmsEnabled() ? "" : raiseFind;
 }

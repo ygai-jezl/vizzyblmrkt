@@ -9,7 +9,7 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { findAgentGate, findAgentRun, matchFilters } from "./agentApi";
 import type { FindDeps, FindTool } from "./find";
 import { ADMIN, CONNECTION, findSwitches, findWorld, foundFirmsSwitches, fund, fundServer, HARBOUR, LARCH, NO_SITE, NOW, seedFirm } from "./testing/world";
-import { findInvestorsForVizzy, foundFirmsForVizzy } from "./vizzy";
+import { findForVizzy } from "./vizzy";
 import { FIND_AGENT, FIND_WORDS, showingFirms } from "./words";
 
 /** Vizzy's find_investors, against a made-up tool on a made-up MCP server. Every firm is invented. */
@@ -195,37 +195,50 @@ describe("which firms still need a person", () => {
     expect(await run({ needsPerson: true })).toMatchObject({ status: 409, body: { message: FIND_AGENT.needsNoBoard } });
   });
 
+  it("never says that none waits while there are more than the board is sent", async () => {
+    const board = await findWorld(db, deps());
+    for (let i = 100; i < 301; i++) seedFirm(db, `fund-${i}.example`, `Fund ${i}`);
+    // The 200 sent are all named by someone on the board, and one more wasn't looked at.
+    for (let i = 100; i < 300; i++) await board.add({ email: `p${i}@home.example`, stage: i % 2 ? "contacted" : "research", firm: `Fund ${i}` });
+    expect((await run({ needsPerson: true })).body).toMatchObject({ status: "needs_person", firms: [], showing: showingFirms(0, 1) });
+  });
+
   it("isn't there while the switch is off, and takes nothing but true", async () => {
     await findWorld(db, deps());
     vi.stubEnv("RAISE_FOUND_FIRMS_ENABLED", "false");
     expect(await run({ needsPerson: true })).toEqual({ status: 503, body: { ok: false, error: "unavailable" } });
     expect(await run({ needsPerson: "yes" })).toMatchObject({ status: 400, body: { error: "invalid_input" } });
   });
-
-  it("is in the envelope beside raiseFind, and only while the switch is on", () => {
-    expect(["1", "", undefined].map(foundFirmsForVizzy)).toEqual(["1", "", undefined]);
-    vi.stubEnv("RAISE_FOUND_FIRMS_ENABLED", "false");
-    expect(["1", "", undefined].map(foundFirmsForVizzy)).toEqual(["", "", undefined]);
-  });
 });
 
-describe("raiseFind in Vizzy's envelope", () => {
-  it("is 1 only for an admin with an investor board and a tool connected", async () => {
+describe("finding investors in Vizzy's envelope", () => {
+  const none = { raiseFind: "", raiseFirms: "" };
+  beforeEach(() => foundFirmsSwitches((k, v) => vi.stubEnv(k, v)));
+
+  it("lets an admin with an investor board search once a tool is connected, and hear which firms wait with or without one", async () => {
     await findWorld(db, deps(), { connected: false });
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("");
+    // Firms already added go on waiting on the board after their tool is disconnected.
+    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "", raiseFirms: "1" });
     db = new FakeFirestore();
     store.db = db;
     await findWorld(db, deps());
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("1");
-    expect(await findInvestorsForVizzy({ ...ADMIN, role: "member" })).toBe("");
-    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "false");
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("");
-    vi.stubEnv("VIZZY_RAISE_ENABLED", "false");
-    expect(await findInvestorsForVizzy(ADMIN)).toBeUndefined();
+    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "1", raiseFirms: "1" });
+    vi.stubEnv("RAISE_FOUND_FIRMS_ENABLED", "false");
+    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "1", raiseFirms: "" });
   });
 
-  it("is empty on a funding board", async () => {
+  it("says neither to a member, on a funding board or with the search switched off, and nothing at all without Vizzy's deck tools", async () => {
+    await findWorld(db, deps());
+    expect(await findForVizzy({ ...ADMIN, role: "member" })).toEqual(none);
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "false");
+    expect(await findForVizzy(ADMIN)).toEqual(none);
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "false");
+    expect(await findForVizzy(ADMIN)).toEqual({});
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "true");
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "true");
+    db = new FakeFirestore();
+    store.db = db;
     await findWorld(db, deps(), { kit: "funding" });
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("");
+    expect(await findForVizzy(ADMIN)).toEqual(none);
   });
 });

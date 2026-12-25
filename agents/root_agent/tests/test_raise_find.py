@@ -18,7 +18,7 @@ from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_FIND_I
 from root_agent_pkg.sub_agents.raise_ops.tools import find_client as fc
 
 STATE = {"ctxToken": "tok", "raiseFind": "1"}
-FIRMS = {**STATE, "raiseFirms": "1"}
+FIRMS = {"ctxToken": "tok", "raiseFind": "", "raiseFirms": "1"}
 
 
 def _ctx(state):
@@ -49,14 +49,17 @@ def test_the_section_and_the_routing_are_there_only_while_a_tool_is_connected():
     assert find_on({"raiseFind": "1"}) and not find_on(None)
 
 
-def test_the_firms_that_need_a_person_are_named_only_beside_a_tool_and_with_their_own_flag():
-    assert RAISE_FIRMS_INSTRUCTION in build_raise_ops_instruction(_ctx(FIRMS)) and firms_on(FIRMS)
-    assert f"{RAISE_FIND_BLOCK} {RAISE_FIRMS_BLOCK}" in build_dynamic_instruction(_ctx(FIRMS))
-    for state in ({}, STATE, {"raiseFirms": "1"}, {**STATE, "raiseFirms": ""}, {**STATE, "raiseFirms": 1}):
+def test_the_firms_that_need_a_person_are_named_with_their_own_flag_and_no_tool_needed():
+    # Firms already added go on waiting once the tool that found them is disconnected.
+    assert RAISE_FIRMS_INSTRUCTION in build_raise_ops_instruction(_ctx(FIRMS)) and firms_on(FIRMS) and not find_on(FIRMS)
+    assert RAISE_FIRMS_BLOCK in build_dynamic_instruction(_ctx(FIRMS)) and "raise_ops_agent" in RAISE_FIRMS_BLOCK
+    for state in ({}, STATE, {**STATE, "raiseFirms": ""}, {**STATE, "raiseFirms": 1}):
         assert "needs_person" not in build_raise_ops_instruction(_ctx(state)) and not firms_on(state), state
         assert RAISE_FIRMS_BLOCK not in build_dynamic_instruction(_ctx(state)), state
     # With it off the rest is as it was, word for word.
-    assert build_raise_ops_instruction(_ctx(FIRMS)).replace(RAISE_FIRMS_INSTRUCTION, "").split() == build_raise_ops_instruction(_ctx(STATE)).split()
+    both = {**STATE, "raiseFirms": "1"}
+    assert build_raise_ops_instruction(_ctx(both)).replace(RAISE_FIRMS_INSTRUCTION, "").split() == build_raise_ops_instruction(_ctx(STATE)).split()
+    assert build_dynamic_instruction(_ctx(both)).replace(RAISE_FIRMS_BLOCK, "").split() == build_dynamic_instruction(_ctx(STATE)).split()
 
 
 def test_it_searches_once_never_guesses_and_never_says_a_firm_was_added():
@@ -71,7 +74,7 @@ def test_it_searches_once_never_guesses_and_never_says_a_firm_was_added():
     ):
         assert line in text, line
     firms = " ".join(RAISE_FIRMS_INSTRUCTION.split())
-    for line in ("It searches nothing and uses no read.", "You can't add the person", "Never say who the people are, and never guess a partner's name"):
+    for line in ("It searches nothing and uses no read.", "with `showing` when it's there", "You can't add the person", "Never say who the people are, and never guess a partner's name"):
         assert line in firms, line
     # No digits (the test set's allow list) and no dashes as punctuation (house style).
     for words in (RAISE_FIND_INSTRUCTION, RAISE_FIND_BLOCK, RAISE_FIRMS_INSTRUCTION, RAISE_FIRMS_BLOCK):
@@ -96,9 +99,10 @@ def test_the_tool_calls_nothing_without_it(monkeypatch):
     assert calls == [(STATE, "seed", "", "", 0, ["larch-capital.example"], "")]
     monkeypatch.setattr(rt._find_client, "needs_person", lambda state: calls.append(state) or {"status": "needs_person"})
     assert rt.find_investors(types.SimpleNamespace(state=STATE), needs_person=True) == {"status": "unavailable", "message": fc.FIRMS_OFF}
-    # Nothing else it was given turns it into a search.
+    # Nothing else it was given turns it into a search, and it needs no tool connected.
     assert rt.find_investors(types.SimpleNamespace(state=FIRMS), stage="seed", add=["larch-capital.example"], needs_person=True)["status"] == "needs_person"
     assert calls[1:] == [FIRMS]
+    assert rt.find_investors(types.SimpleNamespace(state=FIRMS), stage="seed")["status"] == "unavailable"
 
 
 def test_the_firms_that_need_a_person_are_relayed_as_the_app_gives_them(sent):

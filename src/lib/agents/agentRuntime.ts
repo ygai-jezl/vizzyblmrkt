@@ -158,8 +158,9 @@ export function contextEnvelope(
      */
     raiseFind?: string | null;
     /**
-     * The firms added from a tool's search that have nobody on the board (RAISE_FOUND_FIRMS_ENABLED), beside
-     * `raiseFind`: "1", or "" so a chat that had it loses it. Raise Ops names them only on "1".
+     * The firms added from a tool's search that have nobody on the board (RAISE_FOUND_FIRMS_ENABLED), for
+     * an admin, with a tool connected or not: "1", or "" so a chat that had it loses it. Raise Ops
+     * names them only on "1".
      */
     raiseFirms?: string | null;
     /**

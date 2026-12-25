@@ -37,7 +37,7 @@ import { skillsRevFor } from "@/lib/brandSkills/vizzy";
 import { deckLanguagesForVizzy, isVizzyRaiseEnabled, scriptsForVizzy } from "@/lib/raise/docs/flags";
 import { raiseReasonsForVizzy } from "@/lib/raise/said/vizzy";
 import { raiseShortlistForVizzy } from "@/lib/raise/shortlist/vizzy";
-import { findInvestorsForVizzy, foundFirmsForVizzy } from "@/lib/raise/find/vizzy";
+import { findForVizzy } from "@/lib/raise/find/vizzy";
 import { roomQuestionsForVizzy } from "@/lib/raise/room/chat/vizzy";
 import { roomForVizzy } from "@/lib/raise/room/vizzy";
 import { applicationsForVizzy, capTableForVizzy } from "@/lib/raise/applications/api";
@@ -147,9 +147,8 @@ export async function POST(req: Request) {
   // Pitch scripts (RAISE_SCRIPTS_ENABLED): Raise Ops writes a deck's 1 or 3 minute script only on "1".
   const raiseScripts = scriptsForVizzy();
   // Finding investors through a connected tool (CONNECTOR_INVESTORS_ENABLED): Raise Ops searches with it only on "1".
-  const raiseFind = await findInvestorsForVizzy(ctx);
-  // The firms added from a search with nobody on the board (RAISE_FOUND_FIRMS_ENABLED): Raise Ops names them only on "1".
-  const raiseFirms = foundFirmsForVizzy(raiseFind);
+  // The firms added that way with nobody on the board (RAISE_FOUND_FIRMS_ENABLED): it names them only on "1".
+  const { raiseFind, raiseFirms } = await findForVizzy(ctx);
   // Idea pages (VIZZY_SITES_ENABLED): Campaign Ops plans, writes and changes pages only on "1".
   const sitePages = await sitePagesForVizzy(ctx);
   const skillsRev = await reading;

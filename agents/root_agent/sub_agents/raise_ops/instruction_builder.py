@@ -97,8 +97,8 @@ def find_on(state: "dict | None") -> bool:
 
 
 def firms_on(state: "dict | None") -> bool:
-    """The firms added from a search with nobody on the board can be named: `raiseFirms` "1", beside `raiseFind`."""
-    return find_on(state) and (state or {}).get("raiseFirms") == "1"
+    """An admin can hear which firms added from a search have nobody on the board: `raiseFirms` "1", or "" once not."""
+    return (state or {}).get("raiseFirms") == "1"
 
 
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:

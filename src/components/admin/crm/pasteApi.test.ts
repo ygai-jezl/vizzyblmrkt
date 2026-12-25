@@ -4,6 +4,7 @@ import {
   addedLines,
   checkBox,
   columnChip,
+  firmsOn,
   kindWord,
   noteLines,
   pasteError,
@@ -69,6 +70,15 @@ describe("the Paste a list sheet's words", () => {
       "2 were already here, so they were left as they are.",
       PASTE_NOTES.values_left_out,
     ]);
+  });
+
+  it("name the firms on a list by web address, never a person's email", () => {
+    const rows: PasteBatchView["rows"] = [
+      { row: 2, kind: "person", name: "Jo Example", contact: "jo@meadow-seed.test", fields: 0, firm: "meadow-seed.test" },
+      { row: 2, kind: "company", name: "Meadow Seed Fund", contact: "meadow-seed.test", fields: 1 },
+      { row: 3, kind: "company", name: null, contact: "northlight.test", fields: 0 },
+    ];
+    expect(firmsOn({ rows })).toEqual(["meadow-seed.test", "northlight.test"]);
   });
 
   it("say why a company can't be removed", () => {

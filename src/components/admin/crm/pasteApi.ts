@@ -78,6 +78,11 @@ export function openList(id: string): Promise<ApiResponse<{ batch?: PasteBatchVi
   return api(listPath(id));
 }
 
+/** The firms on a list, by web address. A person's firm has a row of its own. */
+export function firmsOn(view: Pick<PasteBatchView, "rows">): string[] {
+  return view.rows.filter((r) => r.kind === "company").map((r) => r.contact);
+}
+
 /** Add everyone on a waiting list. `rev`: the list as the sheet shows it. `choices`: a keep-all card's answers. */
 export function addList(id: string, rev: number, choices?: Record<string, { use: KeepChoice["use"]; label?: string }>): Promise<ApiResponse<AddAnswer>> {
   return api<AddAnswer>(listPath(id), { method: "POST", body: JSON.stringify({ action: "add", rev, ...(choices ? { choices } : {}) }) });

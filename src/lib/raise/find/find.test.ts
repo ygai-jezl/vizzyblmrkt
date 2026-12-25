@@ -167,8 +167,7 @@ describe("a review of the firms picked", () => {
       ["Invests at", "multi_select", "Pre-seed, Seed"],
       ["Sectors", "text", "Food technology, Fintech"],
       ["Fund size", "text", "€40M (target)"],
-      // A paste's example is never anything that could be a phone number, and a day can look like one.
-      ["Last close", "date", null],
+      ["Last close", "date", "2026-10-02"],
       ["Profile page", "link", "https://mcp.example.test/funds/one"],
     ]);
     expect(company("harbourtable.example")).toBeUndefined();

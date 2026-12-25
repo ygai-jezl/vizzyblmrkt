@@ -25,6 +25,7 @@ import {
   firmLines,
   hideSuggestion,
   loadFind,
+  markHere,
   namesOf,
   reviewFirms,
   searchFirms,
@@ -277,8 +278,18 @@ export function FindPanel({
 /**
  * What the board draws for finding investors: `button` beside its other buttons, `below` under its
  * header (the suggestion, or the panel while it is open). Nothing loads while `on` is false.
+ * `addedFirms`: a new array once a list was added. Its firms are in Companies now, so they can't be
+ * ticked again; the rest of the search stays, as another search uses one of the brand's reads.
  */
-export function useFindInvestors({ on, onReview }: { on: boolean; onReview: (batchId: string, notice: string | null) => void }): { button: ReactNode; below: ReactNode } {
+export function useFindInvestors({
+  on,
+  onReview,
+  addedFirms,
+}: {
+  on: boolean;
+  onReview: (batchId: string, notice: string | null) => void;
+  addedFirms?: readonly string[];
+}): { button: ReactNode; below: ReactNode } {
   const [state, setState] = useState<FindState>({ show: "nothing" });
   const [open, setOpen] = useState(false);
   const [connectionId, setConnectionId] = useState<string | null>(null);
@@ -313,6 +324,12 @@ export function useFindInvestors({ on, onReview }: { on: boolean; onReview: (bat
       live = false;
     };
   }, [on]);
+
+  useEffect(() => {
+    if (!addedFirms?.length) return;
+    setFound((f) => f && { ...f, answer: { ...f.answer, firms: markHere(f.answer.firms, addedFirms) } });
+    setTicked((t) => new Set([...t].filter((domain) => !addedFirms.includes(domain))));
+  }, [addedFirms]);
 
   if (!on || state.show === "nothing") return { button: null, below: null };
 

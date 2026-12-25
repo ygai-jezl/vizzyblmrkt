@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PASTE_WORDS, toolCardTitle } from "@/lib/crm/paste/words";
@@ -16,9 +16,13 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 let found: ((batchId: string, notice: string | null) => void) | undefined;
+let addedFirms: readonly string[] | undefined;
+let boards = 0;
 vi.mock("../investors/InvestorBoard", () => ({
-  InvestorBoard: ({ onFound }: { onFound?: typeof found }) => {
-    found = onFound;
+  InvestorBoard: (props: { onFound?: typeof found; addedFirms?: readonly string[] }) => {
+    found = props.onFound;
+    addedFirms = props.addedFirms;
+    useEffect(() => void boards++, []);
     return createElement("p", null, "The board");
   },
 }));
@@ -43,6 +47,8 @@ let root: Root | null = null;
 beforeEach(() => {
   replace.mockClear();
   found = undefined;
+  addedFirms = undefined;
+  boards = 0;
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
     const body = path.endsWith(ID)
       ? init.method === "POST"
@@ -100,6 +106,20 @@ describe("firms found, to Companies", () => {
     await press(FIND_WORDS.openCompanies);
     expect(replace.mock.calls).toEqual([["/admin/crm?tab=companies"]]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("keeps the board as it is once they are added, and tells it which firms, but not when the card is dismissed", async () => {
+    await page("?tab=investors");
+    await act(async () => found!(ID, null));
+    await press("Dismiss");
+    expect(addedFirms).toEqual([]);
+    await act(async () => found!(ID, null));
+    await press("Add 1 company");
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')!.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(addedFirms).toEqual(["larch-capital.example"]);
+    // The same board: an open search for investors is still on it.
+    expect(boards).toBe(1);
   });
 
   it("opened from Review, drops ?paste= and goes to Companies together", async () => {

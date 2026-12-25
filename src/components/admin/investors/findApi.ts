@@ -50,6 +50,11 @@ export function firmLines(f: Pick<FindRow, "country" | "stages" | "size" | "size
   };
 }
 
+/** The answer's firms once a list with some of them was added, by web address: those are in Companies now. */
+export function markHere(firms: readonly FindRow[], added: readonly string[]): FindRow[] {
+  return firms.map((f) => (f.domain && !f.blocked && added.includes(f.domain) ? { ...f, blocked: "here" } : f));
+}
+
 /** The names of firms by domain, as the answer on screen gave them; the domain where it has none. */
 export function namesOf(firms: ReadonlyArray<Pick<FindRow, "name" | "domain">>, domains: readonly string[]): string[] {
   return domains.map((d) => firms.find((f) => f.domain === d)?.name ?? d);

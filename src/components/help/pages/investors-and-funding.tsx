@@ -215,6 +215,10 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             </li>
             <li>Searching keeps nothing. Each firm you add says which tool it came from and when.</li>
             <li>
+              Once you have added some, your search is still there with those marked &quot;{FIND_WORDS.here}&quot;, so you can pick more
+              from it.
+            </li>
+            <li>
               The firms go to Companies, not onto the board. The last screen says so: &quot;{NEXT_LINE}&quot;
             </li>
             <li>

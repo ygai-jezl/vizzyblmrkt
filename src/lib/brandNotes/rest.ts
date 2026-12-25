@@ -8,9 +8,9 @@ import { NOTES_REST_DEFAULTS, type BrandNote, type NotesRestRules, type NoteUse 
  * that time and hasn't been written yet. The article asking never counts against itself.
  *
  * With NOTES_REMOVED_REST_ENABLED on (`takenOut` in the rules, Work task 54) it also rests once a
- * person took it out of that many articles since one was last written with it: no end date, until
- * a person puts it in an article again. Every such article is counted once, however often the note
- * was taken out of it. Pure + client-safe.
+ * person took it out of that many articles since one was last written with it and kept it: no end
+ * date, until a person puts it in an article again. Every such article is counted once, however
+ * often the note was taken out of it. Pure + client-safe.
  */
 
 export type RestReason = "used_up" | "taken_out" | "recent" | "held";
@@ -48,13 +48,16 @@ export function usesOf(note: Pick<BrandNote, "uses">): NoteUse[] {
 }
 
 /**
- * The articles a person took a note out of since one was last written with it, the one asking left
- * out. Any later use counts, the asking article's too: the note proved wanted. Pure.
+ * The articles a person took a note out of since one was last written with it and kept it, the one
+ * asking left out. Any such use counts, the asking article's too: the note proved wanted. An article
+ * written with it before a person took it out of that same article says nothing for it: the writer
+ * put it in, and the person turned it down. Pure.
  */
 function takenOutSince(note: Pick<BrandNote, "uses" | "takenOutOf">, articleRef?: string): number {
-  const used = Math.max(0, ...usesOf(note).filter((u) => u.written).map((u) => time(u.at)));
-  const out = (Array.isArray(note.takenOutOf) ? note.takenOutOf : []).filter((t) => t && t.ref !== articleRef && time(t.at) > used);
-  return new Set(out.map((t) => t.ref)).size;
+  const out = (Array.isArray(note.takenOutOf) ? note.takenOutOf : []).filter(Boolean);
+  const kept = usesOf(note).filter((u) => u.written && !out.some((t) => t.ref === u.ref && time(t.at) >= time(u.at)));
+  const used = Math.max(0, ...kept.map((u) => time(u.at)));
+  return new Set(out.filter((t) => t.ref !== articleRef && time(t.at) > used).map((t) => t.ref)).size;
 }
 
 export function noteRest(

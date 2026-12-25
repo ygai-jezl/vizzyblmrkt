@@ -90,6 +90,20 @@ describe("a note a person took out of articles (NOTES_REMOVED_REST_ENABLED)", ()
     expect(noteRest(woken, RULES, NOW, "w/c").reason).toBeNull();
   });
 
+  it("counts an article it was taken out of after the article was written with it", () => {
+    // Each article was written with it, then a person took it out of the brief.
+    const both = { usedBy: ["w/a", "w/b"], uses: [use("w/a", 80), use("w/b", 45)], takenOutOf: [out("w/a", 79), out("w/b", 44)] };
+    expect(noteRest(both, RULES, NOW)).toMatchObject({ reason: "taken_out", takenOut: 2 });
+    // The same moment counts as taken out after.
+    expect(noteRest({ ...both, takenOutOf: [out("w/a", 80), out("w/b", 45)] }, RULES, NOW).reason).toBe("taken_out");
+    // Kept in one since: wanted again, whichever way round the others went.
+    expect(noteRest({ ...both, usedBy: ["w/c"], uses: [...both.uses, use("w/c", 40)] }, { ...RULES, maxUses: 9 }, NOW).reason).toBeNull();
+    // Written again with it after it was taken out: that article kept it in the end.
+    expect(noteRest({ ...both, uses: [use("w/a", 80), use("w/b", 43)] }, RULES, NOW).reason).toBeNull();
+    // Out of the article asking too: its own use says nothing for the note either.
+    expect(noteRest({ ...both, uses: [...both.uses, use("w/d", 35)], takenOutOf: [...both.takenOutOf, out("w/d", 34)] }, { ...RULES, maxUses: 9 }, NOW, "w/d").reason).toBe("taken_out");
+  });
+
   it("says used up first, and why it rests before a rest with an end", () => {
     const two = [out("w/a", 3), out("w/b", 2)];
     expect(noteRest({ usedBy: ["w/x", "w/y", "w/z"], takenOutOf: two }, RULES, NOW).reason).toBe("used_up");

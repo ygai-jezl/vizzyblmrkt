@@ -271,4 +271,20 @@ describe("the articles a person took a note out of (PICKS_KEPT_ENABLED, Work tas
     const fourth = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article: { ref: "ws1/p4", title: "A fourth" }, rest: RULES }, later);
     expect(fourth.notes.map((n) => n.id)).toEqual([id]);
   });
+
+  it("sets it apart as well when each article was written with it before a person took it out", async () => {
+    const { deps, make } = await setup();
+    const id = await make("A brand dropped out of answers for two weeks.");
+    const RULES = { ...REST, takenOut: 2 };
+    const at = (days: number, minutes = 0) => ({ ...deps, now: () => new Date(NOW.getTime() + days * 86_400_000 + minutes * 60_000) });
+    for (const [article, day] of [[P1, 0], [P2, 40]] as const) {
+      const seen = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article, rest: RULES }, at(day));
+      expect(seen.notes.map((n) => n.id)).toEqual([id]);
+      await keepArticleSeen(A, { article: article.ref, brief: brief({ seen }), used: true, title: article.title }, at(day, 5));
+      await syncSeenHolds(A, { article, before: brief({ seen }), after: with_({ removed: [id] }) }, at(day, 30));
+    }
+    const third = await matchSeen(A, { plan, brief: brief(), brandName: "Acme", article: { ref: "ws1/p3", title: "A third article" }, rest: RULES }, at(80));
+    expect(third.notes).toEqual([]);
+    expect(third.resting).toEqual([expect.objectContaining({ id, takenOut: 2, until: null })]);
+  });
 });

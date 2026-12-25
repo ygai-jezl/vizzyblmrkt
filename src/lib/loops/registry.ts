@@ -480,9 +480,9 @@ export const LOOPS = {
   ),
   strategy_month: none("How it went adds up plain counts anyone can check, each from a source it names, and chooses nothing for the brand, so it has nothing to learn."),
   strategy_suggest: own("brand_strategy", "A suggestion your team put off with Not now stays away 60 days, or 90 for one about connecting a tool, and the reason they gave is kept with the strategy."),
-  image_style_pick: gap(
-    "With picks kept, the style your team chose for an image is kept beside the one YouGrow would have used, but which style the next image uses is still the brand's pick or a fixed preset for its surface.",
-    IMAGES_BY,
+  image_style_pick: counted(
+    "IMAGE_PICKS_LEARNING_ENABLED",
+    "The style your team picked 4 of the last 5 times it chose one for a channel, over 3 days or more, is offered on Image style as that channel's own, and an admin decides.",
   ),
   pattern_holdout: none("A fixed share of posts is written without the learned patterns so their effect can be measured, and that share must not drift with results."),
   waitlist_rank: none("The waitlist order is the rule promised to people who signed up: referrals, any bonus for finishing the voice chat and a teammate's Move up, then sign up time, so it must never shift on its own."),

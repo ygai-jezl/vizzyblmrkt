@@ -11,6 +11,8 @@ import {
   type StoredImageStyle,
 } from "@/lib/types/imageStyle";
 import { IMAGE_STYLES, imageStyleById, isStyleAvailable } from "@/lib/content/imageStyle/catalogue";
+import { channelInWords, STYLE_OFFER_WORDS as OFFER } from "@/lib/content/imageStyle/offerWords";
+import type { StyleOffer } from "@/lib/content/imageStyle/offers";
 import { isPreviewable } from "@/lib/content/imageStyle/preview";
 import { ImageStyleSwatch } from "./ImageStyleSwatch";
 import { RESET_CONFIRM } from "@/lib/loops/learnedWords";
@@ -40,6 +42,9 @@ const channelLabel = (key: ImageStyleChannel, ideas: boolean): string =>
 
 /** Channels a template style can be made for (the others take its model twin). */
 const TEMPLATE_CHANNELS: ReadonlySet<ImageStyleChannel> = new Set(["blogHero", "linkedin", "x", "instagram"]);
+
+const styleLabel = (id: ImageStyleId): string => imageStyleById(id)?.label ?? "this style";
+const offerKey = (o: StyleOffer): string => `${o.channel}:${o.styleId}`;
 
 function toDraft(s: StoredImageStyle | null): ImageStyleInput {
   const channels = Object.fromEntries(
@@ -75,6 +80,7 @@ export function ImageStyleCard({
   palette,
   canEdit,
   versions = false,
+  offers = [],
 }: {
   initial: StoredImageStyle | null;
   suggestion: PendingImageStyleSuggestion | null;
@@ -82,6 +88,8 @@ export function ImageStyleCard({
   canEdit: boolean;
   /** Image style versions on: Reset says what it leaves, and What it learned sits below. */
   versions?: boolean;
+  /** The styles the team keeps picking for a channel (IMAGE_PICKS_LEARNING_ENABLED), each to use or leave. */
+  offers?: StyleOffer[];
 }) {
   const router = useRouter();
   const { ideas } = useWords();
@@ -89,7 +97,8 @@ export function ImageStyleCard({
   const [draft, setDraft] = useState<ImageStyleInput>(() => toDraft(initial));
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [handled, setHandled] = useState<string | null>(null);
-  const [busy, setBusy] = useState<null | "save" | "reset" | "dismiss">(null);
+  const [answered, setAnswered] = useState<string[]>([]);
+  const [busy, setBusy] = useState<null | "save" | "reset" | "dismiss" | "offer">(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -147,6 +156,58 @@ export function ImageStyleCard({
     }
   }
 
+  /** Use an offered style: the style as it is saved, with this one for the channel. What the person has changed below and not saved stays theirs to save. */
+  async function takeOffer(o: StyleOffer) {
+    setBusy("offer");
+    setError(null);
+    setStatus(null);
+    try {
+      const now = toDraft(saved);
+      const res = await fetch("/api/admin/brand-kit/image-style", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...now, channels: { ...now.channels, [o.channel]: o.styleId } }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { imageStyle?: StoredImageStyle };
+      if (!res.ok || !data.imageStyle) {
+        setError(res.status === 403 ? "Only an admin can change the image style." : "Couldn't save. Try again.");
+        return;
+      }
+      setSaved(data.imageStyle);
+      setDraft((d) => ({ ...d, channels: { ...d.channels, [o.channel]: o.styleId } }));
+      setAnswered((a) => [...a, offerKey(o)]);
+      setStatus(OFFER.used(styleLabel(o.styleId), channelInWords(o.channel, ideas)));
+    } catch {
+      setError("Couldn't save. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** Keep what the channel has: nothing changes, and the offer stays away a while. */
+  async function keepOffer(o: StyleOffer) {
+    setBusy("offer");
+    setError(null);
+    setStatus(null);
+    try {
+      const res = await fetch("/api/admin/brand-kit/image-style/offer", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel: o.channel }),
+      });
+      if (!res.ok) {
+        setError(res.status === 403 ? "Only an admin can change the image style." : OFFER.keepFailed);
+        return;
+      }
+      setAnswered((a) => [...a, offerKey(o)]);
+      setStatus(OFFER.kept(channelInWords(o.channel, ideas)));
+    } catch {
+      setError(OFFER.keepFailed);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function save() {
     if (!check.success) return;
     setBusy("save");
@@ -165,10 +226,9 @@ export function ImageStyleCard({
       }
       setSaved(data.imageStyle);
       setDraft(toDraft(data.imageStyle));
-      if (reviewing) {
-        setHandled(reviewing);
-        router.refresh();
-      }
+      if (reviewing) setHandled(reviewing);
+      // An offer is made over the style a channel has, which may be another one now.
+      if (reviewing || offers.length) router.refresh();
       setReviewing(null);
       setStatus("Saved. New images start from this style. Any image can still switch when it's made.");
     } catch {
@@ -192,6 +252,7 @@ export function ImageStyleCard({
       setSaved(null);
       setDraft(toDraft(null));
       setReviewing(null);
+      if (offers.length) router.refresh();
       setStatus("Reset. New images use today's style presets.");
     } catch {
       setError("Couldn't reset. Try again.");
@@ -229,6 +290,29 @@ export function ImageStyleCard({
           ) : null}
         </div>
       ) : null}
+
+      {offers
+        .filter((o) => !answered.includes(offerKey(o)))
+        .map((o) => {
+          const channel = channelInWords(o.channel, ideas);
+          return (
+            <div key={offerKey(o)} className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
+              <span className="min-w-0 flex-1">
+                <b>{OFFER.title(styleLabel(o.styleId), channel)}</b> {OFFER.why(o, channel)}
+              </span>
+              {canEdit ? (
+                <span className="flex gap-2">
+                  <button type="button" onClick={() => takeOffer(o)} disabled={busy !== null} className="rounded-md bg-blue-600 px-3 py-1.5 font-medium text-white disabled:opacity-50">
+                    {OFFER.take(styleLabel(o.styleId))}
+                  </button>
+                  <button type="button" onClick={() => keepOffer(o)} disabled={busy !== null} className="rounded-md border border-blue-200 px-3 py-1.5 font-medium dark:border-blue-800">
+                    {OFFER.keep(o.now ? styleLabel(o.now) : null)}
+                  </button>
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
 
       <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         <div>

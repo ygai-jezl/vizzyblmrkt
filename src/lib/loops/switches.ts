@@ -30,6 +30,8 @@ export const LOOP_SWITCHES = {
   WORK_DRAFT_LEARNING_ENABLED: () => process.env.WORK_DRAFT_LEARNING_ENABLED === "true",
   /** Kind of win learning (Work task 54): the kind of win a team keeps setting for tasks like this one is suggested, counted from its own choices. */
   WORK_KIND_LEARNING_ENABLED: () => process.env.WORK_KIND_LEARNING_ENABLED === "true",
+  /** Image style learning (Work task 54): the style a team keeps picking for a channel is offered as that channel's own, counted from its own choices. */
+  IMAGE_PICKS_LEARNING_ENABLED: () => process.env.IMAGE_PICKS_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

@@ -154,8 +154,9 @@ export async function suggestAngle(
   // The brand's own knowledge closest to it (never another site's cite sources), what competitors
   // already wrote on it (a suggestion takes another angle) and what the team's own choices taught,
   // read side by side. About 1 workflow in 20 is asked without what they taught, so the check has
-  // something to compare; its programme and topic decide which, so Suggest another stays on its side.
-  // With angle learning off nothing is read, and the stamp is the one an angle always had.
+  // something to compare. Its programme and what it is about decide which: the map question's id, even
+  // when the map can't be read just now, or the words typed. So Suggest another for the same thing
+  // stays on its side. With angle learning off nothing is read, and the stamp is the one an angle always had.
   const [knowledge, theirs, learned] = await Promise.all([
     softly(
       "reading knowledge for an angle",
@@ -181,7 +182,7 @@ export async function suggestAngle(
         learnedFor(
           ctx,
           "content_angle",
-          isAngleLearningOn() ? { scope: ANGLE_SCOPES[0], outputId: `${workspace.id}:${hit?.question.id ?? topic.toLowerCase()}`, promptId: "content.suggest_angle" } : {},
+          isAngleLearningOn() ? { scope: ANGLE_SCOPES[0], outputId: `${workspace.id}:${input.questionId ?? topic.toLowerCase()}`, promptId: "content.suggest_angle" } : {},
           { db: deps.db, now },
         ),
       MAP_MS,

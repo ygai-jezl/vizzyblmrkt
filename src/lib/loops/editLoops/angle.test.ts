@@ -75,15 +75,15 @@ function seedPlan(id: string, over: { question?: string; name?: string; tenantId
 }
 
 /** One wizard: each angle turned down with Suggest another but the last, which Create uses with `spark` ("" = emptied), or nobody does when it is null. */
-async function wizard(angles: readonly string[], spark: string | null, over: { day?: number; ctx?: TenantContext; plan?: string } = {}): Promise<string> {
+async function wizard(angles: readonly string[], spark: string | null, over: { day?: number; ctx?: TenantContext; plan?: string; questions?: Array<string | null> } = {}): Promise<string> {
   const who = over.ctx ?? ctx;
   const deps = { db, now: () => new Date(at(over.day ?? 1)) };
   const planId = over.plan ?? `wfp_${++n}`;
   let shown: string | null = null;
-  for (const spark of angles) {
+  for (const [i, spark] of angles.entries()) {
     const after: string | null = (await declineAngle(who, shown, deps)) ? shown : null;
     const made = (await learnedFor(who, "content_angle", {}, { db })).stamp as LoopStamp;
-    shown = await keepAngle(who, { workspaceId: WS, spark, made, ask: { questionId: null, subjectId: null, after } }, deps);
+    shown = await keepAngle(who, { workspaceId: WS, spark, made, ask: { questionId: over.questions?.[i] ?? null, subjectId: null, after } }, deps);
   }
   if (spark !== null) {
     if (!over.plan) seedPlan(planId, { question: "How do clinics stop no shows?", tenantId: who.tenantId });
@@ -201,6 +201,18 @@ describe("the angle loop", () => {
     // Another brand's record reads as missing, and an angle used as written says nothing alone.
     db.seed("ai_drafts", first, { ...db.raw("ai_drafts", first), tenantId: "ten_B" });
     expect((await ANGLE_LOOP.prepare(ctx, pairs, db)).kept).toEqual([]);
+  });
+
+  it("stops at an angle for another question: it wasn't turned down for this one", async () => {
+    await wizard([FIRST, SECOND, THIRD], THIRD, { questions: ["q_1", "q_2", "q_2"] });
+    const pairs = await ANGLE_LOOP.readPairs(ctx, SCOPE, db);
+    const shown = (await ANGLE_LOOP.prepare(ctx, pairs, db)).shown[0]!;
+    expect(shown.draft).not.toContain("than to rent");
+    expect(shown.sent).toBe("Turned down: (1)\nUsed: (2)");
+    // With only that one before it, the angle used says nothing alone.
+    db = new FakeFirestore();
+    await wizard([FIRST, THIRD], THIRD, { questions: ["q_1", "q_2"] });
+    expect((await ANGLE_LOOP.prepare(ctx, await ANGLE_LOOP.readPairs(ctx, SCOPE, db), db)).kept).toEqual([]);
   });
 
   it("reads what the piece is about from its plan as it is now, and leaves out one whose plan is gone", async () => {

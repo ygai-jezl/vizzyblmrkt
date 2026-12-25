@@ -37,6 +37,8 @@ export interface AnglePair extends EditPair {
   wordsChanged: number;
   /** The record of the angle turned down just before it, or null when it was the first. */
   after: string | null;
+  /** The map question it was suggested for, or null when that was typed. */
+  questionId: string | null;
 }
 
 /** The most angles read back for one workflow: more than the learner has room to see. */
@@ -53,7 +55,7 @@ function pairOf(d: AiDraftDoc | null): AnglePair | null {
   if (!d || !p || d.kind !== "content_angle" || p.trigger !== "create" || !d.pairedAt || !d.workspaceId || !d.planId) return null;
   const suggested = textOf(p.original.parts);
   if (!suggested) return null;
-  return { id: d.id, at: d.pairedAt, workspaceId: d.workspaceId, planId: d.planId, suggested, used: textOf(p.final.parts), wordsChanged: p.measures.wordsChanged, after: d.angle?.after ?? null };
+  return { id: d.id, at: d.pairedAt, workspaceId: d.workspaceId, planId: d.planId, suggested, used: textOf(p.final.parts), wordsChanged: p.measures.wordsChanged, after: d.angle?.after ?? null, questionId: d.angle?.questionId ?? null };
 }
 
 const taught = (p: AnglePair | null): p is AnglePair => p !== null && (p.after !== null || p.wordsChanged > 0);
@@ -64,7 +66,7 @@ async function readChosenAngles(ctx: TenantContext, db?: FirestoreLike): Promise
   return docs.map(pairOf).filter(taught);
 }
 
-/** The angles turned down before a pair's own, oldest first, as they were suggested. A failed read throws, so the learner tries again. */
+/** The angles turned down before a pair's own, oldest first, as they were suggested, back to one for another question. A failed read throws, so the learner tries again. */
 async function turnedDownBefore(ctx: TenantContext, pair: AnglePair, db?: FirestoreLike): Promise<string[]> {
   const repo = forTenant(ctx, db).aiDrafts;
   const out: string[] = [];
@@ -74,7 +76,7 @@ async function turnedDownBefore(ctx: TenantContext, pair: AnglePair, db?: Firest
     seen.add(id);
     // getById checks each row is this brand's: another brand's id reads as missing.
     const d = await repo.getById(id);
-    const p = d?.kind === "content_angle" ? d.pairs[0] : undefined;
+    const p = d?.kind === "content_angle" && (d.angle?.questionId ?? null) === pair.questionId ? d.pairs[0] : undefined;
     const text = p?.declined ? textOf(p.original.parts) : "";
     if (!text) break;
     out.unshift(text);

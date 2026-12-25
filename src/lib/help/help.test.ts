@@ -2400,6 +2400,8 @@ describe("Choices that teach (Work task 54)", () => {
     expect(on).toContain(`at least ${LOOP_RULES.learningPairs} workflows`);
     expect(on).toContain("as written or with a word or two changed, teaches nothing");
     expect(on).toContain("closes without building the workflow");
+    expect(on).toContain("the angle showing isn't counted as turned down");
+    expect(on).toContain("another keeps the same side while the piece is about the same thing");
     expect(on).toContain("The names on your brand map stay");
     expect(on).toContain("/admin/brand-kit/voice#learned-angles");
     expect(on).toContain(ANGLE_KEEP);

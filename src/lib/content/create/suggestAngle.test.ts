@@ -321,6 +321,18 @@ describe("following what the team's angles taught (ANGLE_LEARNING_ENABLED)", () 
     for (const typed of ["", "No shows 1", "No shows 2"]) expect((await suggest({ questionId: "q_aaaaaaaa", name: typed })).made).toMatchObject({ arm: side });
   });
 
+  it("stays on its question's side while the map can't be read", async () => {
+    await learned();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    onTestFinished(() => void vi.restoreAllMocks());
+    const down = { loadMap: (async () => { throw new Error("map down"); }) as never };
+    for (const held of [true, false]) {
+      const questionId = Array.from({ length: 400 }, (_, i) => `q_${i}`).find((q) => isHeldBack("content_angle", `ws1:${q}`) === held)!;
+      // Words typed that would fall on the other side say nothing: the question is what it is for.
+      expect((await suggest({ questionId, name: topicWhere(!held) }, down)).made, questionId).toMatchObject({ arm: held ? "holdback" : "learned" });
+    }
+  });
+
   it("asks exactly as before with learning off or nothing learned, reading nothing while off", async () => {
     const name = topicWhere(false);
     const nothing = await suggest({ name });

@@ -1053,7 +1053,8 @@ function AnglesLearned() {
         </li>
         <li>
           Using the only angle suggested, as written or with a word or two changed, teaches nothing. Neither does a wizard your team
-          closes without building the workflow, or a workflow deleted before Vizzy learns from it.
+          closes without building the workflow, or a workflow deleted before Vizzy learns from it. And if you change what the piece
+          is about before you press <strong>Suggest another</strong>, the angle showing isn&apos;t counted as turned down.
         </li>
         <li>
           Before anything is learned, YouGrow takes out people&apos;s names, links, email addresses, handles, phone numbers and
@@ -1066,9 +1067,9 @@ function AnglesLearned() {
           material supports, and never invents a fact, a figure or a customer.
         </li>
         <li>
-          About 1 workflow in 20 gets its angles without what Vizzy learned, so YouGrow can check that learning helps, and Suggest
-          another keeps the same side. Rules your team set with Edit or kept with {ANGLE_KEEP} are always used, and so are all rules
-          when <strong>Help check that learning works</strong> is off in{" "}
+          About 1 workflow in 20 gets its angles without what Vizzy learned, so YouGrow can check that learning helps. Suggest
+          another keeps the same side while the piece is about the same thing. Rules your team set with Edit or kept with{" "}
+          {ANGLE_KEEP} are always used, and so are all rules when <strong>Help check that learning works</strong> is off in{" "}
           <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
           <Open href="/admin/review">Review</Open>: Go back, or {ANGLE_KEEP}.
         </li>

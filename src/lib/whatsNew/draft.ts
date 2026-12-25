@@ -24,12 +24,13 @@ import { candidatesFrom, MAX_CANDIDATES, type Candidate, type Generate } from ".
 import { cleanPullTitle } from "./clean";
 import { isWhatsNewEnabled, isWhatsNewLearningOn } from "./flags";
 import { CHECK_PROMPT, checkMeaning } from "./meaning";
+import { writtenByDefault } from "./picks";
 import { presortFiles, presortPull, type PresortVerdict } from "./presort";
 import { readProductPulls, type ProductRead, type ReadDeps, type ReadPull, type WhatsNewReadWhy } from "./read";
 import { sectionMarkdown } from "./section";
 import { createDraft, draftsToday, lastApprovedEnd, listDrafts } from "./store";
 import { knownNames, latestMap, vocabularyOf } from "./vocabulary";
-import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeLines, writtenByDefault } from "./write";
+import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeLines } from "./write";
 
 /**
  * One What's new draft for one product (Work task 39), the whole run:

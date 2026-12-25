@@ -245,6 +245,13 @@ export const ARTICLE_SCOPES = ["article"] as const;
 export const WHATS_NEW_SCOPES = ["whats_new.line"] as const;
 
 /**
+ * Where What's new's sorting learns which pull requests to write about (Work task 54): one scope
+ * across the brand's products, a learned_pattern_versions channel holding up to
+ * LOOP_RULES.ruleItems learnings from the pull requests the team ticked in or out.
+ */
+export const WHATS_NEW_PULL_SCOPES = ["whats_new.pulls"] as const;
+
+/**
  * Where Vizzy's Work drafts learn (Work task 55): the tasks it suggests and the Log notes it drafts,
  * each a learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the
  * team changed them before adding or saving them. Named as Work's stamps were before they learned,
@@ -255,7 +262,7 @@ export const WORK_SCOPES = ["work_task", "work_log"] as const;
 export type WorkScope = (typeof WORK_SCOPES)[number];
 
 /** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new and Work learnings. */
-export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES, ...WORK_SCOPES];
+export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES, ...WHATS_NEW_PULL_SCOPES, ...WORK_SCOPES];
 
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
@@ -529,10 +536,7 @@ export const LOOPS = {
   whats_new_presort: none(
     "Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.",
   ),
-  whats_new_pulls: gap(
-    "With picks kept, a draft keeps which pull requests YouGrow would have written about beside the ones your team ticked in or out, but the next draft still starts from the same rule: features and improvements that don't ship turned off.",
-    PICKS_NEXT,
-  ),
+  whats_new_pulls: learns("WHATS_NEW_PICKS_LEARNING_ENABLED", "edits", WHATS_NEW_PULL_SCOPES),
   newsletter_home: none(
     "The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.",
   ),
@@ -583,6 +587,8 @@ export const LOOP_RULES = {
   articleShownChars: 1600,
   /** Each side of a What's new draft's changed lines shown to the learner fits in 1,200 characters, about three lines, so 12 drafts fit one call. */
   whatsNewShownChars: 1200,
+  /** The pull requests of a What's new draft shown to the learner fit in 1,600 characters a side, about eight with what each one does, so 12 drafts fit one call. */
+  pullsShownChars: 1600,
   /** Each side of a Work task or Log note Vizzy wrote, shown to the learner where the team changed it, fits in 800 characters: a title and a few sentences. */
   workShownChars: 800,
   /** A learning from edits stands only when at least 2 of the drafts shown bear it out, so one odd edit never becomes a rule. */

@@ -3,6 +3,7 @@ import { ARTICLE_EDIT_LOOP } from "./article";
 import { INTRO_EDIT_LOOP } from "./intro";
 import type { EditLoop } from "./types";
 import { WHATS_NEW_EDIT_LOOP } from "./whatsNew";
+import { WHATS_NEW_PICKS_LOOP } from "./whatsNewPicks";
 import { WORK_EDIT_LOOP } from "./work";
 
 /**
@@ -10,7 +11,7 @@ import { WORK_EDIT_LOOP } from "./work";
  * facts are in ./facts.ts, which screens read; a test holds the two lists to the same loops.
  * Server only.
  */
-export const EDIT_LOOPS: readonly EditLoop[] = [INTRO_EDIT_LOOP, ARTICLE_EDIT_LOOP as EditLoop, WHATS_NEW_EDIT_LOOP as EditLoop, WORK_EDIT_LOOP as EditLoop];
+export const EDIT_LOOPS: readonly EditLoop[] = [INTRO_EDIT_LOOP, ARTICLE_EDIT_LOOP as EditLoop, WHATS_NEW_EDIT_LOOP as EditLoop, WHATS_NEW_PICKS_LOOP as EditLoop, WORK_EDIT_LOOP as EditLoop];
 
 /** The edit loop a scope belongs to, or null. */
 export function editLoopOfScope(scope: unknown): EditLoop | null {

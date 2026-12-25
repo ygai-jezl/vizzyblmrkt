@@ -1,6 +1,6 @@
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
-import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
+import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
@@ -12,7 +12,7 @@ import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, WORK_SCOPES
  */
 
 /** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
-export type EditLoopKey = "intro" | "article" | "whats_new" | "work";
+export type EditLoopKey = "intro" | "article" | "whats_new" | "whats_new_pulls" | "work";
 
 export interface EditLoopLimits {
   /** At most this many learnings a version holds, and a prompt gets. */
@@ -111,6 +111,32 @@ export const WHATS_NEW_FACTS: EditLoopFacts = {
 };
 
 /**
+ * What's new ticks (Work task 54): the pull requests YouGrow would have written about in an approved
+ * draft beside the ones the team ticked in or out, across the brand's products. Its learnings show
+ * on each product's Settings, under What's new, beside the ones for its lines.
+ */
+export const WHATS_NEW_PICKS_FACTS: EditLoopFacts = {
+  loop: "whats_new_pulls",
+  kind: "whats_new_pulls",
+  scopes: WHATS_NEW_PULL_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: "/admin/products",
+  scopeName: () => "Pull requests",
+  label: () => "What's new ticks",
+  drafts: "What's new drafts",
+  draft: "What's new draft",
+  unused: "unapproved",
+  choice: {
+    which: "whose ticks you changed",
+    again: "your team changes the ticks on another What's new draft",
+    making: "picking pull requests",
+    of: "drafts",
+    did: "changed the ticks on",
+    does: "changes the ticks on",
+  },
+};
+
+/**
  * Vizzy's Work drafts (Work task 55): the tasks Vizzy suggested that the team changed before adding
  * them, and the Log notes it drafted that they changed before saving them, each scope on its own.
  * Only Vizzy's: a coding agent's suggestions never teach it. Its learnings show on Work.
@@ -129,7 +155,7 @@ export const WORK_FACTS: EditLoopFacts = {
 };
 
 /** Every edit loop, in the order screens list them. */
-export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WORK_FACTS];
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WHATS_NEW_PICKS_FACTS, WORK_FACTS];
 
 /** The edit loop a scope belongs to, or null. */
 export function editFactsOfScope(scope: unknown): EditLoopFacts | null {

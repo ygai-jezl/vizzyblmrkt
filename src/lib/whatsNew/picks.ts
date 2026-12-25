@@ -1,0 +1,55 @@
+import type { WhatsNewDraft, WhatsNewDraftPull, WhatsNewKind } from "@/lib/types/whatsNew";
+
+/**
+ * Which pull requests a What's new draft writes about: what YouGrow does with no one's tick, and
+ * what a person chose instead (Work task 54). The writer (./write.ts) and the draft (./draft.ts) use
+ * the first; the ticks a person changed are what the next draft's sorting learns from
+ * (src/lib/loops/editLoops/whatsNewPicks.ts), and what approving a draft counts. Pure.
+ */
+
+/** Whether a pull request is written about by default: a feature or improvement that isn't turned off. */
+export function writtenByDefault(v: { kind: WhatsNewKind; off: boolean }): boolean {
+  return (v.kind === "feature" || v.kind === "improvement") && !v.off;
+}
+
+/** One pull request on a draft, in or out before a person touched it and in the draft as it is. */
+export interface PickRow {
+  pull: WhatsNewDraftPull;
+  /** Written about with no tick: the default it had, or the rule for the kind a person gave it. */
+  before: boolean;
+  /** Written about in this draft. */
+  after: boolean;
+  /** A person's tick made the difference. */
+  changed: boolean;
+}
+
+/**
+ * The pull requests on a draft whose being in or out is a choice someone could learn from, in the
+ * draft's order. Left out:
+ *
+ * - one with no default kept (PICKS_KEPT_ENABLED), or that fixed rules sorted or left past the
+ *   sorter's limit: the sorter never reads those, so nothing learned could reach them;
+ * - one that says it ships turned off, and the ones grouped with it: they wait by a fixed rule,
+ *   and a tick there says it's on now;
+ * - one whose line a person took out of the section: what a line says is another loop's to learn.
+ *
+ * A kind a person set is a fact, so the default beside their tick is the rule for that kind.
+ */
+export function pickRows(draft: Pick<WhatsNewDraft, "pulls" | "groups" | "ai" | "lines">): PickRow[] {
+  const pulls = draft.pulls ?? [];
+  const off = new Set(pulls.filter((p) => p.off).map((p) => p.key));
+  const waits = new Set([...off, ...(draft.groups ?? []).filter((g) => g.some((k) => off.has(k))).flat()]);
+  const inLines = new Set((draft.lines ?? []).flatMap((l) => l.pulls ?? []));
+  const takenOut = new Set((draft.ai ?? []).flatMap((l) => l.pulls ?? []).filter((k) => !inLines.has(k)));
+  return pulls.flatMap((pull) => {
+    if (pull.byDefault === undefined || pull.sortedBy === "code" || waits.has(pull.key) || takenOut.has(pull.key)) return [];
+    const before = pull.sortedBy === "person" ? writtenByDefault(pull) : pull.byDefault;
+    const after = pull.written;
+    return [{ pull, before, after, changed: before !== after && pull.ticked === (after ? "in" : "out") }];
+  });
+}
+
+/** How many ticks a person changed on a draft: none means it was taken as offered. */
+export function changedTicks(draft: Pick<WhatsNewDraft, "pulls" | "groups" | "ai" | "lines">): number {
+  return pickRows(draft).filter((r) => r.changed).length;
+}

@@ -9,6 +9,7 @@ import { WHATS_NEW_FACTS } from "@/lib/loops/editLoops/facts";
 import { teamStyleBlock, type EditRules } from "@/lib/loops/editLoops/rules";
 import type { Analysis } from "./analyse";
 import { candidateBlock, SOURCE_BODY_CHARS, type Candidate, type Generate } from "./candidates";
+import { writtenByDefault } from "./picks";
 import { vocabularyText, type ProductVocabulary } from "./vocabulary";
 
 /**
@@ -46,11 +47,6 @@ export interface WrittenLine {
   text: string;
   /** AI tells found in it. */
   tells: string[];
-}
-
-/** Whether a pull request is written about by default: a feature or improvement that isn't turned off. */
-export function writtenByDefault(v: { kind: WhatsNewKind; off: boolean }): boolean {
-  return (v.kind === "feature" || v.kind === "improvement") && !v.off;
 }
 
 /**

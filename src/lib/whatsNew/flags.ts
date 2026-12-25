@@ -1,4 +1,5 @@
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { LOOP_SWITCHES } from "@/lib/loops/switches";
 
 /**
@@ -22,4 +23,14 @@ export function isWhatsNewEnabled(): boolean {
  */
 export function isWhatsNewLearningOn(): boolean {
   return isWhatsNewEnabled() && isLoopsEnabled() && LOOP_SWITCHES.WHATS_NEW_LEARNING_ENABLED();
+}
+
+/**
+ * What's new picks learning (WHATS_NEW_PICKS_LEARNING_ENABLED, Work task 54): learnings from the pull
+ * requests the team ticked in or out of approved drafts, which the next draft's sorting follows. It
+ * needs What's new itself, LOOPS_ENABLED and PICKS_KEPT_ENABLED, which keeps the default beside each
+ * tick. Off: pull requests are sorted and picked as before.
+ */
+export function isWhatsNewPicksLearningOn(): boolean {
+  return isWhatsNewEnabled() && isLoopsEnabled() && isPicksKeptEnabled() && LOOP_SWITCHES.WHATS_NEW_PICKS_LEARNING_ENABLED();
 }

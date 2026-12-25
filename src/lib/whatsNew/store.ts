@@ -3,6 +3,7 @@ import { countDraftOutcome } from "@/lib/loops/count";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { MAX_WHATS_NEW_DRAFTS, type WhatsNewDraft, type WhatsNewDraftLine, type WhatsNewDraftPull } from "@/lib/types/whatsNew";
+import { changedTicks } from "./picks";
 import { sectionMarkdown } from "./section";
 
 /**
@@ -73,7 +74,9 @@ export async function updateDraft(ctx: TenantContext, connectionId: string, id: 
  * Approve a draft, once: its section can then go into a newsletter or a journey email. The approval
  * counts the draft's stamp kept or edited (Work task 55), once, as only one approval claims it: the
  * AI's lines under the section's heading as approved, against the section as approved, so a new
- * heading alone, which the AI never wrote, is no edit. A count never fails the approval.
+ * heading alone, which the AI never wrote, is no edit. Its pull requests are counted the same way
+ * by their own stamp (Work task 54): kept when no tick changed which ones it writes about, edited
+ * otherwise. A count never fails the approval.
  */
 export async function approveDraft(ctx: TenantContext, connectionId: string, id: string, by: string, deps: StoreDeps = {}): Promise<StoreResult<WhatsNewDraft>> {
   const r = await change(ctx, connectionId, id, deps, (d) => {
@@ -84,6 +87,8 @@ export async function approveDraft(ctx: TenantContext, connectionId: string, id:
   if (r.ok && r.value.stamp && r.value.ai.length) {
     await countDraftOutcome(ctx, r.value.stamp, { draft: sectionMarkdown(r.value.heading, r.value.ai), final: r.value.markdown }, { db: deps.db, now: deps.now?.() }).catch(() => null);
   }
+  // The measure here is ticks, not words: any that changed is an edit.
+  if (r.ok && r.value.pullsStamp) await countDraftOutcome(ctx, r.value.pullsStamp, { wordsChanged: changedTicks(r.value) }, { db: deps.db, now: deps.now?.() }).catch(() => null);
   return r;
 }
 

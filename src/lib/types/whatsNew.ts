@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Made } from "./loopStamp";
+import type { LoopStamp, Made } from "./loopStamp";
 
 /**
  * What's new from pull requests (Work task 39): a product's own setting, kept on its connection
@@ -114,7 +114,7 @@ export interface WhatsNewDraftPull {
   /** It says it ships turned off. */
   off: boolean;
   sortedBy: WhatsNewSortedBy;
-  /** A code for why code sorted it (the pre-sort's, or the analysis's), else null. */
+  /** A code for why code sorted it (the pre-sort's, or the analysis's), or why it's in or out where its kind doesn't say, else null. */
   reason: string | null;
   why: string;
   evidence: string;
@@ -192,6 +192,12 @@ export interface WhatsNewDraft {
    * kept or edited. Left out on drafts made before it was kept, and when no model wrote anything.
    */
   stamp?: Made | null;
+  /**
+   * The same for which pull requests it writes about (Work task 54): the version of what was
+   * learned from the team's ticks that the sorter followed, if any. Approving counts it once, kept
+   * when no tick changed the choice. Kept with PICKS_KEPT_ENABLED and LOOPS_ENABLED on.
+   */
+  pullsStamp?: LoopStamp | null;
   createdAt: string;
   /** A user id, or "vizzy". */
   createdBy: string;

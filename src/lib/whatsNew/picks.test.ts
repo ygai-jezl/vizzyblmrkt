@@ -76,4 +76,10 @@ describe("what a person chose over the default", () => {
     expect((["feature", "improvement", "fix", "internal", "unclear"] as const).filter((kind) => writtenByDefault({ kind, off: false }))).toEqual(["feature", "improvement"]);
     expect(writtenByDefault({ kind: "feature", off: true })).toBe(false);
   });
+
+  it("follows what was learned over the kind, and never over one that ships turned off", () => {
+    expect(writtenByDefault({ kind: "feature", off: false, pick: "out" })).toBe(false);
+    expect(writtenByDefault({ kind: "fix", off: false, pick: "in" })).toBe(true);
+    expect(writtenByDefault({ kind: "fix", off: true, pick: "in" })).toBe(false);
+  });
 });

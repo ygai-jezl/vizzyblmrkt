@@ -7,15 +7,23 @@ import type { WhatsNewDraft, WhatsNewDraftPull, WhatsNewKind } from "@/lib/types
  * (src/lib/loops/editLoops/whatsNewPicks.ts), and what approving a draft counts. Pure.
  */
 
-/** Whether a pull request is written about by default: a feature or improvement that isn't turned off. */
-export function writtenByDefault(v: { kind: WhatsNewKind; off: boolean }): boolean {
-  return (v.kind === "feature" || v.kind === "improvement") && !v.off;
+/** Whether a pull request's kind alone has it written about: a feature or an improvement. */
+export const writtenByKind = (kind: WhatsNewKind): boolean => kind === "feature" || kind === "improvement";
+
+/**
+ * Whether a pull request is written about by default: never one that ships turned off, then what
+ * was learned from the team's ticks where it goes the other way (`pick`, set by ./analyse.ts), then
+ * its kind.
+ */
+export function writtenByDefault(v: { kind: WhatsNewKind; off: boolean; pick?: "in" | "out" }): boolean {
+  if (v.off) return false;
+  return v.pick ? v.pick === "in" : writtenByKind(v.kind);
 }
 
 /** One pull request on a draft, in or out before a person touched it and in the draft as it is. */
 export interface PickRow {
   pull: WhatsNewDraftPull;
-  /** Written about with no tick: the default it had, or the rule for the kind a person gave it. */
+  /** Written about with no tick: the default it had, learned or not, or the rule for the kind a person gave it. */
   before: boolean;
   /** Written about in this draft. */
   after: boolean;

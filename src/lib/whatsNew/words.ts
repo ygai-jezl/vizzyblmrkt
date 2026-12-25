@@ -129,6 +129,8 @@ export const WHATS_NEW_WORDS = {
     ai_unavailable: "The AI couldn't sort it",
     not_analysed: "Past the 150 we sort in one draft",
     group_off: "Part of a change that says it ships turned off. Tick it in once it's on.",
+    learned_out: "Left out because of what YouGrow learned from your ticks. Tick it in to write about it.",
+    learned_in: "Written about because of what YouGrow learned from your ticks.",
   } as Record<string, string>,
   problems: {
     new_number: "Has a number its pull request doesn't",

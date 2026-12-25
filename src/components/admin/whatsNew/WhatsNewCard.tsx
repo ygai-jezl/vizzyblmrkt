@@ -380,6 +380,8 @@ function PullRow({
   onKind: (k: WhatsNewKind) => void;
 }) {
   const reason = pull.reason ? W.reasons[pull.reason] : null;
+  // Where what was learned chose, what it does is said too, so a person can judge the choice.
+  const learned = pull.reason === "learned_in" || pull.reason === "learned_out";
   return (
     <li className="flex items-start gap-2">
       <input type="checkbox" className="mt-1" disabled={!editable || busy} checked={checked} onChange={(e) => onTick(e.target.checked)} aria-label={W.tickLabel(pull.title)} />
@@ -406,6 +408,7 @@ function PullRow({
         </div>
         {pull.off ? <p className="text-xs text-amber-700 dark:text-amber-400">{W.off}</p> : null}
         {reason || pull.why ? <p className="text-xs text-neutral-500">{reason ?? pull.why}</p> : null}
+        {learned && pull.why ? <p className="text-xs text-neutral-500">{pull.why}</p> : null}
         {pull.evidence ? <p className="text-xs italic text-neutral-400">&ldquo;{pull.evidence}&rdquo;</p> : null}
       </div>
     </li>

@@ -5,7 +5,7 @@ import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { LoopStamp } from "@/lib/types/loopStamp";
-import { MAX_WHATS_NEW_DRAFTS, type WhatsNewDraftLine } from "@/lib/types/whatsNew";
+import { MAX_WHATS_NEW_DRAFTS, type WhatsNewDraftLine, type WhatsNewDraftPull } from "@/lib/types/whatsNew";
 import { insertSection, sectionMarkdown } from "./section";
 import { approveDraft, createDraft, declineDraft, draftsToday, getDraft, lastApprovedEnd, listDrafts, updateDraft, type NewDraft } from "./store";
 
@@ -144,6 +144,43 @@ describe("approving counts the lines kept or edited (Work task 55)", () => {
     expect((await approveDraft(A, "pcn_1", unstamped.id, "usr_a", { db, now: tick })).ok).toBe(true);
     const noLines = await createDraft(A, { ...stamped(), ai: [] }, { db, now: tick });
     expect((await approveDraft(A, "pcn_1", noLines.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    expect(cell(db)).toBeUndefined();
+  });
+});
+
+describe("approving counts which pull requests were kept or changed (Work task 54)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const pullsStamp: LoopStamp = { made: "m1.whats_new.pulls.2.l", kind: "whats_new_pulls", scope: "whats_new.pulls", v: 2, arm: "learned", items: ["r1"], prompt: null, tokens: { rules: 9, examples: 0 }, at: "2026-12-18T09:00:00.000Z" };
+  const pull = (n: number, over: Partial<WhatsNewDraftPull> = {}): WhatsNewDraftPull => ({
+    key: `acme-example/app#${n}`, repo: "acme-example/app", number: n, title: `Change ${n}`, url: `https://example.test/${n}`, labels: [], kind: "feature", off: false, sortedBy: "ai", reason: null, why: "", evidence: "", written: true, ticked: null, byDefault: true, ...over,
+  });
+  const AS_OFFERED = [pull(1), pull(2, { written: false, byDefault: false, reason: "learned_out" })];
+  const CHANGED = [pull(1), pull(2, { ticked: "in", byDefault: false })];
+  const cell = (db: FakeFirestore) =>
+    (sumWeek(db, "ten_A", loopWeekOf(new Date(clock))) as { c?: Record<string, Record<string, Record<string, Record<string, unknown>>>> }).c?.["whats_new.pulls"]?.whats_new_pulls?.v2?.learned;
+  const approved = async (db: FakeFirestore, over: Partial<NewDraft>) => {
+    const d = await createDraft(A, { ...draftOf(), pullsStamp, ...over }, { db, now: tick });
+    expect((await approveDraft(A, "pcn_1", d.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    return d;
+  };
+
+  it("counts one kept when no tick changed the choice, and one edited however many did", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = new FakeFirestore();
+    await approved(db, { pulls: AS_OFFERED });
+    expect(cell(db)).toEqual({ kept: 1 });
+    const d = await approved(db, { pulls: [...CHANGED, pull(3, { written: false, ticked: "out" })] });
+    expect((await approveDraft(A, "pcn_1", d.id, "usr_a", { db, now: tick })).ok).toBe(false);
+    expect(cell(db)).toEqual({ kept: 1, edited: 1 });
+  });
+
+  it("counts nothing for a decline, a draft with no stamp for them, or with LOOPS_ENABLED off", async () => {
+    const db = new FakeFirestore();
+    await approved(db, { pulls: CHANGED });
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    await approved(db, { pulls: CHANGED, pullsStamp: null });
+    const declined = await createDraft(A, { ...draftOf(), pullsStamp, pulls: CHANGED }, { db, now: tick });
+    expect((await declineDraft(A, "pcn_1", declined.id, "usr_a", { db, now: tick })).ok).toBe(true);
     expect(cell(db)).toBeUndefined();
   });
 });

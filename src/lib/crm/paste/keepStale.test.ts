@@ -139,6 +139,35 @@ describe("a page by LinkedIn's own member id, which used to be kept in lower cas
     await add(db, join, T0 + 3000);
     expect(has(db)).toEqual(["lee@example.com"]);
   });
+
+  describe("written without its capitals", () => {
+    const LOWER = PAGE.toLowerCase();
+    const keys = (db: FakeFirestore) => (db.dump("contacts") as unknown as Contact[]).map((c) => c.contactKey).sort();
+    const list = async (db: FakeFirestore, text: string, at: number) => add(db, await read(db, text, at), at + 100);
+
+    it("is one person's on two rows of one list, and never on two records", async () => {
+      const db = new FakeFirestore();
+      seedWorld(db);
+      const before = keys(db);
+      await list(db, `Name,Email,LinkedIn\nKim Sample,kim@example.com,${PAGE}\nKim Sample,,${LOWER}`, T0);
+      expect(keys(db)).toEqual([...before, "kim@example.com"].sort());
+      await list(db, `Name,Email,LinkedIn\nLee Sample,lee@example.com,${PAGE}\nAna Sample,ana@example.com,${LOWER}`, T0 + 5000);
+      expect(has(db)).toEqual(["kim@example.com"]);
+    });
+
+    it("finds who holds it with them, as a card is read and at Add", async () => {
+      const db = new FakeFirestore();
+      seedWorld(db);
+      const stale = await read(db, `Name,LinkedIn,Title\nKim Sample,${LOWER},Partner`, T0);
+      await list(db, `Name,Email,LinkedIn\nKim Sample,kim@example.com,${PAGE}`, T0 + 1000);
+      const had = keys(db);
+      expect(await add(db, stale, T0 + 3000)).toMatchObject({ ok: true, added: { people: 0 }, already: { people: 1 } });
+      expect(keys(db)).toEqual(had);
+      const again = await readPaste(ctx, { text: `Name,LinkedIn\nKim Sample,${LOWER}`, source: "A test list", from: "box" }, { db, nowMs: T0 + 5000, fields: true, keepAll: true, meaning: false });
+      expect(again).toMatchObject({ ok: true, outcome: "nothing_to_add", skipped: [{ row: 2, reason: "in_people" }] });
+      expect((await read(db, `Email,LinkedIn\nlee@example.com,${LOWER}`, T0 + 9000)).batch.keep!.notes).toEqual([{ row: 2, note: "linkedin_elsewhere" }]);
+    });
+  });
 });
 
 describe("the words after Add", () => {

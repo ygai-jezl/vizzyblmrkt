@@ -9,7 +9,7 @@ import { exportWholePerson } from "./personExport";
 import type { Contact } from "@/lib/types/contact";
 import { addPerson, newPersonKey, type PastedPerson } from "./addPerson";
 import { personIdOf, syncPerson } from "./personSync";
-import { isLinkedInCompanyPage, isLinkedInKey, linkedinKey, linkedinPages, linkedinProfile, LINKEDIN_WORDS } from "./linkedin";
+import { isLinkedInCompanyPage, isLinkedInKey, linkedinKey, linkedinPages, linkedinProfile, LINKEDIN_WORDS, lostItsCapitals } from "./linkedin";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 /** Made-up people and profiles only. */
@@ -67,6 +67,8 @@ describe("linkedinProfile", () => {
     expect(linkedinKey(p)).toBe(`li:${id.toLowerCase()}`);
     expect(linkedinPages(p)).toEqual([p.url, p.url.toLowerCase()]);
     expect(linkedinPages(linkedinProfile("linkedin.com/in/Acoaa-Example")!)).toEqual(["https://www.linkedin.com/in/acoaa-example"]);
+    // One that came without them says so, and a handle never does.
+    expect([p, linkedinProfile(p.url.toLowerCase())!, linkedinProfile("linkedin.com/in/jo-example")!].map(lostItsCapitals)).toEqual([false, true, false]);
   });
 
   it("never reads a company page, another site or junk as a person", () => {

@@ -4,7 +4,8 @@ import { addPerson, type PastedPerson } from "@/lib/audience/addPerson";
 import { applyFieldListChange, readFieldList, type FieldListChange, type StoredFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
 import { comparableFields, matchOption, optionKey, sameNameField } from "@/lib/audience/fieldMatch";
-import { linkedinKey, linkedinPages, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
+import { linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
+import { linkedinHolders } from "@/lib/audience/linkedinHolders";
 import { isVizzyCompanyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { personIdOf } from "@/lib/audience/personSync";
 import { deterministicCompanyId, domainFromEmail } from "@/lib/crm/identifiers";
@@ -328,15 +329,14 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   async function profileHolder(raw: string): Promise<string | null> {
     const profile = linkedinProfile(raw);
     if (!profile || (await repo.contacts.getById(personIdOf(ctx.tenantId, linkedinKey(profile))))) return null;
-    const holders = await repo.contacts.find({ where: [["linkedin", "in", linkedinPages(profile)]], limit: 1 });
-    return holders[0]?.id ?? null;
+    return (await linkedinHolders(repo.contacts, profile, 1))[0]?.id ?? null;
   }
 
   /** Put a profile on a person who has none, when nobody else holds it. */
   async function giveProfile(personId: string, profile: LinkedInProfile): Promise<void> {
     const held = (await repo.contacts.getById(personId)) as Contact | null;
     if (!held || held.linkedin) return;
-    if ((await repo.contacts.find({ where: [["linkedin", "in", linkedinPages(profile)]], limit: 1 })).length) return;
+    if ((await linkedinHolders(repo.contacts, profile, 1)).length) return;
     await repo.contacts.update(personId, { linkedin: profile.url, searchTokens: buildSearchTokens([...(held.searchTokens ?? []), profile.handle]), updatedAt: nowIso });
   }
   const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via, source };

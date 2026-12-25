@@ -25,6 +25,7 @@ export const LINKEDIN_KEY_PREFIX = "li:";
 const HANDLE = /^[\p{L}\p{M}\p{N}._-]{3,100}$/u;
 /** LinkedIn's own id for a member, in place of a handle. */
 const MEMBER_ID = /^AC[A-Za-z]AA[\w-]{30,40}$/;
+const MEMBER_ID_ANY_CASE = new RegExp(MEMBER_ID.source, "i");
 /** What LinkedIn's emails and its mobile site put before a page's own path. */
 const BEFORE = /^\/(?:comm|mwlite)(?=\/)/i;
 const pageOf = (handle: string) => `https://www.linkedin.com/in/${encodeURIComponent(handle)}`;
@@ -36,10 +37,13 @@ export interface LinkedInProfile {
   url: string;
 }
 
-/** The addresses this profile can be kept as, to look for who holds it: a member id used to be kept in lower case. */
+/** The addresses this profile can be kept as, to look for who holds it (./linkedinHolders.ts): a member id used to be kept in lower case. */
 export function linkedinPages(profile: LinkedInProfile): string[] {
   return [...new Set([profile.url, pageOf(profile.handle)])];
 }
+
+/** A member id that came in lower case, as an older list or a tool can leave it: whoever holds it can have it with its capitals. */
+export const lostItsCapitals = (profile: LinkedInProfile): boolean => MEMBER_ID_ANY_CASE.test(profile.handle) && profile.url === pageOf(profile.handle);
 
 /** The profile a cell names, or null when it isn't a person's LinkedIn profile. */
 export function linkedinProfile(raw: string | null | undefined): LinkedInProfile | null {

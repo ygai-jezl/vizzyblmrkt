@@ -760,7 +760,12 @@ export function readKeepRows(sheet: Sheet, plan: ColumnPlan): KeepRowsRead {
 export function joinWithinPaste(rows: KeepRow[]): { rows: KeepRow[]; notes: Array<{ row: number; note: KeepRowNote }> } {
   const notes: Array<{ row: number; note: KeepRowNote }> = [];
   const groups = new Map<string, KeepPersonRow[]>();
-  for (const r of rows) if (r.kind === "person" && r.linkedin && !r.target) groups.set(r.linkedin, [...(groups.get(r.linkedin) ?? []), r]);
+  for (const r of rows) {
+    if (r.kind !== "person" || !r.linkedin || r.target) continue;
+    // By its handle: LinkedIn's own member id can come with its capitals on one row and without them on another.
+    const page = linkedinProfile(r.linkedin)?.handle ?? r.linkedin;
+    groups.set(page, [...(groups.get(page) ?? []), r]);
+  }
   const dropped = new Set<KeepPersonRow>();
   for (const group of groups.values()) {
     const reachable = group.filter((r) => r.email || r.phone);

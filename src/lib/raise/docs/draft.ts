@@ -185,6 +185,8 @@ export const NUMBER_TELL: Record<MeasureKey, string> = {
   monthlyRevenue: "An amount of money taken in each whole month, less refunds: not a count.",
   payingCustomers: "Counts customers paying now: not people, users or teams.",
   arr: "An amount of money a year, as the brand states it: never one month times 12.",
+  customerChurn: "The share of the customers a month started with who left in it, a percent with no sign: one month's figure, never a year's, and lower is better.",
+  netRevenueRetention: "What customers of a year ago pay now as a share of what they paid then, a percent with no sign that can pass 100: money, not a count of customers.",
   retainedShare: "The share still using it after 3 months, a percent with no sign.",
   grossMargin: "Revenue less direct costs as a share of revenue, a percent with no sign.",
   netBurn: "An amount of money: money out less money in over one month.",
@@ -207,6 +209,7 @@ const MONTHS_NUMBER_TELL: Partial<Record<MeasureKey, string>> = {
 const LEVEL_MONTH_TELL: Partial<Record<MeasureKey, string>> = {
   mrr: "An amount of money each month from subscriptions or retainers, as it stood at each month's end: not a count.",
   payingCustomers: "Counts customers paying at each month's end: not people, users or teams.",
+  arr: "An amount of money a year, as its source states it at each month's end: never one month times 12.",
 };
 
 /**

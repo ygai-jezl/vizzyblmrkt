@@ -36,8 +36,10 @@ export const MEASURE_KEYS = [
   "mrr",
   "monthlyRevenue",
   "payingCustomers",
-  // Typed by the brand only.
   "arr",
+  "customerChurn",
+  "netRevenueRetention",
+  // Typed by the brand only.
   "retainedShare",
   "grossMargin",
   "netBurn",
@@ -76,11 +78,14 @@ export type OwnSource =
   | { kind: "product"; tag: "product" | "active" | "activated" }
   | { kind: "invites" };
 
-/** A way in: own records, a connected kind of data (read by day), or typed by the brand. */
+/**
+ * A way in: own records, a connected kind of data (read by day, or by month for a number only a
+ * whole month has), or typed by the brand.
+ */
 export type MeasureFrom = { own: OwnSource } | { connected: OutcomeSource } | { typed: true };
 
-/** A switch a way in needs, read through isOneViewEnabled(), isInvitesEnabled() and isConnectorsEnabled(). */
-export type MeasureGate = "oneView" | "invites" | "connectors";
+/** A switch a way in needs, read through isOneViewEnabled(), isInvitesEnabled(), isConnectorsEnabled() and isConnectorMonthsEnabled(). */
+export type MeasureGate = "oneView" | "invites" | "connectors" | "months";
 
 export interface MeasureEntry {
   key: MeasureKey;
@@ -91,7 +96,11 @@ export interface MeasureEntry {
   grains: readonly MeasureGrain[];
   /** The windows it can be read over; null: as of now only. */
   windows: { weeks?: readonly MeasureWeeks[]; months?: readonly MeasureMonths[]; days?: readonly MeasureDays[] } | null;
-  /** count; share: a part of a whole, 0 to 100, no sign; change: a signed percent; money: an amount in one currency. */
+  /**
+   * count; share: a percent with no sign, a part of a whole from 0 to 100 (net revenue retention, what
+   * a year ago's customers pay now, can pass it); change: a signed percent; money: an amount in one
+   * currency.
+   */
   unit: "count" | "share" | "change" | "money";
   /**
    * The word that goes right after its figure ("people", "sign-ups"); for a share or a change, what
@@ -109,6 +118,12 @@ export interface MeasureEntry {
    * over, by month, past a daily read's 93 days. Read through readsOf with the switch, never alone.
    */
   byMonth?: { months: readonly MeasureMonths[]; grains: readonly MeasureGrain[] };
+  /**
+   * A tool's share of what a month started with (a month's churn): the number it is out of, from the
+   * same read as it stood at the end of the month before. The share is shown with it, and never when
+   * it is under SMALL_BASE.
+   */
+  base?: MeasureKey;
 }
 
 const SIGNUP_NOUNS = ["sign-up", "signups", "signup"] as const;
@@ -117,6 +132,8 @@ const PEOPLE_NOUNS = ["person"] as const;
 const USER_NOUNS = ["person", "users", "user"] as const;
 const own = (source: OwnSource): MeasureFrom => ({ own: source });
 const byDay = (use: OutcomeSource["use"], measure: MeaningKey, siteOnly = false): MeasureFrom => ({ connected: { use, measures: [measure], by: "day", siteOnly } });
+/** A number only a whole month has: its last finished month, read by month (CONNECTOR_MONTHS_ENABLED). */
+const byMonth = (use: OutcomeSource["use"], measure: MeaningKey): MeasureFrom => ({ connected: { use, measures: [measure], by: "month", siteOnly: false } });
 const TYPED: MeasureFrom = { typed: true };
 const NOW_ONLY = { grains: ["total"], windows: null } as const;
 /** A tool's daily rows: 28 or 90 days, or 12 weeks from the 90 day rows. */
@@ -210,7 +227,11 @@ export const MEASURES: readonly MeasureEntry[] = [
     needs: ["connectors"],
     byMonth: TOOL_MONTHS,
   },
-  typedOnly("arr", { kind: "level", unit: "money", noun: null }),
+  // A tool's own annual figure, or typed: never worked out from a month's.
+  { key: "arr", scope: "brand", kind: "level", ...NOW_ONLY, unit: "money", noun: null, from: [byDay("signals.revenue", "arr"), TYPED], needs: ["connectors"], byMonth: TOOL_MONTHS },
+  // One figure each, for the last finished month: one month's churn jumps about, so neither is a chart.
+  { key: "customerChurn", scope: "brand", kind: "level", ...NOW_ONLY, unit: "share", noun: "customers", nouns: ["customer"], from: [byMonth("signals.revenue", "customerChurn")], needs: ["connectors", "months"], base: "payingCustomers" },
+  { key: "netRevenueRetention", scope: "brand", kind: "level", ...NOW_ONLY, unit: "share", noun: null, from: [byMonth("signals.revenue", "netRevenueRetention")], needs: ["connectors", "months"] },
   typedOnly("retainedShare", { kind: "level", unit: "share", noun: "people", nouns: ["person", "customers", "customer"] }),
   typedOnly("grossMargin", { kind: "level", unit: "share", noun: null }),
   typedOnly("netBurn", { kind: "flow", unit: "money", noun: null }),

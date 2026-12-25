@@ -1,5 +1,14 @@
 import { vi } from "vitest";
+import { createDataConnection, type TenantContext } from "@/lib/tenant";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
+import { healthyAt } from "../health";
+import { checkLiveRequest, readLive, type LiveAnswer } from "../live";
+import { parseManifest, type ConnectorManifest } from "../manifest";
+import { chartmogulManifest } from "../manifests/chartmogul";
 import { addDays, monthEnd, monthStart } from "../period";
+import type { ServiceResult } from "../service";
+import { PLANNING } from "./signals";
 
 /**
  * A made-up ChartMogul account that answers the way ChartMogul's API does (dev.chartmogul.com/
@@ -100,4 +109,53 @@ export function madeUpChartMogul(over: MadeUpChartMogul = {}) {
   /** Every address asked, path and query, in order. */
   const asked = () => transport.mock.calls.map(([url]) => url.replace("https://api.chartmogul.com", ""));
   return { transport, asked };
+}
+
+// ----- As a brand's connection --------------------------------------------------------------------
+
+export const CHARTMOGUL_CONNECTION = "dcn_chartmogulaaaaaaaaaa";
+
+export const chartmogulCatalog = (): ConnectorManifest[] => [parseManifest(chartmogulManifest)];
+
+/** A connected ChartMogul account, healthy and shared with members and Vizzy unless `grants` says otherwise. */
+export async function seedChartMogul(ctx: TenantContext, db: FirestoreLike, over: { id?: string; grants?: ConnectionGrant[]; createdAt?: string } = {}): Promise<void> {
+  const at = over.createdAt ?? "2026-11-02T10:00:00.000Z";
+  await createDataConnection(
+    ctx,
+    {
+      id: over.id ?? CHARTMOGUL_CONNECTION,
+      connectorId: "chartmogul",
+      method: "token_fields",
+      label: "Fernhill",
+      account: CHARTMOGUL_ACCOUNT,
+      ownerUid: "usr_admin",
+      grants: over.grants ?? PLANNING,
+      secrets: {},
+      health: healthyAt(new Date(at)),
+      pausedAt: null,
+      pausedBy: null,
+      status: "connected",
+      createdAt: at,
+      updatedAt: at,
+      disconnectedAt: null,
+      collect: freshCollect(at),
+    },
+    [{ kind: "connected", by: "usr_admin", at }],
+    db,
+  );
+}
+
+/**
+ * The live read's stand in: the request checked as the service checks it, then ChartMogul's own
+ * hook against the made-up account, so every note, null and time zone is the real one.
+ */
+export function chartmogulLive(cm: ReturnType<typeof madeUpChartMogul>, now: Date) {
+  const manifest = parseManifest(chartmogulManifest);
+  return async (ctx: TenantContext, _actor: unknown, id: string, query: unknown): Promise<ServiceResult<LiveAnswer>> => {
+    const asked = checkLiveRequest(manifest, query, now);
+    if (!asked.ok) return { ok: false, status: 400, error: asked.error };
+    const connection = { id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) };
+    const r = await readLive({ manifest, connection, account: CHARTMOGUL_ACCOUNT, token: CHARTMOGUL_KEY, query: asked.query }, { transport: cm.transport, limit: async () => false, log: () => {}, now });
+    return r.ok ? { ok: true, status: 200, value: r.answer } : { ok: false, status: 409, error: r.code };
+  };
 }

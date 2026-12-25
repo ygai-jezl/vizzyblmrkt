@@ -35,7 +35,7 @@ export const notConnected = (key: MeasureKey, could = [STRIPE]) => row(key, "not
 export const notShared = (key: MeasureKey, connector: string, connectionId: string) =>
   row(key, "not_shared", { coverage: { kind: key, state: "not_shared", connectionId, connectorId: connector.toLowerCase().replace(/\s+/g, "_"), connector, href: `/admin/account/connections/connected?c=${connectionId}` } });
 export const typedOnly = (keys: MeasureKey[]) => keys.map((k) => row(k, "typed_only", { why: "typed_only" }));
-export const TYPED_ONLY: MeasureKey[] = ["arr", "retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"];
+export const TYPED_ONLY: MeasureKey[] = ["retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"];
 
 /** Acme, seed: an app with its product, sign-ups and Search Console; Google Analytics not shared; Stripe offered. */
 export function acme(stripe = true): AvailableMeasure[] {
@@ -51,6 +51,8 @@ export function acme(stripe = true): AvailableMeasure[] {
     notConnected("cfVisits", [CLOUDFLARE]),
     row("searchClicks", "held", { value: 2140, coverage: { kind: "searchClicks", state: "measured", connectionId: "dcn_gsc", connectorId: "gsc", connector: "Search Console", measure: "searchClicks", siteOnly: false, alsoConnected: [] } }),
     ...(["mrr", "monthlyRevenue", "payingCustomers"] as const).map((k) => (stripe ? notConnected(k) : notConnected(k, []))),
+    // No tool here gives ARR, so it can only be typed.
+    notConnected("arr", []),
     ...typedOnly(TYPED_ONLY),
   ];
 }
@@ -61,7 +63,7 @@ export const FERNHILL: AvailableMeasure[] = [
   row("siteSignups", "held", { value: 1240 }),
   row("activeProductUsers", "not_set_up", { why: "no_product" }),
   notShared("cfVisits", "Cloudflare", "dcn_cf"),
-  ...(["mrr", "monthlyRevenue", "payingCustomers"] as const).map((k) => notConnected(k, [])),
+  ...(["mrr", "monthlyRevenue", "payingCustomers", "arr"] as const).map((k) => notConnected(k, [])),
   ...typedOnly(TYPED_ONLY),
 ];
 

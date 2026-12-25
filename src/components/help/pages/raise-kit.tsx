@@ -3,6 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
+import { givesSource } from "@/lib/metrics/outcomes";
 import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
 import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
 import type { OutlineId } from "@/lib/raise/docs/types";
@@ -51,12 +52,15 @@ const GROUP_WORDS: Record<NumberGroup, string> = {
 /** The kinds of data this build's connectors give (signals.revenue with a payments tool), as Connected data lists them. Client safe. */
 const offeredUses = (): ReadonlySet<string> => new Set(allConnectors().flatMap((m) => m.uses));
 
-/** A number's group: from a tool when one of this build's connectors gives it, else typed when a person can type it. */
-function groupOf(e: MeasureEntry, uses: ReadonlySet<string>): NumberGroup {
+/**
+ * A number's group: from a tool when one of this build's connectors gives that very number, as
+ * Connected data lists them, else typed when a person can type it. Client safe.
+ */
+function groupOf(e: MeasureEntry): NumberGroup {
   const src = connectedSource(e);
-  if (src && uses.has(src.use)) return "tools";
+  if (src && allConnectors().some((m) => givesSource(m, src))) return "tools";
   if (canType(e)) return "typed";
-  if (connectedSource(e)) return "tools";
+  if (src) return "tools";
   return ownSource(e)?.kind === "product" ? "product" : "own";
 }
 
@@ -65,9 +69,8 @@ const SHORT_HERE: Partial<Record<MeasureKey, string>> = { launchSignups: "people
 
 /** Every number in the measure registry, by where it comes from, in its short words, each once. */
 function numberRows(): Array<[string, string]> {
-  const uses = offeredUses();
   return (Object.keys(GROUP_WORDS) as NumberGroup[]).map((g) => {
-    const names = [...new Set(MEASURES.filter((e) => groupOf(e, uses) === g).map((e) => SHORT_HERE[e.key] ?? BLOCK_SHORT[e.key]))].join(", ");
+    const names = [...new Set(MEASURES.filter((e) => groupOf(e) === g).map((e) => SHORT_HERE[e.key] ?? BLOCK_SHORT[e.key]))].join(", ");
     return [GROUP_WORDS[g], `${names.charAt(0).toUpperCase()}${names.slice(1)}.`];
   });
 }

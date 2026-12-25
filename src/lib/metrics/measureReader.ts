@@ -37,7 +37,7 @@ import {
   type OwnSource,
   type Trend,
 } from "./measures";
-import { coverageFor, type CoverageTable, type KindCoverage, type OutcomeSource } from "./outcomes";
+import { coverageFor, givesSource, type CoverageTable, type KindCoverage, type OutcomeSource } from "./outcomes";
 
 /**
  * Reads the numbers in the measure registry (measures.ts) for one brand, as of one moment. Server
@@ -57,7 +57,8 @@ import { coverageFor, type CoverageTable, type KindCoverage, type OutcomeSource 
  *   latest day. availableMeasures reads kept docs only, so opening a deck never calls a provider.
  * - With a tool's month rows on (CONNECTOR_MONTHS_ENABLED), more whole months than a daily read
  *   reaches (6 or 12), and any months of a level (as of each month's end), are read by month: one
- *   row a whole month, every month asked there or no figure.
+ *   row a whole month, every month asked there or no figure. A number only a month has (customer
+ *   churn, net revenue retention) is its last finished month's own, or none: never an older month's.
  * - Band (how big) and trend (which way) come with every figure, for the model and the checks.
  */
 
@@ -305,9 +306,19 @@ function coverage(r: MeasureReader): Promise<KindCoverage<MeasureKey>[] | null> 
   });
 }
 
+/**
+ * Whether this copy can fill a number at all: from YouGrow's own records, or from a tool it offers,
+ * connected or not. Otherwise it can only be typed here.
+ */
+export function canFill(r: MeasureReader, key: MeasureKey): boolean {
+  const e = measureOf(key);
+  const s = connectedSource(e);
+  return ownSource(e) !== null || (s !== null && catalogOf(r).some((m) => givesSource(m, s)));
+}
+
 // ----- Gates and windows ----------------------------------------------------------------------------
 
-const GATES: Readonly<Record<MeasureGate, () => boolean>> = { oneView: isOneViewEnabled, invites: isInvitesEnabled, connectors: isConnectorsEnabled };
+const GATES: Readonly<Record<MeasureGate, () => boolean>> = { oneView: isOneViewEnabled, invites: isInvitesEnabled, connectors: isConnectorsEnabled, months: isConnectorMonthsEnabled };
 
 /** Whether every switch its reads need is on. A test's stand in for the launch read stands in for its switch too. */
 function gatesOn(r: MeasureReader, e: MeasureEntry): boolean {
@@ -479,6 +490,20 @@ function periodFor(win: Window, now: Date, byMonth = false): LivePeriod | { from
 }
 
 /**
+ * The months read for a number only a month has: the last finished one, the one before it (its base
+ * stands at that month's end), and one more, since a tool whose time zone is behind UTC hasn't
+ * finished UTC's last month on the 1st.
+ */
+const MONTH_ONLY_SPAN = 3;
+
+/** The first days of the whole calendar months inside a read, oldest first. */
+function monthsInside(period: { from: string; to: string }): string[] {
+  const firsts: string[] = [];
+  for (let m = `${period.from.slice(0, 7)}-01`; m <= period.to; m = nextMonth(m)) if (m >= period.from && monthEnd(m) <= period.to) firsts.push(m);
+  return firsts;
+}
+
+/**
  * Whether a number is read from a tool's month rows: whole months past a daily read's 93 days, or
  * months of a level (as of each month's end), only with CONNECTOR_MONTHS_ENABLED and the registry's
  * byMonth. Three months of a flow keep their daily read, as before.
@@ -499,7 +524,8 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!id) return none(kind?.state === "not_shared" || kind?.state === "failed" ? kind.state : "not_connected");
   const conn = (await connections(r))?.find((c) => c.id === id);
   const manifest = conn ? manifestFor(r)(conn.connectorId) : null;
-  const byMonth = readsByMonth(e, win, r.now);
+  const monthOnly = src.by === "month";
+  const byMonth = monthOnly || readsByMonth(e, win, r.now);
   const by = byMonth ? "month" : src.by;
   const stream = manifest ? streamForUse(manifest, { measures: [e.key], by }) : null;
   // A tool connected but without month rows (its connector gives none) can't reach these months.
@@ -509,7 +535,7 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!feedsPlanning(conn.grants)) return none("not_shared");
   // One read of the stream gives every registry number of this kind it holds.
   const measures = MEASURES.filter((x) => connectedSource(x)?.use === src.use && stream.measures.includes(x.key)).map((x) => x.key);
-  const period = periodFor(win, r.now, byMonth);
+  const period = monthOnly ? wholeMonthsFor(MONTH_ONLY_SPAN, r.now) : periodFor(win, r.now, byMonth);
   if (period === null) return none("window");
   const useDeps: UseDeps = { db: r.deps.db, job: "raise_deck", manifestOf: manifestFor(r), keptOnly, ...(r.deps.live ? { live: r.deps.live } : {}) };
   const span = typeof period === "string" ? period : `${period.from}..${period.to}`;
@@ -545,14 +571,25 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
     return value === 0 ? none("nothing", { source, ...more, currency }) : make.held(value, { source, ...more, currency });
   };
 
+  // A number only a month has: the last finished month's own, or none. A share of what the month
+  // started with says how many that was, and stays out under SMALL_BASE; with enough, a 0% is real.
+  if (monthOnly) {
+    const [before, month] = monthsInside(read.period).slice(-2);
+    const own = month && days.find((d) => d.day === month);
+    if (!own) return none("nothing", { source });
+    const span = { from: month, to: monthEnd(month) };
+    if (!e.base) return held(own.v, { period: span, band: null }, [own]);
+    const base = read.rows.find((row) => row.keys.day === before)?.m[e.base];
+    if (typeof base !== "number") return none("nothing", { source, period: span });
+    return base < SMALL_BASE ? none("small_base", { source, base, period: span }) : make.held(own.v, { source, base, period: span });
+  }
+
   // Month rows: one row a whole month, keyed by its first day. Every month asked must be there (a
   // month the tool didn't list is never a zero); a flow adds them up, a level stands as of the last.
   // A zero month is a real zero: a tool gives one both before an account existed and in a month
   // with no sales, and the two can't be told apart.
   if (byMonth && win.months !== undefined) {
-    const firsts: string[] = [];
-    for (let m = `${read.period.from.slice(0, 7)}-01`; m <= read.period.to; m = nextMonth(m)) if (m >= read.period.from && monthEnd(m) <= read.period.to) firsts.push(m);
-    const last = firsts.slice(-win.months);
+    const last = monthsInside(read.period).slice(-win.months);
     const byFirst = new Map(days.map((d) => [d.day, d] as const));
     if (last.length < win.months || last.some((m) => !byFirst.has(m))) return none("short", { source });
     const used = last.map((m) => byFirst.get(m)!);
@@ -581,9 +618,7 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   }
   // Whole calendar months inside the read, the latest ones.
   if (win.months !== undefined) {
-    const months: string[] = [];
-    for (let m = `${from.slice(0, 7)}-01`; m <= to; m = nextMonth(m)) if (m >= from && addDays(nextMonth(m), -1) <= to) months.push(m);
-    const last = months.slice(-win.months);
+    const last = monthsInside(read.period).slice(-win.months);
     if (last.length < win.months) return none("short", { source });
     const series = last.map((m) => ({ start: m, value: between(m, addDays(nextMonth(m), -1)) }));
     const total = sum(series.map((p) => p.value));

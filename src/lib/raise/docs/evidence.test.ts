@@ -73,7 +73,9 @@ const ACME_SEED: AvailableMeasure[] = [
   notConnected("mrr"),
   notConnected("monthlyRevenue"),
   notConnected("payingCustomers"),
-  ...typedOnly(["arr", "retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
+  // ARR: this copy offers no tool that gives it, so it can only be typed.
+  notConnected("arr", []),
+  ...typedOnly(["retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
 ];
 
 /**
@@ -96,7 +98,9 @@ const FERNHILL_LENDER: AvailableMeasure[] = [
   row("monthlyRevenue", "readable", { coverage: STRIPE_SHARED }),
   row("mrr", "readable", { coverage: { ...STRIPE_SHARED, kind: "mrr", measure: "mrr" } }),
   row("payingCustomers", "readable", { coverage: { ...STRIPE_SHARED, kind: "payingCustomers", measure: "payingCustomers" } }),
-  ...typedOnly(["arr", "retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
+  // ARR: this copy offers no tool that gives it, so it can only be typed.
+  notConnected("arr", []),
+  ...typedOnly(["retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
 ];
 
 const states = (rows: EvidenceRow[], section: string) => rows.filter((r) => r.section === section).map((r) => [r.key, r.state, r.priority]);
@@ -325,7 +329,7 @@ describe("a new connector", () => {
 
   it("reaches every deck by declaring revenue: type only, then connect it, then ready once connected and shared", async () => {
     vi.stubEnv("CONNECTORS_ENABLED", "true");
-    expect(DECK_SOURCES.recurring_revenue.sources.map((s) => s.use)).toEqual(["signals.revenue"]);
+    expect(DECK_SOURCES.recurring_revenue.sources.map((s) => [s.use, ...s.measures])).toEqual([["signals.revenue", "mrr"], ["signals.revenue", "arr"]]);
     expect(DECK_SOURCES.burn_runway.sources).toEqual([]);
     const db = new FakeFirestore();
     expect(await revenue(db, [])).toMatchObject({ state: "type_only", measure: "mrr" });

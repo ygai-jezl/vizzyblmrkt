@@ -93,6 +93,19 @@ describe("the journey emails Review asks about", () => {
     expect(db.dump("loop_days")).toHaveLength(2);
   });
 
+  it("asks nothing of a brand whose plan leaves AI lines out", async () => {
+    const db = new FakeFirestore();
+    seedJourney(db);
+    await answer(db, "ssssssssss");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "lifecycle_ai_lines");
+    // Only AI credits hold it back: off, every brand keeps its AI lines.
+    expect(await turnedDownEmails(ctx, { db, now: NOW })).toHaveLength(1);
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    expect(await turnedDownEmails(ctx, { db, now: NOW })).toEqual([]);
+  });
+
   it("reads nothing with any of its switches off", async () => {
     const db = new FakeFirestore();
     seedJourney(db);

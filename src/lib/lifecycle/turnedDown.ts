@@ -1,6 +1,7 @@
 import { readKept, sayNo, type PickDeps } from "@/lib/loops/picks/keep";
 import { linesTurnedDown, staysAway } from "@/lib/loops/picks/rule";
-import { forTenant } from "@/lib/tenant";
+import { brandCanUseCostly } from "@/lib/plans/brandAccess";
+import { forTenant, getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isWaitlistJourney, type ContentPool } from "@/lib/types/lifecycle";
 import { emailPickKey } from "./approvals";
@@ -44,7 +45,8 @@ export const emailSettingHref = (e: JourneyEmailRef): string => `/admin/lifecycl
 /**
  * The emails to ask about, none while it is off. An email counts only while it can be acted on: its
  * journey is running, and its AI line is on both in the version people get and in the draft an admin
- * would change. Turned off in the draft, it was dealt with.
+ * would change. Turned off in the draft, it was dealt with. A brand whose plan leaves AI lines out
+ * gets none, so there is nothing to ask (./prepare.ts makes the same check before it writes one).
  */
 export async function turnedDownEmails(ctx: TenantContext, deps: PickDeps = {}): Promise<TurnedDownEmail[]> {
   if (!isLinesTurnedDownOn()) return [];
@@ -58,6 +60,7 @@ export async function turnedDownEmails(ctx: TenantContext, deps: PickDeps = {}):
     const count = staysAway(kept[i]!.saidNo, now) ? null : linesTurnedDown(kept[i]!.picks);
     return count ? [{ ...e, ...count }] : [];
   });
+  if (!down.length || !(await brandCanUseCostly(ctx, "lifecycle_ai_lines", (id) => getTenantById(id, deps.db)))) return [];
   // The version people get is read only for an email there is something to say about.
   const live = new Map(
     await Promise.all(

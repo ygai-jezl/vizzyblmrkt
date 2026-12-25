@@ -13,8 +13,8 @@ export const WHATS_NEW_PICKS_CARD_TITLE = "What Vizzy learned from your What's n
 export const WHATS_NEW_PICKS_CARD_LEAD = "From the pull requests your team ticked in or out of What's new drafts before approving them, across all your products.";
 export const WHATS_NEW_PICKS_CARD_FOOT =
   "About 1 draft in 20 is sorted without what it learned, so YouGrow can check it helps. People's names, links, contact details and figures are taken out before anything is learned. Your products' and your brand's own names stay.";
-export const WHATS_NEW_PICKS_MEMBER_LINE = "Your ticks teach it. Only admins can undo, edit or forget what it learned.";
-export const WHATS_NEW_PICKS_PAUSED = "Learning from What's new ticks is paused: the rules in use stay in use, and nothing new is learned until you resume.";
+export const WHATS_NEW_PICKS_MEMBER_LINE = "The ticks your admins make teach it. Only admins can undo, edit or forget what it learned.";
+export const WHATS_NEW_PICKS_PAUSED = "Learning from What's new ticks is paused: the rules in use stay in use, and nothing new is learned from ticks until you resume.";
 export const WHATS_NEW_PICKS_FORGOTTEN = "Forgotten. The ticks that taught these rules won't be used again.";
 export const WHATS_NEW_PICKS_SAVED =
   "Saved. Vizzy follows these rules when it sorts the next What's new draft, and learns nothing new from ticks while they are set by your team.";

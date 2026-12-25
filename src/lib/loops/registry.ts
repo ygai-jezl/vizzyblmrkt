@@ -87,7 +87,7 @@ export const RULE_DECISIONS = {
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
   whats_new_presort: { label: "Pull requests What's new leaves out first", file: "src/lib/whatsNew/presort.ts" },
-  whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/write.ts" },
+  whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/picks.ts" },
   newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
   newsletter_clippings: { label: "Clippings a newsletter's opening is written from", file: "src/lib/newsletter/clippings.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;

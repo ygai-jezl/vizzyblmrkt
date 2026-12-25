@@ -13,9 +13,10 @@ import { writtenByDefault } from "./picks";
 import { vocabularyText, type ProductVocabulary } from "./vocabulary";
 
 /**
- * What's new's writer (Work task 39). What gets written is chosen by code, never by the model:
- * features and improvements that don't say they ship turned off, plus anything a person ticked in,
- * minus anything they ticked out. Pull requests grouped by the sorter become one change, and when
+ * What's new's writer (Work task 39). What gets written is chosen by code before the writer runs:
+ * what is written about by default (./picks.ts: features and improvements that don't say they ship
+ * turned off, unless what was learned from the team's ticks goes the other way), plus anything a
+ * person ticked in, minus anything they ticked out. Pull requests grouped by the sorter become one change, and when
  * one of a group says it ships turned off the whole group waits, unless a person ticks it in. Then one
  * model call (whats_new.write, in the brand's language) writes a line for each change, and code:
  *

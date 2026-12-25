@@ -133,6 +133,12 @@ export default function WhatsNewFromPullRequestsHelp({
           [W.kinds.unclear, "The words don't say. Left out unless you tick it in."],
         ]}
       />
+      {whatsNewPicksLearning ? (
+        <P>
+          Once Vizzy has learned from your ticks, its rules can change which of these are written about: a fix can go in, and
+          something new can stay out. <Open href="#learned-whats-new-ticks">{WHATS_NEW_PICKS_CARD_TITLE}</Open> says how.
+        </P>
+      ) : null}
       <P>
         A pull request that says it ships turned off stays unticked, marked &quot;{W.off}&quot; A shop selling plants would see the same
         thing: a merged change called &quot;Add gift wrapping at checkout&quot; becomes a line, and &quot;Update dependencies&quot; is left out.
@@ -330,7 +336,7 @@ function WhatsNewLearned() {
         <li>
           What&apos;s new learns once there are {LOOP_RULES.editsFloor.pairs} changed drafts from {LOOP_RULES.editsFloor.days}{" "}
           different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to {LOOP_RULES.ruleItems} rules
-          are kept, and only rules: never a line, or a part of one. Drafts your team approved before it was switched on count too.
+          are kept, and only rules: no line is kept as an example. Drafts your team approved before it was switched on count too.
         </li>
         <li>
           Only the lines your team changed are read: not which pull requests you ticked in or out, and not a new heading. Before
@@ -353,8 +359,8 @@ function WhatsNewLearned() {
         <li>
           The rules show under {W.title} on the <strong>Settings</strong> tab of each product with What&apos;s new on, in{" "}
           <Open href="/admin/products">Products</Open>, the same rules on every product. Admins can Undo, Edit the rules (set by your
-          team, so Vizzy leaves them alone), Forget (no rules, and never learn from those drafts again), see History, and Pause
-          What&apos;s new learning from the card&apos;s menu. Vizzy can read the rules too.
+          team, so Vizzy leaves them alone), Forget (no rules, and never learn from those edits again), see History, and Pause
+          learning from edits from the card&apos;s menu. Vizzy can read the rules too.
         </li>
       </UL>
     </>
@@ -377,12 +383,13 @@ function TicksLearned() {
         <li>
           Vizzy learns once there are {LOOP_RULES.editsFloor.pairs} approved drafts whose ticks you changed, from{" "}
           {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
-          {LOOP_RULES.ruleItems} rules are kept. A draft approved with the ticks it came with teaches nothing. Drafts approved before
-          it was switched on count too, from when YouGrow began to keep what you tick.
+          {LOOP_RULES.ruleItems} rules are kept. A draft approved with the ticks it came with teaches nothing. Neither does ticking
+          in a pull request the fixed rules above left out, or one that says it ships turned off. Drafts approved before it was
+          switched on count too, from when YouGrow began to keep what you tick.
         </li>
         <li>
-          It reads each pull request&apos;s title and labels, what it was sorted as and what it does, beside your ticks. One whose
-          line you removed isn&apos;t read. Before anything is learned, YouGrow takes out people&apos;s names, links, email
+          It reads as many of a draft&apos;s pull requests as fit, those whose ticks you changed first: each one&apos;s title and labels, what
+          it was sorted as and what it does, beside your ticks. One whose line you removed isn&apos;t read. Before anything is learned, YouGrow takes out people&apos;s names, links, email
           addresses, handles, phone numbers and figures. Your product&apos;s name, its onboarding steps and glossary, and the names
           on your brand map stay, whole. A rule that still holds another name is left out. It is a careful check, not a promise: read
           the rules on the card, and use Edit or Forget if one carries a detail it shouldn&apos;t.

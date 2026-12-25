@@ -91,7 +91,7 @@ beforeEach(() => {
   store.db = db;
   n = 0;
   session.getAdminContext.mockResolvedValue(admin);
-  for (const sw of ["NEWSLETTER_WHATS_NEW_ENABLED", "CREATE_SUGGEST_ANGLE_ENABLED", "LOOPS_ENABLED", "AI_DRAFTS_KEPT_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+  for (const sw of ["NEWSLETTER_WHATS_NEW_ENABLED", "CREATE_SUGGEST_ANGLE_ENABLED", "LOOPS_ENABLED", "AI_DRAFTS_KEPT_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -152,13 +152,13 @@ describe.each(LOOPS)("the $loop card", ({ loop, scope, choose, words, rule, from
     expect((await act(loop, { op: "undo", scope })).status).toBe(409);
   });
 
-  it("Pause keeps the rules in use and learns nothing new until Resume, and never pauses another loop", async () => {
+  it("Pause keeps the rules in use and learns nothing new until Resume, and never pauses another loop, not even the What's new lines beside the ticks", async () => {
     await learned();
     expect((await act(loop, { op: "pause" })).status).toBe(200);
     for (const day of [21, 22, 23]) await choose(day);
     expect(await visit(24, scope, "Another rule.")).toMatchObject({ outcome: undefined, calls: 0 });
     expect(await card(loop)).toMatchObject({ paused: true, channels: [{ state: "in_use", rules: [rule] }] });
-    for (const other of LOOPS.filter((l) => l.loop !== loop)) expect((await card(other.loop)).paused).toBe(false);
+    for (const other of ["whats_new", ...LOOPS.map((l) => l.loop)].filter((l) => l !== loop)) expect(await card(other), other).toMatchObject({ loop: other, paused: false });
     expect((await act(loop, { op: "resume" })).status).toBe(200);
     expect((await visit(25, scope, "Another rule.")).outcome).toEqual({ scope, outcome: "learned", v: 2 });
     expect(await card(loop)).toMatchObject({ paused: false, channels: [{ rules: ["Another rule."] }] });

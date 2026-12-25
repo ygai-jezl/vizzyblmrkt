@@ -98,7 +98,7 @@ export const WHATS_NEW_WORDS = {
   draftAgainToUse: "Draft again to use your changes.",
   approveWaits: "You changed which pull requests to write about, or what one is. Draft again to use that, or put it back, then approve.",
   tickLabel: (title: string) => `Write about ${title}`,
-  sortedBy: { code: "sorted by your rules", ai: "sorted by AI", person: "sorted by a person" } satisfies Record<WhatsNewSortedBy, string>,
+  sortedBy: { code: "sorted by fixed rules", ai: "sorted by AI", person: "sorted by a person" } satisfies Record<WhatsNewSortedBy, string>,
   repoCut: (repo: string, why: string) => `${repo}: ${why}`,
   pickNewsletter: "Pick a newsletter",
   noNewsletter: "No ready newsletter in this workspace to add it to. Copy it instead.",
@@ -108,7 +108,7 @@ export const WHATS_NEW_WORDS = {
   notAnalysed: (n: number) => `${n} more pull ${n === 1 ? "request was" : "requests were"} left for you to sort.`,
   filesLeft: (n: number) => `${n} pull ${n === 1 ? "request was" : "requests were"} sorted without their file names.`,
   counts: (merged: number, leftOut: number) =>
-    `${merged} pull ${merged === 1 ? "request" : "requests"} merged, ${leftOut} left out by your rules before any AI.`,
+    `${merged} pull ${merged === 1 ? "request" : "requests"} merged, ${leftOut} left out by fixed rules before any AI.`,
   errors: ERRORS as Words<typeof ERRORS>,
   kinds: { feature: "New", improvement: "Better", fix: "Fixed", internal: "Not for users", unclear: "Not sure" } satisfies Record<WhatsNewKind, string>,
   checks: {
@@ -129,8 +129,8 @@ export const WHATS_NEW_WORDS = {
     ai_unavailable: "The AI couldn't sort it",
     not_analysed: "Past the 150 we sort in one draft",
     group_off: "Part of a change that says it ships turned off. Tick it in once it's on.",
-    learned_out: "Left out because of what YouGrow learned from your ticks. Tick it in to write about it.",
-    learned_in: "Written about because of what YouGrow learned from your ticks.",
+    learned_out: "Left out by your team's rules for ticks. Tick it in to write about it.",
+    learned_in: "Written about because of your team's rules for ticks. Tick it out to leave it out.",
   } as Record<string, string>,
   problems: {
     new_number: "Has a number its pull request doesn't",

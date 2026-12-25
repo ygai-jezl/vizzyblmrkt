@@ -307,7 +307,6 @@ export default function WriteAndScheduleHelp({
           <Open href="/help/brand-map#autopilot">Autopilot</Open>).
         </P>
       ) : null}
-      {angleLearning ? <AnglesLearned /> : null}
       {isSignalsDataForSeoEnabled() ? (
         <>
           <H2 id="get-from-google">Get from Google</H2>
@@ -331,6 +330,8 @@ export default function WriteAndScheduleHelp({
         You can also ask Vizzy. Press <strong>Ask Vizzy</strong> in the sidebar and say what you want, such as &quot;Draft a
         LinkedIn series about our launch&quot;. Vizzy only drafts. You approve, schedule and publish.
       </P>
+
+      {angleLearning ? <AnglesLearned /> : null}
 
       {isBlogOutlineEnabled() ? (
         <>
@@ -1048,7 +1049,7 @@ function AnglesLearned() {
         <li>
           Angles learn once there are {LOOP_RULES.editsFloor.pairs} workflows whose angle you turned down or changed, from{" "}
           {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
-          {LOOP_RULES.ruleItems} rules are kept, and only rules: never an angle, or a part of one.
+          {LOOP_RULES.ruleItems} rules are kept, and only rules: no angle is kept as an example.
         </li>
         <li>
           Using the only angle suggested, as written or with a word or two changed, teaches nothing. Neither does a wizard your team

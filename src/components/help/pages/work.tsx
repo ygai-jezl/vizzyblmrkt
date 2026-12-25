@@ -1219,7 +1219,7 @@ function WorkLearned() {
         <li>
           Tasks and Log notes learn apart. Each learns once there are {LOOP_RULES.editsFloor.pairs} changed drafts from{" "}
           {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
-          {LOOP_RULES.ruleItems} rules are kept for each, and only rules: never a task or a note, or a part of one.
+          {LOOP_RULES.ruleItems} rules are kept for each, and only rules: no task or note is kept as an example.
         </li>
         <li>
           Only the words are read: a task&apos;s title and description, a note&apos;s workstream and note, and only the parts that

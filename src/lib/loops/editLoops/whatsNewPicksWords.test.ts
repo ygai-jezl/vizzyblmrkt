@@ -23,7 +23,22 @@ describe("the What's new ticks card's words", () => {
   it("never read like the lines card beside it, so nobody forgets the wrong one", () => {
     for (const key of ["title", "lead", "paused", "forgotten", "saved", "menu", "pause", "resume"] as const) expect(WHATS_NEW_PICKS_CARD_WORDS[key], key).not.toBe(WHATS_NEW_CARD_WORDS[key]);
     expect(WHATS_NEW_PICKS_CARD_WORDS.forgetAsk("")).not.toBe(WHATS_NEW_CARD_WORDS.forgetAsk(""));
-    expect(WHATS_NEW_PICKS_CARD_WORDS.forgetAsk("")).toContain("ticks");
+  });
+
+  it("say which of the two cards a control or a notice is about: ticks on this one, edits on the one above it", () => {
+    for (const [words, says] of [
+      [WHATS_NEW_PICKS_CARD_WORDS, "ticks"],
+      [WHATS_NEW_CARD_WORDS, "edits"],
+    ] as const) {
+      const controls = { ...Object.fromEntries((["title", "paused", "forgotten", "saved", "menu", "pause", "resume"] as const).map((key) => [key, words[key]])), forgetAsk: words.forgetAsk("") };
+      for (const [key, text] of Object.entries(controls)) {
+        expect(text, key).toContain(says);
+        expect(text, key).not.toContain(says === "ticks" ? "edits" : "ticks");
+      }
+      // Neither speaks for all of What's new: pausing one leaves the other learning.
+      expect(words.paused).toContain(`nothing new is learned from ${says} until you resume`);
+      expect(words.saved).toContain(`learns nothing new from ${says}`);
+    }
   });
 
   it("say ticks everywhere the card counts them", () => {

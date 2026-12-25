@@ -103,7 +103,7 @@ export const WHATS_NEW_FACTS: EditLoopFacts = {
   scopes: WHATS_NEW_SCOPES,
   limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
   href: "/admin/products",
-  scopeName: () => "What's new",
+  scopeName: () => "Lines",
   label: () => "What's new lines",
   drafts: "What's new drafts",
   draft: "What's new draft",

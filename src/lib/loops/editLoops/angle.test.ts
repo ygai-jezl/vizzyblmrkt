@@ -254,7 +254,7 @@ describe("the angle loop", () => {
 describe("learning from angles", () => {
   const NOW = new Date(at(10));
 
-  it("learns once two workflows on two days bear it out, and never keeps an angle's words", async () => {
+  it("learns once two workflows on two days bear it out, and keeps only the rules both show, naming nobody", async () => {
     const a = await wizard([FIRST, THIRD], THIRD, { day: 6 });
     const answer = JSON.stringify({ learnings: [{ text: "Start where the work happens, not with the cost.", pairs: [1, 2] }, { text: "Name Okafor Dental.", pairs: [1, 2] }, { text: "Seen once.", pairs: [1] }] });
     const prompts: string[] = [];

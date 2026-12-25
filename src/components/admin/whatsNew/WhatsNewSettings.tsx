@@ -84,7 +84,7 @@ export function WhatsNewSettings({
   const savedRepos = setting?.repos.length ?? 0;
 
   return (
-    <div id="whats-new" className="scroll-mt-20">
+    <div id="whats-new" className="scroll-mt-20 space-y-4">
       <Section title={W.title} description={W.description}>
         <WhatsNewToggle connectionId={connection.id} productName={connection.name} setting={setting} canEdit={!disabled} onSaved={(next) => setSetting(next)} />
         {repos && repos.connection !== "app" ? <Banner tone="info">{W.errors[repos.connection === "classic" ? "classic" : "no_app"]}</Banner> : null}

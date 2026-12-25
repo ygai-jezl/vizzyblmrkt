@@ -501,7 +501,7 @@ function DraftsKept({ angles }: { angles: boolean }) {
 
 /** Picks kept (Work task 54): which suggestions are kept beside what the team chose, for how long, and what never is. An angle's needs drafts kept too. With `ticks` and `angles`, which of them teach something. */
 function PicksKept({ drafts, ticks, angles }: { drafts: boolean; ticks: boolean; angles: boolean }) {
-  const teaches = [ticks ? "the pull requests your team ticks" : null, angles ? "the angles it turns down or changes" : null].filter((t) => t !== null);
+  const teaches = [ticks ? "the pull requests your team ticks" : null, angles ? "the angles your team turns down or changes" : null].filter((t) => t !== null);
   return (
     <>
       <H2 id="picks-kept">What your team picks</H2>

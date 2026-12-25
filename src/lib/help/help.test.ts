@@ -2381,6 +2381,11 @@ describe("Choices that teach (Work task 54)", () => {
     expect(on).toContain(`"${WHATS_NEW_WORDS.reasons.learned_out}" or "${WHATS_NEW_WORDS.reasons.learned_in}"`);
     expect(on).toContain("Your own ticks always win");
     expect(on).toContain("never writes about a pull request that says it ships turned off");
+    expect(on).toContain("Neither does ticking in a pull request the fixed rules above left out, or one that says it ships turned off.");
+    // What each kind means is said once, above, and says there that a rule can change it.
+    const sorted = (props: Record<string, boolean>) => section(md("whats-new-from-pull-requests", props), "What we read, and what we never read");
+    expect(sorted({ whatsNewPicksLearning: true })).toContain("its rules can change which of these are written about");
+    expect(sorted({ whatsNewPicksLearning: false })).not.toContain("its rules can change");
     expect(on).toContain("the names on your brand map stay");
     expect(on).toContain("/admin/products");
     expect(on).toContain(WHATS_NEW_PICKS_KEEP);
@@ -2399,6 +2404,12 @@ describe("Choices that teach (Work task 54)", () => {
     expect(on).toContain(ANGLE_KEEP);
     plain(on);
     expect(md("write-and-schedule", { angleLearning: false })).not.toContain(ANGLE_CARD_TITLE);
+    // The card is on Brand voice, so Your brand points to where it is explained.
+    const voice = section(md("your-brand", { articleLearning: false, angleLearning: true }), "Write your brand voice");
+    expect(voice).toContain("The same page shows what Vizzy learned from the angles your team turns down or changes in the Create wizard.");
+    expect(voice).toContain("/help/write-and-schedule");
+    plain(voice);
+    expect(md("your-brand", { angleLearning: false })).not.toContain(ANGLE_CARD_TITLE);
   });
 
   it("points to both from What YouGrow learned, in both layouts, only with each switch on, at sections that are there", async () => {
@@ -2431,11 +2442,14 @@ describe("Choices that teach (Work task 54)", () => {
       expect(kept({}).picks).toContain("Nothing learns from these choices yet.");
       const both = kept({ angleLearning: true, whatsNewPicksLearning: true });
       expect(both.drafts).toContain("It learns from the angles your team turns down or changes, as above. Nothing learns from the other changes yet.");
-      expect(both.picks).toContain("Vizzy learns from the pull requests your team ticks and the angles it turns down or changes, as above. Nothing learns from the other choices yet.");
+      expect(both.picks).toContain("Vizzy learns from the pull requests your team ticks and the angles your team turns down or changes, as above. Nothing learns from the other choices yet.");
       const ticks = kept({ whatsNewPicksLearning: true });
       expect(ticks.drafts).toContain("Nothing learns from the changes yet.");
       expect(ticks.picks).toContain("Vizzy learns from the pull requests your team ticks, as above. Nothing learns from the other choices yet.");
-      for (const text of [both.drafts, both.picks, ticks.picks]) plain(text);
+      const angles = kept({ angleLearning: true });
+      expect(angles.drafts).toContain("It learns from the angles your team turns down or changes, as above.");
+      expect(angles.picks).toContain("Vizzy learns from the angles your team turns down or changes, as above. Nothing learns from the other choices yet.");
+      for (const text of [both.drafts, both.picks, ticks.picks, angles.picks]) plain(text);
     }
   });
 });

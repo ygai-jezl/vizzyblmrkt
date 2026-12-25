@@ -15,7 +15,7 @@ from . import raise_client as client
 from . import shortlist_client as _shortlist_client
 from ...lifecycle_ops.tools import company_fields_client as _companies_client
 from ...lifecycle_ops.tools import people_fields_client as _fields_client
-from ..instruction_builder import applications_on, find_on, reasons_on, room_on, room_questions_on, scripts_on, shortlist_on
+from ..instruction_builder import applications_on, find_on, firms_on, reasons_on, room_on, room_questions_on, scripts_on, shortlist_on
 
 
 def _state(tool_context: ToolContext) -> dict:
@@ -491,6 +491,7 @@ def shortlist_propose(firm_ids: list[str], list_name: str, tool_context: ToolCon
 
 # ----- Find investors: new firms, through a tool the brand connected (ADR-0051) --------------------
 # Answers "not on" unless the app sends `raiseFind` "1": an admin, with a tool that finds investors connected.
+# With `needs_person` it answers only while the app sends `raiseFirms` "1" too (RAISE_FOUND_FIRMS_ENABLED).
 
 
 def find_investors(
@@ -501,6 +502,7 @@ def find_investors(
     closed_within_months: int = 0,
     add: Optional[list[str]] = None,
     tool: str = "",
+    needs_person: bool = False,
 ) -> dict:
     """Search for new investment firms through a tool the brand connected, or put firms it found on one card.
 
@@ -515,6 +517,10 @@ def find_investors(
     Only after the person says which firms they want. Nothing is in Companies until an admin adds
     the card.
 
+    With `needs_person` it searches nothing and uses no read. It names the firms the brand added from
+    a search that have nobody on the board yet: `firms`, each with its `name` and `inPeople` (how
+    many people there are in People already, never who), `how` to add someone, and the board's `url`.
+
     Args:
         stage: The stage they invest at, in words, such as "seed". Empty for any.
         sector: One sector in words, such as "fintech". Empty for any.
@@ -522,12 +528,15 @@ def find_investors(
         closed_within_months: Only firms that closed a fund in about this many months. Zero for any.
         add: The `domain`s of firms from the last search to put on the card, with the same filters.
         tool: The tool's name, only when the person asked for one of several.
+        needs_person: True to name the firms that still need a person, with nothing else set.
 
     Returns:
         A status dict to relay. An error with `choices` means that filter isn't one the tool knows:
         nothing was searched, so call again with the closest choice, or ask.
     """
     state = _state(tool_context)
+    if needs_person:
+        return _find_client.needs_person(state) if firms_on(state) else {"status": "unavailable", "message": _find_client.FIRMS_OFF}
     if not find_on(state):
         return {"status": "unavailable", "message": _find_client.OFF}
     return _find_client.find(state, stage, sector, place, closed_within_months, add, tool)

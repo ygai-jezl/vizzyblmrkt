@@ -5,7 +5,8 @@ unit-testable without ADK. The HTTP call is raise_client's `_request`, so tests 
 
 Filters go as words and the app matches them to the connected tool's own choices, turning down one
 it doesn't know before any search. A card is made from firms named by domain only: the app takes
-their details from the tool's own answer. Vizzy never adds a firm.
+their details from the tool's own answer. Vizzy never adds a firm. The firms that still need a person
+on the board come from the brand's own Companies: nothing is searched for them.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ FIND_PATH = "/api/agent/raise/investors"
 FIRMS_MAX = 50
 
 OFF = "Finding investors isn't on for this chat: no tool that finds investors is connected, or it isn't switched on here."
+FIRMS_OFF = "Naming the firms that still need a person isn't switched on here. The investor board shows who is on it."
 _ERRORS = {
     "unavailable": "Finding investors isn't switched on here.",
     "http_404": "Finding investors isn't switched on here.",
@@ -24,6 +26,7 @@ _ERRORS = {
     "invalid_input": "That wasn't quite right",
 }
 _FAILED = "I couldn't search just now. Please try again, or use Find investors on the board."
+_FIRMS_FAILED = "I couldn't read that just now. Please try again, or look at the investor board."
 
 
 def _payload(stage: str, sector: str, place: str, closed_within_months: int, add: "list | None", tool: str) -> dict:
@@ -41,11 +44,20 @@ def _payload(stage: str, sector: str, place: str, closed_within_months: int, add
 
 def find(state: "dict | None", stage: str = "", sector: str = "", place: str = "", closed_within_months: int = 0, add: "list | None" = None, tool: str = "") -> dict:
     """One search, or with `add` one card from the firms named. Never raises."""
+    return _ask(state, _payload(stage, sector, place, closed_within_months, add, tool), _FAILED)
+
+
+def needs_person(state: "dict | None") -> dict:
+    """The firms added from a search that have nobody on the board. Never raises."""
+    return _ask(state, {"needsPerson": True}, _FIRMS_FAILED)
+
+
+def _ask(state: "dict | None", payload: dict, failed: str) -> dict:
     got = _raise._base_and_token(state)
     if isinstance(got, dict):
         return {"status": "unavailable", "message": "Finding investors isn't available in this session yet."}
     base, token = got
-    status_code, body_text = _raise._request("POST", base + FIND_PATH, token, _payload(stage, sector, place, closed_within_months, add, tool))
+    status_code, body_text = _raise._request("POST", base + FIND_PATH, token, payload)
     body = _raise._json(body_text)
     if 200 <= status_code < 300 and body.get("ok"):
         out = {k: v for k, v in body.items() if k not in ("ok", "summary", "id")}
@@ -61,5 +73,5 @@ def find(state: "dict | None", stage: str = "", sector: str = "", place: str = "
         return out
     result = _raise.error_result(status_code, body, _ERRORS)
     if result["code"] not in _ERRORS:
-        result["message"] = _FAILED
+        result["message"] = failed
     return result

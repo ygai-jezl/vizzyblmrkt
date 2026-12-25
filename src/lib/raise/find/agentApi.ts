@@ -7,11 +7,15 @@ import { pasteHref } from "@/lib/crm/paste/review";
 import { firmDomain } from "@/lib/crm/paste/rows";
 import { cardStats, PASTE_CARD, PASTE_TOOL_WORDS, toolAgentSummary } from "@/lib/crm/paste/words";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { readPipeline } from "@/lib/raise/pipeline/board";
+import { BOARD_CAP } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
 import { searchedTooMuch } from "./admin";
-import { PICK_MAX, readFindState, reviewInvestors, searchInvestors, type FindAnswer, type FindAsk, type FindChoice, type FindDeps, type FindTool, type NotPickable } from "./find";
-import { isFindInvestorsEnabled } from "./flags";
-import { CLOSED_MONTHS, cantFilterLine, closedOption, FIND_AGENT, FIND_WORDS, findErrorText, goneLine, noChoiceLine, noPlaceLine, noToolLine, showingLine, unnamedLine, usageLine } from "./words";
+import { BOARD_PATH, PICK_MAX, readFindState, reviewInvestors, searchInvestors, type FindAnswer, type FindAsk, type FindChoice, type FindDeps, type FindTool, type NotPickable } from "./find";
+import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "./flags";
+import { readFoundFirms } from "./foundFirms";
+import { withNobody } from "./onBoard";
+import { CLOSED_MONTHS, cantFilterLine, closedOption, FIND_AGENT, FIND_WORDS, findErrorText, goneLine, noChoiceLine, noPlaceLine, noToolLine, showingFirms, showingLine, unnamedLine, usageLine } from "./words";
 
 /**
  * Vizzy's find_investors (/api/agent/raise/investors): the panel's search for an admin who asks in
@@ -23,6 +27,8 @@ import { CLOSED_MONTHS, cantFilterLine, closedOption, FIND_AGENT, FIND_WORDS, fi
  *   turned down with the choices, before any search, so a guess never uses a read.
  * - The card's rows come from the tool's answer, searched again here. Vizzy names firms by domain only.
  * - Vizzy never adds a firm: an admin adds the card.
+ * - With `needsPerson` it searches nothing: it names the firms added from a search that have nobody on
+ *   the board yet (RAISE_FOUND_FIRMS_ENABLED), never a person.
  */
 
 export type ApiResult = { status: number; body: Record<string, unknown> };
@@ -51,6 +57,8 @@ export const FindAgentBody = z
     tool: Said.optional(),
     /** The firms to put on the card, by domain: with it, a card is made and nothing else comes back. */
     add: z.array(z.string().trim().min(3).max(300)).min(1).max(PICK_MAX).optional(),
+    /** Only the firms that still need a person on the board: nothing else said counts, and nothing is searched. */
+    needsPerson: z.literal(true).optional(),
   })
   .strict();
 type Asked = z.infer<typeof FindAgentBody>;
@@ -129,11 +137,38 @@ const found = (tool: FindTool, m: Extract<Matched, { ok: true }>, a: FindAnswer)
   ...(!m.ask.stage && tool.deckStage ? { deckStage: tool.deckStage.label } : {}),
 });
 
-/** One search in words, or with `add` one card from the firms named. */
+/** The most firms named at once. */
+const NEEDS_SENT = 50;
+
+/** The firms with nobody on the board, as the board lists them: how many people there are in People already, never who. */
+async function needsPerson(ctx: TenantContext, deps: FindDeps): Promise<ApiResult> {
+  if (!isFoundFirmsEnabled()) return { status: 503, body: { ok: false, error: "unavailable" } };
+  const r = await readFoundFirms(ctx, deps);
+  if (!r.show) return { status: 409, body: { ok: false, error: "no_board", message: FIND_AGENT.needsNoBoard } };
+  // The board leaves out a firm that someone on it names, so the same is done here.
+  const board = r.firms.length ? await readPipeline(ctx, { cap: BOARD_CAP, timeZone: null }, { db: deps.db }) : { setUp: false as const };
+  const firms = withNobody(r.firms, board.setUp ? board.columns.flatMap((c) => c.cards.map((card) => card.firm)) : []);
+  if (!firms.length) return { status: 200, body: { ok: true, status: "none_waiting", message: FIND_AGENT.needsNone } };
+  const total = firms.length + r.total - r.firms.length;
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      status: "needs_person",
+      firms: firms.slice(0, NEEDS_SENT).map((f) => ({ name: f.name, inPeople: f.people.length + f.more })),
+      ...(total > NEEDS_SENT ? { showing: showingFirms(NEEDS_SENT, total) } : {}),
+      how: FIND_AGENT.needsHow,
+      url: BOARD_PATH,
+    },
+  };
+}
+
+/** One search in words, or with `add` one card from the firms named; with `needsPerson`, the firms that wait for one. */
 export async function findAgentRun(ctx: TenantContext, raw: unknown, deps: FindDeps = {}): Promise<ApiResult> {
   const parsed = FindAgentBody.safeParse(raw);
   if (!parsed.success) return { status: 400, body: { ok: false, error: "invalid_input", issues: parsed.error.issues.slice(0, 4).map((i) => `${i.path.join(".")}: ${i.message}`) } };
   const said = parsed.data;
+  if (said.needsPerson) return needsPerson(ctx, deps);
   const state = await readFindState(ctx, deps);
   if (state.show !== "button") return { status: 409, body: { ok: false, error: "none_connected", message: FIND_AGENT.noneConnected } };
   const tools = said.tool ? state.tools.filter((t) => plain(t.name) === plain(said.tool!)) : state.tools;

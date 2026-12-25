@@ -100,6 +100,13 @@ RAISE_FIND_BLOCK = (
     "from your own knowledge or a web search instead."
 )
 
+# The firms added from a search that have nobody on the board (RAISE_FOUND_FIRMS_ENABLED): only while the app
+# sends `raiseFirms` "1" beside `raiseFind`.
+RAISE_FIRMS_BLOCK = (
+    "When the operator asks which firms they added still need a person on the investor board, delegate to "
+    "`raise_ops_agent` too: it can name them."
+)
+
 # Questions from investors (ROOM_QUESTIONS_ENABLED): only while the app sends `raiseRoomQuestions` "1" for
 # the brand. Off, an ask about investors' questions routes as it always has.
 RAISE_ROOM_QUESTIONS_BLOCK = (
@@ -180,6 +187,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_SHORTLIST_BLOCK}"
     if state and state.get("raiseFind") == "1":
         instruction = f"{instruction}\n\n{RAISE_FIND_BLOCK}"
+        if state.get("raiseFirms") == "1":
+            instruction = f"{instruction} {RAISE_FIRMS_BLOCK}"
     if state and state.get("raiseRoomQuestions") == "1":
         instruction = f"{instruction}\n\n{RAISE_ROOM_QUESTIONS_BLOCK}"
     if state and state.get("raiseRoom") == "1":

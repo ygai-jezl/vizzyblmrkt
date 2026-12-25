@@ -22,6 +22,7 @@ import { ShellPageColumn } from "@/components/admin/nav/ShellPageColumn";
 import { CommandPalette } from "@/components/admin/nav/CommandPalette";
 import { HowToDrawer } from "@/components/help/HowToDrawer";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
+import { learningHelpProps } from "@/lib/help/learning";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
@@ -328,6 +329,7 @@ export default async function AdminLayout({
               vizzyTrace={isVizzyTraceEnabled()}
               stampInputs={isStampInputsEnabled()}
               loopsRetro={isLoopsRetroOn()}
+              learning={learningHelpProps()}
             >
               {shell}
             </ShellProvider>

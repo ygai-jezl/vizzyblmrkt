@@ -1,6 +1,6 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
-import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
+import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled, isBlogOutlineEnabled } from "@/lib/content/blog/flags";
 import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
@@ -41,13 +41,15 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
  * The How to drawer passes the server's switches (connectorSignals, ideaWords): it can't read them
  * itself. With ideas in the words a launch is called an idea; "about our launch" is the general
  * sense and stays. With angle learning on (ANGLE_LEARNING_ENABLED, Work task 54, `angleLearning`) it
- * says what is learned from the angles a team turns down or changes in the Create wizard.
+ * says what is learned from the angles a team turns down or changes in the Create wizard, and with
+ * notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
   ideaWords = isIdeaWordsEnabled(),
   angleLearning = isAngleLearningOn(),
-}: HelpBodyProps & { angleLearning?: boolean } = {}) {
+  notesRemovedRest = isNotesRemovedRestOn(),
+}: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -282,8 +284,8 @@ export default function WriteAndScheduleHelp({
             <>
               {isBrandNotesRestUiEnabled() ? (
                 <>
-                  A note another article used lately rests: it is listed apart with the reason, and <strong>Use anyway</strong>{" "}
-                  adds it. Every article also asks your team three new questions, so each one can say something your other
+                  A note another article used lately{notesRemovedRest ? `, or your team took out of ${LOOP_RULES.noteTakenOut},` : ""} rests:
+                  it is listed apart with the reason, and <strong>Use anyway</strong> adds it. Every article also asks your team three new questions, so each one can say something your other
                   articles don&apos;t.
                 </>
               ) : (

@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement, type ComponentType } from "react";
+import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
+import { SWITCH_NAMES } from "@/lib/switches/names";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -94,5 +98,50 @@ describe("the How to drawer's help bodies", () => {
     expect(renderToStaticMarkup(createElement(OrganisationBrands, props))).toContain("Its parts from your organisation stop at once");
     const off = drawerBodyProps(null);
     expect(renderToStaticMarkup(createElement(ConnectedData, off))).not.toContain("A part from your organisation");
+  });
+
+  /** What is learned and kept, each with the switch that is its own. */
+  const LEARNING = {
+    introLearning: "RAISE_INTRO_LEARNING_ENABLED",
+    articleLearning: "BLOG_EDITS_LEARNING_ENABLED",
+    whatsNewLearning: "WHATS_NEW_LEARNING_ENABLED",
+    workLearning: "WORK_DRAFT_LEARNING_ENABLED",
+    angleLearning: "ANGLE_LEARNING_ENABLED",
+    whatsNewPicksLearning: "WHATS_NEW_PICKS_LEARNING_ENABLED",
+    kindLearning: "WORK_KIND_LEARNING_ENABLED",
+    imagePicks: "IMAGE_PICKS_LEARNING_ENABLED",
+    notesRemovedRest: "NOTES_REMOVED_REST_ENABLED",
+    linesTurnedDown: "LIFECYCLE_PICKS_LEARNING_ENABLED",
+  };
+  const all = (on: boolean) => Object.fromEntries([...Object.keys(LEARNING), "draftsKept", "picksKept"].map((k) => [k, on]));
+
+  it("is told what this copy learns and keeps by the one object the layout gives the shell, each by its own switch", async () => {
+    const { learningHelpProps } = await import("@/lib/help/learning");
+    for (const name of SWITCH_NAMES) vi.stubEnv(name, "");
+    expect(learningHelpProps()).toEqual(all(false));
+    for (const name of SWITCH_NAMES) vi.stubEnv(name, "true");
+    expect(learningHelpProps()).toEqual(all(true));
+    for (const [prop, name] of Object.entries(LEARNING)) {
+      vi.stubEnv(name, "");
+      expect(learningHelpProps(), name).toEqual({ ...all(true), [prop]: false });
+      vi.stubEnv(name, "true");
+    }
+    expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("learning={learningHelpProps()}");
+  });
+
+  it("says in the drawer what is learned as /help says it, with every switch read as off in the browser", async () => {
+    for (const name of SWITCH_NAMES) vi.stubEnv(name, "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject(all(false));
+    const told = drawerBodyProps({ loops: true, learning: all(true) } as never);
+    expect(told).toMatchObject(all(true));
+    const Learned = (await import("./pages/what-yougrow-learned")).default as ComponentType<HelpBodyProps>;
+    const Review = (await import("./pages/review-and-approvals")).default as ComponentType<HelpBodyProps>;
+    const page = renderToStaticMarkup(createElement(Learned, told));
+    for (const id of ["intros", "articles", "whats-new", "work", "angles", "whats-new-ticks", "picks-counted", "drafts-kept", "picks-kept"]) expect(page, id).toContain(`id="${id}"`);
+    expect(renderToStaticMarkup(createElement(Review, told))).toContain(TURNED_DOWN_WORDS.section);
+    const off = drawerBodyProps({ loops: true } as never);
+    expect(renderToStaticMarkup(createElement(Learned, off))).not.toContain('id="picks-counted"');
+    expect(renderToStaticMarkup(createElement(Review, off))).not.toContain(TURNED_DOWN_WORDS.section);
   });
 });

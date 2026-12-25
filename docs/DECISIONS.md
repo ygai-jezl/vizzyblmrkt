@@ -4,6 +4,25 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0054 · A suggestion from a short list learns by counting what a team picks, with no model (2026-12-25)
+
+**Context.** The loops learn from edits and from votes: a model reads what people did, keeps a version and is checked against a number. Much of what YouGrow suggests needs neither. A fixed rule picks from a short list: the kind of win a task aims for, the style an image starts in, whether a note is offered to the next article, whether a journey email gets AI lines. Since `PICKS_KEPT_ENABLED` (Work task 54) what a team picks there is kept beside what was suggested, and nothing read it back.
+
+**Decision.**
+- A third learner, `picks`. One pure rule (`src/lib/loops/picks/rule.ts`) reads the newest choices each time a suggestion is shown. Its numbers are in `LOOP_RULES`, each with its reason: an option becomes the suggestion once 4 of the last 5 choices agree and those 5 fall on 3 days, a note rests once it was taken out of 2 different articles, and a journey email's AI lines are questioned once 8 of the last 10 were swapped or skipped.
+- The count is said in words where the suggestion shows ("Your team picked it for 4 of the last 5 tasks like this"), so anyone can check it.
+- It changes only what is suggested. A default a person set, a journey's settings and anything already saved change when a person presses a button, never by themselves. A no is kept as a day beside the choices and holds for 30 days (`quietDays`).
+- Only a person's choice counts, and one piece of work counts once, as its last choice.
+- Nothing is stored but the choices, so there is no version, stamp, holdback, check or Go back card. When a team stops picking something the count drops it, which is what those are for.
+- So its line in `LOOPS` is `counted(switch, how)` and not a loop: it says it learns, names its own switch and says in one sentence what is counted. Settings › Loops lists these lines on their own, since they make nothing a stage could count.
+- A counted line is on only while picks are kept too (`isCountedOn`). With keeping off, a count would stand still and go on suggesting what a team has stopped picking.
+
+**Why not the edits learner.** It would cost a model call a week to find what counting shows, in words nobody can check against the choices, and it needs a check of its own to be trusted. It stays for places where the suggestion is itself written by a model.
+
+**Consequences.** A small team answers a suggestion like these a few times a month, so counts move slowly, and a brand that answers rarely sees today's rule. The numbers are judgement, not measured, and sit in one place. Counts stay in the brand's region and never cross brands. A choice made in a hurry counts as much as a careful one, which is why the 5 must fall on 3 days.
+
+---
+
 ## ADR-0053 · Subscription numbers from ChartMogul: its own API with a Read-only key, and churn and net retention as one figure for the last finished month (2026-12-25)
 
 **Context.** Investors in a company that sells subscriptions ask for ARR, customer churn and net revenue retention. A payments tool such as Stripe gives none of the three, so ARR could only be typed into a deck and the other two had no place at all. ChartMogul counts them. Work task 60.

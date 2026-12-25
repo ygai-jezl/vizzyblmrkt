@@ -1,7 +1,7 @@
 /**
  * The switches of the learning loops (src/lib/loops/registry.ts): one per loop that learns for a
- * brand. A `learns(...)` line names one of these keys, so Loop.switch can only be a switch listed
- * here.
+ * brand. A `learns(...)` or `counted(...)` line names one of these keys, so its switch can only be one
+ * listed here.
  *
  * Each entry is one exact `=== "true"` read of its own variable, written out in full in this file
  * so the switch scan (scripts/config/feature-switches.mjs) finds it, and the variable is listed

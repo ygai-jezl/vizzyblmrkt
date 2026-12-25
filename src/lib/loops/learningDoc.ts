@@ -40,6 +40,7 @@ function detail(d: Decision): string {
     const l = d.loop;
     return `, behind ${code(l.switch)}: learns from ${l.learner} in ${l.scopes.map(code).join(", ")}, checked by ${code(l.check)} and guarded by ${code(l.guard)}.`;
   }
+  if ("counted" in d) return `, behind ${code(d.counted.switch)}: learns by counting what people pick. ${d.how}`;
   if ("fleet" in d) return `, checked by ${code(d.check)} and guarded by ${code(d.guard)}. ${d.fleet}`;
   if ("own" in d) return `, kept in ${code(d.own)}. ${d.why}`;
   if ("none" in d) return `. ${d.none}`;

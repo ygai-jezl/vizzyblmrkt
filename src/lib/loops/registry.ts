@@ -16,6 +16,8 @@ import type { LoopSwitch } from "./switches";
  * - none(why): it should never learn;
  * - learns(...): it learns for each brand through the loops, behind its own switch
  *   (src/lib/loops/switches.ts). The image kinds are the first, from step 4, then intros;
+ * - counted(...): it learns for each brand too, behind its own switch, by counting what people pick
+ *   from a short list (ADR-0054): no model, no version and no check of its own;
  * - fleetOnly(...): it is counted for every brand and improved by pull request. No line does yet.
  *
  * A new AI purpose, canvas or connector rule, or a new key in RULE_DECISIONS or UNMETERED_CALLS,
@@ -145,7 +147,9 @@ export const LEARNED_STORES = {
 export type LearnedStore = keyof typeof LEARNED_STORES;
 
 /** How a loop learns. A new learner is a platform change, never one per feature. */
-export type Learner = "edits" | "votes";
+export type Learner = "edits" | "votes" | "picks";
+/** The learners that keep versions, each checked against a number. Counting picks keeps none (ADR-0054). */
+export type VersionedLearner = Exclude<Learner, "picks">;
 
 /** A day as YYYY-MM-DD. */
 export type Day = `${number}-${number}-${number}`;
@@ -153,7 +157,7 @@ export type Day = `${number}-${number}-${number}`;
 export interface Loop {
   /** In the switch list (src/lib/switches/switches.json) and read only in src/lib/loops/switches.ts. */
   switch: LoopSwitch;
-  learner: Learner;
+  learner: VersionedLearner;
   /** Where it learns (channels or style ids), each 40 characters at most. */
   scopes: readonly string[];
   /** The fast number judged per brand; its Meaning.better gives the direction. */
@@ -170,8 +174,16 @@ export interface Loop {
   pool?: string;
 }
 
+/** A suggestion that follows what a team keeps picking, counted each time it is shown (src/lib/loops/picks/rule.ts). */
+export interface Counted {
+  /** In the switch list and read only in src/lib/loops/switches.ts, as a loop's is. */
+  switch: LoopSwitch;
+  learner: Extract<Learner, "picks">;
+}
+
 export type Decision =
   | { loop: Loop }
+  | { counted: Counted; how: string }
   | ({ fleet: string } & Pick<Loop, "check" | "guard" | "band" | "results">)
   | { own: LearnedStore; why: string }
   | { none: string }
@@ -181,7 +193,7 @@ export type DecisionKind = "learns" | "fleet" | "own" | "none" | "gap";
 
 /** Which of the five a line says. */
 export function decisionKind(d: Decision): DecisionKind {
-  if ("loop" in d) return "learns";
+  if ("loop" in d || "counted" in d) return "learns";
   if ("fleet" in d) return "fleet";
   if ("own" in d) return "own";
   if ("none" in d) return "none";
@@ -192,12 +204,14 @@ export function decisionKind(d: Decision): DecisionKind {
 export const BY_LEARNER = {
   edits: { check: "editShare", guard: "unusedShare", band: 0.1, mode: "suggest" },
   votes: { check: "likedShare", guard: "remadeShare", band: 0.15, mode: "suggest" },
-} as const satisfies Record<Learner, Pick<Loop, "check" | "guard" | "band" | "mode">>;
+} as const satisfies Record<VersionedLearner, Pick<Loop, "check" | "guard" | "band" | "mode">>;
 
 /** Learns for each brand through the one writer, behind its own switch. */
-export const learns = (sw: LoopSwitch, learner: Learner, scopes: readonly string[], more: Partial<Omit<Loop, "switch" | "learner" | "scopes">> = {}): { loop: Loop } => ({
+export const learns = (sw: LoopSwitch, learner: VersionedLearner, scopes: readonly string[], more: Partial<Omit<Loop, "switch" | "learner" | "scopes">> = {}): { loop: Loop } => ({
   loop: { switch: sw, learner, scopes, ...BY_LEARNER[learner], ...more },
 });
+/** Learns for each brand by counting what people pick, behind its own switch, and how: what is counted and what the count changes. */
+export const counted = (sw: LoopSwitch, how: string): { counted: Counted; how: string } => ({ counted: { switch: sw, learner: "picks" }, how });
 /** Stamped and counted for every brand, and improved only by a pull request the owner merges. */
 export const fleetOnly = (why: string, how: Pick<Loop, "check" | "guard" | "band" | "results">) => ({ fleet: why, ...how });
 /** Learned from people before the loops, in its own store, where the switches for that learning are on: shown, not checked. */
@@ -624,6 +638,12 @@ export const LOOP_RULES = {
   signalPicksKept: 50,
   /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
   picksDays: 400,
+  /** A suggestion moves to what a team picks once 4 of its last 5 choices agree and those 5 fall on 3 days, so neither one odd pick nor one busy afternoon moves it. */
+  picksFloor: { picks: 5, days: 3, same: 4 },
+  /** A note rests once a person took it out of 2 different articles, since one says as much about that article as about the note. */
+  noteTakenOut: 2,
+  /** A journey email's AI lines are questioned once 8 of its last 10 were swapped or skipped, so an email whose lines work now and then keeps them. */
+  linesTurnedDown: { of: 10, down: 8 },
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,
   /** Or once it stays there 28 days, whichever comes first: the stages' own window, so a quiet brand's stall still shows. */

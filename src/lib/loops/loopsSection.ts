@@ -348,12 +348,16 @@ function stageRows(ov: OrgsView, views: ReadonlyMap<string, KindView>): StageKin
   });
 }
 
+/** What a group of lines says. The counted ones learn, and stand on their own: they keep no version and make nothing a stage could count (ADR-0053). */
+type LineGroup = Exclude<DecisionKind, "learns"> | "counted";
+
 /** Every line that isn't a pool or a logged own line, grouped by what it says, gaps by revisit date. */
-function lineGroups(): Array<{ decision: Exclude<DecisionKind, "learns">; kinds: LoopKind[] }> {
+function lineGroups(): Array<{ decision: LineGroup; kinds: LoopKind[] }> {
   const all = Object.entries(LOOPS) as Array<[LoopKind, Decision]>;
   const of = (k: DecisionKind) => all.filter(([kind, d]) => decisionKind(d) === k && !(LOGGED_OWN_KINDS as readonly string[]).includes(kind));
   const gaps = of("gap").sort((a, b) => ("gap" in a[1] ? a[1].revisit : "").localeCompare("gap" in b[1] ? b[1].revisit : "") || a[0].localeCompare(b[0]));
   return [
+    { decision: "counted", kinds: all.filter(([, d]) => "counted" in d).map(([k]) => k) },
     { decision: "own", kinds: of("own").map(([k]) => k) },
     { decision: "gap", kinds: gaps.map(([k]) => k) },
     { decision: "none", kinds: of("none").map(([k]) => k) },
@@ -361,9 +365,9 @@ function lineGroups(): Array<{ decision: Exclude<DecisionKind, "learns">; kinds:
   ];
 }
 
-const GROUP_NAME: Record<Exclude<DecisionKind, "learns">, string> = { own: "Own", gap: "Gap", none: "None", fleet: "Fleet only" };
-const GROUP_SPAN: Record<Exclude<DecisionKind, "learns">, string> = { own: "Learns its own way", gap: "Should learn, not yet", none: "Never learns", fleet: "Counted only" };
-const groupLabel = (d: Exclude<DecisionKind, "learns">, n: number) => `${GROUP_NAME[d]}, ${d === "own" && TOP_ROWS.some((r) => r !== IMAGE_POOL) ? `${n} more` : n} ${n === 1 ? "line" : "lines"}`;
+const GROUP_NAME: Record<LineGroup, string> = { counted: "By counting", own: "Own", gap: "Gap", none: "None", fleet: "Fleet only" };
+const GROUP_SPAN: Record<LineGroup, string> = { counted: "Learns by counting picks", own: "Learns its own way", gap: "Should learn, not yet", none: "Never learns", fleet: "Counted only" };
+const groupLabel = (d: LineGroup, n: number) => `${GROUP_NAME[d]}, ${d === "own" && TOP_ROWS.some((r) => r !== IMAGE_POOL) ? `${n} more` : n} ${n === 1 ? "line" : "lines"}`;
 
 function stageGroups(ov: OrgsView, views: ReadonlyMap<string, KindView>): StageGroup[] {
   return lineGroups().map(({ decision, kinds }) => ({
@@ -384,7 +388,8 @@ function stageGroups(ov: OrgsView, views: ReadonlyMap<string, KindView>): StageG
 function notLearning(today: Date): NotLearningGroup[] {
   const day = today.toISOString().slice(0, 10);
   const above = TOP_ROWS.filter((r) => r !== IMAGE_POOL).map(kindLabel);
-  const NOTES: Record<Exclude<DecisionKind, "learns">, string> = {
+  const NOTES: Record<LineGroup, string> = {
+    counted: "Learn by counting what a team picks from a short list, with no model and no version to check.",
     own: `Learn in their own way, such as the brand map's dismissed names.${above.length ? ` ${listOf(above)} ${above.length === 1 ? "is" : "are"} above.` : ""}`,
     gap: "Should learn, not yet: each with its reason and a date to look again.",
     none: "Never learn, each with why: a fact, a person's own choice, or a learner itself.",
@@ -393,7 +398,7 @@ function notLearning(today: Date): NotLearningGroup[] {
   return lineGroups().map(({ decision, kinds }) => {
     const lines = kinds.map((kind) => {
       const d = LOOPS[kind] as Decision;
-      const why = "own" in d ? d.why : "gap" in d ? d.gap : "none" in d ? d.none : "fleet" in d ? d.fleet : "";
+      const why = "counted" in d ? d.how : "own" in d ? d.why : "gap" in d ? d.gap : "none" in d ? d.none : "fleet" in d ? d.fleet : "";
       const revisit = "gap" in d ? d.revisit : null;
       const over = revisit !== null && revisit < day;
       return { label: kindLabel(kind), why, when: revisit ? `${over ? "Overdue, " : ""}${longDay(revisit)}` : "", over };

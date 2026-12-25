@@ -257,16 +257,16 @@ describe("a closed week, every block of screen 6", () => {
     expect(image!.plans.find((p) => p.label === "Free")!.cells.some((c) => c.tone === "amber")).toBe(false);
   });
 
-  it("groups the other lines: Own, Gap, None and Fleet only, each line with its Declared and Stamped", async () => {
+  it("groups the other lines: By counting, Own, Gap, None and Fleet only, each line with its Declared and Stamped", async () => {
     const fake = new FakeFirestore();
     seedWeek(fake, W, copy());
     const d = dataOf(await open(fake));
-    expect(d.groups.map((g) => g.label.replace(/\d+/, "N"))).toEqual(["Own, N more lines", "Gap, N lines", "None, N lines", "Fleet only, N lines"]);
-    expect(d.groups[3]).toMatchObject({ label: "Fleet only, 0 lines", note: "None yet", lines: [] });
-    const sendTime = d.groups[1]!.lines.find((l) => l.label === "Send time")!;
+    expect(d.groups.map((g) => g.label.replace(/\d+/, "N"))).toEqual(["By counting, N lines", "Own, N more lines", "Gap, N lines", "None, N lines", "Fleet only, N lines"]);
+    expect(d.groups[4]).toMatchObject({ label: "Fleet only, 0 lines", note: "None yet", lines: [] });
+    const sendTime = d.groups[2]!.lines.find((l) => l.label === "Send time")!;
     expect(sendTime).toEqual({ label: "Send time", cells: [{ v: "17", tone: "plain" }, { v: "0", tone: "plain" }], span: "Should learn, not yet" });
     // A none line that counts with the image pool says so rather than repeat its numbers.
-    const learner = d.groups[2]!.lines.find((l) => l.label === "Learning and checking it helps")!;
+    const learner = d.groups[3]!.lines.find((l) => l.label === "Learning and checking it helps")!;
     expect(learner.cells[1]).toEqual({ v: "With Image style", tone: "faint" });
   });
 

@@ -11,6 +11,7 @@ import { LOOP_RULES } from "../registry";
 import { proposeLearnedRules } from "../write";
 import { newLearnRun } from "./votes";
 import { INTRO_EDIT_LOOP } from "../editLoops/intro";
+import type { EditLoop } from "../editLoops/types";
 import { loopWeekOf } from "../count";
 import { sumWeek } from "../testing/sumWeek";
 import { gateOf, NOTHING_CONSISTENT, runEditsLearner, type EditsLearnerDeps } from "./edits";
@@ -403,6 +404,28 @@ describe("the edits learner", () => {
     expect(d.prompts[0]).toContain(`At most ${LOOP_RULES.ruleItems} learnings`);
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
     expect(row?.items?.map((i) => [i.text, i.seen])).toEqual([["Name who suggested the intro before anything else.", { n: 2, of: 2 }]]);
+  });
+
+  it("reads a loop's choices with the choices prompt, and drops a learning only one choice shows", async () => {
+    await message({ at: iso(3) });
+    await message({ at: iso(1) });
+    // The intro loop as one that reads choices (Work task 54): its pairs, floor, writer and check are the same.
+    const choosing: EditLoop = { ...INTRO_EDIT_LOOP, choice: { which: "you passed over", again: "your team passes another over", making: "offering intros", of: "intros", did: "passed over", does: "passes over" } };
+    const answer = JSON.stringify({ learnings: [{ text: "Offer the shorter one first.", pairs: [1, 2] }, { text: "Leave the deck out.", pairs: [2] }] });
+    const d = deps({ loops: [choosing], synthesize: undefined });
+    const prompts: string[] = [];
+    d.synthesize = async (p) => {
+      prompts.push(p);
+      return answer;
+    };
+    const r = await runEditsLearner(w.ctx, newLearnRun({ deadlineMs: 100_000 }), d);
+    expect(r.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("What YouGrow offered:");
+    expect(prompts[0]).toContain("What the team chose:");
+    expect(prompts[0]).not.toContain("What the team used:");
+    const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
+    expect(row?.items?.map((i) => [i.text, i.seen])).toEqual([["Offer the shorter one first.", { n: 2, of: 2 }]]);
   });
 
   it("takes nothing consistent as an answer: logs it, keeps what is in use, and sends the same pairs once", async () => {

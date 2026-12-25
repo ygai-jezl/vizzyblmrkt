@@ -32,6 +32,9 @@ import { DEADLINE_MARGIN_MS, takeCall, type LearnRun, type Synthesize } from "./
  * - Evidence: the newest LOOP_RULES.editPairs drafts a person changed enough to teach anything, as
  *   the loop reads them on its store's index. A draft used as written, or a tiny change, teaches
  *   nothing (it still counts as kept or edited for the check).
+ * - A loop that reads choices (`choice` in ../editLoops/facts.ts, Work task 54) learns the same way
+ *   from what was offered beside what the team chose, with its own prompt: a choice taken as offered
+ *   teaches nothing.
  * - Before the model sees a pair, the loop's own cleaning takes every person and fact out of it
  *   (for intros, src/lib/raise/said/introPairs.ts).
  * - One model call per scope under loop_learn, within the run's deadline. A model that is
@@ -237,12 +240,12 @@ async function learnScope(
   if (!takeCall(run)) return refused("budget", run.dayLeft <= 0 ? "day" : "run");
   const timeoutMs = Math.min(LOOP_RULES.learnCallMs, left - DEADLINE_MARGIN_MS);
   const started = clock();
-  // The open prompt: no list of things to look for and no examples, so what the team's edits show
-  // is what is learned (../editLoops/grounding.ts).
-  const prompt = renderPrompt("loops.edit_learnings", {
+  // The open prompts: no list of things to look for and no examples, so what the team's edits or
+  // choices show is what is learned (../editLoops/grounding.ts).
+  const prompt = renderPrompt(loop.choice ? "loops.choice_learnings" : "loops.edit_learnings", {
     draft_words: loop.words(scope),
     current: currentText(inUse.rules),
-    pairs: pairsText(prepared.shown),
+    pairs: pairsText(prepared.shown, loop.choice ? "choices" : "edits"),
     max_items: loop.limits.items,
     max_chars: loop.limits.chars,
   });

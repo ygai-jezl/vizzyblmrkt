@@ -4,9 +4,10 @@ import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, WORK_SCOPES
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
- * using it, and YouGrow learns how this team changes drafts there. These are the facts about each
- * loop that screens and cards need: its name, the kind that writes the drafts, its scopes and its
- * limits. Pure and client safe; the server side of each loop (its reads and its cleaning) is in
+ * using it, and YouGrow learns how this team changes drafts there. Some read choices instead (Work
+ * task 54, `choice`): what YouGrow offered beside what the person took. These are the facts about
+ * each loop that screens and cards need: its name, the kind that writes the drafts, its scopes and
+ * its limits. Pure and client safe; the server side of each loop (its reads and its cleaning) is in
  * ./registry.ts.
  */
 
@@ -20,6 +21,26 @@ export interface EditLoopLimits {
   chars: number;
   /** The learnings that reach a prompt fit in this many tokens. */
   tokens: number;
+}
+
+/**
+ * What screens say of a loop that reads choices (Work task 54), where the words for a draft a person
+ * changed don't fit. A loop with these reads choices: its pairs are what was offered and what was
+ * chosen, and it learns with the choices prompt (`loops.choice_learnings`).
+ */
+export interface ChoiceWords {
+  /** Which ones teach it, after their name: "What's new drafts whose ticks you changed". */
+  which: string;
+  /** What starts it again once its choices taught nothing: "your team changes the ticks on another What's new draft". */
+  again: string;
+  /** What YouGrow does here, for Go back: "picking pull requests". */
+  making: string;
+  /** What the check counts, plural: "drafts". */
+  of: string;
+  /** What the team did to one it didn't take as offered: "changed the ticks on". */
+  did: string;
+  /** And does: "changes the ticks on". */
+  does: string;
 }
 
 export interface EditLoopFacts {
@@ -40,6 +61,8 @@ export interface EditLoopFacts {
   draft: string;
   /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft, "unanswered" for Vizzy's Work drafts. */
   unused: string;
+  /** Set on a loop that reads what a person chose, not how they changed words (Work task 54). */
+  choice?: ChoiceWords;
 }
 
 export const INTRO_FACTS: EditLoopFacts = {

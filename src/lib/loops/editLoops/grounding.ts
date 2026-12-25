@@ -3,12 +3,13 @@ import { LOOP_RULES } from "../registry";
 import type { ShownPair } from "./types";
 
 /**
- * Keeping learnings open, and true (Work task 55). The learning prompt (`loops.edit_learnings`)
- * gives the model no list of things to look for and no examples: whatever the team changes
- * consistently counts, in the model's own words. What keeps a learning honest is evidence, not
- * steering: each learning names the pairs it came from, and code keeps it only when at least
- * LOOP_RULES.learningPairs different pairs shown bear it out, with how many (`seen`). Nothing
- * consistent is an answer too. Pure.
+ * Keeping learnings open, and true (Work task 55). The two learning prompts, `loops.edit_learnings`
+ * for changed words and `loops.choice_learnings` for choices (Work task 54), give the model no list
+ * of things to look for and no examples: whatever the team changes or chooses consistently counts,
+ * in the model's own words. What keeps a learning honest is evidence, not steering: each learning
+ * names the pairs it came from, and code keeps it only when at least LOOP_RULES.learningPairs
+ * different pairs shown bear it out, with how many (`seen`). Nothing consistent is an answer too.
+ * Pure.
  */
 
 /** One learning as the model gives it: its words, and the pairs (numbered from 1) it saw it in. */
@@ -70,9 +71,16 @@ export function groundLearnings(learnings: readonly Learning[], shown: number): 
   return out;
 }
 
+/** How a pair's two sides are headed in each learning prompt: a draft beside the words used, or an offer beside the choice. */
+const SIDES = {
+  edits: ["YouGrow's draft:", "What the team used:"],
+  choices: ["What YouGrow offered:", "What the team chose:"],
+} as const;
+
 /** The pairs as the learning prompt shows them, numbered from 1, each already cleaned. */
-export function pairsText(pairs: readonly ShownPair[]): string {
-  return pairs.map((p, i) => `Pair ${i + 1}\nYouGrow's draft:\n${p.draft}\nWhat the team used:\n${p.sent}`).join("\n\n");
+export function pairsText(pairs: readonly ShownPair[], reads: keyof typeof SIDES = "edits"): string {
+  const [first, second] = SIDES[reads];
+  return pairs.map((p, i) => `Pair ${i + 1}\n${first}\n${p.draft}\n${second}\n${p.sent}`).join("\n\n");
 }
 
 /** What was learned before, as the prompt shows it. */

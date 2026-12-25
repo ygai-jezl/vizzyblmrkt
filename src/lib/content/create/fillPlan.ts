@@ -3,7 +3,7 @@ import type { BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentP
 import type { Workspace } from "@/lib/types/workspace";
 import { getContentPlan, getTemplate, updateContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { activeBrandVoiceText } from "./activeBrandVoice";
-import { generateNode } from "./generateNode";
+import { generateNode, type GeneratedNodePatch } from "./generateNode";
 import { aiDraftFor } from "./aiDraft";
 import { postEditPreferencesFor } from "@/lib/distribute/learnFromPostEdit";
 import { askOfPlan, loadArticleMap, type MapDeps } from "@/lib/content/blog/mapActions";
@@ -27,7 +27,9 @@ import { CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { getBrandNewsletter } from "@/lib/tenant/newsletter";
 import { normalizeNewsletterSettings } from "@/lib/newsletter/settings";
-import { composeIssue, issueParts } from "@/lib/newsletter/sections";
+import { composeIssue, composeWithoutOpening, issueParts } from "@/lib/newsletter/sections";
+import { clippingsBlock, issueClippings } from "@/lib/newsletter/clippings";
+import type { IssueGap } from "@/lib/newsletter/gaps";
 
 /** The paid action a written piece counts as (AI credits), by the purpose it was written under. */
 const WRITTEN_ACTION: Partial<Record<string, CreditActionId>> = {
@@ -88,6 +90,31 @@ export async function outlineForWrite(
   return { outline, made };
 }
 
+/**
+ * What an issue of the brand's one newsletter is written with (NEWSLETTER_ONE_PER_BRAND_ENABLED,
+ * Work task 57): its Settings and the clippings saved since the last issue. `leaveOpening` is true
+ * when nobody gave it anything to say, no clipping, no brief and no angle: then no model is called
+ * and the opening stays for a person, rather than a topic made up. Null for any other hub.
+ * A newsletter that can't be read throws: an issue written as any other hub would drop its sections.
+ */
+async function issueSetup(ctx: TenantContext, ws: WorkspaceBits, plan: ContentPlan, node: ContentNode, db?: FirestoreLike) {
+  if (node.type !== "hub" || node.channel !== "newsletter" || !isOneNewsletterEnabled()) return null;
+  const newsletter = await getBrandNewsletter(ctx, db);
+  if (!newsletter || newsletter.id !== ws.id) return null;
+  // Before they are read, so one saved meanwhile makes the next issue instead of none.
+  const readAt = new Date().toISOString();
+  const read = await issueClippings(ctx, { newsletterId: newsletter.id, planId: plan.id }, db);
+  const clippings = read?.items ?? [];
+  return {
+    name: newsletter.name,
+    settings: normalizeNewsletterSettings(newsletter.newsletter),
+    clippings,
+    unreadable: read === null,
+    readAt: read ? readAt : null,
+    leaveOpening: !clippings.length && !node.brief?.trim() && !plan.scope.spark.trim(),
+  };
+}
+
 /** Fill ONE node and flip the plan to "ready" once nothing is left empty. */
 export async function fillPlanNode(
   ctx: TenantContext,
@@ -107,6 +134,14 @@ export async function fillPlanNode(
     skeletonBody = tpl && tpl.channel === node.channel ? tpl.body : null;
   }
 
+  let issue: Awaited<ReturnType<typeof issueSetup>>;
+  try {
+    issue = await issueSetup(ctx, ws, plan, node, deps.db);
+  } catch (err) {
+    console.error("[newsletter] reading the newsletter for its issue failed", err);
+    return { ok: false, status: 503, error: "newsletter_unreadable" };
+  }
+
   // A blog hub is written from the brand map when there is one (null otherwise: as before).
   const blogHub = node.type === "hub" && node.channel === "blog";
   const [brandVoice, brandMap, editPreferences] = await Promise.all([
@@ -117,7 +152,10 @@ export async function fillPlanNode(
   ]);
   // Planned before it is written: a CITABLE article only, never one filling a template's skeleton.
   const planned = blogHub && !skeletonBody?.trim() && isBlogCitableEnabled() ? await outlineForWrite(ctx, { workspaceId: ws.id, plan, map: brandMap }, deps) : null;
-  const patch = await (deps.generate ?? generateNode)({
+  // Nothing to write an opening from: no model call, and the words on the hub stay as they are.
+  const patch: GeneratedNodePatch = issue?.leaveOpening
+    ? { body: node.body, placeholderValues: node.placeholderValues, status: "generated", warnings: [], format: "newsletter-section" }
+    : await (deps.generate ?? generateNode)({
     ctx,
     workspaceId: ws.id,
     plan,
@@ -133,7 +171,17 @@ export async function fillPlanNode(
     ...(editPreferences.length ? { editPreferences } : {}),
     ...(deps.by ? { by: deps.by } : {}),
     ...(deps.db ? { db: deps.db } : {}),
+    ...(issue ? { issue: { newsletterName: issue.name, clippings: clippingsBlock(issue.clippings), titles: issue.clippings.map((c) => c.title).join(", ").slice(0, 1000) } } : {}),
   });
+
+  // An issue that couldn't be written again keeps the words it has, and who made them: only what
+  // happened is saved, so a writer that didn't answer never empties what a person may have edited.
+  if (issue && patch.status === "error" && node.body.trim()) {
+    const code: IssueGap = "not_rewritten";
+    const warnings = [...node.warnings.filter((w) => w !== code), code];
+    const kept = await updateContentPlanNode(ctx, ws.id, plan.id, nodeId, { warnings, made: { unstamped: "nothing_made" } }, deps.db);
+    return kept ? { ok: true, node: kept } : { ok: false, status: 404, error: "node_not_found" };
+  }
 
   // What made the words (LOOPS_ENABLED, learning loops step 5): the writer's stamp, under the
   // purpose it wrote with. A blog article that read what the team's edits taught before writing
@@ -142,23 +190,28 @@ export async function fillPlanNode(
   // What went in rides on the stamp as its pack, when the writer kept one (STAMP_INPUTS_ENABLED) and it fits.
   const made: Made = patch.madeBy
     ? stampWithPack(patch.learnedStamp ?? (await learnedFor(ctx, patch.madeBy.purpose, { promptId: patch.madeBy.promptId, ...(deps.by ? { by: deps.by } : {}) })).stamp, patch.madeBy.pack)
-    : { unstamped: "nothing_made" };
+    : // Left as they were, the hub's words keep the stamp of whoever made them.
+      (issue?.leaveOpening && node.body.trim() && node.made) || { unstamped: "nothing_made" };
   const aiDraft = aiDraftFor(node, patch, new Date().toISOString());
   // A newsletter hub takes its product's approved What's new section (NEWSLETTER_WHATS_NEW_ENABLED,
   // Work task 39), word for word after the opening the writer made: the writer never sees it.
   const newsletterHub = node.type === "hub" && node.channel === "newsletter";
   const hubWritten = newsletterHub && patch.status === "generated" && !!patch.body.trim();
-  // In the brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57) the issue takes
-  // its sections from the newsletter's Settings instead: What's new from each ticked product and
-  // the blog's newest article, in Settings' order. The writer never sees them either.
-  const brandNewsletter = hubWritten && isOneNewsletterEnabled() ? await getBrandNewsletter(ctx, deps.db).catch(() => null) : null;
-  const fromSettings = brandNewsletter && brandNewsletter.id === ws.id ? normalizeNewsletterSettings(brandNewsletter.newsletter) : null;
-  const issueBody = fromSettings
-    ? composeIssue(patch.body, fromSettings, await issueParts(ctx, fromSettings, { db: deps.db }), CONTENT_PLAN_LIMITS.MAX_BODY_CHARS)
-    : null;
-  const section = hubWritten && !fromSettings ? await approvedSectionFor(ctx, plan.whatsNewFrom, { db: deps.db }) : null;
-  const withSection = issueBody ?? (section ? bodyWithSection(patch.body, section.markdown, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) : null);
-  const tracksSection = newsletterHub && !fromSettings && (!!plan.whatsNewFrom || !!node.whatsNewDraftId);
+  // In the brand's one newsletter the issue takes its sections from the newsletter's Settings
+  // instead: What's new from each ticked product and the blog's newest article, in Settings' order.
+  // The writer never sees them either. What was left out, and why, goes on the hub's warnings.
+  const composed =
+    issue && (hubWritten || issue.leaveOpening)
+      ? await issueParts(ctx, issue.settings, { db: deps.db }).then((parts) =>
+          issue.leaveOpening
+            ? composeWithoutOpening(node.body, plan.name, issue.settings, parts, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS)
+            : composeIssue(patch.body, issue.settings, parts, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS),
+        )
+      : null;
+  const openingGap: IssueGap[] = !issue ? [] : issue.unreadable ? ["opening_unreadable"] : issue.leaveOpening ? ["opening_no_clippings"] : [];
+  const section = hubWritten && !issue ? await approvedSectionFor(ctx, plan.whatsNewFrom, { db: deps.db }) : null;
+  const withSection = composed?.body ?? (section ? bodyWithSection(patch.body, section.markdown, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) : null);
+  const tracksSection = newsletterHub && !issue && (!!plan.whatsNewFrom || !!node.whatsNewDraftId);
   // A rewrite of an article that has copy keeps that copy as a version first (article refresh),
   // so Regenerate can be undone. Nothing is kept for a first draft.
   if (blogHub) await saveVersion(ctx, { plan, node, reason: "regenerate" }, { db: deps.db }).catch(() => null);
@@ -175,8 +228,9 @@ export async function fillPlanNode(
       {
         body: withSection ?? patch.body,
         placeholderValues: patch.placeholderValues,
-        status: patch.status,
-        warnings: patch.warnings,
+        // An issue with nothing in it at all isn't written: it stays to do, with why.
+        status: composed && !composed.body ? "empty" : patch.status,
+        warnings: composed ? [...patch.warnings, ...openingGap, ...composed.leftOut] : patch.warnings,
         format: patch.format,
         // Email nodes carry subject/preview/variants (+ a reconciled layout); other node
         // types omit them so we don't overwrite with undefined.
@@ -189,6 +243,8 @@ export async function fillPlanNode(
         // Vizzy's draft of a LinkedIn or X post, kept beside the text a person will edit.
         ...(aiDraft ? { aiDraft } : {}),
         ...(tracksSection ? { whatsNewDraftId: withSection && section ? section.draftId : null } : {}),
+        // The next issue's clippings start after the ones read for this one.
+        ...(composed?.body && issue?.readAt ? { clippingsReadAt: issue.readAt } : {}),
         made,
       },
       deps.db,

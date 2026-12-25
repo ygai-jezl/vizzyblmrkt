@@ -16,7 +16,7 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
-import { CARD_WORDS, CREATE_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
@@ -670,11 +670,12 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           <Steps>
             <li>
               Press <strong>{CARD_WORDS.write}</strong> on the newsletter card on <Open href="/admin/workspace">Content</Open>, or on{" "}
-              <strong>{THIS_WEEK_WORDS.tab}</strong>. The issue opens on the canvas. Pressing it again in the same week opens the
-              same issue.
+              <strong>{THIS_WEEK_WORDS.tab}</strong>. The issue opens on the canvas, ready to write. Pressing it again in the same
+              week opens the same issue.
             </li>
             <li>
-              Generate the issue and read it. {SECTION_WORDS.opening.label} is written from your clippings
+              Generate the issue and read it. {SECTION_WORDS.opening.label} is written from the clippings in your newsletter&apos;s{" "}
+              <Open href="/help/write-and-schedule#scrapbook">Scrapbook</Open> saved since your last issue
               {isWhatsNewEnabled() ? (
                 <>
                   , {SECTION_WORDS.whats_new.label} is each ticked product&apos;s newest approved section, word for word,
@@ -690,6 +691,21 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
               and press <strong>{THIS_WEEK_WORDS.schedule}</strong>.
             </li>
           </Steps>
+          <P>
+            {SECTION_WORDS.opening.label} uses up to 10 clippings with words in them: pasted text or a quick thought. YouGrow
+            doesn&apos;t open a link or read a picture, so paste the words you want too. To ask for something else, write it in the
+            issue&apos;s <strong>Brief</strong>. With no clippings and no brief, YouGrow doesn&apos;t make up a topic: the
+            other sections go in, and the opening is yours to write.
+          </P>
+          <P>
+            A section with nothing new to show is left out. Once the issue is written, <strong>{THIS_WEEK_WORDS.tab}</strong> lists
+            the sections in it under <strong>{THIS_WEEK_WORDS.sectionsIn}</strong>, and the rest under{" "}
+            <strong>{THIS_WEEK_WORDS.sectionsOut}</strong> with why. The subject line starts as the issue&apos;s headline.
+          </P>
+          <P>
+            To put a missing section in, press <strong>Regenerate</strong> on the issue. {GENERATE_AGAIN_NOTE} With no clippings and
+            no brief, your words stay as they are and only the missing sections are added after them.
+          </P>
           <P>
             One send goes to everyone on the lists ticked in Settings, as one Mailchimp campaign. Someone on two lists gets one
             copy, and people who asked to stop never get it.
@@ -846,6 +862,10 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
                 [issueSendError("already_sent"), "It went out, or is going now. Each issue goes once. Next week's issue starts on Monday."],
                 [issueSendError("already_sending"), "Mailchimp has started sending it, so it can't be stopped from YouGrow."],
                 [THIS_WEEK_WORDS.memberOnly, "Ask an admin of the brand to send it."],
+                [ISSUE_GAP_WORDS.opening_no_clippings, "Write the opening on the canvas, under the headline. Or paste some text into the Scrapbook and press Regenerate, and it is written for you."],
+                [ISSUE_GAP_WORDS.link_left_out, "The writer had no address for a link. Nothing is broken: the sentence isn't in the issue."],
+                [ISSUE_GAP_WORDS.from_blog_none_live, "Mark an article live on your blog, then generate the issue again."],
+                [ISSUE_GAP_WORDS.not_rewritten, "Nothing was lost. Press Regenerate again in a minute."],
               ] as Array<[string, string]>)
             : []),
           ...(isBlogLiveWatchEnabled()

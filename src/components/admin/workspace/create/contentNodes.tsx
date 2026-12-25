@@ -5,6 +5,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { channelLabel } from "@/lib/content/channels";
 import { emailFrameworkLabel } from "@/lib/content/emailFrameworks";
 import type { ContentNode, ContentNodeStatus, ContentDistributionStatus } from "@/lib/types/contentPlan";
+import { shortWarnings } from "@/lib/newsletter/gaps";
 
 /**
  * Presentational React Flow nodes for the Create canvas. Each shows its role +
@@ -78,6 +79,7 @@ function NodeShell({
   hasSource: boolean;
 }) {
   const cn = data.cn;
+  const warnings = shortWarnings(cn);
   const busy = data.busy || cn.status === "generating";
   const chip = statusChip(cn, busy);
   return (
@@ -116,8 +118,8 @@ function NodeShell({
           {cn.brief}
         </p>
       ) : null}
-      {cn.warnings.length ? (
-        <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">⚠ {cn.warnings.join(", ")}</div>
+      {warnings ? (
+        <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">⚠ {warnings}</div>
       ) : null}
       <button
         type="button"

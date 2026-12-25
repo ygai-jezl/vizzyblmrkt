@@ -1193,7 +1193,7 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -2754,11 +2754,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-154 kinds: 9 learn, 0 fleet only, 26 own, 48 gap and 71 none.
+155 kinds: 9 learn, 0 fleet only, 26 own, 48 gap and 72 none.
 
-202 call sites: 12 learn, 0 fleet only, 36 own, 58 gap and 96 none.
+203 call sites: 12 learn, 0 fleet only, 36 own, 58 gap and 97 none.
 
-Not learning: 154 of 202 call sites, under gap and none lines.
+Not learning: 155 of 203 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3146,6 +3146,8 @@ No line says this yet.
   - `src/lib/whatsNew/presort.ts`
 - `newsletter_home` (rule, Which programme is suggested as the newsletter). The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.
   - `src/lib/newsletter/pick.ts`
+- `newsletter_clippings` (rule, Clippings a newsletter's opening is written from). The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.
+  - `src/lib/newsletter/clippings.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

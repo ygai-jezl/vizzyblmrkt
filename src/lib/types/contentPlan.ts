@@ -992,6 +992,10 @@ export const ContentNodeSchema = z.object({
   /** A newsletter hub: the What's new draft whose approved section went into its words when they
    *  were written (Work task 39), or null when none did. */
   whatsNewDraftId: z.string().max(64).nullable().optional(),
+  /** An issue of the brand's one newsletter: when its clippings were last read to write it (Work
+   *  task 57), so the next issue starts from the ones saved after. Server-owned: written only by
+   *  fillPlanNode; a canvas Save keeps the stored value. */
+  clippingsReadAt: z.string().max(40).optional(),
   // ── Email-sequence fields (only on `email`/`wait`/`condition` nodes; null/[]
   //    elsewhere so hub-and-spoke plans are unaffected). ──
   /** Email node — the subject line (email nodes only). */

@@ -20,6 +20,7 @@ const WRITTEN_IN_BRAND_LANGUAGE: Record<string, string> = {
   "content.architect_sequence": "lib/content/create/architect.ts",
   "content.node_brief": "lib/content/create/nodeBrief.ts",
   "content.hub_draft": "lib/content/create/generateNode.ts",
+  "content.newsletter_opening": "lib/content/create/generateNode.ts",
   "content.fill": "lib/content/create/generateNode.ts",
   // Both email writers go through draftEmailCopy.
   "content.email_fill": "lib/content/create/emailCopy.ts",

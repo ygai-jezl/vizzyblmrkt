@@ -7,6 +7,8 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import {
   CARD_WORDS,
   CREATE_WORDS,
+  GENERATE_AGAIN_NOTE,
+  ISSUE_GAP_WORDS,
   LAUNCH_WORDS,
   PRODUCT_WORDS,
   SETTINGS_WORDS,
@@ -14,6 +16,7 @@ import {
   issueSendError,
   newsletterError,
 } from "@/lib/newsletter/words";
+import { ISSUE_CLIPPINGS_MAX } from "@/lib/newsletter/clippings";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 
@@ -70,6 +73,11 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
     expect(text).toContain(`press **${THIS_WEEK_WORDS.schedule}**`);
     expect(text).toContain(`**${THIS_WEEK_WORDS.cancel}**`);
     expect(text).toContain("Only a brand admin can send or schedule it.");
+    // Where the opening comes from, and the number of clippings the code really reads.
+    expect(text).toContain(`uses up to ${ISSUE_CLIPPINGS_MAX} clippings with words in them`);
+    expect(text).toContain("YouGrow doesn't make up a topic");
+    expect(text).toContain(`under **${THIS_WEEK_WORDS.sectionsIn}**`);
+    expect(THIS_WEEK).toContain("W.sectionsOut");
     for (const quoted of [
       broadcastErrorText("newsletter_no_lists"),
       broadcastErrorText("newsletter_nobody"),
@@ -77,6 +85,11 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
       issueSendError("issue_not_ready"),
       issueSendError("already_sent"),
       THIS_WEEK_WORDS.memberOnly,
+      ISSUE_GAP_WORDS.opening_no_clippings,
+      ISSUE_GAP_WORDS.from_blog_none_live,
+      ISSUE_GAP_WORDS.link_left_out,
+      ISSUE_GAP_WORDS.not_rewritten,
+      GENERATE_AGAIN_NOTE,
     ]) {
       expect(text).toContain(quoted);
     }

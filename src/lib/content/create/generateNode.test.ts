@@ -303,6 +303,30 @@ describe("generateNode", () => {
       expect(hubPatch.madeBy).toMatchObject({ promptId: "content.hub_draft", examples: [{ nodeId: "h0" }] });
     });
 
+    it("writes an issue of the brand's newsletter from its clippings, and leaves out a link with no address", async () => {
+      mocked.mockClear();
+      mocked.mockResolvedValue(JSON.stringify({ body: "# Bakers sell out by ten\n\nThree bakers told us. Read it at {{hub_url}}." }));
+      const hub = node({ id: "hub", type: "hub", channel: "newsletter", brief: "" });
+      const p = { ...plan([hub]), scope: { topics: [], spark: "", industryLens: "" } };
+      const issue = { newsletterName: "Acme weekly", clippings: "<clippings>\nTitle: Bakers\n</clippings>", titles: "Bakers sell out" };
+      const rag = vi.fn().mockResolvedValue(null);
+      const patch = await generateNode({ ctx, workspaceId: "ws1", plan: p, node: hub, issue }, rag, vi.fn().mockResolvedValue(null) as never);
+      const prompt = String(mocked.mock.calls.at(-1)?.[0] ?? "");
+      expect(prompt).toContain('"Acme weekly"');
+      expect(prompt).toContain("Title: Bakers");
+      expect(prompt).not.toContain("{{hub_url}}");
+      expect(rag).toHaveBeenCalledWith(expect.objectContaining({ queryText: "Bakers sell out" }));
+      expect(patch).toMatchObject({ body: "# Bakers sell out by ten\n\nThree bakers told us.", status: "generated", warnings: ["link_left_out"], madeBy: { purpose: "content_hub", promptId: "content.newsletter_opening" } });
+
+      // Nothing left once the blank link goes: it says it failed, not that it is written.
+      mocked.mockResolvedValue(JSON.stringify({ body: "Read it at {{hub_url}}." }));
+      expect(await generateNode({ ctx, workspaceId: "ws1", plan: p, node: hub, issue }, noRag, vi.fn().mockResolvedValue(null) as never)).toMatchObject({ body: "", status: "error" });
+      // A template from the newsletter still gets the clippings.
+      mocked.mockResolvedValue(JSON.stringify({ body: "# Hi\n\nText." }));
+      await generateNode({ ctx, workspaceId: "ws1", plan: p, node: hub, issue, skeletonBody: "# {{Title}}" }, noRag, vi.fn().mockResolvedValue(null) as never);
+      expect(String(mocked.mock.calls.at(-1)?.[0] ?? "")).toContain("Title: Bakers");
+    });
+
     it("a hub asks for approved hubs; a post or promo asks as before", async () => {
       mocked.mockResolvedValue(JSON.stringify({ body: "copy" }));
       const hub = node({ id: "hub", type: "hub", channel: "newsletter", body: "hub body" });

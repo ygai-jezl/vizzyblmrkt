@@ -24,6 +24,8 @@ export interface ApprovedSection {
 export interface SectionDeps {
   db?: FirestoreLike;
   now?: () => Date;
+  /** Called when the section couldn't be read, so a caller can say so instead of "none approved". */
+  onUnreadable?: () => void;
 }
 
 /**
@@ -44,6 +46,7 @@ export async function approvedSectionFor(ctx: TenantContext, connectionId: strin
     return approved ? { draftId: approved.id, markdown: approved.markdown, approvedAt: approved.approvedAt! } : null;
   } catch (err) {
     console.error("[whats new] reading the approved section failed", err);
+    deps.onUnreadable?.();
     return null;
   }
 }

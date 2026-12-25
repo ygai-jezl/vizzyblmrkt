@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { keepPick } from "@/lib/loops/picks/keep";
+import { keepPick, readKept } from "@/lib/loops/picks/keep";
 import { loadReview } from "@/lib/review/summary";
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { LinePick } from "@/lib/types/loopPicks";
+import { publishJourney } from "./adminApi";
 import { emailPickKey } from "./approvals";
-import { leaveAiLineOn, turnedDownEmails } from "./turnedDown";
+import { saveLifecycleDraft } from "./service";
+import * as world from "./testing/fixtures";
+import { forgetLinesTurnedOn, leaveAiLineOn, turnedDownEmails } from "./turnedDown";
 
 /** Review's card about a journey email whose AI lines keep being turned down (Work task 54). Lumen is made up. */
 
@@ -119,6 +123,88 @@ describe("the journey emails Review asks about", () => {
   });
 });
 
+describe("a line an admin turns on again", () => {
+  const { ctx: admin } = world;
+  /** A live journey of the real template, with a way to publish it with one email's AI line on or off. */
+  async function live() {
+    const db = new FakeFirestore();
+    world.seedWorld(db);
+    const { journey } = await world.publishOnboarding(db);
+    const pool = journey.draft.pools.find((p) => p.items.length > 0)!;
+    const email = { journeyId: journey.id, poolId: pool.id, itemId: pool.items[0]!.id };
+    const publish = async (line: "ai_line" | "none") => {
+      const { draft } = (await forTenant(admin, db).lifecycleJourneys.getById(journey.id))!;
+      const pools = draft.pools.map((p) => (p.id !== email.poolId ? p : { ...p, items: p.items.map((i) => (i.id === email.itemId ? { ...i, personalization: line } : i)) }));
+      expect((await saveLifecycleDraft(admin, journey.id, { ...draft, pools }, { db })).ok).toBe(true);
+      expect((await publishJourney(admin, journey.id, undefined, db)).status).toBe(200);
+    };
+    const kept = async (e = email) => (await readKept(admin, "lifecycle_lines", [emailPickKey(e)], db))[0]!;
+    const asked = async () => (await turnedDownEmails(admin, { db, now: NOW })).length;
+    return { db, email, publish, kept, asked };
+  }
+
+  it("starts with no answers, so the card is not back at once, and comes back on new ones alone", async () => {
+    const { db, email, publish, kept, asked } = await live();
+    await publish("ai_line");
+    await answer(db, "ssssssssss", email, admin);
+    expect(await asked()).toBe(1);
+    await leaveAiLineOn(admin, email, { db, now: later(-40) });
+    await publish("none");
+    expect(await asked()).toBe(0);
+    expect((await kept()).picks).toHaveLength(10);
+    await publish("ai_line");
+    expect(await kept()).toEqual({ picks: [], saidNo: null });
+    expect(await asked()).toBe(0);
+    await answer(db, "ssssssssss", email, admin);
+    expect(await asked()).toBe(1);
+  });
+
+  it("leaves the answers of a line that stayed on, whatever else was published, and those of every other email", async () => {
+    const { db, email, publish, kept, asked } = await live();
+    const other = { ...email, itemId: "i_other" };
+    await publish("ai_line");
+    await answer(db, "ssssssssss", email, admin);
+    await answer(db, "ss", other, admin);
+    await publish("ai_line");
+    expect(await asked()).toBe(1);
+    await publish("none");
+    await publish("ai_line");
+    expect((await kept()).picks).toEqual([]);
+    expect((await kept(other)).picks).toHaveLength(2);
+  });
+
+  it("lets nothing go on a first publish, with the last version gone or while picks aren't kept", async () => {
+    const db = new FakeFirestore();
+    seedJourney(db);
+    await answer(db, "ss");
+    const version = (over: Record<string, unknown>) => ({ journeyId: EMAIL.journeyId, version: 2, pools: POOLS, ...over }) as unknown as Parameters<typeof forgetLinesTurnedOn>[1];
+    await forgetLinesTurnedOn(ctx, version({ version: 1 }), db);
+    // Version 1 was never kept here, so there is nothing to tell what was turned on. It is no failure, so none is logged.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await forgetLinesTurnedOn(ctx, version({}), db);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    db.seed("lifecycle_versions", `${EMAIL.journeyId}_v1`, { tenantId: ctx.tenantId, journeyId: EMAIL.journeyId, version: 1, graph: { nodes: [], edges: [] }, pools: [], settings: { trigger: { event: "user.signed_up" } }, publishedAt: "2026-11-01T00:00:00.000Z" });
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    await forgetLinesTurnedOn(ctx, version({}), db);
+    expect(db.dump("loop_days")).toHaveLength(1);
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    await forgetLinesTurnedOn({ ...ctx, tenantId: "ten_other" }, version({}), db);
+    expect(db.dump("loop_days")).toHaveLength(1);
+    await forgetLinesTurnedOn(ctx, version({}), db);
+    expect(db.dump("loop_days")).toHaveLength(0);
+  });
+
+  it("never stops a publish when they can't be let go", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const broken = { collection: () => { throw new Error("priya@example.com unavailable"); } } as unknown as FirestoreLike;
+    await expect(forgetLinesTurnedOn(ctx, { journeyId: EMAIL.journeyId, version: 2, pools: POOLS } as unknown as Parameters<typeof forgetLinesTurnedOn>[1], broken)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("priya");
+    warn.mockRestore();
+  });
+});
+
 describe("the card on Review", () => {
   it("shows admins one row an email that opens its setting, with no line and no person on it", async () => {
     const db = new FakeFirestore();
@@ -132,7 +218,7 @@ describe("the card on Review", () => {
       id: `lines:${emailPickKey(EMAIL)}`,
       kind: "lines_turned_down",
       title: "“Week one” in Welcome",
-      detail: "10 of its last 10 AI lines were swapped for the standard version or skipped.",
+      detail: "Of the last 10 AI lines your team decided for this email, 10 were swapped for the standard version or skipped.",
       href: "/admin/lifecycle/lj_welcome?pool=p_first&email=i_week_one",
       action: "Open the email",
       turnedDown: EMAIL,

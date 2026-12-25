@@ -1,18 +1,19 @@
-import { readKept, sayNo, type PickDeps } from "@/lib/loops/picks/keep";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { forgetPicks, readKept, sayNo, type PickDeps } from "@/lib/loops/picks/keep";
 import { linesTurnedDown, staysAway } from "@/lib/loops/picks/rule";
 import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import { forTenant, getTenantById } from "@/lib/tenant";
-import type { TenantContext } from "@/lib/tenant/types";
-import { isWaitlistJourney, type ContentPool } from "@/lib/types/lifecycle";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { isWaitlistJourney, type ContentPool, type LifecycleVersion } from "@/lib/types/lifecycle";
 import { emailPickKey } from "./approvals";
 import { versionDocId } from "./enrol";
 import { isLinesTurnedDownOn } from "./flags";
 
 /**
  * A journey email whose AI lines a team keeps turning down (LIFECYCLE_PICKS_LEARNING_ENABLED, Work
- * task 54): once 8 of its last 10 were swapped for the standard version or skipped, Review asks an
- * admin to look at that email's AI line setting. Counted each time Review opens, from the answers
- * ./approvals.ts keeps, which say neither whose line it was nor what it said.
+ * task 54): once 8 of the last 10 a person decided were swapped for the standard version or skipped,
+ * Review asks an admin to look at that email's AI line setting. Counted each time Review opens, from
+ * the answers ./approvals.ts keeps, which say neither whose line it was nor what it said.
  *
  * The card only opens the setting. A journey changes when an admin turns the line off and publishes.
  * Server only.
@@ -28,7 +29,7 @@ export interface JourneyEmailRef {
 export interface TurnedDownEmail extends JourneyEmailRef {
   journeyName: string;
   itemLabel: string;
-  /** How many of the email's last `of` AI lines were swapped or skipped. */
+  /** How many of the last `of` AI lines a person decided for the email were swapped or skipped. */
   down: number;
   of: number;
 }
@@ -71,6 +72,26 @@ export async function turnedDownEmails(ctx: TenantContext, deps: PickDeps = {}):
     ),
   );
   return down.filter((e) => live.get(e.version)?.has(`${e.poolId}/${e.itemId}`)).map(({ version: _version, ...e }) => e);
+}
+
+/**
+ * A journey was published. An email whose AI line this version turns on starts with no answers kept:
+ * the ones there are about a line an admin turned off, and would bring the card straight back. Done
+ * whenever choices are kept, with the card on or off, so none waits for the day it goes on. Never
+ * throws: the journey is published.
+ */
+export async function forgetLinesTurnedOn(ctx: TenantContext, version: Pick<LifecycleVersion, "journeyId" | "version" | "pools">, db?: FirestoreLike): Promise<void> {
+  const on = withAiLine(version.pools);
+  if (!isPicksKeptEnabled() || !on.length || version.version < 2) return;
+  try {
+    const last = await forTenant(ctx, db).lifecycleVersions.getById(versionDocId(version.journeyId, version.version - 1));
+    if (!last) return;
+    const had = new Set(withAiLine(last.pools).map((e) => `${e.poolId}/${e.itemId}`));
+    const turnedOn = on.filter((e) => !had.has(`${e.poolId}/${e.itemId}`)).map((e) => emailPickKey({ ...e, journeyId: version.journeyId }));
+    if (turnedOn.length) await forgetPicks(ctx, "lifecycle_lines", turnedOn, db);
+  } catch (err) {
+    console.warn("[lifecycle] letting go of the answers about a turned off AI line failed:", err instanceof Error ? err.name : "error");
+  }
 }
 
 /** An admin pressed Not now: no card about this email for a while. Throws when it can't be saved. */

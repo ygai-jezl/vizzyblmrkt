@@ -513,9 +513,9 @@ function PicksCounted({ kinds, styles, notes, lines }: Counted) {
         ) : null}
         {lines ? (
           <li>
-            <strong>AI lines in journey emails.</strong> When {LOOP_RULES.linesTurnedDown.down} of an email&apos;s last{" "}
-            {LOOP_RULES.linesTurnedDown.of} were swapped for the standard version or skipped, Review asks an admin about that email,
-            under <strong>{TURNED_DOWN_WORDS.section}</strong> (<Open href="/help/review-and-approvals#ai-lines">Approve AI lines</Open>).
+            <strong>AI lines in journey emails.</strong> When {LOOP_RULES.linesTurnedDown.down} of the last{" "}
+            {LOOP_RULES.linesTurnedDown.of} your team decided for an email were swapped for the standard version or skipped, Review asks
+            an admin about that email, under <strong>{TURNED_DOWN_WORDS.section}</strong> (<Open href="/help/review-and-approvals#ai-lines">Approve AI lines</Open>).
           </li>
         ) : null}
       </UL>

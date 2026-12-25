@@ -61,6 +61,7 @@ import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { paletteChips } from "@/components/admin/brand-kit/emailStyleForm";
 import { countHeldWaitlistEnrolments } from "./waitlist/enrol";
 import { runWaitlistEnrolmentNow } from "./waitlist/runner";
+import { forgetLinesTurnedOn } from "./turnedDown";
 import { setJourneyState } from "@/lib/journey/service";
 import { closeDraft, memberOf } from "@/lib/agentRecord/record";
 import { lifecycleDraftPrint } from "@/lib/agentRecord/fingerprints";
@@ -347,6 +348,7 @@ export async function publishJourney(ctx: TenantContext, id: string, input?: unk
   if (r.ok) await closeDraft(ctx, { kind: "lifecycle_journey", ref: id }, { to: "acted", by: memberOf(ctx), fingerprint: lifecycleDraftPrint(r.value.journey.draft) }, { db });
   // The AI's draft, whoever made it (Generate, Vizzy, or a launch's emails), paired with what was published (Work task 56).
   if (r.ok) await pairDraft(ctx, { id: lifecycleDraftId(id), parts: () => lifecycleDraftParts(r.value.journey.draft), trigger: "publish", keptBefore: r.value.version.publishedAt }, { db });
+  if (r.ok) await forgetLinesTurnedOn(ctx, r.value.version, db);
   return fromService(r, (v) => ({
     journey: v.journey,
     version: { version: v.version.version, publishedAt: v.version.publishedAt },

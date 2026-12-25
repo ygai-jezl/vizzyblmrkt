@@ -349,7 +349,7 @@ export const LOOPS = {
   journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),
   lifecycle_lines: counted(
     "LIFECYCLE_PICKS_LEARNING_ENABLED",
-    "Once your team swapped or skipped 8 of the last 10 AI lines for a journey email, Review asks an admin whether that email should have one, and no line is ever read.",
+    "Once your team swapped or skipped 8 of the last 10 AI lines it decided for a journey email, Review asks an admin whether that email should have one, and no line is ever read.",
   ),
   translation: gap(
     "A person's save replaces the AI's translation, so nothing keeps what the AI wrote beside what was approved, and the edit loops have no pair to learn from until the AI's text is kept.",
@@ -640,7 +640,7 @@ export const LOOP_RULES = {
   picksFloor: { picks: 5, days: 3, same: 4 },
   /** A note rests once a person took it out of 2 different articles, since one says as much about that article as about the note. */
   noteTakenOut: 2,
-  /** A journey email's AI lines are questioned once 8 of its last 10 were swapped or skipped, so an email whose lines work now and then keeps them. */
+  /** A journey email's AI lines are questioned once 8 of the last 10 a person decided were swapped or skipped, so an email whose lines work now and then keeps them. */
   linesTurnedDown: { of: 10, down: 8 },
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,

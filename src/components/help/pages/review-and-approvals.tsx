@@ -479,11 +479,12 @@ export default function ReviewAndApprovalsHelp({
       </P>
       {linesTurnedDown ? (
         <P>
-          When {LOOP_RULES.linesTurnedDown.down} of an email&apos;s last {LOOP_RULES.linesTurnedDown.of} AI lines were swapped for the
-          standard version or skipped, Review lists that email under <strong>{TURNED_DOWN_WORDS.section}</strong>. Press{" "}
+          When {LOOP_RULES.linesTurnedDown.down} of the last {LOOP_RULES.linesTurnedDown.of} AI lines your team decided for an email were
+          swapped for the standard version or skipped, Review lists that email under <strong>{TURNED_DOWN_WORDS.section}</strong>. Press{" "}
           <strong>{TURNED_DOWN_WORDS.open}</strong> to reach its <strong>AI line</strong> on the Content tab, turn it off and publish the
           journey. Or press <strong>{TURNED_DOWN_WORDS.notNow}</strong>, and Review doesn&apos;t list it again for {LOOP_RULES.quietDays}{" "}
-          days. The email keeps asking for lines until an admin publishes the journey with its AI line off.
+          days. The email keeps asking for lines until an admin publishes the journey with its AI line off. People already in the
+          journey stay on their version, so lines for them can still come after that.
         </P>
       ) : null}
 

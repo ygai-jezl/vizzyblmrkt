@@ -2496,7 +2496,7 @@ describe("Choices that teach (Work task 54)", () => {
       expect(all.split(`${same} of the last ${picks}`).length - 1).toBe(2);
       expect(all.split(`at least ${days} different days`).length - 1).toBe(2);
       expect(all).toContain(`takes out of ${LOOP_RULES.noteTakenOut} articles`);
-      expect(all).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of an email's last ${LOOP_RULES.linesTurnedDown.of} were swapped`);
+      expect(all).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of the last ${LOOP_RULES.linesTurnedDown.of} your team decided for an email were swapped`);
       expect(all).toContain(`**${TURNED_DOWN_WORDS.section}**`);
     }
   });
@@ -2572,9 +2572,11 @@ describe("Choices that teach (Work task 54)", () => {
     expect(what).toContain("Only admins see these");
     const lines = section(on, "Approve AI lines");
     for (const w of [TURNED_DOWN_WORDS.open, TURNED_DOWN_WORDS.notNow, TURNED_DOWN_WORDS.section]) expect(lines).toContain(`**${w}**`);
-    expect(lines).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of an email's last ${LOOP_RULES.linesTurnedDown.of} AI lines`);
+    expect(lines).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of the last ${LOOP_RULES.linesTurnedDown.of} AI lines your team decided for an email`);
     expect(lines).toContain(`doesn't list it again for ${LOOP_RULES.quietDays} days`);
     expect(lines).toContain("until an admin publishes the journey with its AI line off");
+    // A person part way through stays on the version they started on, line and all.
+    expect(lines).toContain("People already in the journey stay on their version, so lines for them can still come after that.");
     plain(on);
     expect(review(false)).not.toContain(TURNED_DOWN_WORDS.section);
   });

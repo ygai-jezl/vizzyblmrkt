@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { ISSUE_CLIPPINGS_MAX, clippingsBlock, issueClippings, lastIssueAt } from "./clippings";
+import { ISSUE_CLIPPINGS_MAX, clippingsBlock, issueClippings, lastIssueSent } from "./clippings";
 import { seedClipping, seedNewsletter } from "./testing/seed";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_a", role: "admin" } as TenantContext;
@@ -67,10 +67,39 @@ describe("the clippings an opening is written from", () => {
     expect(await issueClippings(ctx, { ...args, broadcasts: [] }, db)).toBeNull();
   });
 
+  it("start where the last issue read its own, so one saved before that issue was sent isn't lost", async () => {
+    const db = new FakeFirestore();
+    seedNewsletter(db, "ten_A", "ws_nl");
+    db.seed("broadcasts", "b_1", sent());
+    const last = (clippingsReadAt?: string) =>
+      db.seed("workspaces/ws_nl/content_plans", "issue_2026-12-14", {
+        id: "issue_2026-12-14",
+        tenantId: "ten_A",
+        workspaceId: "ws_nl",
+        name: "Acme weekly, week of 14 Dec 2026",
+        strategy: { objective: "newsletter_signups" },
+        scope: {},
+        knowledge: {},
+        topology: { hubChannel: "newsletter" },
+        graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "This week's issue", position: { x: 0, y: 0 }, body: "# Hi", status: "generated", clippingsReadAt }], edges: [] },
+        createdAt: "2026-12-14T09:00:00.000Z",
+        updatedAt: "2026-12-14T09:00:00.000Z",
+      });
+    // Written on Monday, clipped later that day, sent on Tuesday.
+    seedClipping(db, "ten_A", "ws_nl", "between", { createdAt: "2026-12-14T15:00:00.000Z" });
+    last("2026-12-14T10:00:00.000Z");
+    expect(await issueClippings(ctx, args, db)).toMatchObject({ since: "2026-12-14T10:00:00.000Z", items: [{ id: "between" }] });
+    // Generated again after it went, or with no time kept: its broadcast is the line.
+    for (const at of ["2026-12-20T10:00:00.000Z", undefined]) {
+      last(at);
+      expect((await issueClippings(ctx, args, db))!.since, String(at)).toBe("2026-12-15T09:00:00.000Z");
+    }
+  });
+
   it("count only issues that went out, from this newsletter", () => {
     const rows = [sent({ status: "scheduled", createdAt: "2026-12-20T00:00:00.000Z" }), sent({ newsletterId: "ws_x", createdAt: "2026-12-20T00:00:00.000Z" }), sent()];
-    expect(lastIssueAt(rows as never, "ws_nl", args.planId)).toBe("2026-12-15T09:00:00.000Z");
-    expect(lastIssueAt([], "ws_nl", args.planId)).toBeNull();
+    expect(lastIssueSent(rows as never, "ws_nl", args.planId)).toMatchObject({ createdAt: "2026-12-15T09:00:00.000Z" });
+    expect(lastIssueSent([], "ws_nl", args.planId)).toBeNull();
   });
 
   it("go to the writer fenced as data, with no way out of the fence", async () => {

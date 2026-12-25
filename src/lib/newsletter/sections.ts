@@ -7,6 +7,7 @@ import type { NewsletterSectionKind } from "@/lib/types/workspace";
 import type { NewsletterSettingsView } from "./settings";
 import { hasSection, type IssueGap } from "./gaps";
 import { issueHead, plainLine as plain } from "./head";
+import { DEFAULT_WHATS_NEW_HEADING } from "./settings";
 import { SECTION_WORDS } from "./words";
 
 /**
@@ -117,10 +118,13 @@ export function whatsNewBlock(heading: string, parts: readonly IssueWhatsNew[]):
   return [title, ...withItems.map((p) => (p.name ? `### ${p.name}\n\n${p.items}` : p.items))].join("\n\n");
 }
 
+/** An address as a Markdown link takes it: nothing in it can end the link early. */
+const linkUrl = (url: string) => url.replace(/[()\s<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+
 /** The From the blog section: the article's title as its link. Pure. */
 export function blogBlock(article: IssueArticle | null): string {
   if (!article || !/^https?:\/\//i.test(article.url)) return "";
-  const url = article.url.replace(/[()\s<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+  const url = linkUrl(article.url);
   return `## ${SECTION_WORDS.from_blog.label}\n\n[${plain(article.title) || url}](${url})`;
 }
 
@@ -171,15 +175,32 @@ export function composeIssue(writerBody: string, settings: Settings, parts: Issu
 }
 
 /**
+ * Whether the words already hold a section: under its heading, or under one a person or Settings has
+ * changed since, when what it would add is there word for word. Pure.
+ */
+function alreadyIn(words: string, kind: NewsletterSectionKind, settings: Settings, parts: IssueParts): boolean {
+  if (kind === "from_blog") return hasSection(words, SECTION_WORDS.from_blog.label) || (!!parts.blog && words.includes(`](${linkUrl(parts.blog.url)})`));
+  if (kind !== "whats_new") return false;
+  return (
+    hasSection(words, settings.whatsNew.heading) ||
+    hasSection(words, DEFAULT_WHATS_NEW_HEADING) ||
+    parts.whatsNew.map((p) => sectionItems(p.markdown)).some((items) => !!items && words.includes(items))
+  );
+}
+
+/**
  * The issue when there is nothing to write an opening from: a headline and the sections, with the
  * opening left for a person. Words already on the hub stay as they are, and only a section that
- * isn't there yet is added after them, so generating again never takes away what someone wrote.
- * "" when there is nothing to put in it at all. Pure.
+ * isn't there yet is added after them, so generating again never takes away what someone wrote, puts
+ * a section in twice or says one that is there was left out. "" when there is nothing to put in it at
+ * all. Pure.
  */
 export function composeWithoutOpening(existing: string, headline: string, settings: Settings, parts: IssueParts, maxChars: number): ComposedIssue {
-  const words = existing.trim();
-  const heading: Record<Exclude<NewsletterSectionKind, "opening">, string> = { whats_new: settings.whatsNew.heading, from_blog: SECTION_WORDS.from_blog.label };
-  const blocks = blocksOf(settings, parts).filter((b) => b.kind === "opening" || !hasSection(words, heading[b.kind]));
-  if (!words && !blocks.length) return { body: "", leftOut: [...parts.missing] };
-  return fit(blocks, (bs) => joined(words || `# ${plain(headline)}`, bs), maxChars, parts.missing);
+  const words = existing.trim().replace(/\r\n/g, "\n");
+  const there = (["whats_new", "from_blog"] as const).filter((kind) => alreadyIn(words, kind, settings, parts));
+  const blocks = blocksOf(settings, parts).filter((b) => !there.some((kind) => kind === b.kind));
+  // Every gap's code starts with its section's kind (words.ts).
+  const missing = parts.missing.filter((gap) => !there.some((kind) => gap.startsWith(kind)));
+  if (!words && !blocks.length) return { body: "", leftOut: missing };
+  return fit(blocks, (bs) => joined(words || `# ${plain(headline)}`, bs), maxChars, missing);
 }

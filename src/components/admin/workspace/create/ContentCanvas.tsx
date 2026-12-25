@@ -49,6 +49,7 @@ import { EditModeView } from "@/components/admin/editor/EditModeView";
 import { isEditModeEnabled } from "@/lib/content/editor/flags";
 import { CitableChecklist } from "./blog/CitableChecklist";
 import { splitBlogTitle } from "./preview/contentPreviewHelpers";
+import { hubSaid } from "./hubSaid";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
@@ -1157,6 +1158,8 @@ export function ContentCanvas({
   const hubCn = hubNode ? cnOf(hubNode) : null;
   const hubHasBody = Boolean(hubCn?.body);
   const hubApproved = hubCn?.status === "approved";
+  // An issue of the brand's newsletter is only its hub: there is nothing after it to generate.
+  const hasRest = nodes.some((n) => cnOf(n).type !== "hub");
 
   async function genHub() {
     if (!hubCn) return;
@@ -1172,7 +1175,7 @@ export function ContentCanvas({
     if (citableBlog && hubCn.channel === "blog") await writeBlogHub(hubCn.id);
     else await generateOne(hubCn.id);
     setBusy(false);
-    setMsg("Hub drafted — review it, then approve to build the spokes.");
+    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest));
   }
 
   async function genRest() {
@@ -1377,7 +1380,7 @@ export function ContentCanvas({
           >
             {busy ? "Generating…" : "✨ Generate hub"}
           </button>
-        ) : (
+        ) : !hasRest ? null : (
           <button
             type="button"
             onClick={genRest}
@@ -1401,7 +1404,7 @@ export function ContentCanvas({
         </span>
         {blogBusy && blogNote ? (
           <span className="text-xs text-neutral-500">{blogNote.text}</span>
-        ) : !isSequence && hubHasBody && !hubApproved ? (
+        ) : !isSequence && hasRest && hubHasBody && !hubApproved ? (
           <span className="text-xs text-amber-600 dark:text-amber-400">
             Review &amp; approve the hub to generate the rest.
           </span>

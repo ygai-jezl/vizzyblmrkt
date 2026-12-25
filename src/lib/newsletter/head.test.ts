@@ -31,6 +31,19 @@ describe("an issue's headline", () => {
     expect(issueHead("")).toEqual({ head: "", headline: null, rest: "" });
   });
 
+  it("keeps the words above a section's heading, unless they are plainly a label", () => {
+    // "What's new" is the first section here, not the subject line.
+    for (const first of ["Big news this week", "**Big news this week**"]) expect(subject(`${first}\n\n## What's new\n\n- A thing`), first).toBe("Big news this week");
+    expect(issueHead("Big news this week\n\n## What's new\n\n- A thing").rest).toBe("Big news this week\n\n## What's new\n\n- A thing");
+    expect(subject("Acme weekly\n\n# Big news this week\n\nText.")).toBe("Big news this week");
+    expect(subject("ACME WEEKLY\n\n## Big news this week\n\nText.")).toBe("Big news this week");
+  });
+
+  it("keeps a # that is part of a name, and drops a heading's closing ones", () => {
+    expect(subject("# Our SDK now speaks C#\n\nText.")).toBe("Our SDK now speaks C#");
+    expect(subject("## Big news ##\n\nText.")).toBe("Big news");
+  });
+
   it("never reaches into the middle of the issue for one", () => {
     expect(issueHead("One\n\nTwo\n\nThree\n\nFour\n\n# Far down").headline).toBeNull();
     expect(subject(`# ${"long ".repeat(60)}`).length).toBeLessThanOrEqual(140);

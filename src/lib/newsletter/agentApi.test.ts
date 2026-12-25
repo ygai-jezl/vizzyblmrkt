@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { AGENT_WORDS, agentNewsletter } from "./agentApi";
 import { seedBrand, seedNewsletter } from "./testing/seed";
-import { ISSUE_GAP_WORDS } from "./words";
+import { GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS } from "./words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const ctxA = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_a" } as TenantContext;
@@ -61,7 +61,7 @@ describe("get_newsletter", () => {
         { kind: "from_blog", on: true },
       ],
       whatsNew: { heading: "Shipped", products: [{ id: "pcn_a", name: "Example App", ticked: true, whatsNewOn: true }] },
-      thisWeek: { week: "week of 21 Dec 2026", planId: "issue_2026-12-21", issue: { state: "none", leftOut: [], openingFrom: "No clippings yet, so the opening is yours to write. Save some first and it's written from them." }, send: null },
+      thisWeek: { week: "week of 21 Dec 2026", planId: "issue_2026-12-21", issue: { state: "none", leftOut: [], openingFrom: "No clippings with words in them yet, so the opening is yours to write. Save some first and it's written from them." }, send: null },
       lastSent: null,
     });
     expect(Object.keys(body.meanings as object).sort()).toEqual(["listPeople", "newsletterReach"]);
@@ -93,6 +93,7 @@ describe("get_newsletter", () => {
       snippet: "Hello.",
       holds: ["Opening"],
       leftOut: [ISSUE_GAP_WORDS.whats_new_none_approved, ISSUE_GAP_WORDS.from_blog_none_live],
+      leftOutNote: GENERATE_AGAIN_NOTE,
     });
     expect(body.sectionsNote).toBe(AGENT_WORDS.sections);
   });

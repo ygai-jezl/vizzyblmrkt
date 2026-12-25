@@ -92,17 +92,21 @@ export const SECTION_WORDS: Record<NewsletterSectionKind, { label: string; line:
  * happened comes before the first ":" or ".", which is all the small canvas card has room for.
  */
 export const ISSUE_GAP_WORDS = {
-  opening_no_clippings: "The opening is yours to write: there are no new clippings with words in them, and the issue has no brief. Write it in the issue, or save a clipping in the Scrapbook and generate again.",
+  opening_no_clippings: "The opening is yours to write: there were no new clippings with words in them, and the issue had no brief. Write it in the issue, or save a clipping in the Scrapbook and generate again.",
   opening_unreadable: "Your clippings couldn't be read just now, so the opening doesn't use them. Generate again to try once more.",
-  whats_new_no_product: "What's new was left out: no product is ticked in the newsletter's Settings.",
+  whats_new_no_product: "What's new was left out: no product was ticked in the newsletter's Settings.",
   whats_new_none_approved: "What's new was left out: no section was approved in the last 14 days. Approve one, then generate again.",
   whats_new_unreadable: "Some of What's new couldn't be read just now, so it may be missing from the issue. Generate again to try once more.",
   whats_new_too_long: "What's new was left out: it didn't fit in the issue. Make the opening shorter, then generate again.",
-  from_blog_none_live: "From the blog was left out: no article is marked live on your blog yet.",
+  from_blog_none_live: "From the blog was left out: no article was marked live on your blog yet.",
   from_blog_unreadable: "From the blog was left out: your articles couldn't be read just now. Generate again to try once more.",
   from_blog_too_long: "From the blog was left out: it didn't fit in the issue. Make the opening shorter, then generate again.",
   link_left_out: "A sentence was left out because its link had no address. Read the issue, and add the link if you want one.",
+  not_rewritten: "The issue wasn't written again: the writer didn't answer. Its words are as they were. Generate again to try once more.",
 } as const;
+
+/** Beside what was left out, since most of it is put right by generating again. */
+export const GENERATE_AGAIN_NOTE = "Generating again can rewrite the opening, so copy any changes of your own first.";
 
 /** The words on the newsletter's This week page. */
 export const THIS_WEEK_WORDS = {
@@ -135,12 +139,16 @@ export const THIS_WEEK_WORDS = {
   sectionsIn: "In this issue",
   sectionsOut: "Left out",
   changeInSettings: "Change them in Settings",
-  /** What the opening will be written from, before the issue is written. Null when the clippings can't be read. */
-  clippings(count: number | null, firstIssue: boolean): string {
+  /** What the opening will be written from, before the issue is written: `count` clippings with words in them, null when they can't be read, and the issue's brief when it has one. */
+  clippings(count: number | null, firstIssue: boolean, hasBrief: boolean): string {
     if (count === null) return "Your clippings couldn't be read just now. Reload the page to check them.";
-    if (count === 0) return firstIssue ? "No clippings yet, so the opening is yours to write. Save some first and it's written from them." : "No clippings since your last issue, so the opening is yours to write. Save some first and it's written from them.";
+    if (count === 0) {
+      const none = firstIssue ? "No clippings with words in them yet" : "No clippings with words in them since your last issue";
+      return hasBrief ? `${none}, so the opening is written from the issue's brief.` : `${none}, so the opening is yours to write. Save some first and it's written from them.`;
+    }
     const what = `${count} ${count === 1 ? "clipping" : "clippings"}`;
-    return firstIssue ? `The opening is written from your newest ${what}.` : `The opening is written from the ${what} saved since your last issue.`;
+    const from = firstIssue ? `your newest ${what}` : `the ${what} saved since your last issue`;
+    return `The opening is written from ${from}${hasBrief ? " and the issue's brief" : ""}.`;
   },
   /** Clippings the opening can't use, since YouGrow doesn't open a link or read a picture. */
   wordless(n: number): string {

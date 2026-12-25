@@ -9,7 +9,8 @@ import { CHANNELS, channelLabel, formatLabel } from "@/lib/content/channels";
 import { CORE_ANGLES, frameworkLabel } from "@/lib/content/frameworks";
 import { EMAIL_FRAMEWORKS } from "@/lib/content/emailFrameworks";
 import type { ContentNode } from "@/lib/types/contentPlan";
-import { warningTexts } from "@/lib/newsletter/gaps";
+import { openGaps, warningTexts } from "@/lib/newsletter/gaps";
+import { GENERATE_AGAIN_NOTE } from "@/lib/newsletter/words";
 import {
   SOCIAL_ASPECTS,
   SOCIAL_IMAGE_STYLES,
@@ -457,6 +458,7 @@ export function ContentNodeInspector({
           {warnings.map((w) => (
             <p key={w}>⚠ {w}</p>
           ))}
+          {node.body && openGaps(node).length ? <p>{GENERATE_AGAIN_NOTE}</p> : null}
         </div>
       ) : null}
 

@@ -7,6 +7,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import {
   CARD_WORDS,
   CREATE_WORDS,
+  GENERATE_AGAIN_NOTE,
   ISSUE_GAP_WORDS,
   LAUNCH_WORDS,
   PRODUCT_WORDS,
@@ -87,6 +88,8 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
       ISSUE_GAP_WORDS.opening_no_clippings,
       ISSUE_GAP_WORDS.from_blog_none_live,
       ISSUE_GAP_WORDS.link_left_out,
+      ISSUE_GAP_WORDS.not_rewritten,
+      GENERATE_AGAIN_NOTE,
     ]) {
       expect(text).toContain(quoted);
     }

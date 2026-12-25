@@ -535,6 +535,7 @@ export async function updateContentPlan(
                   distributionStatus: n.distributionStatus ?? null,
                   scheduledAt: n.scheduledAt ?? null,
                   aiDraft: n.aiDraft ?? null,
+                  ...(n.clippingsReadAt ? { clippingsReadAt: n.clippingsReadAt } : {}),
                   live: n.blog?.live,
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
@@ -557,6 +558,7 @@ export async function updateContentPlan(
             distributionStatus: ContentNode["distributionStatus"];
             scheduledAt: ContentNode["scheduledAt"];
             aiDraft: ContentNode["aiDraft"];
+            clippingsReadAt?: string;
             live: BlogArticleLive | null | undefined;
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
@@ -750,6 +752,7 @@ type NodeFieldsPatch = Partial<
       | "imageChart"
       | "blog"
       | "aiDraft"
+      | "clippingsReadAt"
     >
   >;
 

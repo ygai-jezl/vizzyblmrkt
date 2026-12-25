@@ -1,5 +1,5 @@
 import type { ContentNode } from "@/lib/types/contentPlan";
-import { splitBlogTitle, toPlain } from "@/components/admin/workspace/create/preview/contentPreviewHelpers";
+import { splitBlogTitle } from "@/components/admin/workspace/create/preview/contentPreviewHelpers";
 
 /**
  * The top of a newsletter hub: its headline, which is the subject line the send starts from, even
@@ -20,7 +20,8 @@ export interface IssueHead {
   rest: string;
 }
 
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
+/** Closing marks ("## Title ##") need a space before them, so a name such as C# keeps its own. */
+const HEADING = /^(#{1,6})\s+(.+?)(?:\s+#+)?$/;
 const BOLD_LINE = /^(?:\*\*([^*]+)\*\*|__([^_]+)__)$/;
 /** A bold line counts as a heading below every "#" one. */
 const BOLD_LEVEL = 7;
@@ -28,28 +29,43 @@ const BOLD_LEVEL = 7;
 const TOP_LINES = 4;
 const LABEL_CHARS = 60;
 
+/** A headline's words with no Markdown marks, "#" kept: by here it is part of a name. */
+const headlineWords = (s: string) =>
+  s
+    .replace(/`{1,3}/g, "")
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[>*_~]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /** A short line that doesn't end like a sentence or a greeting. */
 const isLabel = (line: string) => line.length <= LABEL_CHARS && !/[.,!?:;…]$/.test(line);
+/** THE SMALL LABEL: capitals only, which a headline or a first line hardly ever is. */
+const isCapitals = (words: string) => words === words.toUpperCase() && words !== words.toLowerCase();
 
 export function issueHead(body: string): IssueHead {
   const text = (body ?? "").replace(/\r\n/g, "\n");
   const lines = text.split("\n");
   let best: { at: number; level: number; words: string } | null = null;
   let read = 0;
+  // Whether every line so far is a label by its look alone.
+  let labelsAbove = true;
   for (let i = 0; i < lines.length && read < TOP_LINES; i++) {
     const line = lines[i]!.trim();
     if (!line) continue;
-    read++;
     const heading = HEADING.exec(line);
     const bold = heading ? null : BOLD_LINE.exec(line);
+    const words = headlineWords(heading ? heading[2]! : bold ? (bold[1] ?? bold[2])! : line);
     if (heading || bold) {
       const level = heading ? heading[1]!.length : BOLD_LEVEL;
-      const words = toPlain(heading ? heading[2]! : (bold![1] ?? bold![2])!);
-      if (words && (!best || level < best.level)) best = { at: i, level, words };
-      continue;
+      // Below other words only a title ("# ") is the headline, unless those words are plainly a
+      // label: "Big news this week" over "## What's new" is the headline, not a label above one.
+      if (words && (read === 0 || level === 1 || labelsAbove) && (!best || level < best.level)) best = { at: i, level, words };
     }
     // Ordinary words end the top: only a label may sit above the headline, and nothing below it counts.
-    if (best || !isLabel(line)) break;
+    else if (best || !isLabel(line)) break;
+    read++;
+    labelsAbove &&= isCapitals(words);
   }
   if (!best) return { head: "", headline: null, rest: text.trim() };
   return { head: lines.slice(0, best.at + 1).join("\n").trim(), headline: best.words, rest: lines.slice(best.at + 1).join("\n").trim() };

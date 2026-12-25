@@ -23,18 +23,42 @@ export function hasSection(body: string, heading: string): boolean {
   return !!want && body.split("\n").some((l) => headingOf(l) === want);
 }
 
+const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s/;
+/** A line that is only a link, as From the blog's is. */
+const LINK_ONLY = /^\[[^\]]*\]\([^)]*\)$/;
+
 /**
- * Whether there are words between the headline and the first section: the opening, once a person has
- * written it. It may start with a "##" of its own, told apart from a section's only when the caller
- * knows what this newsletter calls What's new.
+ * Whether the issue has an opening: words of its own outside the sections, once a person has written
+ * them. They may come before the first section, or after one, where Settings put the opening. After
+ * one there is no heading to go by, so it is a paragraph that follows the section's list or link. A
+ * "##" of its own is told apart from a section's only when the caller knows what this newsletter
+ * calls What's new.
  */
 function hasOpening(body: string, whatsNewHeading?: string): boolean {
-  const { rest } = issueHead(body);
-  if (!rest) return false;
-  const first = headingOf(rest.split("\n")[0]!);
-  if (first === null) return true;
-  if (whatsNewHeading === undefined) return false;
-  return ![whatsNewHeading, DEFAULT_WHATS_NEW_HEADING, SECTION_WORDS.from_blog.label].some((h) => plainLine(h).toLowerCase() === first);
+  const sections = [whatsNewHeading, DEFAULT_WHATS_NEW_HEADING, SECTION_WORDS.from_blog.label].flatMap((h) => (h === undefined ? [] : [plainLine(h).toLowerCase()]));
+  let inSection = false;
+  // Whether this section's list or link has been read, so a paragraph after it isn't its own.
+  let itemsRead = false;
+  let afterBlank = true;
+  for (const line of issueHead(body).rest.split("\n")) {
+    const text = line.trim();
+    if (!text) {
+      afterBlank = true;
+      continue;
+    }
+    const heading = headingOf(text);
+    if (heading !== null) {
+      if (whatsNewHeading !== undefined && !sections.includes(heading)) return true;
+      [inSection, itemsRead] = [true, false];
+    } else if (!inSection) return true;
+    // A product's name inside What's new: its own list comes next.
+    else if (/^#{1,6}\s/.test(text)) itemsRead = false;
+    else if (LIST_ITEM.test(line) || LINK_ONLY.test(text)) itemsRead = true;
+    // An indented line belongs to the item above it.
+    else if (itemsRead && afterBlank && !/^\s/.test(line)) return true;
+    afterBlank = false;
+  }
+  return false;
 }
 
 /** The hub's gaps still open: the one about a blank opening goes once a person has written it. */

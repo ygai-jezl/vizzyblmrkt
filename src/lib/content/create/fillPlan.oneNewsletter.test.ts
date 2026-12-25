@@ -141,6 +141,32 @@ describe("an issue of the brand's newsletter", () => {
     expect(node.body.startsWith(`${mine}\n\n## Shipped`)).toBe(true);
   });
 
+  it("keeps the words, who made them and what was left out when the writer doesn't answer", async () => {
+    const db = seeded();
+    const mine = "# My headline\n\nMy own opening.";
+    const hub = { brief: "Say hello.", body: mine, status: "approved", warnings: ["from_blog_none_live"] };
+    const p = plan(NL, "plan_1", { graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "Hub: Newsletter", position: { x: 0, y: 0 }, ...hub }], edges: [] } });
+    db.seed(`workspaces/${NL}/content_plans`, "plan_1", p);
+    const generate = vi.fn(async () => ({ body: "", placeholderValues: {}, status: "error" as const, warnings: ["generation_failed"], format: "newsletter" })) as unknown as typeof generateNode;
+    for (let i = 0; i < 2; i++) {
+      const r = await fillPlanNode(ctx, { workspace: { id: NL }, plan: p, nodeId: "hub" }, { db, generate, preferences: vi.fn(async () => []) });
+      expect(r).toMatchObject({ ok: true, node: { body: mine, status: "approved", warnings: ["from_blog_none_live", "not_rewritten"] } });
+    }
+    // A first try that fails has nothing to keep, and says so as any other piece does.
+    const blank = plan(NL, "plan_1", { graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "Hub: Newsletter", position: { x: 0, y: 0 }, brief: "Say hello." }], edges: [] } });
+    db.seed(`workspaces/${NL}/content_plans`, "plan_1", blank);
+    const r = await fillPlanNode(ctx, { workspace: { id: NL }, plan: blank, nodeId: "hub" }, { db, generate, preferences: vi.fn(async () => []) });
+    expect(r).toMatchObject({ ok: true, node: { body: "", status: "error", warnings: ["generation_failed"] } });
+  });
+
+  it("keeps when its clippings were read, for the next issue to start from", async () => {
+    const before = new Date().toISOString();
+    const { node } = await fill(seeded(), NL);
+    expect(node.clippingsReadAt! >= before).toBe(true);
+    expect((await fill(seeded(), NL, {})).node.clippingsReadAt).toBeTruthy();
+    expect((await fill(seeded(), "ws_other")).node.clippingsReadAt).toBeUndefined();
+  });
+
   it("names a section it left out next to the words it wrote", async () => {
     const db = seeded({ whatsNew: { productIds: ["pcn_other"] } });
     const { node } = await fill(db, NL);

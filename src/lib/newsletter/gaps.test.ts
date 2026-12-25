@@ -3,7 +3,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
 import { openGaps, sectionsIn, shortWarnings, warningTexts } from "./gaps";
 import { normalizeNewsletterSettings } from "./settings";
-import { ISSUE_GAP_WORDS } from "./words";
+import { GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS } from "./words";
 
 const settings = normalizeNewsletterSettings({ whatsNew: { productIds: ["pcn_app"], heading: "Shipped" } });
 const BLOG = "## From the blog\n\n[How we price](https://acme.example.com/blog/pricing)";
@@ -33,6 +33,16 @@ describe("what an issue holds", () => {
     expect(openGaps({ ...blank, body: `# Acme weekly\n\n${NEW}` }, "Shipped")).toContain("opening_no_clippings");
   });
 
+  it("finds an opening that comes after a section, where Settings can put it", () => {
+    const body = (after: string) => ({ body: `# Acme weekly\n\n${after}`, warnings: ["opening_no_clippings"] });
+    const written = [`${BLOG}\n\nHello, all.`, `${NEW}\n\nHello, all.\n\n${BLOG}`, "## What's new\n\n### App\n\n1. A thing\n\n### Shop\n\n- Another\n\nHello, all."];
+    for (const after of written) expect(openGaps(body(after), "Shipped"), after).toEqual([]);
+    // A section's own words aren't one: what comes before its list, a line under an item, or a link.
+    const blank = [`${BLOG}\n\n${NEW}`, "## Shipped\n\nThis week:\n\n- A thing\n  with a second line\n\n  and a third", "## Shipped\n\n### App\n\n- A thing\n\n### Shop\n\nNew here:\n\n- Another"];
+    for (const after of blank) expect(openGaps(body(after), "Shipped"), after).toEqual(["opening_no_clippings"]);
+    expect(openGaps(body(`${BLOG}\n\n## The story\n\nHello.`), "Shipped")).toEqual([]);
+  });
+
   it("shows an issue's warnings in plain words, and any other code as it was", () => {
     expect(warningTexts({ body: "", warnings: ["from_blog_none_live", "exceeds_x_length"] })).toEqual([ISSUE_GAP_WORDS.from_blog_none_live, "exceeds_x_length"]);
     expect(warningTexts({ body: "copy", warnings: ["generation_failed"] })).toEqual(["generation_failed"]);
@@ -41,7 +51,7 @@ describe("what an issue holds", () => {
   });
 
   it("words each one in house style, with the days What's new really allows", () => {
-    for (const t of Object.values(ISSUE_GAP_WORDS)) expect([...dashesIn(t), ...aiTellsIn(t)], t).toEqual([]);
+    for (const t of [...Object.values(ISSUE_GAP_WORDS), GENERATE_AGAIN_NOTE]) expect([...dashesIn(t), ...aiTellsIn(t)], t).toEqual([]);
     expect(ISSUE_GAP_WORDS.whats_new_none_approved).toContain(`${SECTION_FRESH_DAYS} days`);
   });
 });

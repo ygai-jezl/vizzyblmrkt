@@ -90,4 +90,17 @@ describe("an issue's sections", () => {
     expect(composeWithoutOpening(mine, "Acme weekly", settings, parts(), 10_000).body).toBe(`${mine}\n\n## Shipped\n\n- **CSV export**: Download any report.`);
     expect(composeWithoutOpening(mine, "Acme weekly", settings, parts(), mine.length)).toEqual({ body: mine, leftOut: ["whats_new_too_long"] });
   });
+
+  it("never puts a section in twice when its heading has changed, or says one that is there was left out", () => {
+    const settings = normalizeNewsletterSettings({ whatsNew: { productIds: ["pcn_app"], heading: "Shipped" } });
+    const first = composeWithoutOpening("", "Acme weekly", settings, parts(), 10_000).body;
+    const renamed = normalizeNewsletterSettings({ whatsNew: { productIds: ["pcn_app"], heading: "New this week" } });
+    expect(composeWithoutOpening(first, "Acme weekly", renamed, parts(), 10_000)).toEqual({ body: first, leftOut: [] });
+    const byHand = first.replace("## From the blog", "## Worth a read");
+    expect(composeWithoutOpening(byHand, "Acme weekly", settings, parts(), 10_000).body).toBe(byHand);
+    // This week nothing is new, but last time's sections are still in the issue.
+    const none: IssueParts = { whatsNew: [], blog: null, missing: ["whats_new_none_approved", "from_blog_unreadable"] };
+    expect(composeWithoutOpening(first, "Acme weekly", settings, none, 10_000)).toEqual({ body: first, leftOut: [] });
+    expect(composeWithoutOpening("# Mine\n\nHello.", "Acme weekly", settings, none, 10_000).leftOut).toEqual(none.missing);
+  });
 });

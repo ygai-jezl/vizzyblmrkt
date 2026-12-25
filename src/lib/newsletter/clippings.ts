@@ -1,5 +1,5 @@
 import { forTenant } from "@/lib/tenant";
-import { listRecentIdeaItems } from "@/lib/tenant/workspaceContent";
+import { getContentPlan, listRecentIdeaItems } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Broadcast } from "@/lib/types/broadcast";
 import type { IdeaItem } from "@/lib/types/ideaItem";
@@ -27,20 +27,30 @@ export interface IssueClippings {
   items: IdeaItem[];
   /** How many were passed over for being only a link or a picture. */
   wordless: number;
-  /** When the last issue's words were set to go, or null before a first issue. */
+  /** When the last issue read its own clippings, or null before a first issue. */
   since: string | null;
 }
 
-type SentIssue = Pick<Broadcast, "status" | "audienceMode" | "newsletterId" | "sourcePlanId" | "createdAt">;
+type SentIssue = Pick<Broadcast, "status" | "audienceMode" | "newsletterId" | "sourcePlanId" | "createdAt"> & Partial<Pick<Broadcast, "sentAt">>;
 
-/**
- * When the last other issue that went out was put together: when its broadcast was made, not when
- * it went, so a clipping saved while an issue waited for its time still makes the next one. Pure.
- */
-export function lastIssueAt(broadcasts: readonly SentIssue[], newsletterId: string, planId: string): string | null {
+/** The last other issue that went out, by when its broadcast was made. Pure. */
+export function lastIssueSent<T extends SentIssue>(broadcasts: readonly T[], newsletterId: string, planId: string): T | null {
   return broadcasts
     .filter((b) => b.audienceMode === "newsletter" && b.newsletterId === newsletterId && b.sourcePlanId !== planId && b.status === "sent" && b.createdAt)
-    .reduce<string | null>((newest, b) => (!newest || b.createdAt > newest ? b.createdAt : newest), null);
+    .reduce<T | null>((newest, b) => (!newest || b.createdAt > newest.createdAt ? b : newest), null);
+}
+
+/**
+ * Where the next issue's clippings start: when the last one read its own, kept on its hub as it was
+ * written, so a clipping saved between writing an issue and sending it still makes the next one. An
+ * issue with no such time (written by hand, or before it was kept), or generated again after it
+ * went, starts them at its broadcast instead.
+ */
+async function clippingsSince(ctx: TenantContext, last: SentIssue | null, newsletterId: string, db?: FirestoreLike): Promise<string | null> {
+  if (!last) return null;
+  const plan = last.sourcePlanId ? await getContentPlan(ctx, newsletterId, last.sourcePlanId, db) : null;
+  const readAt = plan?.graph.nodes.find((n) => n.type === "hub")?.clippingsReadAt;
+  return readAt && (!last.sentAt || readAt <= last.sentAt) ? readAt : last.createdAt;
 }
 
 /** Whether a clipping has words the writer can use. A title made from its link isn't one. Pure. */
@@ -55,7 +65,7 @@ export async function issueClippings(
   try {
     const broadcasts =
       args.broadcasts ?? (await forTenant(ctx, db).broadcasts.find({ where: [["newsletterId", "==", args.newsletterId]], limit: SENT_LOOKBACK }));
-    const since = lastIssueAt(broadcasts, args.newsletterId, args.planId);
+    const since = await clippingsSince(ctx, lastIssueSent(broadcasts, args.newsletterId, args.planId), args.newsletterId, db);
     const saved = await listRecentIdeaItems(ctx, args.newsletterId, { since, limit: LOOK }, db);
     const items = saved.filter(hasWords);
     return { items: items.slice(0, ISSUE_CLIPPINGS_MAX), wordless: saved.length - items.length, since };

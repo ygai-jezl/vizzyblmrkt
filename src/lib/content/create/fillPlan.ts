@@ -101,6 +101,8 @@ async function issueSetup(ctx: TenantContext, ws: WorkspaceBits, plan: ContentPl
   if (node.type !== "hub" || node.channel !== "newsletter" || !isOneNewsletterEnabled()) return null;
   const newsletter = await getBrandNewsletter(ctx, db);
   if (!newsletter || newsletter.id !== ws.id) return null;
+  // Before they are read, so one saved meanwhile makes the next issue instead of none.
+  const readAt = new Date().toISOString();
   const read = await issueClippings(ctx, { newsletterId: newsletter.id, planId: plan.id }, db);
   const clippings = read?.items ?? [];
   return {
@@ -108,6 +110,7 @@ async function issueSetup(ctx: TenantContext, ws: WorkspaceBits, plan: ContentPl
     settings: normalizeNewsletterSettings(newsletter.newsletter),
     clippings,
     unreadable: read === null,
+    readAt: read ? readAt : null,
     leaveOpening: !clippings.length && !node.brief?.trim() && !plan.scope.spark.trim(),
   };
 }
@@ -171,6 +174,15 @@ export async function fillPlanNode(
     ...(issue ? { issue: { newsletterName: issue.name, clippings: clippingsBlock(issue.clippings), titles: issue.clippings.map((c) => c.title).join(", ").slice(0, 1000) } } : {}),
   });
 
+  // An issue that couldn't be written again keeps the words it has, and who made them: only what
+  // happened is saved, so a writer that didn't answer never empties what a person may have edited.
+  if (issue && patch.status === "error" && node.body.trim()) {
+    const code: IssueGap = "not_rewritten";
+    const warnings = [...node.warnings.filter((w) => w !== code), code];
+    const kept = await updateContentPlanNode(ctx, ws.id, plan.id, nodeId, { warnings, made: { unstamped: "nothing_made" } }, deps.db);
+    return kept ? { ok: true, node: kept } : { ok: false, status: 404, error: "node_not_found" };
+  }
+
   // What made the words (LOOPS_ENABLED, learning loops step 5): the writer's stamp, under the
   // purpose it wrote with. A blog article that read what the team's edits taught before writing
   // (BLOG_EDITS_LEARNING_ENABLED) brings that read's stamp; for every other piece nothing learns
@@ -231,6 +243,8 @@ export async function fillPlanNode(
         // Vizzy's draft of a LinkedIn or X post, kept beside the text a person will edit.
         ...(aiDraft ? { aiDraft } : {}),
         ...(tracksSection ? { whatsNewDraftId: withSection && section ? section.draftId : null } : {}),
+        // The next issue's clippings start after the ones read for this one.
+        ...(composed?.body && issue?.readAt ? { clippingsReadAt: issue.readAt } : {}),
         made,
       },
       deps.db,

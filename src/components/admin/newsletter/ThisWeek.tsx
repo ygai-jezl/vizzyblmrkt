@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { IssueBroadcastView, ThisWeekView } from "@/lib/newsletter/thisWeek";
-import { CARD_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS as W, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { CARD_WORDS, GENERATE_AGAIN_NOTE, SETTINGS_WORDS, THIS_WEEK_WORDS as W, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { WhatsNewCard } from "@/components/admin/whatsNew/WhatsNewCard";
 
 /**
@@ -165,7 +165,7 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
 
         {view.clippings ? (
           <div className="space-y-1 text-xs text-neutral-500">
-            <p>{W.clippings(view.clippings.count, view.clippings.firstIssue)}</p>
+            <p>{W.clippings(view.clippings.count, view.clippings.firstIssue, view.clippings.hasBrief)}</p>
             {view.clippings.wordless ? <p>{W.wordless(view.clippings.wordless)}</p> : null}
             <Link href={`/admin/workspace/${view.newsletter.id}/curate/idea-board`} className="underline">
               {W.openScrapbook}
@@ -265,6 +265,7 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
               {view.leftOut.map((t) => (
                 <p key={t}>{t}</p>
               ))}
+              <p>{GENERATE_AGAIN_NOTE}</p>
             </div>
           ) : null}
           {!written ? <p className="text-xs text-neutral-500">{W.sectionsNote}</p> : null}

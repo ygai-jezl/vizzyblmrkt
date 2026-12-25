@@ -5,7 +5,7 @@ import { isOneNewsletterEnabled } from "./flags";
 import { getNewsletter, type ApiResult, type NewsletterApiDeps, type NewsletterView } from "./adminApi";
 import { reachOf } from "./form";
 import { loadThisWeek } from "./thisWeek";
-import { SECTION_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
+import { GENERATE_AGAIN_NOTE, SECTION_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
 
 /**
  * Vizzy's get_newsletter (Work task 57), behind /api/agent/newsletter: the brand's one newsletter,
@@ -76,7 +76,8 @@ export async function agentNewsletter(ctx: TenantContext, deps: NewsletterApiDep
             state: week.issue.kind,
             ...(week.issue.kind === "written" ? { subject: week.issue.subject, snippet: week.issue.snippet, holds: week.chips } : {}),
             leftOut: week.leftOut,
-            ...(week.clippings ? { openingFrom: THIS_WEEK_WORDS.clippings(week.clippings.count, week.clippings.firstIssue) } : {}),
+            ...(week.leftOut.length ? { leftOutNote: GENERATE_AGAIN_NOTE } : {}),
+            ...(week.clippings ? { openingFrom: THIS_WEEK_WORDS.clippings(week.clippings.count, week.clippings.firstIssue, week.clippings.hasBrief) } : {}),
           },
           send: week.broadcast
             ? {

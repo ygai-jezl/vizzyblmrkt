@@ -15,6 +15,9 @@ const list = (parts: readonly string[]) => (parts.length < 2 ? (parts[0] ?? "") 
 export const CLOSED_MONTHS = [6, 12, 24] as const;
 export type ClosedMonths = (typeof CLOSED_MONTHS)[number];
 
+/** How long a firm stays on A person at each firm after it was added, in days. */
+export const FOUND_DAYS = 30;
+
 export const FIND_WORDS = {
   button: "Find investors",
   connect: "Connect",
@@ -44,6 +47,23 @@ export const FIND_WORDS = {
   openCompanies: "Open Companies",
   pasteAList: "Paste a list",
   close: "Close",
+  // A person at each firm (RAISE_FOUND_FIRMS_ENABLED).
+  addPeople: "Add a person at each",
+  atEach: "A person at each firm",
+  loading: "Loading…",
+  lookOnLinkedIn: "Look on LinkedIn",
+  firstName: "First name",
+  lastName: "Last name",
+  reach: "LinkedIn page or work email",
+  addToBoard: "Add to the board",
+  adding: "Adding…",
+  putOnBoard: "Put them on the board",
+  someoneElse: "Add someone else",
+  onBoard: "On the board",
+  draftIntro: "Draft an intro",
+  openPage: "Open their page",
+  showMore: "Show more",
+  allDone: "Every firm you added has someone on the board.",
 } as const;
 
 /** Why a search, a review or Not for us didn't work, by code, where the connection has no words of its own. */
@@ -57,6 +77,18 @@ export const FIND_MESSAGES = {
   firms_gone: "The firms you ticked aren't in the tool's answer any more. Search again.",
   all_here: "Every firm you ticked is already in Companies.",
   too_large: "Those firms hold too much for one card. Tick fewer, then review them again.",
+  // A person at each firm (RAISE_FOUND_FIRMS_ENABLED).
+  firms_not_loaded: "The firms you added didn't load. Close this and open it again.",
+  firm_gone: "That firm isn't in Companies any more. Close this and open it again.",
+  name_needed: "Add their first name.",
+  reach_needed: "Add their LinkedIn page or work email.",
+  bad_reach: "That isn't a LinkedIn page or an email address. A page looks like linkedin.com/in/jo-example.",
+  company_page: "That's the firm's page. Add the person's own, such as linkedin.com/in/jo-example, or their work email.",
+  person_gone: "They aren't in People any more. Close this and open it again.",
+  not_in_everyone: "They aren't in Everyone any more, so the board can't show them. Open their page to see why.",
+  board_changed: "Your board's stages changed just now. Try again.",
+  not_placed: "They're in People, but didn't go on the board. Try Put them on the board.",
+  slow_down: "That's a lot of people at once. Wait a minute, then try again.",
   failed: "That didn't work. Try again.",
 } as const;
 export type FindMessage = keyof typeof FIND_MESSAGES;
@@ -131,10 +163,38 @@ export const foundSource = (tool: string, day: string) => `${tool} on ${dayWords
 export const NEXT_LINE =
   "Next: a person at each firm. The board shows people, so a firm appears there once you add a partner. Open its profile to see who that is, then paste their LinkedIn page or work email.";
 
+/** On the board, while firms added from a search have nobody on it: "3 firms you added have nobody on the board yet." */
+export const nobodyLine = (n: number) => `${plural(n, "firm", "firms")} you added ${n === 1 ? "has" : "have"} nobody on the board yet.`;
+
+/** Under the list's title: where they start, and who writes to them. */
+export const startLine = (stage: string) => `They start in ${stage}. YouGrow never emails them: you send the first message yourself.`;
+
+/** Someone already in People at the firm, offered first. */
+export const worksThere = (name: string) => `${name} is in People and works there.`;
+export const moreThere = (n: number) => `${plural(n, "more person", "more people")} there ${n === 1 ? "is" : "are"} in People.`;
+
+/** After an add: new to People, already in People, or already on the board. */
+export type AtFirmOutcome = "added" | "placed" | "here";
+export const placedLine = (outcome: AtFirmOutcome, name: string, stage: string) =>
+  outcome === "added" ? `${name} starts in ${stage}.` : outcome === "placed" ? `${name} was already in People. They start in ${stage}.` : `${name} was already on the board, in ${stage}.`;
+
+/** Someone in People who is linked to another company: nothing is changed. */
+export const elsewhereLine = (name: string, firm: string | null, stageField: string) =>
+  `${name} is already in People, at ${firm ?? "another company"}. Nothing was changed. To put them on the board, set ${stageField} on their page.`;
+
+/** How many firms the list shows of those that wait. */
+export const showingFirms = (shown: number, of: number) => `Showing ${shown.toLocaleString("en-GB")} of ${plural(of, "firm", "firms")}.`;
+
+/** On someone added there, after who added them and when: ", at a firm found with Fund Finder on 24 Dec 2026". */
+export const atFirmFound = (source: string) => `, at a firm found with ${source}`;
+
 /** What Vizzy's tool says where the panel's own words don't fit a chat. */
 export const FIND_AGENT = {
   noneConnected: "No tool that finds investors is connected. An admin can connect one from the board on People › Investors.",
   notYours: "Only an admin can find investors, so I can't search for you.",
+  needsNone: `Every firm added from a search in the last ${FOUND_DAYS} days has someone on the board.`,
+  needsHow: "Add a person at each, on the board on People › Investors, takes a first name and their LinkedIn page or work email.",
+  needsNoBoard: "This brand has no investor board, so no firm is waiting for a person.",
 } as const;
 
 /** A filter Vizzy named that the tool doesn't take: "Fund Finder has no stage called growth. Pick one from choices." */
@@ -171,6 +231,19 @@ export const ALL_FIND_STRINGS: readonly string[] = [
   goneLine(["Larch Capital", "Teal Ventures", "Moss Partners", "Fern Fund"]),
   foundSource("Fund Finder", "2026-12-24"),
   NEXT_LINE,
+  nobodyLine(1),
+  nobodyLine(3),
+  startLine("Research"),
+  worksThere("Jo Example"),
+  moreThere(1),
+  moreThere(2),
+  placedLine("added", "Jo Example", "Research"),
+  placedLine("placed", "Jo Example", "Research"),
+  placedLine("here", "Jo Example", "Contacted"),
+  elsewhereLine("Jo Example", "Teal Ventures", "Stage"),
+  elsewhereLine("Jo Example", null, "Stage"),
+  showingFirms(10, 35),
+  `Added by hand by Jo Example on 25 Dec 2026${atFirmFound("Fund Finder on 24 Dec 2026")}.`,
   ...Object.values(FIND_AGENT),
   noChoiceLine("Fund Finder", "stage", "growth"),
   cantFilterLine("Fund Finder", "sector"),

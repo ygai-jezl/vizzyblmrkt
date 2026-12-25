@@ -187,19 +187,27 @@ export async function searchInvestors(ctx: TenantContext, actor: ConnectorActor,
   return { ok: true, status: 200, value: { ...r.value, firms } };
 }
 
+/** The columns a firm's own page reads back (foundFirms.ts), so both ask for the same fields. */
+export const FIRM_COLUMNS = {
+  place: { header: "Headquarters", type: "text" },
+  investsAt: { header: "Invests at", type: "multi_select" },
+  profile: { header: "Profile page", type: "link" },
+} as const;
+
 /** The card's columns, in order. Each names what a brand would call it, so a field it has is used. */
 function columnsFor(find: McpFind): ToolColumn[] {
+  const { place, investsAt, profile } = FIRM_COLUMNS;
   return [
     { header: "Firm" },
     { header: "Website" },
-    { header: "Headquarters", kind: { type: "text" } },
+    { header: place.header, kind: { type: place.type } },
     // Every stage the tool knows is an option from the first add, so a later one never needs a second field.
-    { header: "Invests at", kind: { type: "multi_select", options: (find.filters.stage?.choices ?? []).map((c) => c.label) } },
+    { header: investsAt.header, kind: { type: investsAt.type, options: (find.filters.stage?.choices ?? []).map((c) => c.label) } },
     // More sectors than a field has room for options, so they are words.
     { header: "Sectors", kind: { type: "text" } },
     { header: "Fund size", kind: { type: "text" } },
     { header: "Last close", kind: { type: "date" } },
-    { header: "Profile page", kind: { type: "link" } },
+    { header: profile.header, kind: { type: profile.type } },
   ];
 }
 

@@ -266,6 +266,14 @@ describe("loadPersonTimeline", () => {
     expect(page.entries[0]).toMatchObject({ kind: "created", at: iso(T0 + 6 * DAY) });
   });
 
+  it("shows being added at a firm a tool found, by whom and where the firm came from", async () => {
+    const { db } = await world();
+    const nia = { email: "nia@fernhill-plants.test", phone: null, firstName: "Nia", lastName: null, linkedin: null, fields: {}, via: "form", agreed: null, draftId: null } as const;
+    await addPerson(ctx, { ...nia, companyId: "co_0123456789abcdef", source: "Fund Finder on 24 Dec 2026" }, { db, nowIso: iso(T0 + 6 * DAY) });
+    const page = (await loadPersonTimeline(ctx, personIdOf(TENANT_ID, "nia@fernhill-plants.test"), { db, lookup }))!;
+    expect(page.entries.map((e) => [e.text, e.detail])).toEqual([["Added by hand", "By Alex Morgan, at a firm found with Fund Finder on 24 Dec 2026"]]);
+  });
+
   it("shows a withdrawal, with who recorded it and their note", async () => {
     const { db } = await world();
     const sam = parseNewPerson({ email: "sam@labs.test", agreed: { how: "in_person" } });

@@ -31,6 +31,7 @@ import {
   checkBox,
   columnChip,
   dismissList,
+  firmsOn,
   kindWord,
   noteLines,
   notAdded,
@@ -56,7 +57,8 @@ import {
  * With `batchId` (Review's link or Vizzy's card, ?paste=) it opens on that waiting list, where the
  * rows left out aren't kept, so it says only how many there were. `openPublicList` opens Start
  * from a public list, as a board with no investors yet does. `onAdded` runs once people were
- * added, when the sheet closes, so the lists behind it reload.
+ * added, when the sheet closes, so the lists behind it reload: it is given the web addresses of the
+ * firms on the list, which are in Companies now.
  *
  * A list a connected tool made (view.tool, src/lib/raise/find/) is the same card under its own title,
  * and its last screen says where the firms went and what comes next: `onNext` opens it.
@@ -85,7 +87,7 @@ export function PasteListSheet({
 }: {
   open: boolean;
   onClose: () => void;
-  onAdded?: () => void;
+  onAdded?: (firms: string[]) => void;
   /** After adding firms a tool found: Open Companies, or Paste a list. Without it the last screen has only Done. */
   onNext?: (next: "companies" | "paste") => void;
   /** Said over the list it opens on: firms ticked that the tool no longer gives. */
@@ -124,7 +126,8 @@ export function PasteListSheet({
   const [clash, setClash] = useState<string[]>([]);
   /** The rows being read, for the working line; counted in the browser with the same reader. */
   const [readingRows, setReadingRows] = useState<number | undefined>(undefined);
-  const added = useRef(false);
+  /** Once added: the firms on the list, by web address, for onAdded. */
+  const added = useRef<string[] | null>(null);
 
   useEffect(() => {
     if (!open || !listsOn || target || lists) return;
@@ -162,8 +165,8 @@ export function PasteListSheet({
   };
 
   const leave = (then: () => void) => {
-    if (added.current) onAdded?.();
-    added.current = false;
+    if (added.current) onAdded?.(added.current);
+    added.current = null;
     startAgain();
     setSource("");
     then();
@@ -202,7 +205,7 @@ export function PasteListSheet({
     const r = await addList(view.id, view.rev, choices && view.keep ? choicesToSend(view.keep, choices) : undefined);
     setClash(r.data?.error === "name_taken" ? (r.data.items ?? []) : []);
     if (r.ok && r.data.added) {
-      added.current = true;
+      added.current = firmsOn(view);
       setResult(r.data);
       return setPhase("done");
     }

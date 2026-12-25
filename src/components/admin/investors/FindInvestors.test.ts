@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIND_MESSAGES, FIND_WORDS, stageFromDeck, suggestLine, tickLabel } from "@/lib/raise/find/words";
-import { askOf, firmLines, namesOf, startPicks, type FindRow, type FindTool } from "./findApi";
+import { askOf, firmLines, markHere, namesOf, startPicks, type FindRow, type FindTool } from "./findApi";
 import type { BoardAnswer } from "./investorsApi";
 
 // Find investors on the board: the line before a tool is connected, the button and panel after.
@@ -99,6 +99,8 @@ const show = async (onFound?: (id: string, notice: string | null) => void) => {
   root = createRoot(host);
   await act(async () => root!.render(createElement(InvestorBoard, { onPaste: () => {}, onFound })));
 };
+/** A list with these firms was added, as People tells the board. */
+const wasAdded = (firms: string[]) => act(async () => root!.render(createElement(InvestorBoard, { onPaste: () => {}, onFound: () => {}, addedFirms: firms })));
 const text = () => host.textContent ?? "";
 const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
 const press = async (name: string) => {
@@ -209,6 +211,26 @@ describe("the panel", () => {
     expect(tick("Larch Capital").checked).toBe(true);
   });
 
+  it("keeps the search once firms are added: they are in Companies now, the others can still be picked", async () => {
+    await show(() => {});
+    await press(FIND_WORDS.button);
+    await press(FIND_WORDS.search);
+    await act(async () => tick("Larch Capital").click());
+    await act(async () => tick("Teal Ventures").click());
+    const loads = asked("/api/admin/raise/pipeline/board").length;
+    await wasAdded(["larch-capital.example"]);
+    expect([tick("Larch Capital").checked, tick("Larch Capital").disabled]).toEqual([false, true]);
+    expect([tick("Teal Ventures").checked, tick("Teal Ventures").disabled]).toEqual([true, false]);
+    expect(text().split(FIND_WORDS.here)).toHaveLength(3);
+    expect(button("Review 1 firm")?.disabled).toBe(false);
+    // The board itself loads again, and nothing else is asked of the tool.
+    expect(asked("/api/admin/raise/pipeline/board")).toHaveLength(loads + 1);
+    expect(asked("/api/admin/raise/investors/search")).toHaveLength(1);
+    // A new search says for itself which firms are here, whatever was added before.
+    await press(FIND_WORDS.search);
+    expect(tick("Larch Capital").disabled).toBe(false);
+  });
+
   it("shows the connection's own words when it refuses, and clears what it found before", async () => {
     await show(() => {});
     await press(FIND_WORDS.button);
@@ -277,5 +299,10 @@ describe("the panel's helpers", () => {
     expect(firmLines({ country: null, stages: [], size: null, sizeKind: null, lastClose: null, sectors: [] })).toEqual({ place: "", fund: "" });
     expect(firmLines(LARCH).place).toBe("Denmark · Pre-seed, Seed");
     expect(namesOf([LARCH], ["larch-capital.example", "gone.example"])).toEqual(["Larch Capital", "gone.example"]);
+  });
+
+  it("marks only the firms added, and leaves what already couldn't be picked as it was", () => {
+    const again = firm("Larch Capital Fund II", "larch-capital.example", { blocked: "repeat" });
+    expect(markHere([LARCH, again, TEAL, OAK], ["larch-capital.example"]).map((f) => f.blocked)).toEqual(["here", "repeat", null, "no_site"]);
   });
 });

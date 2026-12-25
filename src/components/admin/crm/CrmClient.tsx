@@ -146,8 +146,11 @@ export function CrmClient({
   const [pasting, setPasting] = useState<{ batchId: string | null; openPublicList?: boolean; fromBoard?: boolean; notice?: string | null } | null>(
     canPaste && pasteBatchId ? { batchId: pasteBatchId } : null,
   );
-  /** Bumped once a pasted list is added, so People and Companies load again. */
-  const [added, setAdded] = useState(0);
+  /**
+   * `times` is bumped once a pasted list is added, so People and Companies load again. `firms` are the
+   * ones on that list: the board stays as it is, with an open search for investors, and marks them.
+   */
+  const [{ times: added, firms: addedFirms }, setAdded] = useState<{ times: number; firms: readonly string[] }>({ times: 0, firms: [] });
   // Review's link or Vizzy's card while the page is already open.
   useEffect(() => {
     if (canPaste && pasteBatchId) setPasting({ batchId: pasteBatchId });
@@ -226,7 +229,7 @@ export function CrmClient({
           notice={pasting.notice ?? null}
           onNext={afterTool}
           onClose={closePaste}
-          onAdded={() => setAdded((n) => n + 1)}
+          onAdded={(firms) => setAdded((a) => ({ times: a.times + 1, firms }))}
           listsOn={!!lists}
         />
       ) : null}
@@ -258,7 +261,7 @@ export function CrmClient({
         <ListsIndex key={`lists:${added}`} investors={investors} raiseOn={lists.raiseOn} openNew={lists.openNew} draftId={lists.draftId ?? null} />
       ) : tab === "investors" && investors ? (
         <InvestorBoard
-          key={`investors:${added}`}
+          addedFirms={addedFirms}
           onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList, fromBoard: true }) : undefined}
           onFound={canPaste && canFind ? (batchId, notice) => setPasting({ batchId, notice }) : undefined}
         />

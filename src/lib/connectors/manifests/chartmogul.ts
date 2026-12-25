@@ -10,20 +10,22 @@ import type { ConnectorManifestInput } from "../manifest";
  *   as the user name of a Basic sign in with no password (dev.chartmogul.com/docs/authentication).
  *   A key reads one account, which GET /v1/account names, so nothing else is typed. ChartMogul runs
  *   an MCP server too, signed in to with a login: a key is used instead, as it can be made to only
- *   read.
+ *   read. ChartMogul removes a person's keys when they are deactivated or moved to its Lite role, and
+ *   a key sees what its person sees, so the steps ask for someone who sees revenue and will stay.
  * - Three things are read, each settings or totals: /v1/account (the account's id, name, currency
  *   and time zone), /v1/metrics/all (one row of totals a day or a month) and
  *   /v2/metrics/net_mrr_retention (net retention by month). Never a customer, a subscription or an
  *   invoice, and nothing is written.
  * - What each number counts, as ChartMogul defines it (dev.chartmogul.com/reference/metrics/all):
  *   mrr adds up active and past due subscriptions, arr is the annual run rate as at the end of the
- *   period (ChartMogul's own figure: YouGrow never multiplies a month by 12), customers are its
- *   active customers at the end of the period, customer-churn-rate is the share of the customers a
- *   month started with who left in it, and YoY_net_mrr_retention covers the 12 months to a month's
- *   end.
- * - Amounts are whole cents of the account's currency, which only /v1/account names. ChartMogul
- *   doesn't say what a cent is in a currency with none (yen) or with three decimal places, so there
- *   the amounts are left out with a note rather than read 100 times out.
+ *   period (ChartMogul's own mrr times 12: shown as it gives it, never worked out here), customers
+ *   are its active customers at the end of the period, customer-churn-rate is the share of the
+ *   customers a month started with who left in it, and YoY_net_mrr_retention covers the 12 months to
+ *   a month's end, with customers who came back counted in.
+ * - Amounts are whole cents of the account's currency, which only /v1/account names, to divide by
+ *   100, with no exception named. No real account in a currency with no cents (yen) or with three
+ *   decimal places has been read yet, so there the amounts are left out with a note rather than risk
+ *   a figure 100 times out.
  * - Days and months are the account's own, in its time zone, so no stream has a fixed timeZone: the
  *   hook works out the last finished day there and each answer names the zone.
  * - Limits: ChartMogul allows 40 requests a second. A read is two requests by day (the account, the
@@ -43,9 +45,9 @@ export const chartmogulManifest: ConnectorManifestInput = {
   // Its own icon goes in public/marks once the owner of this copy's code has the file: three tests stay red until then.
   initials: "CM",
   home: "https://app.chartmogul.com/",
-  summary: "Recurring revenue, paying customers, churn and net retention, read when a deck or Vizzy asks.",
+  summary: "Recurring revenue and paying customers, with churn and net retention by month, read when a deck or Vizzy asks.",
   // Nothing here has met a real account yet: the first brand that connects one confirms the numbers,
-  // and what ChartMogul's pages leave unsaid (amounts in yen, accounts under a year old).
+  // and what is left out until then (amounts in yen, accounts under a year old).
   beta: "It was built from ChartMogul's own documentation and not yet tried with a real account.",
   category: "payments",
   publisher: "yougrow",
@@ -68,7 +70,8 @@ export const chartmogulManifest: ConnectorManifestInput = {
       auth: { field: "apiKey", scheme: "Basic" },
       permissions: [READ_ONLY],
       steps: [
-        "In ChartMogul, open Settings, Your Account, then API Keys.",
+        "Sign in to ChartMogul as someone who sees the revenue reports and will stay on the account. Their key stops working when they leave.",
+        "Open Settings, Your Account, then API Keys.",
         "Add an API key and set its access level to Read-only, so the key can't change anything.",
         "Copy the key, paste it here and press Connect.",
       ],
@@ -88,9 +91,9 @@ export const chartmogulManifest: ConnectorManifestInput = {
   shares: [
     {
       what: "Recurring revenue, paying customers, churn and net retention",
-      detail: "totals by day and month, in your account's currency",
+      detail: "totals by day or month in your account's currency, with churn and net retention by month only",
       direction: "read",
-      where: "Read live when a deck, an investor update or Vizzy asks. A deck or an update keeps only the totals it shows.",
+      where: "Read live when a deck, an update or Vizzy asks, and last month's when you connect or press Check. A deck or an update keeps only the totals it shows.",
       needs: [READ_ONLY],
     },
     {
@@ -136,5 +139,5 @@ export const chartmogulManifest: ConnectorManifestInput = {
   uses: ["vizzy.read", "signals.revenue"],
   hooks: { live: "chartmogul.metrics" },
   planNeeded: "Check in ChartMogul that your plan includes it and hasn't passed its limit, then connect again.",
-  disconnect: "Disconnecting deletes the key YouGrow keeps. YouGrow doesn't cancel it in ChartMogul, so delete it there too, under Settings, Your Account, then API Keys.",
+  disconnect: "Disconnecting deletes the key YouGrow keeps. YouGrow doesn't cancel it in ChartMogul, so delete it there too, under Settings, Your Account, then API Keys. For a key someone else made, an Owner or Admin opens Settings, Security & Access, then Team API Keys.",
 };

@@ -76,6 +76,21 @@ describe("the ChartMogul manifest", () => {
     expect(never).toContain("never reads a customer, a subscription or an invoice, and never changes anything in ChartMogul");
   });
 
+  it("asks for a key from someone who sees revenue and will stay, and says who can delete another person's", () => {
+    const { steps } = manifest.connect[0] as { steps: string[] };
+    expect(steps[0]).toBe("Sign in to ChartMogul as someone who sees the revenue reports and will stay on the account. Their key stops working when they leave.");
+    expect(steps.join(" ")).toContain("set its access level to Read-only");
+    expect(manifest.disconnect).toContain("For a key someone else made, an Owner or Admin opens Settings, Security & Access, then Team API Keys.");
+  });
+
+  it("says churn and net retention come by month only, and that connecting reads last month's totals", () => {
+    // Read by month waits on a switch of its own, so neither line promises them a day at a time.
+    expect(manifest.summary).toContain("with churn and net retention by month");
+    const totals = manifest.shares.find((s) => s.what.startsWith("Recurring revenue"))!;
+    expect(totals.detail).toContain("churn and net retention by month only");
+    expect(totals.where).toContain("last month's when you connect or press Check");
+  });
+
   it("keeps the same floor under a share as a deck does", () => {
     expect(RETENTION_BASE).toBe(SMALL_BASE);
   });

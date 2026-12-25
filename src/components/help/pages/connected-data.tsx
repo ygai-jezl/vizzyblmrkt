@@ -307,8 +307,9 @@ export default function ConnectedDataHelp({
               <li>
                 From ChartMogul, your monthly and annual recurring revenue and paying customers, for the Raise kit&apos;s decks. Where
                 your copy reads ChartMogul by month, each month also gives its customer churn, and your net revenue retention over the
-                12 months to its end. Amounts in a currency without two decimal places, such as yen, are left out, because ChartMogul
-                doesn&apos;t say how it writes them.
+                12 months to its end. Its annual recurring revenue is its monthly figure times 12, not what customers have signed for
+                a year. Amounts in a currency without two decimal places, such as yen, are left out, because they haven&apos;t been
+                checked against a real ChartMogul account yet.
               </li>
             ) : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
@@ -612,7 +613,7 @@ export default function ConnectedDataHelp({
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token
               ? [
-                  [tokenRefusedMessage(c.name, "connected", connectorsChat), "Make a new token with the same permissions, then press Reconnect on Connected and paste it."],
+                  [tokenRefusedMessage(c.name, "connected", connectorsChat), `Make a new token with the same permissions, then press Reconnect on Connected and paste it.${c.id === "chartmogul" ? " A ChartMogul key stops when the person who made it leaves, and is turned down when they can't see the revenue reports, so have someone who sees them and will stay make the new one." : ""}`],
                   [tokenRefusedMessage(c.name, "connecting", connectorsChat), "Copy the token again with nothing cut off, or make a new one with the permissions in the steps above."],
                   ...(c.token.kind === "key"
                     ? ([

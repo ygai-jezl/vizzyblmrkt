@@ -477,17 +477,20 @@ def test_counts_a_read_by_month_to_the_last_finished_month_as_the_app_does(monke
     assert len(_reads(calls)) == 1
 
 
-def test_tells_vizzy_how_to_read_by_month_and_names_stripe():
+def test_tells_vizzy_how_to_read_by_month_and_names_the_tools_read_by_month():
     from root_agent_pkg.tools import connectors as tools
 
-    assert "Stripe" in (tools.list_connections.__doc__ or "")
+    assert "Stripe, ChartMogul" in (tools.list_connections.__doc__ or "")
     live = tools.read_connected_live.__doc__ or ""
     assert '"month"' in live and "13 whole months" in live
-    # What a month row is: keyed by the month's first day; a total for payments, where a level stood at the month's end.
+    # What a month row is: keyed by the month's first day; a total for payments, where a level stood at the
+    # month's end, one month's share for churn, and the 12 months to its end for net revenue retention.
     flat = " ".join(live.split())
     assert "In a read by month each row's `day` is the first day of its month" in flat
     assert "that month's total for payments taken" in flat
-    assert "where monthly recurring revenue or paying customers stood at the month's end" in flat
+    assert "where recurring revenue (monthly or annual) or paying customers stood at the month's end" in flat
+    assert "the share of customers who left in that month for churn" in flat
+    assert "the 12 months to its end for net revenue retention" in flat
     # The last month named may still be running ("each month this year"): the app reads to the last finished one.
     assert "even when the last is still running" in flat
     assert "`period.words` says which months were read" in flat

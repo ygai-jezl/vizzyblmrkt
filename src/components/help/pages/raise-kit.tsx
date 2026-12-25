@@ -275,6 +275,10 @@ export default function RaiseKitHelp({
               under a year old has none yet. Until then the figure stays out, and YouGrow says why when you add it.
             </li>
             <li>
+              Annual recurring revenue from ChartMogul is your monthly recurring revenue times 12, not what customers have signed
+              for a year. If you count contracts instead, add your own figure with <strong>{NUMBER_DIALOG.typed}</strong>.
+            </li>
+            <li>
               When two connected tools give the same number, such as Stripe and ChartMogul for monthly recurring revenue, a new deck
               takes it from one that is working, then from the one that gives the most of what decks ask for, so figures side by
               side come from one place. A number already on a slide keeps its tool, and another figure of it on that deck comes from

@@ -786,6 +786,9 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
   it("says a level read by month is each month's figure at that month's end, and off as before", () => {
     expect(numberTell("payingCustomers", "month")).toBe("Counts customers paying at each month's end: not people, users or teams.");
     expect(numberTell("mrr", "month")).toBe("An amount of money each month from subscriptions or retainers, as it stood at each month's end: not a count.");
+    // ARR is a tool's run rate or what a brand typed: its words hold for both, and the writer never works one out.
+    expect(numberTell("arr", "month")).toBe("An amount of money a year, as its source states it at each month's end, not money already earned: never work one out as one month times 12.");
+    expect(numberTell("arr", "total")).toBe("An amount of money a year, as its source states it, not money already earned: never work one out as one month times 12.");
     // One figure of a level is as of now, as before.
     expect(numberTell("payingCustomers", "total")).toBe(NUMBER_TELL.payingCustomers);
     expect(numberTell("payingCustomers")).toBe(NUMBER_TELL.payingCustomers);

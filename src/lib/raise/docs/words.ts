@@ -384,7 +384,7 @@ export const CLAIM_WORDS = {
     payingCustomers: "paying customers",
     arr: "an amount of money",
     customerChurn: "the share of customers who left in a month",
-    netRevenueRetention: "what customers of a year ago pay now",
+    netRevenueRetention: "what existing customers pay now against a year ago",
     retainedShare: "the share still using it",
     grossMargin: "a share of revenue",
     netBurn: "an amount of money",

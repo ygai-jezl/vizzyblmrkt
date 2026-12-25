@@ -18,8 +18,8 @@ import { STRIPE_CONNECTION, stripeCatalog, stripeLive } from "./stripeMonths";
  * reaches ChartMogul; the account and every number are invented.
  *
  * Each customer pays 100.00 a month. `first` is the first month with customers; a month ends with
- * `customers(i)`, i counted from it, and a day stands where its month does. ARR is always 500.00
- * more than 12 months of MRR, so a figure worked out here instead of read would show.
+ * `customers(i)`, i counted from it, and a day stands where its month does. ChartMogul's own ARR is
+ * its MRR times 12; here it is always 500.00 more, so a figure worked out instead of read would show.
  */
 
 export const CHARTMOGUL_KEY = "madeupchartmogulkey0000000000000";

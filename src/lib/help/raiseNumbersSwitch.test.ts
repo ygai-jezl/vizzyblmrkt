@@ -79,6 +79,7 @@ describe("the real numbers help switch", { timeout: 30_000 }, () => {
     // The numbers only a month has, from a tool that counts subscriptions.
     expect(kit).toContain('Each is one figure for the last finished month, such as 3.1% with "of 72 customers, Oct 2026", and never a chart.');
     expect(kit).toContain("Churn needs at least 10 customers when that month started. Net revenue retention needs at least 10 who were paying a year before");
+    expect(kit).toContain("Annual recurring revenue from ChartMogul is your monthly recurring revenue times 12, not what customers have signed for a year. If you count contracts instead, add your own figure with **Type a number**.");
     expect(kit).toContain('a seed deck asks for "People who stay" in place of "Still using it after 3 months", and the tool fills it in. A shop isn\'t asked to connect one.');
     expect(kit).toContain("A number already on a slide keeps its tool, and another figure of it on that deck comes from the same one.");
     expect(kit).toContain("The subscription numbers here come from Stripe and ChartMogul, which can count customers and revenue differently. Check they agree, or show only one tool's.");

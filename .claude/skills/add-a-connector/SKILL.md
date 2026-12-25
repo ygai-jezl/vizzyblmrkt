@@ -19,7 +19,8 @@ In this order:
    only: `connect: [{ method: "mcp", ... }]`, and the one engine in `src/lib/connectors/mcp/` runs
    every stream from the manifest. You write no handler code. A key is pasted as one sealed field
    (`auth.kind: "bearer"`), or the brand signs in at the vendor (`auth.kind: "oauth"`, below).
-2. **API token** (`token_fields`), when there is no MCP server. Its code is hooks in
+2. **API token** (`token_fields`), when there is no MCP server, or when its server takes only a
+   person's login and the API has a key that can be limited to reading (ADR-0053). Its code is hooks in
    `src/lib/connectors/handlers/<connector>.ts`, named `<connector>.<name>` and listed in
    `src/lib/connectors/handlers/index.ts`. Calls go through `connectorFetch` only. A vendor that takes
    the key as a Basic sign in's user name sets `auth.scheme: "Basic"`. A key that names its own

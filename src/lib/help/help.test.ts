@@ -1340,12 +1340,17 @@ describe("Connected data", () => {
     expect(text).toMatch(/^## ChartMogul$/m);
     expect(text).toContain("For ChartMogul: a plan that includes its API, and an API key with the access level Read-only");
     expect(text).toContain("Add an API key and set its access level to Read-only, so the key can't change anything.");
+    // A key goes with the person who made it: said before one is made, when one is turned down and when it is deleted.
+    expect(text).toContain("Sign in to ChartMogul as someone who sees the revenue reports and will stay on the account. Their key stops working when they leave.");
+    expect(text).toContain("A ChartMogul key stops when the person who made it leaves, and is turned down when they can't see the revenue reports, so have someone who sees them and will stay make the new one.");
+    expect(text).toContain("For a key someone else made, an Owner or Admin opens Settings, Security & Access, then Team API Keys.");
     expect(text).toContain("YouGrow never reads a customer, a subscription or an invoice, and never changes anything in ChartMogul.");
     expect(text).toContain("**Annual recurring revenue**");
     // Its days are listed; what only a month has waits on a switch of its own, so the page says it in words.
     expect(text).toContain("Where your copy reads ChartMogul by month, each month also gives its customer churn, and your net revenue retention over the 12 months to its end.");
     expect(text).not.toContain("**Monthly customer churn**");
-    expect(text).toContain("Amounts in a currency without two decimal places, such as yen, are left out");
+    expect(text).toContain("Its annual recurring revenue is its monthly figure times 12, not what customers have signed for a year.");
+    expect(text).toContain("Amounts in a currency without two decimal places, such as yen, are left out, because they haven't been checked against a real ChartMogul account yet.");
     expect(text).toContain("For ChartMogul, the key is for another ChartMogul account: paste a key from the one you connected.");
     for (const words of [tokenRefusedMessage("ChartMogul", "connected", true), tokenRefusedMessage("ChartMogul", "connecting", true), otherAccountKeyMessage("ChartMogul"), "This ChartMogul plan has no API. Check in ChartMogul that your plan includes it and hasn't passed its limit, then connect again."]) expect(text).toContain(words);
     expect(text.split("Vizzy reads those from")[1]!.split(".")[0]).toContain("ChartMogul");

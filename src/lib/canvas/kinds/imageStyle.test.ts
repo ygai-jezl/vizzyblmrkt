@@ -67,6 +67,17 @@ describe("image_style canvas kind", () => {
     expect(body).toMatchObject({ canSuggest: true });
     expect(((await agentImageStyle(member, db as never)).body as { canSuggest: boolean }).canSuggest).toBe(false);
   });
+
+  it("Vizzy's read: a style for one channel is a style, with nothing said about the rest", async () => {
+    const current = async (imageStyle: unknown) => ((await agentImageStyle(admin, world({ imageStyle }) as never)).body as { current: unknown }).current;
+    // All an offer used on a brand with no style leaves: that channel. Whether images carry the logo and the headline, nobody has said.
+    expect(await current({ defaultStyleId: null, channels: { linkedin: "soft_3d" }, bareArt: true })).toEqual({ defaultStyleId: null, defaultLabel: null, channels: { linkedin: "soft_3d" } });
+    // Saved by an admin, with the logo and headline on.
+    expect(await current({ defaultStyleId: null, channels: { linkedin: "soft_3d" } })).toMatchObject({ defaultStyleId: null, logoOnSocial: true, headlineOnSocial: true });
+    // Only the site's fonts found: nobody has picked a style.
+    expect(await current({ defaultStyleId: null, siteFonts: { heading: null, body: null, domain: "example.com", detectedAt: "2026-10-01T00:00:00.000Z" } })).toBeNull();
+    expect(await current(undefined)).toBeNull();
+  });
 });
 
 describe("Vizzy's read of what image style learned (learning loops step 4, 3.10)", () => {

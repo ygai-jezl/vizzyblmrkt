@@ -73,6 +73,8 @@ export function sourceLabel(kind: SourceKind, brand: string, slide?: number): st
       return "From the data room";
     case "brand":
       return `From ${brand}'s own description`;
+    case "story":
+      return "From the top of this page";
   }
 }
 
@@ -325,7 +327,7 @@ export const ALL_ROOM_CHAT_STRINGS: readonly string[] = [
   ROOM_REPLY_WORDS.capped("Alex"),
   ROOM_REPLY_WORDS.capped(handoffName("Acme", "")),
   ...Object.values(ROOM_REPLY_WORDS.declined).flatMap((f) => [f("Alex"), f(handoffName("Acme", null))]),
-  ...(["deck", "faq", "room", "brand"] as const).map((k) => sourceLabel(k, "Acme", 6)),
+  ...(["deck", "faq", "room", "brand", "story"] as const).map((k) => sourceLabel(k, "Acme", 6)),
   sourceLabel("deck", "Acme"),
   ...Object.values(ROOM_ASK_WORDS).flatMap((v) => (typeof v === "function" ? [v("Acme")] : [v])),
   ...Object.values(BRAND_LINE_WORDS),

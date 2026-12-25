@@ -10,8 +10,11 @@ import { readFaq, type FaqQuestion } from "@/lib/raise/said/faq";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
-import { isRoomDriveEnabled } from "../flags";
+import { isRoomDriveEnabled, isRoomStoryEnabled } from "../flags";
 import { readRoom } from "../store";
+import { readRoomWithStory } from "../story/store";
+import { storyShown } from "../story/types";
+import { storyPageView } from "../story/view";
 import { readyForInvestors, roomView } from "../types";
 import { ROOM_PAGE_WORDS, ROOM_STATUS_WORDS } from "../words";
 import { BRAND_LINE_KEYS, type BrandLineKey, type SourceKind } from "./types";
@@ -24,6 +27,8 @@ import { BRAND_LINE_KEYS, type BrandLineKey, type SourceKind } from "./types";
  *   Ask the room, at its newest version, or no deck when it chose None. Never some other deck. What
  *   a viewer reads on each slide, never its speaker notes;
  * - FAQ answers a person wrote or accepted, never one Vizzy drafted and nobody accepted;
+ * - the brand's own story while it is on every investor's page (RAISE_ROOM_STORY_ENABLED): each part's
+ *   words, and each number with what it is;
  * - the room's item names and status (Ready or On its way), never a file, its link, where it lives
  *   or a note;
  * - the brand map lines the founder ticked.
@@ -39,6 +44,8 @@ export interface PackSource {
   slide?: number;
   /** Which brand map line it is, so the prompt names it (a line about what the brand is not reads as that). */
   brandKey?: BrandLineKey;
+  /** The story part's heading as the page shows it ("The ask"), so the prompt says what the words are about. */
+  part?: string;
   /** A line of context the model reads but may not quote (an FAQ's question). */
   context?: string;
   /** The FAQ question an FAQ source is the answer to. */
@@ -57,10 +64,13 @@ export interface RoomPack {
   roomItems: number;
   /** Brand map lines ticked that had words to give. */
   brandLines: number;
+  /** Parts of the brand's story it reads, its numbers as one: 0 while the story is off. */
+  storyParts: number;
 }
 
 export interface PackDeps {
   db?: FirestoreLike;
+  now?: () => Date;
 }
 
 /** An FAQ answer a person wrote or accepted, with no gap left to fill: Vizzy's own drafts wait until someone does. */
@@ -146,10 +156,13 @@ const clean = (lines: readonly string[]) => lines.map((l) => l.replace(/\s+/g, "
  * brand's choice of deck for anyone not sent one, or null for None.
  */
 export async function readRoomPack(ctx: TenantContext, input: { personId: string | null; lines: readonly BrandLineKey[]; deckId: string | null; brand: string }, deps: PackDeps = {}): Promise<RoomPack> {
-  const [deck, faq, room, map] = await Promise.all([
+  const kept = isRoomStoryEnabled()
+    ? readRoomWithStory(ctx, deps)
+    : readRoom(ctx, deps.db).then((room) => ({ room, story: null }));
+  const [deck, faq, { room, story }, map] = await Promise.all([
     deckFor(ctx, input.personId, input.deckId, deps).catch(() => null),
     readFaq(ctx, deps.db).catch(() => []),
-    readRoom(ctx, deps.db).catch(() => null),
+    kept.catch(() => ({ room: null, story: null })),
     input.lines.length ? readBrandMap(ctx, deps.db).catch(() => null) : Promise.resolve(null),
   ]);
   const sources: PackSource[] = [];
@@ -159,6 +172,16 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
   };
 
   deck?.slides.forEach((slide, i) => add({ kind: "deck", slide: i + 1, lines: slideLines(slide) }));
+
+  // The story as the page shows it, one source a part, so an answer never joins two of them.
+  const told = room && story ? storyShown({ kit: room.kit, story }) : null;
+  const before = sources.length;
+  if (told) {
+    const page = storyPageView(told, input.brand, deps.now?.() ?? new Date());
+    if (page.what) add({ kind: "story", part: page.title, lines: [page.what] });
+    for (const b of page.blocks) add({ kind: "story", part: b.head, lines: "numbers" in b ? b.numbers.map((n) => `${n.words}: ${n.display}`) : [b.text] });
+  }
+  const storyParts = sources.length - before;
 
   const approved = faq.filter(approvedAnswer);
   for (const q of approved) add({ kind: "faq", context: q.q, faqId: q.id, lines: [q.answer!] });
@@ -186,6 +209,7 @@ export async function readRoomPack(ctx: TenantContext, input: { personId: string
     faqDrafts: faq.filter((q) => !!q.answer?.trim() && q.answerBy === "vizzy").length,
     roomItems: items.length,
     brandLines,
+    storyParts,
   };
 }
 

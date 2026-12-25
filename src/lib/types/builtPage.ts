@@ -74,8 +74,8 @@ export interface BuiltPageDraft {
 export interface BuiltPageUpload {
   hash: string;
   expiresAt: string;
-  by: string | null;
-  app: WorkKeyApp | null;
+  /** The Work key, or the sign in, that asked for it: the pass stops when that does. */
+  keyId: string;
 }
 
 export interface BuiltPage {

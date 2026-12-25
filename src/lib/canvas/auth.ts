@@ -53,6 +53,26 @@ function hmac(payloadB64: string, key: string): string {
   return createHmac("sha256", key).update(payloadB64).digest("base64url");
 }
 
+/**
+ * Sign a payload for another short-lived pass of this app's own (such as an upload pass,
+ * src/lib/sites/built/pass.ts), with the same server-only key. The purpose goes into what is signed,
+ * with a dot, which no canvas token's base64url payload holds, so a pass made for one purpose never
+ * works for another, nor as a canvas token. Null when the key is unconfigured.
+ */
+export function signForPurpose(purpose: string, payloadB64: string): string | null {
+  const key = resolveKey();
+  return key ? hmac(`${purpose}.${payloadB64}`, key) : null;
+}
+
+/** Whether `sig` is this app's own for the payload and the purpose, in constant time. */
+export function isSignedForPurpose(purpose: string, payloadB64: string, sig: string): boolean {
+  const expected = signForPurpose(purpose, payloadB64);
+  if (!expected) return false;
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** Mint a short-lived signed token from a verified context. Throws if unconfigured. */
 export function signCanvasContext(
   ctx: TenantContext,

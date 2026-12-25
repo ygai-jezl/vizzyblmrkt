@@ -23,3 +23,47 @@ export async function readRequestTextCapped(req: Request, maxBytes: number): Pro
   }
   return Buffer.concat(chunks).toString("utf8");
 }
+
+export type CappedBytes = { ok: true; bytes: Uint8Array } | { ok: false; why: "too_big" | "too_slow" | "cut_short" };
+
+/**
+ * Read a request body as bytes, the same way, and give up once `withinMs` has passed: a sender that
+ * trickles its body can't hold the reader for longer. A body shorter than its Content-Length, or one
+ * whose sender went away, is `cut_short`.
+ */
+export async function readRequestBytesCapped(req: Request, o: { maxBytes: number; withinMs: number }): Promise<CappedBytes> {
+  const length = req.headers.get("content-length");
+  const declared = length === null ? null : Number(length);
+  if (declared !== null && Number.isFinite(declared) && declared > o.maxBytes) return { ok: false, why: "too_big" };
+  if (!req.body) return { ok: true, bytes: new Uint8Array(0) };
+  const reader = req.body.getReader();
+  const giveUp = () => void reader.cancel().catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), o.withinMs);
+  });
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const next = await Promise.race([reader.read(), late]);
+      if (next === "late") {
+        giveUp();
+        return { ok: false, why: "too_slow" };
+      }
+      if (next.done) break;
+      total += next.value.byteLength;
+      if (total > o.maxBytes) {
+        giveUp();
+        return { ok: false, why: "too_big" };
+      }
+      chunks.push(next.value);
+    }
+  } catch {
+    return { ok: false, why: "cut_short" };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (declared !== null && Number.isFinite(declared) && total < declared) return { ok: false, why: "cut_short" };
+  return { ok: true, bytes: Buffer.concat(chunks, total) };
+}

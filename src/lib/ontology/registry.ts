@@ -357,7 +357,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     home: "brand",
     personal: "team",
     stores: [
-      regional("built_pages", "one document per idea, with the idea's id; `draft.savedBy` and `upload.by` are user ids; read by id"),
+      regional("built_pages", "one document per idea, with the idea's id; `draft.savedBy` is a user id and `upload.keyId` a Work key's id; read by id"),
       {
         collection: "built page drafts",
         db: "gcs",
@@ -367,7 +367,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     links: [
       { to: "idea", via: "built_pages.campaignId", many: false },
-      { to: "member", via: "draft.savedBy and upload.by, as user ids", many: true },
+      { to: "member", via: "draft.savedBy, as a user id", many: false },
     ],
     events: [],
     erase: { paths: [LAUNCH_DELETE], gaps: ["the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team"] },

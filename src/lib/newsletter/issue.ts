@@ -1,15 +1,16 @@
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getBrandNewsletter } from "@/lib/tenant/newsletter";
-import { createContentPlan, getContentPlan, updateContentPlan } from "@/lib/tenant/workspaceContent";
+import { createContentPlan, getContentPlan, listTemplates, updateContentPlan } from "@/lib/tenant/workspaceContent";
+import { pickTemplate } from "@/lib/content/create/architect";
 import { IntakeSchema, planFromIntake } from "@/lib/content/create/intake";
-import { runArchitect } from "@/lib/content/create/architectRun";
-import { keepWorkflow } from "@/lib/aiDrafts/places/workflow";
+import { ContentGraphSchema, type ContentGraph } from "@/lib/types/contentPlan";
 
 /**
  * Write this week's issue of the brand's newsletter (Work task 57): one plan a week in the
- * newsletter, with a Newsletter hub, laid out by the same architect as Create. Its id is the week,
- * so pressing again opens the first instead of making a second. The canvas then writes it, and its
- * sections come from the newsletter's Settings.
+ * newsletter, holding only its Newsletter hub. An issue always has that one shape, so it is laid
+ * out here at once and no model is asked: its brief starts empty for a person to fill in or not,
+ * and no promos are added. Its id is the week, so pressing again opens the first instead of making
+ * a second. The canvas then writes it from the clippings, and its sections come from Settings.
  */
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -45,9 +46,31 @@ export type StartIssueResult =
 export interface StartIssueDeps {
   db?: FirestoreLike;
   now?: () => Date;
-  /** The architect (tests inject a stub). */
-  architect?: typeof runArchitect;
-  keep?: typeof keepWorkflow;
+  /** The newsletter's saved templates (tests inject a stub). */
+  templates?: typeof listTemplates;
+}
+
+/**
+ * The issue's one piece. Its id comes from the week, so two presses at once make the same piece. A
+ * newsletter template saved in the newsletter is still picked for it, as Create does. Pure.
+ */
+export function issueGraph(planId: string, templates: Parameters<typeof pickTemplate>[0]): ContentGraph {
+  const blockType = "full-post";
+  return ContentGraphSchema.parse({
+    nodes: [
+      {
+        id: `hub_${planId}`,
+        type: "hub",
+        channel: "newsletter",
+        blockType,
+        role: "This week's issue",
+        position: { x: 0, y: 0 },
+        templateId: pickTemplate(templates, "hub", "newsletter", blockType),
+        brief: "",
+      },
+    ],
+    edges: [],
+  });
 }
 
 export async function startWeeklyIssue(ctx: TenantContext, deps: StartIssueDeps = {}): Promise<StartIssueResult> {
@@ -63,17 +86,15 @@ export async function startWeeklyIssue(ctx: TenantContext, deps: StartIssueDeps 
   const intake = IntakeSchema.parse({
     name: issueName(nl.name, week),
     strategy: { objective: "newsletter_signups" },
-    scope: { topics: nl.topics ?? [], spark: `This week's issue of ${nl.name.trim().slice(0, 150)}.` },
+    // No angle of its own: a made up one would read as something a person asked for.
+    scope: { topics: nl.topics ?? [], spark: "" },
     knowledge: {},
     topology: { hubChannel: "newsletter", spokeChannels: [] },
   });
-  const plan = existing ?? (await createContentPlan(ctx, nl.id, planFromIntake(intake), deps.db, { id: planId }));
-  const built = await (deps.architect ?? runArchitect)(ctx, { workspace: nl, plan }).catch((err) => {
-    console.error("[newsletter] laying out this week's issue failed", err);
-    return { ok: false as const, status: 502, error: "architect_failed" };
-  });
-  if (!built.ok) return { ok: false, status: built.status, error: built.error };
-  await updateContentPlan(ctx, nl.id, planId, { graph: built.graph, status: "generating" }, deps.db);
-  await (deps.keep ?? keepWorkflow)(ctx, { workspaceId: nl.id, planId, graph: built.graph, made: built.made }, { db: deps.db }).catch(() => null);
+  // A template that can't be read is left for a person to choose on the canvas.
+  const templates = await (deps.templates ?? listTemplates)(ctx, nl.id).catch(() => []);
+  const graph = issueGraph(planId, templates.map((t) => ({ id: t.id, channel: t.channel, blockType: t.blockType, tier: t.tier })));
+  if (existing) await updateContentPlan(ctx, nl.id, planId, { graph, status: "generating" }, deps.db);
+  else await createContentPlan(ctx, nl.id, { ...planFromIntake(intake), graph, status: "generating" }, deps.db, { id: planId });
   return done(true);
 }

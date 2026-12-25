@@ -106,7 +106,7 @@ describe("the newsletter's words", () => {
       CARD_WORDS.pickLine("Acme weekly"),
       SETTINGS_WORDS.listRow("Spring launch"),
       SETTINGS_WORDS.sendsAs("Acme", "hello@example.com"),
-      ...["newsletter_exists", "newsletter_changed", "programme_not_found", "not_newsletter", "unknown_list", "unknown_product", "forbidden", "no_newsletter", "architect_failed", undefined].map(newsletterError),
+      ...["newsletter_exists", "newsletter_changed", "programme_not_found", "not_newsletter", "unknown_list", "unknown_product", "forbidden", "no_newsletter", undefined].map(newsletterError),
     ];
     for (const t of texts) {
       expect(dashesIn(t), t).toEqual([]);

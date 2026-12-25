@@ -216,6 +216,18 @@ describe("phase 3", () => {
     expect(labels("/admin/workspace/unknown/settings")).toEqual(["Content", "Programme", "Settings"]);
   });
 
+  it("names the brand's one newsletter's pages as its own tabs do, and no other programme's", () => {
+    const withNewsletter: CrumbNames = { ...names, workspaces: { ...names.workspaces, nl: "Acme weekly" }, newsletterId: "nl" };
+    const at = (path: string, phase3 = true) => breadcrumbsFor(path, withNewsletter, { phase3 }).map((c) => c.label);
+    for (const phase3 of [true, false]) {
+      expect(at("/admin/workspace/nl/weekly", phase3)).toEqual(["Content", "Acme weekly", "This week"]);
+      expect(at("/admin/workspace/nl/create", phase3)).toEqual(["Content", "Acme weekly", "Issues"]);
+      expect(at("/admin/workspace/nl/create/issue_2026-12-21", phase3)).toEqual(["Content", "Acme weekly", "Issues", "Issue"]);
+    }
+    expect(at("/admin/workspace/nl/distribute")).toEqual(["Content", "Acme weekly", "Calendar"]);
+    expect(at("/admin/workspace/w1/create/p1")).toEqual(["Content", "The Weekly Plate", "Drafts", "Draft"]);
+  });
+
   it("puts a launch's journey and broadcasts under Emails", () => {
     expect(labels("/admin/launches/c1/journey")).toEqual(["Launches", "Fernlight Beta", "Emails", "Welcome & nurture"]);
     expect(labels("/admin/launches/c1/emails")).toEqual(["Launches", "Fernlight Beta", "Emails"]);

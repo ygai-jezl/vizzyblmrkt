@@ -105,6 +105,29 @@ export async function listIdeaItems(
   return rows;
 }
 
+/**
+ * A workspace's newest clippings, newest first, after `since` when given: ordered by when they were
+ * saved before the limit is taken (listIdeaItems takes the limit first), on the one field, so no
+ * composite index. Each row's owner is checked, as in listRecentContentPlans.
+ */
+export async function listRecentIdeaItems(
+  ctx: TenantContext,
+  workspaceId: string,
+  opts: { since?: string | null; limit: number },
+  db?: FirestoreLike,
+): Promise<IdeaItem[]> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const items = database.collection(`workspaces/${workspaceId}/${IDEA_ITEMS}`);
+  const from = opts.since ? items.where("createdAt", ">", opts.since) : items;
+  const snap = await from.orderBy("createdAt", "desc").limit(Math.min(Math.max(opts.limit, 1), 100)).get();
+  const rows: IdeaItem[] = [];
+  for (const d of snap.docs) {
+    const parsed = IdeaItemSchema.safeParse(d.data());
+    if (parsed.success && parsed.data.tenantId === ctx.tenantId && parsed.data.workspaceId === workspaceId) rows.push(parsed.data);
+  }
+  return rows;
+}
+
 export async function getIdeaItem(
   ctx: TenantContext,
   workspaceId: string,
@@ -512,6 +535,7 @@ export async function updateContentPlan(
                   distributionStatus: n.distributionStatus ?? null,
                   scheduledAt: n.scheduledAt ?? null,
                   aiDraft: n.aiDraft ?? null,
+                  ...(n.clippingsReadAt ? { clippingsReadAt: n.clippingsReadAt } : {}),
                   live: n.blog?.live,
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
@@ -534,6 +558,7 @@ export async function updateContentPlan(
             distributionStatus: ContentNode["distributionStatus"];
             scheduledAt: ContentNode["scheduledAt"];
             aiDraft: ContentNode["aiDraft"];
+            clippingsReadAt?: string;
             live: BlogArticleLive | null | undefined;
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
@@ -727,6 +752,7 @@ type NodeFieldsPatch = Partial<
       | "imageChart"
       | "blog"
       | "aiDraft"
+      | "clippingsReadAt"
     >
   >;
 

@@ -10,11 +10,20 @@ vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: reads.brandMap }));
 const team = vi.hoisted(() => ({ now: vi.fn(async (): Promise<unknown> => ({ names: { uid_1: "Sam Rivera", uid_2: "A team member" }, onTeam: new Set(["uid_1", "uid_2"]) })) }));
 vi.mock("@/lib/team/names", async (real) => ({ ...(await real<typeof import("@/lib/team/names")>()), teamMembersNow: team.now }));
 
+import { organisationIdFor, repointBrandWork } from "@/lib/tenant";
+import { moveBrandToNewOrganisation } from "@/lib/tenant/organisations";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import type { TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { AgentActionSchema, type AgentAction } from "@/lib/types/agentAction";
+import { agentDraftWorkLog, agentSuggestWorkTask } from "@/lib/work/agentApi";
 import { WORK_LOG_DRAFT_ACTION } from "@/lib/work/draft";
+import { saveLogDraft } from "@/lib/work/drafts";
+import { addTask, editTask, removeTask } from "@/lib/work/service";
 import { WORK_SUGGEST_ACTION } from "@/lib/work/suggestion";
+import { addSuggestion } from "@/lib/work/suggestions";
+import { aStoredTask, LUMEN_EU, LUMEN_US, NINA, ORG, PERSON, taskId } from "@/lib/work/testing/fixtures";
+import { makeWorld, PEOPLE, type World } from "@/lib/work/testing/world";
+import type { WorkLogRowOf } from "@/lib/work/types";
 import { editLoopOfKind, editLoopOfScope, editLoopsOn } from "./registry";
 import { WORK_EDIT_LOOP, workPairOf } from "./work";
 
@@ -61,8 +70,16 @@ let n = 0;
 
 type Scope = "work_task" | "work_log";
 
-/** One of Acme's agent actions in its stored shape, checked against the schema. */
-function seedAction(scope: Scope, over: Partial<AgentAction> = {}): AgentAction["id"] {
+/** What a draft became, as Work keeps it: its task, or its line of the Log, for this brand. */
+function seedKept(row: AgentAction, brandId: string | null) {
+  const at = { organisationId: organisationIdFor(row.tenantId), brandId, region: "us" as const };
+  const { task, logId } = row.result as { task?: { id: string; title: string }; logId?: string };
+  if (task) db.seed("work_tasks", task.id, aStoredTask({ ...at, id: task.id, title: task.title, addedFrom: row.tenantId }) as unknown as Record<string, unknown>);
+  if (logId) db.seed("work_log", logId, { ...at, id: logId, kind: "entry", day: "2027-01-11", at: T, source: PERSON, taskId: null, workstream: SAVED.workstream, state: "doing", note: SAVED.note, links: [] } satisfies WorkLogRowOf<"entry">);
+}
+
+/** One of Acme's agent actions in its stored shape, checked against the schema, with what it became in Work. */
+function seedAction(scope: Scope, over: Partial<AgentAction> = {}, keptFor?: string | null): AgentAction["id"] {
   n += 1;
   const id = `aa_${n.toString(16).padStart(40, "0")}` as AgentAction["id"];
   const task = scope === "work_task";
@@ -104,13 +121,29 @@ function seedAction(scope: Scope, over: Partial<AgentAction> = {}): AgentAction[
     updatedAt: at(1),
     ...over,
   };
+  if (row.result) {
+    // Each became a task, or a line of the Log, of its own.
+    const was = row.result as { task?: Record<string, unknown> };
+    row.result = was.task ? { ...was, task: { ...was.task, id: taskId() } } : { ...was, logId: `wl_${n.toString(16).padStart(24, "0")}` };
+    seedKept(row, keptFor === undefined ? row.tenantId : keptFor);
+  }
   AgentActionSchema.parse(row);
   db.seed("agent_actions", id, row as unknown as Record<string, unknown>);
   return id;
 }
 
+/** A brand, in an organisation when it has one. */
+const seedBrand = (id: string, organisationId?: string) =>
+  db.seed("tenants", id, { tenantName: "Acme", rootDomain: "acme.example", ownerId: "uid_1", status: "active", region: "us", allowedOrigins: [], createdAt: T, updatedAt: T, ...(organisationId ? { organisationId } : {}) });
+/** Acme's organisation, under the id its Work was kept by before it had one. */
+const ACME = organisationIdFor(TENANT);
+/** It, with these brands and one owner. */
+const seedOrg = (brandIds: string[]) => db.seed("organisations", ACME, { name: "Acme Group", plan: "free", planSince: T, brandIds, ownerIds: ["uid_1"], createdBy: "uid_1", createdAt: T, updatedAt: T });
+
 beforeEach(() => {
   db = new FakeFirestore();
+  seedBrand(TENANT);
+  seedBrand("ten_B");
   db.seed("tenant_users", "tu_1", { id: "tu_1", userId: "uid_2", tenantId: TENANT, role: "member", joinedAt: T });
   db.seed("tenant_users", "tu_9", { id: "tu_9", userId: "uid_9", tenantId: "ten_B", role: "admin", joinedAt: T });
   for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "BRAND_MAP_ENABLED"]) vi.stubEnv(sw, "true");
@@ -153,7 +186,7 @@ describe("the Work edit loop", () => {
     seedAction("work_task", { state: "declined", actedAt: null, actedBy: null, result: null, declined: { reason: "dismissed", why: "wrong" } });
     seedAction("work_task", { state: "proposed", actedAt: null, actedBy: null, result: null });
     // Another brand's.
-    seedAction("work_task", { tenantId: "ten_B" });
+    seedAction("work_task", { tenantId: "ten_B", proposal: { task: { ...SUGGESTED, brandId: "ten_B" } }, result: { task: { ...ADDED, brandId: "ten_B" }, edited: ["title"] } });
 
     const pairs = await WORK_EDIT_LOOP.readPairs(ctx, "work_task", db);
     expect(pairs.map((p) => p.id)).toEqual([newer, older]);
@@ -178,6 +211,72 @@ describe("the Work edit loop", () => {
     expect(pairs.map((p) => p.id)).toEqual([saved]);
     expect(pairs[0]).toMatchObject({ scope: "work_log", original: `Pricing page\n\n${DRAFTED.note}`, final: `Pricing page\n\n${SAVED.note}` });
     expect(await WORK_EDIT_LOOP.readPairs(ctx, "work_task", db)).toEqual([]);
+  });
+
+  it("learns only from what everyone in the brand sees: never a task only owners see, or another brand's", async () => {
+    // Drafted for one brand (null: the whole business) and kept for another: both sides are read, so both count.
+    const pair = (scope: Scope, from: string | null, to: string | null) => seedAction(scope, { proposal: scope === "work_task" ? { task: { ...SUGGESTED, brandId: from } } : { entry: { ...DRAFTED, brandId: from } } }, to);
+    const read = async (scope: Scope) => new Set((await WORK_EDIT_LOOP.readPairs(ctx, scope, db)).map((p) => p.id));
+    const made = WORK_EDIT_LOOP.scopes.map((s) => {
+      const scope = s as Scope;
+      const mine = pair(scope, TENANT, TENANT);
+      const whole = [pair(scope, null, null), pair(scope, null, TENANT), pair(scope, TENANT, null)];
+      const theirs = [pair(scope, "ten_B", "ten_B"), pair(scope, "ten_B", TENANT), pair(scope, TENANT, "ten_B")];
+      return { scope, mine, whole, theirs };
+    });
+
+    // With no organisation yet, or as its organisation's one brand, everyone sees the whole business's.
+    for (const { scope, mine, whole } of made) expect(await read(scope)).toEqual(new Set([mine, ...whole]));
+    seedBrand(TENANT, ACME);
+    seedOrg([TENANT]);
+    for (const { scope, mine, whole } of made) expect(await read(scope)).toEqual(new Set([mine, ...whole]));
+
+    // As one of two brands, whole business tasks are for the owners.
+    seedOrg([TENANT, "ten_B"]);
+    for (const { scope, mine, whole, theirs } of made) {
+      expect(await read(scope)).toEqual(new Set([mine]));
+      for (const id of [...whole, ...theirs]) expect(await WORK_EDIT_LOOP.readEvidence(ctx, scope, [mine, id], db), id).toEqual({ code: "evidence" });
+      expect(await WORK_EDIT_LOOP.readEvidence(ctx, scope, [mine], db)).toMatchObject({ changed: 1 });
+    }
+  });
+
+  it("reads on past newer drafts that teach it nothing, so they never hide its own", async () => {
+    seedBrand(TENANT, ACME);
+    seedOrg([TENANT, "ten_B"]);
+    const mine = seedAction("work_task");
+    const newer = { createdAt: at(2), actedAt: at(3), updatedAt: at(3), expiresAt: at(40) };
+    for (let i = 0; i < 45; i++) seedAction("work_task", { ...newer, proposal: { task: { ...SUGGESTED, brandId: null } } }, null);
+    expect((await WORK_EDIT_LOOP.readPairs(ctx, "work_task", db)).map((p) => p.id)).toEqual([mine]);
+  });
+
+  it("tries again when it can't tell who sees a draft", async () => {
+    seedBrand(TENANT, ACME);
+    seedOrg([TENANT]);
+    const id = seedAction("work_task");
+    const real = db.collection.bind(db);
+    for (const [down, says] of [
+      ["organisations", "organisations down"],
+      ["work_tasks", "work_unread"],
+    ] as const) {
+      const spy = vi.spyOn(db, "collection").mockImplementation((name: string) => {
+        if (name === down) throw new Error(`${name} down`);
+        return real(name);
+      });
+      await expect(WORK_EDIT_LOOP.readPairs(ctx, "work_task", db)).rejects.toThrow(says);
+      await expect(WORK_EDIT_LOOP.readEvidence(ctx, "work_task", [id], db)).rejects.toThrow(says);
+      spy.mockRestore();
+    }
+    expect(await WORK_EDIT_LOOP.readPairs(ctx, "work_task", db)).toHaveLength(1);
+  });
+
+  it("learns from the rest when one task is in a shape this build can't read", async () => {
+    const [good, odd] = [seedAction("work_task"), seedAction("work_task")];
+    const kept = (db.raw("agent_actions", odd) as unknown as { result: { task: { id: string } } }).result.task.id;
+    db.seed("work_tasks", kept, { ...db.raw("work_tasks", kept), status: "a_status_from_a_newer_build" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await WORK_EDIT_LOOP.readPairs(ctx, "work_task", db)).map((p) => p.id)).toEqual([good]);
+    expect(await WORK_EDIT_LOOP.readEvidence(ctx, "work_task", [good, odd], db)).toEqual({ code: "evidence" });
+    warn.mockRestore();
   });
 
   it("shows only the passages that changed, with the team, the customer, links and figures taken out and the brand's own name kept", async () => {
@@ -214,7 +313,7 @@ describe("the Work edit loop", () => {
   });
 
   it("teaches only from a change of 3 words or more", () => {
-    const base = { id: "aa_1", at: T, scope: "work_log" as const, by: null };
+    const base = { id: "aa_1", at: T, scope: "work_log" as const, by: null, draftedFor: TENANT, keptAs: "wl_000000000000000000000abc" };
     expect(WORK_EDIT_LOOP.changedEnough({ ...base, original: "Pricing page\n\nCopy done.", final: "Pricing page\n\nCopy done today.", wordsChanged: 1 })).toBe(false);
     expect(WORK_EDIT_LOOP.changedEnough({ ...base, original: "Pricing page\n\nCopy done.", final: "Pricing page\n\nThe copy is done and checked.", wordsChanged: 5 })).toBe(true);
   });
@@ -264,5 +363,85 @@ describe("the Work edit loop", () => {
     expect(workPairOf(row({ proposal: { task: SUGGESTED }, result: { task: ADDED } }), "work_log")).toBeNull();
     expect(workPairOf(row({ agent: "retro", proposal: { task: SUGGESTED }, result: { task: ADDED } }), "work_task")).toBeNull();
     expect(workPairOf(null, "work_task")).toBeNull();
+  });
+});
+
+/** The same through Work's own steps, for Lumen's two brands: Nina owns the organisation, Sam is a member of one brand. */
+describe("the Work edit loop, as Work changes after", () => {
+  const lumen: TenantContext = { ...PEOPLE.nina, source: "agent" };
+  const SECRET = "We are selling the company, so no one new starts until the buyer signs.";
+  let w: World;
+  let one: FakeFirestore;
+  beforeEach(() => {
+    w = makeWorld(T, { oneDb: true });
+    one = w.control;
+  });
+
+  const nina = () => w.scope(PEOPLE.nina);
+  const done = <V,>(r: { ok: true; value: V } | { ok: false; error: string }): V => {
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  };
+  const cardId = (r: { status: number; body: unknown }) => {
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return (r.body as { card: { id: AgentAction["id"] } }).card.id;
+  };
+  const newTask = async (brandId: string | null) => done(await addTask(await nina(), { title: "Quarter plan", brandId }, w.deps)).task.task.ref;
+  const moveTask = async (ref: number, brandId: string | null) => done(await editTask(await nina(), ref, { brandId }, w.deps));
+  /** Vizzy drafts a note, on a task or for a brand by name. */
+  const draftNote = async (on: { task: number } | { brand: string }) => cardId(await agentDraftWorkLog(lumen, { tool: "draft_work_log", workstream: "Quarter plan", note: "Draft ready.", ...on }, w.deps));
+  /** Nina saves it in her own words, on this task or none. */
+  const saveNote = async (id: AgentAction["id"], to: { ref?: number; brandId?: string | null }) => done(await saveLogDraft(await nina(), { workstream: "Quarter plan", state: "doing", note: SECRET, links: [], draft: { id, rev: 1 }, ...to }, w.deps)).row;
+  const teaches = async (scope: Scope) => (await WORK_EDIT_LOOP.readPairs(lumen, scope, one as unknown as FirestoreLike)).map((p) => p.final);
+
+  it("a note teaches only when the line it became on the Log is one everyone in the brand sees", async () => {
+    const ref = await newTask(LUMEN_US);
+    const saved = await saveNote(await draftNote({ task: ref }), { ref });
+    expect(saved.brandId).toBe(LUMEN_US);
+    expect(await teaches("work_log")).toEqual([`Quarter plan\n\n${SECRET}`]);
+
+    // Drafted on the brand's task, which goes to the whole business before the note is saved.
+    const later = await newTask(LUMEN_US);
+    const draft = await draftNote({ task: later });
+    await moveTask(later, null);
+    expect((await saveNote(draft, { ref: later })).brandId).toBeNull();
+    // Drafted for the brand and moved to a whole business task, or another brand, as it is saved.
+    expect((await saveNote(await draftNote({ task: ref }), { ref: later })).brandId).toBeNull();
+    expect((await saveNote(await draftNote({ task: ref }), { brandId: LUMEN_EU })).brandId).toBe(LUMEN_EU);
+    expect(await teaches("work_log")).toHaveLength(1);
+    // Moved to another of the brand's own tasks, it still does.
+    expect((await saveNote(await draftNote({ task: ref }), { ref: await newTask(LUMEN_US) })).brandId).toBe(LUMEN_US);
+    expect(await teaches("work_log")).toHaveLength(2);
+  });
+
+  it("a suggested task teaches while it is one everyone in the brand sees, and nothing once it is moved or deleted", async () => {
+    const suggest = async () => cardId(await agentSuggestWorkTask(lumen, { tool: "suggest_work_task", title: "Plan the quarter", description: "List the goals.", brand: "Lumen Notes" }, w.deps));
+    const add = async (id: AgentAction["id"]) => done(await addSuggestion(await nina(), { actionId: id, rev: 1, task: { title: "Plan the sale", description: SECRET, brandId: LUMEN_US } }, w.deps)).task.task.ref;
+    const id = await suggest();
+    const ref = await add(id);
+    const evidence = () => WORK_EDIT_LOOP.readEvidence(lumen, "work_task", [id], one as unknown as FirestoreLike);
+    expect(await teaches("work_task")).toEqual([`Plan the sale\n\n${SECRET}`]);
+    expect(await evidence()).toMatchObject({ changed: 1 });
+
+    await moveTask(ref, null);
+    expect(await teaches("work_task")).toEqual([]);
+    expect(await evidence()).toEqual({ code: "evidence" });
+    await moveTask(ref, LUMEN_US);
+    expect(await teaches("work_task")).toHaveLength(1);
+    done(await removeTask(await nina(), ref, w.deps));
+    expect(await teaches("work_task")).toEqual([]);
+  });
+
+  it("a brand moved to an organisation of its own learns nothing from the whole business tasks it left", async () => {
+    await saveNote(await draftNote({ brand: "Lumen Notes" }), { brandId: LUMEN_US });
+    await saveNote(await draftNote({ brand: "whole business" }), { brandId: null });
+    expect(await teaches("work_log")).toHaveLength(1);
+    const out = await moveBrandToNewOrganisation(LUMEN_US, { plan: "self_hosted", actor: "test", ownerIds: [NINA] }, one as unknown as FirestoreLike);
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, out!.organisationId, "test", w.deps);
+    // Its one brand now, where everyone sees the whole business's: this one stayed with the other's.
+    expect((await w.scope(PEOPLE.sam)).view).toBe("organisation");
+    expect(await teaches("work_log")).toHaveLength(1);
+    await saveNote(await draftNote({ brand: "whole business" }), { brandId: null });
+    expect(await teaches("work_log")).toHaveLength(2);
   });
 });

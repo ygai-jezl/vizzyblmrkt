@@ -819,9 +819,8 @@ async function allPages(build: () => QueryLike, limit: number = WORK_LIMITS.task
   return out;
 }
 
-/** Read every provisioned region, naming the ones that didn't answer and the ones that gave all a read takes. */
-async function acrossRegions<T>(read: (region: Region) => Promise<RegionRead<T>>): Promise<WorkRead<T>> {
-  const regions = provisionedRegions();
+/** Read every provisioned region, or only `regions`, naming the ones that didn't answer and the ones that gave all a read takes. */
+async function acrossRegions<T>(read: (region: Region) => Promise<RegionRead<T>>, regions: readonly Region[] = provisionedRegions()): Promise<WorkRead<T>> {
   const settled = await Promise.allSettled(regions.map((r) => read(r)));
   const out: WorkRead<T> = { rows: [], unanswered: [], unreadable: 0, full: [] };
   settled.forEach((s, i) => {
@@ -835,6 +834,19 @@ async function acrossRegions<T>(read: (region: Region) => Promise<RegionRead<T>>
     }
   });
   return out;
+}
+
+/** Read one row by its id: every region at once, or first `near`, the region it is most likely in, and the others only when it isn't there. */
+async function wherever<T>(read: (region: Region) => Promise<RegionRead<T>>, near?: Region): Promise<WorkRead<T>> {
+  const regions = provisionedRegions();
+  if (!near || !regions.includes(near)) return acrossRegions(read, regions);
+  const here = await acrossRegions(read, [near]);
+  if (here.rows.length) return here;
+  const others = await acrossRegions(
+    read,
+    regions.filter((r) => r !== near),
+  );
+  return { ...others, unanswered: [...here.unanswered, ...others.unanswered] };
 }
 
 function tasksOf(organisationId: string, docs: ReadonlyArray<{ id: string; data: Record<string, unknown> }>): { rows: WorkTask[]; unreadable: number } {
@@ -871,23 +883,33 @@ export async function getWorkTask(organisationId: string, id: string, region: Re
   return snap.exists ? parseStored(organisationId, id, snap.data()) : null;
 }
 
-/** A task by id wherever it is kept, with the regions that couldn't be read. */
-export async function findWorkTask(organisationId: string, id: string, stores: WorkStores = {}): Promise<{ task: WorkTask | null; unanswered: Region[] }> {
-  if (!WORK_TASK_ID.test(id) || !organisationId) return { task: null, unanswered: [] };
-  const found = await acrossRegions(async (region) => {
-    const t = await getWorkTask(organisationId, id, region, stores);
-    return { rows: t ? [t] : [], unreadable: 0 };
-  });
-  return { task: found.rows[0] ?? null, unanswered: found.unanswered };
+/**
+ * A task by id wherever it is kept, with the regions that couldn't be read. One this build can't read
+ * counts as its region not answering, so nobody takes it for gone, and `unreadable` says that is why.
+ * With `near`, that region is read first, and the others only when the task isn't there.
+ */
+export async function findWorkTask(organisationId: string, id: string, stores: WorkStores = {}, near?: Region): Promise<{ task: WorkTask | null; unanswered: Region[]; unreadable: boolean }> {
+  if (!WORK_TASK_ID.test(id) || !organisationId) return { task: null, unanswered: [], unreadable: false };
+  let unreadable = false;
+  const found = await wherever(async (region) => {
+    try {
+      const t = await getWorkTask(organisationId, id, region, stores);
+      return { rows: t ? [t] : [], unreadable: 0 };
+    } catch (err) {
+      if (err instanceof TenantValidationError) unreadable = true;
+      throw err;
+    }
+  }, near);
+  return { task: found.rows[0] ?? null, unanswered: found.unanswered, unreadable };
 }
 
-/** A log row by id wherever it is kept (the evidence Vizzy names on a suggestion); null when missing, another organisation's or unreadable. */
-export async function findWorkLogRow(organisationId: string, id: string, stores: WorkStores = {}): Promise<{ row: WorkLogRow | null; unanswered: Region[] }> {
+/** A log row by id wherever it is kept (the evidence Vizzy names on a suggestion), `near` first as findWorkTask reads it; null when missing, another organisation's or unreadable. */
+export async function findWorkLogRow(organisationId: string, id: string, stores: WorkStores = {}, near?: Region): Promise<{ row: WorkLogRow | null; unanswered: Region[] }> {
   if (!WORK_LOG_ID.test(id) || !organisationId) return { row: null, unanswered: [] };
-  const found = await acrossRegions(async (region) => {
+  const found = await wherever(async (region) => {
     const snap = await regionStore(region, stores).collection(WORK_LOG).doc(id).get();
     return snap.exists ? logRowsOf(organisationId, [{ id, data: snap.data() ?? {} }]) : { rows: [], unreadable: 0 };
-  });
+  }, near);
   return { row: found.rows[0] ?? null, unanswered: found.unanswered };
 }
 

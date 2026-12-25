@@ -23,6 +23,19 @@ describe("the names in a set of pull requests", () => {
     expect(alone("Faster exports for Bulk Foods")).toBe("Faster exports for [name] [name]");
   });
 
+  it("keeps the plain word a title starts with when a name comes straight after it", () => {
+    expect(alone("Fix Stripe webhook retries")).toBe("Fix [name] webhook retries");
+    expect(alone("Sync Okafor Dental's contacts")).toBe("Sync [name] [name]'s contacts");
+    // So it stays on every other title of the set, and a learning may say it.
+    const names = read(["Fix Stripe webhook retries", "Fix sign in on small screens"]);
+    expect(shown("Fix sign in on small screens", names)).toBe("Fix sign in on small screens");
+    expect(articleNamesSomeone("Fix pull requests stay out.", names)).toBe(false);
+    // Its other words still say how they are written, as any title's do.
+    expect(shown("Kiosk mode opens sooner", read(["Kiosk mode opens sooner", "Fix the kiosk on phones"]))).toBe("Kiosk mode opens sooner");
+    // A title in lower case throughout says nothing of them.
+    expect(shown("Okafor asked for it", read(["Okafor asked for it", "fix exports for okafor"]))).toBe("[name] asked for it");
+  });
+
   it("reads a title in title case word by word", () => {
     expect(alone("Dark Mode For The Settings Screen")).toBe("Dark Mode For The Settings Screen");
     expect(alone("Faster Exports For Lindqvist")).toBe("Faster Exports For [name]");
@@ -46,6 +59,12 @@ describe("the names in a set of pull requests", () => {
     // One a sentence writes in lower case is a plain word.
     const names = read(["Faster checkout on phones"], ["area:checkout", "kiosk"], ["The change: The kiosk remembers its place."]);
     expect(shown("Faster checkout on phones (labels: area:checkout, kiosk)", names)).toBe("Faster checkout on phones (labels: area:checkout, kiosk)");
+  });
+
+  it("reads a shop called Target as the name it is", () => {
+    const names = read(["Target: fix the export"], ["target"], ["Target asked for it."]);
+    expect(shown("Target: fix the export (labels: target)", names)).toBe("[name]: fix the export (labels: [name])");
+    expect(articleNamesSomeone("Write about what Target asked for.", names)).toBe(true);
   });
 
   it("reads a possessive on a label as the name it is", () => {

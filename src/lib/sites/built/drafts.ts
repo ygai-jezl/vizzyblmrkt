@@ -120,17 +120,18 @@ export async function draftNow(ctx: TenantContext, brand: Tenant | null, page: B
     if (!giveBack) return { draft, old: "not_now" };
     const zip = await builtPageStoreOf(deps).read(ownerOf(ctx, page.campaignId), draft.id);
     const opened = zip ? await unpackPage(zip) : null;
-    if (!opened?.ok) {
-      // A save in the meantime takes the files of the draft it replaces away: then it's that one to show.
+    // A save in the meantime takes this draft's place, and its files away: then it's that one to show.
+    const newer = async () => {
       const after = await getBuiltPage(ctx, page.campaignId, deps);
-      if (!after?.draft || after.draft.id === draft.id) return { draft, old: "files_gone" };
-      giveBack();
-      return await draftNow(ctx, brand, after, origin, deps);
-    }
+      if (!after?.draft || after.draft.id === draft.id) return null;
+      giveBack!();
+      return draftNow(ctx, brand, after, origin, deps);
+    };
+    if (!opened?.ok) return (await newer()) ?? { draft, old: "files_gone" };
     const checked = await checkPage(ctx, brand, page.campaignId, opened.page.files, origin, deps);
     // Kept only while this is still the draft: a newer one has checks of its own.
-    await forTenant(ctx, deps.db).builtPages.claim(page.campaignId, (current) => (current.draft?.id === draft.id ? { draft: { ...current.draft, ...checked } } : null));
-    return { draft: { ...draft, ...checked }, old: null };
+    const kept = await forTenant(ctx, deps.db).builtPages.claim(page.campaignId, (current) => (current.draft?.id === draft.id ? { draft: { ...current.draft, ...checked } } : null));
+    return (kept ? null : await newer()) ?? { draft: { ...draft, ...checked }, old: null };
   } catch (err) {
     console.warn(JSON.stringify({ severity: "WARNING", message: "[built_pages] checks not run again", tenantId: ctx.tenantId, campaignId: page.campaignId, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
     return { draft, old: "not_now" };

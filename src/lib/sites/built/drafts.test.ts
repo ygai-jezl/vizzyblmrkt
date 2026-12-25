@@ -98,9 +98,10 @@ describe("a draft's checks", () => {
       await saved(brand("https://ferns.example/new-privacy"));
       return o.tenantId === "ten_a" ? zip : null;
     });
-    await draftNow(ctx, brand("https://ferns.example/third"), before, ORIGIN, deps);
+    const shown = await draftNow(ctx, brand("https://ferns.example/new-privacy"), before, ORIGIN, deps);
     const after = await rec();
     expect(after.draft!.id).not.toBe(before.draft!.id);
+    expect(shown).toEqual({ draft: after.draft, old: null });
     expect(after.draft!.checkedAgainst).toBe((await checkPage(ctx, brand("https://ferns.example/new-privacy"), "fern", page.files, ORIGIN, deps)).checkedAgainst);
   });
 

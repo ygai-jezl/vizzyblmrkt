@@ -143,12 +143,19 @@ describe("what stops a page", () => {
     for (const code of [`"https://acme.example/?page_id=3"`, `"https://acme.example?page_id=3"`]) expect(drawn(code, plain.privacyUrl), code).toEqual([]);
     for (const code of [`"https://acme.example/p?a=1\\u0026b=2"`, "`<a href=\"https://acme.example/p/?a=1&amp;b=2\">`"]) expect(drawn(code, "https://acme.example/p?a=1&b=2"), code).toEqual([]);
     expect(drawn(`"https://acme.example/?page_id=33"`, plain.privacyUrl)).toEqual(["privacy"]);
+    expect(drawn(`"https://Acme.example/?lang=en&page_id=3#top"`, plain.privacyUrl)).toEqual([]);
+    for (const code of [`"https://acme.example/seite?name=erklärung"`, `"https://acme.example/seite?name=erkl%c3%a4rung"`]) expect(drawn(code, "https://acme.example/seite?name=erklärung"), code).toEqual([]);
+    for (const [code, found] of [[`"https://acme.example/#/privacy"`, []], [`"https://acme.example/"`, ["privacy"]]] as const) expect(drawn(code, "https://acme.example/#/privacy"), code).toEqual(found);
+    // An old page with its letters written as numbers.
+    for (const code of [`"https://rareplants.example/privacy\\u002Dold"`, `"https://rareplants.example/privacy\\u{2d}old"`]) expect(drawn(code), code).toEqual(["privacy"]);
+    // Drawn by a script of another type, whose words may well be on the page.
+    for (const type of ["text/babel", "text/x-template"]) expect(stops({ "index.html": html(`<script type="${type}">"https://rareplants.example/privacy"</script>`).replace(`"https://rareplants.example/privacy">Privacy`, `"#">Privacy`) }), type).toEqual([]);
     // Only told to search engines, which is no link.
     expect(stops({ "index.html": html(`<script type="application/ld+json">{"publishingPrinciples":"https://rareplants.example/privacy"}</script>`).replace(`"https://rareplants.example/privacy">Privacy`, `"#">Privacy`) })).toEqual(["privacy"]);
     // Far into a long script, wherever a piece of it ends.
-    for (const pad of [99_990, 100_000, 103_970, 103_999, 250_000]) {
+    for (const pad of [99_990, 100_000, 107_160, 107_199, 250_000]) {
       expect(drawn(`${" ".repeat(pad)}"https://rareplants.example/privacy"`), String(pad)).toEqual([]);
-      expect(drawn(`${" ".repeat(pad)}"https://rareplants.example/privacy-old"`), String(pad)).toEqual(["privacy"]);
+      for (const old of ["-old", "\\u002Dold"]) expect(drawn(`${" ".repeat(pad)}"https://rareplants.example/privacy${old}"`), `${pad} ${old}`).toEqual(["privacy"]);
     }
     const none = run(page(), { privacyUrl: "" }).checks.find((c) => c.code === "privacy")!;
     expect([none.result, none.message]).toEqual(["stops", "The brand has no privacy policy link yet. Add it in Sending, then link to it on the page."]);
@@ -180,6 +187,8 @@ describe("what stops a page", () => {
 
   it("advice, and no stop, for a text field that may be a quiz, a calculator or a search", () => {
     for (const field of [`<form><input name="answer"></form>`, `<form><input name="term" placeholder="Find a plant"></form>`, `<form><textarea></textarea></form>`, `<form><input id="voicemail-greeting"></form>`, `<form><input name="plant-name" placeholder="Plant name"></form>`, `<input name="name" placeholder="Your name">`, `<input id="phone-model">`, `<label>Email address <input></label>`, `<input type="date" name="dob">`, `<input placeholder="Paste your email subject line">`]) expect(of(page(field), "own_form"), field).toEqual([["advice", "a text field in index.html"]]);
+    // Its words say email or phone, and may as well be a search's, a number's or another thing's.
+    for (const field of [`<form><input type="text" name="email" placeholder="Email me about water filters"></form>`, `<input name="password" id="search-login">`, `<input type="number" placeholder="Emails per month">`, `<input type="number" aria-label="Phone calls per day">`, `<form role="search"><input type="date" name="birthday"></form>`]) expect(of(page(field), "own_form"), field).toEqual([["advice", "a text field in index.html"]]);
     // The same answer from a script, which can't show whether it's in a form.
     expect(of({ ...page("", `<script type="module" src="./app.js"></script>`), "app.js": `s.jsx("input",{name:"name"}),s.jsx("input",{inputMode:"decimal",name:"price"})` }, "own_form")).toEqual([["advice", "a text field in app.js"]]);
   });
@@ -260,6 +269,8 @@ describe("the fields a script draws", () => {
     ["a design system's own input, by its placeholder", `s.jsx(Fe,{placeholder:"you@example.com",...e})`, ["email"]],
     ["a design system's own input, by its id", `s.jsx(Fe,{id:"name",placeholder:"Your name",onChange:c}),s.jsx(Te,{id:"message",onChange:c})`, ["words"]],
     ["a design system's own input, which may be a checkbox", `s.jsx(Cb,{id:"email-updates",onChange:c})`, ["words"]],
+    ["a menu, a slider and a number of a design system's own", `s.jsx(Select,{id:"email-provider",placeholder:"Pick one",onChange:c}),s.jsx(Select,{placeholder:"Choose your email provider",onChange:c}),s.jsx(Slider,{id:"emails",autoComplete:"off",onChange:c}),s.jsx(Input,{type:"number",placeholder:"Emails per month",onChange:c})`, ["words"]],
+    ["a build that keeps its names", `_jsx(Input,{placeholder:"you@example.com"})`, ["email"]],
     ["a form library, with nothing to go by", `s.jsx("input",{...r("email")})`, ["words"]],
     ["only a label to go by", `s.jsxs("form",{children:[s.jsxs("label",{children:["Your name",s.jsx("input",{className:"f"})]})]})`, ["words"]],
     ["Angular", `consts:[["type","email","formControlName","mail"]]`, ["email"]],
@@ -276,7 +287,7 @@ describe("the fields a script draws", () => {
   });
 
   it("isn't fooled by code that only talks about fields", () => {
-    for (const js of [`z.object({kind:"email"})`, `{type:"file",name:"a.png"}`, `if(e.type==="password")return`, `const m={email:!0,tel:!0,password:!0}`, `s.jsx("a",{href:"mailto:x",type:"text/html"})`, `track({type:"email"})`, `s.jsx(Icon,{type:"email",size:20})`, `s.jsx(Contact,{type:"tel",onClick:c})`, `track({type:"email",...d})`, `s.jsx("input",{type:"text",name:"q"})`, `s.jsx("input",{type:"checkbox",name:"email"})`, `s.jsx(Card,{id:"email",title:"Email"})`, `s.jsx(Pick,{placeholder:"Choose a size",onChange:c})`, `s.jsx("input",{type:"number",onChange:c})`, `d.innerHTML="<textarea>x</textarea>"`]) expect(fields(js), js).toEqual([]);
+    for (const js of [`z.object({kind:"email"})`, `{type:"file",name:"a.png"}`, `if(e.type==="password")return`, `const m={email:!0,tel:!0,password:!0}`, `s.jsx("a",{href:"mailto:x",type:"text/html"})`, `track({type:"email"})`, `s.jsx(Icon,{type:"email",size:20})`, `s.jsx(Contact,{type:"tel",onClick:c})`, `track({type:"email",...d})`, `s.jsx("input",{type:"text",name:"q"})`, `s.jsx("input",{type:"checkbox",name:"email"})`, `s.jsx(Card,{id:"email",title:"Email"})`, `s.jsx(Pick,{placeholder:"Choose a size",onChange:c})`, `s.jsx("input",{type:"number",onChange:c})`, `d.innerHTML="<textarea>x</textarea>"`, `e.dispatchEvent(new Event("input",{bubbles:!0}))`, `e.addEventListener("input",{handleEvent(){}})`]) expect(fields(js), js).toEqual([]);
   });
 
   it("finds none in React itself", () => {

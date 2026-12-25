@@ -224,13 +224,17 @@ const BIRTH = /birth|\bbday\b|\bdob\b/i;
 /** What a visitor looks something up with, which asks for nothing of their own. */
 const SEARCH = /(?:^|[\s_-])(?:search|query|filter)|(?:^|\s)q(?=\s|$)/i;
 /** A phone number, and not a kind of phone or how many. */
-const PHONE = /\bphone(?!s\b|[ _-]?(?:model|case|type|brand|make|size|count))|telephone|\bmobile\b(?![ _-](?:app|menu|model|nav|version))|\btel\b|téléphone|telefon|teléfono|電話/i;
+const PHONE = /\bphone(?!s\b|[ _-]?(?:model|case|type|brand|make|size|count))|telephone|\bmobile\b(?![ _-](?:app|menu|model|nav|search|version))|\btel\b|téléphone|telefon|teléfono|電話/i;
 /** One hint, on its own, that asks for a name or a workplace. "Plant name" doesn't. */
 const NAMES_THEM = /^(?:(?:your|my|contact|customer|user|billing|shipping) ?)?(?:(?:first|last|full|given|family|sur|nick|f|l) ?)?(?:name|company|organi[sz]ation)s?\W*$|^(?:vorname|nachname|prénom|nom|nombre|apellidos?|nome|cognome|お名前|名前)\W*$/i;
 /** Words anywhere in a hint that ask for an address, a birthday or a message. */
 const ASKS_THEM = /\b(?:street|address|post ?code|postal ?code|zip ?code|zip|pin ?code|birthday|bday|dob|date of birth|message|comments?|enquiry|inquiry)\b/i;
 
-/** What a field asks for, or null for one that asks for nothing of the person's own. */
+/**
+ * What a field asks for, or null for one that asks for nothing of the person's own. Only a sure sign
+ * stops a page: its type, what the browser fills in, or a text field's own words. Words that could
+ * as well be a search's, a number's or a menu's make it `words`, so a person looks: never nothing.
+ */
 export function fieldKind(name: string, attr: (n: string) => string | undefined, form: FormKind | null): FieldKind | null {
   if (name !== "input" && name !== "textarea") return null;
   const type = (name === "textarea" ? "text" : (attr("type") ?? "text")).trim().toLowerCase();
@@ -238,14 +242,23 @@ export function fieldKind(name: string, attr: (n: string) => string | undefined,
   if (NO_DETAILS.has(type)) return null;
   const hints = ["autocomplete", "name", "id", "placeholder", "aria-label"].map((n) => (attr(n) ?? "").slice(0, 200));
   const said = hints.join(" ");
-  if (!FILLED.test(hints[0]!) && SEARCH.test(said)) return null;
-  if (A_DATE.has(type)) return BIRTH.test(said) ? (form ? "details" : "words") : null;
-  const hinted = HINTS.find(([, re]) => re.test(said));
-  if (hinted) return hinted[0];
-  if (PHONE.test(said)) return "phone";
-  if (type === "number" || /^(?:numeric|decimal)$/i.test(attr("inputmode") ?? "")) return null;
-  if (hints.some(asksThem)) return form === "other" ? "details" : "words";
+  const personal = hints.some(asksThem);
+  if (A_DATE.has(type)) return BIRTH.test(said) ? (form === "other" ? "details" : "words") : null;
+  const filled = FILLED.test(hints[0]!) ? kindOf(hints[0]!) : null;
+  if (filled) return filled;
+  const kind = kindOf(said);
+  const number = type === "number" || /^(?:numeric|decimal)$/i.test(attr("inputmode") ?? "");
+  if (kind === "card") return kind;
+  if (number) return kind ? "words" : null;
+  if (SEARCH.test(said)) return (kind || personal) && form !== "search" ? "words" : null;
+  if (kind) return kind;
+  if (personal) return form === "other" ? "details" : "words";
   return form === "search" ? null : "words";
+}
+
+/** What some words ask for, when it is one of a person's details. */
+function kindOf(said: string): FieldKind | null {
+  return HINTS.find(([, re]) => re.test(said))?.[0] ?? (PHONE.test(said) ? "phone" : null);
 }
 
 /** Whether one hint, on its own, asks a person for a name, an address, a birthday or a message. */
@@ -287,10 +300,10 @@ const FILLED_IN = /\bauto[cC]omplete["']?\s{0,40}[:=,]\s{0,40}\\?["'`](cc-[a-z-]
 const TYPE_SET = /["'`]type["'`]\s{0,40},\s{0,40}["'`](email|tel|password|file)["'`]\s{0,40}(?:\)|,\s{0,40}["'`](?:placeholder|formControlName|name|id|required|autocomplete|ngModel|aria-label)["'`])/g;
 const MAKES_INPUT = /createElement\(\s{0,40}["'`]input["'`]\s{0,40}\)/g;
 const TYPE_ASSIGNED = /\.type\s{0,40}=\s{0,40}["'`](email|tel|password|file)["'`]/g;
-/** A field drawn with its props: `"input",{` or `"input",assign({},{`. */
-const FIELD_DRAWN = /["'`](input|textarea)["'`]\s{0,40},\s{0,40}(?:[\w$.]{1,40}\(\s{0,40}(?:\{\}\s{0,40},\s{0,40})?)?\{/g;
+/** A field drawn with its props: `"input",{` or `"input",assign({},{`. Not an event of that name. */
+const FIELD_DRAWN = /(?<!(?:Event|Listener|emit|trigger|\bon)\(\s{0,3})["'`](input|textarea)["'`]\s{0,40},\s{0,40}(?:[\w$.]{1,40}\(\s{0,40}(?:\{\}\s{0,40},\s{0,40})?)?\{/g;
 /** A component drawn with its props, such as a design system's own Input. */
-const COMPONENT_DRAWN = /(?:\bjsxs?|\bjsxDEV|\bcreateElement)\)?\(\s{0,40}[\w$.]{1,60}\s{0,40},\s{0,40}\{/g;
+const COMPONENT_DRAWN = /(?:\b_?jsxs?|\b_?jsxDEV|\bcreateElement)\)?\(\s{0,40}[\w$.]{1,60}\s{0,40},\s{0,40}\{/g;
 const HINT_PROP = /(?<=[,{\s])["']?(type|name|id|placeholder|auto[cC]omplete|input[mM]ode|aria-label)["']?\s{0,40}:\s{0,40}["'`]([^"'`]{0,200})["'`]/g;
 /** Props only a field takes. */
 const FIELD_ONLY = /[,{\s]["']?(?:placeholder|onChange|onInput|onBlur|defaultValue|required|auto[cC]omplete|minLength|maxLength|onUpdate:modelValue|formControlName)["']?\s{0,40}[:(,}]/;
@@ -335,17 +348,20 @@ const hintsAt = (props: string) => new Map([...props.matchAll(HINT_PROP)].map((p
 
 /**
  * What a component of the page's own asks for, going by its props: it has to have one only a field
- * takes, and to say what it is for. Its placeholder, or what the browser fills in, says so surely;
- * a name or an id may be a checkbox's or a menu's, so a person has to look.
+ * takes. Its placeholder, or what the browser fills in, says it surely, unless it asks to choose
+ * something. A name or an id may be a menu's or a checkbox's, so a person has to look.
  */
 function componentKind(props: string): FieldKind | null {
   if (!FIELD_ONLY.test(props)) return null;
   const said = hintsAt(props);
   if (Object.hasOwn(BY_TYPE, said.get("type") ?? "")) return null;
+  const shown = new Set(["type", "inputmode", "autocomplete", ...(CHOOSES.test(said.get("placeholder") ?? "") ? [] : ["placeholder"])]);
+  const sure = fieldKind("input", (n) => (shown.has(n) ? said.get(n) : undefined), null);
+  if (sure && sure !== "words") return sure;
   const kind = fieldKind("input", (n) => said.get(n), null);
-  if (!kind || (kind === "words" && ![...said.values()].some(asksThem))) return null;
-  return said.has("placeholder") || said.has("autocomplete") ? kind : "words";
+  return kind && (kind !== "words" || [...said.values()].some(asksThem)) ? "words" : null;
 }
+const CHOOSES = /^\s*(?:choose|pick|select)\b/i;
 
 /** The props an element is drawn with, from their opening brace: only its own, not those inside them. */
 function propsAt(js: string, open: number): string {
@@ -373,7 +389,7 @@ function propsOfField(js: string, at: number): boolean {
       const before = js.slice(Math.max(0, i - 120), i);
       if (/["'`]input["'`]\s*,\s*(?:[\w$.]{1,40}\(\s*(?:\{\}\s*,\s*)?)?$/.test(before)) return true;
       const props = propsAt(js, i);
-      const component = /(?:\bjsxs?|\bjsxDEV|\bcreateElement)\)?\(\s*[\w$.]{1,60}\s*,\s*$/.test(before);
+      const component = /(?:\b_?jsxs?|\b_?jsxDEV|\bcreateElement)\)?\(\s*[\w$.]{1,60}\s*,\s*$/.test(before);
       return FIELD_ONLY.test(props) || (component && props.includes("..."));
     }
   }
@@ -423,23 +439,27 @@ export function* readTopFiles(js: string): Generator<string | null, void> {
 const TOP_FILE = /(?<!\+\s{0,3})["'`](\/[^/"'`\s\\?#][^"'`\s\\?#]{0,200})(?:[?#][^"'`]{0,100})?["'`]/g;
 
 /**
- * Whether a script holds one of these texts, with its escapes read: a build tool may write a slash as
- * `\/`, and a letter outside English or an "&" as its number. `fits` says whether one is whole.
+ * Whether a script holds an address that `fits`, with its escapes read: a build tool may write a
+ * slash as `\/`, and a letter outside English or an "&" as its number. `pattern` finds each one, up to
+ * ADDRESS_ROOM long.
  */
-export function* scriptHolds(js: string, texts: readonly string[], fits: (before: string, after: string) => boolean): Generator<unknown, boolean> {
+export function* scriptHolds(js: string, pattern: RegExp, fits: (address: string) => boolean): Generator<unknown, boolean> {
   for (let at = 0; at < js.length; at += PIECE) {
     yield;
-    const raw = js.slice(at, at + PIECE + ROOM);
-    const piece = /\\|&amp;/.test(raw) ? raw.replace(/\\\/|&amp;|\\x([0-9a-f]{2})|\\u([0-9a-f]{4})/gi, (all, x?: string, u?: string) => (x || u ? String.fromCharCode(parseInt((x ?? u)!, 16)) : all === "\\/" ? "/" : "&")) : raw;
-    // One that touches the piece's end is read whole in the next.
-    const last = at + PIECE + ROOM >= js.length;
-    for (const text of texts) {
-      for (let i = piece.indexOf(text); i >= 0; i = piece.indexOf(text, i + 1)) {
-        yield;
-        if (!last && i + text.length + 2 > piece.length) break;
-        if (fits(piece.slice(Math.max(0, i - 6), i), piece.slice(i + text.length, i + text.length + 2))) return true;
-      }
+    const raw = js.slice(at, at + PIECE + ESCAPED_ROOM);
+    const piece = /\\|&amp;/.test(raw) ? raw.replace(ESCAPES, (all, x?: string, u?: string, long?: string) => (all === "\\/" ? "/" : all.toLowerCase() === "&amp;" ? "&" : characterOf(x ?? u ?? long!))) : raw;
+    // One that comes this near the piece's end may be cut there: it is read whole in the next.
+    const end = at + PIECE + ESCAPED_ROOM >= js.length ? Infinity : piece.length - 12;
+    for (const m of piece.matchAll(pattern)) {
+      yield;
+      if (m.index + m[0].length <= end && fits(m[0])) return true;
     }
   }
   return false;
 }
+const ESCAPES = /\\\/|&amp;|\\x([0-9a-f]{2})|\\u([0-9a-f]{4})|\\u\{([0-9a-f]{1,6})\}/gi;
+/** The longest address looked for in a script. */
+export const ADDRESS_ROOM = 600;
+/** Room for one with every letter written as its number. */
+const ESCAPED_ROOM = ADDRESS_ROOM * 12;
+const characterOf = (hex: string) => (parseInt(hex, 16) <= 0x10ffff ? String.fromCodePoint(parseInt(hex, 16)) : "\ufffd");

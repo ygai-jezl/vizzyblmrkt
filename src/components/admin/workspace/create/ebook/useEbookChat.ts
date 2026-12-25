@@ -9,7 +9,7 @@ import type { EbookDoc } from "@/lib/types/contentPlan";
  * points at the eBook chat route and understands its event vocabulary: `text` (streamed
  * reply, with the ops fence already withheld server-side), `ebook` (a persisted-draft
  * snapshot → handed to `onEbook` so the studio replaces its authoritative state), `error`,
- * `done`. Same-origin `__session` cookie auth (no Authorization header).
+ * `done`. Same-origin session cookie auth (no Authorization header).
  *
  * `onBeforeSend` (if given) is awaited before the request so the studio can persist any
  * un-saved local edits first — the chat route mutates the PERSISTED draft, so without this

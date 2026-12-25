@@ -94,7 +94,7 @@ export function tenantContextFromClaims(claims: VerifiedClaims): TenantContext {
 
 /**
  * Given the HOME tenant context (from verified ID-token claims) and a CANDIDATE
- * tenant id named by the `active_tenant` cookie, return the context the request
+ * tenant id named by the active brand cookie, return the context the request
  * should operate under — the heart of brand switching.
  *
  * The candidate is RE-AUTHORIZED on every call: the user must hold a

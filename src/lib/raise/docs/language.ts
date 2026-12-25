@@ -43,6 +43,17 @@ export function wordsInLanguage(text: string, lang: string): number {
   return n;
 }
 
+const sentenceSegmenters = new Map<string, Intl.Segmenter>();
+/** The text's sentences, each with the space after it, in the deck's language. */
+export function sentencesOf(text: string, lang: string): string[] {
+  let seg = sentenceSegmenters.get(lang);
+  if (!seg) {
+    seg = new Intl.Segmenter(lang, { granularity: "sentence" });
+    sentenceSegmenters.set(lang, seg);
+  }
+  return [...seg.segment(text)].map((s) => s.segment).filter((s) => s.trim());
+}
+
 // ----- Checks --------------------------------------------------------------------------------
 
 /**

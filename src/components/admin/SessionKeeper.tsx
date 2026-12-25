@@ -20,7 +20,7 @@ import {
 const REFRESH_CHECK_MS = 10 * 60 * 1000;
 
 /**
- * Keeps the admin session alive and recovers when it dies (the __session
+ * Keeps the admin session alive and recovers when it dies (the session
  * cookie has a hard 5-day expiry; see clientSession.ts). Mounted once in the
  * admin layout. Proactively re-mints on mount / tab focus / a slow timer, and
  * installs the 401 fetch interceptor. Only when silent recovery is impossible

@@ -14,7 +14,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { figuresInLanguage } from "./checks";
 import { audienceWords, brandForPrompt, fenced } from "./draft";
-import { deckLanguage, isEnglishDeck, readsNotesNumbers } from "./language";
+import { deckLanguage, isEnglishDeck, readsNotesNumbers, sentencesOf } from "./language";
 import { SCRIPT_BANDS } from "./scriptView";
 import { saveScript, type RaiseResult, type StoreDeps } from "./store";
 import { countWords, labelWords, ONE_OF, renderText, slideTextParts, stripTokens, tokenIdsIn, tokenRe } from "./text";
@@ -171,17 +171,6 @@ const Answer = z.object({
 
 /** A ref as the model writes it: {{N3}}, {{ N3 }} or {{N3:period}}. */
 const REF = /\{\{\s*(N\d{1,3})\s*(?::\s*(period)\s*)?\}\}/g;
-
-const sentenceSegmenters = new Map<string, Intl.Segmenter>();
-/** The text's sentences, each with the space after it, in the deck's language. */
-export function sentencesOf(text: string, lang: string): string[] {
-  let seg = sentenceSegmenters.get(lang);
-  if (!seg) {
-    seg = new Intl.Segmenter(lang, { granularity: "sentence" });
-    sentenceSegmenters.set(lang, seg);
-  }
-  return [...seg.segment(text)].map((s) => s.segment).filter((s) => s.trim());
-}
 
 export interface CleanedScript {
   parts: ScriptPart[];

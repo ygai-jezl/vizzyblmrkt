@@ -229,7 +229,7 @@ describe("changes the model writes", () => {
     generate.mockResolvedValue(
       JSON.stringify({
         slides: [
-          { task: "T1", headline: "{{mb_aaaaaaaa}} shops joined in {{mb_aaaaaaaa:period}}, and {{mb_zzzzzzzz}}", points: ["Weekly growth, every week"], notes: "Shops keep joining.", sources: ["P1", "P9"] },
+          { task: "T1", headline: "{{mb_aaaaaaaa}} shops joined in {{mb_aaaaaaaa:period}}", points: ["Weekly growth, every week", "{{mb_zzzzzzzz}} left"], notes: "Shops keep joining.", sources: ["P1", "P9"] },
           { task: "T2", headline: "ignored", notes: "Say why owners care now, then pause." },
         ],
       }),
@@ -242,15 +242,42 @@ describe("changes the model writes", () => {
     expect(generate).toHaveBeenCalledTimes(1);
     expect(meter.purposes).toEqual(["raise_write"]);
     const [traction, whyNow] = [r.value.doc.current.slides[3]!, r.value.doc.current.slides[4]!];
-    // Its own token stays; a token for a block it doesn't hold goes.
-    expect(traction.headline).toBe("{{mb_aaaaaaaa}} shops joined in {{mb_aaaaaaaa:period}}, and");
-    expect(renderText(traction.headline, traction.blocks)).toBe("4,310 shops joined in 12 weeks to 26 Nov, and");
+    // Its own token stays; a point with a token for a block it doesn't hold goes.
+    expect(traction.headline).toBe("{{mb_aaaaaaaa}} shops joined in {{mb_aaaaaaaa:period}}");
+    expect(traction.points).toEqual(["Weekly growth, every week"]);
+    expect(renderText(traction.headline, traction.blocks)).toBe("4,310 shops joined in 12 weeks to 26 Nov");
     // Never filled again, though the sign-ups moved since.
     expect(traction.blocks).toEqual([block()]);
     expect(traction.sources).toEqual(["P1"]);
     expect(traction.ai).toMatchObject({ prompt: "raise.deck_revise@4", notes: "Shops keep joining." });
     expect(whyNow).toMatchObject({ headline: doc.current.slides[4]!.headline, notes: "Say why owners care now, then pause." });
-    expect(r.value.warnings).toContain("Slide 4 named a number it didn't ask for, so it was left out.");
+    expect(r.value.warnings).toContain("Slide 4: YouGrow left out a sentence, as it named a number YouGrow doesn't have.");
+  });
+
+  it("keeps the slide's own words when everything the model wrote names a number it doesn't have", async () => {
+    const doc = await deck((slides) => {
+      slides[3] = { ...slides[3]!, points: ["Shops tell other shops"] };
+      return slides;
+    });
+    const was = doc.current.slides[3]!;
+    generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "{{b1}} paying shops", points: ["{{b1}} pay today", "Up {{b2}} a week"], notes: "We count {{b1}} shops." }] }));
+    const r = await revise(doc, [{ change: "rewrite", slide: 4, ask: "Say how many pay" }]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[3]).toMatchObject({ headline: was.headline, points: ["Shops tell other shops"], notes: was.notes });
+    expect(r.value.warnings).toContain("Slide 4: YouGrow left out a sentence, as it named a number YouGrow doesn't have.");
+  });
+
+  it("keeps the slide's own comparison when every row the model wrote names a number it doesn't have", async () => {
+    const own = { leftTitle: "Today", rightTitle: "With us", rows: [{ left: "Paper lists", right: "One screen" }] };
+    const doc = await deck((slides) => {
+      slides[3] = { ...slides[3]!, layout: "compare", compare: own };
+      return slides;
+    });
+    const rows = [{ left: "Paper lists", right: "{{b1}} shops on one screen" }, { left: "{{b2}} hours a week", right: "Minutes" }];
+    generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Less paper", points: [], compare: { leftTitle: "Before", rightTitle: "After", rows }, notes: "Pause here." }] }));
+    const r = await revise(doc, [{ change: "rewrite", slide: 4, ask: "Say how much time it saves" }]);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[3]).toMatchObject({ headline: "Less paper", compare: own });
   });
 
   it("refuses one of the brand's own cap table figures, whichever change put it there, and keeps one that was there before", async () => {

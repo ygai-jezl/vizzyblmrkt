@@ -2437,8 +2437,8 @@ describe("Choices that teach (Work task 54)", () => {
     expect(on).toContain("A decision where you took Vizzy's pick teaches nothing");
     expect(on).toContain("a coding agent's never do");
     expect(on).toContain("Why is optional: without it, Vizzy only sees which option you chose.");
-    expect(on).toContain("When you overruled Vizzy and change the pick later, the new one counts, and one changed back to Vizzy's pick teaches nothing. A pick you first took from Vizzy and changed later isn't read.");
-    expect(on).toContain("Vizzy learns only from decisions on tasks everyone in the brand sees. With more than one brand, one on a task for the whole business or for another brand teaches it nothing.");
+    expect(on).toContain("When you overruled Vizzy and change the pick later, the new one counts. One changed back to Vizzy's pick teaches nothing, and nor does one changed in a coding agent's chat. A pick you first took from Vizzy and changed later isn't read.");
+    expect(on).toContain("Vizzy learns only from decisions on tasks everyone in the brand sees. With more than one brand, one on a task for the whole business or for another brand teaches it nothing. A task you move there later, or delete, teaches it nothing more. If a rule it already taught should go too, use Edit or Forget on the card.");
     expect(on).toContain(`Vizzy learns once there are ${LOOP_RULES.editsFloor.pairs} decisions where you overruled it, from ${LOOP_RULES.editsFloor.days} different days, and again when ${LOOP_RULES.newEdits} more arrive`);
     expect(on).toContain("On about 1 day in 20 for each person, Vizzy picks without what it learned");
     expect(on).toContain(`${WORK_DECISION_CARD_WORDS.pause} from the card's menu`);

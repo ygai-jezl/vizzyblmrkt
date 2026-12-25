@@ -14,8 +14,10 @@ export interface Tag {
   name: string;
   /** An attribute's value by its lower case name; "" for one with no value; undefined when it isn't there. */
   attr: (name: string) => string | undefined;
-  /** Whether it sits inside a <form>. */
+  /** Whether it sits inside a <form>, other than one that searches. */
   inForm: boolean;
+  /** Whether it is part of a drawing, where a <title> names the drawing and not the page. */
+  inSvg: boolean;
   /** What a <title>, <style> or <script> holds; "" for any other tag. */
   text: string;
 }
@@ -40,6 +42,13 @@ const HOLDS_TEXT = new Set(["script", "style", "title", "textarea", "xmp", "ifra
 /** An attribute's value past this is a picture written into the page, not an address or a hint. */
 const VALUE_MAX = 4_000;
 
+/** A value no longer than one is read: a long list of picture sizes ends at a whole one. */
+function shortened(name: string, value: string): string {
+  if (value.length <= VALUE_MAX) return value;
+  const start = value.slice(0, VALUE_MAX);
+  return name === "srcset" ? start.slice(0, Math.max(0, start.lastIndexOf(","))) : start;
+}
+
 /** The attributes from `at`, just past a tag's name, and where the tag ends. */
 function attributesAt(html: string, at: number): { attrs: Map<string, string>; end: number } {
   const attrs = new Map<string, string>();
@@ -50,7 +59,7 @@ function attributesAt(html: string, at: number): { attrs: Map<string, string>; e
     if (!m) break;
     const name = m[1]!.toLowerCase();
     // The first of two with one name counts, as in a browser. A tag with hundreds is read past, not kept.
-    if (attrs.size < 100 && name.length <= 60 && !attrs.has(name)) attrs.set(name, unescapeHtml((m[2] ?? m[3] ?? m[4] ?? "").slice(0, VALUE_MAX)));
+    if (attrs.size < 100 && name.length <= 60 && !attrs.has(name)) attrs.set(name, unescapeHtml(shortened(name, m[2] ?? m[3] ?? m[4] ?? "")));
     i = ATTRIBUTE.lastIndex;
   }
   // Past spaces, slashes and a stray "=" to the tag's end; no end means the page stops there.
@@ -65,6 +74,7 @@ function attributesAt(html: string, at: number): { attrs: Map<string, string>; e
 export function readTags(html: string, visit: (tag: Tag) => void): { letters: number } {
   let letters = 0;
   let inForm = false;
+  let inSvg = false;
   let i = 0;
   const closing = new Map<string, RegExp>();
   while (i < html.length) {
@@ -91,6 +101,7 @@ export function readTags(html: string, visit: (tag: Tag) => void): { letters: nu
     i = end;
     if (html[open + 1] === "/") {
       if (name === "form") inForm = false;
+      if (name === "svg") inSvg = false;
       continue;
     }
     let text = "";
@@ -102,8 +113,9 @@ export function readTags(html: string, visit: (tag: Tag) => void): { letters: nu
       if (name === "title" || name === "style" || name === "script") text = html.slice(i, at);
       i = at;
     }
-    visit({ name, attr: (n) => attrs.get(n), inForm, text });
-    if (name === "form") inForm = true;
+    visit({ name, attr: (n) => attrs.get(n), inForm, inSvg, text });
+    if (name === "form") inForm = attrs.get("role")?.toLowerCase() !== "search";
+    if (name === "svg" && html[end - 2] !== "/") inSvg = true;
   }
   return { letters };
 }
@@ -184,18 +196,23 @@ const HINTS: ReadonlyArray<[FieldKind, RegExp]> = [
   ["card", /\bcc-|card.?(?:number|no\b)|\bcvv\b|\bcvc\b|\biban\b|sort.?code|account.?number/i],
   ["password", /passw|passcode|\bpin.?code\b|one-time-code|mot de passe|contrase/i],
   ["email", /e-?mail|correo|@example\.|メール/i],
-  ["phone", /\bphone|telephone|\bmobile\b|\btel\b|téléphone|telefon|teléfono|電話/i],
 ];
+/** What a visitor looks something up with, which asks for nothing of their own. */
+const SEARCH = /(?:^|[\s_-])(?:search|query|filter)|(?:^|\s)q(?=\s|$)/i;
+/** A phone number, and not a kind of phone. */
+const PHONE = /\bphone(?![ _-]?(?:model|case|type|brand|make|size))|telephone|\bmobile\b(?![ _-](?:app|menu|model|nav|version))|\btel\b|téléphone|telefon|teléfono|電話/i;
 
 /** What a field asks for, or null for one that asks for nothing of the person's own. */
 export function fieldKind(name: string, attr: (n: string) => string | undefined, inForm: boolean): FieldKind | null {
   if (name !== "input" && name !== "textarea") return null;
   const type = (name === "textarea" ? "text" : (attr("type") ?? "text")).trim().toLowerCase();
-  if (BY_TYPE[type]) return BY_TYPE[type]!;
+  if (Object.hasOwn(BY_TYPE, type)) return BY_TYPE[type]!;
   if (NO_DETAILS.has(type)) return null;
   const said = ["autocomplete", "name", "id", "placeholder", "aria-label"].map((n) => attr(n) ?? "").join(" ").slice(0, 600);
   const hinted = HINTS.find(([, re]) => re.test(said));
   if (hinted) return hinted[0];
+  if (SEARCH.test(said)) return null;
+  if (PHONE.test(said)) return "phone";
   return inForm ? "text" : null;
 }
 
@@ -203,27 +220,46 @@ export function fieldKind(name: string, attr: (n: string) => string | undefined,
 const LOOKS = 400;
 /** How far back a field's props may start. */
 const PROPS_MAX = 1_500;
+/*
+ * Space between two parts of a script is \s{0,40} in every pattern here, never \s*: a run with no end
+ * can be read again from each of its places, which takes hours over a few megabytes of spaces.
+ */
+const TYPE_PROP = /\btype["']?\s{0,40}:\s{0,40}(?:[^,{}"'`]{0,60}["'`]text["'`]\s{0,40}:\s{0,40})?["'`](email|tel|password|file)["'`]/g;
+const FILLED_IN = /\bauto[cC]omplete["']?\s{0,40}[:=,]\s{0,40}\\?["'`](cc-[a-z-]{2,20}|email|tel|(?:current|new)-password|one-time-code)\\?["'`]/g;
+/** Svelte's and Solid's way and setAttribute's, a call that sets the type; and Angular's, a list of names and values. */
+const TYPE_SET = /["'`]type["'`]\s{0,40},\s{0,40}["'`](email|tel|password|file)["'`]\s{0,40}(?:\)|,\s{0,40}["'`](?:placeholder|formControlName|name|id|required|autocomplete|ngModel|aria-label)["'`])/g;
+const MAKES_INPUT = /createElement\(\s{0,40}["'`]input["'`]\s{0,40}\)/;
+const TYPE_ASSIGNED = /\.type\s{0,40}=\s{0,40}["'`](email|tel|password|file)["'`]/g;
+/** A field drawn with its props: `"input",{` or `"input",assign({},{`. */
+const FIELD_DRAWN = /["'`](input|textarea)["'`]\s{0,40},\s{0,40}(?:[\w$.]{1,40}\(\s{0,40}(?:\{\}\s{0,40},\s{0,40})?)?\{/g;
+const HINT_PROP = /(?<=[,{\s])["']?(type|name|id|placeholder|auto[cC]omplete|aria-label)["']?\s{0,40}:\s{0,40}["'`]([^"'`]{0,200})["'`]/g;
+/** Props only a field takes. */
+const FIELD_ONLY = /[,{\s]["']?(?:placeholder|onChange|onInput|onBlur|defaultValue|required|auto[cC]omplete|minLength|maxLength|onUpdate:modelValue|formControlName)["']?\s{0,40}[:(,}]/;
 
 /**
  * The fields a script draws, as build tools write them: React's and its like's
  * `jsx("input",{type:"email"})`, a template's `<input type="email">`, Svelte's
  * `attr(e,"type","email")`, and `document.createElement("input")` with its type set. A field a
- * script puts together some other way isn't found.
+ * script puts together some other way isn't found, so what the check says is that none was found.
  */
 export function readScriptFields(js: string, visit: (kind: FieldKind) => void): void {
   let left = LOOKS;
-  for (const m of js.matchAll(/\btype["']?\s*:\s*(?:[^,{}"'`]{0,60}["'`]text["'`]\s*:\s*)?["'`](email|tel|password|file)["'`]/g)) {
+  for (const m of js.matchAll(TYPE_PROP)) {
     if (left-- <= 0) break;
     if (propsOfField(js, m.index)) visit(BY_TYPE[m[1]!]!);
   }
-  for (const m of js.matchAll(/\bauto[cC]omplete["']?\s*[:=,]\s*\\?["'`](cc-[a-z-]{2,20}|email|tel|(?:current|new)-password|one-time-code)\\?["'`]/g)) {
+  left = LOOKS;
+  for (const m of js.matchAll(FIELD_DRAWN)) {
+    if (left-- <= 0) break;
+    const said = new Map([...propsAt(js, m.index + m[0].length - 1).matchAll(HINT_PROP)].map((p) => [p[1]!.toLowerCase(), p[2]!]));
+    const kind = Object.hasOwn(BY_TYPE, said.get("type") ?? "") ? null : fieldKind(m[1]!, (n) => said.get(n), false);
+    if (kind) visit(kind);
+  }
+  for (const m of js.matchAll(FILLED_IN)) {
     visit(m[1]!.startsWith("cc-") ? "card" : m[1] === "email" ? "email" : m[1] === "tel" ? "phone" : "password");
   }
-  // Svelte's and Solid's way, and setAttribute's: a call that sets the type.
-  for (const m of js.matchAll(/["'`]type["'`]\s*,\s*["'`](email|tel|password|file)["'`]\s*\)/g)) visit(BY_TYPE[m[1]!]!);
-  if (/createElement\(\s*["'`]input["'`]\s*\)/.test(js)) {
-    for (const m of js.matchAll(/\.type\s*=\s*["'`](email|tel|password|file)["'`]/g)) visit(BY_TYPE[m[1]!]!);
-  }
+  for (const m of js.matchAll(TYPE_SET)) visit(BY_TYPE[m[1]!]!);
+  if (MAKES_INPUT.test(js)) for (const m of js.matchAll(TYPE_ASSIGNED)) visit(BY_TYPE[m[1]!]!);
   // Markup kept in a script's text.
   left = LOOKS;
   for (const m of js.matchAll(/<(input|textarea)(?=[\s/>])/gi)) {
@@ -235,7 +271,23 @@ export function readScriptFields(js: string, visit: (kind: FieldKind) => void): 
   }
 }
 
-/** Whether the text at `at` is among the props an element is drawn with, and that element is a field or a component. */
+/** The props an element is drawn with, from their opening brace: only its own, not those inside them. */
+function propsAt(js: string, open: number): string {
+  let depth = 0;
+  let out = "";
+  for (let i = open; i < Math.min(js.length, open + PROPS_MAX); i++) {
+    const c = js[i]!;
+    if (c === "}" && --depth === 0) return `${out}}`;
+    if (depth <= 1 && c !== "}") out += c;
+    if (c === "{") depth += 1;
+  }
+  return out;
+}
+
+/**
+ * Whether the text at `at` is among a field's props: an input's, or a component's or a list's that
+ * holds something only a field has. A component that only has a type, such as an icon, is no field.
+ */
 function propsOfField(js: string, at: number): boolean {
   let depth = 0;
   for (let i = at - 1; i >= Math.max(0, at - PROPS_MAX); i--) {
@@ -243,14 +295,49 @@ function propsOfField(js: string, at: number): boolean {
     if (c === "}") depth += 1;
     else if (c === "{" && depth-- === 0) {
       const before = js.slice(Math.max(0, i - 120), i);
-      // "input",{   or   "input",assign({},  or a component of the page's own: jsx(Field,{
-      return /["'`]input["'`]\s*,\s*(?:[\w$.]{1,40}\(\s*(?:\{\}\s*,\s*)?)?$/.test(before) || /(?:\bjsxs?|\bjsxDEV|\bcreateElement)\)?\(\s*[\w$.]{1,60}\s*,\s*$/.test(before);
+      if (/["'`]input["'`]\s*,\s*(?:[\w$.]{1,40}\(\s*(?:\{\}\s*,\s*)?)?$/.test(before)) return true;
+      const props = propsAt(js, i);
+      const component = /(?:\bjsxs?|\bjsxDEV|\bcreateElement)\)?\(\s*[\w$.]{1,60}\s*,\s*$/.test(before);
+      return FIELD_ONLY.test(props) || (component && props.includes("..."));
     }
   }
   return false;
 }
 
-/** Modules a script brings in from another site: `import x from "https://…"`, `import("https://…")`. */
-export function readOutsideImports(js: string, visit: (address: string) => void): void {
-  for (const m of js.matchAll(/\b(?:from|import)\s*\(?\s*["'`]((?:https?:)?\/\/[^"'`\s]{1,300})["'`]/g)) visit(m[1]!);
+/** A web address a script holds, as it is written there. */
+const ADDRESS = /["'`(]((?:https?:)?\/\/[^"'`\s()\\<>]{3,300})/g;
+/** What a script's address leads to when it is code: a script, a style, or a font. */
+const LEADS_TO_CODE = /(?:\.(?:m?js|css|woff2?|ttf|otf)|\/(?:js|css2?))(?:$|[?#])/i;
+
+/**
+ * Scripts, styles and fonts on other sites that a script names. `loaded` when it says so plainly: an
+ * import (`import x from "https://…"`, `import("https://…")`) or a script's address being set
+ * (`s.src="https://….js"`). The rest are only in its text, so the page may not use them.
+ */
+export function readOutsideCode(js: string, visit: (address: string, loaded: boolean) => void): void {
+  let left = LOOKS;
+  for (const m of js.matchAll(ADDRESS)) {
+    const address = m[1]!;
+    const before = js.slice(Math.max(0, m.index - 48), m.index);
+    const imported = m[0][0] !== "(" && /\b(?:from|import)\s{0,40}(?:\(\s{0,40})?$/.test(before);
+    if (!imported && !LEADS_TO_CODE.test(address)) continue;
+    if (left-- <= 0) return;
+    if (imported && isImport(js.slice(Math.max(0, m.index - 400), m.index))) visit(address, true);
+    else if (LEADS_TO_CODE.test(address)) visit(address, /\.src\s{0,40}=\s{0,40}$/.test(before));
+  }
+}
+
+/** Whether the text just before an address is an import, and not words such as "adapted from" or one in a string. */
+function isImport(before: string): boolean {
+  return /(?:^|[^\w$."'`])import\s*(?:\(\s*|[\w$*{},\s]*\bfrom\s*)?$/.test(before);
+}
+
+/** Files a script asks for from the top of the site, such as `src:"/hero.png"`; not the end of a longer address, `base+"/hero.png"`. */
+export function readTopFiles(js: string, visit: (path: string) => void): void {
+  let left = LOOKS;
+  for (const m of js.matchAll(/(?<!\+\s{0,3})["'`](\/[^/"'`\s\\?#][^"'`\s\\?#]{0,200})(?:[?#][^"'`]{0,100})?["'`]/g)) {
+    if (!/\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|m?js|json|woff2?|ttf|otf|webmanifest)$/i.test(m[1]!)) continue;
+    if (left-- <= 0) return;
+    visit(m[1]!);
+  }
 }

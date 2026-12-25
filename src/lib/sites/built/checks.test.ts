@@ -50,6 +50,22 @@ describe("what stops a page", () => {
     expect(run({ "index.html": html().replace("Rare plant box</title>", "Fern &amp; moss</title>") }).title).toBe("Fern & moss");
   });
 
+  it("a title that only names a drawing", () => {
+    expect(stops({ "index.html": html(`<svg><title>Menu</title></svg>`).replace("<title>Rare plant box</title>", "") })).toEqual(["title"]);
+    expect(run({ "index.html": html().replace("<title>Rare plant box</title>", "<svg/><title>After</title>") }).title).toBe("After");
+  });
+
+  it("a file its scripts ask for from the top, when it's in the folder; one that isn't is advice", () => {
+    const js = `s.jsx("img",{src:"/hero.png",alt:""}),s.jsx("img",{src:"/gone.png"}),fetch(base+"/data.json"),x("//cdn.example/a.png")`;
+    const files = { ...page("", `<script type="module" src="./app.js"></script>`), "app.js": js, "hero.png": "x", "data.json": "{}" };
+    expect(of(files, "files")).toEqual([["stops", "/hero.png"], ["advice", "/gone.png"]]);
+  });
+
+  it("reads a long list of picture sizes only as far as a whole one", () => {
+    const sizes = Array.from({ length: 200 }, (_, i) => `img/a-fairly-long-picture-name.png ${i + 1}w`).join(", ");
+    expect(of({ ...page(`<img alt="" srcset="${sizes}">`), "img/a-fairly-long-picture-name.png": "x" }, "files")).toEqual([["passed"]]);
+  });
+
   it("a file it uses that isn't in the folder, from its page, its styles or its picture sizes", () => {
     const files = { ...page(`<img src="img/Box.webp" alt="" srcset="a.webp 1x,b.webp 2x"><script type="module" src="./assets/app.js"></script>`, `<link rel="stylesheet" href="a.css"><style>h1{background:url('bg.png')}</style>`), "a.css": "@import 'more.css';", "img/box.webp": "x" };
     expect(of(files, "files")).toEqual([["stops", "bg.png", "img/Box.webp", "a.webp", "b.webp", "assets/app.js"]]);
@@ -76,6 +92,14 @@ describe("what stops a page", () => {
     expect(message(without(`<yg-waitlist key="pk_box">`, `<yg-waitlist page-key="pk_box" lang="de">`)).result).toBe("passed");
   });
 
+  it("a waitlist on one page and its script on another, or the privacy link only on another", () => {
+    const about = html().replace("Rare plant box</title>", "About</title>");
+    const bare = html().replace(`<script src="https://app.example/sites.js" defer></script>`, "");
+    expect(run({ "index.html": bare, "about.html": about.replace("yg-waitlist", "p") }).checks.find((c) => c.code === "waitlist")!.message).toContain("sites.js");
+    expect(stops({ "index.html": bare.replace("yg-waitlist", "p"), "about.html": about })).toEqual([]);
+    expect(stops({ "index.html": html().replace("https://rareplants.example/privacy", "#"), "about.html": about })).toEqual(["privacy"]);
+  });
+
   it("no link to the brand's own privacy policy", () => {
     const linked = (href: string) => stops({ "index.html": html().replace("https://rareplants.example/privacy", href) });
     for (const same of ["http://www.rareplants.example/privacy/", "https://rareplants.example/privacy#cookies"]) expect(linked(same), same).toEqual([]);
@@ -99,6 +123,8 @@ describe("what stops a page", () => {
   it("no stop for a field that asks for nothing of a person's own", () => {
     const fine = `<form><input type="range"><input type="checkbox"><input type="number"><input type="search"><select><option>1</option></select><button>Go</button></form><input type="text" id="grams"><!-- <input type="email"> -->`;
     expect(of(page(fine), "own_form")).toEqual([["passed"]]);
+    // Looking something up, and a kind of phone.
+    for (const look of [`<form role="search"><input name="term"></form>`, `<form><input name="q"></form>`, `<input id="mobile-search">`, `<input id="phone-model">`]) expect(of(page(look), "own_form"), look).toEqual([["passed"]]);
   });
 
   it("a form in a picture or a data file opened on its own", () => {
@@ -116,6 +142,20 @@ describe("what stops a page", () => {
     expect(found.names).toEqual(["fonts.googleapis.com/css2", "cdn.example/lib.js", "esm.example/x", "esm.example/y.js", "type.example/a.css"]);
     expect(found.message).toContain("and 1 more");
     expect(of(files, "outside_media")).toEqual([["advice", "pictures.example"]]);
+  });
+});
+
+describe("code from other sites in a script", () => {
+  const js = (code: string) => of({ ...page("", `<script type="module" src="./app.js"></script>`), "app.js": code }, "outside_files");
+
+  it("stops a page that loads it", () => {
+    for (const code of [`import{a as b}from"https://esm.example/a"`, `x();import "https://cdn.example/a.js"`, `const m=await import("https://cdn.example/a.mjs")`, `j.async=true;j.src=\n'https://www.googletagmanager.com/gtm.js?id='+i;`]) expect(js(code)[0]![0], code).toBe("stops");
+  });
+
+  it("is advice when its text only names it, and nothing when it's just a link", () => {
+    expect(js(`s.jsx("link",{rel:"stylesheet",href:"https://fonts.googleapis.com/css2?family=Inter"}),s.jsx("style",{children:"@import url('https://type.example/a.css')"})`)).toEqual([["advice", "fonts.googleapis.com/css2", "type.example/a.css"]]);
+    expect(js('const sample=`import x from "https://esm.example/x.js"`')).toEqual([["advice", "esm.example/x.js"]]);
+    for (const code of [`/*! adapted from "https://github.example/a/b" */`, `const u="https://react.example/errors/"`, `s.jsx("a",{href:"https://shop.example/js-course"})`]) expect(js(code), code).toEqual([["passed"]]);
   });
 });
 
@@ -151,7 +191,11 @@ describe("the fields a script draws", () => {
 
   it.each<[string, string, FieldKind[]]>([
     ["React", `s.jsx("input",{value:e,onChange:n=>{t(n.target.value)},type:"email"})`, ["email"]],
-    ["React, a component of the page's own", `(0,s.jsx)(Fe,{id:"p",type:"tel"})`, ["phone"]],
+    ["React, a component of the page's own", `(0,s.jsx)(Fe,{id:"p",type:"tel",placeholder:"Yours"})`, ["phone"]],
+    ["React, a component that is handed the rest", `s.jsx(Fe,{type:"email",...r("contact")})`, ["email"]],
+    ["React, with only a name to go by", `s.jsxs("form",{children:[s.jsx("input",{name:"email",placeholder:"Your email"}),s.jsx("textarea",{name:"message"})]})`, ["email"]],
+    ["React, over a list", `const F=[{key:"m",type:"email",placeholder:"You"}];F.map(f=>s.jsx("input",{type:f.type}))`, ["email"]],
+    ["Angular", `consts:[["type","email","formControlName","mail"]]`, ["email"]],
     ["React, before the new way", `h.createElement("input",Object.assign({},{type:"password"},r))`, ["password"]],
     ["a password that can be shown", `s.jsx("input",{type:v?"text":"password"})`, ["password"]],
     ["Vue and Preact", `_("input",{type:"email",class:"x"},null)`, ["email"]],
@@ -165,7 +209,7 @@ describe("the fields a script draws", () => {
   });
 
   it("isn't fooled by code that only talks about fields", () => {
-    for (const js of [`z.object({kind:"email"})`, `{type:"file",name:"a.png"}`, `if(e.type==="password")return`, `const m={email:!0,tel:!0,password:!0}`, `s.jsx("a",{href:"mailto:x",type:"text/html"})`, `track({type:"email"})`]) expect(fields(js), js).toEqual([]);
+    for (const js of [`z.object({kind:"email"})`, `{type:"file",name:"a.png"}`, `if(e.type==="password")return`, `const m={email:!0,tel:!0,password:!0}`, `s.jsx("a",{href:"mailto:x",type:"text/html"})`, `track({type:"email"})`, `s.jsx(Icon,{type:"email",size:20})`, `s.jsx(Contact,{type:"tel",onClick:c})`, `track({type:"email",...d})`, `s.jsx("input",{type:"text",name:"q"})`]) expect(fields(js), js).toEqual([]);
   });
 
   it("finds none in React itself", () => {
@@ -189,6 +233,16 @@ describe("reading a page's code", () => {
     readStyles(`@import "a.css"; @import url(b.css) screen; @font-face{src:local("X"),url( 'c.woff2' )} a{background:URL(d.png),url("e)f.png")} /* url(no.png) */ b{background:url(`, (address, use) => seen.push(`${use} ${address}`));
     expect(seen).toEqual(["import a.css", "import b.css", "font c.woff2", "picture d.png", "picture e)f.png"]);
   });
+
+  it("takes no longer over a script made to be slow, whatever run of spaces it repeats", () => {
+    const n = 1_000_000;
+    const starts = ["import", "from", `import(`, "import a from", "type:", "type", `type:x"text"`, `"type"`, `"type","email"`, "autocomplete", "autocomplete:", "createElement(", ".type", ".type=", `"input"`, `"input",`, `"input",a(`, `"input",a({}`, `.src`, `+`, `"/a`, `<input `, "url(", "@import", "{", `"input",{`, `type:"email"`];
+    const started = performance.now();
+    for (const start of starts) {
+      for (const js of [start + " ".repeat(n), (start + " ".repeat(30)).repeat(Math.floor(n / (start.length + 30))), start.repeat(Math.floor(n / start.length))]) run({ "index.html": `<title>x</title>`, "a.js": js });
+    }
+    expect((performance.now() - started) / (starts.length * 3)).toBeLessThan(250);
+  }, 60_000);
 
   it("takes no longer over a page made to be slow", () => {
     const n = 1_000_000;

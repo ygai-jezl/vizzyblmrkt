@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { BuiltPageCheck, BuiltPageCheckCode, BuiltPageCheckResult } from "@/lib/types/builtPage";
-import { fieldKind, readOutsideImports, readScriptFields, readStyles, readTags, unescapeHtml, type FieldKind, type Tag } from "./markup";
+import { fieldKind, readOutsideCode, readScriptFields, readStyles, readTags, readTopFiles, unescapeHtml, type FieldKind, type Tag } from "./markup";
 import { extensionOf } from "./unpack";
 import { builtLine, CHECK_WORDS as W } from "./words";
 
@@ -12,11 +12,11 @@ import { builtLine, CHECK_WORDS as W } from "./words";
  * | Check                | Result                                                                  |
  * | -------------------- | ----------------------------------------------------------------------- |
  * | title                | stops when index.html has none                                          |
- * | files                | stops when a file it uses isn't in the folder; advice for a link to a page that isn't |
+ * | files                | stops when a file it uses isn't in the folder; advice for a link to a page that isn't, or a file only a script names |
  * | waitlist             | stops with no YouGrow waitlist, or not this idea's                       |
  * | privacy              | stops with no link to the brand's privacy policy                         |
  * | own_form             | stops on a form of its own asking for details, a password or a card      |
- * | outside_files        | stops on a script, font or style from another site                       |
+ * | outside_files        | stops on a script, font or style from another site; advice for one only a script's text names |
  * | picture_description  | advice for a picture with none                                          |
  * | outside_media        | advice: a picture, video or frame from another site won't show           |
  * | phone                | advice when it isn't set up for phones                                  |
@@ -126,9 +126,11 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
   /** A file, or a folder with a page of its own. */
   const has = (path: string) => files.has(path) || files.has(!path || path.endsWith("/") ? `${path}index.html` : `${path}/index.html`);
   const missing = new Names();
+  const topInScripts = new Names();
   const top = new Names();
   const deadLinks = new Names();
   const outsideFiles = new Names();
+  const outsideInScripts = new Names();
   const outsideMedia = new Names();
   const noDescription = new Names();
   const fields = new Names();
@@ -137,11 +139,10 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
   const privacy = plainUrl(facts.privacyUrl);
 
   let title: string | null = null;
-  let part = false;
-  let rightKey = false;
-  let script = false;
-  let privacyLink = false;
   let drawnByScript = false;
+  /** What the page's scripts hold, which any of its pages may use, and what each page holds itself. */
+  const inScripts = newHeld();
+  const pages = new Map<string, Held>();
 
   /** A file the page uses. */
   const uses = (address: string, base: URL, kind: "code" | "media" | "plain") => {
@@ -156,18 +157,20 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
 
   const readCss = (css: string, base: URL) => readStyles(css, (address, use) => uses(address, base, use === "picture" ? "media" : "code"));
 
-  const readJs = (js: string, file: string) => {
+  const readJs = (js: string, file: string, held: Held) => {
     readScriptFields(js, (kind) => fields.add(builtLine(W.fieldIn, { field: FIELD_WORDS[kind], file })));
-    readOutsideImports(js, (address) => {
+    readOutsideCode(js, (address, loaded) => {
       const a = addressOf(address, new URL(HERE));
-      if (a?.at === "outside" && !isAllowed(a.url, ours)) outsideFiles.add(shortUrl(a.url));
+      if (a?.at === "outside" && !isAllowed(a.url, ours)) (loaded ? outsideFiles : outsideInScripts).add(shortUrl(a.url));
     });
+    // One that is in the folder is the page's own, asked for in the wrong place. One that isn't may only be named.
+    readTopFiles(js, (path) => (files.has(path.slice(1)) ? top : topInScripts).add(path));
     if (js.includes("yg-waitlist")) {
-      part = true;
-      if (facts.pageKey && js.includes(facts.pageKey)) rightKey = true;
+      held.part = true;
+      if (facts.pageKey && js.includes(facts.pageKey)) held.key = true;
     }
-    if ([...ours].some((o) => js.includes(`${o}/sites.js`))) script = true;
-    if (!privacyLink && privacy) privacyLink = linksTo(js, privacy);
+    if ([...ours].some((o) => js.includes(`${o}/sites.js`))) held.script = true;
+    if (!held.privacy && privacy) held.privacy = linksTo(js, privacy);
   };
 
   for (const [path, data] of files) {
@@ -178,13 +181,15 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
       continue;
     }
     if (ext === "js" || ext === "mjs") {
-      readJs(text(data), path);
+      readJs(text(data), path, inScripts);
       continue;
     }
     const isPage = ext === "html" || ext === "htm";
     // An SVG or XML file can hold a form too, opened on its own.
     if (!isPage && ext !== "svg" && ext !== "xml") continue;
     let base = here;
+    const held = newHeld();
+    if (isPage) pages.set(path, held);
     let forPhones = false;
     let scripts = false;
     const { letters } = readTags(text(data), (t: Tag) => {
@@ -198,7 +203,7 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
           if (href !== undefined && base === here) base = baseOf(href, here);
           return;
         case "title":
-          if (path === "index.html" && title === null) title = unescapeHtml(t.text).replace(/\s+/g, " ").trim().slice(0, 200) || null;
+          if (path === "index.html" && title === null && !t.inSvg) title = unescapeHtml(t.text).replace(/\s+/g, " ").trim().slice(0, 200) || null;
           return;
         case "meta":
           if (t.attr("name")?.toLowerCase() === "viewport" && /width/i.test(t.attr("content") ?? "")) forPhones = true;
@@ -208,10 +213,10 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
           if (src !== undefined) {
             uses(src, base, "code");
             const a = addressOf(src, base);
-            if (a?.at === "outside" && ours.has(a.url.origin) && a.url.pathname === "/sites.js") script = true;
+            if (a?.at === "outside" && ours.has(a.url.origin) && a.url.pathname === "/sites.js") held.script = true;
           } else if (/importmap/i.test(t.attr("type") ?? "")) {
             for (const m of t.text.matchAll(/"(https?:\/\/[^"\s]{1,300})"/g)) uses(m[1]!, base, "code");
-          } else readJs(t.text, path);
+          } else readJs(t.text, path, held);
           return;
         }
         case "style":
@@ -228,15 +233,15 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
           const a = addressOf(href, base);
           if (a?.at === "folder" && a.path && !has(a.path)) deadLinks.add(a.path);
           else if (a?.at === "top") deadLinks.add(a.path);
-          else if (a?.at === "outside" && privacy && plainUrl(a.url.href) === privacy) privacyLink = true;
+          else if (a?.at === "outside" && privacy && plainUrl(a.url.href) === privacy) held.privacy = true;
           return;
         }
         case "img":
           if (t.attr("alt") === undefined) noDescription.add(lastPart(src) || path);
           break;
         case "yg-waitlist":
-          part = true;
-          if (facts.pageKey && (t.attr("page-key") ?? t.attr("key")) === facts.pageKey) rightKey = true;
+          held.part = true;
+          if (facts.pageKey && (t.attr("page-key") ?? t.attr("key")) === facts.pageKey) held.key = true;
           return;
       }
       if (MEDIA.has(t.name)) {
@@ -261,24 +266,28 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
 
   if (top.any) say("files", "stops", W.fromTheTop, top);
   if (missing.any) say("files", "stops", W.missingFiles, missing);
-  if (!top.any && !missing.any) say("files", "passed", W.files);
+  if (topInScripts.any) say("files", "advice", W.topInScripts, topInScripts);
+  if (!top.any && !missing.any && !topInScripts.any) say("files", "passed", W.files);
   if (deadLinks.any) say("files", "advice", W.deadLinks, deadLinks);
 
+  // The waitlist, its key and its script have to meet on one page.
+  const withWaitlist = [...pages.values()].map((p) => ({ part: p.part || inScripts.part, key: p.key || inScripts.key, script: p.script || inScripts.script })).filter((p) => p.part);
   if (!facts.pageKey) say("waitlist", "stops", W.noPageKey);
-  else if (!part) say("waitlist", "stops", W.noWaitlist);
-  else if (!rightKey) say("waitlist", "stops", W.otherWaitlist);
-  else if (!script) say("waitlist", "stops", W.noScript);
+  else if (!withWaitlist.length) say("waitlist", "stops", W.noWaitlist);
+  else if (!withWaitlist.some((p) => p.key)) say("waitlist", "stops", W.otherWaitlist);
+  else if (!withWaitlist.some((p) => p.key && p.script)) say("waitlist", "stops", W.noScript);
   else say("waitlist", "passed", W.waitlist);
 
   if (!privacy) say("privacy", "stops", W.noPolicy);
-  else if (!privacyLink) say("privacy", "stops", W.noPrivacyLink);
+  else if (!pages.get("index.html")?.privacy && !inScripts.privacy) say("privacy", "stops", W.noPrivacyLink);
   else say("privacy", "passed", W.privacy);
 
   if (fields.any) say("own_form", "stops", W.ownForm, fields);
   else say("own_form", "passed", W.noOwnForm);
 
   if (outsideFiles.any) say("outside_files", "stops", W.outsideFiles, outsideFiles);
-  else say("outside_files", "passed", W.noOutsideFiles);
+  if (outsideInScripts.any) say("outside_files", "advice", W.outsideInScripts, outsideInScripts);
+  if (!outsideFiles.any && !outsideInScripts.any) say("outside_files", "passed", W.noOutsideFiles);
 
   if (noDescription.any) say("picture_description", "advice", W.noDescription, noDescription);
   if (outsideMedia.any) say("outside_media", "advice", W.outsideMedia, outsideMedia);
@@ -289,6 +298,15 @@ export function checkBuiltPage(files: ReadonlyMap<string, Uint8Array>, facts: Ch
   const order: BuiltPageCheckResult[] = ["stops", "advice", "unchecked", "passed"];
   return { title, checks: out.sort((a, b) => order.indexOf(a.result) - order.indexOf(b.result)) };
 }
+
+/** What one page, or the scripts they share, hold of what every page needs. */
+interface Held {
+  part: boolean;
+  key: boolean;
+  script: boolean;
+  privacy: boolean;
+}
+const newHeld = (): Held => ({ part: false, key: false, script: false, privacy: false });
 
 const MEDIA = new Set(["img", "source", "video", "audio", "track", "embed", "object", "iframe", "input"]);
 

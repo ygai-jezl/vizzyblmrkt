@@ -84,10 +84,11 @@ export const CHECKS_OLD_WORDS = {
 export const CHECK_WORDS = {
   title: "The page has a title.",
   noTitle: "The page has no title. Add a <title> to the head of index.html: browser tabs, search results and shared links show it.",
-  files: "Every file the page uses is in its folder.",
+  files: "Every file YouGrow found the page using is in its folder.",
   missingFiles: "The page uses files that aren't in its folder: {names}. Add them, or take out what uses them. Names must match exactly, capitals too.",
   fromTheTop:
-    "The page asks for files from the top of the site: {names}. A hosted page has a folder of its own, so its paths must be relative, such as ./assets/app.js. In Vite, set base to \"./\" and build again.",
+    "The page asks for files from the top of the site: {names}. A hosted page has a folder of its own, so its paths must be relative, such as ./assets/app.js. In Vite, set base to \"./\" and build again; other build tools have a setting like it.",
+  topInScripts: "The page's scripts name files from the top of the site that aren't in its folder: {names}. If the page uses them, add them, with paths that start with ./ and not /.",
   deadLinks: "These links lead to pages that aren't in the folder: {names}.",
   waitlist: "This idea's waitlist is on the page.",
   noPageKey: "This idea has no page key yet, so its waitlist can't be on a page. An admin's get_page_kit makes one and gives the code.",
@@ -97,10 +98,11 @@ export const CHECK_WORDS = {
   privacy: "The page links to the brand's privacy policy.",
   noPolicy: "The brand has no privacy policy link yet. Add it in {place}, then link to it on the page.",
   noPrivacyLink: "The page doesn't link to the brand's privacy policy. Add a link to {url}.",
-  noOwnForm: "The page has no form of its own asking for details.",
+  noOwnForm: "YouGrow found no form of the page's own asking for details.",
   ownForm: "The page asks for people's details itself: {names}. Take that out. Sign ups go through YouGrow's waitlist, which has the consent words and keeps the details safe.",
-  noOutsideFiles: "The page's scripts, fonts and styles are its own.",
+  noOutsideFiles: "YouGrow found no scripts, fonts or styles from other sites.",
   outsideFiles: "The page loads scripts, fonts or styles from other sites: {names}. A hosted page can't. Put them in the page's folder, or leave them out.",
+  outsideInScripts: "The page's scripts name scripts, fonts or styles on other sites: {names}. A hosted page can't load them. If the page uses them, put them in its folder.",
   noDescription: "These pictures have no description for people who can't see them: {names}. Add alt text, or alt=\"\" for one that's only decoration.",
   outsideMedia: "Pictures, videos and frames from other sites won't show: {names}. Put pictures in the page's folder.",
   notForPhones: "The page isn't set up for phones: {names}. Add a viewport line to the head: <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.",
@@ -115,7 +117,7 @@ export const CHECK_WORDS = {
 export const HOSTING_INSTRUCTIONS =
   "YouGrow can also keep the page you built, to host it for this brand: call save_page_draft, send the built folder with the pass it gives, and fix what the checks say stops it. check_page reads them again. A saved page is a draft: an admin decides in YouGrow what goes live.";
 export const HOSTING_TOOL_WORDS = {
-  build: "Build the page as plain files first, with index.html at the top of the folder and relative paths such as ./assets/app.js. In Vite that's base set to \"./\"; in Next.js, output set to export.",
+  build: "Build the page as plain files first, with index.html at the top of the folder and relative paths such as ./assets/app.js. In Vite that's base set to \"./\". Next.js builds for the top of a site, so it takes output set to export and assetPrefix set to \"./\", without next/font, and with pictures, fonts and the styles that name them in the public folder, asked for with ./ paths.",
   noDraft: "No page from an editor is saved for this idea yet. save_page_draft saves one.",
 } as const;
 

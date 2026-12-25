@@ -400,7 +400,7 @@ describe("the edits learner", () => {
       },
     });
     expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
-    expect(d.prompts[0]).toContain("Nobody knows in advance what that will be");
+    expect(d.prompts[0]).toContain("Say what this team consistently changes, so the next draft needs less changing. Nobody knows in advance what that will be");
     expect(d.prompts[0]).toContain(`At most ${LOOP_RULES.ruleItems} learnings`);
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
     expect(row?.items?.map((i) => [i.text, i.seen])).toEqual([["Name who suggested the intro before anything else.", { n: 2, of: 2 }]]);
@@ -421,6 +421,7 @@ describe("the edits learner", () => {
     const r = await runEditsLearner(w.ctx, newLearnRun({ deadlineMs: 100_000 }), d);
     expect(r.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
     expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Say what this team consistently chooses, so the next suggestion is closer to it.");
     expect(prompts[0]).toContain("What YouGrow offered:");
     expect(prompts[0]).toContain("What the team chose:");
     expect(prompts[0]).not.toContain("What the team used:");

@@ -198,6 +198,11 @@ describe("the angle loop", () => {
     db.seed("ai_drafts", first, { ...db.raw("ai_drafts", first), angle: { questionId: null, subjectId: null, after: id } });
     const pairs = await ANGLE_LOOP.readPairs(ctx, SCOPE, db);
     expect((await ANGLE_LOOP.prepare(ctx, pairs, db)).shown[0]!.sent).toBe("Turned down: (1)\nUsed: (2)");
+    // Two turned down that point at each other are each shown once.
+    const second = await wizard([SECOND], null);
+    await declineAngle(ctx, second, { db });
+    for (const [one, after] of [[first, second], [second, first]] as const) db.seed("ai_drafts", one, { ...db.raw("ai_drafts", one), angle: { questionId: null, subjectId: null, after } });
+    expect((await ANGLE_LOOP.prepare(ctx, pairs, db)).shown[0]!.sent).toBe("Turned down: (1), (2)\nUsed: (3)");
     // Another brand's record reads as missing, and an angle used as written says nothing alone.
     db.seed("ai_drafts", first, { ...db.raw("ai_drafts", first), tenantId: "ten_B" });
     expect((await ANGLE_LOOP.prepare(ctx, pairs, db)).kept).toEqual([]);
@@ -276,6 +281,7 @@ describe("learning from angles", () => {
     const b = await wizard([SECOND, THIRD], THIRD, { day: 8 });
     expect((await learn()).outcomes).toEqual([{ scope: SCOPE, outcome: "learned", v: 1 }]);
     expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Say what this team consistently chooses, so the next suggestion is closer to it.");
     expect(prompts[0]).toContain("What the team chose:\nTurned down: (1)\nUsed: (2)");
     expect(prompts[0]).not.toContain("Okafor");
     const row = await getPatternVersion(ctx, SCOPE, 1, db);

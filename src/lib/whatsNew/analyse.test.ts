@@ -295,6 +295,11 @@ describe("the sorter with what was learned from ticks (Work task 54)", () => {
     const a = verdictsFromAnswer(ask({ [beta]: true, [thin]: true, [csv]: "no" }), cands, true);
     expect(a.verdicts[beta]).toMatchObject({ kind: "feature", off: true });
     for (const ref of [beta, thin, csv]) expect(a.verdicts[ref], ref).not.toHaveProperty("pick");
+    // It waits because it is off, whichever way the model answers, so no rule of the team's is said to have chosen that.
+    const off = ask({ [beta]: false, [reset]: true });
+    const waits = verdictsFromAnswer({ ...off, pulls: off.pulls.map((p) => (p.ref === reset ? { ...p, off: true } : p)) }, cands, true);
+    expect(waits.verdicts[reset]).toMatchObject({ kind: "fix", off: true });
+    for (const ref of [beta, reset]) expect(waits.verdicts[ref], ref).not.toHaveProperty("pick");
     const unbacked = verdictsFromAnswer({ pulls: [{ ref: reset, kind: "fix", off: false, why: "", backing: "words it never said", write: true }], groups: [] }, cands, true);
     expect(unbacked.verdicts[reset]).toMatchObject({ kind: "unclear", reason: "unbacked" });
     expect(unbacked.verdicts[reset]).not.toHaveProperty("pick");

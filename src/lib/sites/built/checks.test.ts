@@ -63,6 +63,8 @@ describe("what stops a page", () => {
     const files = { "index.html": html().replace("<h1>", `${drawing}<h1>`) };
     expect(stops(files)).toEqual([]);
     expect(of({ "index.html": html(`${drawing}<form><input type="email"></form>`) }, "own_form")).toEqual([["stops", "an email field in index.html"]]);
+    // One drawing inside another.
+    expect(of({ "index.html": html(`<svg><svg><path/></svg><g><title/><style/></g></svg><form><input type="email"></form>`) }, "own_form")).toEqual([["stops", "an email field in index.html"]]);
     // In a page's own HTML the slash means nothing, as in a browser: the title holds what comes after it.
     expect(run({ "index.html": "<title/>Ferns</title>" }).title).toBe("Ferns");
     expect(of({ ...page(), "logo.xml": `<x><title/><input type="password"/></x>` }, "own_form")).toEqual([["stops", "a password field in logo.xml"]]);
@@ -132,6 +134,22 @@ describe("what stops a page", () => {
     for (const code of ["`<a href=https://rareplants.example/privacy>Privacy</a>`", `h("a",{href:"https:\\/\\/rareplants.example\\/privacy"})`, "'[Privacy](https://www.rareplants.example/privacy)'"]) expect(drawn(code), code).toEqual([]);
     for (const code of [`"https://rareplants.example/privacy-old"`, `"https://not.example/rareplants.example/privacy"`]) expect(drawn(code), code).toEqual(["privacy"]);
     for (const code of [`"https://bücher.example/datenschutzerklärung"`, `"https://xn--bcher-kva.example/datenschutzerkl%C3%A4rung"`, `"https://b\\xFCcher.example/datenschutzerkl\\u00e4rung"`]) expect(drawn(code, "https://bücher.example/datenschutzerklärung"), code).toEqual([]);
+    // Its address is escaped, or asks for something, or says more than it has to.
+    const plain = { privacyUrl: "https://acme.example/?page_id=3" };
+    const linkedTo = (href: string, facts = plain) => stops({ "index.html": html().replace("https://rareplants.example/privacy", href) }, facts);
+    for (const href of ["https://acme.example/?page_id=3", "https://www.acme.example?page_id=3&amp;utm_source=page"]) expect(linkedTo(href), href).toEqual([]);
+    for (const href of ["https://acme.example/?page_id=4", "https://acme.example/"]) expect(linkedTo(href), href).toEqual(["privacy"]);
+    expect(linkedTo("https://rareplants.example/privacy?utm_source=page", FACTS as never)).toEqual([]);
+    for (const code of [`"https://acme.example/?page_id=3"`, `"https://acme.example?page_id=3"`]) expect(drawn(code, plain.privacyUrl), code).toEqual([]);
+    for (const code of [`"https://acme.example/p?a=1\\u0026b=2"`, "`<a href=\"https://acme.example/p/?a=1&amp;b=2\">`"]) expect(drawn(code, "https://acme.example/p?a=1&b=2"), code).toEqual([]);
+    expect(drawn(`"https://acme.example/?page_id=33"`, plain.privacyUrl)).toEqual(["privacy"]);
+    // Only told to search engines, which is no link.
+    expect(stops({ "index.html": html(`<script type="application/ld+json">{"publishingPrinciples":"https://rareplants.example/privacy"}</script>`).replace(`"https://rareplants.example/privacy">Privacy`, `"#">Privacy`) })).toEqual(["privacy"]);
+    // Far into a long script, wherever a piece of it ends.
+    for (const pad of [99_990, 100_000, 103_970, 103_999, 250_000]) {
+      expect(drawn(`${" ".repeat(pad)}"https://rareplants.example/privacy"`), String(pad)).toEqual([]);
+      expect(drawn(`${" ".repeat(pad)}"https://rareplants.example/privacy-old"`), String(pad)).toEqual(["privacy"]);
+    }
     const none = run(page(), { privacyUrl: "" }).checks.find((c) => c.code === "privacy")!;
     expect([none.result, none.message]).toEqual(["stops", "The brand has no privacy policy link yet. Add it in Sending, then link to it on the page."]);
   });
@@ -146,20 +164,22 @@ describe("what stops a page", () => {
     ["a message, in a form", `<form action="https://forms.example"><textarea name="message"></textarea></form>`, "a field for a name, an address or a message in index.html"],
     ["a name, in a form", `<form><input name="first_name"></form>`, "a field for a name, an address or a message in index.html"],
     ["an address, in a form", `<form><input id="x" placeholder="Street and number"></form>`, "a field for a name, an address or a message in index.html"],
+    ["a birthday, in a form", `<form><input type="date" name="dob" autocomplete="bday"></form>`, "a field for a name, an address or a message in index.html"],
+    ["an email to search with, that the browser fills in", `<input name="search" autocomplete="email">`, "an email field in index.html"],
     ["a card, typed as a number", `<input type="number" name="cardnumber" autocomplete="cc-number">`, "a card or bank field in index.html"],
   ])("a form of its own: %s", (_n, field, name) => {
     expect(of(page(field), "own_form")).toEqual([["stops", name]]);
   });
 
   it("no stop for a field that asks for nothing of a person's own", () => {
-    const fine = `<form><input type="range"><input type="checkbox"><input type="number"><input type="search"><select><option>1</option></select><button>Go</button></form><input type="text" id="grams"><!-- <input type="email"> -->`;
+    const fine = `<form><input type="range"><input type="checkbox"><input type="number"><input type="search"><select><option>1</option></select><button>Go</button><input type="date" name="visit"></form><input type="number" id="grams"><!-- <input type="email"> -->`;
     expect(of(page(fine), "own_form")).toEqual([["passed"]]);
-    // Looking something up, a kind of phone, how many, and a price.
-    for (const look of [`<form role="search"><input name="term"></form>`, `<form><input name="q"></form>`, `<input id="mobile-search">`, `<input id="phone-model">`, `<input type="number" placeholder="How many phones?">`, `<form><input inputmode="decimal" name="price"></form>`]) expect(of(page(look), "own_form"), look).toEqual([["passed"]]);
+    // Looking something up, how many, and a price.
+    for (const look of [`<form role="search"><input name="term"></form>`, `<form><input name="q"></form>`, `<input id="mobile-search">`, `<input type="number" placeholder="How many phones?">`, `<form><input inputmode="decimal" name="price"></form>`, `<form role="search"><input type="text" placeholder="Search by name or email"></form>`]) expect(of(page(look), "own_form"), look).toEqual([["passed"]]);
   });
 
   it("advice, and no stop, for a text field that may be a quiz, a calculator or a search", () => {
-    for (const field of [`<form><input name="answer"></form>`, `<form><input name="term" placeholder="Find a plant"></form>`, `<form><textarea></textarea></form>`, `<form><input id="voicemail-greeting"></form>`, `<form><input name="plant-name" placeholder="Plant name"></form>`, `<input name="name" placeholder="Your name">`]) expect(of(page(field), "own_form"), field).toEqual([["advice", "a text field in index.html"]]);
+    for (const field of [`<form><input name="answer"></form>`, `<form><input name="term" placeholder="Find a plant"></form>`, `<form><textarea></textarea></form>`, `<form><input id="voicemail-greeting"></form>`, `<form><input name="plant-name" placeholder="Plant name"></form>`, `<input name="name" placeholder="Your name">`, `<input id="phone-model">`, `<label>Email address <input></label>`, `<input type="date" name="dob">`, `<input placeholder="Paste your email subject line">`]) expect(of(page(field), "own_form"), field).toEqual([["advice", "a text field in index.html"]]);
     // The same answer from a script, which can't show whether it's in a form.
     expect(of({ ...page("", `<script type="module" src="./app.js"></script>`), "app.js": `s.jsx("input",{name:"name"}),s.jsx("input",{inputMode:"decimal",name:"price"})` }, "own_form")).toEqual([["advice", "a text field in app.js"]]);
   });
@@ -228,7 +248,7 @@ describe("advice", () => {
 
 describe("the fields a script draws", () => {
   const fields = (js: string) => {
-    return [...readScriptFields(js)].filter((k): k is FieldKind => k !== null);
+    return [...new Set([...readScriptFields(js)].filter((k): k is FieldKind => k !== null))];
   };
 
   it.each<[string, string, FieldKind[]]>([
@@ -236,10 +256,15 @@ describe("the fields a script draws", () => {
     ["React, a component of the page's own", `(0,s.jsx)(Fe,{id:"p",type:"tel",placeholder:"Yours"})`, ["phone"]],
     ["React, a component that is handed the rest", `s.jsx(Fe,{type:"email",...r("contact")})`, ["email"]],
     ["React, with only a name to go by", `s.jsxs("form",{children:[s.jsx("input",{name:"email",placeholder:"Your email"}),s.jsx("textarea",{name:"message"})]})`, ["email", "words"]],
-    ["React, over a list", `const F=[{key:"m",type:"email",placeholder:"You"}];F.map(f=>s.jsx("input",{type:f.type}))`, ["email"]],
+    ["React, over a list", `const F=[{key:"m",type:"email",placeholder:"You"}];F.map(f=>s.jsx("input",{type:f.type}))`, ["email", "words"]],
+    ["a design system's own input, by its placeholder", `s.jsx(Fe,{placeholder:"you@example.com",...e})`, ["email"]],
+    ["a design system's own input, by its id", `s.jsx(Fe,{id:"name",placeholder:"Your name",onChange:c}),s.jsx(Te,{id:"message",onChange:c})`, ["words"]],
+    ["a design system's own input, which may be a checkbox", `s.jsx(Cb,{id:"email-updates",onChange:c})`, ["words"]],
+    ["a form library, with nothing to go by", `s.jsx("input",{...r("email")})`, ["words"]],
+    ["only a label to go by", `s.jsxs("form",{children:[s.jsxs("label",{children:["Your name",s.jsx("input",{className:"f"})]})]})`, ["words"]],
     ["Angular", `consts:[["type","email","formControlName","mail"]]`, ["email"]],
     ["React, before the new way", `h.createElement("input",Object.assign({},{type:"password"},r))`, ["password"]],
-    ["a password that can be shown", `s.jsx("input",{type:v?"text":"password"})`, ["password"]],
+    ["a password that can be shown", `s.jsx("input",{type:v?"text":"password"})`, ["password", "words"]],
     ["Vue and Preact", `_("input",{type:"email",class:"x"},null)`, ["email"]],
     ["Svelte", `y(n,"type","email"),y(n,"class","x")`, ["email"]],
     ["a template", "const t=T(`<label>Email<input type=email class=f></label>`)", ["email"]],
@@ -251,7 +276,7 @@ describe("the fields a script draws", () => {
   });
 
   it("isn't fooled by code that only talks about fields", () => {
-    for (const js of [`z.object({kind:"email"})`, `{type:"file",name:"a.png"}`, `if(e.type==="password")return`, `const m={email:!0,tel:!0,password:!0}`, `s.jsx("a",{href:"mailto:x",type:"text/html"})`, `track({type:"email"})`, `s.jsx(Icon,{type:"email",size:20})`, `s.jsx(Contact,{type:"tel",onClick:c})`, `track({type:"email",...d})`, `s.jsx("input",{type:"text",name:"q"})`]) expect(fields(js), js).toEqual([]);
+    for (const js of [`z.object({kind:"email"})`, `{type:"file",name:"a.png"}`, `if(e.type==="password")return`, `const m={email:!0,tel:!0,password:!0}`, `s.jsx("a",{href:"mailto:x",type:"text/html"})`, `track({type:"email"})`, `s.jsx(Icon,{type:"email",size:20})`, `s.jsx(Contact,{type:"tel",onClick:c})`, `track({type:"email",...d})`, `s.jsx("input",{type:"text",name:"q"})`, `s.jsx("input",{type:"checkbox",name:"email"})`, `s.jsx(Card,{id:"email",title:"Email"})`, `s.jsx(Pick,{placeholder:"Choose a size",onChange:c})`, `s.jsx("input",{type:"number",onChange:c})`, `d.innerHTML="<textarea>x</textarea>"`]) expect(fields(js), js).toEqual([]);
   });
 
   it("finds none in React itself", () => {
@@ -314,6 +339,10 @@ describe("reading a page's code", () => {
     ["pictures", "index.html", rep("<img src=a>", 3_000_000)],
     ["one tag with no end of attributes", "index.html", `<a ${rep("b ", 3_000_000)}`],
     ["closing tags", "index.html", rep("</p>", 3_000_000)],
+    ["types that lead nowhere", "a.js", rep(`type:${" ".repeat(30)}`, 5_000_000)],
+    ["types and words", "a.js", rep(`type:${" ".repeat(39)}${"a ".repeat(29)}`, 5_000_000)],
+    ["components", "a.js", rep(`jsx(a,{onChange:b,`, 3_000_000)],
+    ["letters by number", "a.js", rep(`\\x41`, 5_000_000)],
   ])("lets others run while it reads a page made to be slow, and ends: %s", async (_n, name, code) => {
     const { r, longest, took } = await timed({ "index.html": "<title>x</title>", [name]: code }, 1_000);
     expect(r.checks.length).toBeGreaterThan(0);

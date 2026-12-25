@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { domainToUnicode } from "node:url";
 import type { BuiltPageCheck, BuiltPageCheckCode, BuiltPageCheckResult } from "@/lib/types/builtPage";
-import { fieldKind, readOutsideCode, readScriptFields, readStyles, readTags, readTopFiles, unescapeHtml, type FieldKind } from "./markup";
+import { fieldKind, readOutsideCode, readScriptFields, readStyles, readTags, readTopFiles, scriptHolds, unescapeHtml, type FieldKind } from "./markup";
 import { inTurns } from "./turns";
 import { extensionOf } from "./unpack";
 import { builtLine, CHECK_WORDS as W } from "./words";
@@ -124,30 +124,43 @@ const FIELD_WORDS: Record<FieldKind, string> = W.fields;
 
 const text = (data: Uint8Array) => new TextDecoder().decode(data);
 const shortUrl = (u: URL) => `${u.host}${u.pathname === "/" ? "" : u.pathname}`;
-/** An address as the privacy link compares: no protocol, no www, no slash at the end, no part of the page. */
-function plainUrl(address: string): string {
+/** The brand's privacy policy, to find a link to it by: no protocol, no www, no slash at the end, no part of the page. */
+interface Policy {
+  host: string;
+  path: string;
+  search: string;
+}
+const pathOf = (u: URL) => u.pathname.replace(/\/+$/, "");
+const hostOf = (u: URL) => u.host.replace(/^www\./, "");
+function policyAt(address: string): Policy | null {
   try {
     const u = new URL(address.trim());
-    return `${u.host.replace(/^www\./, "")}${u.pathname.replace(/\/+$/, "")}${u.search}`;
+    return { host: hostOf(u), path: pathOf(u), search: u.search };
   } catch {
-    return "";
+    return null;
   }
 }
 
+/** Whether a link goes to the policy: the same page, with whatever its own address asks for. More, such as utm_source, is fine. */
+function leadsTo(policy: Policy, u: URL): boolean {
+  return hostOf(u) === policy.host && pathOf(u) === policy.path && [...new URLSearchParams(policy.search)].every(([k, v]) => u.searchParams.has(k, v));
+}
+
 /** The policy's address as a script may hold it: as a browser sends it, and as a person types it, with letters of any language. */
-function linkForms(address: string): string[] {
-  const plain = plainUrl(address);
-  if (!plain) return [];
-  const slash = plain.search(/[/?]|$/);
-  const [host, rest] = [plain.slice(0, slash), plain.slice(slash)];
-  let typed = rest;
+function policyForms({ host, path, search }: Policy): string[] {
+  let typed = path;
   try {
-    typed = decodeURI(rest);
+    typed = decodeURI(path);
   } catch {
     // Not percent codes a browser reads as letters: as it is.
   }
-  return [...new Set([host, domainToUnicode(host) || host].flatMap((h) => [`${h}${rest}`, `${h}${typed}`]))];
+  // With something to ask for, the slash before it is there or not. Without, linkedIn passes over one at the end.
+  const ends = search ? [search, `/${search}`] : [""];
+  return [...new Set([host, domainToUnicode(host) || host].flatMap((h) => [path, typed].flatMap((p) => ends.map((e) => `${h}${p}${e}`))))];
 }
+
+/** Whether an address found in a script's text is whole, and from its start. */
+const linkedIn = (before: string, after: string) => /\/\/(?:www\.)?$/.test(before) && /^\/?(?:["'`#?&\\>)\s]|$)/.test(after);
 
 export interface PageChecks {
   title: string | null;
@@ -182,8 +195,8 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
   const textFields = new Names();
   const notForPhones = new Names();
   const ours = new Set(facts.origins.filter(Boolean).map((o) => o.toLowerCase()));
-  const privacy = plainUrl(facts.privacyUrl);
-  const privacyInCode = linkForms(facts.privacyUrl);
+  const policy = policyAt(facts.privacyUrl);
+  const policyInCode = policy ? policyForms(policy) : [];
 
   let title: string | null = null;
   let drawnByScript = false;
@@ -231,7 +244,7 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
     }
     if ([...ours].some((o) => js.includes(`${o}/sites.js`))) held.script = true;
     yield;
-    if (!held.privacy) held.privacy = linksTo(js, privacyInCode);
+    if (!held.privacy) held.privacy = yield* scriptHolds(js, policyInCode, linkedIn);
   }
 
   for (const [path, data] of files) {
@@ -259,7 +272,7 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
     for (const t of readTags(text(data), seen, !isPage)) {
       yield;
       if (!t) continue;
-      const kind = fieldKind(t.name, t.attr, t.inForm);
+      const kind = fieldKind(t.name, t.attr, t.form);
       if (kind) asks(kind, path);
       if (!isPage) continue;
       const src = t.attr("src");
@@ -283,7 +296,8 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
             uses(m[1]!, base, "code");
             yield;
           }
-        } else yield* readJs(t.text, path, held);
+          // Data, such as what a search engine reads, draws nothing. What a template holds may be drawn, or not.
+        } else if (!/json/i.test(type)) yield* readJs(t.text, path, RUNS.test(type) ? held : newHeld());
       } else if (t.name === "style") yield* readCss(t.text, base);
       else if (t.name === "link") {
         if (href === undefined || !USES_FILE.test(rel)) continue;
@@ -296,7 +310,7 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
         const a = href === undefined ? null : addressOf(href, base);
         if (a?.at === "folder" && a.path && !has(a.path)) deadLinks.add(a.path);
         else if (a?.at === "top") topLinks.add(a.path);
-        else if (a?.at === "outside" && privacy && plainUrl(a.url.href) === privacy) held.privacy = true;
+        else if (a?.at === "outside" && policy && leadsTo(policy, a.url)) held.privacy = true;
       } else if (t.name === "yg-waitlist") {
         held.part = true;
         if (facts.pageKey && (t.attr("page-key") ?? t.attr("key")) === facts.pageKey) held.key = true;
@@ -341,7 +355,7 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
   else if (!withWaitlist.some((p) => p.key && p.script)) say("waitlist", "stops", W.noScript);
   else say("waitlist", "passed", W.waitlist);
 
-  if (!privacy) say("privacy", "stops", W.noPolicy);
+  if (!policy) say("privacy", "stops", W.noPolicy);
   else if (!pages.get("index.html")?.privacy && !inScripts.privacy) say("privacy", "stops", W.noPrivacyLink);
   else say("privacy", "passed", W.privacy);
 
@@ -397,18 +411,4 @@ function baseOf(href: string, here: URL): URL {
 function isAllowed(url: URL, ours: ReadonlySet<string>): boolean {
   if (ours.has(url.origin)) return url.pathname === "/sites.js" || /^\/looks\/[^/]+\/look\.css$/.test(url.pathname);
   return url.protocol === "https:" && (url.host === "www.google.com" || url.host === "www.gstatic.com") && url.pathname.startsWith("/recaptcha/");
-}
-
-/** Whether a script's text holds the privacy policy's address in one of its forms, whole and from its start. */
-function linksTo(js: string, forms: readonly string[]): boolean {
-  let source = js.includes("\\/") ? js.replaceAll("\\/", "/") : js;
-  // A build tool may write a letter outside English as its number.
-  if (forms.length > 1 && /\\[xu]/.test(source)) source = source.replace(/\\x([0-9a-f]{2})|\\u([0-9a-f]{4})/gi, (_all, x?: string, u?: string) => String.fromCharCode(parseInt((x ?? u)!, 16)));
-  return forms.some((plain) => {
-    for (let i = source.indexOf(plain); i >= 0; i = source.indexOf(plain, i + 1)) {
-      const starts = source.slice(i - 2, i) === "//" || source.slice(Math.max(0, i - 6), i) === "//www.";
-      if (starts && /^\/?(?:["'`#?\\>)\s]|$)/.test(source.slice(i + plain.length, i + plain.length + 2))) return true;
-    }
-    return false;
-  });
 }

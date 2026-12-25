@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { IMAGE_STYLE_CHANNELS, type ImageStyleChannel, type StoredImageStyle } from "@/lib/types/imageStyle";
 import { styleForImage } from "./forImage";
 import { dismissedStyles, keepChannelStyle, keepUndone, MADE_AT, styleChoices, styleOffers } from "./offers";
-import { keepStylePick, keepStyleSuggestion } from "./picks";
+import { keepStyleDismissal, keepStylePick, keepStyleSuggestion } from "./picks";
 import { channelKeyFor } from "./resolve";
 
 // A style the team keeps picking for a channel, offered as that channel's own
@@ -154,7 +154,9 @@ describe("the styles a brand's channels are offered", () => {
 
 describe("what Vizzy reads before it suggests a style", () => {
   const suggestion = (defaultStyleId: string, channels: Record<string, string> = {}) => ({ defaultStyleId, channels, reason: "", suggestedBy: "uid_1", suggestedAt: day(1).toISOString() }) as never;
-  const answer = (on: number, s: never, saved: { defaultStyleId: string; channels: Record<string, string> } | null, ctx = person) => keepStyleSuggestion(ctx, s, saved as never, { db, now: day(on) });
+  /** An admin saved these from it, or dismissed it while the brand had no style. */
+  const answer = (on: number, s: never, saved: { defaultStyleId: string; channels: Record<string, string> } | null, ctx = person) =>
+    saved ? keepStyleSuggestion(ctx, s, saved as never, { db, now: day(on) }) : keepStyleDismissal(ctx, s, null, { db, now: day(on) });
   const choices = (style: StoredImageStyle | null = STYLE, on = 20, ctx = person) => styleChoices(ctx, style, { db, now: day(on) });
 
   it("gives the page's own offers, and each channel an admin kept as it is for as long as the page leaves it alone", async () => {
@@ -181,6 +183,27 @@ describe("what Vizzy reads before it suggests a style", () => {
     // Instagram starts from the brand's default, so the same style named for it isn't a no either.
     await answer(3, suggestion("line_art", { instagram: "illustration" }), null);
     expect((await choices())!.dismissed.some((d) => d.for === "instagram")).toBe(false);
+  });
+
+  it("lists a style dismissed for two places under both", async () => {
+    await answer(1, suggestion("soft_3d", { x: "soft_3d", instagram: "soft_3d" }), null);
+    expect((await choices())!.dismissed).toEqual([
+      { for: "default", styleId: "soft_3d" },
+      { for: "x", styleId: "soft_3d" },
+      { for: "instagram", styleId: "soft_3d" },
+    ]);
+    // Saved for one of them since, it still stands for the others.
+    await answer(2, suggestion("line_art", { x: "soft_3d" }), { defaultStyleId: "line_art", channels: { x: "soft_3d" } });
+    expect((await choices())!.dismissed).toEqual([{ for: "default", styleId: "soft_3d" }, { for: "instagram", styleId: "soft_3d" }]);
+  });
+
+  it("leaves out a dismissed style that the team picks for that channel, so Vizzy isn't told both", async () => {
+    await answer(1, suggestion("soft_3d", { linkedin: "soft_3d", x: "soft_3d" }), null);
+    await picks("linkedin", 2, Array(5).fill("soft_3d"));
+    const read = (await choices())!;
+    expect(read.offers.map((o) => [o.channel, o.styleId])).toEqual([["linkedin", "soft_3d"]]);
+    // It stands for the other places it was suggested for.
+    expect(read.dismissed).toEqual([{ for: "default", styleId: "soft_3d" }, { for: "x", styleId: "soft_3d" }]);
   });
 
   it("goes by the newest answer: one saved since is not dismissed, and one saved with a change says nothing", async () => {

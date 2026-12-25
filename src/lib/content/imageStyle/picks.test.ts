@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readPicks } from "@/lib/loops/picks/keep";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
+import type { ImageStyleSuggestion, StoredImageStyle } from "@/lib/types/imageStyle";
 import { styleForImage } from "./forImage";
-import { keepStylePick, keepStyleSuggestion } from "./picks";
+import { dismissedStyles } from "./offers";
+import { keepStyleDismissal, keepStylePick, keepStyleSuggestion } from "./picks";
 
 // The style a person made an image in, beside the brand's own (Work task 54). Made up Hearth Bakery.
 
@@ -69,7 +71,7 @@ describe("keeping a person's pick", () => {
   it("keeps the styles Vizzy suggested and what became of them, never why or for whom", async () => {
     const db = new FakeFirestore();
     const s = { defaultStyleId: "soft_3d", channels: { linkedin: "natural_photo" }, reason: "Robin at Hearth asked for warmer images", suggestedBy: "uid_robin", suggestedAt: "2026-12-24T09:00:00.000Z" } as const;
-    expect(await keepStyleSuggestion(person, s, null, { db, now })).toBe(true);
+    expect(await keepStyleDismissal(person, s, null, { db, now })).toBe(true);
     expect((await readPicks(person, "image_style_suggestion", ["brand"], db))[0]).toEqual([{ offered: { default: "soft_3d", channels: { linkedin: "natural_photo" } }, picked: "dismissed", on: "2026-12-24" }]);
     expect(JSON.stringify(db.dump("loop_days"))).not.toMatch(/Robin|robin|warmer/);
     // Saved with the styles as suggested, whatever else was set beside them, or with one changed first.
@@ -77,5 +79,23 @@ describe("keeping a person's pick", () => {
     await keepStyleSuggestion(person, s, { defaultStyleId: "line_art", channels: { linkedin: "natural_photo" } }, { db, now });
     await keepStyleSuggestion(person, s, { defaultStyleId: "soft_3d", channels: {} }, { db, now });
     expect((await readPicks(person, "image_style_suggestion", ["brand"], db))[0]!.map((p) => p.picked)).toEqual(["dismissed", "taken", "changed", "changed"]);
+  });
+
+  it("never keeps a style as dismissed where the brand already uses it", async () => {
+    const db = new FakeFirestore();
+    const brand = { defaultStyleId: "illustration", channels: { linkedin: "natural_photo" } } as StoredImageStyle;
+    const s = (defaultStyleId: string, channels: Record<string, string> = {}) => ({ defaultStyleId, channels, reason: "", suggestedBy: "uid_1", suggestedAt: "2026-12-24T09:00:00.000Z" }) as unknown as ImageStyleSuggestion;
+    const dismissed = async () => (await readPicks(person, "image_style_suggestion", ["brand"], db))[0]!.map((p) => p.offered);
+    // Vizzy suggests a style for X, with the default and LinkedIn as they are: only X was turned down.
+    expect(await keepStyleDismissal(person, s("illustration", { linkedin: "natural_photo", x: "soft_3d" }), brand, { db, now })).toBe(true);
+    expect(await dismissed()).toEqual([{ default: null, channels: { x: "soft_3d" } }]);
+    // So a new default later doesn't make the old one a style an admin turned down.
+    expect(dismissedStyles((await readPicks(person, "image_style_suggestion", ["brand"], db))[0]!, { ...brand, defaultStyleId: "line_art" })).toEqual([{ for: "x", styleId: "soft_3d" }]);
+    // X starts from the brand's default, so the same style named for it is what it has.
+    expect(await keepStyleDismissal(person, s("line_art", { x: "illustration" }), brand, { db, now })).toBe(true);
+    expect((await dismissed())[1]).toEqual({ default: "line_art", channels: {} });
+    // Nothing new in it: nothing to keep.
+    expect(await keepStyleDismissal(person, s("illustration", { linkedin: "natural_photo", x: "illustration" }), brand, { db, now })).toBe(false);
+    expect(await dismissed()).toHaveLength(2);
   });
 });

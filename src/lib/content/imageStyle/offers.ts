@@ -5,7 +5,7 @@ import { IMAGE_STYLE_CHANNELS, type ImageStyleChannel, type ImageStyleId, type S
 import type { PickEntry } from "@/lib/types/loopPicks";
 import { isImagePicksLearningOn } from "./flags";
 import { styleForImage } from "./forImage";
-import { usableStyle, type ImageSurface } from "./resolve";
+import { brandStyleFor, usableStyle, type ImageSurface } from "./resolve";
 
 /**
  * A style the team keeps picking for a channel, offered as that channel's own on Brand › Image style
@@ -76,7 +76,6 @@ export interface StyleFor {
  * isn't here. A suggestion saved with a style changed says nothing, as which one isn't kept. Pure.
  */
 export function dismissedStyles(answers: ReadonlyArray<PickEntry<"image_style_suggestion">>, style: StoredImageStyle | null): StyleFor[] {
-  const inUse = (at: StyleFor["for"]) => (at === "default" ? undefined : style?.channels?.[at]) ?? style?.defaultStyleId;
   const answered = new Set<string>();
   return [...answers].reverse().flatMap(({ offered, picked }) => {
     if (picked === "changed") return [];
@@ -88,7 +87,7 @@ export function dismissedStyles(answers: ReadonlyArray<PickEntry<"image_style_su
       const key = `${s.for}:${s.styleId}`;
       const first = !answered.has(key);
       answered.add(key);
-      return first && picked === "dismissed" && inUse(s.for) !== s.styleId;
+      return first && picked === "dismissed" && brandStyleFor(style, s.for) !== s.styleId;
     });
   });
 }

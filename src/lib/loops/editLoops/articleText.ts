@@ -105,7 +105,7 @@ const wordRe = (alternatives: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N
 const KEPT = "\uE000";
 
 /** The text with every one of the brand's own phrases put as KEPT, after any KEPT it held is gone. */
-const withoutOwn = (text: string, own: readonly string[]) => {
+export const withoutOwn = (text: string, own: readonly string[]): string => {
   const clear = text.replaceAll(KEPT, " ");
   return own.length ? clear.replace(wordRe(own), KEPT) : clear;
 };

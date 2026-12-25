@@ -158,13 +158,22 @@ describe("the What's new ticks loop", () => {
     expect(prepared.namesSomeone("Leave out what Lindqvist asked for")).toBe(true);
   });
 
-  it("takes a name out of a label as out of a title, and keeps a plain label", async () => {
-    const labels = ["customer: Lindqvist", "Priya Okonkwo", "requested by Dana", "admin", "bug"];
+  it("knows the brand's own field by its map's questions, so a title that starts with one of its words keeps it", async () => {
+    seedDraft({ pulls: [pull(12, "Recalls go out by text", { written: false, ticked: "out" })] });
+    const draft = async () => (await WHATS_NEW_PICKS_LOOP.prepare(ctx, await WHATS_NEW_PICKS_LOOP.readPairs(ctx, SCOPE, db), db)).shown[0]!.draft;
+    expect(await draft()).toContain("feature: [name] go out by text");
+    const { map } = (await reads.brandMap()) as { map: Record<string, unknown> };
+    reads.brandMap.mockResolvedValueOnce({ state: "ok", map: { ...map, subjects: [{ id: "sub_1", name: "Visits", questions: [{ id: "q_1", text: "How often should a clinic send recalls?" }] }] } });
+    expect(await draft()).toContain("feature: Recalls go out by text");
+  });
+
+  it("takes a name out of a label in any case, and keeps a plain label", async () => {
+    const labels = ["customer: Lindqvist", "Priya Okonkwo", "requested by Dana", "customer:okafor", "admin", "bug"];
     seedDraft({ pulls: [pull(7, "A new admin table", { labels, why: "Staff can sort it", written: false, ticked: "out" }), pull(8, "Dark mode for the app")] });
     const prepared = await WHATS_NEW_PICKS_LOOP.prepare(ctx, await WHATS_NEW_PICKS_LOOP.readPairs(ctx, SCOPE, db), db);
-    expect(prepared.shown[0]!.draft).toContain("(labels: customer: [name], [name] [name], requested by [name], admin, bug)");
+    expect(prepared.shown[0]!.draft).toContain("(labels: customer: [name], [name] [name], requested by [name], customer:[name], admin, bug)");
     // So no learning may name them either.
-    for (const text of ["Leave out what is labelled for Lindqvist.", "Leave out what Priya worked on.", "Leave out what Dana asked for."]) expect(prepared.namesSomeone(text), text).toBe(true);
+    for (const text of ["Leave out what is labelled for Lindqvist.", "Leave out what Priya worked on.", "Leave out what Dana asked for.", "Leave out what is labelled customer:okafor."]) expect(prepared.namesSomeone(text), text).toBe(true);
     expect(prepared.namesSomeone("Leave out what is labelled admin or bug.")).toBe(false);
   });
 

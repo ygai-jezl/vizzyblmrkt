@@ -4,10 +4,9 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { AiDraftDoc, DraftPart } from "@/lib/types/aiDraft";
-import type { BrandMap } from "@/lib/types/brandMap";
 import { ANGLE_SCOPES, LOOP_RULES } from "../registry";
 import { articleNames, articleNamesSomeone, cleanLine, said, type ArticleNames } from "./articleText";
-import { brandMapOf, brandTermsOf } from "./brandTerms";
+import { brandMapOf, brandTermsOf, questionsOf } from "./brandTerms";
 import { ANGLE_FACTS } from "./facts";
 import type { EditEvidence, EditLoop, EditPair, PreparedPairs, ShownPair } from "./types";
 
@@ -92,9 +91,6 @@ export interface OfferedAngles {
   suggested: string;
   used: string;
 }
-
-/** The questions people ask the brand, so a plain word that only ever opens an angle is seen in lower case somewhere. Pure. */
-const questionsOf = (map: BrandMap | null): string[] => (map?.subjects ?? []).flatMap((s) => s.questions.map((q) => said("question", q.text)));
 
 /** These pairs with their angles and their names: the brand map's names stay, every other one goes. A pair whose plan is gone is left out, as an article's is. A failed read throws, so the learner tries again. */
 async function readAngles(ctx: TenantContext, pairs: readonly AnglePair[], db?: FirestoreLike): Promise<{ kept: AnglePair[]; angles: OfferedAngles[]; names: ArticleNames }> {

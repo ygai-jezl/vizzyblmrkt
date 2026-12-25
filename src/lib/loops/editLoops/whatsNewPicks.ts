@@ -5,10 +5,11 @@ import type { WhatsNewDraft } from "@/lib/types/whatsNew";
 import { isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import { pickRows, type PickRow } from "@/lib/whatsNew/picks";
 import { LOOP_RULES, WHATS_NEW_PULL_SCOPES } from "../registry";
-import { articleNames, articleNamesSomeone, cleanLine, said, type ArticleNames } from "./articleText";
-import { brandMapOf, brandTermsOf } from "./brandTerms";
+import { articleNamesSomeone, cleanLine, said, type ArticleNames } from "./articleText";
+import { brandMapOf, brandTermsOf, questionsOf } from "./brandTerms";
 import { WHATS_NEW_PICKS_FACTS } from "./facts";
 import { productNames } from "./productNames";
+import { pullNames, type PullWords } from "./pullText";
 import type { EditEvidence, EditLoop, EditPair, PreparedPairs, ShownPair } from "./types";
 
 /**
@@ -20,7 +21,8 @@ import type { EditEvidence, EditLoop, EditPair, PreparedPairs, ShownPair } from 
  * pickRows' to say (src/lib/whatsNew/picks.ts). The lines themselves are the What's new loop's
  * (./whatsNew.ts). Each pull request reaches the model as what it was sorted as, its title, its
  * labels and what the sorter said it does, cleaned as the lines are: the product's and the brand
- * map's own names stay, and every other name, contact and figure goes. Server only.
+ * map's own names stay, and every other name, contact and figure goes. Titles and labels aren't
+ * sentences, so ./pullText.ts says which of their words are names. Server only.
  */
 
 const SCOPE = WHATS_NEW_PULL_SCOPES[0];
@@ -31,11 +33,10 @@ export interface WhatsNewPicksPair extends EditPair {
   /** Ticks a person changed. */
   changed: number;
   /**
-   * Everything the draft says of its pull requests, their labels too, and its lines: a word any of it
-   * writes as a name is one everywhere, and a plain word that only starts a title is seen in lower
-   * case elsewhere.
+   * Everything the draft says of its pull requests, and its lines: a word any of it writes as a name
+   * is one everywhere, and a plain word that only starts a title is seen in lower case elsewhere.
    */
-  texts: string[];
+  words: PullWords;
 }
 
 /** The most characters one pull request takes. */
@@ -50,11 +51,14 @@ const wordsOf = (r: PickRow): string => [nameOf(r), r.pull.why].filter(Boolean).
 function pairOf(d: WhatsNewDraft | null): WhatsNewPicksPair | null {
   if (!d || d.status !== "approved" || !d.approvedAt) return null;
   const rows = pickRows(d);
-  const texts = [
-    ...(d.pulls ?? []).flatMap((p) => [said("title", p.title), ...(p.labels ?? []).map((l) => said("label", l)), said("change", p.why), said("words", p.evidence)]),
-    ...[...(d.ai ?? []), ...(d.lines ?? [])].map((l) => said("line", [l.title, l.text].filter(Boolean).join(": "))),
-  ].filter(Boolean);
-  return { id: d.id, at: d.approvedAt, connectionId: d.connectionId, rows, changed: rows.filter((r) => r.changed).length, texts };
+  const pulls = d.pulls ?? [];
+  const lines = [...(d.ai ?? []), ...(d.lines ?? [])];
+  const words = {
+    titles: [...pulls, ...lines].map((x) => x.title),
+    labels: pulls.flatMap((p) => p.labels ?? []),
+    texts: [...pulls.flatMap((p) => [said("change", p.why), said("words", p.evidence)]), ...lines.map((l) => said("line", l.text))],
+  };
+  return { id: d.id, at: d.approvedAt, connectionId: d.connectionId, rows, changed: rows.filter((r) => r.changed).length, words };
 }
 
 const taught = (p: WhatsNewPicksPair | null): p is WhatsNewPicksPair => p !== null && p.changed > 0;
@@ -68,11 +72,7 @@ async function readChangedDrafts(ctx: TenantContext, db?: FirestoreLike): Promis
 /** The names for these pairs: the products' and the brand map's stay, every other name goes. A failed read throws, so the learner tries again. */
 async function namesFor(ctx: TenantContext, pairs: readonly WhatsNewPicksPair[], db?: FirestoreLike): Promise<ArticleNames> {
   const [map, products] = await Promise.all([brandMapOf(ctx, db), productNames(ctx, pairs, db)]);
-  return articleNames(
-    pairs.flatMap((p) => p.texts),
-    [...products, ...brandTermsOf(map)],
-    [],
-  );
+  return pullNames([...pairs.map((p) => p.words), { titles: [], labels: [], texts: questionsOf(map) }], [...products, ...brandTermsOf(map)]);
 }
 
 /**

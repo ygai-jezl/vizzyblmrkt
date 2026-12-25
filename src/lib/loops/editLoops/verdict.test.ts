@@ -86,6 +86,18 @@ describe("the counters as outputs", () => {
     expect([o.guard.after.length, o.guard.after.filter(Boolean).length]).toEqual([5, 1]);
   });
 
+  it("counts one turned down as a no where the loop reads choices, and never where it reads edits", () => {
+    const before = VersionTotalsSchema.parse({ c: { content_angle: { none: { made: 12, kept: 6, edited: 1, declined: 3 } } } });
+    const after = VersionTotalsSchema.parse({ c: { content_angle: { learned: { made: 10, kept: 2, edited: 1, declined: 5 } } } });
+    const n = (xs: ArrayLike<unknown>) => [xs.length, Array.from(xs).filter(Boolean).length];
+    const choices = editOutputs("content_angle", before, after, true);
+    expect([n(choices.check.before), n(choices.check.after)]).toEqual([[10, 4], [8, 6]]);
+    const edits = editOutputs("content_angle", before, after);
+    expect([n(edits.check.before), n(edits.check.after)]).toEqual([[7, 1], [3, 1]]);
+    // Never used is the same either way: one turned down was answered.
+    for (const o of [choices, edits]) expect([n(o.guard.before), n(o.guard.after)]).toEqual([[12, 2], [10, 2]]);
+  });
+
   it("folds an intro channel's week into its version, as image looks are", () => {
     const adds = versionAdds({ c: { "intro.linkedin": { raise_intro: { v2: { learned: { made: 3, edited: 1 } } } }, _: { raise_intro: { v0: { none: { made: 1 } } } } } });
     expect([...adds.keys()]).toEqual(["intro.linkedin|2"]);

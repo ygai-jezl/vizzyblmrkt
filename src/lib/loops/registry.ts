@@ -252,6 +252,14 @@ export const WHATS_NEW_SCOPES = ["whats_new.line"] as const;
 export const WHATS_NEW_PULL_SCOPES = ["whats_new.pulls"] as const;
 
 /**
+ * Where Suggest an angle learns (Work task 54): one scope for the brand, a learned_pattern_versions
+ * channel holding up to LOOP_RULES.ruleItems learnings from the angles the team turned down or
+ * changed. Named as an angle's stamps were before it learned, so the weeks folded from here on line
+ * up with the stamps already kept.
+ */
+export const ANGLE_SCOPES = ["content_angle"] as const;
+
+/**
  * Where Vizzy's Work drafts learn (Work task 55): the tasks it suggests and the Log notes it drafts,
  * each a learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the
  * team changed them before adding or saving them. Named as Work's stamps were before they learned,
@@ -261,8 +269,8 @@ export const WHATS_NEW_PULL_SCOPES = ["whats_new.pulls"] as const;
 export const WORK_SCOPES = ["work_task", "work_log"] as const;
 export type WorkScope = (typeof WORK_SCOPES)[number];
 
-/** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new and Work learnings. */
-export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES, ...WHATS_NEW_PULL_SCOPES, ...WORK_SCOPES];
+/** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new, angle and Work learnings. */
+export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES, ...WHATS_NEW_PULL_SCOPES, ...ANGLE_SCOPES, ...WORK_SCOPES];
 
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
@@ -315,10 +323,7 @@ export const LOOPS = {
   content_email: own("post_learning", "Where turned on, a workflow email follows the emails your team approved, kept as examples of the brand's own writing, though how your team edited each draft teaches it nothing yet."),
   content_hub: own("post_learning", "Where turned on, a newsletter or blog hub follows the hub pieces your team approved or put live, kept as examples, though an eBook hub reads none and edits to each draft teach it nothing yet."),
   content_brief: none("A brief is a short instruction a person can rewrite before writing starts, and the piece written from it is what gets judged."),
-  content_angle: gap(
-    "With drafts and picks kept, an angle your team used keeps which plan it became and the angles turned down before it, and each one is counted kept, edited or turned down, but the next suggestion does not learn from them yet.",
-    PICKS_NEXT,
-  ),
+  content_angle: learns("ANGLE_LEARNING_ENABLED", "edits", ANGLE_SCOPES),
   edit_mode: own("vizzy_memory", "Where learning from edits is on for a brand, through its plan or, where this copy allows it, through Vizzy in Edit mode with its data where Vizzy runs, Vizzy remembers how each team member edits in Edit mode, and each of them can turn it off or make it forget."),
   ebook: gap("With drafts kept, each chapter keeps its draft until it is confirmed, with the studio chat edits it took, but nothing learns from them yet, and the outline and chat turns are not answered, so its kept share reads low.", LATER),
   templates: none("It copies the shape of a piece your team picked into a reusable template, so the choice is already theirs."),
@@ -589,6 +594,8 @@ export const LOOP_RULES = {
   whatsNewShownChars: 1200,
   /** The pull requests of a What's new draft shown to the learner fit in 1,600 characters a side, about eight with what each one does, so 12 drafts fit one call. */
   pullsShownChars: 1600,
+  /** The angles suggested for one piece, shown to the learner, fit in 1,600 characters with what the piece is about, about four of them, so 12 pieces fit one call. */
+  anglesShownChars: 1600,
   /** Each side of a Work task or Log note Vizzy wrote, shown to the learner where the team changed it, fits in 800 characters: a title and a few sentences. */
   workShownChars: 800,
   /** A learning from edits stands only when at least 2 of the drafts shown bear it out, so one odd edit never becomes a rule. */

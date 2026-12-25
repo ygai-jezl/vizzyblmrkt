@@ -11,7 +11,7 @@ import { METERED_FEATURES } from "@/lib/plans/brandAccess";
 import { IMAGE_STYLES } from "@/lib/content/imageStyle/catalogue";
 import { learnsFromThumbs } from "@/lib/content/imageStyle/learning";
 import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
-import { ARTICLE_SCOPES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, BY_LEARNER, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
+import { ANGLE_SCOPES, ARTICLE_SCOPES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, BY_LEARNER, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
 import { reasonProblems } from "./reason";
 import { SWITCH_NAMES } from "@/lib/switches/names";
 import { LOOP_SWITCHES } from "./switches";
@@ -197,11 +197,11 @@ describe("the learning registry", () => {
     for (const [kind, d] of LINES) expect(loopProblems(kind, d, off), kind).toEqual([]);
     // Step 4: the five image kinds learn one look per style from votes; then intros learn rules
     // per channel from edits (Work task 32, piece 2), and articles, What's new lines and Vizzy's
-    // Work drafts from edits (Work task 55). What's new's sorting learns from ticks through the
-    // same learner (Work task 54). Nothing is fleet only yet.
+    // Work drafts from edits (Work task 55). What's new's sorting and Suggest an angle learn from
+    // what a person chose through the same learner (Work task 54). Nothing is fleet only yet.
     const learning = LINES.filter(([, d]) => decisionKind(d) === "learns").map(([k]) => k);
-    const fromEdits = ["blog_write", "raise_intro", "vizzy_chat", "whats_new", "whats_new_pulls"];
-    expect(learning.sort()).toEqual(["blog_hero", "blog_write", "ebook_image", "email_block_image", "email_hero", "post_image", "raise_intro", "vizzy_chat", "whats_new", "whats_new_pulls"]);
+    const fromEdits = ["blog_write", "content_angle", "raise_intro", "vizzy_chat", "whats_new", "whats_new_pulls"];
+    expect(learning.sort()).toEqual(["blog_hero", "blog_write", "content_angle", "ebook_image", "email_block_image", "email_hero", "post_image", "raise_intro", "vizzy_chat", "whats_new", "whats_new_pulls"]);
     for (const k of learning.filter((x) => !fromEdits.includes(x))) {
       expect(LOOPS[k as keyof typeof LOOPS], k).toEqual({
         loop: { switch: "IMAGE_STYLE_VERSIONS_ENABLED", learner: "votes", scopes: IMAGE_STYLE_SCOPES, ...BY_LEARNER.votes, pool: "image_style" },
@@ -211,6 +211,7 @@ describe("the learning registry", () => {
     expect(LOOPS.blog_write).toEqual({ loop: { switch: "BLOG_EDITS_LEARNING_ENABLED", learner: "edits", scopes: ARTICLE_SCOPES, ...BY_LEARNER.edits } });
     expect(LOOPS.whats_new).toEqual({ loop: { switch: "WHATS_NEW_LEARNING_ENABLED", learner: "edits", scopes: WHATS_NEW_SCOPES, ...BY_LEARNER.edits } });
     expect(LOOPS.whats_new_pulls).toEqual({ loop: { switch: "WHATS_NEW_PICKS_LEARNING_ENABLED", learner: "edits", scopes: WHATS_NEW_PULL_SCOPES, ...BY_LEARNER.edits } });
+    expect(LOOPS.content_angle).toEqual({ loop: { switch: "ANGLE_LEARNING_ENABLED", learner: "edits", scopes: ANGLE_SCOPES, ...BY_LEARNER.edits } });
     expect(LOOPS.vizzy_chat).toEqual({ loop: { switch: "WORK_DRAFT_LEARNING_ENABLED", learner: "edits", scopes: WORK_SCOPES, ...BY_LEARNER.edits } });
     expect(LINES.filter(([, d]) => decisionKind(d) === "fleet")).toEqual([]);
     // Customise and carousels never take a learned look; the learners themselves never learn.
@@ -259,10 +260,10 @@ describe("the learning registry", () => {
     }
   });
 
-  it("has the image style, intro, article, What's new, What's new picks and Work draft learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
+  it("has the image style, intro, article, What's new, What's new picks, angle and Work draft learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
     // The image style loop (step 4) adds the first switch. LOOPS_ENABLED is the platform's switch,
     // never a loop's own, so it is not here (src/lib/loops/flags.test.ts).
-    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]);
+    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]);
     const files = sourceFiles("src", ROOT);
     // The scan sees the source, in the same repo relative form as SWITCHES_FILE.
     expect(files).toContain(SWITCHES_FILE);

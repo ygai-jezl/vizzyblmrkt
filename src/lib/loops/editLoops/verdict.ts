@@ -21,8 +21,11 @@ import type { EditLoop } from "./types";
  * - Before: the version before's drafts, written with its rules or with none (arm learned or none;
  *   held back drafts left out). After: this version's drafts written with its rules (arm learned).
  * - Check: of the drafts used, those the team changed (edited) against those used word for word
- *   (kept). Guard: of the drafts made, those never used (made less every answer: kept, edited and
- *   declined), the platform's unused share for a version (unusedOfVersion).
+ *   (kept). In a loop that reads choices (`choice` in ./facts.ts, Work task 54) turning one down is
+ *   an answer to what was offered, so it counts with the changed ones: more Suggest another after a
+ *   learning offers Go back. Where a person changes words, a draft declined says nothing about them.
+ *   Guard: of the drafts made, those never used (made less every answer: kept, edited and declined),
+ *   the platform's unused share for a version (unusedOfVersion).
  * - Counters keep no order, so each side's outputs are laid out evenly in the order the verdict
  *   reads them. A version's totals run through the last closed week the fold reached, so a draft
  *   from the last days of a closed week can still be sent after it was counted unused: the guard
@@ -75,13 +78,14 @@ export function spread(hits: number, n: number): boolean[] {
   return Array.from({ length: Math.max(0, Math.floor(n)) }, (_, i) => Math.floor(((i + 1) * h) / n) > Math.floor((i * h) / n));
 }
 
-/** The check's and guard's outputs either side of a version's start, from the two versions' counters for the kind. */
-export function editOutputs(kind: LoopKind, before: VersionTotals | null | undefined, after: VersionTotals | null | undefined): { check: Outputs; guard: Outputs } {
+/** The check's and guard's outputs either side of a version's start, from the two versions' counters for the kind; with `choice`, one turned down counts as a no beside the changed ones. */
+export function editOutputs(kind: LoopKind, before: VersionTotals | null | undefined, after: VersionTotals | null | undefined, choice = false): { check: Outputs; guard: Outputs } {
   const b = armCounts(before, kind, ["learned", "none"]);
   const a = armCounts(after, kind, ["learned"]);
+  const no = (c: typeof b) => c.edited + (choice ? c.declined : 0);
   const unused = (c: typeof b) => Math.max(0, c.made - c.kept - c.edited - c.declined);
   return {
-    check: { before: spread(b.edited, b.kept + b.edited), after: spread(a.edited, a.kept + a.edited) },
+    check: { before: spread(no(b), b.kept + no(b)), after: spread(no(a), a.kept + no(a)) },
     guard: { before: spread(unused(b), b.made), after: spread(unused(a), a.made) },
   };
 }
@@ -129,7 +133,7 @@ async function checkScope(ctx: TenantContext, loop: EditLoop, line: Loop, scope:
   // A version with no rules (a Forget's, or an Undo of a first version) has nothing to check.
   if (rulesOf(row, loop.limits).rules.length === 0) return null;
   const totals = totalsOf(lvNow?.d);
-  const outputs = editOutputs(loop.kind, totalsOf(lvBefore?.d), totals);
+  const outputs = editOutputs(loop.kind, totalsOf(lvBefore?.d), totals, Boolean(loop.choice));
   // The channel's first outputs are its warm up; a later version's before side starts past it.
   const startsAt = pointer.v - 1 === 0 ? 0 : LOOP_RULES.warmUp;
   const v = verdict({ line, check: outputs.check, guard: outputs.guard, prior: { check: priorOf(line.check), guard: priorOf(line.guard) }, startsAt });

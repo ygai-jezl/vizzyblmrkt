@@ -5,7 +5,7 @@ import type { WhatsNewDraft } from "@/lib/types/whatsNew";
 import { isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import { pickRows, type PickRow } from "@/lib/whatsNew/picks";
 import { LOOP_RULES, WHATS_NEW_PULL_SCOPES } from "../registry";
-import { articleNames, articleNamesSomeone, cleanArticleText, type ArticleNames } from "./articleText";
+import { articleNames, articleNamesSomeone, cleanLine, said, type ArticleNames } from "./articleText";
 import { brandMapOf, brandTermsOf } from "./brandTerms";
 import { WHATS_NEW_PICKS_FACTS } from "./facts";
 import { productNames } from "./productNames";
@@ -45,13 +45,6 @@ const nameOf = ({ pull }: PickRow): string => `${pull.kind}: ${pull.title}${pull
 /** The same, and what the sorter said it does. Pure. */
 const wordsOf = (r: PickRow): string => [nameOf(r), r.pull.why].filter(Boolean).join(". ");
 
-/**
- * One part of a draft as names are read from it: opened as a sentence, so a title of two words is
- * never read as a line that is only a name, while one written all in lower case still says nothing
- * about which words are names. Pure.
- */
-const said = (what: string, text: string | undefined): string => (text?.trim() ? `The ${what}: ${text.trim()}` : "");
-
 /** An approved draft as a pair, or null. */
 function pairOf(d: WhatsNewDraft | null): WhatsNewPicksPair | null {
   if (!d || d.status !== "approved" || !d.approvedAt) return null;
@@ -90,10 +83,7 @@ async function namesFor(ctx: TenantContext, pairs: readonly WhatsNewPicksPair[],
 export function shownPicks(rows: readonly PickRow[], names: ArticleNames, max: number = LOOP_RULES.pullsShownChars): ShownPair {
   const kept: PickRow[] = [];
   let used = 0;
-  const cut = (text: string) => {
-    const t = cleanArticleText(text, names).replace(/\s+/g, " ").trim();
-    return t.length > ROW_CHARS ? `${t.slice(0, ROW_CHARS - 4).trimEnd()} […]` : t;
-  };
+  const cut = (text: string) => cleanLine(text, names, ROW_CHARS);
   for (const r of [...rows.filter((x) => x.changed), ...rows.filter((x) => !x.changed)]) {
     const size = cut(wordsOf(r)).length + 6;
     if (kept.length > 0 && used + size > max) break;

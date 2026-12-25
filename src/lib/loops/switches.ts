@@ -24,6 +24,8 @@ export const LOOP_SWITCHES = {
   WHATS_NEW_LEARNING_ENABLED: () => process.env.WHATS_NEW_LEARNING_ENABLED === "true",
   /** What's new picks learning (Work task 54): learnings from the pull requests a team ticks in or out of a What's new draft before approving it, kept as versions. */
   WHATS_NEW_PICKS_LEARNING_ENABLED: () => process.env.WHATS_NEW_PICKS_LEARNING_ENABLED === "true",
+  /** Angle learning (Work task 54): learnings from the angles a team turns down or changes in Create, kept as versions. */
+  ANGLE_LEARNING_ENABLED: () => process.env.ANGLE_LEARNING_ENABLED === "true",
   /** Work draft learning (Work task 55): learnings from how a team changes the tasks Vizzy suggests and the Log notes it drafts before adding or saving them, kept as versions. */
   WORK_DRAFT_LEARNING_ENABLED: () => process.env.WORK_DRAFT_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;

@@ -6,7 +6,7 @@ import type { ExampleRef } from "@/lib/types/performanceExemplar";
  * The AI original of a piece of copy (CONTENT_AI_ORIGINALS_ENABLED): the exact copy a writer made,
  * kept beside the copy a person edits, with what made it, and how a person changed it before
  * approving it. One doc per piece, `ai_originals/ao_<planId>_<nodeId>`, in the brand's region. It
- * is the record the loops' edits learner reads; nothing learns from it yet.
+ * is the record the article loop learns from (src/lib/loops/editLoops/article.ts, Work task 55).
  */
 
 /**

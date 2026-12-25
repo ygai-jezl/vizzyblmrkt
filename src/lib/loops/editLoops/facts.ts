@@ -1,6 +1,6 @@
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
-import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
+import { ANGLE_SCOPES, ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
@@ -12,7 +12,7 @@ import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_SCOPES, WHATS_
  */
 
 /** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
-export type EditLoopKey = "intro" | "article" | "whats_new" | "whats_new_pulls" | "work";
+export type EditLoopKey = "intro" | "article" | "whats_new" | "whats_new_pulls" | "angle" | "work";
 
 export interface EditLoopLimits {
   /** At most this many learnings a version holds, and a prompt gets. */
@@ -35,7 +35,7 @@ export interface ChoiceWords {
   again: string;
   /** What YouGrow does here, for Go back: "picking pull requests". */
   making: string;
-  /** What the check counts, plural: "drafts". */
+  /** What the check counts, plural: "drafts" or "angles". */
   of: string;
   /** What the team did to one it didn't take as offered: "changed the ticks on". */
   did: string;
@@ -59,7 +59,7 @@ export interface EditLoopFacts {
   drafts: string;
   /** And one of them ("intro"). */
   draft: string;
-  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft, "unanswered" for Vizzy's Work drafts. */
+  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft, "unused" for an angle, "unanswered" for Vizzy's Work drafts. */
   unused: string;
   /** Set on a loop that reads what a person chose, not how they changed words (Work task 54). */
   choice?: ChoiceWords;
@@ -137,6 +137,32 @@ export const WHATS_NEW_PICKS_FACTS: EditLoopFacts = {
 };
 
 /**
+ * Article angles (Work task 54): the angles Suggest an angle offered for a workflow in Create, the
+ * ones the team turned down with Suggest another and the one it used. A pair is one workflow; the
+ * check counts angles, and one turned down is a no. Its learnings show beside the ones for articles.
+ */
+export const ANGLE_FACTS: EditLoopFacts = {
+  loop: "angle",
+  kind: "content_angle",
+  scopes: ANGLE_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: `${BRAND_KIT_VOICE_ROUTE}#learned-angles`,
+  scopeName: () => "Angles",
+  label: () => "Angles",
+  drafts: "workflows",
+  draft: "workflow",
+  unused: "unused",
+  choice: {
+    which: "whose angle you turned down or changed",
+    again: "your team turns down or changes another angle",
+    making: "suggesting angles",
+    of: "angles",
+    did: "turned down or changed",
+    does: "turns down or changes",
+  },
+};
+
+/**
  * Vizzy's Work drafts (Work task 55): the tasks Vizzy suggested that the team changed before adding
  * them, and the Log notes it drafted that they changed before saving them, each scope on its own.
  * Only Vizzy's: a coding agent's suggestions never teach it. Its learnings show on Work.
@@ -155,7 +181,7 @@ export const WORK_FACTS: EditLoopFacts = {
 };
 
 /** Every edit loop, in the order screens list them. */
-export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WHATS_NEW_PICKS_FACTS, WORK_FACTS];
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WHATS_NEW_PICKS_FACTS, ANGLE_FACTS, WORK_FACTS];
 
 /** The edit loop a scope belongs to, or null. */
 export function editFactsOfScope(scope: unknown): EditLoopFacts | null {

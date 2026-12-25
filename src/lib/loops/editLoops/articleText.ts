@@ -184,6 +184,19 @@ export function cleanArticleText(text: string, names: ArticleNames): string {
 }
 
 /**
+ * One short part of a draft as names are read from it: opened as a sentence, so a title of two words
+ * is never read as a line that is only a name, while one written all in lower case still says
+ * nothing about which words are names.
+ */
+export const said = (what: string, text: string | undefined): string => (text?.trim() ? `The ${what}: ${text.trim()}` : "");
+
+/** A text on one line as the model sees it, cut to `max` characters with a "[…]" where it was longer. */
+export function cleanLine(text: string, names: ArticleNames, max: number): string {
+  const t = cleanArticleText(text, names).replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 4).trimEnd()} […]` : t;
+}
+
+/**
  * Whether a learning still names someone: an author, a word the articles write as a name, or two
  * capitalised words together that aren't the brand's own and aren't all plain words. The learner
  * leaves such a learning out; the one writer refuses it.

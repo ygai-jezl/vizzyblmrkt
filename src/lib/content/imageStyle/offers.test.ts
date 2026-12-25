@@ -105,6 +105,19 @@ describe("the styles a brand's channels are offered", () => {
     expect(await offers(null, 10)).toEqual([]);
   });
 
+  it("stays unanswered when an admin only tries another style and puts the first back", async () => {
+    // Another default, saved and undone, under an offer for X that nobody has pressed.
+    await picks("x", 1, Array(5).fill("soft_3d"));
+    const tried = { ...STYLE, defaultStyleId: "product_noir" } as StoredImageStyle;
+    await keepUndone(person, STYLE, tried, { db, now: day(10) });
+    await keepUndone(person, tried, STYLE, { db, now: day(10) });
+    expect((await offers(STYLE, 10)).map((o) => o.channel)).toEqual(["x"]);
+    // And a first style, saved then reset, over today's presets.
+    await picks("instagram", 1, Array(5).fill("soft_3d"), { style: null });
+    await keepUndone(person, STYLE, null, { db, now: day(10) });
+    expect((await offers(null, 10)).map((o) => o.channel)).toEqual(["instagram"]);
+  });
+
   it("never fails the save that undid it, and keeps nothing with the switch off", async () => {
     await picks("linkedin", 1, Array(5).fill("soft_3d"));
     const used = { ...STYLE, channels: { linkedin: "soft_3d" } } as StoredImageStyle;

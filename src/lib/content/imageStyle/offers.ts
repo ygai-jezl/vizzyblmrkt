@@ -65,13 +65,14 @@ export async function keepChannelStyle(ctx: TenantContext, channel: ImageStyleCh
 }
 
 /**
- * An admin saved the brand's style or reset it. Where that puts back what a channel had before, the
- * same offer would stand over it at once: a style used, then undone. They have just said no to it,
- * so it stays away as if they had pressed Keep. Never throws, as what they pressed is saved.
+ * An admin saved the brand's style or reset it. Where that takes out the very style the page would
+ * offer again at once, as when one is used and then undone, they have just said no to it, so it stays
+ * away as if they had pressed Keep. An offer of any other style is still unanswered, and stays. Never
+ * throws, as what they pressed is saved.
  */
 export async function keepUndone(ctx: TenantContext, was: StoredImageStyle | null, style: StoredImageStyle | null, deps: PickDeps = {}): Promise<void> {
   try {
-    const back = (await styleOffers(ctx, style, deps)).filter((o) => o.now !== startsFrom(o.channel, was));
+    const back = (await styleOffers(ctx, style, deps)).filter((o) => startsFrom(o.channel, was) === o.styleId);
     await Promise.all(back.map((o) => keepChannelStyle(ctx, o.channel, deps)));
   } catch (err) {
     console.warn("[image style] keeping an undone offer away failed:", err instanceof Error ? err.name : "error");

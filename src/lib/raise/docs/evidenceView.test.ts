@@ -192,7 +192,7 @@ describe("a subscriptions tool this copy offers (ChartMogul)", () => {
             : row(a.key, "readable", { why: "not_kept", coverage: { kind: a.key, state: "measured", connectionId: "dcn_chartmogul", connectorId: "chartmogul", connector: "ChartMogul", measure: a.key, siteOnly: false, alsoConnected: [] } }),
       );
     expect(at(view(connected("not_shared")), "retention").says).toBe("Share ChartMogul with your team and Vizzy to show how many people stay.");
-    expect(at(view(connected("readable")), "retention")).toMatchObject({ state: "held", says: "Monthly customer churn, ChartMogul gives it when the deck is made", actions: [], toAdd: false });
+    expect(at(view(connected("readable")), "retention")).toMatchObject({ state: "held", says: "Monthly customer churn, read from ChartMogul once it's on the deck", actions: [], toAdd: false });
     for (const v of [view(withBoth()), view(connected("not_shared")), view(connected("readable")), view(withBoth(), "investor_seed", "service")]) {
       for (const r of v.rows) for (const s of [r.says, r.label, r.ask, ...r.tiles.map((t) => t.shows)]) {
         expect(dashesIn(s), s).toEqual([]);

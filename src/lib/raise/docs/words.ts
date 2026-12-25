@@ -846,7 +846,7 @@ export const EVIDENCE_WORDS = {
   nothingReads: (topic: string) => `Nothing in YouGrow reads ${topic} yet.`,
   lenderMonths: "Lenders want 12 months of sales. Type them or paste them from your till or accounts.",
   typed: "Typed on this deck.",
-  readLive: (tool: string) => `${tool} gives it when the deck is made`,
+  readLive: (tool: string) => `read from ${tool} once it's on the deck`,
   from: (tool: string) => `from ${tool}`,
   setUp: {
     no_launch: "Start a launch to collect sign-ups.",

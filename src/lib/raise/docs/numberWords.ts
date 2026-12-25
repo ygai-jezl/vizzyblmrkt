@@ -65,7 +65,7 @@ export function chartPeriodWords(b: Pick<MetricBlock, "periodWords"> & Partial<P
 /**
  * A number the brand holds, in words, for New deck and the Needs: "Active people on Acme app: 188,
  * in the last 14 days", "Clicks from Google Search: 2,140, 28 days to 26 Nov, from Search Console".
- * A shared tool with nothing kept yet says it gives it when the deck is made.
+ * A shared tool with nothing kept yet says it's read once it's on the deck, new or already made.
  */
 export function heldWords(a: AvailableMeasure, now: Date): string {
   const e = measureOf(a.key);

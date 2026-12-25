@@ -190,7 +190,7 @@ export async function deleteLaunch(
     deleted.campaigns = 1;
     // Once more, for a page an editor saved while the rest was being deleted. A save that ends after
     // this finds the idea gone and takes itself away (src/lib/sites/built/drafts.ts).
-    if (await deleteBuiltPage(ctx, campaignId, opts, db, true)) deleted.builtPages = 1;
+    if (await clearLateBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
   } catch (err) {
     await emitOutcome(
       {
@@ -213,26 +213,33 @@ export async function deleteLaunch(
   return { campaignName: campaign.waitlistName, deleted, auditComplete: wormPersisted };
 }
 
-/**
- * The idea's page built in an editor, files first. False when it has none. The `last` time looks for
- * files even with no record, as a save can leave some while the first time deletes it. Once the idea
- * is gone, a storage that can't be read then is logged and never fails a deletion that had no page.
- */
-async function deleteBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike, last = false): Promise<boolean> {
+/** The idea's page built in an editor, files first. False when it has none. */
+async function deleteBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike): Promise<boolean> {
   const { builtPages } = forTenant(ctx, db);
   const page = await builtPages.getById(campaignId);
-  if (!page && !last) return false;
+  if (!page) return false;
   const files = builtPageStoreOf(stores);
+  if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
+  // A copy that no longer says where drafts are kept can't delete this one's files: stop, so it's put right.
+  else if (page.draft) throw new Error("built_page_storage_not_set");
+  await builtPages.deleteWhere([["campaignId", "==", campaignId]]);
+  return true;
+}
+
+/**
+ * What a save left behind while its idea was being deleted: its files, even with no record, then its
+ * record. The idea is gone by now, so what can't be cleared is logged and never fails the deletion,
+ * which couldn't be run again. True when there was a record.
+ */
+async function clearLateBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike): Promise<boolean> {
   try {
+    const files = builtPageStoreOf(stores);
     if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
-    // A copy that no longer says where drafts are kept can't delete this one's files: stop, so it's put right.
-    else if (page?.draft) throw new Error("built_page_storage_not_set");
+    return (await forTenant(ctx, db).builtPages.deleteWhere([["campaignId", "==", campaignId]])) > 0;
   } catch (err) {
-    if (page) throw err;
-    console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's files weren't looked for", tenantId: ctx.tenantId, campaignId, error: errorMessage(err).slice(0, 200) }));
+    console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's page wasn't looked for once more", tenantId: ctx.tenantId, campaignId, error: errorMessage(err).slice(0, 200) }));
+    return false;
   }
-  if (page) await builtPages.delete(campaignId);
-  return page !== null;
 }
 
 /**

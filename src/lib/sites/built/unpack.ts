@@ -2,6 +2,7 @@ import { promisify } from "node:util";
 import { inflateRaw } from "node:zlib";
 import { zipSync } from "fflate";
 import { BUILT_PAGE_LIMITS as LIMITS } from "@/lib/types/builtPage";
+import { breath } from "./turns";
 
 /**
  * Opens the zip an editor sent and keeps only what a hosted page may be (Work task 28): web files,
@@ -78,8 +79,10 @@ export function extensionOf(path: string): string {
 }
 
 const PATH_MAX = 200;
+/** The most a name may be before its accents are joined to their letters, which only makes it shorter. */
+const NAME_MAX = PATH_MAX * 2;
 /** A refused name as a message may show it. */
-const shown = (name: string) => name.replace(/[^\x20-\x7e\p{L}\p{N}]/gu, "?").slice(0, 120);
+const shown = (name: string) => name.slice(0, NAME_MAX).replace(/[^\x20-\x7e\p{L}\p{N}]/gu, "?").slice(0, 120);
 /** One part of a path: letters and digits of any language, and the marks build tools use in file names. */
 const PATH_PART = /^[\p{L}\p{M}\p{N}._~@+ ()[\]$!,='-]+$/u;
 
@@ -88,6 +91,8 @@ const PATH_PART = /^[\p{L}\p{M}\p{N}._~@+ ()[\]$!,='-]+$/u;
  * nothing hidden in odd characters. Windows' older zips write `\`, read as `/`.
  */
 function cleanPath(name: string): string {
+  // Before anything reads it: joining the accents of a name made of thousands takes long.
+  if (name.length > NAME_MAX) throw new Refused("bad_path", shown(name));
   const path = name.replace(/\\/g, "/").normalize("NFC");
   const parts = path.split("/");
   if (!path || path.length > PATH_MAX || parts.some((p) => !PATH_PART.test(p) || p === "." || p === ".." || p !== p.trim() || (p.endsWith(".") && p !== "."))) throw new Refused("bad_path", shown(name));
@@ -156,7 +161,7 @@ async function open(zip: Buffer, entry: Entry, path: string): Promise<Uint8Array
   const packed = zip.subarray(start, start + entry.packed);
   if (packed.length !== entry.packed) throw new Refused("damaged", path);
   // Copies as plain bytes, so a file kept alone doesn't keep the whole zip in memory.
-  const data = entry.method === 0 ? Uint8Array.from(packed) : await inflate(packed, { maxOutputLength: Math.max(1, entry.size) }).then((b) => Uint8Array.from(b), () => null);
+  const data = entry.method === 0 ? new Uint8Array(packed) : await inflate(packed, { maxOutputLength: Math.max(1, entry.size) }).then((b) => new Uint8Array(b), () => null);
   if (!data || data.length !== entry.size) throw new Refused("damaged", path);
   return data;
 }
@@ -183,6 +188,7 @@ export async function unpackPage(sent: Uint8Array): Promise<Unpacked> {
       seen += 1;
       // Far more than a page has, left out files and folders included: stop reading the list.
       if (seen > LIMITS.files * 10) throw new Refused("too_many_files");
+      if (seen % 100 === 0) await breath();
       if (/[/\\]$/.test(f.name)) continue;
       const path = cleanPath(f.name);
       if (PROJECT.test(path)) throw new Refused("project_folder", path);

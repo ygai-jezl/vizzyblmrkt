@@ -88,7 +88,13 @@ describe("Page from your editor's facts", () => {
       throw new Error("down");
     });
     expect(await card()).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable });
-    const noBrand = async () => Promise.reject(new Error("down"));
-    expect(await builtCardOf(ctx, fern as never, ORIGIN, { db, builtPages, loadTenant: noBrand })).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable });
+  });
+
+  it("say so when the brand can't be read, but only where a page is saved: nobody knows if it may host", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const noBrand = () => builtCardOf(ctx, fern as never, ORIGIN, { db, builtPages, loadTenant: async () => Promise.reject(new Error("down")) });
+    expect(await noBrand()).toBeNull();
+    await save();
+    expect(await noBrand()).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable });
   });
 });

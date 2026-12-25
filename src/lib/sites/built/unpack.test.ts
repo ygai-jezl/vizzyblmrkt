@@ -108,6 +108,16 @@ describe("opening the zip an editor sent", () => {
     }
   });
 
+  it("refuses a name of thousands of accents before joining them, which takes long", async () => {
+    const name = `${"\u0301".repeat(10_000)}${"\u0316".repeat(10_000)}.png`;
+    const started = performance.now();
+    const r = await unpackPage(zip({ "index.html": HTML, [name]: strToU8("1") }));
+    expect(performance.now() - started).toBeLessThan(150);
+    expect(r).toMatchObject({ ok: false, problem: "bad_path" });
+    // A long name in any language still fits, its accents apart as a Mac writes them.
+    expect(paths(await unpackPage(zip({ "index.html": HTML, [`${"é".repeat(190).normalize("NFD")}.png`]: strToU8("1") })))).toContain(`${"é".repeat(190)}.png`);
+  });
+
   it("refuses the same file twice, however its name is written", async () => {
     expect(problem(await unpackPage(zip({ "index.html": HTML, "a/b.js": strToU8("1"), "a\\b.js": strToU8("2") })))).toBe("same_file_twice");
     expect(problem(await unpackPage(zip({ "index.html": HTML, "\u00e9.js": strToU8("1"), "e\u0301.js": strToU8("2") })))).toBe("same_file_twice");

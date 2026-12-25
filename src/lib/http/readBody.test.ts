@@ -23,6 +23,11 @@ describe("reading a body as bytes", () => {
   it("reads one within the limit, in whatever parts it comes", async () => {
     const r = await readRequestBytesCapped(put(parts([4, 6])), o);
     expect(r.ok && [...r.bytes]).toEqual(Array(10).fill(7));
+    const long = { maxBytes: 500_000, withinMs: 5_000 };
+    for (const headers of [{}, { "content-length": "300000" }, { "content-length": "5" }] as Array<Record<string, string>>) {
+      const all = await readRequestBytesCapped(put(parts([70_000, 1, 1, 229_998]), headers), long);
+      expect(all.ok && [all.bytes.length, all.bytes.every((b) => b === 7)]).toEqual([300_000, true]);
+    }
     expect(await readRequestBytesCapped(put(null), o)).toEqual({ ok: true, bytes: new Uint8Array(0) });
   });
 

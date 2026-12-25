@@ -9,7 +9,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { checkPage, draftNow, getBuiltPage, passForDraft, saveDraft, type BuiltDeps } from "./drafts";
 import type { WorkKey } from "@/lib/work/keys/types";
 import { passHash } from "./pass";
-import { PAGES_AT_ONCE, takeRoom } from "./room";
+import { PAGES_A_BRAND, PAGES_AT_ONCE, takeRoom } from "./room";
 import type { PageFiles } from "./unpack";
 
 // A draft's checks as they are now: run again when what they read from the brand has changed.
@@ -80,8 +80,8 @@ describe("a draft's checks", () => {
     store.failIn.add("eu");
     expect(await draftNow(ctx, now, await rec(), ORIGIN, deps)).toEqual({ draft, old: "not_now" });
     store.failIn.clear();
-    const places = Array.from({ length: PAGES_AT_ONCE }, () => takeRoom()!);
-    expect(takeRoom()).toBeNull();
+    const places = Array.from({ length: PAGES_AT_ONCE }, (_, i) => takeRoom(`ten_${i}`)!);
+    expect(takeRoom("ten_z")).toBeNull();
     expect(await draftNow(ctx, now, await rec(), ORIGIN, deps)).toEqual({ draft, old: "not_now" });
     // A place given back twice is one place.
     for (const back of [...places, ...places]) back();
@@ -111,6 +111,19 @@ describe("a draft's checks", () => {
   });
 });
 
+describe("places for pages in memory", () => {
+  it("never all go to one brand, and come back when given back", () => {
+    const theirs = Array.from({ length: PAGES_A_BRAND }, () => takeRoom("ten_a")!);
+    expect(PAGES_A_BRAND).toBeLessThan(PAGES_AT_ONCE);
+    expect(takeRoom("ten_a")).toBeNull();
+    const back = takeRoom("ten_b")!;
+    expect(back).toBeTypeOf("function");
+    expect(takeRoom("ten_c")).toBeNull();
+    for (const give of [...theirs, back]) give();
+    takeRoom("ten_a")!();
+  });
+});
+
 describe("another brand", () => {
   it("can't read a draft, take over its idea's record or use its pass", async () => {
     const pass = made(await passForDraft(ctx, { id: "fern" }, key("k1"), deps));
@@ -120,6 +133,22 @@ describe("another brand", () => {
     expect(await saveDraft(other, "fern", { hash: passHash(pass.pass), page, checked, by: null, app: null }, deps)).toBe("pass_over");
     expect(store.zips.size).toBe(0);
     expect((await rec()).upload!.keyId).toBe("k1");
+  });
+});
+
+describe("files that were written with their answer lost", () => {
+  it("are taken away again, as nothing would point at them", async () => {
+    const pass = made(await passForDraft(ctx, { id: "fern" }, key("k1"), deps));
+    const put = store.put.bind(store);
+    vi.spyOn(store, "put").mockImplementationOnce(async (...a) => {
+      await put(...a);
+      throw new Error("timed out");
+    });
+    const o = { hash: passHash(pass.pass), page, checked: { title: null, checks: [], checkedAgainst: "" }, by: null, app: null };
+    await expect(saveDraft(ctx, "fern", o, deps)).rejects.toThrow("timed out");
+    expect(store.zips.size).toBe(0);
+    // The pass still works.
+    expect(made(await saveDraft(ctx, "fern", o, deps)).files).toHaveLength(1);
   });
 });
 
@@ -163,6 +192,27 @@ describe("an idea deleted while its page is being saved", () => {
     expect(again).toHaveBeenCalledTimes(1);
     expect(db.raw("campaigns", "fern")).toBeUndefined();
     expect(kept()).toEqual([undefined, 0]);
+  });
+
+  it("is still deleted, with nothing left, when the save clears itself at the same moment, or storage goes down after the idea went", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await saved();
+    const removeAll = store.removeAll.bind(store);
+    let looks = 0;
+    const spy = vi.spyOn(store, "removeAll").mockImplementation(async (o) => {
+      await removeAll(o);
+      // The first look deletes the page. By the second the save that lost has taken its own away.
+      if (++looks === 2) await forTenant(ctx, db).builtPages.deleteWhere([["campaignId", "==", "fern"]]);
+      if (looks === 1) db.seed("built_pages", "fern", { tenantId: "ten_a", campaignId: "fern", draft: null });
+    });
+    await expect(deleteLaunch(ctx, "fern", { builtPages: store }, db, sink as never)).resolves.toMatchObject({ deleted: { campaigns: 1, builtPages: 1 } });
+    expect(kept()).toEqual([undefined, 0]);
+    spy.mockRestore();
+
+    db.seed("campaigns", "moss", { tenantId: "ten_a", waitlistName: "Moss club", createdAt: T0 });
+    store.failIn.add("eu");
+    await expect(deleteLaunch(ctx, "moss", { builtPages: store }, db, sink as never)).resolves.toMatchObject({ deleted: { campaigns: 1 } });
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("wasn't looked for once more"));
   });
 
   it("keeps the draft when the idea can't be read just then", async () => {

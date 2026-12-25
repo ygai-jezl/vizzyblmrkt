@@ -53,7 +53,8 @@ async function ideaGone(ctx: TenantContext, campaignId: string, deps: BuiltDeps)
   try {
     const store = builtPageStoreOf(deps);
     if (store.ready(ctx.region)) await store.removeAll(ownerOf(ctx, campaignId));
-    await forTenant(ctx, deps.db).builtPages.delete(campaignId);
+    // The deletion may be clearing it at this moment too: one that is gone already is fine.
+    await forTenant(ctx, deps.db).builtPages.deleteWhere([["campaignId", "==", campaignId]]);
   } catch (err) {
     console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's page wasn't cleared", tenantId: ctx.tenantId, campaignId, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
   }
@@ -90,7 +91,7 @@ export type Checked = Pick<BuiltPageDraft, "title" | "checks" | "checkedAgainst"
 /** Run the checks on a page's files, with what they read from the brand now. */
 export async function checkPage(ctx: TenantContext, brand: Tenant | null, campaignId: string, files: ReadonlyMap<string, Uint8Array>, origin: string, deps: Pick<BuiltDeps, "db"> = {}): Promise<Checked> {
   const facts = await checkFacts(ctx, brand, campaignId, origin, deps);
-  return { ...checkBuiltPage(files, facts), checkedAgainst: factsFingerprint(facts) };
+  return { ...(await checkBuiltPage(files, facts)), checkedAgainst: factsFingerprint(facts) };
 }
 
 /** Why a draft's checks may be out of date: its files aren't there any more, or they couldn't be run again now. */
@@ -109,7 +110,7 @@ export async function draftNow(ctx: TenantContext, brand: Tenant | null, page: B
   try {
     const against = factsFingerprint(await checkFacts(ctx, brand, page.campaignId, origin, deps));
     if (against === draft.checkedAgainst) return { draft, old: null };
-    giveBack = takeRoom();
+    giveBack = takeRoom(ctx.tenantId);
     if (!giveBack) return { draft, old: "not_now" };
     const zip = await builtPageStoreOf(deps).read(ownerOf(ctx, page.campaignId), draft.id);
     const opened = zip ? await unpackPage(zip) : null;
@@ -151,7 +152,13 @@ export async function saveDraft(ctx: TenantContext, campaignId: string, o: { has
     savedBy: o.by,
     savedWith: o.app,
   };
-  await store.put(owner, draft.id, packPage(o.page.files));
+  try {
+    await store.put(owner, draft.id, packPage(o.page.files));
+  } catch (err) {
+    // It may be there all the same, with its answer lost, and nothing would point at it.
+    await dropZip(deps, owner, draft.id);
+    throw err;
+  }
   let before: string | null = null;
   let kept: BuiltPage | null;
   try {

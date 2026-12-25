@@ -370,7 +370,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "member", via: "draft.savedBy, as a user id", many: false },
     ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE], gaps: ["the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team"] },
+    erase: { paths: [LAUNCH_DELETE], gaps: ["no path deletes a whole brand and everything it holds", "the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team"] },
     export: { none: "the brand's own page, with no one's personal data but the user id of who saved it" },
     search: { none: "a draft is never searched" },
     numbers: { none: NO_NUMBERS },

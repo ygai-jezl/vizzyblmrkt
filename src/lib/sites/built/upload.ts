@@ -26,7 +26,8 @@ import { builtLine, SAVED_WORDS, UNPACK_WORDS, UPLOAD_WORDS as W } from "./words
  * 4. The brand still may host, and the idea is still there.
  * 5. The record still waits for this very pass, so a used or replaced one never costs a read.
  * 6. The brand's limit, then one of a few places: each upload is held in memory, and the app has
- *    little of it, so a few run at once and the rest are asked to come back in seconds.
+ *    little of it, so a few run at once, never all of them one brand's, and the rest are asked to
+ *    come back in seconds.
  * 7. The zip, capped and timed, then its files (./unpack.ts), then the checks, then the save, which
  *    uses the pass up. A zip that is refused leaves the pass working, so the editor can try again.
  *
@@ -113,7 +114,7 @@ async function take(req: Request, deps: UploadDeps, line: Record<string, unknown
   Object.assign(line, { tenantId: ctx.tenantId, campaignId, organisationId: brand.organisationId ?? organisationIdFor(brand.id), app: key.app });
   const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
   if (await limit(`tenant:${ctx.tenantId}`, UPLOAD_LIMIT)) return { said: say(429, "too_many", W.tooMany, 60) };
-  const giveBack = takeRoom();
+  const giveBack = takeRoom(ctx.tenantId);
   if (!giveBack) return { said: say(503, "busy", W.busy, RETRY_SECONDS) };
   try {
     const sent = await readRequestBytesCapped(req, { maxBytes: BUILT_PAGE_LIMITS.zipBytes, withinMs: ARRIVES_WITHIN_MS });

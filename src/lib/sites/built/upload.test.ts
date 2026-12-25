@@ -12,7 +12,7 @@ import { storedConnection, storedKey } from "@/lib/work/testing/keys";
 import { makeWorld, PRIYA, T0, type World } from "@/lib/work/testing/world";
 import { getBuiltPage, passForDraft } from "./drafts";
 import { unpackPage } from "./unpack";
-import { PAGES_AT_ONCE } from "./room";
+import { PAGES_A_BRAND } from "./room";
 import { handleDraftUpload, UPLOAD_LIMIT, type UploadDeps } from "./upload";
 import { CHECK_WORDS, SAVED_WORDS, UPLOAD_WORDS } from "./words";
 
@@ -264,7 +264,7 @@ describe("what the door refuses", () => {
     };
     vi.spyOn(console, "error").mockImplementation(() => {});
     const p = await pass();
-    const held = Array.from({ length: PAGES_AT_ONCE }, () => send(p));
+    const held = Array.from({ length: PAGES_A_BRAND }, () => send(p));
     await vi.waitFor(async () => expect((await send(p)).status).toBe(503));
     const busy = await send(p);
     expect([(await json(busy)).error, busy.headers.get("retry-after")]).toEqual(["busy", "5"]);

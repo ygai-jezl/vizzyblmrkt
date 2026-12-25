@@ -1,4 +1,6 @@
-import { unzipSync, zipSync, type UnzipFileInfo } from "fflate";
+import { promisify } from "node:util";
+import { inflateRaw } from "node:zlib";
+import { zipSync } from "fflate";
 import { BUILT_PAGE_LIMITS as LIMITS } from "@/lib/types/builtPage";
 
 /**
@@ -6,9 +8,10 @@ import { BUILT_PAGE_LIMITS as LIMITS } from "@/lib/types/builtPage";
  * within the limits, under plain paths. The zip is untrusted, so:
  *
  * - its own list of files is read first, and everything is refused there, before a byte is unpacked:
- *   the count, each size, the total, the paths and the types. Each file unpacks into a space of the
- *   size its entry gave, so one that says less than it holds is cut there and can never grow past
- *   what was counted, and one that says more is refused;
+ *   the count, each size, the total, the paths and the types. A file then unpacks to exactly the
+ *   size its entry gave: one that holds more stops there and is refused, as is one that holds less;
+ * - files unpack off the main thread, since even a file that unpacks to nothing can be slow to read,
+ *   and everyone else's requests share that thread;
  * - nothing is ever written to a disk by a name from the zip;
  * - what is kept is packed again from the files that passed, so nothing left out (a hidden file, a
  *   note in the zip) reaches storage.
@@ -40,6 +43,7 @@ export const PAGE_FILE_TYPES: Readonly<Record<string, string>> = {
   woff: "font/woff",
   ttf: "font/ttf",
   otf: "font/otf",
+  eot: "application/vnd.ms-fontobject",
 };
 
 /** Why a zip was refused. The words are in ./words.ts (UPLOAD_WORDS). */
@@ -95,10 +99,66 @@ const PROJECT = /(?:^|\/)(?:node_modules\/|\.git\/|\.env(?:\.[^/]*)?$|package\.j
 /** What a computer or a build adds that no visitor needs. */
 const LEFT_OUT = /(?:^|\/)(?:\.[^/]*(?:\/|$)|__MACOSX\/|Thumbs\.db$|desktop\.ini$)|\.map$/i;
 
-/** What the zip's list of files says, checked before anything is unpacked. */
+/** A file in the zip's own list, before anything is unpacked. */
 interface Entry {
-  path: string;
+  name: string;
+  /** Kept as it is (0) or deflated (8). */
+  method: number;
+  /** Its bytes in the zip, and unpacked. */
+  packed: number;
   size: number;
+  /** Where its own header starts. */
+  at: number;
+}
+
+const END_RECORD = 0x06054b50;
+const LIST_ENTRY = 0x02014b50;
+const FILE_HEADER = 0x04034b50;
+/** A size or place of this says the real one is in a zip64 field, which only something over 4 GB needs. */
+const ZIP64 = 0xffffffff;
+
+/**
+ * A name's bytes as text. Mac and Linux `zip` write UTF-8 without saying so, so it is always read as
+ * that; a name in an older tool's own code page is refused, since a guess could match no link.
+ */
+function nameOf(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Refused("bad_path", shown(Buffer.from(bytes).toString("latin1")));
+  }
+}
+
+/** The zip's list of files, in order. It is at the end, before a comment of up to 64 KB. */
+function* listed(zip: Buffer): Generator<Entry> {
+  let end = zip.length - 22;
+  const first = Math.max(0, end - 0xffff);
+  while (end >= first && zip.readUInt32LE(end) !== END_RECORD) end -= 1;
+  if (end < first) throw new Refused("damaged");
+  const count = zip.readUInt16LE(end + 10);
+  let at = zip.readUInt32LE(end + 16);
+  for (let i = 0; i < count; i++) {
+    if (zip.readUInt32LE(at) !== LIST_ENTRY) throw new Refused("damaged");
+    const [nameLength, extra, comment] = [zip.readUInt16LE(at + 28), zip.readUInt16LE(at + 30), zip.readUInt16LE(at + 32)];
+    const next = at + 46 + nameLength + extra + comment;
+    if (next > zip.length) throw new Refused("damaged");
+    yield { name: nameOf(zip.subarray(at + 46, at + 46 + nameLength)), method: zip.readUInt16LE(at + 10), packed: zip.readUInt32LE(at + 20), size: zip.readUInt32LE(at + 24), at: zip.readUInt32LE(at + 42) };
+    at = next;
+  }
+}
+
+const inflate = promisify(inflateRaw) as (data: Uint8Array, options: { maxOutputLength: number }) => Promise<Buffer>;
+
+/** One file's bytes, exactly as many as its entry says. */
+async function open(zip: Buffer, entry: Entry, path: string): Promise<Uint8Array> {
+  if (zip.readUInt32LE(entry.at) !== FILE_HEADER) throw new Refused("damaged", path);
+  const start = entry.at + 30 + zip.readUInt16LE(entry.at + 26) + zip.readUInt16LE(entry.at + 28);
+  const packed = zip.subarray(start, start + entry.packed);
+  if (packed.length !== entry.packed) throw new Refused("damaged", path);
+  // Copies as plain bytes, so a file kept alone doesn't keep the whole zip in memory.
+  const data = entry.method === 0 ? Uint8Array.from(packed) : await inflate(packed, { maxOutputLength: Math.max(1, entry.size) }).then((b) => Uint8Array.from(b), () => null);
+  if (!data || data.length !== entry.size) throw new Refused("damaged", path);
+  return data;
 }
 
 /** Whether every file sits in one folder that holds the page, as `zip -r page.zip dist` makes: that folder's name with its slash. */
@@ -109,61 +169,53 @@ function wrapperOf(paths: readonly string[]): string {
   return wrapper && paths.every((p) => p.startsWith(wrapper)) && paths.includes(`${wrapper}index.html`) ? wrapper : "";
 }
 
-export function unpackPage(zip: Uint8Array): Unpacked {
+export async function unpackPage(sent: Uint8Array): Promise<Unpacked> {
   // Every zip starts with a file's header, or its end record when it holds nothing.
-  if (zip.length < 22 || zip[0] !== 0x50 || zip[1] !== 0x4b) return { ok: false, problem: "not_a_zip" };
+  if (sent.length < 22 || sent[0] !== 0x50 || sent[1] !== 0x4b) return { ok: false, problem: "not_a_zip" };
+  const zip = Buffer.from(sent.buffer, sent.byteOffset, sent.byteLength);
   try {
     const entries = new Map<string, Entry>();
     const leftOut: string[] = [];
-    let listed = 0;
+    let seen = 0;
     let packed = 0;
     let total = 0;
-    const wanted = (f: UnzipFileInfo): boolean => {
-      listed += 1;
+    for (const f of listed(zip)) {
+      seen += 1;
       // Far more than a page has, left out files and folders included: stop reading the list.
-      if (listed > LIMITS.files * 10) throw new Refused("too_many_files");
-      if (/[/\\]$/.test(f.name)) return false;
+      if (seen > LIMITS.files * 10) throw new Refused("too_many_files");
+      if (/[/\\]$/.test(f.name)) continue;
       const path = cleanPath(f.name);
       if (PROJECT.test(path)) throw new Refused("project_folder", path);
       if (LEFT_OUT.test(path)) {
         leftOut.push(path);
-        return false;
+        continue;
       }
       if (entries.has(path)) throw new Refused("same_file_twice", path);
-      if (!(extensionOf(path) in PAGE_FILE_TYPES)) throw new Refused("file_type", path);
+      if (!Object.hasOwn(PAGE_FILE_TYPES, extensionOf(path))) throw new Refused("file_type", path);
+      if (f.size > LIMITS.fileBytes) throw new Refused("file_too_big", path);
       // Only the two ways every tool packs a file: as it is, or deflated.
-      if (f.compression !== 0 && f.compression !== 8) throw new Refused("damaged", path);
-      if (f.compression === 0 && f.size !== f.originalSize) throw new Refused("damaged", path);
-      if (f.originalSize > LIMITS.fileBytes) throw new Refused("file_too_big", path);
-      packed += f.size;
-      total += f.originalSize;
+      if (f.method !== 0 && f.method !== 8) throw new Refused("damaged", path);
+      if (f.packed === ZIP64 || f.at === ZIP64 || (f.method === 0 && f.packed !== f.size)) throw new Refused("damaged", path);
+      packed += f.packed;
+      total += f.size;
       if (entries.size + 1 > LIMITS.files) throw new Refused("too_many_files");
       if (total > LIMITS.pageBytes) throw new Refused("page_too_big");
       // Files that share the same packed bytes, to unpack to more than was sent.
       if (packed > zip.length) throw new Refused("damaged", path);
-      entries.set(path, { path: f.name, size: f.originalSize });
-      return true;
-    };
-    const unzipped = unzipSync(zip, { filter: wanted });
+      entries.set(path, f);
+    }
     if (!entries.size) throw new Refused("empty");
     const paths = [...entries.keys()].sort();
     const wrapper = wrapperOf(paths);
     if (!paths.includes(`${wrapper}index.html`)) throw new Refused("no_index");
     const files = new Map<string, Uint8Array>();
-    let bytes = 0;
-    for (const path of paths) {
-      const entry = entries.get(path)!;
-      const data = unzipped[entry.path];
-      // Shorter than its entry said: cut short on the way, or made to mislead.
-      if (!data || data.length !== entry.size) throw new Refused("damaged", path);
-      files.set(path.slice(wrapper.length), data);
-      bytes += data.length;
-    }
-    return { ok: true, page: { files, bytes, leftOut: leftOut.slice(0, 20) } };
+    for (const path of paths) files.set(path.slice(wrapper.length), await open(zip, entries.get(path)!, path));
+    return { ok: true, page: { files, bytes: total, leftOut: leftOut.slice(0, 20) } };
   } catch (err) {
     if (err instanceof Refused) return { ok: false, problem: err.problem, ...(err.fileName ? { name: err.fileName } : {}) };
-    // The zip reader's own errors: no end record, a broken entry, bytes that don't unpack.
-    return { ok: false, problem: "damaged" };
+    // A place in the zip that points outside it.
+    if (err instanceof RangeError) return { ok: false, problem: "damaged" };
+    throw err;
   }
 }
 

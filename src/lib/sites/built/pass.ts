@@ -23,6 +23,8 @@ export interface UploadPass {
   campaignId: string;
   /** The Work key, or the sign in, it was given to. */
   keyId: string;
+  /** How many times that sign in had been ended by then (signInEnding), 0 for a key: once it ends again, the pass has stopped. */
+  ending: number;
   /** Epoch milliseconds. */
   expiresAt: number;
 }
@@ -32,6 +34,7 @@ interface Claims {
   t: string;
   c: string;
   k: string;
+  e: number;
   x: number;
   /** Random, so no two passes are the same. */
   n: string;
@@ -41,9 +44,9 @@ interface Claims {
 export const canMakeUploadPass = isCanvasAuthConfigured;
 
 /** A new pass and its fingerprint, the only part of it that is kept. Null when the copy has no signing key. */
-export function makeUploadPass(o: Pick<UploadPass, "tenantId" | "campaignId" | "keyId">, now: Date): { pass: string; hash: string; expiresAt: string } | null {
+export function makeUploadPass(o: Omit<UploadPass, "expiresAt">, now: Date): { pass: string; hash: string; expiresAt: string } | null {
   const x = now.getTime() + BUILT_PAGE_LIMITS.passMs;
-  const claims: Claims = { t: o.tenantId, c: o.campaignId, k: o.keyId, x, n: randomBytes(16).toString("base64url") };
+  const claims: Claims = { t: o.tenantId, c: o.campaignId, k: o.keyId, e: o.ending, x, n: randomBytes(16).toString("base64url") };
   const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
   const sig = signForPurpose(PURPOSE, payload);
   if (!sig) return null;
@@ -78,7 +81,7 @@ export function readUploadPass(authorization: string | null, now: Date): ReadPas
   } catch {
     return { ok: false, why: "invalid" };
   }
-  if (typeof c?.t !== "string" || typeof c.c !== "string" || typeof c.k !== "string" || typeof c.x !== "number" || !ID.test(c.t) || !ID.test(c.c) || !ID.test(c.k)) return { ok: false, why: "invalid" };
+  if (typeof c?.t !== "string" || typeof c.c !== "string" || typeof c.k !== "string" || typeof c.e !== "number" || typeof c.x !== "number" || !ID.test(c.t) || !ID.test(c.c) || !ID.test(c.k)) return { ok: false, why: "invalid" };
   if (now.getTime() >= c.x) return { ok: false, why: "expired" };
-  return { ok: true, pass: { tenantId: c.t, campaignId: c.c, keyId: c.k, expiresAt: c.x }, hash: passHash(bearer) };
+  return { ok: true, pass: { tenantId: c.t, campaignId: c.c, keyId: c.k, ending: c.e, expiresAt: c.x }, hash: passHash(bearer) };
 }

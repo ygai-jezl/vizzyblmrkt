@@ -157,15 +157,7 @@ export async function deleteLaunch(
     }
     // Its page built in an editor (SITES_HOSTING_ENABLED): the files first, so a failure leaves the
     // record to find them by and the deletion can be tried again.
-    const builtPage = await repo.builtPages.getById(campaignId);
-    if (builtPage) {
-      const files = builtPageStoreOf(opts);
-      if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
-      // A copy that no longer says where drafts are kept can't delete this one's files: stop, so it's put right.
-      else if (builtPage.draft) throw new Error("built_page_storage_not_set");
-      await repo.builtPages.delete(campaignId);
-      deleted.builtPages = 1;
-    }
+    if (await deleteBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
     // What visitors reported about its page, and a take down (control plane), with it.
     const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
     if (pageReports) deleted.pageReports = pageReports;
@@ -196,6 +188,9 @@ export async function deleteLaunch(
     if (history.agentActions) deleted.agentActions = history.agentActions;
     await repo.campaigns.delete(campaignId);
     deleted.campaigns = 1;
+    // Once more, for a page an editor saved while the rest was being deleted. A save that ends after
+    // this finds the idea gone and takes itself away (src/lib/sites/built/drafts.ts).
+    if (await deleteBuiltPage(ctx, campaignId, opts, db, true)) deleted.builtPages = 1;
   } catch (err) {
     await emitOutcome(
       {
@@ -216,6 +211,28 @@ export async function deleteLaunch(
     sink,
   );
   return { campaignName: campaign.waitlistName, deleted, auditComplete: wormPersisted };
+}
+
+/**
+ * The idea's page built in an editor, files first. False when it has none. The `last` time looks for
+ * files even with no record, as a save can leave some while the first time deletes it. Once the idea
+ * is gone, a storage that can't be read then is logged and never fails a deletion that had no page.
+ */
+async function deleteBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike, last = false): Promise<boolean> {
+  const { builtPages } = forTenant(ctx, db);
+  const page = await builtPages.getById(campaignId);
+  if (!page && !last) return false;
+  const files = builtPageStoreOf(stores);
+  try {
+    if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
+    // A copy that no longer says where drafts are kept can't delete this one's files: stop, so it's put right.
+    else if (page?.draft) throw new Error("built_page_storage_not_set");
+  } catch (err) {
+    if (page) throw err;
+    console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's files weren't looked for", tenantId: ctx.tenantId, campaignId, error: errorMessage(err).slice(0, 200) }));
+  }
+  if (page) await builtPages.delete(campaignId);
+  return page !== null;
 }
 
 /**

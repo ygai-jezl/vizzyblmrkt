@@ -4,7 +4,7 @@ import { BUILT_PAGE_LIMITS } from "@/lib/types/builtPage";
 import { canMakeUploadPass, makeUploadPass, readUploadPass, UPLOAD_PASS_PREFIX } from "./pass";
 
 const T = new Date("2026-06-01T10:00:00.000Z");
-const FOR = { tenantId: "ten_lumen", campaignId: "spring", keyId: "k1" };
+const FOR = { tenantId: "ten_lumen", campaignId: "spring", keyId: "k1", ending: 2 };
 const later = (ms: number) => new Date(T.getTime() + ms);
 
 beforeEach(() => vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "a-test-signing-key"));

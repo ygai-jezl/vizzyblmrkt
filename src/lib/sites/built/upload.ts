@@ -6,7 +6,7 @@ import { BUILT_PAGE_LIMITS } from "@/lib/types/builtPage";
 import type { Tenant } from "@/lib/types/tenant";
 import { actingKeyNow } from "@/lib/work/keys/auth";
 import { keyAccessOf, type WorkKeyHttpDeps } from "@/lib/work/keys/http";
-import type { WorkKey } from "@/lib/work/keys/types";
+import { signInEnding, type WorkKey } from "@/lib/work/keys/types";
 import { isSitesHostingEnabled } from "../flags";
 import { tenantMayHost } from "./access";
 import { cannotSave, checkPage, draftAnswer, getBuiltPage, passStillWorks, saveDraft, type BuiltDeps } from "./drafts";
@@ -60,12 +60,14 @@ async function letIn(req: Request, now: Date, deps: UploadDeps): Promise<{ ok: t
     const said = { missing: say(401, "pass_missing", W.passMissing), invalid: say(401, "pass_invalid", W.passInvalid), expired: say(401, "pass_over", W.passOver) }[read.why];
     return { ok: false, said };
   }
-  const { tenantId, campaignId, keyId } = read.pass;
+  const { tenantId, campaignId, keyId, ending } = read.pass;
   const no = (said: Said) => ({ ok: false as const, said, tenantId });
   const auth = await actingKeyNow(keyId, "sites", { controlDb: deps.controlDb, account: deps.account, now: deps.now });
   // The key's own brand, read now, must be the pass's: the context below is the key's, as on a call.
   if (!auth.ok || auth.brand.id !== tenantId) return no(say(401, "key_stopped", W.keyStopped));
   const { ctx, brand, key } = auth;
+  // Signing out of the editor ends a sign in's tokens but keeps its connection: the pass ends with them.
+  if (signInEnding(key, "sites") > ending) return no(say(401, "key_stopped", W.keyStopped));
   if (!tenantMayHost(brand)) return no(say(403, "not_allowed", W.notAllowed));
   if ((await keyAccessOf(key, brand, deps)()) !== "write") return no(say(403, "read_only", W.readOnly));
   const db = dbOf(ctx, deps);
@@ -117,14 +119,15 @@ async function take(req: Request, deps: UploadDeps, line: Record<string, unknown
     const sent = await readRequestBytesCapped(req, { maxBytes: BUILT_PAGE_LIMITS.zipBytes, withinMs: ARRIVES_WITHIN_MS });
     if (!sent.ok) return { said: { too_big: say(413, "too_big", W.tooBig), too_slow: say(408, "too_slow", W.tooSlow), cut_short: say(400, "cut_short", W.cutShort) }[sent.why] };
     line.zipBytes = sent.bytes.length;
-    const unpacked = unpackPage(sent.bytes);
+    const unpacked = await unpackPage(sent.bytes);
     if (!unpacked.ok) return { said: say(422, unpacked.problem, builtLine(UNPACK_WORDS[unpacked.problem], { name: unpacked.name ?? "A file" })) };
     const { page } = unpacked;
     Object.assign(line, { files: page.files.size, bytes: page.bytes });
     const own = { ...deps, db: dbOf(ctx, deps) };
     const checked = await (deps.check ?? checkPage)(ctx, brand, campaignId, page.files, lookOriginFrom(req.headers), own);
     const draft = await saveDraft(ctx, campaignId, { hash, page, checked, by: ctx.userId ?? null, app: key.app }, own);
-    if (!draft) return { said: say(401, "pass_over", W.passOver) };
+    if (draft === "pass_over") return { said: say(401, "pass_over", W.passOver) };
+    if (draft === "idea_missing") return { said: say(404, "idea_missing", W.ideaMissing) };
     return {
       body: {
         saved: true,

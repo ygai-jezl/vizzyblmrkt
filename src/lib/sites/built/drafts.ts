@@ -4,6 +4,8 @@ import type { BuiltPage, BuiltPageCheckResult, BuiltPageDraft } from "@/lib/type
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import type { WorkKeyApp } from "@/lib/work/types";
+import type { WorkKey } from "@/lib/work/keys/types";
+import { signInEnding } from "@/lib/work/keys/types";
 import { checkFacts } from "./brand";
 import { checkBuiltPage, factsFingerprint } from "./checks";
 import { canMakeUploadPass, makeUploadPass, sameHash } from "./pass";
@@ -40,20 +42,40 @@ export function cannotSave(ctx: TenantContext, deps: BuiltPageStores = {}): "no_
 }
 
 /**
+ * Whether the idea was deleted while something was being kept for it: asked after the write, as
+ * deleting an idea clears its built page once more after the idea itself is gone (launchDeletion.ts).
+ * So one of the two always sees the other, and nothing is left behind. While it can't be read, what
+ * was written stays.
+ */
+async function ideaGone(ctx: TenantContext, campaignId: string, deps: BuiltDeps): Promise<boolean> {
+  const idea = await forTenant(ctx, deps.db).campaigns.getById(campaignId).catch(() => undefined);
+  if (idea !== null) return false;
+  try {
+    const store = builtPageStoreOf(deps);
+    if (store.ready(ctx.region)) await store.removeAll(ownerOf(ctx, campaignId));
+    await forTenant(ctx, deps.db).builtPages.delete(campaignId);
+  } catch (err) {
+    console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's page wasn't cleared", tenantId: ctx.tenantId, campaignId, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
+  }
+  return true;
+}
+
+/**
  * A pass for the idea's next upload, for the key that asked. It replaces any pass given before, so
  * only the newest works. The caller has checked the idea is this brand's.
  */
-export async function passForDraft(ctx: TenantContext, campaign: Pick<Campaign, "id">, keyId: string, deps: BuiltDeps = {}): Promise<{ pass: string; expiresAt: string; replaces: boolean } | null> {
+export async function passForDraft(ctx: TenantContext, campaign: Pick<Campaign, "id">, key: Pick<WorkKey, "id" | "signIn">, deps: BuiltDeps = {}): Promise<{ pass: string; expiresAt: string; replaces: boolean } | "no_pass" | "idea_missing"> {
   const now = deps.now?.() ?? new Date();
-  const made = makeUploadPass({ tenantId: ctx.tenantId, campaignId: campaign.id, keyId }, now);
-  if (!made) return null;
+  const made = makeUploadPass({ tenantId: ctx.tenantId, campaignId: campaign.id, keyId: key.id, ending: signInEnding(key, "sites") }, now);
+  if (!made) return "no_pass";
   const at = now.toISOString();
-  const upload = { hash: made.hash, expiresAt: made.expiresAt, keyId };
+  const upload = { hash: made.hash, expiresAt: made.expiresAt, keyId: key.id };
   const { doc } = await forTenant(ctx, deps.db).builtPages.upsert(
     campaign.id,
     () => ({ campaignId: campaign.id, upload, draft: null, createdAt: at, updatedAt: at }),
     () => ({ upload, updatedAt: at }),
   );
+  if (await ideaGone(ctx, campaign.id, deps)) return "idea_missing";
   return { pass: made.pass, expiresAt: made.expiresAt, replaces: Boolean(doc.draft) };
 }
 
@@ -90,7 +112,7 @@ export async function draftNow(ctx: TenantContext, brand: Tenant | null, page: B
     giveBack = takeRoom();
     if (!giveBack) return { draft, old: "not_now" };
     const zip = await builtPageStoreOf(deps).read(ownerOf(ctx, page.campaignId), draft.id);
-    const opened = zip ? unpackPage(zip) : null;
+    const opened = zip ? await unpackPage(zip) : null;
     if (!opened?.ok) return { draft, old: "files_gone" };
     const checked = await checkPage(ctx, brand, page.campaignId, opened.page.files, origin, deps);
     // Kept only while this is still the draft: a newer one has checks of its own.
@@ -111,12 +133,12 @@ export function draftAnswer(draft: BuiltPageDraft): Record<string, unknown> {
 }
 
 /**
- * Keep the files as the idea's draft and use up the pass. Null when the pass stopped working in the
- * meantime (used by another send, replaced, or its idea deleted): the files just written are then
- * taken away again. The draft it replaces is deleted last; one that can't be is logged, and goes
+ * Keep the files as the idea's draft and use up the pass. `pass_over` when the pass stopped working
+ * in the meantime (used by another send, or replaced) and `idea_missing` when its idea was deleted:
+ * the files just written are then taken away again. The draft it replaces is deleted last; one that can't be is logged, and goes
  * with its idea.
  */
-export async function saveDraft(ctx: TenantContext, campaignId: string, o: { hash: string; page: PageFiles; checked: Checked; by: string | null; app: WorkKeyApp | null }, deps: BuiltDeps = {}): Promise<BuiltPageDraft | null> {
+export async function saveDraft(ctx: TenantContext, campaignId: string, o: { hash: string; page: PageFiles; checked: Checked; by: string | null; app: WorkKeyApp | null }, deps: BuiltDeps = {}): Promise<BuiltPageDraft | "pass_over" | "idea_missing"> {
   const store = builtPageStoreOf(deps);
   const owner = ownerOf(ctx, campaignId);
   const now = deps.now?.() ?? new Date();
@@ -151,8 +173,9 @@ export async function saveDraft(ctx: TenantContext, campaignId: string, o: { has
   }
   if (!kept) {
     await dropZip(deps, owner, draft.id);
-    return null;
+    return "pass_over";
   }
+  if (await ideaGone(ctx, campaignId, deps)) return "idea_missing";
   if (before) await dropZip(deps, owner, before);
   return draft;
 }

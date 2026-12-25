@@ -1,10 +1,13 @@
 import { strToU8 } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TenantContext } from "@/lib/tenant";
+import { forTenant, type TenantContext } from "@/lib/tenant";
+import { deleteLaunch } from "@/lib/tenant/launchDeletion";
+import { beforeFirstRead } from "@/lib/tenant/testing/beforeRead";
 import { FakeBuiltPageStore } from "@/lib/tenant/testing/fakeBuiltPageStore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Tenant } from "@/lib/types/tenant";
 import { checkPage, draftNow, getBuiltPage, passForDraft, saveDraft, type BuiltDeps } from "./drafts";
+import type { WorkKey } from "@/lib/work/keys/types";
 import { passHash } from "./pass";
 import { PAGES_AT_ONCE, takeRoom } from "./room";
 import type { PageFiles } from "./unpack";
@@ -25,10 +28,17 @@ let deps: BuiltDeps;
 const rec = async () => (await getBuiltPage(ctx, "fern", deps))!;
 const stops = (d: { checks: Array<{ code: string; result: string }> }) => d.checks.filter((c) => c.result === "stops").map((c) => c.code);
 
+const key = (id: string) => ({ id }) as WorkKey;
+/** What was made, or a failed test when it was refused. */
+function made<T>(x: T): Exclude<T, string> {
+  if (typeof x === "string") throw new Error(x);
+  return x as Exclude<T, string>;
+}
+
 async function saved(b = brand("https://ferns.example/privacy")) {
-  const pass = (await passForDraft(ctx, { id: "fern" }, "k1", deps))!;
+  const pass = made(await passForDraft(ctx, { id: "fern" }, key("k1"), deps));
   const checked = await checkPage(ctx, b, "fern", page.files, ORIGIN, deps);
-  return (await saveDraft(ctx, "fern", { hash: passHash(pass.pass), page, checked, by: "uid_nina", app: "claude_code" }, deps))!;
+  return made(await saveDraft(ctx, "fern", { hash: passHash(pass.pass), page, checked, by: "uid_nina", app: "claude_code" }, deps));
 }
 
 beforeEach(() => {
@@ -37,6 +47,7 @@ beforeEach(() => {
   db = new FakeFirestore();
   store = new FakeBuiltPageStore();
   deps = { db, builtPages: store, now: () => new Date(T0) };
+  db.seed("campaigns", "fern", { tenantId: "ten_a", waitlistName: "Fern club", createdAt: T0 });
   db.seed("launch_page_keys", "fern", { tenantId: "ten_a", campaignId: "fern", keyId: "pk_a", createdBy: null, createdAt: T0, updatedAt: T0, replacedAt: null, replacedBy: null });
 });
 afterEach(() => {
@@ -94,7 +105,7 @@ describe("a draft's checks", () => {
   });
 
   it("have nothing to say before a draft is saved", async () => {
-    await passForDraft(ctx, { id: "fern" }, "k1", deps);
+    await passForDraft(ctx, { id: "fern" }, key("k1"), deps);
     expect(await draftNow(ctx, null, await rec(), ORIGIN, deps)).toEqual({ draft: null, old: null });
     expect(await draftNow(ctx, null, null, ORIGIN, deps)).toEqual({ draft: null, old: null });
   });
@@ -102,12 +113,64 @@ describe("a draft's checks", () => {
 
 describe("another brand", () => {
   it("can't read a draft, take over its idea's record or use its pass", async () => {
-    const pass = (await passForDraft(ctx, { id: "fern" }, "k1", deps))!;
+    const pass = made(await passForDraft(ctx, { id: "fern" }, key("k1"), deps));
     expect(await getBuiltPage(other, "fern", deps)).toBeNull();
-    await expect(passForDraft(other, { id: "fern" }, "k2", deps)).rejects.toThrow(/refusing to overwrite/);
+    await expect(passForDraft(other, { id: "fern" }, key("k2"), deps)).rejects.toThrow(/refusing to overwrite/);
     const checked = { title: null, checks: [], checkedAgainst: "" };
-    expect(await saveDraft(other, "fern", { hash: passHash(pass.pass), page, checked, by: null, app: null }, deps)).toBeNull();
+    expect(await saveDraft(other, "fern", { hash: passHash(pass.pass), page, checked, by: null, app: null }, deps)).toBe("pass_over");
     expect(store.zips.size).toBe(0);
     expect((await rec()).upload!.keyId).toBe("k1");
+  });
+});
+
+describe("an idea deleted while its page is being saved", () => {
+  const sink = { put: async () => {} };
+  const checked = { title: null, checks: [], checkedAgainst: "" };
+  const kept = () => [db.raw("built_pages", "fern"), store.zips.size];
+  const forget = () => forTenant(ctx, db).campaigns.delete("fern");
+
+  it("keeps nothing: not the draft, its files or a new pass, whichever ends last", async () => {
+    const pass = made(await passForDraft(ctx, { id: "fern" }, key("k1"), deps));
+    const put = store.put.bind(store);
+    // The idea goes after the door looked for it, and before the draft is kept.
+    vi.spyOn(store, "put").mockImplementationOnce(async (...a) => {
+      await put(...a);
+      await forget();
+    });
+    expect(await saveDraft(ctx, "fern", { hash: passHash(pass.pass), page, checked, by: null, app: null }, deps)).toBe("idea_missing");
+    expect(kept()).toEqual([undefined, 0]);
+    expect(await passForDraft(ctx, { id: "fern" }, key("k1"), deps)).toBe("idea_missing");
+    expect(kept()).toEqual([undefined, 0]);
+  });
+
+  it.each([
+    ["between its files and its record going", "removeAll" as const],
+    ["after both went", "voice_themes" as const],
+  ])("is cleared by the deletion when the page was saved while it ran, %s", async (_n, when) => {
+    await saved();
+    const again = vi.fn(saved);
+    if (when === "removeAll") {
+      const removeAll = store.removeAll.bind(store);
+      vi.spyOn(store, "removeAll").mockImplementationOnce(async (o) => {
+        await removeAll(o);
+        await again();
+      });
+    } else {
+      // Its voice themes are looked for after its page went, and before the idea does.
+      beforeFirstRead(db, "voice_themes", again);
+    }
+    await deleteLaunch(ctx, "fern", { builtPages: store }, db, sink as never);
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(db.raw("campaigns", "fern")).toBeUndefined();
+    expect(kept()).toEqual([undefined, 0]);
+  });
+
+  it("keeps the draft when the idea can't be read just then", async () => {
+    vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "campaigns") throw new Error("down");
+      return FakeFirestore.prototype.collection.call(db, name);
+    });
+    await saved();
+    expect(store.zips.size).toBe(1);
   });
 });

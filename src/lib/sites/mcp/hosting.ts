@@ -40,8 +40,9 @@ const savePageDraft = sitesTool({
     const deps = own(call);
     const why = cannotSave(call.ctx, deps);
     if (why === "no_storage") return sitesRefuse(503, "no_storage", UPLOAD_WORDS.noStorage);
-    const made = why ? null : await passForDraft(call.ctx, c, call.key.id, deps);
-    if (!made) return sitesRefuse(503, "no_pass", UPLOAD_WORDS.noPass);
+    const made = why ?? (await passForDraft(call.ctx, c, call.key, deps));
+    if (made === "no_pass") return sitesRefuse(503, "no_pass", UPLOAD_WORDS.noPass);
+    if (made === "idea_missing") return sitesRefuse(404, "not_found", SITES_READ_WORDS.ideaMissing);
     return sitesDone({
       idea: c.id,
       name: c.waitlistName,

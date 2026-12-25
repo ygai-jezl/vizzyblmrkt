@@ -2,6 +2,7 @@ import { strToU8, zipSync, type Zippable } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import { place } from "@/lib/nav/places";
+import { endSignInTokens, getWorkKey } from "@/lib/tenant/workKeys";
 import { FakeBuiltPageStore } from "@/lib/tenant/testing/fakeBuiltPageStore";
 import { BUILT_PAGE_LIMITS } from "@/lib/types/builtPage";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
@@ -32,7 +33,11 @@ let over: Set<string>;
 let clock: number;
 const ctx: TenantContext = { tenantId: LUMEN_US, region: "us", userId: NINA, role: "admin", source: "work_key" };
 
-const pass = async (campaign = "spring", keyId = key.id) => (await passForDraft(ctx, { id: campaign }, keyId, { ...deps, db: w.us }))!.pass;
+const pass = async (campaign = "spring", by = key) => {
+  const made = await passForDraft(ctx, { id: campaign }, by, { ...deps, db: w.us });
+  if (typeof made === "string") throw new Error(made);
+  return made.pass;
+};
 const send = (p: string | null, zip: Uint8Array = zipSync(PAGE), headers: Record<string, string> = {}) =>
   handleDraftUpload(new Request(`https://${HOST}/api/sites/draft`, { method: "PUT", headers: { host: HOST, "content-type": "application/zip", ...(p ? { authorization: `Bearer ${p}` } : {}), ...headers }, body: zip as BodyInit }), deps);
 const json = async (r: Response) => (await r.json()) as Body;
@@ -70,7 +75,7 @@ describe("sending a built page", () => {
     expect(kept).toMatchObject({ tenantId: LUMEN_US, campaignId: "spring", upload: null });
     expect(kept.draft).toMatchObject({ savedBy: NINA, savedWith: "claude_code", files: [{ path: "assets/app.js", bytes: 1 }, { path: "index.html", bytes: 43 }], bytes: 44 });
     expect([...store.zips.keys()]).toEqual([`us/p/${LUMEN_US}/spring/${kept.draft!.id}.zip`]);
-    const zip = unpackPage([...store.zips.values()][0]!);
+    const zip = await unpackPage([...store.zips.values()][0]!);
     expect(zip.ok && [...zip.page.files.keys()]).toEqual(["assets/app.js", "index.html"]);
   });
 
@@ -164,17 +169,29 @@ describe("a pass", () => {
 
   it("stops when its person isn't on the brand's team", async () => {
     const theirs = (await storedKey(w.control, PRIYA, LUMEN_US, { permissions: ["sites"] })).key;
-    expect(await said(await send(await pass("spring", theirs.id)))).toEqual([401, "key_stopped"]);
+    expect(await said(await send(await pass("spring", theirs)))).toEqual([401, "key_stopped"]);
   });
 
   it("stops with a sign in, too: while apps may sign in it works, and turning that off ends it", async () => {
     vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
     const signedIn = (await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { app: "antigravity" } })).key;
-    expect((await send(await pass("spring", signedIn.id))).status).toBe(200);
+    expect((await send(await pass("spring", signedIn))).status).toBe(200);
     expect((await page())!.draft!.savedWith).toBe("antigravity");
-    const p = await pass("spring", signedIn.id);
+    const p = await pass("spring", signedIn);
     vi.stubEnv("MCP_SIGN_IN_ENABLED", "");
     expect(await said(await send(p))).toEqual([401, "key_stopped"]);
+  });
+
+  it("stops when its person signs the editor out, though the connection stays, and a new sign in gets a new one", async () => {
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
+    const signedIn = (await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { app: "antigravity" } })).key;
+    const p = await pass("spring", signedIn);
+    await endSignInTokens(signedIn.id, "sites", w.control);
+    __resetWorkKeyCaches();
+    expect(await said(await send(p))).toEqual([401, "key_stopped"]);
+    expect(store.zips.size).toBe(0);
+    const again = (await getWorkKey(signedIn.id, w.control))!;
+    expect((await send(await pass("spring", again))).status).toBe(200);
   });
 
   it("stops when its key can only read now", async () => {

@@ -81,10 +81,28 @@ export const SETTINGS_WORDS = {
 } as const;
 
 export const SECTION_WORDS: Record<NewsletterSectionKind, { label: string; line: string }> = {
-  opening: { label: "Opening", line: "Written each week from your clippings, in your brand voice." },
+  opening: { label: "Opening", line: "Written in your brand voice from the clippings saved since your last issue. With none, it's yours to write." },
   whats_new: { label: "What's new", line: "The newest approved section from each product ticked here, word for word." },
   from_blog: { label: "From the blog", line: "Your newest published article, with a link." },
 };
+
+/**
+ * What writing an issue left out and why, by the code kept on the issue's hub (gaps.ts): the canvas,
+ * This week and Vizzy say these words. Each says what was true when the issue was written, and what
+ * happened comes before the first ":" or ".", which is all the small canvas card has room for.
+ */
+export const ISSUE_GAP_WORDS = {
+  opening_no_clippings: "The opening is yours to write: there are no new clippings with words in them, and the issue has no brief. Write it in the issue, or save a clipping in the Scrapbook and generate again.",
+  opening_unreadable: "Your clippings couldn't be read just now, so the opening doesn't use them. Generate again to try once more.",
+  whats_new_no_product: "What's new was left out: no product is ticked in the newsletter's Settings.",
+  whats_new_none_approved: "What's new was left out: no section was approved in the last 14 days. Approve one, then generate again.",
+  whats_new_unreadable: "Some of What's new couldn't be read just now, so it may be missing from the issue. Generate again to try once more.",
+  whats_new_too_long: "What's new was left out: it didn't fit in the issue. Make the opening shorter, then generate again.",
+  from_blog_none_live: "From the blog was left out: no article is marked live on your blog yet.",
+  from_blog_unreadable: "From the blog was left out: your articles couldn't be read just now. Generate again to try once more.",
+  from_blog_too_long: "From the blog was left out: it didn't fit in the issue. Make the opening shorter, then generate again.",
+  link_left_out: "A sentence was left out because its link had no address. Read the issue, and add the link if you want one.",
+} as const;
 
 /** The words on the newsletter's This week page. */
 export const THIS_WEEK_WORDS = {
@@ -113,7 +131,22 @@ export const THIS_WEEK_WORDS = {
   },
   whoTitle: "Who gets it",
   sectionsTitle: "Sections",
+  sectionsNote: "A section with nothing new to show is left out when the issue is written.",
+  sectionsIn: "In this issue",
+  sectionsOut: "Left out",
   changeInSettings: "Change them in Settings",
+  /** What the opening will be written from, before the issue is written. Null when the clippings can't be read. */
+  clippings(count: number | null, firstIssue: boolean): string {
+    if (count === null) return "Your clippings couldn't be read just now. Reload the page to check them.";
+    if (count === 0) return firstIssue ? "No clippings yet, so the opening is yours to write. Save some first and it's written from them." : "No clippings since your last issue, so the opening is yours to write. Save some first and it's written from them.";
+    const what = `${count} ${count === 1 ? "clipping" : "clippings"}`;
+    return firstIssue ? `The opening is written from your newest ${what}.` : `The opening is written from the ${what} saved since your last issue.`;
+  },
+  /** Clippings the opening can't use, since YouGrow doesn't open a link or read a picture. */
+  wordless(n: number): string {
+    return n === 1 ? "1 clipping is only a link or a picture, so it isn't used. Save the words you want from it as text." : `${n} clippings are only a link or a picture, so they aren't used. Save the words you want from them as text.`;
+  },
+  openScrapbook: "Open the Scrapbook",
   whatsNewTitle: "What's new from your products",
   whatsNewNote: "Approved, it goes into the next issue you write, word for word.",
   lastSent(subject: string, when: string): string {
@@ -220,8 +253,6 @@ export function newsletterError(code: string | undefined): string {
       return "Only a brand admin can change this.";
     case "no_newsletter":
       return "This brand has no newsletter yet. Reload the page to make one.";
-    case "architect_failed":
-      return "This week's issue couldn't be laid out. Try again in a minute.";
     default:
       return "That didn't save. Try again.";
   }

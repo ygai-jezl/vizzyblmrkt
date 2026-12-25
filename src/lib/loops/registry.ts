@@ -88,6 +88,7 @@ export const RULE_DECISIONS = {
   whats_new_presort: { label: "Pull requests What's new leaves out first", file: "src/lib/whatsNew/presort.ts" },
   whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/write.ts" },
   newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
+  newsletter_clippings: { label: "Clippings a newsletter's opening is written from", file: "src/lib/newsletter/clippings.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -531,6 +532,9 @@ export const LOOPS = {
   ),
   newsletter_home: none(
     "The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.",
+  ),
+  newsletter_clippings: none(
+    "The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.",
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----

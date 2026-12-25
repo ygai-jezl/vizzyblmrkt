@@ -8,7 +8,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import type { TenantContext } from "@/lib/tenant/types";
 import { WHATS_NEW_ON, whatsNewDraftRow } from "@/lib/whatsNew/testing/drafts";
-import { seedNewsletter, seedProgramme } from "@/lib/newsletter/testing/seed";
+import { seedClipping, seedNewsletter, seedProgramme } from "@/lib/newsletter/testing/seed";
 
 /** In the brand's one newsletter (Work task 57) an issue takes its sections from the newsletter's
  *  Settings: each ticked product's approved What's new and the blog's newest live article, in order. */
@@ -70,8 +70,8 @@ function seeded(settings: Record<string, unknown> = { whatsNew: { productIds: ["
 
 const writer = () => vi.fn(async () => ({ body: WRITTEN, placeholderValues: {}, status: "generated" as const, warnings: [], format: "newsletter" })) as unknown as typeof generateNode;
 
-async function fill(db: FakeFirestore, ws: string) {
-  const p = plan(ws, "plan_1");
+async function fill(db: FakeFirestore, ws: string, hub: Record<string, unknown> = { brief: "Say hello." }) {
+  const p = plan(ws, "plan_1", { graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "Hub: Newsletter", position: { x: 0, y: 0 }, ...hub }], edges: [] } });
   db.seed(`workspaces/${ws}/content_plans`, "plan_1", p);
   const generate = writer();
   const r = await fillPlanNode(ctx, { workspace: { id: ws }, plan: p, nodeId: "hub" }, { db, generate, preferences: vi.fn(async () => []) });
@@ -105,6 +105,63 @@ describe("an issue of the brand's newsletter", () => {
   it("leaves out sections that are off, and a product no longer ticked", async () => {
     const db = seeded({ sections: [{ kind: "opening", on: true }, { kind: "whats_new", on: true }, { kind: "from_blog", on: false }] });
     expect((await fill(db, NL)).node.body).toBe(WRITTEN);
+  });
+
+  it("is written from the clippings saved in the newsletter, handed over as data", async () => {
+    const db = seeded();
+    seedClipping(db, TENANT, NL, "c1", { title: "Bakers sell out by ten" });
+    const { node, generate } = await fill(db, NL, {});
+    expect(node.body.startsWith(WRITTEN)).toBe(true);
+    expect(node.warnings).toEqual([]);
+    const { issue } = vi.mocked(generate).mock.calls[0]![0];
+    expect(issue).toMatchObject({ newsletterName: "Acme weekly", titles: "Bakers sell out by ten" });
+    expect(issue!.clippings).toContain("Three bakers told us they sell out by ten.");
+  });
+
+  it("makes up nothing with no clipping and no brief: no model call, the sections in place, the opening left with why", async () => {
+    const { node, generate } = await fill(seeded(), NL, {});
+    expect(generate).not.toHaveBeenCalled();
+    expect(node).toMatchObject({ status: "generated", warnings: ["opening_no_clippings"] });
+    expect(node.body).toBe(
+      ["# Weekly", "## Shipped\n\n- **CSV export**: Download any report as a CSV file.", "## From the blog\n\n[How we price](https://acme.example.com/blog/pricing)"].join("\n\n"),
+    );
+  });
+
+  it("stays to do when there is nothing at all to put in it, and says why for each section", async () => {
+    const db = new FakeFirestore();
+    seedNewsletter(db, TENANT, NL);
+    const { node } = await fill(db, NL, {});
+    expect(node).toMatchObject({ status: "empty", body: "", warnings: ["opening_no_clippings", "whats_new_no_product", "from_blog_none_live"] });
+  });
+
+  it("keeps a person's own words when generated again with nothing new to write from", async () => {
+    const mine = "# My headline\n\nMy own opening.";
+    const { node, generate } = await fill(seeded(), NL, { body: mine, status: "generated" });
+    expect(generate).not.toHaveBeenCalled();
+    expect(node.body.startsWith(`${mine}\n\n## Shipped`)).toBe(true);
+  });
+
+  it("names a section it left out next to the words it wrote", async () => {
+    const db = seeded({ whatsNew: { productIds: ["pcn_other"] } });
+    const { node } = await fill(db, NL);
+    expect(node.warnings).toEqual(["whats_new_none_approved"]);
+    expect(node.body).toContain("## From the blog");
+  });
+
+  it("refuses to write an issue when the newsletter can't be read, rather than drop its sections", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const db = seeded();
+    const p = plan(NL, "plan_1");
+    db.seed(`workspaces/${NL}/content_plans`, "plan_1", p);
+    const real = db.collection.bind(db);
+    vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "tenants") throw new Error("down");
+      return real(name);
+    });
+    const generate = writer();
+    const r = await fillPlanNode(ctx, { workspace: { id: NL }, plan: p, nodeId: "hub" }, { db, generate, preferences: vi.fn(async () => []) });
+    expect(r).toEqual({ ok: false, status: 503, error: "newsletter_unreadable" });
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it("changes nothing in another programme, or with the switch off", async () => {

@@ -467,9 +467,9 @@ function TokenCard({
   const router = useRouter();
   const method = tokenMethodOf(listing)!;
   const pick = method.pick ?? null;
-  // An MCP key has no account field: its account comes from the key, so nothing is picked or typed.
+  // A key that names its own account has no account field, so nothing is picked or typed.
   const account = method.account ?? "";
-  const key = method.method === "mcp";
+  const key = method.account === null;
   const accountField = method.fields.find((f) => f.key === account)!;
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(method.fields.map((f) => [f.key, f.key === account && replace?.details && !pick ? replace.details.account : ""])),
@@ -535,7 +535,7 @@ function TokenCard({
     // Named by the zone picked from the list; a Reconnect on the same account keeps its name.
     const picked = stage === "listed" ? checked?.accounts.find((a) => a.id === chosen)?.label : undefined;
     const kept = replace && replace.label !== replace.connectorName && replace.details?.account === chosen ? replace.label : undefined;
-    // An MCP key reconnects in place: checked against the connection's account before anything changes.
+    // Such a key reconnects in place: checked against the connection's account before anything changes.
     const r = await connectWithToken(listing.id, values, replace, chat, undefined, picked ?? kept, key);
     if (r.kind === "connected") {
       router.push(CONNECTED_PATH);

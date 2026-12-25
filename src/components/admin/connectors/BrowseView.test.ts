@@ -8,7 +8,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 const { BrowseView } = await import("./BrowseView");
-const { BETA_LABEL, CATEGORY_GROUPS, METHOD_LABELS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf } = await import("./words");
+const { BETA_LABEL, CATEGORY_GROUPS, METHOD_LABELS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf, methodLabelOf } = await import("./words");
 const { CONNECTOR_CATEGORIES } = await import("@/lib/connectors/manifest");
 const { allConnectors } = await import("@/lib/connectors/catalog");
 
@@ -44,6 +44,14 @@ describe("Browse", () => {
     expect(text).toContain(`Ready ${BETA_LABEL} ${METHOD_LABELS.mcp}`);
     expect(text.split(BETA_LABEL).length).toBe(2);
     expect(textOf(render())).not.toContain(BETA_LABEL);
+  });
+
+  it("calls a pasted token that names its own account an API key", () => {
+    const cf = listingFor("cloudflare", ["token_fields"]);
+    const key = { ...cf, connect: cf.connect.map((c) => (c.method === "token_fields" ? { ...c, account: undefined } : c)) };
+    expect(methodLabelOf(key, "token_fields")).toBe(METHOD_LABELS.mcp);
+    expect(methodLabelOf(cf, "token_fields")).toBe(METHOD_LABELS.token_fields);
+    expect(textOf(render({ connectors: [key] }))).toContain(`Ready ${METHOD_LABELS.mcp}`);
   });
 
   it("leaves out a connector whose switch is off, because the list route never sends it", () => {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
-import { METHOD_LABELS } from "@/components/admin/connectors/words";
+import { methodLabelOf } from "@/components/admin/connectors/words";
 import { listConnectors } from "@/lib/connectors/registry";
 import type { AdminGate } from "@/lib/connect/admin";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
@@ -263,7 +263,7 @@ export function connectorMethods(list: () => ReturnType<typeof listConnectors> =
     byId ??= new Map(
       (() => {
         try {
-          return list().map((m) => [m.id, METHOD_LABELS[m.connect[0]!.method]] as const);
+          return list().map((m) => [m.id, methodLabelOf(m, m.connect[0]!.method)] as const);
         } catch {
           return [];
         }

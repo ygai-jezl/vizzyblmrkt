@@ -45,6 +45,16 @@ describe("connectorFetch", () => {
     expect(((init as RequestInit).headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
   });
 
+  it("sends the token as the user name of a Basic sign in, with no password, for a provider that takes it so", async () => {
+    await connectorFetch(call({ scheme: "Basic", method: "GET", json: undefined }), deps());
+    const sent = (fetchMock.mock.calls[0]![1] as RequestInit).headers as Record<string, string>;
+    expect(sent.authorization).toBe(`Basic ${Buffer.from(`${TOKEN}:`).toString("base64")}`);
+    expect(Buffer.from(sent.authorization!.slice("Basic ".length), "base64").toString()).toBe(`${TOKEN}:`);
+    // The token is in that one header only, never in the address or the log.
+    expect(String(fetchMock.mock.calls[0]![0])).not.toContain(TOKEN);
+    expect(logs.join()).not.toContain(TOKEN);
+  });
+
   it("refuses an undeclared host, http, another port and credentials before any request", async () => {
     for (const url of ["https://evil.example/graphql", "http://api.cloudflare.com/client/v4/graphql", "https://api.cloudflare.com:8443/x", "https://user:pw@api.cloudflare.com/x", "https://api.cloudflare.com.evil.example/x"]) {
       const r = await connectorFetch(call({ url }), deps());

@@ -41,6 +41,18 @@ describe("the connected data help words", () => {
     expect(help.disconnect).toContain("delete it in Cloudflare");
   });
 
+  it("calls a pasted token that names its own account a key, and says so of its account", () => {
+    const m = JSON.parse(JSON.stringify(cloudflareManifest));
+    const method = m.connect[0];
+    delete method.account;
+    delete method.pick;
+    delete m.hooks.accounts;
+    delete m.api.limits.source;
+    method.fields = method.fields.filter((f: { secret: boolean }) => f.secret);
+    expect(connectorHelp(parseManifest(m)).token).toMatchObject({ kind: "key", namesAccount: true, pick: null, keyKind: null });
+    expect(connectorHelp(parseManifest(cloudflareManifest)).token).toMatchObject({ kind: "token", namesAccount: false });
+  });
+
   it("takes Search Console's sign in, what it reads, its numbers and its lag from its manifest", () => {
     const help = connectorHelp(parseManifest(searchConsoleManifest));
     expect(help.token).toBeNull();

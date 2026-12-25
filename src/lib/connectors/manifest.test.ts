@@ -325,6 +325,50 @@ describe("connectors that read an MCP server (ADR-0019)", () => {
   });
 });
 
+describe("a pasted token that names its own account", () => {
+  type Token = Extract<ConnectorManifestInput["connect"][number], { method: "token_fields" }>;
+  /** A made-up connector on Cloudflare's shape: one key, nothing else pasted, sent as a Basic sign in. */
+  const oneKey = (over: Partial<Token> = {}): ConnectorManifestInput => {
+    const m = base();
+    const method = m.connect[0] as Token;
+    delete m.hooks.accounts;
+    delete m.api.limits.source;
+    const { account: _account, pick: _pick, ...rest } = method;
+    return { ...m, connect: [{ ...rest, fields: method.fields.filter((f) => f.secret), auth: { field: "token", scheme: "Basic" }, ...over }] };
+  };
+
+  it("needs only its secret, sent with Bearer or Basic, and has no account field to type", () => {
+    expect(issues(oneKey())).toEqual([]);
+    expect(issues(oneKey({ auth: { field: "token", scheme: "Bearer" } }))).toEqual([]);
+    expect(issues(oneKey({ auth: { field: "token", scheme: "Digest" as "Basic" } })).length).toBeGreaterThan(0);
+    expect(pastedFieldsOf(parseManifest(oneKey()))).toMatchObject({ bearer: "token", account: null, fields: [{ key: "token" }] });
+    expect(pastedFieldsOf(parseManifest(base()))).toMatchObject({ bearer: "token", account: "zoneId" });
+  });
+
+  it("refuses anything typed beside the secret, a list to pick from, and sharing across an organisation's brands", () => {
+    const method = base().connect[0] as Token;
+    expect(issues(oneKey({ fields: method.fields })).join()).toContain("zoneId is neither the account nor a secret");
+    const picks = { ...oneKey({ pick: method.pick }), hooks: base().hooks };
+    expect(issues(picks).join()).toContain("token_fields pick needs an account field");
+    expect(issues({ ...oneKey(), api: base().api }).join()).toContain("a token that names its own account is never shared");
+  });
+
+  it("may say which plan includes the API, as its own check tells that refusal apart", () => {
+    expect(issues({ ...oneKey(), planNeeded: "The made-up Team plan includes it." })).toEqual([]);
+    const sc = clone(searchConsoleManifest);
+    expect(issues({ ...sc, planNeeded: "The made-up Team plan includes it." }).join()).toContain("or one read with a pasted token");
+  });
+
+  it("reads money only beside a key named currency", () => {
+    const stream = base().produces[0]!;
+    const money = { ...stream, stream: "money", keys: ["day", "currency"], measures: ["mrr"], collect: undefined };
+    const m = oneKey();
+    delete m.hooks.collect;
+    expect(issues({ ...m, produces: [JSON.parse(JSON.stringify(money))] })).toEqual([]);
+    expect(issues({ ...m, produces: [JSON.parse(JSON.stringify({ ...money, keys: ["day"] }))] }).join()).toContain("a key named currency");
+  });
+});
+
 describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
   const mcp = (): ConnectorManifestInput => JSON.parse(JSON.stringify(testMcpManifest)) as ConnectorManifestInput;
   /** The made-up MCP connector's daily stream, read by month instead. */

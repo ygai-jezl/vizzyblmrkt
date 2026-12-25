@@ -34,8 +34,10 @@ export interface ConnectorCall {
   method: "GET" | "POST" | "DELETE";
   /** A JSON body, sent as application/json. */
   json?: unknown;
-  /** The bearer token, added as the Authorization header here and nowhere else. */
+  /** The token, added as the Authorization header here and nowhere else. */
   token: string;
+  /** How the token goes out: Bearer when left out, or Basic, the token as the user name with no password. */
+  scheme?: "Bearer" | "Basic";
   /** What to accept, when not JSON alone. */
   accept?: string;
   /** Headers a protocol needs (an MCP session id). Authorization, cookies and the host are never taken from here. */
@@ -161,7 +163,7 @@ export async function connectorFetch(call: ConnectorCall, deps: ConnectorFetchDe
 
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(call.headers ?? {})) if (!OWN_HEADERS.test(name) && !/[\r\n]/.test(value)) headers[name.toLowerCase()] = value;
-  headers.authorization = `Bearer ${call.token}`;
+  headers.authorization = call.scheme === "Basic" ? `Basic ${Buffer.from(`${call.token}:`, "utf8").toString("base64")}` : `Bearer ${call.token}`;
   headers.accept = call.accept ?? "application/json";
   if (call.json !== undefined) headers["content-type"] = "application/json";
   let res: Response;

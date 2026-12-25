@@ -59,6 +59,18 @@ export function isBlogBarEnabled(): boolean {
 }
 
 /**
+ * Outline, then write (Work task 72, piece 2): before a CITABLE article is written, one call plans
+ * it (the question it argues and its answer, a format, a claim per section with what backs it, the
+ * figures that would make it stronger), a person may change it in the brief, autopilot makes its own
+ * in a step of its own, and the writer writes from it. It costs more, so each brand also needs the
+ * article_outline grant (brandCanUse). Needs CREATE_BLOG_CITABLE_ENABLED. Off: the brief, autopilot
+ * and the writer's prompt are exactly as before.
+ */
+export function isBlogOutlineEnabled(): boolean {
+  return process.env.CREATE_BLOG_OUTLINE_ENABLED === "true" && isBlogCitableEnabled();
+}
+
+/**
  * Client flag: an approved article with an address gets "Summarize with AI" links for its
  * page, each opening an answer engine with a prompt built from the article. Nothing runs on
  * the server. Off: the export is exactly as before.
@@ -86,6 +98,12 @@ export function blogWriterThinkingBudget(): number {
 
 export function blogCheckerThinkingBudget(): number {
   return envInt("BLOG_CHECKER_THINKING_BUDGET", 4096);
+}
+
+/** The outline decides the article's argument, so it thinks more than the writer
+ *  (BLOG_OUTLINE_THINKING_BUDGET, server only). */
+export function blogOutlineThinkingBudget(): number {
+  return envInt("BLOG_OUTLINE_THINKING_BUDGET", 4096);
 }
 
 /** The research searches: the searching is the work, so little thinking is needed —

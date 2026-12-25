@@ -97,9 +97,10 @@ const ACTION_INFO: readonly ActionInfo[] = [
   // The full image model: eBook images, customised images and post images drawn from brand references.
   { id: "image_detailed", label: "Detailed image", purposes: IMAGE_PURPOSES, headline: true },
   { id: "blog_hero", label: "Blog hero", purposes: ["blog_hero"], headline: true },
-  { id: "blog_article", label: "Blog article", purposes: ["blog_research", "blog_write", "fact_check", "seen_notes", "architect"], headline: true },
+  // Its outline (CREATE_BLOG_OUTLINE_ENABLED) is priced inside the article for now, in both.
+  { id: "blog_article", label: "Blog article", purposes: ["blog_research", "blog_outline", "blog_write", "fact_check", "seen_notes", "architect"], headline: true },
   // The plan, the article and its posts, with no hero.
-  { id: "autopilot_article", label: "Autopilot article", purposes: ["autopilot_research", "autopilot", "architect"], headline: true },
+  { id: "autopilot_article", label: "Autopilot article", purposes: ["autopilot_research", "autopilot", "blog_outline", "architect"], headline: true },
   { id: "research_google", label: "Research with Google", purposes: ["brand_map_research", "situations", "situation_questions"], headline: true },
   // Its analysis, finding its sitemap and reading its 20 latest articles.
   { id: "add_competitor", label: "Add a competitor", purposes: ["competitor_site", "competitor_analysis", "competitor_articles"], headline: true },

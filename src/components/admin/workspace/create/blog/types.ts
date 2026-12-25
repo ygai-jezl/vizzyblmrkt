@@ -8,6 +8,7 @@ import type { AddressSaved } from "@/lib/content/blog/address";
 import type { LiveAction, LiveCheck } from "@/lib/content/blog/live";
 import type { FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 import type { SeenAnswers } from "./useSeenAnswers";
+import type { OutlineEdit } from "@/lib/content/blog/outlineView";
 
 /** What a Make again asks for: this article's own style ("brand" = the brand's), a format and its words. */
 export interface HeroMakeOptions {
@@ -32,11 +33,11 @@ export interface BlogHubControls {
   /** Check the copy's claims against the brand's own material and the checked sources. */
   onCheckFacts: () => void;
   /** What is running now, if anything. */
-  busy: null | "research" | "check" | "seen";
-  /** One line on how the last research or check went ("Found 6 questions…"), or what went wrong. */
+  busy: null | "research" | "check" | "seen" | "outline";
+  /** One line on how the last research, check or outline went ("Found 6 questions…"), or what went wrong. */
   note: string | null;
   /** Which action the note is about, so it is shown beside that action's button. */
-  noteFor: "research" | "check";
+  noteFor: "research" | "check" | "outline";
   /** The article's own URL (the plan's hub URL), when the operator has set one. */
   pageUrl: string | null;
   /** The programme's name — the publisher when the brief names none. */
@@ -64,6 +65,10 @@ export interface BlogHubControls {
   /** Notes rest after use, and every article asks its team new questions
    *  (BRAND_NOTES_REST_ENABLED, with answers). Left out while that is off. */
   seenRest?: boolean;
+  /** The article's outline (CREATE_BLOG_OUTLINE_ENABLED, and the brand's plan has it): what it
+   *  argues, section by section, with what backs each. Left out while that is off, or while the
+   *  article fills a template, and then the box isn't shown. */
+  outline?: OutlineControls;
   /** Articles are written in the editorial shape (CREATE_BLOG_EDITORIAL_ENABLED): the author's role and bio can be set. */
   editorial?: boolean;
   /**
@@ -103,6 +108,20 @@ export interface BlogHubControls {
   hero?: BlogHeroControls;
   /** The article's versions in other languages (PAGE_LANGUAGES_ENABLED); absent = no Languages card or tabs. */
   languages?: { handle: ArticleLanguagesHandle; canAct: boolean };
+}
+
+/** The outline box's actions. */
+export interface OutlineControls {
+  /** The plan's proof, which a section can stand on. */
+  proofAssets: readonly string[];
+  /** The autopilot or a refresh review is working on the article: the outline is only shown. */
+  held?: boolean;
+  /** Make it from the brief as it is on screen, over the one there. */
+  onMake: () => void;
+  /** Keep a person's change. Resolves to a line saying what went wrong, or null. */
+  onSave: (edit: OutlineEdit) => Promise<string | null>;
+  /** Write the article from it. */
+  onWrite: () => void;
 }
 
 /** The hero card's actions. Each resolves to a line saying what went wrong, or null. */

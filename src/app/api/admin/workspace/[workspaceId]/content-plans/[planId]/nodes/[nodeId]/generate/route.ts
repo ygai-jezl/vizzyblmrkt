@@ -36,5 +36,6 @@ export async function POST(req: Request, { params }: RouteParams) {
   if (await reviewHolds(ctx, plan.id)) return NextResponse.json(REVIEW_RUNNING, { status: 409 });
   const r = await fillPlanNode(ctx, { workspace: ws, plan, nodeId });
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
-  return NextResponse.json({ node: r.node });
+  // The outline made on the way, when one was: the canvas shows it on the brief.
+  return NextResponse.json({ node: r.node, ...(r.outline ? { outline: r.outline } : {}) });
 }

@@ -256,6 +256,7 @@ export type RunStep =
   | "sorted"
   | "create"
   | "seen"
+  | "outline"
   | "write"
   | "check"
   | "nodes"

@@ -14,7 +14,7 @@ const failed = (what: string, tenantId: string, err: unknown) => {
 
 /**
  * The firms an admin added from a tool's search that have nobody on the board yet, admins only:
- * `{ show: true, firms, total, stage }`, or `{ show: false }` for a brand with no investor board.
+ * `{ show: true, firms, total, added, stage }`, or `{ show: false }` for a brand with no investor board.
  */
 export async function GET(req: Request) {
   const gate = await foundFirmsAdmin(req);

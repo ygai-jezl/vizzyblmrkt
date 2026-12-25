@@ -15,7 +15,7 @@ import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { valuePath } from "@/lib/raise/pipeline/board";
 import { boardKind, raiseFieldsOf, type StageOption } from "@/lib/raise/pipeline/fields";
 import { FUNDING_ONLY } from "@/lib/raise/pipeline/presets";
-import { foldText } from "@/lib/raise/said/introNames";
+import { foldText, isFirmGeneric } from "@/lib/raise/said/introNames";
 import { linkedInProfileUrl } from "@/lib/raise/said/links";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -207,22 +207,29 @@ export type AtFirmResult = { ok: true; status: 200 | 201; value: AtFirmAnswer } 
 
 const refused = (status: Refused["status"], error: FindMessage, personId?: string): Refused => ({ ok: false, status, error, message: FIND_MESSAGES[error], ...(personId ? { personId } : {}) });
 
+/** Quotes and brackets as any language writes them: a copy can bring them along, and no address has one. */
+const MARKS = "\\p{Ps}\\p{Pe}\\p{Pi}\\p{Pf}<>\"`";
+const MARKS_BEFORE = new RegExp(`^[${MARKS}']+`, "u");
+const MARKS_AFTER = new RegExp(`[${MARKS}',;.]+$`, "u");
+/** Those, and an address bar's own: a page on another site can hold an @ too. */
+const NOT_IN_ADDRESS = new RegExp(`[${MARKS}/:?#,;\\\\]`, "u");
+
 /** Without what a copy brings along: marks nobody can see, a name before an address in angle brackets, a mail link's start, and any brackets, quotes and punctuation around it. */
 function tidyReach(raw: string): string {
   const v = raw.replace(/\p{Cf}/gu, "").trim();
   return (/<([^<>\s]+)>[\s,;.]*$/.exec(v)?.[1] ?? v)
-    .replace(/^[<(["'“”‘’«»]+/, "")
+    .replace(MARKS_BEFORE, "")
     .replace(/^mailto:([^?]*).*$/i, "$1")
-    .replace(/[>)\]"'“”‘’«»,;.]+$/, "");
+    .replace(MARKS_AFTER, "");
 }
 
-/** What was typed as a way to reach them: their LinkedIn page or an email address. A page on another site can hold an @ too, so an address has none of an address bar's own marks. */
+/** What was typed as a way to reach them: their LinkedIn page or an email address. */
 export function readReach(raw: string): { email: string | null; profile: LinkedInProfile | null } | { error: "reach_needed" | "company_page" | "bad_reach" } {
   const v = tidyReach(raw);
   if (!v) return { error: "reach_needed" };
   const profile = linkedinProfile(v);
   if (profile) return { email: null, profile };
-  if (v.length <= 320 && EMAIL_RE.test(v) && !/[/:?#,;<>()[\]"\\]/.test(v)) return { email: v, profile: null };
+  if (v.length <= 320 && EMAIL_RE.test(v) && !NOT_IN_ADDRESS.test(v)) return { email: v, profile: null };
   return { error: isLinkedInCompanyPage(v) ? "company_page" : "bad_reach" };
 }
 
@@ -290,17 +297,23 @@ type Typed = { firstName: string; lastName: string | null } | null;
 /** A name's words, as two names are compared: no capitals, no accents. */
 const wordsOf = (name: string | null | undefined): string[] => foldText(name ?? "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/** Whether two names can be one firm's: one starts the other, as "Teal" does "Teal Ventures LLP". */
+/**
+ * Whether two names can be one firm's: one starts the other, as "Kleiner" does "Kleiner Perkins", or
+ * they differ only in words that name no one firm, as "Teal VC" and "The Teal Ventures LLP" do.
+ */
 function sameFirm(a: string, b: string): boolean {
-  const [x, y] = [a, b].map((name) => wordsOf(name.replace(/^\s*the\s/i, ""))) as [string[], string[]];
+  const [x, y] = [wordsOf(a), wordsOf(b)];
   const n = Math.min(x.length, y.length);
-  return n > 0 && x.slice(0, n).join(" ") === y.slice(0, n).join(" ");
+  const own = (words: string[]) => words.filter((w) => !isFirmGeneric(w)).join(" ");
+  return n > 0 && (x.slice(0, n).join(" ") === y.slice(0, n).join(" ") || (own(x) !== "" && own(x) === own(y)));
 }
 
 /** The firm someone's Firm names, when that is another one and nothing links them to this one. */
 function otherFirm(p: Pick<Contact, "companyId" | "fields">, { board: { fill }, firm }: At): string | null {
   const named = fill.firmKey && p.companyId !== firm.id ? p.fields?.[fill.firmKey] : null;
-  if (typeof named !== "string" || !wordsOf(named).length) return null;
+  if (typeof named !== "string") return null;
+  // A dash or "N/A" names none.
+  if (["", "na"].includes(wordsOf(named).join(""))) return null;
   return sameFirm(named, firm.name) || sameFirm(named, firm.domain) ? null : named.trim();
 }
 

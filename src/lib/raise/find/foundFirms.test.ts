@@ -467,7 +467,7 @@ describe("someone already in People", () => {
 
   it("whose Firm is this one's name another way is linked to it, and keeps it as it was written", async () => {
     const firm = seedFirm(db, "asbergvc.example", "Åsberg & Søn Ventures");
-    for (const [i, named] of ["Asberg & Son", "The Åsberg & Søn Ventures LLP", "AsbergVC", "-"].entries()) {
+    for (const [i, named] of ["Asberg & Son", "The Åsberg & Søn Ventures LLP", "Asberg and Son VC", "AsbergVC", "-", "N/A"].entries()) {
       const id = await board.add({ email: `p${i}@home.example`, first: "Jo", firm: named });
       expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps()), named).toMatchObject({ ok: true, value: { outcome: "placed" } });
       expect(person(id)).toMatchObject({ companyId: firm, fields: { [board.ids.firm]: named } });
@@ -480,6 +480,10 @@ describe("someone already in People", () => {
       expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps()), named).toMatchObject({ ok: true, value: { outcome: "placed" } });
       expect(person(id)?.fields?.[board.ids.firm]).toBe(named);
     }
+    // Two names with nothing but words any firm can have are two firms.
+    const plain = seedFirm(db, "seedfund.example", "The Seed Fund");
+    const id = await board.add({ email: "sam@home.example", first: "Sam", firm: "Capital Partners" });
+    expect(await addAtFirm(ADMIN, { companyId: plain, personId: id }, deps())).toMatchObject({ ok: false, error: "elsewhere" });
   });
 
   it("keeps the name they have when another's is typed with an address the firm shares", async () => {
@@ -539,13 +543,13 @@ describe("readReach", () => {
     const zero = String.fromCharCode(0x200b);
     // Marks that say which way text runs, as a copy from a mail app brings them, and a hyphen only a line break shows.
     const [from, to, soft] = [0x202a, 0x202c, 0xad].map((c) => String.fromCharCode(c));
-    for (const v of ["mailto:jo@teal.example", "mailto:jo@teal.example?subject=Hi", "<jo@teal.example>", "Jo Example <jo@teal.example>", '"Jo Example" <jo@teal.example>;', "jo@teal.example,", "(jo@teal.example).", `${zero}jo@teal.example${zero}`, `${from}jo@teal.example${to}`, `jo@teal${soft}.example`, "“jo@teal.example”", "‘jo@teal.example’,", "«jo@teal.example»"])
+    for (const v of ["mailto:jo@teal.example", "mailto:jo@teal.example?subject=Hi", "<jo@teal.example>", "Jo Example <jo@teal.example>", '"Jo Example" <jo@teal.example>;', "jo@teal.example,", "(jo@teal.example).", `${zero}jo@teal.example${zero}`, `${from}jo@teal.example${to}`, `jo@teal${soft}.example`, "“jo@teal.example”", "‘jo@teal.example’,", "«jo@teal.example»", "„jo@teal.example“", "‚jo@teal.example‘", "‹jo@teal.example›", "`jo@teal.example`"])
       expect(readReach(v), v).toEqual({ email: "jo@teal.example", profile: null });
     for (const v of [`${PAGE}.`, `<${PAGE}>`, `${zero}${PAGE}/`]) expect(readReach(v), v).toEqual({ email: null, profile: { handle: "jo-example", url: PAGE } });
     expect(readReach("jo.o'example+seed@teal.example")).toEqual({ email: "jo.o'example+seed@teal.example", profile: null });
   });
 
   it("never takes a page on another site for an address", () => {
-    for (const v of ["https://social.example/@jo.example", "social.example/@jo@social.example", "https://jo@teal.example", "jo@teal.example?x=1", "sam@teal.example,jo@teal.example"]) expect(readReach(v), v).toEqual({ error: "bad_reach" });
+    for (const v of ["https://social.example/@jo.example", "social.example/@jo@social.example", "https://jo@teal.example", "jo@teal.example?x=1", "sam@teal.example,jo@teal.example", "Jo„jo@teal.example“"]) expect(readReach(v), v).toEqual({ error: "bad_reach" });
   });
 });

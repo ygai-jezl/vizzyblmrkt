@@ -111,7 +111,8 @@ export default function InvestorIntrosHelp({
         </li>
         <li>
           <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list
-          {foundFirms ? ", and for anyone you added at a firm a tool found" : ""}. Ask your lawyer about its wording.
+          {foundFirms ? ", and for anyone you added at a firm a tool found. It says you found them in a list of investors, or while looking for investors" : ""}.
+          Ask your lawyer about its wording.
         </li>
         <li>LinkedIn allows 300 characters in a note with a connection request; the count shows how many you have used.</li>
       </UL>

@@ -278,8 +278,9 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
               <strong>{FIND_WORDS.putOnBoard}</strong>, or <strong>{FIND_WORDS.someoneElse}</strong> for a new person.
             </li>
             <li>
-              Type someone who is in People already and they aren&apos;t added twice: &quot;{placedLine("placed", "Jo Example", RAISING_STAGES[0]!.label)}&quot; Only
-              an empty name, firm or Stage is filled in, so nobody moves back a stage.
+              Someone in People already isn&apos;t added twice when you type the email address or LinkedIn page they have there:
+              &quot;{placedLine("placed", "Jo Example", RAISING_STAGES[0]!.label)}&quot; Only an empty name, firm or Stage is filled in, so nobody
+              moves back a stage.
             </li>
             <li>
               Their page says who added them, and where you found the firm, such as &quot;Added by hand by Sam Example on 25 Dec
@@ -367,8 +368,8 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           {atFirms ? (
             <>
               {" "}
-              Ask &quot;Which firms still need a person?&quot; and Vizzy names those with nobody on the board. That uses none of your
-              plan&apos;s reads, and an admin adds each person on the board.
+              Ask &quot;Which firms still need a person?&quot; and Vizzy names those with nobody on the board. That needs no tool, so it
+              uses none of your plan&apos;s reads. An admin adds each person on the board.
             </>
           ) : null}
         </P>
@@ -405,8 +406,8 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
                 [FIND_MESSAGES.company_page, "Find someone who works there first, then paste their page."],
                 [elsewhereLine("Jo Example", "Teal Ventures", "Stage"), "Someone in People keeps the company they have. If Jo has moved, set their Stage and Firm on their page."],
                 [FIND_MESSAGES.not_in_everyone, "They're still in People, and search finds them. The board shows them again if they come back."],
-                [FIND_MESSAGES.not_placed, "They were added, but their stage wasn't saved. One more press finishes it."],
-                [FIND_MESSAGES.firms_not_loaded, "Nothing is lost: the firms are in Companies."],
+                [FIND_MESSAGES.not_placed, "Only their stage wasn't saved. One more press finishes it."],
+                [FIND_MESSAGES.firms_not_loaded, `Nothing is lost: the firms are in Companies. Press ${FIND_WORDS.tryAgain}, under the message.`],
               ] as Array<[string, string]>)
             : []),
           ...(raiseFollowUps ? ([[REVIEW_WORDS.errors.stale, "Someone decided it, or changed them, meanwhile. Open their page to check."]] as Array<[string, string]>) : []),

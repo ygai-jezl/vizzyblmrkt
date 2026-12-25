@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref }
 import {
   CLOSED_MONTHS,
   closedOption,
+  FIND_MESSAGES,
   FIND_WORDS,
   findErrorText,
   fromTool,
@@ -22,6 +23,7 @@ import { Badge, Banner, Button, inputClass } from "../connect/ui";
 import { ConnectorTile } from "../connectors/ConnectorTile";
 import {
   askOf,
+  BOARD_IDS,
   firmLines,
   hideSuggestion,
   loadFind,
@@ -78,6 +80,7 @@ export function SuggestTool({ tool, error, busy, onHide }: { tool: Suggested; er
 export function FindButton({ open, onPress, buttonRef }: { open: boolean; onPress: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
   return (
     <button
+      id={BOARD_IDS.find}
       ref={buttonRef}
       type="button"
       aria-expanded={open}
@@ -279,6 +282,7 @@ export function FindPanel({
  * `addedFirms`: a new array once a list was added. Its firms are in Companies now, so they can't be
  * ticked again; the rest of the search stays, as another search uses one of the brand's reads.
  * `opens`: open the panel now, or as soon as a tool is found to search with, told back with `onOpened`.
+ * When the tools can't load it says so, as the search was asked for.
  */
 export function useFindInvestors({
   on,
@@ -294,6 +298,7 @@ export function useFindInvestors({
   onOpened: () => void;
 }): { button: ReactNode; below: ReactNode } {
   const [state, setState] = useState<FindState>({ show: "nothing" });
+  const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const [picks, setPicks] = useState<FindPicks>({ stage: "", sector: "", where: "", closed: "" });
@@ -314,9 +319,11 @@ export function useFindInvestors({
   useEffect(() => {
     if (!on) return;
     let live = true;
-    // A suggestion or a button that can't load is left out: the board works without it.
+    // A suggestion or a button that can't load is left out, unless the search was asked for: the board works without it.
     void loadFind().then((r) => {
-      if (!live || !r.ok) return;
+      if (!live) return;
+      setFailed(!r.ok);
+      if (!r.ok) return;
       setState(r.data);
       if (r.data.show === "button" && r.data.tools[0]) {
         setConnectionId(r.data.tools[0].connectionId);
@@ -334,6 +341,16 @@ export function useFindInvestors({
     setTicked((t) => new Set([...t].filter((domain) => !addedFirms.includes(domain))));
   }, [addedFirms]);
 
+  if (on && open && failed) {
+    return {
+      button: null,
+      below: (
+        <div role="alert">
+          <Banner tone="err">{FIND_MESSAGES.tools_not_loaded}</Banner>
+        </div>
+      ),
+    };
+  }
   if (!on || state.show === "nothing") return { button: null, below: null };
 
   if (state.show === "suggest") {

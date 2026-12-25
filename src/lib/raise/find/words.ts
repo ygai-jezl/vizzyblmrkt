@@ -63,7 +63,9 @@ export const FIND_WORDS = {
   draftIntro: "Draft an intro",
   openPage: "Open their page",
   showMore: "Show more",
-  allDone: "Every firm you added has someone on the board.",
+  restLater: "The others come up once these have someone.",
+  tryAgain: "Try again",
+  allDone: `Every firm added from a search in the last ${FOUND_DAYS} days has someone on the board.`,
 } as const;
 
 /** Why a search, a review or Not for us didn't work, by code, where the connection has no words of its own. */
@@ -77,18 +79,19 @@ export const FIND_MESSAGES = {
   firms_gone: "The firms you ticked aren't in the tool's answer any more. Search again.",
   all_here: "Every firm you ticked is already in Companies.",
   too_large: "Those firms hold too much for one card. Tick fewer, then review them again.",
+  tools_not_loaded: "Your tool for finding investors didn't load. Refresh the page to try again.",
   // A person at each firm (RAISE_FOUND_FIRMS_ENABLED).
-  firms_not_loaded: "The firms you added didn't load. Close this and open it again.",
-  firm_gone: "That firm isn't in Companies any more. Close this and open it again.",
+  firms_not_loaded: "The firms that still need a person didn't load.",
+  firm_gone: "That firm isn't in Companies any more.",
   name_needed: "Add their first name.",
   reach_needed: "Add their LinkedIn page or work email.",
   bad_reach: "That isn't a LinkedIn page or an email address. A page looks like linkedin.com/in/jo-example.",
   company_page: "That's the firm's page. Add the person's own, such as linkedin.com/in/jo-example, or their work email.",
-  person_gone: "They aren't in People any more. Close this and open it again.",
+  person_gone: "They aren't in People any more.",
   not_in_everyone: "They've left everything they signed up for, so the board can't show them. Add someone else there.",
   board_changed: "Your board's stages changed just now. Try again.",
   not_placed: "They're in People, but didn't go on the board. Try Put them on the board.",
-  slow_down: "That's a lot of people at once. Wait a minute, then try again.",
+  slow_down: "That's a lot of people at once. Wait a while, then try again.",
   failed: "That didn't work. Try again.",
 } as const;
 export type FindMessage = keyof typeof FIND_MESSAGES;
@@ -163,8 +166,8 @@ export const foundSource = (tool: string, day: string) => `${tool} on ${dayWords
 export const NEXT_LINE =
   "Next: a person at each firm. The board shows people, so a firm appears there once you add a partner. Open its profile to see who that is, then paste their LinkedIn page or work email.";
 
-/** On the board, while firms added from a search have nobody on it: "3 firms you added have nobody on the board yet." */
-export const nobodyLine = (n: number) => `${plural(n, "firm", "firms")} you added ${n === 1 ? "has" : "have"} nobody on the board yet.`;
+/** On the board, while firms any admin added from a search have nobody on it: "3 firms added from a search have nobody on the board yet." */
+export const nobodyLine = (n: number) => `${plural(n, "firm", "firms")} added from a search ${n === 1 ? "has" : "have"} nobody on the board yet.`;
 
 /** Under the list's title: where they start, and who writes to them. */
 export const startLine = (stage: string) => `They start in ${stage}. YouGrow never emails them: you send the first message yourself.`;
@@ -194,7 +197,7 @@ export const atFirmFound = (source: string) => `, at a firm found with ${source}
 export const FIND_AGENT = {
   noneConnected: "No tool that finds investors is connected. An admin can connect one from the board on People › Investors.",
   notYours: "Only an admin can find investors, so I can't search for you.",
-  needsNone: `Every firm added from a search in the last ${FOUND_DAYS} days has someone on the board.`,
+  needsNone: FIND_WORDS.allDone,
   needsHow: "Add a person at each, on the board on People › Investors, takes a first name and their LinkedIn page or work email.",
   needsNoBoard: "This brand has no investor board, so no firm is waiting for a person.",
 } as const;

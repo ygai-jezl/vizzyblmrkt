@@ -168,13 +168,17 @@ export function CrmClient({
   const [opens, setOpens] = useState<BoardOpens | null>(null);
   const opened = useCallback(() => setOpens(null), []);
   // From a tool's page (?find=1): the search, once. Dropped from the address, so coming back doesn't open it again.
-  const asksToFind = canPaste && canFind && tab === "investors" && params.get("find") === "1";
+  const asksToFind = atFirms && canFind && tab === "investors" && params.get("find") === "1";
   useEffect(() => {
     if (!asksToFind) return;
     setOpens("find");
-    const url = new URL(window.location.href);
-    url.searchParams.delete("find");
-    window.history.replaceState(null, "", url);
+    // A moment later: on a page just loaded the router isn't listening yet, and it has to learn the new address too.
+    const drop = setTimeout(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("find");
+      window.history.replaceState(null, "", url);
+    });
+    return () => clearTimeout(drop);
   }, [asksToFind]);
   /** After adding firms a tool found: Companies, a person at each on the board, or an empty box for the people there, who go on the board. */
   const afterTool = (next: ToolNext) => {

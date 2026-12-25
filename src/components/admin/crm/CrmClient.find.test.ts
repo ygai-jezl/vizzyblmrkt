@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, useEffect } from "react";
+import { act, createElement, useEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PASTE_WORDS, toolCardTitle } from "@/lib/crm/paste/words";
@@ -77,13 +77,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const page = async (search: string, over: Record<string, unknown> = {}) => {
+/** `after`: what the page's parents do in their own effects. */
+function Around({ after, children }: { after?: () => void; children?: ReactNode }) {
+  useEffect(() => after?.(), [after]);
+  return children;
+}
+const page = async (search: string, over: Record<string, unknown> = {}, after?: () => void) => {
   window.history.replaceState(null, "", `/admin/crm${search}`);
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () =>
     root!.render(
-      createElement(CrmClient, {
+      createElement(Around, { after }, createElement(CrmClient, {
         isAdmin: true,
         initialContacts: [],
         contactsCursor: null,
@@ -94,7 +99,7 @@ const page = async (search: string, over: Record<string, unknown> = {}) => {
         canPaste: true,
         canFind: true,
         ...over,
-      }),
+      })),
     ),
   );
 };
@@ -174,14 +179,23 @@ describe("firms found, to Companies", () => {
   });
 
   it("opens the search once for a link from the tool's page, and drops it from the address", async () => {
-    await page("?tab=investors&find=1");
+    const investors = { tab: "Investors", atFirms: true };
+    // Next's router listens to the address from an effect of its own, which runs after the page's.
+    const heard = vi.fn();
+    const plain = window.history.replaceState.bind(window.history);
+    await page("?tab=investors&find=1", { investors }, () => {
+      window.history.replaceState = (...a) => (heard(String(a[2])), plain(...a));
+    });
+    await vi.waitFor(() => expect(window.location.search).toBe("?tab=investors"));
+    window.history.replaceState = plain;
+    expect(heard).toHaveBeenCalledTimes(1);
     expect(opened).toEqual(["find"]);
-    expect(window.location.search).toBe("?tab=investors");
     act(() => root?.unmount());
-    // Someone it isn't on for, and a tab that isn't the board.
+    // Someone it isn't on for, a tab that isn't the board, and the switch off.
     for (const [search, over] of [
-      ["?tab=investors&find=1", { canFind: false }],
-      ["?tab=companies&find=1", {}],
+      ["?tab=investors&find=1", { investors, canFind: false }],
+      ["?tab=companies&find=1", { investors }],
+      ["?tab=investors&find=1", {}],
     ] as const) {
       opened = [];
       await page(search, over);

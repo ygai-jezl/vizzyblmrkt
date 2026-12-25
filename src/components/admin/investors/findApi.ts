@@ -23,6 +23,9 @@ export const addAtFirm = (ask: AtFirmAsk) => api<AtFirmAnswer & Failed & { perso
 /** LinkedIn's search for people, by a firm's name. It opens in the person's own browser: YouGrow never reads it. */
 export const linkedinSearch = (firm: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(firm)}`;
 
+/** The board's own buttons, by id, for focus to land on once what was over the board has closed. */
+export const BOARD_IDS = { find: "board-find", paste: "board-paste" } as const;
+
 /** A panel's ref: it takes focus as it is drawn, so the next Tab is in it. */
 export const takesFocus = (panel: HTMLElement | null): void => panel?.focus();
 

@@ -2,7 +2,7 @@
 
 import { ClipboardPaste } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BoardColumns, MoveMenu as SharedMoveMenu, type CardDrag } from "../boards/BoardView";
 import { personHref } from "@/lib/audience/paths";
 import { boardStageHint, PASTE_WORDS } from "@/lib/crm/paste/words";
@@ -10,6 +10,7 @@ import { dueReasons, dueTallies } from "@/lib/raise/pipeline/due";
 import { BOARD_WORDS } from "@/lib/raise/pipeline/words";
 import { HowToLink } from "@/components/help/HowToLink";
 import { Banner } from "../connect/ui";
+import { BOARD_IDS } from "./findApi";
 import { useFindInvestors } from "./FindInvestors";
 import { useFoundFirms } from "./FoundFirms";
 import { PassReasonDialog } from "./PassReasonDialog";
@@ -179,6 +180,7 @@ export function opensPublicList(b: Pick<BoardAnswer, "kind" | "totals">): boolea
 export function PasteButton({ openPublicList, onPaste }: { openPublicList: boolean; onPaste: (openPublicList: boolean) => void }) {
   return (
     <button
+      id={BOARD_IDS.paste}
       type="button"
       onClick={() => onPaste(openPublicList)}
       data-public-list={openPublicList ? "open" : undefined}
@@ -272,6 +274,7 @@ export type BoardOpens = "find" | "people";
 const nothing = () => undefined;
 
 type Loaded = { state: "loading" } | { state: "failed" } | { state: "not_set_up" } | { state: "ready"; board: BoardAnswer };
+const LOAD_FAILED = BOARD_WORDS.errors.load_failed;
 
 /**
  * The board on People: loads it, moves cards and asks why on Passed. `onFound`: finding investors is
@@ -279,7 +282,8 @@ type Loaded = { state: "loading" } | { state: "failed" } | { state: "not_set_up"
  * `addedFirms`: a new array each time a list was added, with its firms' web addresses. The board loads
  * again and keeps an open search, where those firms are in Companies now. `atFirms`: a person at each
  * firm found is on for this admin (isFoundFirmsEnabled). `opens`: open one of the two now, told back
- * with `onOpened` (the same function each time), so it opens once.
+ * with `onOpened` (the same function each time), so it opens once. A board on screen stays when it
+ * can't load again, and says so: what is open over it, and typed there, stays with it.
  */
 export function InvestorBoard({
   onPaste,
@@ -301,10 +305,21 @@ export function InvestorBoard({
   const [passing, setPassing] = useState<{ card: BoardCard; to: string } | null>(null);
   const find = useFindInvestors({ on: !!onFound, onReview: (batchId, notice) => onFound?.(batchId, notice), addedFirms, opens: opens === "find", onOpened });
 
-  /** `keep`: a board on screen stays when it can't load again. */
-  const reload = useCallback((keep = false) => {
+  const loads = useRef({ newest: 0, waiting: false });
+  /** Moves on their way, and whether the board is to load once they are answered. */
+  const moves = useRef({ waiting: 0, thenLoad: false });
+  const reload = useCallback(() => {
+    // Read now, it could still hold a card where it was before a move that isn't saved yet.
+    moves.current.thenLoad = moves.current.waiting > 0;
+    if (moves.current.thenLoad) return;
+    const mine = ++loads.current.newest;
+    loads.current.waiting = true;
     void loadBoard().then((r) => {
-      if (!r.ok) return setLoaded((l) => (keep && l.state === "ready" ? l : { state: "failed" }));
+      // Only the newest answer counts.
+      if (mine !== loads.current.newest) return;
+      loads.current.waiting = false;
+      setError((e) => (r.ok ? (e === LOAD_FAILED ? null : e) : LOAD_FAILED));
+      if (!r.ok) return setLoaded((l) => (l.state === "ready" ? l : { state: "failed" }));
       setLoaded(r.data.setUp ? { state: "ready", board: r.data as BoardAnswer } : { state: "not_set_up" });
     });
   }, []);
@@ -315,7 +330,7 @@ export function InvestorBoard({
     onOpened,
     addedFirms,
     onBoard: loaded.state === "ready" ? loaded.board.columns.flatMap((c) => c.cards.map((card) => card.firm)) : [],
-    onPlaced: () => reload(true),
+    onPlaced: reload,
   });
 
   // Paste a list stays on the tab while the board loads, can't load or isn't set up: the tab row's
@@ -332,7 +347,7 @@ export function InvestorBoard({
       line
     );
   if (loaded.state === "loading") return pasteAside(<p className="text-sm text-neutral-500">{BOARD_WORDS.loading}</p>);
-  if (loaded.state === "failed") return pasteAside(<Banner tone="err">{BOARD_WORDS.errors.load_failed}</Banner>);
+  if (loaded.state === "failed") return pasteAside(<Banner tone="err">{LOAD_FAILED}</Banner>);
   if (loaded.state === "not_set_up") return pasteAside(<Banner tone="info">{BOARD_WORDS.errors.not_set_up}</Banner>);
   const board = loaded.board;
 
@@ -341,14 +356,21 @@ export function InvestorBoard({
   async function move(card: BoardCard, to: string, reason?: string | null) {
     setError(null);
     const before = card;
+    // A load on its way was asked for before this move, so its answer is left out and it loads again after.
+    if (loads.current.waiting) {
+      loads.current = { newest: loads.current.newest + 1, waiting: false };
+      moves.current.thenLoad = true;
+    }
+    moves.current.waiting += 1;
     setBoard((b) => placeCard(b, movedCard(b, card, to, reason)));
     const r = await moveCard({ personId: card.id, to, from: card.stageOptionId, ...(reason !== undefined ? { reason } : {}) });
-    const saved = r.data.card;
-    if (r.ok && saved) return setBoard((b) => placeCard(b, saved));
-    setError(boardErrorText(r.data));
+    moves.current.waiting -= 1;
+    const saved = r.ok ? r.data.card : undefined;
+    setBoard((b) => placeCard(b, saved ?? before));
+    if (!saved) setError(boardErrorText(r.data));
     // Someone changed them meanwhile, or they are gone: show the board as it is now.
-    if (r.data.error === "stale" || r.data.error === "not_found") return reload();
-    setBoard((b) => placeCard(b, before));
+    if (!saved && (r.data.error === "stale" || r.data.error === "not_found")) moves.current.thenLoad = true;
+    if (moves.current.thenLoad) reload();
   }
 
   function requestMove(card: BoardCard, to: string) {

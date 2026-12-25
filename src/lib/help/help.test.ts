@@ -83,6 +83,7 @@ import {
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
+import { PRIVACY_LINE } from "@/lib/raise/said/words";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -2902,6 +2903,7 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
     }
     expect(on).toContain(`${FOUND_DAYS} days after you added it`);
     expect(on).toContain("Which firms still need a person?");
+    expect(on).toContain(`Press ${FIND_WORDS.tryAgain}, under the message.`);
     for (const line of on.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
 
     // Off, the page is what it was; and with no search, or no Paste a list to add firms with, there is no firm to add anyone at.
@@ -2912,7 +2914,11 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
 
     const intros = (foundFirms: boolean) => docToMarkdown(HELP_BODIES["investor-intros"]!({ foundFirms }), "https://app.example.com");
     expect(intros(true)).toContain("starts ticked for people from a pasted list, and for anyone you added at a firm a tool found.");
-    expect(intros(false)).toContain("starts ticked for people from a pasted list.");
+    for (const [atFirm, where] of [[false, "in a list of investors"], [true, "while looking for investors"]] as const) {
+      expect(PRIVACY_LINE("Acme", atFirm)).toContain(`I found your details ${where}.`);
+      expect(intros(true)).toContain(where);
+    }
+    expect(intros(false)).toContain("starts ticked for people from a pasted list. Ask your lawyer about its wording.");
 
     expect(drawerBodyProps({ foundFirms: true } as never).foundFirms).toBe(true);
     expect(drawerBodyProps(null as never).foundFirms).toBe(false);

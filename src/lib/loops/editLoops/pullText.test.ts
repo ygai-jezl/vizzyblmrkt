@@ -48,6 +48,40 @@ describe("the names in a set of pull requests", () => {
     expect(shown("Faster checkout on phones (labels: area:checkout, kiosk)", names)).toBe("Faster checkout on phones (labels: area:checkout, kiosk)");
   });
 
+  it("reads a possessive on a label as the name it is", () => {
+    const names = read(["Tidier appointment list", "Shorter queue for walk ins"], ["Priya's queue", "clinic’s own"], ["The change: Each clinic sorts its own queue."]);
+    expect(shown("Tidier appointment list (labels: Priya's queue, clinic’s own)", names)).toBe("Tidier appointment list (labels: [name]'s queue, clinic’s own)");
+    expect(articleNamesSomeone("Leave out what Priya asked for.", names)).toBe(true);
+    expect(articleNamesSomeone("Leave out the queue work for each clinic.", names)).toBe(false);
+  });
+
+  it("never takes a path, a handle or a key as proof that a name is a plain word", () => {
+    for (const quoted of ["clinics/okafor-dental/export.ts", "clinics/okafor-dental", "src/okafor-dental/WeeklyReport.tsx", "customer:okafor-dental.", "@okafor_dental"]) {
+      const names = read(["Okafor asked for a weekly report", "Faster exports"], ["Okafor Dental"], [`The words: ${quoted}`]);
+      expect(shown("Okafor asked for a weekly report (labels: Okafor Dental)", names), quoted).toBe("[name] asked for a weekly report (labels: [name] [name])");
+      expect(articleNamesSomeone("Leave out what Okafor asked for.", names), quoted).toBe(true);
+    }
+    // What a sentence goes on to say after one is read as before.
+    const names = read(["Exports hold every row"], ["kiosk"], ["The words: clinics/okafor/export.ts. Exports hold every row, on a kiosk too."]);
+    expect(shown("Exports hold every row (labels: kiosk)", names)).toBe("Exports hold every row (labels: kiosk)");
+  });
+
+  it("takes out a customer made of plain words once a sentence writes it as a name, on a label in any case", () => {
+    for (const label of ["First Round", "first round"]) {
+      const names = read(["Faster exports for First Round"], [label]);
+      expect(shown(`Faster exports for First Round (labels: ${label})`, names), label).toBe("Faster exports for [name] [name] (labels: [name] [name])");
+      expect(articleNamesSomeone("Write about exports for First Round.", names), label).toBe(true);
+    }
+    // One no sentence writes that way is a plain label.
+    expect(alone("Faster exports", "First Round")).toBe("Faster exports (labels: First Round)");
+  });
+
+  it("reads a label in a script without capitals by whether a title writes it", () => {
+    expect(alone("ログインの不具合を修正", "不具合", "山田")).toBe("ログインの不具合を修正 (labels: 不具合, [name])");
+    expect(alone("Faster exports", "山田太郎", "UI")).toBe("Faster exports (labels: [name], UI)");
+    expect(articleNamesSomeone("山田の依頼は入れない", read(["Faster exports"], ["山田"]))).toBe(true);
+  });
+
   it("lets a learning quote a plain label, and never a name a label holds", () => {
     const names = read(["Exports for Okafor Dental are faster"], ["Backend", "Mobile App", "customer:okafor", "priya"]);
     for (const rule of ["Leave out pull requests labelled Backend.", "Leave out what is labelled Mobile App.", "Mobile changes stay out.", "App changes go in.", "Write about exports."]) expect(articleNamesSomeone(rule, names), rule).toBe(false);

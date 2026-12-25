@@ -13,9 +13,12 @@ import { articleNames, said, withoutOwn, type ArticleNames } from "./articleText
  * - each word of a title in title case is read on its own, as a capital there says nothing;
  * - a label's word stays when it is a plain word, or a title or a sentence writes it in lower case.
  *   Otherwise it may name someone, so it goes in any case, wherever it is, and no learning may hold
- *   it.
+ *   it. So does a name made of plain words that a sentence writes as one ("exports for First Round");
+ * - a path, a handle or a key ("clinics/okafor-dental/export.ts") writes everything in lower case, a
+ *   customer too, so it proves no word plain.
  *
- * A net, as the rest is: a name a title only ever writes in lower case still goes through. Pure.
+ * A net, as the rest is: a name a title only ever writes in lower case still goes through, and in a
+ * script without capitals one that a title writes. Pure.
  */
 
 /** Words that open or make up titles and labels and name nobody. Not ones that are names too, such as mark, grant or page. */
@@ -58,8 +61,18 @@ const PLAIN_SAID = `Here are plain words such as ${PLAIN.join(", ")}.`;
 
 const WORD = /\p{L}[\p{L}\p{M}]*(?:['’]\p{L}[\p{L}\p{M}]*)*/gu;
 const wordsIn = (text: string): string[] => text.match(WORD) ?? [];
+/** A word as it is compared, without a possessive's ending, as the text is read when names are taken out ("Priya's" as "priya"). */
+const folded = (w: string): string => foldWord(w.replace(/['’]s$/iu, ""));
+/** Written in a script without capitals, where case says nothing of names. */
+const caseless = (w: string) => w.toLowerCase() === w.toUpperCase();
 /** A short word all in capitals is an acronym ("UI", "SEO"): it says nothing of names, as in ./articleText.ts. */
-const isAcronym = (w: string) => w.length <= 4 && w === w.toUpperCase();
+const isAcronym = (w: string) => w.length <= 4 && w === w.toUpperCase() && !caseless(w);
+
+/** Two words joined with no space, as in a path, a handle or a key. */
+const JOINT = /[\p{L}\p{N}][/_@.:#+][\p{L}\p{N}]/u;
+/** The text without its joined tokens, each one's closing punctuation kept: all of them, or those with no capital, which could only say that a name is a plain word. */
+const withoutJoined = (text: string, which: "all" | "lower"): string =>
+  text.replace(/\S+/gu, (t) => (JOINT.test(t) && (which === "all" || t === t.toLowerCase()) ? (/[.!?:;]*$/u.exec(t)?.[0] ?? "") : t));
 
 /** Whether a title has a capital on each of its longer words, so none of them says it is a name. */
 function inTitleCase(title: string): boolean {
@@ -85,14 +98,18 @@ export function pullNames(pulls: readonly PullWords[], terms: readonly string[])
   const labels = pulls.flatMap((p) => p.labels);
   // Each word as a sentence of its own, where a capital proves nothing.
   const alone = (title: string) => wordsIn(withoutOwn(title, ours)).join(". ");
-  const names = articleNames([PLAIN_SAID, ...texts, ...titles.map((t) => said("title", inTitleCase(t) ? alone(t) : t))].filter(Boolean), terms, []);
-  const lower = new Set([...titles, ...texts].flatMap(wordsIn).filter((w) => w === w.toLowerCase()).map(foldWord));
-  const isName = (f: string) => names.named.cap.has(f) || !(PLAIN_WORDS.has(f) || isPlainWord(f) || lower.has(f));
-  const namesOn = (label: string) =>
-    wordsIn(withoutOwn(label, ours))
-      .filter((w) => !isAcronym(w))
-      .map(foldWord)
-      .filter(isName);
+  const names = articleNames([PLAIN_SAID, ...[...texts, ...titles.map((t) => said("title", inTitleCase(t) ? alone(t) : t))].map((t) => withoutJoined(t, "lower"))].filter(Boolean), terms, []);
+  const written = [...titles, ...texts].map((t) => withoutJoined(t, "all").normalize("NFC"));
+  const lower = new Set(written.flatMap(wordsIn).filter((w) => w === w.toLowerCase()).map(folded));
+  // A script without capitals is often one without spaces, so a word is looked for inside what is written.
+  const isPlain = (w: string) => PLAIN_WORDS.has(folded(w)) || isPlainWord(folded(w)) || lower.has(folded(w)) || (caseless(w) && written.some((t) => t.includes(w.normalize("NFC"))));
+  /** The names of plain words that the titles and sentences write ("first round"). */
+  const phrases = [...names.named.cap].filter((c) => c.includes(" "));
+  const namesOn = (label: string) => {
+    const words = wordsIn(withoutOwn(label, ours));
+    const whole = ` ${words.map(folded).join(" ")} `;
+    return [...words.filter((w) => !isAcronym(w) && (names.named.cap.has(folded(w)) || !isPlain(w))).map(folded), ...phrases.filter((p) => whole.includes(` ${p} `))];
+  };
   const plain = labels.map((l) => l.trim()).filter((l) => wordsIn(l).length > 1 && !namesOn(l).length);
   return { ...names, named: { ...names.named, any: new Set(labels.flatMap(namesOn)) }, own: [...new Set([...names.own, ...plain])].sort((a, b) => b.length - a.length) };
 }

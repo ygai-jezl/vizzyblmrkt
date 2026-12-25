@@ -8,8 +8,8 @@ import { setBlogOutline } from "@/lib/tenant/workspaceContent";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BlogBriefSchema, ContentPlanSchema, OUTLINE_FORMATS, type BlogBrief, type BlogOutline, type ContentPlan } from "@/lib/types/contentPlan";
-import { isFreshOutline, keepOutline, makeOutline, numbered, OUTLINE_MS, outlineOn, outlinePrompt, readOutline } from "./articleOutline";
-import { evidenceItems, keptEvidence, OWN_NOTE } from "./outlineEvidence";
+import { keepOutline, makeOutline, numbered, OUTLINE_MS, outlineOn, outlinePrompt, readOutline } from "./articleOutline";
+import { evidenceItems, isFreshOutline, keptEvidence, OWN_NOTE } from "./outlineEvidence";
 import { textMark } from "./brief";
 
 /** An article's outline (CREATE_BLOG_OUTLINE_ENABLED), for a made up physio clinic's booking app. */

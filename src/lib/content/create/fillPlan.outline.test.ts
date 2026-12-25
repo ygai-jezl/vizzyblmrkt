@@ -4,6 +4,9 @@ vi.mock("./activeBrandVoice", () => ({ activeBrandVoiceText: vi.fn(async () => n
 vi.mock("@/lib/content/blog/pageActions", () => ({ syncPlanPageSoftly: vi.fn(async () => undefined) }));
 vi.mock("@/lib/content/blog/liveWatchWake", () => ({ wakeLiveWatch: vi.fn(async () => undefined) }));
 
+const templates = vi.hoisted(() => ({ getTemplate: vi.fn(async (): Promise<unknown> => null) }));
+vi.mock("@/lib/tenant/workspaceContent", async (original) => ({ ...(await original<typeof import("@/lib/tenant/workspaceContent")>()), ...templates }));
+
 import { fillPlanNode, type FillDeps } from "./fillPlan";
 import type { GenerateNodeInput } from "./generateNode";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -93,13 +96,21 @@ describe("the outline an article is written from", () => {
     }
   });
 
-  it("is none with the switch off, for a brand not granted, for a template's skeleton or a piece that isn't a blog hub", async () => {
+  it("is none with the switch off, for a brand not granted, or for a piece that isn't a blog hub", async () => {
     vi.stubEnv("CREATE_BLOG_OUTLINE_ENABLED", "false");
     expect((await write({ outline: outline() })).told).toBeUndefined();
     vi.stubEnv("CREATE_BLOG_OUTLINE_ENABLED", "true");
     expect((await write({ outline: outline() }, { outline: { canUse: async () => false, make } })).told).toBeUndefined();
     expect((await write({ outline: outline() }, {}, sampleHub({ body: "", channel: "newsletter" }))).told).toBeUndefined();
-    db.seed("workspaces/ws1/templates", "tpl_1", { id: "tpl_1", tenantId: "ten_A", workspaceId: "ws1", name: "T", channel: "blog", body: "# {{topic}}", placeholders: [], createdAt: BEFORE, updatedAt: BEFORE });
+    // The control: with nothing in the way, the same outline is followed.
+    expect((await write({ outline: outline() })).told).toEqual(outline());
+    expect(make).not.toHaveBeenCalled();
+  });
+
+  it("is none for an article that fills a template's skeleton, whose words set its sections", async () => {
+    templates.getTemplate.mockResolvedValueOnce({ id: "tpl_1", channel: "blog", body: "# {{topic}}" });
+    expect((await write({ outline: outline() }, {}, sampleHub({ body: "", templateId: "tpl_1" }))).told).toBeUndefined();
+    expect(generate.mock.calls.at(-1)![0].skeletonBody).toBe("# {{topic}}");
     expect(make).not.toHaveBeenCalled();
   });
 });

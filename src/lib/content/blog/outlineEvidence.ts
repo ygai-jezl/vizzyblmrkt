@@ -56,6 +56,20 @@ export function keptEvidence(evidence: readonly OutlineEvidence[], items: readon
   });
 }
 
+/**
+ * Whether the brief's outline still speaks for the brief: a person's always does, until they make it
+ * again; the model's only while nothing was researched after it, since research can change the
+ * sources it points to.
+ */
+export function isFreshOutline(brief: Pick<BlogBrief, "outline" | "researchedAt">): boolean {
+  const outline = brief.outline;
+  if (!outline) return false;
+  if (outline.by === "person" || !brief.researchedAt) return true;
+  const made = Date.parse(outline.at);
+  const researched = Date.parse(brief.researchedAt);
+  return Number.isFinite(made) && (!Number.isFinite(researched) || made >= researched);
+}
+
 /** What each format is, for the maker's prompt and the writer's block: the same words in both. */
 export const FORMAT_MEANS: Record<OutlineFormat, string> = {
   how_to: "the steps to do one thing, in order",

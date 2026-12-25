@@ -67,20 +67,6 @@ export async function outlineOn(ctx: TenantContext, deps: Pick<OutlineDeps, "can
   return isBlogOutlineEnabled() && (await (deps.canUse ?? ((c) => brandCanUse(c, "article_outline")))(ctx).catch(() => false));
 }
 
-/**
- * Whether the brief's outline still speaks for the brief: a person's always does, until they make it
- * again; the model's only while nothing was researched after it, since research can change the
- * sources it points to.
- */
-export function isFreshOutline(brief: Pick<BlogBrief, "outline" | "researchedAt">): boolean {
-  const outline = brief.outline;
-  if (!outline) return false;
-  if (outline.by === "person" || !brief.researchedAt) return true;
-  const made = Date.parse(outline.at);
-  const researched = Date.parse(brief.researchedAt);
-  return Number.isFinite(made) && (!Number.isFinite(researched) || made >= researched);
-}
-
 /** The content plan's kind of page as a format to start from; a tool, a video, a refresh and a combine say nothing about one. */
 const FORMAT_OF_KIND: Partial<Record<PageKind, OutlineFormat>> = { guide: "guide", list: "list", comparison: "comparison", news: "news" };
 

@@ -312,6 +312,13 @@ describe("the add page's form", () => {
     expect(html).toContain("Up to 4,000 characters. Put a command in `backticks` to show it as code.");
   });
 
+  it("suggests the kind the team keeps setting for the brand the task starts with, and not another brand's", () => {
+    const kindHabits = { ten_lumen: { brand: { picked: "used", times: 4, of: 5 } }, "ten_lumen-eu": {} } as const;
+    const drawn = (defaultBrandId: string) => renderToStaticMarkup(createElement(TaskForm, { screen: { ...screen, kindHabits, defaultBrandId } }));
+    expect(drawn("ten_lumen")).toContain("Suggested: Used. Your team picked it for 4 of the last 5 tasks like this.");
+    expect(drawn("ten_lumen-eu")).toContain("Suggested: Moves a number. It is for the brand, so the win is a number that moves for the brand.");
+  });
+
   it("says nothing about code in the description for a brand with no repo", () => {
     const html = renderToStaticMarkup(createElement(TaskForm, { screen: { ...screen, defaultBrandId: "ten_lumen-eu" } }));
     expect(html).toContain("Up to 4,000 characters.");

@@ -50,7 +50,7 @@ export interface SuggestionFill {
 
 export interface TaskFormProps {
   /** `name`: the organisation's, for who sees a whole business task added from the weekly retro. */
-  screen: Pick<AddScreen, "nextRef" | "defaultBrandId" | "options" | "multiBrand" | "oneBrand" | "sessionBrand" | "ideaWords"> & { name?: string };
+  screen: Pick<AddScreen, "nextRef" | "defaultBrandId" | "options" | "multiBrand" | "oneBrand" | "sessionBrand" | "ideaWords" | "kindHabits"> & { name?: string };
   suggestion?: SuggestionFill | null;
   /** Where Cancel goes: the list, or Review for Edit then add. */
   cancelHref?: string;
@@ -115,9 +115,11 @@ function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", 
   const brand = measureBrandOf(options.brands, brandId, screen.oneBrand);
   const zoneBrand = brand ?? options.brands.find((b) => b.id === screen.sessionBrand.id) ?? options.brands[0];
   const repos = brand ? brand.repos : options.brands.flatMap((b) => b.repos);
+  // What the team keeps setting, for the brand picked, or for a whole business task the one the person works in.
+  const habits = screen.kindHabits?.[brandId ?? screen.sessionBrand.id];
   const rule = useMemo(
-    () => suggestMeasureKind({ title, description, stage, brandId, typedLinks: typed, oneBrand: screen.oneBrand, ideaWords: screen.ideaWords }),
-    [title, description, stage, brandId, typed, screen.oneBrand, screen.ideaWords],
+    () => suggestMeasureKind({ title, description, stage, brandId, typedLinks: typed, oneBrand: screen.oneBrand, ideaWords: screen.ideaWords, habits }),
+    [title, description, stage, brandId, typed, screen.oneBrand, screen.ideaWords, habits],
   );
   const proposed = suggestion?.proposed ?? rule;
   const checkInput = checkInputOf(check, zoneBrand?.today ?? "");

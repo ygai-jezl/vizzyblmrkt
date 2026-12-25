@@ -261,7 +261,7 @@ describe("a closed week, every block of screen 6", () => {
     const fake = new FakeFirestore();
     seedWeek(fake, W, copy());
     const d = dataOf(await open(fake));
-    expect(d.groups.map((g) => g.label.replace(/\d+/, "N"))).toEqual(["By counting, N lines", "Own, N more lines", "Gap, N lines", "None, N lines", "Fleet only, N lines"]);
+    expect(d.groups.map((g) => g.label.replace(/\d+/, "N"))).toEqual(["By counting, N line", "Own, N more lines", "Gap, N lines", "None, N lines", "Fleet only, N lines"]);
     expect(d.groups[4]).toMatchObject({ label: "Fleet only, 0 lines", note: "None yet", lines: [] });
     const sendTime = d.groups[2]!.lines.find((l) => l.label === "Send time")!;
     expect(sendTime).toEqual({ label: "Send time", cells: [{ v: "17", tone: "plain" }, { v: "0", tone: "plain" }], span: "Should learn, not yet" });

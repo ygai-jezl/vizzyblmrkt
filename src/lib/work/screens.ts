@@ -9,7 +9,9 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { teamMemberNames } from "@/lib/team/names";
 import type { Region } from "@/lib/types/tenant";
-import { isWorkDeliveryEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkKindLearningOn, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
+import { kindBrandOf, kindHabits } from "./kindHabits";
+import type { KindHabits } from "./measureKind";
 import { buildFacts, copyDocId, ownRepo } from "./delivery/copy";
 import { deliveryView, deliveryWorkFacts, type DeliveryCopyFacts, type DeliveryView } from "./delivery/view";
 import { DELIVERY_WORDS, permissionLine } from "./delivery/words";
@@ -334,11 +336,19 @@ export interface AddScreen extends WorkChrome {
   /** The brand a new task starts tagged with: the session brand. */
   defaultBrandId: string;
   options: FormOptions;
+  /** The kinds of win each brand's team keeps setting over the rule, by brand id (WORK_KIND_LEARNING_ENABLED). Missing while the switch is off. */
+  kindHabits?: Record<string, KindHabits>;
 }
 
 export async function addScreen(scope: WorkScope, deps: WorkDeps = {}): Promise<AddScreen> {
-  const [nextRef, options] = await Promise.all([peekWorkRefs(scope.organisationId, deps.controlDb), formOptions(scope, deps)]);
-  return { ...chromeOf(scope), nextRef, defaultBrandId: scope.session.id, options };
+  const [nextRef, options, habits] = await Promise.all([peekWorkRefs(scope.organisationId, deps.controlDb), formOptions(scope, deps), isWorkKindLearningOn() ? kindHabitsByBrand(scope, deps) : undefined]);
+  return { ...chromeOf(scope), nextRef, defaultBrandId: scope.session.id, options, ...(habits ? { kindHabits: habits } : {}) };
+}
+
+/** What each brand's team keeps setting, for every brand the add page offers and the one the person works in, which a whole business task is suggested from. */
+async function kindHabitsByBrand(scope: WorkScope, deps: WorkDeps): Promise<Record<string, KindHabits>> {
+  const brands = [...new Map([scope.session, ...brandChoices(scope).brands].map((b) => [b.id, b])).values()];
+  return Object.fromEntries(await mapLimit(brands, 6, async (b) => [b.id, await kindHabits(b, deps)] as const));
 }
 
 /** Edit then add (from Review): the add page filled with Vizzy's suggestion. */
@@ -425,6 +435,8 @@ export interface TaskScreen extends WorkChrome {
   brandChoices: Array<{ id: string; name: string }>;
   /** The brand a measure counts for, and its connected products. */
   measureBrand: { id: string; name: string; products: ProductOption[] } | null;
+  /** The kinds of win the task's brand's team keeps setting over the rule (WORK_KIND_LEARNING_ENABLED). Missing while the switch is off. */
+  kindHabits?: KindHabits;
   /** Make it an idea: the New idea page, filled in, when the idea would be in the session brand. */
   makeIdeaHref: string | null;
   /** The part of the measure a due measure's check asks about, in words. */
@@ -562,7 +574,7 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
   const current = [task.measure, task.measure && task.measure.kind !== "done" ? task.measure.then : null].find((p) => p && p.kind === "moves");
   // The delivery line's summary is on the page only while its switch is on (viewOf).
   const summary = isWorkDeliveryEnabled() ? page.delivery : null;
-  const [names, options, suggested, draftedDecision, agents, copy, retroCheck] = await Promise.all([
+  const [names, options, suggested, draftedDecision, agents, copy, retroCheck, habits] = await Promise.all([
     ideaNames(scope, ideasOf(task), deps),
     formOptions(scope, deps, { self: task, current: current && current.kind === "moves" ? current.meaning : null }),
     suggestedOf(scope, task, deps),
@@ -570,6 +582,7 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
     taskAgentsFor(scope, page, deps, { drafts: opts.agentDrafts === true, skipDraft: opts.decisionDraft ?? null }),
     summary ? deliveryCopyOf(deps) : Promise.resolve(null),
     retroCheckLine(scope, task, deps),
+    isWorkKindLearningOn() ? kindHabits(kindBrandOf(scope, task.brandId), deps) : undefined,
   ]);
   // The repo and commit this copy runs are for owners and admins only.
   const admin = scope.owner || scope.canDelete;
@@ -593,6 +606,7 @@ async function readTaskScreen(scope: WorkScope, ref: number, deps: WorkDeps, opt
     options,
     brandChoices: sameRegion.map((b) => ({ id: b.id, name: b.name })),
     measureBrand: brand ? { id: brand.id, name: brand.name, products: product } : null,
+    ...(habits ? { kindHabits: habits } : {}),
     makeIdeaHref: canIdea && task.ideaId === null ? `/admin/launches/new?name=${encodeURIComponent(task.title)}&task=${task.ref}` : null,
     checkPartLine: part ? partLine(part, { connection: (id) => product.find((p) => p.id === id)?.name, event }) : null,
     afterRef: page.checkTask && "ref" in page.checkTask ? page.checkTask.ref : null,

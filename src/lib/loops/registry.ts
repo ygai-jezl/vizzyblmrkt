@@ -502,9 +502,9 @@ export const LOOPS = {
     "Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.",
   ),
   work_ship_path: own("work_ship_path", "Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next."),
-  work_measure_kind: gap(
-    "With picks kept, the kind of win your team set is kept beside the one suggested and the rule that suggested it, but the rule goes on suggesting the same kind.",
-    PICKS_NEXT,
+  work_measure_kind: counted(
+    "WORK_KIND_LEARNING_ENABLED",
+    "The kind of win your team set for 4 of the last 5 tasks a rule matched, over 3 days or more, is suggested in place of the rule's own, with that count beside it.",
   ),
   investor_quiet: gap(
     "With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.",

@@ -28,6 +28,8 @@ export const LOOP_SWITCHES = {
   ANGLE_LEARNING_ENABLED: () => process.env.ANGLE_LEARNING_ENABLED === "true",
   /** Work draft learning (Work task 55): learnings from how a team changes the tasks Vizzy suggests and the Log notes it drafts before adding or saving them, kept as versions. */
   WORK_DRAFT_LEARNING_ENABLED: () => process.env.WORK_DRAFT_LEARNING_ENABLED === "true",
+  /** Kind of win learning (Work task 54): the kind of win a team keeps setting for tasks like this one is suggested, counted from its own choices. */
+  WORK_KIND_LEARNING_ENABLED: () => process.env.WORK_KIND_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

@@ -207,7 +207,9 @@ describe("the learning registry", () => {
     // what a person chose through the same learner (Work task 54). Nothing is fleet only yet.
     // The ones that count what a team picks keep no version, so they name a switch alone (ADR-0054).
     const byCounting = LINES.flatMap(([k, d]) => ("counted" in d ? [[k, d.counted]] : []));
-    expect(Object.fromEntries(byCounting)).toEqual({});
+    expect(Object.fromEntries(byCounting)).toEqual({
+      work_measure_kind: { switch: "WORK_KIND_LEARNING_ENABLED", learner: "picks" },
+    });
     const learning = LINES.filter(([, d]) => "loop" in d).map(([k]) => k);
     expect(LINES.filter(([, d]) => decisionKind(d) === "learns")).toHaveLength(learning.length + byCounting.length);
     const fromEdits = ["blog_write", "content_angle", "raise_intro", "vizzy_chat", "whats_new", "whats_new_pulls"];
@@ -275,10 +277,10 @@ describe("the learning registry", () => {
     }
   });
 
-  it("has the image style, intro, article, What's new, What's new picks, angle and Work draft learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
+  it("has the image style, intro, article, What's new, What's new picks, angle, Work draft and kind of win learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
     // The image style loop (step 4) adds the first switch. LOOPS_ENABLED is the platform's switch,
     // never a loop's own, so it is not here (src/lib/loops/flags.test.ts).
-    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]);
+    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "WORK_KIND_LEARNING_ENABLED"]);
     const files = sourceFiles("src", ROOT);
     // The scan sees the source, in the same repo relative form as SWITCHES_FILE.
     expect(files).toContain(SWITCHES_FILE);

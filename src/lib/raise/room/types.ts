@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RoomChatSettingsReadSchema } from "./chat/types";
+import { RoomStorySchema } from "./story/types";
 import { withoutEmailsOrLinks } from "@/lib/content/withoutEmailsOrLinks";
 
 /**
@@ -364,6 +365,8 @@ export const RoomDocSchema = z.object({
     .optional(),
   /** Ask the room's settings (ROOM_CHAT_ENABLED): on, the brand map lines it may use, the hand off's name. */
   chat: RoomChatSettingsReadSchema.optional().catch(undefined),
+  /** Your story (RAISE_ROOM_STORY_ENABLED), above the files on every investor's page. One that doesn't read is left out, never the room. */
+  story: RoomStorySchema.optional().catch(undefined),
   updatedAt: z.string(),
 });
 export type RoomDoc = z.infer<typeof RoomDocSchema>;

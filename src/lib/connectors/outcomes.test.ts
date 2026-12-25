@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import { articlePageKey } from "@/lib/content/blog/freshnessPages";
-import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
+import { freshCollect, type ConnectionGrant, type DataConnection } from "@/lib/types/dataConnection";
 import type { LiveAnswer } from "./live";
 import { allConnectors } from "./catalog";
 import { healthyAt } from "./health";
 import { OUTCOME_KINDS, OUTCOMES } from "@/lib/metrics/outcomes";
-import { hostOfAccount, liveCoverage, pageJoiner, readOutcomes, type OutcomeDeps } from "./outcomes";
+import { coverageOf, hostOfAccount, liveCoverage, pageJoiner, readOutcomes, type OutcomeDeps } from "./outcomes";
 import { PLANNING } from "./testing/signals";
 
 // How it went's reads (STRATEGY_RESULTS_ENABLED): the real readByUse over made-up connections, with
@@ -228,6 +228,27 @@ describe("readOutcomes", () => {
     expect(r.coverage.find((c) => c.kind === "search")!.state).toBe("not_connected");
     expect(r.coverage.find((c) => c.kind === "key_actions")).toMatchObject({ state: "not_shared", connectionId: "dcn_ffffffffffffffffffff" });
     expect((await liveCoverage(B, { db, catalog: allConnectors })).find((c) => c.kind === "search")).toMatchObject({ state: "measured", connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa" });
+  });
+});
+
+describe("coverageOf", () => {
+  const conn = (over: Partial<DataConnection> = {}) =>
+    ({ id: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: "cloudflare", status: "connected", account: "zone_1", grants: PLANNING, createdAt: "2026-11-01T10:00:00.000Z", health: healthyAt(NOW), pausedAt: null, secrets: { apiToken: "sealed" }, ...over }) as unknown as DataConnection;
+
+  it("says a tool isn't working while its last call failed or its calls are paused, as the screens do", () => {
+    expect(coverageOf(conn(), NOW)).not.toHaveProperty("working");
+    const failing = { ...healthyAt(NOW), state: "check" as const, failures: 1 };
+    expect(coverageOf(conn({ health: failing }), NOW)).toMatchObject({ working: false });
+    // Paused by an admin, or for an hour after 5 failures: once that hour ends, its last call still failed.
+    expect(coverageOf(conn({ pausedAt: "2026-12-01T10:00:00.000Z" }), NOW)).toMatchObject({ working: false });
+    const paused = { ...failing, state: "paused" as const, failures: 5, pausedUntil: "2026-12-02T10:30:00.000Z" };
+    expect(coverageOf(conn({ health: paused }), NOW)).toMatchObject({ working: false });
+    expect(coverageOf(conn({ health: paused }), new Date("2026-12-02T11:00:00.000Z"))).toMatchObject({ working: false });
+    expect(coverageOf(conn({ health: healthyAt(NOW) }), new Date("2026-12-02T11:00:00.000Z"))).not.toHaveProperty("working");
+  });
+
+  it("never carries a connection's secrets", () => {
+    expect(JSON.stringify(coverageOf(conn(), NOW))).not.toContain("sealed");
   });
 });
 

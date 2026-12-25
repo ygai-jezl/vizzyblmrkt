@@ -120,7 +120,7 @@ export const EVIDENCE_ITEMS: Readonly<Record<EvidenceKey, EvidenceItem>> = {
 };
 
 /** Numbers that stand in for an item without showing it: offered, never enough to count it as held. */
-const STAND_INS: ReadonlySet<MeasureKey> = new Set(["productUsers"]);
+export const STAND_INS: ReadonlySet<MeasureKey> = new Set(["productUsers"]);
 
 /** One item a slide wants. */
 export interface Want {
@@ -281,7 +281,7 @@ export function meetsMonths(outline: OutlineId | undefined, section: SectionKey,
 const fromTool = (key: MeasureKey) => connectedSource(measureOf(key)) !== null && ownSource(measureOf(key)) === null;
 
 /** The connection that gives a tool's number, read or readable. */
-const connectionOf = (a: AvailableMeasure): string | undefined => (a.value.source.kind === "connected" ? a.value.source.connectionId : a.coverage?.state === "measured" ? a.coverage.connectionId : undefined);
+export const connectionOf = (a: AvailableMeasure): string | undefined => (a.value.source.kind === "connected" ? a.value.source.connectionId : a.coverage?.state === "measured" ? a.coverage.connectionId : undefined);
 
 /**
  * One tool a kind, so nothing counts twice: of the tool numbers held for an item, only those of the

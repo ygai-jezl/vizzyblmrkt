@@ -63,10 +63,12 @@ function refLine(text: string, refOf: ReadonlyMap<string, string>): string {
 /**
  * The word said right after a number's figure: the block's own, else the registry's for what it
  * counts, as an older deck's blocks kept none. Without one the model reached for the block's name
- * ("13 Total sign-ups"). A share, a change, an amount or a typed number has none. A figure of 1 gets
- * the singular ("1 person"): a script's numbers are frozen, so the figure can't change under it. Pure.
+ * ("13 Total sign-ups"). A change, an amount or a typed number has none. A share is of its people
+ * ("3.1% of customers"), never that many of them. A figure of 1 gets the singular ("1 person"): a
+ * script's numbers are frozen, so the figure can't change under it. Pure.
  */
-export function scriptNounOf(b: Pick<MetricBlock, "noun" | "meaning" | "display">): string | null {
+export function scriptNounOf(b: Pick<MetricBlock, "noun" | "meaning" | "display"> & Partial<Pick<MetricBlock, "unit">>): string | null {
+  if (b.unit === "share") return b.noun ? `of ${b.noun}` : null;
   const one = (noun: string) => (b.display === "1" ? (ONE_OF[noun] ?? noun) : noun);
   if (b.noun) return one(b.noun);
   if (b.meaning === "typed") return null;

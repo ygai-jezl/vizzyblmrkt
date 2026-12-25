@@ -124,6 +124,17 @@ export const CHANGE_WORDS = {
   same: (month: string) => `Same as in the ${monthName(month)} update`,
 };
 
+/** What a refresh or an added number says, under Numbers, when it has no new figure to show or came from another tool. */
+export const NUMBER_NOTES = {
+  kept: (tool: string, what: string, day: string) => `${tool} couldn't be read, so ${what} keeps its ${day} figure.`,
+  /** The tool was read and gave none for a reason we can say (MONTH_NUMBER_WORDS). */
+  keptWhy: (why: string, day: string) => `${why}, so the update keeps its ${day} figure.`,
+  /** Reading by month was turned off (CONNECTOR_MONTHS_ENABLED). */
+  keptMonthsOff: (what: string, day: string) => `Reading by month is off here, so ${what} keeps its ${day} figure.`,
+  none: (why: string) => `${why}, so it has no figure.`,
+  moved: (name: string, to: string, from: string) => `${name} now comes from ${to}, as ${from} is no longer connected and shared with your team and Vizzy.`,
+} as const;
+
 /** Where an emailed number came from, as an investor reads it. */
 export const EMAIL_LABEL_WORDS = {
   tool: (tool: string, day: string) => `From ${tool}, ${day}`,

@@ -135,6 +135,7 @@ import { capLeftOutWords } from "@/lib/raise/docs/capPlaces";
 import { leftOutWords } from "@/lib/canvas/kinds/raiseUpdate";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
 import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, MONTH_NUMBER_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SCRIPT_WORDS, SLIDES_WORDS } from "@/lib/raise/docs/words";
+import { NUMBER_NOTES } from "@/lib/raise/updates/words";
 
 
 /**
@@ -443,8 +444,12 @@ function isAppMessage(message: string): boolean {
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov") || message === CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov")) return true;
-  // The same for a number one month gives, built from a made-up month: too few customers, and none given on a refresh.
-  if (message === MONTH_NUMBER_WORDS.leftOut(MONTH_NUMBER_WORDS.tooFew("Monthly customer churn", 10, "Oct 2026", 8)) || message === CHANGE_WARNINGS.keptWhy(MONTH_NUMBER_WORDS.none("ChartMogul", "monthly customer churn", "Nov 2026"), 2, "26 Nov")) return true;
+  // The same for a number one month gives, built from a made-up month: too few customers, too few a year before, and none given on a refresh.
+  const shares = [MONTH_NUMBER_WORDS.tooFew("Monthly customer churn", 10, "Oct 2026", 8), MONTH_NUMBER_WORDS.noneOrFewYearAgo("ChartMogul", "net revenue retention", "Oct 2026", 10)].map(MONTH_NUMBER_WORDS.leftOut);
+  if ([...shares, CHANGE_WARNINGS.keptWhy(MONTH_NUMBER_WORDS.none("ChartMogul", "monthly customer churn", "Nov 2026"), 2, "26 Nov")].includes(message)) return true;
+  // Two made-up tools' numbers on one deck, and a number that moved from one to the other, on a deck and an investor update.
+  if ([DECK_CHECK_WORDS.two_tools(["Stripe", "ChartMogul"]), CHANGE_WARNINGS.movedTool(2, "monthly recurring revenue", "ChartMogul", "Stripe")].includes(message)) return true;
+  if ([NUMBER_NOTES.kept("Stripe", "monthly recurring revenue", "26 Nov"), NUMBER_NOTES.moved("Monthly recurring revenue", "ChartMogul", "Stripe")].includes(message)) return true;
   // Save to Google Slides' lines built from a made-up version, chart count and font.
   if ([SLIDES_WORDS.saved(5), SLIDES_WORDS.chartsSome(1), SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"), SLIDES_WORDS.maybeMade("Acme pre-seed, version 5")].includes(message)) return true;
   // The data room's lines from the last check Drive answered, built with a made-up day.

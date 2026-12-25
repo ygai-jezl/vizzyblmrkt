@@ -136,9 +136,9 @@ export const MONEY_WORDS = {
 export const MONTH_NUMBER_WORDS = {
   tooFew: (what: string, need: number, month: string, had: number) => `${what} needs at least ${need} customers at the start of the month, and ${month} started with ${had}`,
   none: (tool: string, what: string, month: string) => `${tool} gave no ${what}${month ? ` for ${month}` : ""}`,
+  /** Net revenue retention, which has a floor of its own: which of the two it was isn't known here. */
+  noneOrFewYearAgo: (tool: string, what: string, month: string, need: number) => `${tool} gave no ${what}${month ? ` for ${month}` : ""}, or fewer than ${need} customers were paying a year before`,
   leftOut: (why: string) => `${why}, so it's left out.`,
-  /** Net revenue retention's own floor, said whenever a tool gives none. */
-  yearAgo: (need: number) => `It needs at least ${need} customers who were paying a year before.`,
 } as const;
 
 /** An outline slide's need when nothing else is missing there. */
@@ -343,6 +343,8 @@ export const CHECK_WORDS = {
   cumulative_chart: "This chart only ever goes up, so it reads as a running total. Show each week or month on its own.",
   chart_no_source: "This chart has no source line. Say where the numbers came from.",
   too_many_in_section: (n: number, section: string) => `${n} slides on ${section}. Keep it to 3 at most.`,
+  /** Two tools give the subscription numbers: a deck's check, and an investor update's. */
+  two_tools: (tools: readonly string[]) => `The subscription numbers here come from ${andList(tools)}, which can count customers and revenue differently. Check they agree, or show only one tool's.`,
   house_style: (found: string) => `Dashes or stock phrases: "${found}". Say it plainly.`,
   /** A deck in another language (RAISE_DECK_LANGUAGES_ENABLED): the checks that read English didn't run. */
   englishOnly: "Some checks only read English, so they didn't run on this deck: words that claim more than their number, and terms on the ask slide. Read those slides for both before you send it.",
@@ -600,6 +602,8 @@ export const STUDIO_WORDS = {
   saveFirst: "Save your changes first.",
   refreshed: (n: number) => `Numbers refreshed as version ${n}.`,
   upToDate: "Every number is up to date.",
+  /** A refresh that changed nothing because a number couldn't be brought up to date: the lines under it say which and why. */
+  nothingNew: "No number changed.",
   versionsTitle: "Versions",
   versionN: (n: number) => `Version ${n}`,
   byVizzy: "by Vizzy",
@@ -743,6 +747,8 @@ export const CHAT_WORDS = {
   /** RAISE_NUMBERS_ENABLED: an item the readers expect that the draft couldn't show, what to do, and its link. */
   missingItem: (label: string, says: string, link?: string) => `Missing: ${label}.${says ? ` ${says}` : ""}${link ? ` (${link})` : ""}`,
   upToDate: "Every number is up to date, so no new version was saved.",
+  /** The same, when a number couldn't be brought up to date: the warnings say which and why. */
+  nothingNew: "No number changed, so no new version was saved.",
   /** RAISE_DECK_LANGUAGES_ENABLED: a language the brand doesn't offer, with the ones it does. */
   languagesOffered: (names: readonly string[]) => `decks here can be in ${orList(names)}. An admin adds another language in Settings › General › Languages`,
   cta: "Open deck",
@@ -766,6 +772,8 @@ export const CHANGE_WARNINGS = {
   keptWhy: (why: string, n: number | string, day: string | number) => `${why}, so slide ${n} keeps its ${day} figure.`,
   /** The same, for a number read from a tool's month rows after they are turned off (CONNECTOR_MONTHS_ENABLED). */
   keptMonthsOff: (n: number | string, day: string | number) => `Reading by month is off here, so slide ${n} keeps its ${day} figure.`,
+  /** A refresh whose tool is gone, filled by the other tool that gives the number. */
+  movedTool: (n: number | string, what: string, to: string, from: string) => `Slide ${n}'s ${what} now comes from ${to}, as ${from} is no longer connected and shared with your team and Vizzy.`,
   addOutline: (n: number) => `I couldn't write slide ${n} just now, so it says what goes there.`,
   emptyNotes: (n: number) => `I couldn't write new notes for slide ${n} just now, so they are as they were.`,
 } as const;
@@ -813,6 +821,8 @@ export const OP_ISSUES = {
 
 // ----- What investors and lenders look for, and asking for the rest (RAISE_NUMBERS_ENABLED) -------
 
+/** "Stripe", "Stripe and ChartMogul", "A, B and C". */
+export const andList = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 /** "Stripe", "Google Analytics or Cloudflare", "A, B or C". */
 export const orList = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
 

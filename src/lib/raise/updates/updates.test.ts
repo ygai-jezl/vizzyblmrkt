@@ -7,15 +7,23 @@ import type { EmailJob } from "@/lib/types/emailJob";
 import type { Tenant } from "@/lib/types/tenant";
 import { syncSignupToAudience, syncSignupToWeekly } from "@/lib/mailchimp";
 import { countRaiseDocs, createRaiseDoc, listRaiseDocs } from "@/lib/raise/docs/store";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { CHARTMOGUL_CONNECTION, besideStripe, chartmogulCatalog, chartmogulLive, disconnected, madeUpChartMogul, seedChartMogul } from "@/lib/connectors/testing/chartmogul";
+import { STRIPE_CONNECTION, seedStripe } from "@/lib/connectors/testing/stripeMonths";
+import { fillBlock, metricReader } from "@/lib/raise/docs/metrics";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
+import type { MetricBlock } from "@/lib/raise/docs/types";
+import { refreshFromRequest, saveFromRequest } from "./adminApi";
 import { termsIn, updateChecks } from "./checks";
 import { draftUpdate, updateMonth, wordsFromAnswer } from "./draft";
 import { LIST_ID, findList, listPeople, setUpList } from "./list";
 import { changeWords, emailLabel, withWas } from "./numberText";
+import { draftNumbers, refreshNumbers } from "./numbers";
 import { renderUpdateEmail, updateBodyHtml } from "./render";
 import { previewHash, processRaiseUpdateJob, sendTestUpdate, sendUpdate } from "./send";
 import { createUpdate, deleteUpdate, lastSentOf, listAllUpdates, markSent, readUpdate, saveUpdate, type NewUpdate } from "./store";
 import type { RaiseUpdate, Sent } from "./types";
+import { NUMBER_NOTES } from "./words";
 
 // Investor updates (RAISE_UPDATES_ENABLED): the store beside the decks, the checks that stop Send,
 // the frozen copy, who it goes to, the email jobs and the list's launch. Made up people only.
@@ -139,6 +147,99 @@ describe("checks", () => {
     const c = updateChecks(u({ numbers: [{ block: typed }, { block: block({ id: "mb_nullnull", value: null, display: "" }) }] }), ready, NOW);
     expect(c.warnings).toEqual(["Runway was typed 56 days ago. Check it's current."]);
     expect(c.blocks).toEqual(["Sign-ups to your launches has no figure. Refresh it, or remove it."]);
+  });
+
+  it("warns when two tools give the subscription numbers, in the deck check's words, and never stops Send for it", () => {
+    const customers = block({ id: "mb_customer", meaning: "payingCustomers", grain: "total", weeks: undefined, name: "Paying customers", value: 74, display: "74", source: { kind: "connected", connector: "ChartMogul" } });
+    const c = updateChecks(u({ numbers: [{ block: mrr(6200) }, { block: customers }] }), ready, NOW);
+    expect(c.warnings).toEqual(["The subscription numbers here come from Stripe and ChartMogul, which can count customers and revenue differently. Check they agree, or show only one tool's."]);
+    expect(c.blocks).toEqual([]);
+    const payments = block({ ...customers, id: "mb_payments", meaning: "monthlyRevenue", name: "Payments" });
+    expect(updateChecks(u({ numbers: [{ block: mrr(6200) }, { block: payments }] }), ready, NOW).warnings).toEqual([]);
+  });
+});
+
+describe("numbers from a subscriptions tool (ChartMogul)", () => {
+  const LATER = new Date("2026-12-10T10:00:00.000Z");
+  beforeEach(async () => {
+    for (const k of ["RAISE_NUMBERS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MONTHS_ENABLED"]) vi.stubEnv(k, "true");
+    await seedChartMogul(ACME, db);
+  });
+  const metrics = (now: Date, over: Parameters<typeof madeUpChartMogul>[0] = {}) => ({ weekly: async () => [], launches: async () => [], catalog: chartmogulCatalog, live: chartmogulLive(madeUpChartMogul(over), now) });
+  const reader = (now = NOW, over: Parameters<typeof madeUpChartMogul>[0] = {}) => metricReader(ACME, { db, now: () => now, ...metrics(now, over) });
+  const both = (now = NOW, over: Parameters<typeof besideStripe>[1] = {}) => metricReader(ACME, { db, now: () => now, weekly: async () => [], launches: async () => [], ...besideStripe(now, over) });
+  const churn = async (r = reader()) => (await fillBlock(r, { meaning: "customerChurn", grain: "total", connectionId: CHARTMOGUL_CONNECTION })).block;
+  const FEW = { first: "2026-06-01", customers: (i: number) => 1 + i };
+
+  it("a refresh takes the new month, and says why a number kept its figure", async () => {
+    const was = await churn();
+    expect(was).toMatchObject({ display: "3.1%", periodWords: "of 72 customers, Oct 2026" });
+    const next = await refreshNumbers(reader(LATER), [{ block: was }], null);
+    expect(next).toMatchObject({ changed: 1, warnings: [], numbers: [{ block: { id: was.id, display: "3.1%", periodWords: "of 73 customers, Nov 2026" } }] });
+    // Too few customers now, so the figure shown stays, with why.
+    const few = await refreshNumbers(reader(LATER, FEW), [{ block: was }], null);
+    expect(few.numbers[0]!.block).toEqual(was);
+    expect(few.warnings).toEqual(["Monthly customer churn needs at least 10 customers at the start of the month, and Nov 2026 started with 5, so the update keeps its 26 Nov figure."]);
+    // The tool can't be read, or reading by month is off.
+    const down = metricReader(ACME, { db, now: () => LATER, catalog: chartmogulCatalog, live: (async () => ({ ok: false, status: 409, error: "unavailable" })) as never });
+    expect((await refreshNumbers(down, [{ block: was }], null)).warnings).toEqual(["ChartMogul couldn't be read, so monthly customer churn keeps its 26 Nov figure."]);
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    const off = await refreshNumbers(reader(LATER), [{ block: was }], null);
+    expect(off).toMatchObject({ changed: 0, warnings: ["Reading by month is off here, so monthly customer churn keeps its 26 Nov figure."], numbers: [{ block: was }] });
+  });
+
+  it("a refresh moves a number to the tool that gives it now when its own is gone, and never compares the two", async () => {
+    await seedStripe(ACME, db);
+    const was = (await fillBlock(both(), { meaning: "mrr", grain: "total", connectionId: STRIPE_CONNECTION })).block;
+    expect(was).toMatchObject({ display: "£6,200", source: { connector: "Stripe" } });
+    const last = { month: "2026-10", numbers: [{ block: was }] };
+    // Failing is not gone: it keeps its figure.
+    expect(await refreshNumbers(both(NOW, { down: true }), [{ block: was }], last)).toMatchObject({ changed: 0, warnings: ["Stripe couldn't be read, so monthly recurring revenue keeps its 26 Nov figure."] });
+    await disconnected(ACME, db, STRIPE_CONNECTION);
+    const moved = await refreshNumbers(both(), [{ block: was }], last);
+    expect(moved.warnings).toEqual(["Monthly recurring revenue now comes from ChartMogul, as Stripe is no longer connected and shared with your team and Vizzy."]);
+    expect(moved).toMatchObject({ changed: 1, numbers: [{ block: { id: was.id, display: "£7,400", source: { connector: "ChartMogul" } } }] });
+    expect(moved.numbers[0]!.was).toBeUndefined();
+  });
+
+  it("a new draft never offers a number the last update already shows a second time, whatever tool or currency it was in", async () => {
+    const dollars = mrr(6200, { connectionId: "dcn_longgone" });
+    const shown = async (last: MetricBlock[]) => (await draftNumbers(reader(), { numbers: last.map((b) => ({ block: b })) })).map((b) => [b.meaning, b.display]);
+    expect(await shown([dollars])).toEqual([["mrr", "£7,400"], ["payingCustomers", "74"]]);
+    // Its tool couldn't be read: the kept figure stands alone, in its own currency.
+    const failing = metricReader(ACME, { db, now: () => NOW, weekly: async () => [], launches: async () => [], ...besideStripe(NOW, { down: true }) });
+    await seedStripe(ACME, db);
+    const kept = await draftNumbers(failing, { numbers: [{ block: mrr(6200, { connectionId: STRIPE_CONNECTION }) }] });
+    expect(kept.filter((b) => b.meaning === "mrr").map((b) => b.display)).toEqual(["$6,200"]);
+    // One launch's people and another's are two numbers.
+    const beta = block({ id: "mb_betabeta", meaning: "launchSignups", weeks: undefined, launchId: "cmp_beta", source: { kind: "typed" } });
+    expect((await draftNumbers(reader(), { numbers: [{ block: beta }] }, [])).map((b) => b.launchId)).toEqual(["cmp_beta"]);
+  });
+
+  it("answers a save and a refresh with why a number has no figure, and only when there is something to say", async () => {
+    const deps = (over: Parameters<typeof madeUpChartMogul>[0] = {}, now = NOW) => ({ db, now: () => now, loadTenant: async () => tenant, granted: async () => true, limited: async () => false, metrics: metrics(now, over) }) as never;
+    const u = await made({ numbers: [] });
+    const add = { baseVersion: u.version, numbers: ["customerChurn", "netRevenueRetention"].map((key) => ({ add: { key } })) };
+    const few = (await (await saveFromRequest(ACME, u.id, add, deps(FEW))).json()) as { warnings?: string[]; update: RaiseUpdate };
+    expect(few.update.numbers.map((n) => n.block.value)).toEqual([null, null]);
+    expect(few.warnings).toEqual([
+      "Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 4, so it has no figure.",
+      "ChartMogul gave no net revenue retention for Oct 2026, or fewer than 10 customers were paying a year before, so it has no figure.",
+    ]);
+    // A refresh once there are enough says nothing more, and fills both.
+    const fine = (await (await refreshFromRequest(ACME, u.id, { baseVersion: few.update.version }, deps())).json()) as { warnings?: string[]; update: RaiseUpdate };
+    expect(fine.update.numbers.map((n) => n.block.display)).toEqual(["3.1%", "108%"]);
+    expect(fine).not.toHaveProperty("warnings");
+    // And one that can't be read says so while the figure stays.
+    const kept = (await (await refreshFromRequest(ACME, u.id, { baseVersion: fine.update.version }, deps(FEW, LATER))).json()) as { warnings?: string[]; update: RaiseUpdate };
+    expect(kept.update.numbers.map((n) => n.block.display)).toEqual(["3.1%", "108%"]);
+    expect(kept.warnings).toHaveLength(2);
+  });
+
+  it("says each in house style", () => {
+    const said = [NUMBER_NOTES.kept("ChartMogul", "monthly customer churn", "26 Nov"), NUMBER_NOTES.keptWhy("ChartMogul gave none", "26 Nov"), NUMBER_NOTES.keptMonthsOff("monthly customer churn", "26 Nov"), NUMBER_NOTES.none("ChartMogul gave none"), NUMBER_NOTES.moved("Paying customers", "ChartMogul", "Stripe")];
+    for (const s of said) expect([...dashesIn(s), ...aiTellsIn(s)], s).toEqual([]);
+    expect(said).toHaveLength(Object.keys(NUMBER_NOTES).length);
   });
 });
 

@@ -245,6 +245,13 @@ describe("a month's churn and net revenue retention", () => {
     expect(claimsIn(slide({ headline: "Monthly retention is {{mb_kept0001}}", blocks: [kept(108.4)] }))).toEqual([{ rule: "grain", said: "monthly", message: "This slide says monthly, but its number is one figure for 12 months." }]);
   });
 
+  it("let net revenue retention name the customers it is about, and nobody else", () => {
+    // Beside a count of a launch's people, where the words are checked against what is counted.
+    const beside = (who: string) => rules({ headline: `${who} from a year ago now pay {{mb_kept0001}} of what they did`, points: ["{{mb_launch01}} people joined the Acme beta list"], blocks: [kept(108.4), launch()] });
+    expect(beside("Customers")).toEqual([]);
+    expect(beside("Companies")).toEqual(["noun"]);
+  });
+
   it("allow growth over net revenue retention above 100 only, and never over churn", () => {
     expect(rules({ headline: "Revenue from last year's customers is growing: {{mb_kept0001}}", blocks: [kept(108.4)] })).not.toContain("growth");
     for (const v of [100, 94.2]) expect(rules({ headline: "Revenue from last year's customers is growing: {{mb_kept0001}}", blocks: [kept(v)] }), String(v)).toContain("growth");

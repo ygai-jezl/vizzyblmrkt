@@ -21,7 +21,7 @@ const { testMcpManifest } = await import("@/lib/connectors/testing/mcpServer");
 const { PLANNING } = await import("@/lib/connectors/testing/signals");
 const { resetMeasureCache } = await import("@/lib/metrics/measureReader");
 const { freshCollect } = await import("@/lib/types/dataConnection");
-const { CHARTMOGUL_CONNECTION, chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul } = await import("@/lib/connectors/testing/chartmogul");
+const { CHARTMOGUL_CONNECTION, besideStripe, chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul } = await import("@/lib/connectors/testing/chartmogul");
 const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 type ConnectorManifest = import("@/lib/connectors/manifest").ConnectorManifest;
 type LiveAnswer = import("@/lib/connectors/live").LiveAnswer;
@@ -1145,6 +1145,25 @@ describe("a subscriptions tool's numbers from Vizzy (ChartMogul)", () => {
     expect(onChart.value.doc.current.slides[3]!.blocks.at(-1)).toMatchObject({ meaning: "customerChurn", grain: "total", display: "3.1%" });
   });
 
+  it("come from the tool the deck already shows that number from, when Stripe is connected too", async () => {
+    await seedStripe(ACME, db);
+    const both = deps({ metrics: { ...deps().metrics, ...besideStripe(NOW) } });
+    const add = (doc: RaiseDoc, slide: number, over: object = {}) => revise(doc, [{ change: "number" as const, slide, meaning: "mrr" as const, ...over }], {}, both);
+    const tools = (doc: RaiseDoc) => doc.current.slides.flatMap((s) => s.blocks).flatMap((b) => (b.source.kind === "connected" ? [`${b.meaning} ${b.grain} ${b.source.connector}`] : []));
+    // Stripe is the only tool: the deck shows its recurring revenue. Then ChartMogul is connected too.
+    const first = await add(await deck(), 6);
+    if (!first.ok) throw new Error(first.error);
+    expect(tools(first.value.doc)).toEqual(["mrr total Stripe"]);
+    await seedChartMogul(ACME, db);
+    const charted = await add(first.value.doc, 4, { grain: "month", months: 6 });
+    if (!charted.ok) throw new Error(charted.error);
+    expect(tools(charted.value.doc)).toEqual(["mrr month Stripe", "mrr total Stripe"]);
+    // A deck with none of it yet takes it from ChartMogul, which gives the most of these numbers.
+    const other = await add(await deck(), 6);
+    if (!other.ok) throw new Error(other.error);
+    expect(tools(other.value.doc)).toEqual(["mrr total ChartMogul"]);
+  });
+
   it("say why one has nothing to show, and leave what's missing on the slide", async () => {
     await seedChartMogul(ACME, db);
     // 8 customers at the end of September, and none a year before.
@@ -1157,7 +1176,7 @@ describe("a subscriptions tool's numbers from Vizzy (ChartMogul)", () => {
     expect(r.value.warnings).toEqual(
       expect.arrayContaining([
         "Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.",
-        "ChartMogul gave no net revenue retention for Oct 2026, so it's left out. It needs at least 10 customers who were paying a year before.",
+        "ChartMogul gave no net revenue retention for Oct 2026, or fewer than 10 customers were paying a year before, so it's left out.",
       ]),
     );
   });

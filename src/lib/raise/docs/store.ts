@@ -29,7 +29,7 @@ import {
   type RaiseDocSummary,
   type Slide,
 } from "./types";
-import { NOTE_WORDS } from "./words";
+import { NOTE_WORDS, andList } from "./words";
 import { CLEAN_LOOK } from "./looks";
 
 /**
@@ -136,7 +136,6 @@ export function trimVersions(versions: readonly DeckVersion[], rest: Record<stri
   return kept;
 }
 
-const andList = (items: string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 const FIELD_WORDS: Array<[keyof Slide, string]> = [

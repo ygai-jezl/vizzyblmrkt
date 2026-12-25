@@ -1,7 +1,7 @@
 import { vi } from "vitest";
-import { createDataConnection, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, createDataConnection, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
+import { freshCollect, type ConnectionGrant, type ConnectionHealth } from "@/lib/types/dataConnection";
 import { healthyAt } from "../health";
 import { checkLiveRequest, readLive, type LiveAnswer } from "../live";
 import { parseManifest, type ConnectorManifest } from "../manifest";
@@ -9,6 +9,7 @@ import { chartmogulManifest } from "../manifests/chartmogul";
 import { addDays, monthEnd, monthStart } from "../period";
 import type { ServiceResult } from "../service";
 import { PLANNING } from "./signals";
+import { STRIPE_CONNECTION, stripeCatalog, stripeLive } from "./stripeMonths";
 
 /**
  * A made-up ChartMogul account that answers the way ChartMogul's API does (dev.chartmogul.com/
@@ -118,7 +119,7 @@ export const CHARTMOGUL_CONNECTION = "dcn_chartmogulaaaaaaaaaa";
 export const chartmogulCatalog = (): ConnectorManifest[] => [parseManifest(chartmogulManifest)];
 
 /** A connected ChartMogul account, healthy and shared with members and Vizzy unless `grants` says otherwise. */
-export async function seedChartMogul(ctx: TenantContext, db: FirestoreLike, over: { id?: string; grants?: ConnectionGrant[]; createdAt?: string } = {}): Promise<void> {
+export async function seedChartMogul(ctx: TenantContext, db: FirestoreLike, over: { id?: string; grants?: ConnectionGrant[]; createdAt?: string; health?: Partial<ConnectionHealth> } = {}): Promise<void> {
   const at = over.createdAt ?? "2026-11-02T10:00:00.000Z";
   await createDataConnection(
     ctx,
@@ -131,7 +132,7 @@ export async function seedChartMogul(ctx: TenantContext, db: FirestoreLike, over
       ownerUid: "usr_admin",
       grants: over.grants ?? PLANNING,
       secrets: {},
-      health: healthyAt(new Date(at)),
+      health: { ...healthyAt(new Date(at)), ...over.health },
       pausedAt: null,
       pausedBy: null,
       status: "connected",
@@ -159,3 +160,18 @@ export function chartmogulLive(cm: ReturnType<typeof madeUpChartMogul>, now: Dat
     return r.ok ? { ok: true, status: 200, value: r.answer } : { ok: false, status: 409, error: r.code };
   };
 }
+
+/**
+ * The brand has Stripe's made-up account too (stripeMonths.ts): both in the catalog, each connection
+ * answering for itself. `down` makes every read of Stripe's fail.
+ */
+export function besideStripe(now: Date, over: { down?: boolean } = {}) {
+  const [stripe, chartmogul] = [stripeLive({ now }), chartmogulLive(madeUpChartMogul(), now)];
+  const live: typeof chartmogul = async (ctx, actor, id, query) =>
+    id !== STRIPE_CONNECTION ? chartmogul(ctx, actor, id, query) : over.down ? { ok: false, status: 409, error: "unavailable" } : stripe(ctx, actor, id, query);
+  return { catalog: (): ConnectorManifest[] => [...stripeCatalog(), ...chartmogulCatalog()], live };
+}
+
+/** One of the brand's connections disconnected, as an admin does on Connected. */
+export const disconnected = (ctx: TenantContext, db: FirestoreLike, id: string, at = "2026-11-26T09:00:00.000Z") =>
+  changeDataConnection(ctx, id, () => ({ patch: { status: "disconnected" }, activity: [{ kind: "disconnected", by: "usr_admin", at }] }), db);

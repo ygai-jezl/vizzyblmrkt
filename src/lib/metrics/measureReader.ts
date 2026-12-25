@@ -92,6 +92,11 @@ export interface MeasureDeps {
   manifestOf?: UseDeps["manifestOf"];
   /** The live read (tests pass their own). */
   live?: UseDeps["live"];
+  /**
+   * The connection a number is already shown from, by number: a deck keeps one tool for each number
+   * it holds, so a second MRR on it never comes from another tool that counts it its own way.
+   */
+  prefer?: Partial<Record<MeasureKey, string>>;
 }
 
 /** One brand's reads as of one moment. */
@@ -303,7 +308,7 @@ const MEASURE_SOURCES = Object.fromEntries(
 function coverage(r: MeasureReader): Promise<KindCoverage<MeasureKey>[] | null> {
   return r.once("coverage", async () => {
     const list = await connections(r);
-    return list === null ? null : coverageFor(MEASURE_SOURCES, list.map(coverageOf), catalogOf(r));
+    return list === null ? null : coverageFor(MEASURE_SOURCES, list.map((c) => coverageOf(c, r.now)), catalogOf(r), { prefer: r.deps.prefer });
   });
 }
 
@@ -480,12 +485,15 @@ function wholeMonthsFor(months: number, now: Date): { from: string; to: string }
  * The days a tool is read over: 28, else 90 (for 90 days or 12 weeks); for whole months, exactly the
  * calendar months shown (UTC), ending on the last day of the month before this one, since a rolling
  * 90 days holds 3 whole months on only a few days of the year. Null when they pass a live read's cap
- * (a read by month is capped in months, which 12 never pass).
+ * (a read by month is capped in months, which 12 never pass). `spare` asks for one month more, when
+ * the tool's own time zone may be behind UTC: on the 1st it hasn't finished UTC's last month, and
+ * the months shown are then the ones it has.
  */
-function periodFor(win: Window, now: Date, byMonth = false): LivePeriod | { from: string; to: string } | null {
+function periodFor(win: Window, now: Date, byMonth = false, spare = false): LivePeriod | { from: string; to: string } | null {
   if (win.months !== undefined) {
+    if (byMonth) return wholeMonthsFor(win.months + (spare ? 1 : 0), now);
     const span = wholeMonthsFor(win.months, now);
-    return !byMonth && daysIn(span.from, span.to) > LIVE_LIMITS.maxDays ? null : span;
+    return daysIn(span.from, span.to) > LIVE_LIMITS.maxDays ? null : span;
   }
   return win.days === 28 || (win.days === undefined && win.weeks === undefined) ? "last_28_days" : "last_90_days";
 }
@@ -556,7 +564,9 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!feedsPlanning(conn.grants)) return none("not_shared");
   // One read of the stream gives every registry number of this kind it holds.
   const measures = MEASURES.filter((x) => connectedSource(x)?.use === src.use && stream.measures.includes(x.key)).map((x) => x.key);
-  const period = onlyMonths ? wholeMonthsFor(MONTH_ONLY_SPAN, r.now) : periodFor(win, r.now, byMonth);
+  // One month more where the tool's zone isn't known to be UTC, while its stream still reads that many.
+  const spare = !stream.timeZone && (win.months ?? 0) < Math.min(LIVE_LIMITS.maxMonths, stream.maxMonths ?? LIVE_LIMITS.maxMonths);
+  const period = onlyMonths ? wholeMonthsFor(MONTH_ONLY_SPAN, r.now) : periodFor(win, r.now, byMonth, spare);
   if (period === null) return none("window");
   const useDeps: UseDeps = { db: r.deps.db, job: "raise_deck", manifestOf: manifestFor(r), keptOnly, ...(r.deps.live ? { live: r.deps.live } : {}) };
   const span = typeof period === "string" ? period : `${period.from}..${period.to}`;
@@ -571,9 +581,11 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!read) return none(keptOnly ? "not_kept" : "nothing");
   const source: MeasureSource = { kind: "connected", connectionId: id, connectorId: read.connectorId, connector: read.connector, from: read.from, more: read.more };
   if (onlyMonths) return lastMonthValue(e, read, source, make);
+  // The months shown, of the months read: a spare one before them counts for nothing, its currency included.
+  const shownMonths = byMonth && win.months !== undefined && read.period ? monthsInside(read.period).slice(-win.months) : null;
   const dated = read.rows
     .map((row) => ({ day: row.keys.day ?? "", v: row.m[e.key], currency: row.keys.currency ?? null }))
-    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.day))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.day) && (shownMonths === null || shownMonths.includes(d.day)))
     .sort((a, b) => a.day.localeCompare(b.day));
   // Money is a figure only in one currency, the tool's own: a day the tool gave none for (its
   // amount is no number then) leaves no figure, never an older day's or a total of the rest.
@@ -600,8 +612,8 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   // month the tool didn't list is never a zero); a flow adds them up, a level stands as of the last.
   // A zero month is a real zero: a tool gives one both before an account existed and in a month
   // with no sales, and the two can't be told apart.
-  if (byMonth && win.months !== undefined) {
-    const last = monthsInside(read.period).slice(-win.months);
+  if (shownMonths && win.months !== undefined) {
+    const last = shownMonths;
     const byFirst = new Map(days.map((d) => [d.day, d] as const));
     if (last.length < win.months || last.some((m) => !byFirst.has(m))) return none("short", { source });
     const used = last.map((m) => byFirst.get(m)!);
@@ -718,7 +730,8 @@ export async function availableMeasures(r: MeasureReader, opts: { keys?: readonl
     store = memo.get(d.db ?? NO_DB) ?? new Map();
     memo.set(d.db ?? NO_DB, store);
   }
-  const key = `${r.ctx.tenantId}|${gatesKey()}`;
+  const prefer = Object.entries(d.prefer ?? {}).sort(([a], [b]) => a.localeCompare(b)).map((p) => p.join(":")).join(",");
+  const key = `${r.ctx.tenantId}|${gatesKey()}|${prefer}`;
   const t = r.now.getTime();
   const hit = store?.get(key);
   let list: AvailableMeasure[];
@@ -726,7 +739,10 @@ export async function availableMeasures(r: MeasureReader, opts: { keys?: readonl
   if (hit && !opts.fresh && t >= hit.at && t - hit.at < MEMO_MS) list = hit.list;
   else {
     list = (await Promise.all(MEASURES.map((e) => rowsOf(r, e).catch((): AvailableMeasure[] => [])))).flat();
-    if (store && !list.some((a) => a.state === "unreadable")) store.set(key, { at: t, list });
+    if (store && !list.some((a) => a.state === "unreadable")) {
+      for (const [k, v] of store) if (t - v.at >= MEMO_MS) store.delete(k);
+      store.set(key, { at: t, list });
+    }
   }
   return opts.keys ? list.filter((a) => opts.keys!.includes(a.key)) : list;
 }

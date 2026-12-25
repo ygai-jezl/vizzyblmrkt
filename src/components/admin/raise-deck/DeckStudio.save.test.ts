@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acmeView } from "@/lib/raise/docs/testing/view";
 import { STUDIO_WORDS } from "@/lib/raise/docs/words";
 
-// Save in the deck studio, when a number just inserted has nothing to show. Acme is made up.
-const api = vi.hoisted(() => ({ saveDeck: vi.fn() }));
-vi.mock("./api", async (importOriginal) => ({ ...(await importOriginal<typeof import("./api")>()), saveDeck: api.saveDeck }));
+// Save and Refresh numbers in the deck studio, when a number has nothing new to show. Acme is made up.
+const api = vi.hoisted(() => ({ saveDeck: vi.fn(), refreshNumbers: vi.fn() }));
+vi.mock("./api", async (importOriginal) => ({ ...(await importOriginal<typeof import("./api")>()), saveDeck: api.saveDeck, refreshNumbers: api.refreshNumbers }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never) }));
 vi.mock("@/components/admin/nav/ShellProvider", () => ({ useShell: () => null }));
@@ -18,6 +18,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   api.saveDeck.mockReset();
+  api.refreshNumbers.mockReset();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -40,9 +41,41 @@ async function renameAndSave(name: string) {
   await act(async () => save.click());
 }
 
+/** Open More and press Refresh numbers. */
+async function refresh() {
+  const press = async (text: string) => {
+    const b = [...host.querySelectorAll("button")].find((x) => x.textContent === text)!;
+    await act(async () => b.click());
+  };
+  await press(STUDIO_WORDS.more);
+  await press(STUDIO_WORDS.refresh);
+}
+
+describe("refreshing a deck's numbers", () => {
+  const kept = "Stripe couldn't be read, so slide 4 keeps its 12 Nov figure.";
+  const answers = (data: object) => api.refreshNumbers.mockResolvedValue({ ok: true, status: 200, data: { doc: acmeView({ version: 4 }), ...data } });
+  beforeEach(() => act(() => root.render(createElement(DeckStudio, { initial: acmeView(), vizzy: false, brandHref: "/admin/brand-kit" }))));
+
+  it("says every number is up to date only when none was kept for a reason", async () => {
+    answers({ changed: [], warnings: [] });
+    await refresh();
+    expect(api.refreshNumbers).toHaveBeenCalledTimes(1);
+    expect(status()).toEqual([STUDIO_WORDS.upToDate]);
+    answers({ changed: [], warnings: [kept] });
+    await refresh();
+    expect(status()).toEqual([STUDIO_WORDS.nothingNew, kept]);
+  });
+
+  it("says the new version, and under it what kept its figure", async () => {
+    answers({ changed: [{ slideN: 3, name: "sign-ups", from: "9", to: "12" }], warnings: [kept] });
+    await refresh();
+    expect(status()).toEqual([STUDIO_WORDS.refreshed(4), kept]);
+  });
+});
+
 describe("saving a deck", () => {
   it("says the version, and under it why a number just inserted has nothing to show", async () => {
-    const why = "ChartMogul gave no net revenue retention for Oct 2026, so it's left out. It needs at least 10 customers who were paying a year before.";
+    const why = "ChartMogul gave no net revenue retention for Oct 2026, or fewer than 10 customers were paying a year before, so it's left out.";
     api.saveDeck.mockResolvedValue({ ok: true, status: 200, data: { doc: acmeView({ version: 4, title: "Acme seed" }), saved: true, warnings: [why] } });
     act(() => root.render(createElement(DeckStudio, { initial: acmeView(), vizzy: false, brandHref: "/admin/brand-kit" })));
     await renameAndSave("Acme seed");

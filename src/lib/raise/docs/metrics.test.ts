@@ -11,10 +11,10 @@ import { resetMeasureCache } from "@/lib/metrics/measureReader";
 import { freshCollect } from "@/lib/types/dataConnection";
 import { BLOCK_SHORT, CHANGE_WARNINGS, MONEY_WORDS } from "./words";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
-import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
+import { deckCurrency, deckTools, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock, type MetricDeps } from "./metrics";
 import { ACME, FERNHILL, NOW, block, slide, weeksOf } from "./testing/fixtures";
-import { chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul, type MadeUpChartMogul } from "@/lib/connectors/testing/chartmogul";
-import { seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
+import { CHARTMOGUL_CONNECTION, besideStripe, chartmogulCatalog, chartmogulLive, disconnected, madeUpChartMogul, seedChartMogul, type MadeUpChartMogul } from "@/lib/connectors/testing/chartmogul";
+import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { buildSlide, outlineSlide, type ModelSlide } from "./draft";
 import { outlineFor } from "./outlines";
 import type { RaisePack } from "./pack";
@@ -458,7 +458,8 @@ describe("a month's churn and net revenue retention, from a subscriptions tool (
     expect(churn.warning).toBe("Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.");
     expect(churn.need).toBe("monthly customer churn");
     const kept = await fillBlock(reading(few), { meaning: "netRevenueRetention", grain: "total" });
-    expect(kept.warning).toBe("ChartMogul gave no net revenue retention for Oct 2026, so it's left out. It needs at least 10 customers who were paying a year before.");
+    // ChartMogul gives none for either reason, so both are said, once.
+    expect(kept.warning).toBe("ChartMogul gave no net revenue retention for Oct 2026, or fewer than 10 customers were paying a year before, so it's left out.");
     // An account whose first customers came that month started it with none.
     expect((await fillBlock(reading({ first: "2026-10-01", customers: (i) => 12 + i }), { meaning: "customerChurn", grain: "total" })).warning).toContain("and Oct 2026 started with 0, so it's left out.");
     // The tool gave none for the month, with customers enough.
@@ -489,11 +490,68 @@ describe("a month's churn and net revenue retention, from a subscriptions tool (
     expect(none.changed).toEqual([]);
     expect(none.warnings).toEqual([
       "ChartMogul gave no monthly customer churn for Nov 2026, so slide 2 keeps its 26 Nov figure.",
-      "ChartMogul gave no net revenue retention for Nov 2026, so slide 2 keeps its 26 Nov figure.",
+      "ChartMogul gave no net revenue retention for Nov 2026, or fewer than 10 customers were paying a year before, so slide 2 keeps its 26 Nov figure.",
     ]);
     // Really unreadable, and month reads turned off, keep the words they have today.
     const down = metricReader(ACME, { db, now: () => LATER, catalog: chartmogulCatalog, live: (async () => ({ ok: false as const, status: 409 as const, error: "unavailable" as const })) as never });
     expect((await refreshBlocks(down, deck)).warnings).toEqual(Array(2).fill("ChartMogul couldn't be read, so slide 2 keeps its 26 Nov figure."));
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    expect(await refreshBlocks(reading({}, LATER), deck)).toMatchObject({ slides: deck, changed: [], warnings: Array(2).fill("Reading by month is off here, so slide 2 keeps its 26 Nov figure.") });
+  });
+
+  it("leave one with no figure as it is on a refresh that still finds none, saying why, and fill it once there is one", async () => {
+    const few = { first: "2026-06-01", customers: (i: number) => 5 + i };
+    const deck = [slide({ blocks: [(await fillBlock(reading(few), { meaning: "customerChurn", grain: "total" })).block] })];
+    expect(await refreshBlocks(reading(few), deck)).toEqual({ slides: deck, changed: [], warnings: ["Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out."] });
+    // A month later it started with 9; the month after with 10.
+    const JANUARY = new Date("2027-01-10T10:00:00Z");
+    const later = await refreshBlocks(reading(few, JANUARY), deck);
+    expect(later.warnings).toEqual([]);
+    expect(later.changed).toEqual([{ slideN: 1, name: "monthly customer churn", from: "none", to: "3.1% (of 10 customers, Dec 2026)" }]);
+  });
+
+  it("keep a chart with nothing to draw a chart, so a later refresh draws it", async () => {
+    const chart = await fillBlock(reading({ currency: "JPY" }), { meaning: "arr", grain: "month", months: 12 });
+    expect(chart.block).toMatchObject({ value: null, grain: "month", months: 12 });
+    const drawn = (await refreshBlocks(reading(), [slide({ blocks: [chart.block] })])).slides[0]!.blocks[0]!;
+    expect(drawn).toMatchObject({ grain: "month", months: 12, periodWords: "Oct 2026" });
+    expect(drawn.series).toHaveLength(12);
+  });
+
+  describe("beside Stripe", () => {
+    const reader = (over: { prefer?: MetricDeps["prefer"]; down?: boolean } = {}) =>
+      metricReader(ACME, { db, now: () => NOW, ...besideStripe(NOW, { down: over.down }), ...(over.prefer ? { prefer: over.prefer } : {}) });
+    const mrrOf = async (r = reader()) => (await fillBlock(r, { meaning: "mrr", grain: "total", connectionId: STRIPE_CONNECTION })).block;
+
+    beforeEach(() => seedStripe(ACME, db));
+
+    it("move a number to the tool that gives it now once its own is gone, saying both, and never while it is only failing", async () => {
+      const mrr = await mrrOf();
+      expect(mrr).toMatchObject({ display: "£6,200", source: { connector: "Stripe" }, connectionId: STRIPE_CONNECTION });
+      const deck = [slide({ blocks: [mrr] })];
+      // Stripe is there: read again, nothing moved. Failing: its figure stays.
+      expect(await refreshBlocks(reader(), deck)).toMatchObject({ changed: [], warnings: [] });
+      expect(await refreshBlocks(reader({ down: true }), deck)).toEqual({ slides: deck, changed: [], warnings: ["Stripe couldn't be read, so slide 1 keeps its 26 Nov figure."] });
+      // Disconnected: ChartMogul gives it now.
+      await disconnected(ACME, db, STRIPE_CONNECTION);
+      const after = await refreshBlocks(reader(), deck);
+      expect(after.slides[0]!.blocks[0]).toMatchObject({ id: mrr.id, display: "£7,400", source: { connector: "ChartMogul" }, connectionId: CHARTMOGUL_CONNECTION });
+      expect(after.changed).toEqual([{ slideN: 1, name: "monthly recurring revenue", from: "£6,200 from Stripe", to: "£7,400 from ChartMogul" }]);
+      expect(after.warnings).toEqual(["Slide 1's monthly recurring revenue now comes from ChartMogul, as Stripe is no longer connected and shared with your team and Vizzy."]);
+      // Payments come only from Stripe, so theirs is kept.
+      const paid = block({ meaning: "monthlyRevenue", grain: "total", months: 3, weeks: undefined, value: 9200, display: "£9,200", unit: "money", currency: "GBP", source: { kind: "connected", connector: "Stripe" }, connectionId: STRIPE_CONNECTION });
+      expect((await refreshBlocks(reader(), [slide({ blocks: [paid] })])).warnings).toEqual(["Stripe couldn't be read, so slide 1 keeps its 26 Nov figure."]);
+    });
+
+    it("take another figure of a number on the deck from the tool it shows it from", async () => {
+      const deck = [slide({ blocks: [await mrrOf()] }), slide({ blocks: [typedBlock({ name: "MRR", value: 6200, unit: "money", about: "mrr" }, { typedBy: "usr_admin" }, NOW)] })];
+      expect(deckTools(deck)).toEqual({ mrr: STRIPE_CONNECTION });
+      const tool = async (r: ReturnType<typeof reader>, meaning: "mrr" | "arr") => (await fillBlock(r, { meaning, grain: "month", months: 6 })).block.source.connector;
+      expect(await tool(reader(), "mrr")).toBe("ChartMogul");
+      expect(await tool(reader({ prefer: deckTools(deck) }), "mrr")).toBe("Stripe");
+      // Stripe gives no yearly figure, so that one is ChartMogul's; the deck's check says two tools are used.
+      expect(await tool(reader({ prefer: deckTools(deck) }), "arr")).toBe("ChartMogul");
+    });
   });
 
   it("take ARR as ChartMogul gives it, and leave amounts out in a currency with no cents, saying which", async () => {

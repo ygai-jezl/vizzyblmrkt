@@ -2,7 +2,8 @@ import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
-import { CHECK_WORDS, UPDATE_ERRORS, UPDATE_WORDS } from "@/lib/raise/updates/words";
+import { BLOCK_SHORT } from "@/lib/raise/docs/words";
+import { CHECK_WORDS, NUMBER_NOTES, UPDATE_ERRORS, UPDATE_WORDS } from "@/lib/raise/updates/words";
 
 /**
  * /help/investor-updates, shown only while RAISE_UPDATES_ENABLED is on. Every label and message is
@@ -113,6 +114,11 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
           <strong>{UPDATE_WORDS.refresh}</strong> reads each number again as of now. <strong>{UPDATE_WORDS.addNumber}</strong> adds
           another the brand holds. <strong>{UPDATE_WORDS.typeNumber}</strong> adds one you type, with where it&apos;s from.
         </li>
+        <li>
+          A tool&apos;s number that can&apos;t be read again keeps the figure and the date it had, and a line under the numbers says
+          why. When its connection is gone, or your team and Vizzy can no longer both read it, the number comes from another tool
+          that gives it, if there is one, and the line says so.
+        </li>
         <li>All figures here are made up.</li>
       </UL>
 
@@ -129,7 +135,8 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
       </UL>
       <P>
         A typed number over 30 days old only warns you to check it&apos;s current, and so does a figure written into the words,
-        which shows no source or date. Vizzy never writes one there.
+        which shows no source or date. Vizzy never writes one there. Subscription numbers from two tools, such as Stripe and
+        ChartMogul, warn too, as each can count customers and revenue its own way.
       </P>
 
       <H2 id="send">Send</H2>
@@ -188,6 +195,11 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
           [CHECK_WORDS.noRecipients, "Share your updates link. Send once at least one person has confirmed."],
           [CHECK_WORDS.noList, "An admin chooses Set up updates on the Updates tab."],
           [CHECK_WORDS.empty, "Write an opening line, or add a number or a line to a list."],
+          [NUMBER_NOTES.kept("Stripe", BLOCK_SHORT.mrr, "26 Nov"), "Check the connection on Connected, then refresh the numbers again."],
+          [
+            NUMBER_NOTES.moved("Monthly recurring revenue", "ChartMogul", "Stripe"),
+            "Read the new figure before you send: two tools can count customers and revenue differently. It isn't compared with the last update.",
+          ],
           [UPDATE_ERRORS.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
           [UPDATE_ERRORS.stale_version!, "Reload the page, then make your change again."],
           [UPDATE_ERRORS.already_sent!, "Draft next month's update instead."],

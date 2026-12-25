@@ -44,7 +44,7 @@ export const saveDeck = (id: string, body: SaveBody) => call<{ doc?: DeckView; s
 export const deleteDeck = (id: string) => call<{ ok?: boolean }>(one(id), { method: "DELETE" });
 
 export const refreshNumbers = (id: string, baseVersion: number) =>
-  call<{ doc?: DeckView; changed?: Array<{ slideN: number; name: string; from: string; to: string }> }>(`${one(id)}/numbers`, post({ baseVersion }));
+  call<{ doc?: DeckView; changed?: Array<{ slideN: number; name: string; from: string; to: string }>; warnings?: string[] }>(`${one(id)}/numbers`, post({ baseVersion }));
 
 export interface KeptVersion {
   n: number;

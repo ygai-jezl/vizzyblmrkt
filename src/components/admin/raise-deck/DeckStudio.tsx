@@ -290,7 +290,9 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     setBusy(null);
     if (r.ok && r.data.doc) {
       adopt(r.data.doc);
-      setMessage({ tone: "ok", text: r.data.changed?.length ? STUDIO_WORDS.refreshed(r.data.doc.version) : STUDIO_WORDS.upToDate });
+      // With nothing changed and a reason under it, the numbers aren't all up to date: say only that none changed.
+      const text = r.data.changed?.length ? STUDIO_WORDS.refreshed(r.data.doc.version) : r.data.warnings?.length ? STUDIO_WORDS.nothingNew : STUDIO_WORDS.upToDate;
+      setMessage({ tone: "ok", text, extra: r.data.warnings });
       return;
     }
     setMessage({ tone: "error", text: messageFor(r.data.error) });

@@ -231,7 +231,7 @@ export const MEASURES: readonly MeasureEntry[] = [
   { key: "arr", scope: "brand", kind: "level", ...NOW_ONLY, unit: "money", noun: null, from: [byDay("signals.revenue", "arr"), TYPED], needs: ["connectors"], byMonth: TOOL_MONTHS },
   // One figure each, for the last finished month: one month's churn jumps about, so neither is a chart.
   { key: "customerChurn", scope: "brand", kind: "level", ...NOW_ONLY, unit: "share", noun: "customers", nouns: ["customer"], from: [byMonth("signals.revenue", "customerChurn")], needs: ["connectors", "months"], base: "payingCustomers" },
-  { key: "netRevenueRetention", scope: "brand", kind: "level", ...NOW_ONLY, unit: "share", noun: null, from: [byMonth("signals.revenue", "netRevenueRetention")], needs: ["connectors", "months"] },
+  { key: "netRevenueRetention", scope: "brand", kind: "level", ...NOW_ONLY, unit: "share", noun: null, nouns: ["customers", "customer"], from: [byMonth("signals.revenue", "netRevenueRetention")], needs: ["connectors", "months"] },
   typedOnly("retainedShare", { kind: "level", unit: "share", noun: "people", nouns: ["person", "customers", "customer"] }),
   typedOnly("grossMargin", { kind: "level", unit: "share", noun: null }),
   typedOnly("netBurn", { kind: "flow", unit: "money", noun: null }),

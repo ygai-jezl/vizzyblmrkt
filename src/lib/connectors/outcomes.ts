@@ -5,6 +5,7 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import { readByUse, type UseDeps, type UseRead, type UseResult, type UseRow } from "./byUse";
 import { feedsPlanning } from "./grants";
+import { shownState } from "./health";
 import { pageKey } from "./keys";
 import { LIVE_LIMITS, type ConnectorManifest } from "./manifest";
 import { cleanPagePath } from "./paths";
@@ -116,13 +117,22 @@ export function pageJoiner(pages: readonly OutcomePage[]): (row: Pick<UseRow, "k
   };
 }
 
-/** A connection as coverage needs it: never its secrets. */
-export const coverageOf = (c: DataConnection): CoverageConnection => ({ id: c.id, connectorId: c.connectorId, status: c.status, account: c.account, grants: c.grants, createdAt: c.createdAt, health: c.health ? { state: c.health.state } : null });
+/** A connection as coverage needs it, as of now: never its secrets. */
+export const coverageOf = (c: DataConnection, now: Date = new Date()): CoverageConnection => ({
+  id: c.id,
+  connectorId: c.connectorId,
+  status: c.status,
+  account: c.account,
+  grants: c.grants,
+  createdAt: c.createdAt,
+  health: c.health ? { state: c.health.state } : null,
+  ...(c.health && shownState(c, now) !== "ok" ? { working: false } : {}),
+});
 
 /** The brand's connections as coverage needs them: never their secrets. */
 export async function coverageConnections(ctx: TenantContext, deps: Pick<UseDeps, "db"> = {}): Promise<CoverageConnection[]> {
   const all = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
-  return all.map(coverageOf);
+  return all.map((c) => coverageOf(c));
 }
 
 /**

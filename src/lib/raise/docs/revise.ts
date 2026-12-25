@@ -15,7 +15,7 @@ import { EVIDENCE_ITEMS, EVIDENCE_KEYS } from "./evidence";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
 import { isRaiseNumbersEnabled } from "./flags";
 import { LAYOUTS } from "./layouts";
-import { aboutUnit, deckCurrency, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
+import { aboutUnit, deckCurrency, deckTools, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
 import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
@@ -546,7 +546,7 @@ const TYPED_WITHOUT_A_TOOL: ReadonlySet<MeasureKey> = new Set(["arr", "customerC
 export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: ReviseInput, deps: ReviseDeps = {}): Promise<RaiseResult<Revised>> {
   if (doc.version !== input.baseVersion) return fail(409, "stale_version", { version: doc.version });
   const now = deps.now?.() ?? new Date();
-  const reader: MetricReader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
+  const reader: MetricReader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now, prefer: deckTools(doc.current.slides) });
   const numbersOn = isRaiseNumbersEnabled();
   const read = doc.current.slides;
   // The deck's own language, picked when it was made (language.ts): its new numbers, words and fills follow it.

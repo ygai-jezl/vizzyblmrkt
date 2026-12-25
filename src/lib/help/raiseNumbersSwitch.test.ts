@@ -80,7 +80,9 @@ describe("the real numbers help switch", { timeout: 30_000 }, () => {
     expect(kit).toContain('Each is one figure for the last finished month, such as 3.1% with "of 72 customers, Oct 2026", and never a chart.');
     expect(kit).toContain("Churn needs at least 10 customers when that month started. Net revenue retention needs at least 10 who were paying a year before");
     expect(kit).toContain('a seed deck asks for "People who stay" in place of "Still using it after 3 months", and the tool fills it in. A shop isn\'t asked to connect one.');
-    expect(kit).toContain("A number already on a slide keeps its tool.");
+    expect(kit).toContain("A number already on a slide keeps its tool, and another figure of it on that deck comes from the same one.");
+    expect(kit).toContain("The subscription numbers here come from Stripe and ChartMogul, which can count customers and revenue differently. Check they agree, or show only one tool's.");
+    expect(kit).toContain("Slide 2's monthly recurring revenue now comes from ChartMogul, as Stripe is no longer connected and shared with your team and Vizzy.");
     expect(kit).toContain("Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.");
     expect(kit).toContain("ChartMogul gave no monthly customer churn for Nov 2026, so slide 2 keeps its 26 Nov figure.");
     expect(kit).toContain(`[Counting active people](${ORIGIN}/help/connect-your-product.md)`);

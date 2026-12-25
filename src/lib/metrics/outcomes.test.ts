@@ -190,6 +190,25 @@ describe("coverageFor, the same coverage for any table of kinds", () => {
     expect(c[0]).toEqual({ kind: "recurring_revenue", state: "not_connected", could: [{ connectorId: "chartmogul", name: "ChartMogul", href: connectHref("chartmogul"), siteOnly: false }] });
   });
 
+  it("takes a connection whose calls work before one that is paused or failing, and that one when it is the only one", () => {
+    const catalog = [payments];
+    const old = conn("acme-payments", { createdAt: "2026-01-01T00:00:00.000Z" });
+    const newer = conn("acme-payments", { createdAt: "2026-02-01T00:00:00.000Z" });
+    const picked = (list: CoverageConnection[], prefer?: string) => {
+      const c = coverageFor(REVENUE, list, catalog, prefer ? { prefer: { recurring_revenue: prefer } } : {})[0]!;
+      return c.state === "measured" ? c.connectionId : c.state;
+    };
+    expect(picked([old, newer])).toBe(old.id);
+    expect(picked([{ ...old, working: false }, newer])).toBe(newer.id);
+    expect(picked([{ ...old, working: false }])).toBe(old.id);
+    // The one a number is already shown from stays, while it works.
+    expect(picked([old, newer], newer.id)).toBe(newer.id);
+    expect(picked([old, { ...newer, working: false }], newer.id)).toBe(old.id);
+    // Never one that isn't shared, nor one that isn't there.
+    expect(picked([old, { ...newer, grants: [{ to: "members", can: "read" }] }], newer.id)).toBe(old.id);
+    expect(picked([old, newer], "dcn_gonegonegonegonegone")).toBe(old.id);
+  });
+
   it("lets a connector that declares a kind of data plug in, with no change to the table", () => {
     const catalog = [...CATALOG.filter((m) => m.id !== "chartmogul"), payments];
     expect(coverageFor(REVENUE, [], catalog)[0]).toEqual({

@@ -275,9 +275,10 @@ export default function RaiseKitHelp({
               under a year old has none yet. Until then the figure stays out, and YouGrow says why when you add it.
             </li>
             <li>
-              When two connected tools give the same number, such as Stripe and ChartMogul for monthly recurring revenue, a new number
-              comes from the tool that gives the most of what decks ask for, so figures side by side come from one place. A number
-              already on a slide keeps its tool.
+              When two connected tools give the same number, such as Stripe and ChartMogul for monthly recurring revenue, a new deck
+              takes it from one that is working, then from the one that gives the most of what decks ask for, so figures side by
+              side come from one place. A number already on a slide keeps its tool, and another figure of it on that deck comes from
+              the same one. To take it from the other tool, take it off every slide first, then insert it again.
             </li>
             <li>Cloudflare samples busy sites, so its visits say &quot;{PERIOD_WORDS.estimate}&quot;.</li>
             <li>
@@ -292,7 +293,9 @@ export default function RaiseKitHelp({
             </li>
             <li>
               <strong>{STUDIO_WORDS.refresh}</strong> reads a tool&apos;s number from the same connection again. When it can&apos;t, the
-              slide keeps the figure and the date it had. A figure for one month moves on to the last finished month.
+              slide keeps the figure and the date it had, and the page says why. When that connection is gone, or your team and Vizzy
+              can no longer both read it, the number comes from another tool that gives it, if there is one. A figure for one month
+              moves on to the last finished month.
             </li>
           </UL>
         </>
@@ -529,6 +532,9 @@ export default function RaiseKitHelp({
           [CHECK_WORDS.terms_on_ask, "Take the valuation and terms off the slide and talk them through in the meeting."],
           [CHECK_WORDS.cumulative_chart, "Type each week's or month's own figure, not the running total."],
           [CHECK_WORDS.chart_no_source, "Fill in where it's from when you type the numbers."],
+          ...(raiseNumbers
+            ? ([[CHECK_WORDS.two_tools(["Stripe", "ChartMogul"]), "Take one tool's numbers off the slides. Where the other tool gives them too, insert them again and they come from that one."]] as Array<[string, string]>)
+            : []),
         ]}
       />
       <P>
@@ -867,6 +873,15 @@ export default function RaiseKitHelp({
                 [
                   MONTH_NUMBER_WORDS.leftOut(MONTH_NUMBER_WORDS.tooFew("Monthly customer churn", SMALL_BASE, "Oct 2026", 8)),
                   "With so few customers, one leaving moves the share a lot, so no slide shows it. Show how many paying customers you have instead, and add churn later.",
+                ],
+                [
+                  MONTH_NUMBER_WORDS.leftOut(MONTH_NUMBER_WORDS.noneOrFewYearAgo("ChartMogul", BLOCK_SHORT.netRevenueRetention, "Oct 2026", SMALL_BASE)),
+                  "It compares customers with a year before, so a young business has none yet. Show monthly churn or how many paying customers you have instead.",
+                ],
+                [STUDIO_WORDS.nothingNew, "Every number was read again and none moved, or it kept its figure. The lines under it say which did, and why."],
+                [
+                  CHANGE_WARNINGS.movedTool(2, BLOCK_SHORT.mrr, "ChartMogul", "Stripe"),
+                  "Read the new figure before you send the deck: two tools can count customers and revenue differently. The version before still shows the old one.",
                 ],
                 [
                   CHANGE_WARNINGS.keptWhy(MONTH_NUMBER_WORDS.none("ChartMogul", BLOCK_SHORT.customerChurn, "Nov 2026"), 2, "26 Nov"),

@@ -1,11 +1,14 @@
 import { availableMeasures } from "@/lib/metrics/measureReader";
 import { measureOf, type MeasureKey } from "@/lib/metrics/measures";
 import { requestFor } from "@/lib/raise/docs/draft";
-import { fillBlock, requestOf, type BlockRequest, type MetricReader } from "@/lib/raise/docs/metrics";
+import { fillAgain, fillBlock, movedTools, requestOf, type BlockRequest, type Filled, type MetricReader } from "@/lib/raise/docs/metrics";
 import { currenciesIn } from "@/lib/raise/docs/currencies";
+import { dayWords } from "@/lib/raise/docs/text";
 import type { Currency, MetricBlock } from "@/lib/raise/docs/types";
+import { BLOCK_SHORT } from "@/lib/raise/docs/words";
 import type { RaiseUpdate, UpdateNumber } from "./types";
-import { sameNumber, withWas } from "./numberText";
+import { withWas } from "./numberText";
+import { NUMBER_NOTES } from "./words";
 
 export { changeWords, emailLabel, sameNumber, withWas } from "./numberText";
 
@@ -74,31 +77,49 @@ export function updateRequestOf(b: MetricBlock): BlockRequest | null {
   return out;
 }
 
-/** Fill a server number again as of now, keeping its id; a tool's number that can't be read keeps its figure. */
-async function refill(reader: MetricReader, b: MetricBlock, held: Iterable<Currency>): Promise<MetricBlock> {
+/** Why a number just filled has no figure, in words: a month's own reason, or what the fill says (a currency not shown here). Pure. */
+export const noFigureNote = (f: Pick<Filled, "block" | "why" | "warning">): string | null => (f.block.value !== null ? null : f.why ? NUMBER_NOTES.none(f.why) : (f.warning ?? null));
+
+/**
+ * Fill a server number again as of now, keeping its id: from its own tool, or from the one that
+ * gives it now when that one is gone (fillAgain). A tool's number that can't be read keeps its
+ * figure. `note` says so, or why there is none, or which tool it moved to.
+ */
+async function refill(reader: MetricReader, b: MetricBlock, held: Iterable<Currency>): Promise<{ block: MetricBlock; note: string | null }> {
   const req = updateRequestOf(b);
-  if (!req) return b;
-  const { block } = await fillBlock(reader, { ...req, id: b.id }, { held });
-  if (block.value === null && b.value !== null && b.source.kind === "connected") return b;
-  return block;
+  if (!req) return { block: b, note: null };
+  const f = await fillAgain(reader, { ...req, id: b.id }, { held });
+  if (f.block.value === null && b.value !== null && b.source.kind === "connected") {
+    const what = BLOCK_SHORT[b.meaning];
+    const day = dayWords(b.asOf, reader.now);
+    return { block: b, note: f.monthsOff ? NUMBER_NOTES.keptMonthsOff(what, day) : f.why ? NUMBER_NOTES.keptWhy(f.why, day) : NUMBER_NOTES.kept(b.source.connector || "The tool", what, day) };
+  }
+  const moved = movedTools(b, f.block);
+  return { block: f.block, note: moved ? NUMBER_NOTES.moved(f.block.name, moved.to, moved.from) : noFigureNote(f) };
 }
 
 /**
  * Every server number filled again as of now; typed ones stay as they are, and a tool's number
  * that can't be read keeps its figure. Then each is compared with the last update sent again.
+ * `warnings` says which kept its figure or has none, and why, each once.
  */
-export async function refreshNumbers(reader: MetricReader, numbers: readonly UpdateNumber[], last: Pick<RaiseUpdate, "numbers" | "month"> | null): Promise<{ numbers: UpdateNumber[]; changed: number }> {
+export async function refreshNumbers(reader: MetricReader, numbers: readonly UpdateNumber[], last: Pick<RaiseUpdate, "numbers" | "month"> | null): Promise<{ numbers: UpdateNumber[]; changed: number; warnings: string[] }> {
   let changed = 0;
   const blocks: MetricBlock[] = [];
+  const warnings = new Set<string>();
   // An update already in a currency keeps showing it, whatever is offered now.
   const held = currenciesIn(numbers.map((n) => n.block));
   for (const { block: b } of numbers) {
-    const block = await refill(reader, b, held);
+    const { block, note } = await refill(reader, b, held);
     if (block.value !== b.value || block.display !== b.display || block.asOf.slice(0, 10) !== b.asOf.slice(0, 10)) changed += 1;
+    if (note) warnings.add(note);
     blocks.push(block);
   }
-  return { numbers: withWas(blocks, last), changed };
+  return { numbers: withWas(blocks, last), changed, warnings: [...warnings] };
 }
+
+/** Whether a number YouGrow fills is already there, whichever tool, window or currency it is in: an update shows each once. */
+const alreadyShown = (shown: readonly MetricBlock[], b: MetricBlock) => shown.some((s) => s.meaning === b.meaning && (s.launchId ?? "") === (b.launchId ?? "") && (s.productId ?? "") === (b.productId ?? ""));
 
 /**
  * A new draft's numbers: the last update sent's, server ones filled again as of now and typed ones
@@ -108,10 +129,10 @@ export async function refreshNumbers(reader: MetricReader, numbers: readonly Upd
 export async function draftNumbers(reader: MetricReader, last: Pick<RaiseUpdate, "numbers"> | null, keys: readonly MeasureKey[] = UPDATE_PREFERRED): Promise<MetricBlock[]> {
   const carried: MetricBlock[] = [];
   const held = currenciesIn((last?.numbers ?? []).map((n) => n.block));
-  for (const { block } of last?.numbers ?? []) carried.push(await refill(reader, block, held));
+  for (const { block } of last?.numbers ?? []) carried.push((await refill(reader, block, held)).block);
   if (carried.length >= DRAFT_NUMBERS) return carried;
   const fresh = await defaultNumbers(reader, keys);
-  const more = fresh.filter((b) => !carried.some((c) => sameNumber(c, b)));
+  const more = fresh.filter((b) => !alreadyShown(carried, b));
   return [...carried, ...more].slice(0, Math.max(DRAFT_NUMBERS, carried.length));
 }
 

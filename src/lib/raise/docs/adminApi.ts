@@ -26,6 +26,7 @@ import {
   aboutUnit,
   businessKind,
   deckCurrency,
+  deckTools,
   fillBlock,
   metricReader,
   numberMenu,
@@ -34,6 +35,7 @@ import {
   refreshBlocks,
   sameRequest,
   sameTyped,
+  toolsOf,
   typedAbouts,
   typedBlock,
   type MetricDeps,
@@ -296,7 +298,7 @@ async function deckMenu(ctx: TenantContext, doc: RaiseDoc, r: MetricReader, deps
  * lines across saves (lookCarry.ts).
  */
 export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps = {}, reader?: MetricReader, opts: { withMenu?: boolean; withResults?: boolean } = {}): Promise<DeckView> {
-  const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics });
+  const r = reader ?? metricReader(ctx, { db: deps.db, ...deps.metrics, prefer: deckTools(doc.current.slides) });
   const reasonsOn = isRaiseReasonsEnabled();
   const slidesOn = isRaiseSlidesExportEnabled() && ctx.role === "admin";
   const [options, brand, granted, menu, links, results, target] = await Promise.all([
@@ -417,7 +419,7 @@ export async function readFromRequest(ctx: TenantContext, docId: string, deps: A
   // shared, so the person's unsaved changes stay as they are.
   if (opts.evidenceOnly) {
     if (!isRaiseNumbersEnabled()) return json({ evidence: null });
-    const r = metricReader(ctx, { db: deps.db, ...deps.metrics });
+    const r = metricReader(ctx, { db: deps.db, ...deps.metrics, prefer: deckTools(doc.current.slides) });
     return json({ evidence: (await deckMenu(ctx, doc, r, deps, true))?.evidence ?? null });
   }
   return json({ doc: await deckView(ctx, doc, deps, undefined, { withMenu: true }) });
@@ -622,7 +624,10 @@ export async function saveFromRequest(ctx: TenantContext, docId: string, body: u
       }
     }
   }
-  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics });
+  // A number still on the deck keeps its tool for another of it; one taken out and inserted again comes from the tool read now.
+  const kept = new Set(parsed.data.slides.flatMap((s) => s.blocks.map((b) => b.id)));
+  const prefer = toolsOf(doc.current.slides.flatMap((s) => s.blocks).filter((b) => kept.has(b.id)));
+  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, prefer });
   const warnings: string[] = [];
   const slides = await slidesFromInput(ctx, doc, parsed.data.slides, reader, deps, warnings);
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: parsed.data.baseVersion, title: parsed.data.title, slides, note: parsed.data.note, by: ctx.userId ?? "unknown" }, deps);
@@ -650,7 +655,7 @@ export async function refreshFromRequest(ctx: TenantContext, docId: string, body
   const doc = await readRaiseDoc(ctx, docId, deps);
   if (!doc) return json({ error: "not_found" }, 404);
   if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
-  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics });
+  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, prefer: deckTools(doc.current.slides) });
   const { slides, changed, warnings } = await refreshBlocks(reader, doc.current.slides, doc.language);
   if (!changed.length) return json({ doc: await deckView(ctx, doc, deps, reader), changed: [], warnings });
   const note = NOTE_WORDS.refreshed(changed.map((c) => `slide ${c.slideN} ${c.name} ${c.from} to ${c.to}`));

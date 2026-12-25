@@ -10,6 +10,7 @@ import {
   type AvailableMeasure,
   type LaunchCount,
   type MeasureDeps,
+  type MeasureGap,
   type MeasureReader,
   type MeasureValue,
 } from "@/lib/metrics/measureReader";
@@ -17,7 +18,7 @@ import { measureOf, monthOnly, ownSource, type MeasureEntry, type MeasureKey } f
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { allowedCurrencies, deckCurrencies, isCurrency } from "./currencies";
-import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
+import { isConnectorMonthsEnabled, isConnectorsEnabled } from "@/lib/connectors/flags";
 import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled } from "./flags";
 import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, monthWords, periodWordsFor, typedPeriodWords } from "./text";
 import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type Currency, type MetricBlock, type OutlineId, type Slide } from "./types";
@@ -41,8 +42,9 @@ export { blockName, heldWords, measurePeriodWords } from "./numberWords";
  *
  * With RAISE_NUMBERS_ENABLED every number in the measure registry fills the same way, with its
  * noun, its scope and its period; a tool's number keeps the connection it came from, and a refresh
- * reads that one again or keeps the figure. Off, a block for a number outside S1's three stays
- * frozen as it was saved, and a typed amount with no currency is pounds, as in S1.
+ * reads that one again or keeps the figure. When that connection is gone or no longer shared, the
+ * refresh reads the tool that gives the number now, and says so. Off, a block for a number outside
+ * S1's three stays frozen as it was saved, and a typed amount with no currency is pounds, as in S1.
  */
 
 /** A server block a slide asks for. */
@@ -82,6 +84,19 @@ export interface MetricReader {
   launches(): Promise<LaunchCount[] | null>;
 }
 
+/**
+ * The tool each number shown comes from, by number, for MeasureDeps.prefer: a number already on a
+ * deck keeps its tool, so another figure of it never comes from one that counts it its own way. Pure.
+ */
+export function toolsOf(blocks: Iterable<Pick<MetricBlock, "meaning" | "connectionId">>): NonNullable<MeasureDeps["prefer"]> {
+  const out: NonNullable<MeasureDeps["prefer"]> = {};
+  for (const b of blocks) if (b.meaning !== "typed" && b.connectionId) out[b.meaning] ??= b.connectionId;
+  return out;
+}
+
+/** The same for every slide of a deck. Pure. */
+export const deckTools = (slides: readonly Slide[]) => toolsOf(slides.flatMap((s) => s.blocks));
+
 /** A thin wrapper over measureReader: the S1 deck code reads its weeks and launches through it. */
 export function metricReader(ctx: TenantContext, deps: MetricDeps = {}): MetricReader {
   const measures = measureReader(ctx, deps);
@@ -103,6 +118,8 @@ export interface Filled {
   monthsOff?: true;
   /** A number only a whole month has that its tool, read just now, gave none of: why, in words, before what happens to it. */
   why?: string;
+  /** Why there is no figure, as the reader says it. */
+  gap?: MeasureGap;
 }
 
 /**
@@ -201,7 +218,9 @@ function monthWhy(e: MeasureEntry, v: MeasureValue): string | null {
   if (v.value !== null || v.source.kind !== "connected" || !monthOnly(e)) return null;
   const month = v.period ? monthWords(v.period.to) : "";
   if (v.why === "small_base") return MONTH_NUMBER_WORDS.tooFew(blockName(e.key, "total"), SMALL_BASE, month, v.base ?? 0);
-  return v.why === "nothing" ? MONTH_NUMBER_WORDS.none(v.source.connector, BLOCK_SHORT[e.key], month) : null;
+  if (v.why !== "nothing") return null;
+  if (e.key === "netRevenueRetention") return MONTH_NUMBER_WORDS.noneOrFewYearAgo(v.source.connector, BLOCK_SHORT[e.key], month, SMALL_BASE);
+  return MONTH_NUMBER_WORDS.none(v.source.connector, BLOCK_SHORT[e.key], month);
 }
 
 /** Any registry number, from the measure reader: its figure, noun, scope, period and source. */
@@ -234,7 +253,8 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOp
   const block: MetricBlock = compact({
     id: req.id ?? newId("mb"),
     meaning: req.meaning,
-    grain: series ? req.grain : ("total" as const),
+    // A chart with nothing to draw yet stays a chart, so a later refresh draws it.
+    grain: series || value === null ? req.grain : ("total" as const),
     weeks: v.weeks,
     months: v.months,
     days: v.days,
@@ -269,11 +289,40 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOp
           : v.why === "currency" && tool
             ? MONEY_WORDS.noCurrency(tool, BLOCK_SHORT[req.meaning])
             : why
-              ? [MONTH_NUMBER_WORDS.leftOut(why), ...(e.key === "netRevenueRetention" ? [MONTH_NUMBER_WORDS.yearAgo(SMALL_BASE)] : [])].join(" ")
+              ? MONTH_NUMBER_WORDS.leftOut(why)
               : undefined;
-  // Whole months past a daily read are read only from month rows: with those off, that is the one reason.
-  const monthsOff = value === null && v.why === "window" && req.months !== undefined && e.byMonth && !isConnectorMonthsEnabled();
-  return { block, need: value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}), ...(monthsOff ? { monthsOff } : {}), ...(why ? { why } : {}) };
+  // Whole months past a daily read, and a number only a month has, are read only from month rows: with
+  // those off, that is the one reason.
+  const needsMonths = (v.why === "window" && req.months !== undefined && e.byMonth !== undefined) || (v.why === "off" && monthOnly(e));
+  const monthsOff = value === null && needsMonths && isConnectorsEnabled() && !isConnectorMonthsEnabled();
+  return {
+    block,
+    need: value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null,
+    ...(warning ? { warning } : {}),
+    ...(monthsOff ? { monthsOff } : {}),
+    ...(why ? { why } : {}),
+    ...(value === null && v.why ? { gap: v.why } : {}),
+  };
+}
+
+/**
+ * Fill a number again from the tool it came from. When that connection is gone, or is no longer
+ * shared with the team and Vizzy, the tool that gives the number now fills it instead, if it has a
+ * figure; a tool that couldn't be read just now is never swapped for another.
+ */
+export async function fillAgain(reader: MetricReader, req: BlockRequest, opts: FillOptions = {}): Promise<Filled> {
+  const own = await fillBlock(reader, req, opts);
+  if (own.block.value !== null || !req.connectionId || (own.gap !== "not_found" && own.gap !== "not_shared")) return own;
+  const { connectionId: _gone, ...open } = req;
+  const now = await fillBlock(reader, open, opts);
+  return now.block.value !== null ? now : own;
+}
+
+/** The tools a number moved between when it was filled again (fillAgain), else null. Pure. */
+export function movedTools(before: MetricBlock, after: MetricBlock): { from: string; to: string } | null {
+  if (before.value === null || after.value === null || before.source.kind !== "connected" || after.source.kind !== "connected") return null;
+  const [from, to] = [before.source.connector ?? "", after.source.connector ?? ""];
+  return from && to && from !== to ? { from, to } : null;
 }
 
 const isS1Block = (b: MetricBlock) => b.meaning !== "typed" && isS1({ meaning: b.meaning, grain: b.grain, months: b.months, days: b.days });
@@ -498,8 +547,10 @@ export interface NumberChange {
 /**
  * Every server block filled again as of now. Typed blocks are left as they are. `changed` lists the
  * blocks whose figure moved; with none, the caller saves no new version. A tool's number reads its
- * own connection again; when that can't be read it keeps its figure, with a warning (that month
- * reads are off, when only they could read it, or why the tool gave no figure for the month).
+ * own connection again (another tool's only when that one is gone, which counts as a change); when
+ * that can't be read it keeps its figure, with a warning (that month reads are off, when only they
+ * could read it, or why the tool gave no figure for the month). One with no figure that still gets
+ * none is no change, with the same reason.
  */
 export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[], lang?: string): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
   // A deck already in a currency keeps showing it, whatever is offered now.
@@ -515,7 +566,12 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
         blocks.push(b);
         continue;
       }
-      const { block, monthsOff, why } = await fillBlock(reader, req, { held, language: lang });
+      const { block, monthsOff, why } = await fillAgain(reader, req, { held, language: lang });
+      if (block.value === null && b.value === null) {
+        blocks.push(b);
+        if (why) warnings.push(MONTH_NUMBER_WORDS.leftOut(why));
+        continue;
+      }
       if (block.value === null && b.value !== null && b.source.kind === "connected") {
         blocks.push(b);
         const day = dayWords(b.asOf, reader.now);
@@ -523,12 +579,14 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
         continue;
       }
       // A number only a whole month has is a new month's by now, even when it reads the same.
-      const newMonth = monthOnly(measureOf(req.meaning)) && block.periodWords !== b.periodWords;
-      const same = !newMonth && block.value === b.value && block.display === b.display && JSON.stringify(block.series ?? []) === JSON.stringify(b.series ?? []);
+      const newMonth = block.value !== null && monthOnly(measureOf(req.meaning)) && block.periodWords !== b.periodWords;
+      const moved = movedTools(b, block);
+      if (moved) warnings.push(CHANGE_WARNINGS.movedTool(i + 1, BLOCK_SHORT[b.meaning], moved.to, moved.from));
+      const same = !newMonth && !moved && block.value === b.value && block.display === b.display && JSON.stringify(block.series ?? []) === JSON.stringify(b.series ?? []);
       if (same) blocks.push(b);
       else {
         blocks.push(block);
-        const said = (x: MetricBlock) => `${x.display || "none"}${newMonth && x.periodWords ? ` (${x.periodWords})` : ""}`;
+        const said = (x: MetricBlock) => `${x.display || "none"}${newMonth && x.value !== null && x.periodWords ? ` (${x.periodWords})` : ""}${moved ? ` from ${x.source.connector}` : ""}`;
         changed.push({ slideN: i + 1, name: BLOCK_SHORT[b.meaning], from: said(b), to: said(block) });
       }
     }

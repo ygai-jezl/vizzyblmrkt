@@ -83,6 +83,7 @@ const STORY_STYLE = `
 .nums b{display:block;font-size:20px;line-height:1.25}
 .nums span{display:block;font-size:13px;color:var(--muted)}
 .nums small{display:block;margin-top:2px;font-size:12px;color:var(--faint)}
+@media(max-width:531px){.nums li:last-child:nth-child(odd){grid-column:1/-1}}
 `;
 
 const htmlPage = (title: string, body: string, style = "") =>

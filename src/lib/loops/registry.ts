@@ -309,7 +309,6 @@ export const LEARNING_SCOPES: readonly string[] = [
   ...WORK_DECISION_SCOPES,
 ];
 
-const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
 const PAGES_BY = "2027-06-16";
@@ -434,9 +433,9 @@ export const LOOPS = {
   "canvas.journey_style": none("A journey's own email look is a single choice a person saves on that journey, so nothing repeats that could be learned."),
   "canvas.person_plan": none("Each plan is about one named person and staff approve it, so learning from it would carry that person's details into plans for others."),
   "canvas.brand_map": own("brand_map", "A change a person dismissed is kept on the brand map and Vizzy does not file it again, though a buying situation a person asks Vizzy for in chat comes back as a suggestion."),
-  "canvas.image_style": gap(
-    "With picks kept, the styles Vizzy suggested are kept beside whether your team saved, changed or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.",
-    IMAGES_BY,
+  "canvas.image_style": counted(
+    "IMAGE_PICKS_LEARNING_ENABLED",
+    "Before Vizzy suggests a style it reads the one your team keeps picking for each channel and the ones an admin dismissed, and it doesn't suggest a dismissed one again unless someone asks for it.",
   ),
   "canvas.person_fields": none("Each suggestion is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
   "canvas.new_person": none("Vizzy copies details from the chat into the New person form, and a person checks the facts and records consent, so no taste is involved."),

@@ -15,6 +15,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - Only a person's choice counts, and one piece of work counts once, as its last choice.
 - Nothing is stored but the choices, so there is no version, stamp, holdback, check or Go back card. When a team stops picking something the count drops it, which is what those are for.
 - So its line in `LOOPS` is `counted(switch, how)` and not a loop: it says it learns, names its own switch and says in one sentence what is counted. Settings › Loops lists these lines on their own: they keep no version, so no stage past Stamped could count one.
+- Where Vizzy makes the suggestion, it reads the count before it does. For the brand's image style it gets the styles the team keeps picking with the count in words, the ones an admin dismissed and the channels one chose to keep, and it says so when they can't be read.
 - A counted line is on only while picks are kept too (`isCountedOn`). With keeping off, a count would stand still and go on suggesting what a team has stopped picking.
 
 **Why not the edits learner.** It would cost a model call a week to find what counting shows, in words nobody can check against the choices, and it needs a check of its own to be trusted. It stays for places where the suggestion is itself written by a model.

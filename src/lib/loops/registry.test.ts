@@ -218,6 +218,7 @@ describe("the learning registry", () => {
     expect(Object.fromEntries(byCounting)).toEqual({
       work_measure_kind: { switch: "WORK_KIND_LEARNING_ENABLED", learner: "picks" },
       image_style_pick: { switch: "IMAGE_PICKS_LEARNING_ENABLED", learner: "picks" },
+      "canvas.image_style": { switch: "IMAGE_PICKS_LEARNING_ENABLED", learner: "picks" },
       notes_rest: { switch: "NOTES_REMOVED_REST_ENABLED", learner: "picks" },
       lifecycle_lines: { switch: "LIFECYCLE_PICKS_LEARNING_ENABLED", learner: "picks" },
     });

@@ -58,7 +58,7 @@ describe("what a person chose over the default", () => {
   });
 
   it("leaves out what ships turned off and what is grouped with it: a tick there says it's on now", () => {
-    const d = draft([pull(1, { off: true, byDefault: false, ticked: "in" }), pull(2, { byDefault: false }), pull(3, OUT)], { groups: [["acme-example/app#1", "acme-example/app#2"]] });
+    const d = draft([pull(1, { off: true, byDefault: false, ticked: "in" }), pull(2, { byDefault: false }), pull(3, OUT)], { groups: [{ keys: ["acme-example/app#1", "acme-example/app#2"] }] });
     expect(seen(d)).toEqual([[3, true, false, true]]);
   });
 

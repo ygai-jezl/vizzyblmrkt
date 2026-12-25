@@ -176,8 +176,8 @@ export interface WhatsNewDraft {
   window: { from: string; to: string };
   repos: string[];
   pulls: WhatsNewDraftPull[];
-  /** Keys of pull requests that make one change together. */
-  groups: string[][];
+  /** The keys of pull requests that make one change together, each group a map: Firestore keeps no array straight inside an array. */
+  groups: Array<{ keys: string[] }>;
   /** The lines as the AI left them, kept for learning from a person's changes later. */
   ai: WhatsNewDraftLine[];
   lines: WhatsNewDraftLine[];

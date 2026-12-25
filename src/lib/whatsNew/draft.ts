@@ -214,7 +214,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
       window: read.window,
       repos: settings.repos.map((r) => r.fullPath),
       pulls,
-      groups: analysis.groups.map((g) => g.map((r) => keyOfRef.get(r)!).filter(Boolean)),
+      groups: analysis.groups.map((g) => ({ keys: g.map((r) => keyOfRef.get(r)!).filter(Boolean) })),
       ai: lines,
       lines,
       heading,

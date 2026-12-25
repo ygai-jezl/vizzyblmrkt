@@ -11,6 +11,7 @@ vi.mock("@/lib/plans/meter", async (orig) => ({
   }),
 }));
 
+import { firestoreSafe } from "@/lib/crm/paste/testing/firestoreShape";
 import { loopWeekOf } from "@/lib/loops/count";
 import { isHeldBack } from "@/lib/loops/read";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
@@ -261,8 +262,13 @@ describe("drafting What's new: the run", () => {
       const ids = [...prompt.matchAll(/^(L\d+)\nTitle:/gm)].map((m) => m[1]!);
       return JSON.stringify({ checks: ids.map((line) => ({ line, verdict: "same", problem: "", fixed: { title: "", text: "" } })) });
     });
-    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate, readPulls: async () => readOk(pulls) }));
+    const db = seed();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls: async () => readOk(pulls) }));
     if (!r.ok) throw new Error("expected a draft");
+    // Kept as Firestore takes it, which refuses an array straight inside an array: the fake doesn't.
+    expect(r.draft.groups).toEqual([{ keys: ["acme-example/app#701", "acme-example/app#702"] }]);
+    expect(db.dump("whats_new_drafts")).toHaveLength(1);
+    expect(firestoreSafe(db.dump("whats_new_drafts"))).toBeNull();
     const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
     expect(byNumber.get(701)).toMatchObject({ off: true, written: false });
     expect(byNumber.get(702)).toMatchObject({ kind: "improvement", off: false, written: false, reason: "group_off" });

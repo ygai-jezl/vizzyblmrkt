@@ -26,7 +26,7 @@ export const isUnanswered = (reason: string | null | undefined): boolean => reas
 /** The pull requests that wait by a fixed rule on a draft, by key: the ones that ship turned off, and the ones grouped with them. */
 export function waitingOn(draft: Partial<Pick<WhatsNewDraft, "pulls" | "groups">>): Set<string> {
   const off = new Set((draft.pulls ?? []).filter((p) => p.off).map((p) => p.key));
-  return new Set([...off, ...(draft.groups ?? []).filter((g) => g.some((k) => off.has(k))).flat()]);
+  return new Set([...off, ...(draft.groups ?? []).flatMap((g) => (g.keys.some((k) => off.has(k)) ? g.keys : []))]);
 }
 
 /** One pull request on a draft, in or out before a person touched it and in the draft as it is. */

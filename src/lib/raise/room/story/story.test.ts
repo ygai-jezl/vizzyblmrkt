@@ -93,6 +93,21 @@ describe("what a deck starts it with", () => {
     expect(storyFromDeck(deck(filled), "investor", ACME).parts.problem).toBe("61 clinics told us bookings slip");
   });
 
+  it("never uses a line that names a number's dates when the number has none", () => {
+    const problem = (text: string, over: Partial<MetricBlock> = {}) =>
+      storyFromDeck(deck([slide({ section: "problem", headline: text, blocks: [{ ...TYPED, ...over }] })]), "investor", { brand: "Acme", statement: "" }).parts.problem;
+    const line = "{{mb_typedaaa}} clinics signed up in {{mb_typedaaa:period}} without a sales team";
+    expect(problem(line)).toBeUndefined();
+    expect(problem(line, { periodWords: "Nov 2026" })).toBe("61 clinics signed up in Nov 2026 without a sales team");
+  });
+
+  it("opens with the cover's fullest line, whichever place it is in, never its stage or date", () => {
+    const cover = (headline: string, points: string[]) => storyFromDeck(deck([slide({ section: "cover", headline, points })]), "investor", ACME).parts.what;
+    expect(cover("Acme fills empty slots at small clinics", ["Seed round, December 2026"])).toBe("Acme fills empty slots at small clinics");
+    expect(cover("Acme seed round", ["Acme fills empty slots at small clinics"])).toBe("Acme fills empty slots at small clinics");
+    expect(cover("Acme", ["Acme fills empty slots at small clinics", "Seed round, December 2026"])).toBe("Acme fills empty slots at small clinics");
+  });
+
   it("falls back to the brand map for what you do, in an English deck only", () => {
     const bare = investorSlides().map((s) => (s.section === "cover" ? { ...s, headline: "Acme seed", points: ["Acme"] } : s));
     expect(storyFromDeck(deck(bare), "investor", ACME).parts.what).toBe("Acme runs bookings for small clinics.");
@@ -130,6 +145,15 @@ describe("what a deck starts it with", () => {
 });
 
 describe("a number's words", () => {
+  it("has no email address or link in the name a person typed", () => {
+    const named = (name: string) => storyNumbers([slide({ section: "traction", blocks: [{ ...TYPED, name }] })], "investor").map((n) => n.name);
+    const [name] = named("Clinics, ask jo@acme.example.test");
+    expect(name).toContain("Clinics");
+    expect(name).not.toContain("@");
+    // Nothing left to call it: not offered.
+    expect(named("jo@acme.example.test")).toEqual([]);
+  });
+
   it("says what it is, when it is for and where it came from", () => {
     const [weeks, mrr, typed] = storyNumbers(investorSlides(), "investor");
     expect(storyNumberWords(mrr!)).toBe("Monthly recurring revenue, Nov 2026");

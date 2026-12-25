@@ -66,11 +66,13 @@ export const STORY_WORDS = {
   deckOption: (title: string, n: number) => `${title}, version ${n}`,
   fill: "Fill from this deck",
   fillAgain: "Fill again",
+  /** Beside Fill while the boxes hold words. */
+  fillReplaces: "It replaces what's in the boxes.",
   noDecks: { investor: "Make an investor deck on the Decks tab and its headlines can start this for you.", funding: "Make a lender pack on the Decks tab and its headlines can start this for you." } satisfies Record<RoomKit, string>,
   numbers: "Where you are",
   numbersLine: (max: number) => `Up to ${max}, as they stood in that version of your deck.`,
   numbersFull: (max: number) => `That's ${max}. Untick one to pick another.`,
-  noNumbers: "This deck has no numbers to show yet.",
+  noNumbers: "There are no numbers to pick from this deck.",
   filledFrom: (title: string, n: number) => `From ${title}, version ${n}.`,
   stale: (n: number, now: number) => `Filled from version ${n}. The deck is now at version ${now}.`,
   deckGone: "The deck it was filled from isn't there any more. The words stay as they are.",
@@ -98,7 +100,12 @@ export const STORY_WORDS = {
   cancel: "Cancel",
   /** The deck's own check on the ask, said of the story (docs/checks.ts TERMS_RE). */
   terms: "It names a valuation or terms. Leave them out and talk them through in the meeting.",
+  /** A story from a deck in another language: the check above reads English only. */
+  termsUnread: "YouGrow only spots a valuation or terms in English, so read this story for them yourself.",
   memberNote: "Only admins change your story.",
+  /** While the card reads the story again for the list just picked above. */
+  reading: "Reading your story for this list.",
+  boxesClosed: "The room's list changed, so the boxes closed. What you typed wasn't saved.",
   empty: "Nothing written yet.",
 } as const;
 
@@ -117,6 +124,8 @@ export const STORY_MESSAGES: Readonly<Record<string, string>> = {
   room_unreadable: "The room couldn't be read, so nothing was changed. Ask whoever runs your YouGrow to look at it.",
   deck_gone: "That deck, or that version of it, isn't there any more. Pick another deck and fill it again.",
   wrong_kit: "Your room's list changed since this page loaded. Reload the page.",
+  changed: "Someone changed your story since this page loaded, so nothing was done. Copy any words you want to keep, then reload the page.",
+  unread: "That couldn't be read just now, so nothing was changed. Try again in a minute.",
   empty: "Write at least one part before you turn it on.",
   invalid_input: "That can't be saved. Check the words and try again.",
 };

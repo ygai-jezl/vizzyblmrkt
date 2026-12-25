@@ -31,8 +31,8 @@ export async function readRoomWithStory(ctx: TenantContext, deps: StoryStoreDeps
   return { room: { kit, items, custom, updatedAt }, story: story ?? null, links: Object.keys(links ?? {}).length };
 }
 
-/** Why a change wrote nothing: the list changed since the page loaded, nothing to show, or a kept room that doesn't read. */
-export type StoryRefusal = "wrong_kit" | "empty" | "unreadable" | "invalid";
+/** Why a change wrote nothing: the list or the story changed since the page loaded, nothing to show, or a kept room that doesn't read. */
+export type StoryRefusal = "wrong_kit" | "changed" | "empty" | "unreadable" | "invalid";
 
 class Stop extends Error {
   constructor(readonly why: StoryRefusal) {

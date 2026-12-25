@@ -32,7 +32,16 @@ const deps = (over: Partial<StoryDeps> = {}): StoryDeps => ({
   rateLimited: async () => false,
   ...over,
 });
-const change = (body: unknown, ctx: TenantContext = ACME, over: Partial<StoryDeps> = {}) => roomStoryChange(ctx, body, deps(over));
+/** What a page just loaded shows: the story as kept now. */
+const seenNow = (id: string) => {
+  const s = stored(id)?.story as { at: string; on: boolean } | undefined;
+  return s ? { at: s.at, on: s.on } : null;
+};
+/** One change as the card sends it. A save and Turn on name the story the page showed, the one kept now unless a case says. */
+const change = (body: unknown, ctx: TenantContext = ACME, over: Partial<StoryDeps> = {}) => {
+  const b = body as Record<string, unknown> | null;
+  return roomStoryChange(ctx, b && ["save", "on"].includes(String(b.op)) && !("seen" in b) ? { ...b, seen: seenNow(ctx.tenantId) } : body, deps(over));
+};
 const read = async (ctx: TenantContext = ACME) => (await roomStoryRead(ctx, deps())).body as RoomStoryRead;
 const deckOf = async (audience: "investor" | "lender" = "investor", slides: Slide[] = investorSlides(), over: { title?: string; language?: string } = {}, ctx: TenantContext = ACME) => {
   const r = await createRaiseDoc(
@@ -79,6 +88,14 @@ describe("filling it from a deck", () => {
     expect(stored()).toBeUndefined();
   });
 
+  it("offers a number named as a valuation, and never ticks it for them", async () => {
+    const slides = investorSlides().map((s) => ({ ...s, blocks: s.blocks.map((b) => (b.id === TYPED.id ? { ...b, name: "Pre-money valuation" } : b)) }));
+    const deck = await deckOf("investor", slides);
+    const { draft } = (await change({ op: "fill", kit: "investor", docId: deck.id })).body as { draft: StoryDraft };
+    expect(draft.offered.map((n) => n.id)).toContain(TYPED.id);
+    expect(draft.ticked).toEqual([LAUNCH_WEEKS.id, MRR.id]);
+  });
+
   it("never starts from another list's deck, a fund's own copy, another brand's deck or one that has gone", async () => {
     const lender = await deckOf("lender", lenderSlides());
     const deck = await deckOf();
@@ -96,12 +113,32 @@ describe("filling it from a deck", () => {
   });
 });
 
+/** The store, with one brand record that can't be read for a moment. */
+const failing = (id: string) =>
+  new Proxy(db, {
+    get(target, key) {
+      const v = Reflect.get(target, key) as unknown;
+      if (key !== "doc" && key !== "collection") return typeof v === "function" ? v.bind(target) : v;
+      return (...a: unknown[]) => wrapped((v as (...x: unknown[]) => object).apply(target, a), id);
+    },
+  });
+const wrapped = (ref: object, id: string): object =>
+  new Proxy(ref, {
+    get(target, key) {
+      const v = Reflect.get(target, key) as unknown;
+      if (typeof v !== "function") return v;
+      if (key === "doc") return (d: string) => wrapped((v as (x: string) => object).call(target, d), id);
+      if (key === "get" && String(Reflect.get(target, "id")) === id) return async () => Promise.reject(new Error("unavailable"));
+      return (v as (...x: unknown[]) => unknown).bind(target);
+    },
+  });
+
 describe("saving it", () => {
   it("keeps the words and the deck's own figures, never a figure from the page, and starts off", async () => {
     const deck = await deckOf();
     const r = await change(save({ id: deck.id, n: 1 }, { parts: { what: ` ${WHAT}\n`, problem: "Mail alex@acme.example.test", ask: "" }, numbers: [MRR.id, "mb_nothere0"] }));
     expect(r.status).toBe(200);
-    expect((r.body as RoomStoryRead).story).toEqual({ kit: "investor", on: false, parts: { what: WHAT, problem: "Mail" }, ticked: [MRR.id], deck: { id: deck.id, n: 1, title: "Acme seed", newest: 1 }, language: null });
+    expect((r.body as RoomStoryRead).story).toEqual({ kit: "investor", on: false, at: NOW.toISOString(), parts: { what: WHAT, problem: "Mail" }, ticked: [MRR.id], deck: { id: deck.id, n: 1, title: "Acme seed", newest: 1, gone: false }, language: null });
     expect(stored()!.story).toEqual({
       on: false,
       kit: "investor",
@@ -147,12 +184,12 @@ describe("saving it", () => {
     await change(save({ id: deck.id, n: 1 }, { numbers: [MRR.id] }));
     // The number moved on in the deck: the story still says what it said in version 1.
     await newVersion(deck, investorSlides().map((s) => ({ ...s, blocks: s.blocks.map((b) => (b.id === MRR.id ? { ...b, display: "£40,000", value: 40000 } : b)) })), 1);
-    expect((await read()).story?.deck).toEqual({ id: deck.id, n: 1, title: "Acme seed", newest: 2 });
+    expect((await read()).story?.deck).toEqual({ id: deck.id, n: 1, title: "Acme seed", newest: 2, gone: false });
     await change(save({ id: deck.id, n: 1 }, { numbers: [MRR.id] }));
     expect((stored()!.story as { numbers: Array<{ display: string }> }).numbers.map((n) => n.display)).toEqual(["£31,400"]);
 
     await deleteRaiseDoc(ACME, deck.id, { db });
-    expect((await read()).story?.deck).toEqual({ id: deck.id, n: 1, title: null, newest: null });
+    expect((await read()).story?.deck).toEqual({ id: deck.id, n: 1, title: null, newest: null, gone: true });
     // Its words can still change, and the kept number still be shown or unticked.
     const kept = await change(save({ id: deck.id, n: 1 }, { parts: { what: "New words" }, numbers: [MRR.id] }));
     expect((kept.body as RoomStoryRead).story).toMatchObject({ parts: { what: "New words" }, ticked: [MRR.id] });
@@ -171,6 +208,66 @@ describe("saving it", () => {
     expect(stored()!.story).toMatchObject({ language: "fr" });
     await change(save(null));
     expect(stored()!.story).not.toHaveProperty("language");
+  });
+});
+
+describe("two admins at once", () => {
+  const LATER = { now: () => new Date("2026-12-20T10:05:00.000Z") };
+  const bea = { ...ACME, userId: "usr_bea" };
+
+  it("never turns on words the page didn't show", async () => {
+    await change(save(null));
+    const alexSaw = seenNow("ten_acme");
+    await change(save(null, { parts: { what: "To do: ask legal about this line" } }), bea, LATER);
+    expect(await change({ op: "on", kit: "investor", on: true, seen: alexSaw })).toEqual({ status: 409, body: { error: "changed" } });
+    expect(stored()!.story).toMatchObject({ on: false });
+    // After a reload it shows them, and turns them on.
+    expect((await change({ op: "on", kit: "investor", on: true })).status).toBe(200);
+  });
+
+  it("never saves over words another admin saved, or puts a draft live because they turned it on", async () => {
+    await change(save(null));
+    const alexSaw = seenNow("ten_acme");
+    await change({ op: "on", kit: "investor", on: true }, bea, LATER);
+    expect(await change(save(null, { parts: { what: "Half a draft" }, seen: alexSaw }))).toEqual({ status: 409, body: { error: "changed" } });
+    expect(stored()!.story).toMatchObject({ on: true, parts: { what: WHAT } });
+    await change(save(null, { parts: { what: "Words from Bea" } }), bea, LATER);
+    expect(await change(save(null, { seen: { ...alexSaw!, on: true } }))).toEqual({ status: 409, body: { error: "changed" } });
+    // A page that showed no story, when there is one now, is the same.
+    expect(await change(save(null, { seen: null }))).toEqual({ status: 409, body: { error: "changed" } });
+    expect(stored()!.story).toMatchObject({ parts: { what: "Words from Bea" }, by: "usr_bea" });
+  });
+
+  it("always lets either of them take it off", async () => {
+    await change(save(null));
+    await change({ op: "on", kit: "investor", on: true });
+    const alexSaw = seenNow("ten_acme");
+    await change(save(null, { parts: { what: "Words from Bea" } }), bea, LATER);
+    expect((await change({ op: "on", kit: "investor", on: false, seen: alexSaw })).status).toBe(200);
+    expect(stored()!.story).toMatchObject({ on: false, parts: { what: "Words from Bea" } });
+  });
+});
+
+describe("a store that doesn't answer for a moment", () => {
+  it("is never taken for a deck that has gone, so no ticked number is dropped", async () => {
+    const deck = await deckOf();
+    await change(save({ id: deck.id, n: 1 }, { numbers: [MRR.id] }));
+    const before = stored();
+    const down = { db: failing(deck.id) as unknown as StoryDeps["db"] };
+    const three = save({ id: deck.id, n: 1 }, { numbers: [LAUNCH_WEEKS.id, MRR.id, TYPED.id] });
+    for (const body of [three, { ...three, op: "preview" }, { op: "fill", kit: "investor", docId: deck.id }]) expect(await change(body, ACME, down), body.op).toEqual({ status: 503, body: { error: "unread" } });
+    expect(stored()).toEqual(before);
+    // The card keeps the numbers it has and doesn't say the deck has gone.
+    const now = (await roomStoryRead(ACME, deps(down))).body as RoomStoryRead;
+    expect(now.story).toMatchObject({ ticked: [MRR.id], deck: { id: deck.id, title: null, newest: null, gone: false } });
+    expect(now.offered.map((n) => n.id)).toEqual([MRR.id]);
+  });
+
+  it("is never shown as a room with no story", async () => {
+    await change(save(null));
+    const down = { db: failing(roomDocId("ten_acme")) as unknown as StoryDeps["db"] };
+    await expect(roomStoryRead(ACME, deps(down))).rejects.toThrow("unavailable");
+    expect(await change({ ...save(null), op: "preview" }, ACME, down)).toEqual({ status: 503, body: { error: "unread" } });
   });
 });
 
@@ -228,6 +325,11 @@ describe("seeing it first", () => {
     const nothing = (await change({ ...save(null, { parts: {} }), op: "preview" })).body as { html: string };
     expect(nothing.html).not.toContain('class="story"');
   });
+
+  it("never shows one list's story above the other list's files", async () => {
+    await roomAdminChange(ACME, { op: "kit", kit: "funding" }, { db, now: () => NOW, granted: async () => true, log: () => {} });
+    expect(await change({ ...save(null), op: "preview" })).toEqual({ status: 409, body: { error: "wrong_kit" } });
+  });
 });
 
 describe("who may, and what is refused", () => {
@@ -244,7 +346,7 @@ describe("who may, and what is refused", () => {
   });
 
   it("refuses anything the card never sends", async () => {
-    for (const body of [null, {}, { op: "nope" }, { ...save(null), tenantId: "ten_other" }, { ...save(null), on: true }, save(null, { parts: { what: WHAT, extra: "x" } }), save(null, { parts: { what: "x".repeat(STORY_LIMITS.part + 1) } }), save(null, { kit: "loan" }), save({ id: "rd_x", n: 1 }), { op: "on", kit: "investor", on: "true" }]) {
+    for (const body of [null, {}, { op: "nope" }, { ...save(null), tenantId: "ten_other" }, { ...save(null), on: true }, save(null, { parts: { what: WHAT, extra: "x" } }), save(null, { parts: { what: "x".repeat(STORY_LIMITS.part + 1) } }), save(null, { kit: "loan" }), save({ id: "rd_x", n: 1 }), { op: "on", kit: "investor", on: "true" }, save(null, { seen: "now" }), save(null, { seen: undefined }), { op: "on", kit: "investor", on: true, seen: undefined }]) {
       expect((await change(body)).status, JSON.stringify(body)).toBe(400);
     }
     expect(stored()).toBeUndefined();

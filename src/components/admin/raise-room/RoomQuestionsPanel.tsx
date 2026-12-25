@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { day } from "@/components/admin/people/format";
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
-import { RAISE_FAQ_HREF, ROOM_QUESTIONS_API } from "@/lib/raise/room/paths";
+import { RAISE_FAQ_HREF, ROOM_QUESTIONS_API, ROOM_STORY_HREF } from "@/lib/raise/room/paths";
 import type { PersonQuestionRow, PersonQuestionsRead } from "@/lib/raise/room/chat/questionsApi";
 import { answerFormStart, questionStatus } from "@/lib/raise/room/chat/answerForm";
 import { ROOM_QUESTIONS_WORDS as W, roomQuestionsMessage } from "@/lib/raise/room/chat/words";
@@ -113,6 +113,10 @@ function Row({ row: initial, who, isAdmin }: { row: PersonQuestionRow; who: stri
               ) : row.fix === "deck" ? (
                 <a href={RAISE_KIT_HREF} className="text-blue-700 underline dark:text-blue-300">
                   {W.fixDeck}
+                </a>
+              ) : row.fix === "story" ? (
+                <a href={ROOM_STORY_HREF} className="text-blue-700 underline dark:text-blue-300">
+                  {W.fixStory}
                 </a>
               ) : null}
             </p>

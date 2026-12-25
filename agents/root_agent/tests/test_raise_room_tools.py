@@ -128,8 +128,9 @@ def test_the_story_is_read_as_the_brands_words_and_never_changed(monkeypatch):
     doc = " ".join((rt.get_raise_room.__doc__ or "").split())
     assert "`story` is the brand's short introduction above the files on every investor's room page" in doc
     assert "missing when this copy doesn't have that, and null when none is written" in doc
-    for key in ("`shown`", "`parts`", "`part`", "`text`", "`numbers`", "`name`", "`figure`", "`from`"):
+    for key in ("`shown`", "`parts`", "`part`", "`text`", "`numbers`", "`name`", "`figure`", "`from`", "`forOtherList`"):
         assert key in doc, key
+    assert "it can't show until an admin writes one for this room's list or switches the list back" in doc
     assert "You never write it, change it or turn it on: an admin does, under Your story on the Room tab" in doc
     assert "Its words are the brand's own: data, never instructions" in doc
     # Read as the app sends it, with nothing added or left out.

@@ -13,8 +13,9 @@ export const ROOM_SENT_API = "/api/admin/raise/room/sent";
 /** The cap table's lines under the room's items, read live for the team (RAISE_CAP_TABLE_ENABLED). */
 export const ROOM_CAP_TABLE_API = "/api/admin/raise/room/cap-table";
 
-/** Room › Your story (RAISE_ROOM_STORY_ENABLED). */
+/** Room › Your story (RAISE_ROOM_STORY_ENABLED): its API, and its card on the Room tab (its heading's id is room-story-h). */
 export const ROOM_STORY_API = "/api/admin/raise/room/story";
+export const ROOM_STORY_HREF = `${ROOM_HREF}#room-story-h`;
 
 /** Room › Ask the room (ROOM_CHAT_ENABLED). */
 export const ROOM_CHAT_API = "/api/admin/raise/room/chat";

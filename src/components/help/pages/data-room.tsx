@@ -190,6 +190,7 @@ export default function DataRoomHelp({
             <li>
               Everyone with a room link sees the same story. Once it&apos;s on, a change shows as soon as you save it.{" "}
               <strong>{S.turnOff}</strong> takes it off every page and keeps the words.
+              {roomChat ? <> An answer Ask the room already gave from it stays on that investor&apos;s page.</> : null}
             </li>
             <li>
               When your deck moves on, the story stays as you saved it and the card says so, for example &quot;{S.stale(4, 6)}&quot;{" "}
@@ -199,7 +200,7 @@ export default function DataRoomHelp({
               There is one story, for one kind of raise. Switch the room&apos;s list and the story leaves the room page; switch back and it
               returns. Saving a story for the other list replaces it.
             </li>
-            <li>Email addresses and links are taken out of its words.</li>
+            <li>Email addresses and links are taken out of its words and its numbers&apos; names.</li>
             {roomChat ? (
               <li>
                 While it&apos;s on, <Open href="/help/ask-the-room">Ask the room</Open> can answer from it.
@@ -212,13 +213,16 @@ export default function DataRoomHelp({
           <Messages
             rows={[
               [S.emptyParts(STORY_PART_WORDS.problem), "The deck has no slide for that part, its headline only names the section and it has no points, or its lines name a number the deck still needs."],
-              [S.noNumbers, "Add a number to the deck, or fill its gaps, then press " + S.fill + " again."],
-              [S.terms, "The deck's own check on The ask says the same. It is a reminder: you can still save."],
+              [S.noNumbers, "The deck has none with a figure yet, or only charts in another language. Add a number, or fill its gaps, then press " + S.fill + " again."],
+              [S.terms, "The deck's own check on The ask says the same. A number named as a valuation starts unticked. It is a reminder: you can still save."],
+              [S.termsUnread, "The deck it was filled from is in another language, so the reminder above can't run on it."],
               [S.deckGone, "Someone deleted that deck. The numbers you ticked stay too. Fill it from another deck when you like."],
               [S.otherKit.investor, "The room is on the list for a loan or a grant now. Switch it back to bring the story back."],
               [S.otherKit.funding, "The room is on the list for an investor round now. Switch it back to bring the story back."],
               [STORY_MESSAGES.deck_gone!, "Someone deleted the deck, or it has had so many versions since that the one you filled from isn't kept."],
               [STORY_MESSAGES.wrong_kit!, "Someone switched the room's list while you had the page open. Nothing was saved."],
+              [STORY_MESSAGES.changed!, "Another admin saved it, or turned it on or off, after you opened the page. You read their words before yours replace them."],
+              [S.boxesClosed, "The boxes were open when you picked the other list. Press " + S.write + " or " + S.change + " to start again."],
               [STORY_MESSAGES.empty!, "A story with no words and no numbers has nothing to show."],
             ]}
           />

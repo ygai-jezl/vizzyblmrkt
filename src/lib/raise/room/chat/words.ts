@@ -73,8 +73,12 @@ export function sourceLabel(kind: SourceKind, brand: string, slide?: number): st
       return "From the data room";
     case "brand":
       return `From ${brand}'s own description`;
+    // True after the story is changed or turned off too, as an answer already given stays on their page.
     case "story":
-      return "From the top of this page";
+      return `From ${brand}'s own introduction`;
+    // A kind a later release kept, read by this one after a rollback.
+    default:
+      return `From ${brand}`;
   }
 }
 
@@ -204,6 +208,8 @@ export const ROOM_QUESTIONS_WORDS = {
   markedWrong: "You marked this wrong. Change the answer it came from so the next investor gets a better one.",
   fixFaq: "Change the FAQ answer",
   fixDeck: "Open the deck",
+  /** An answer that came from Your story (RAISE_ROOM_STORY_ENABLED). */
+  fixStory: "Change your story",
   undo: "Undo",
   answerIt: "Answer it",
   answerLabel: "Your answer",

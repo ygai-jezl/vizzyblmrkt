@@ -17,7 +17,7 @@ const admin = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "
 const member = { ...admin, userId: "usr_member", role: "member", email: "teammate@example.test" };
 const get = () => route.GET(new Request(URL_));
 const post = (body: unknown, headers: Record<string, string> = {}) => route.POST(new Request(URL_, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }));
-const SAVE = { op: "save", kit: "investor", parts: { what: "Acme fills empty slots at small clinics" }, numbers: [], deck: null };
+const SAVE = { op: "save", kit: "investor", parts: { what: "Acme fills empty slots at small clinics" }, numbers: [], deck: null, seen: null };
 const SWITCHES = ["RAISE_KIT_ENABLED", "RAISE_ROOM_ENABLED", "RAISE_ROOM_LINKS_ENABLED", "RAISE_ROOM_STORY_ENABLED"];
 const tenant = (tenantName: string) => ({ tenantName, rootDomain: "acme.example.test", status: "active", region: "us", allowedOrigins: [], billingTier: "pro", ownerId: "usr_admin", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" });
 
@@ -75,8 +75,12 @@ describe("/api/admin/raise/room/story", () => {
     const saved = await route.POST(new Request(`${URL_}?tenantId=ten_other`, { method: "POST", headers: { "content-type": "application/json", "x-tenant-id": "ten_other" }, body: JSON.stringify(SAVE) }));
     expect(saved.status).toBe(200);
     expect(saved.headers.get("cache-control")).toBe("no-store");
-    expect((await saved.json()).story).toMatchObject({ on: false, parts: SAVE.parts });
-    expect((await (await post({ op: "on", kit: "investor", on: true })).json()).story).toMatchObject({ on: true });
+    const { story } = await saved.json();
+    expect(story).toMatchObject({ on: false, parts: SAVE.parts });
+    // A page that showed no story can't turn this one on.
+    const unseen = await post({ op: "on", kit: "investor", on: true, seen: null });
+    expect([unseen.status, await unseen.json()]).toEqual([409, { error: "changed" }]);
+    expect((await (await post({ op: "on", kit: "investor", on: true, seen: { at: story.at, on: false } })).json()).story).toMatchObject({ on: true });
     expect(await (await get()).json()).toMatchObject({ included: true, brand: "Acme", kit: "investor", links: 0, story: { on: true, parts: SAVE.parts } });
     expect(db.dump("raise_docs").map((d) => d.tenantId)).toEqual(["ten_acme"]);
     session.getAdminContext.mockResolvedValue({ ...admin, tenantId: "ten_other", userId: "usr_other" });

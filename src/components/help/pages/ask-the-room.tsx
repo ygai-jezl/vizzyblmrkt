@@ -212,8 +212,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
               it stays on their page. Everyone else on the team can open it.
             </li>
             <li>
-              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeSection}</strong>: the same question from three investors in 30 days that your deck
-              doesn&apos;t answer. Questions you answered into one FAQ question count as the same, and so do ones asked in the same words.
+              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeSection}</strong>: the same question from three investors in 30 days that{" "}
+              {roomStory ? "neither your deck nor your story answers" : "your deck doesn't answer"}. Questions you answered into one FAQ question count as the same, and so do ones asked in the same words.
               One investor counts once, even on a new link. Press <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeAsk}</strong> and Vizzy drafts a
               version with a line that answers it; the card keeps &quot;{ROOM_QUESTIONS_REVIEW_WORDS.threeAsked("Tue 15 Dec")}&quot; until you
               press <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> or it goes after 14 days. You see one card a question a month at most.

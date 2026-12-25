@@ -6,6 +6,7 @@ import type { AdminGate } from "@/lib/connect/admin";
 import { brandLogoPublicUrl } from "@/lib/content/brandKit";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { TERMS_RE } from "@/lib/raise/docs/checks";
 import { isEnglishDeck } from "@/lib/raise/docs/language";
 import { listRaiseDocs, readRaiseDoc } from "@/lib/raise/docs/store";
 import { BLOCK_ID, RAISE_DOC_ID, type RaiseDoc, type Slide } from "@/lib/raise/docs/types";
@@ -33,6 +34,10 @@ import { storyNumberView, storyPageView, type StoryNumberView } from "./view";
  * - `on` puts it on every investor's room page, or takes it off. An empty story, or one written for
  *   the other list, can't be turned on.
  * - `preview` gives the investor's page with the words as typed. It saves nothing.
+ *
+ * A save and Turn on name the story the page showed (`seen`), so nobody saves over, or puts in front of
+ * investors, words another admin changed since. A deck that can't be read for a moment is never taken
+ * for one that has gone.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -70,11 +75,13 @@ export interface StoryDeckChoice {
 export interface StoryView {
   kit: RoomKit;
   on: boolean;
+  /** When it was saved: with `on`, how a save and Turn on say which story the page showed. */
+  at: string;
   parts: StoryParts;
   /** The numbers ticked, by id. */
   ticked: string[];
-  /** The deck and version it was filled from; `newest` is null when that deck has gone. */
-  deck: { id: string; n: number; title: string | null; newest: number | null } | null;
+  /** The deck and version it was filled from; `title` and `newest` are null when that deck has gone (`gone`) or can't be read now. */
+  deck: { id: string; n: number; title: string | null; newest: number | null; gone: boolean } | null;
   /** Its words' language when that isn't English. */
   language: string | null;
 }
@@ -125,7 +132,9 @@ function versionOf(doc: RaiseDoc | null, n: number): { title: string; slides: Sl
   return v ? { title: v.title, slides: v.slides } : null;
 }
 
-const readDeck = (ctx: TenantContext, id: string, deps: StoryDeps) => readRaiseDoc(ctx, id, { db: deps.db }).catch(() => null);
+const UNREAD = "unread";
+/** One of the brand's decks, null when it isn't there, or UNREAD when the read failed. */
+const readDeck = (ctx: TenantContext, id: string, deps: StoryDeps): Promise<RaiseDoc | null | typeof UNREAD> => readRaiseDoc(ctx, id, { db: deps.db }).catch(() => UNREAD);
 
 /** The numbers a kept or typed story may tick: its deck version's own, with the ones kept when that version has gone. */
 function numbersFor(deck: { id: string; n: number } | null, doc: RaiseDoc | null, kit: RoomKit, kept: RoomStory | null | undefined): StoryNumber[] | null {
@@ -135,17 +144,21 @@ function numbersFor(deck: { id: string; n: number } | null, doc: RaiseDoc | null
   return kept?.deck?.id === deck.id && kept.deck.n === deck.n && kept.kit === kit ? kept.numbers : null;
 }
 
-/** What the card shows. A room that doesn't read shows as no story yet; a change to it is refused. */
+/**
+ * What the card shows. A room that doesn't read shows as no story yet; a change to it is refused. When the
+ * store doesn't answer it throws, so the card is never shown as if there were no story.
+ */
 export async function roomStoryRead(ctx: TenantContext, deps: StoryDeps = {}): Promise<ApiResult> {
   const [included, brand, kept, decks] = await Promise.all([
     hasKit(ctx, deps),
     brandOf(ctx, deps),
-    readRoomWithStory(ctx, { db: deps.db }).catch(() => ({ room: null, story: null, links: 0 })),
+    readRoomWithStory(ctx, { db: deps.db }),
     listRaiseDocs(ctx, { db: deps.db }).catch(() => []),
   ]);
   const kit: RoomKit = kept.room?.kit ?? "investor";
   const s = kept.story;
-  const doc = s?.deck ? await readDeck(ctx, s.deck.id, deps) : null;
+  const found = s?.deck ? await readDeck(ctx, s.deck.id, deps) : null;
+  const doc = found === UNREAD ? null : found;
   const now = nowOf(deps);
   const offered = s ? (numbersFor(s.deck ?? null, doc, s.kit, s) ?? s.numbers) : [];
   const body: RoomStoryRead = {
@@ -156,9 +169,10 @@ export async function roomStoryRead(ctx: TenantContext, deps: StoryDeps = {}): P
       ? {
           kit: s.kit,
           on: s.on,
+          at: s.at,
           parts: s.parts,
           ticked: s.numbers.map((n) => n.id),
-          deck: s.deck ? { id: s.deck.id, n: s.deck.n, title: doc?.title ?? null, newest: doc?.version ?? null } : null,
+          deck: s.deck ? { id: s.deck.id, n: s.deck.n, title: doc?.title ?? null, newest: doc?.version ?? null, gone: found === null } : null,
           language: s.language ?? null,
         }
       : null,
@@ -179,21 +193,30 @@ const Written = {
   numbers: z.array(z.string().regex(BLOCK_ID)).max(L.numbers),
   deck: z.object({ id: z.string().regex(RAISE_DOC_ID), n: z.number().int().min(1) }).strict().nullable(),
 };
+/** The story the page showed, by when it was saved and whether it was on; null when it showed none. */
+const Seen = z.object({ at: z.string().max(40), on: z.boolean() }).strict().nullable();
 const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("fill"), kit: z.enum(ROOM_KITS), docId: z.string().regex(RAISE_DOC_ID) }).strict(),
-  z.object({ op: z.literal("save"), ...Written }).strict(),
+  z.object({ op: z.literal("save"), ...Written, seen: Seen }).strict(),
   z.object({ op: z.literal("preview"), ...Written }).strict(),
-  z.object({ op: z.literal("on"), kit: z.enum(ROOM_KITS), on: z.boolean() }).strict(),
+  z.object({ op: z.literal("on"), kit: z.enum(ROOM_KITS), on: z.boolean(), seen: Seen }).strict(),
 ]);
 type WrittenBody = Extract<z.infer<typeof Body>, { op: "save" | "preview" }>;
+
+/** Whether the story kept now is still the one the page showed. */
+const isSeen = (story: RoomStory | undefined, seen: z.infer<typeof Seen>) => (story ? seen?.at === story.at && seen.on === story.on : !seen);
 
 const refused = (error: string): ApiResult => ({ status: error === "deck_gone" ? 404 : 409, body: { error } });
 const REFUSED: Record<StoryRefusal, ApiResult> = {
   wrong_kit: refused("wrong_kit"),
+  changed: refused("changed"),
   empty: refused("empty"),
   unreadable: refused("room_unreadable"),
   invalid: { status: 400, body: { error: "invalid_input" } },
 };
+
+/** The store didn't answer: nothing was changed, and the same press may work in a moment. */
+const UNREAD_NOW: ApiResult = { status: 503, body: { error: "unread" } };
 
 /** What a save or a preview would show: the typed words, and the ticked numbers read from the deck again. Null: the deck version has gone. */
 function written(ctx: TenantContext, body: WrittenBody, doc: RaiseDoc | null, kept: RoomStory | null | undefined, at: string): Omit<RoomStory, "on"> | null {
@@ -230,6 +253,7 @@ export async function roomStoryChange(ctx: TenantContext, raw: unknown, deps: St
         // Turning it off always works, whatever list it was written for.
         if (!body.on) return story ? { ...story, on: false } : { refuse: "empty" };
         if (kit !== body.kit) return { refuse: "wrong_kit" };
+        if (!isSeen(story, body.seen)) return { refuse: "changed" };
         if (!story || story.kit !== kit || !storyHasWords(story)) return { refuse: "empty" };
         return { ...story, on: true };
       },
@@ -241,14 +265,17 @@ export async function roomStoryChange(ctx: TenantContext, raw: unknown, deps: St
 
   if (body.op === "fill") {
     const [doc, brand, map] = await Promise.all([readDeck(ctx, body.docId, deps), brandOf(ctx, deps), readBrandMap(ctx, deps.db).catch(() => null)]);
+    if (doc === UNREAD) return UNREAD_NOW;
     if (!doc || !canStart(doc, body.kit)) return refused("deck_gone");
     const statement = map?.state === "ok" ? map.map.identity.statement : "";
     const f = storyFromDeck({ title: doc.title, slides: doc.current.slides, language: doc.language }, body.kit, { brand, statement });
+    // A valuation is for the meeting, so a number named as one is offered and never ticked for them.
+    const ticked = f.offered.filter((n) => body.kit !== "investor" || !TERMS_RE.test(n.name));
     const draft: StoryDraft = {
       parts: f.parts,
       missing: f.missing,
       offered: f.offered.map((n) => storyNumberView(n, brand, now, doc.language)),
-      ticked: f.offered.slice(0, L.numbers).map((n) => n.id),
+      ticked: ticked.slice(0, L.numbers).map((n) => n.id),
       deck: { id: doc.id, n: doc.version, title: doc.title },
       language: isEnglishDeck(doc.language) ? null : (doc.language ?? null),
     };
@@ -256,14 +283,18 @@ export async function roomStoryChange(ctx: TenantContext, raw: unknown, deps: St
   }
 
   const doc = body.deck ? await readDeck(ctx, body.deck.id, deps) : null;
+  if (doc === UNREAD) return UNREAD_NOW;
   // Another list's deck, or a fund's own copy, never becomes every investor's story.
   if (doc && !canStart(doc, body.kit)) return refused("deck_gone");
 
   if (body.op === "preview") {
     const [kept, brand, logo] = await Promise.all([readRoomWithStory(ctx, { db: deps.db }).catch(() => null), brandOf(ctx, deps), (deps.logo ?? primaryLogo)(ctx).catch(() => null)]);
-    const s = written(ctx, body, doc, kept?.story, at);
+    if (!kept) return UNREAD_NOW;
+    // The list changed since the page loaded: these words above the other list's files is a page nobody gets.
+    if (kept.room && kept.room.kit !== body.kit) return refused("wrong_kit");
+    const s = written(ctx, body, doc, kept.story, at);
     if (!s) return refused("deck_gone");
-    const view = roomPageView(kept?.room ?? null, { brand, logo, name: null, firm: null }, { files: isRoomDriveEnabled() });
+    const view = roomPageView(kept.room, { brand, logo, name: null, firm: null }, { files: isRoomDriveEnabled() });
     const story = storyHasWords(s) ? storyPageView({ ...s, on: true }, brand, now) : null;
     return { status: 200, body: { html: roomPageHtml({ ...view, story }) } };
   }
@@ -273,6 +304,7 @@ export async function roomStoryChange(ctx: TenantContext, raw: unknown, deps: St
     ctx,
     ({ kit, story }) => {
       if (kit !== body.kit) return { refuse: "wrong_kit" };
+      if (!isSeen(story, body.seen)) return { refuse: "changed" };
       const s = written(ctx, body, doc, story, at);
       if (!s) {
         gone = true;

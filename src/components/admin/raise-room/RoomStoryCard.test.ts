@@ -3,15 +3,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { RoomStoryRead, StoryDraft } from "@/lib/raise/room/story/api";
 import { STORY_WORDS as W } from "@/lib/raise/room/story/words";
-import { RoomStoryCard, formFromDraft, formOf, missingLine, storyBody, toggled } from "./RoomStoryCard";
+import { RoomStoryCard, deckToFill, formFromDraft, formOf, missingLine, seenOf, storyBody, toggled } from "./RoomStoryCard";
 
 // The Your story card on the Room tab: what an admin and a member see before anything is pressed, and
 // what its boxes hold and send. Made-up brand and deck.
 
 const NUMBER = { id: "mb_mrraaaaa", display: "£31,400", words: "Monthly recurring revenue, Nov 2026", from: "From Stripe, 2 Dec" };
 const OTHER_NUMBER = { id: "mb_typedaaa", display: "61", words: "Clinics on a yearly plan", from: "Acme's own figure, 1 Dec" };
-const DECK = { id: "rd_aaaaaaaaaaaa", n: 4, title: "Acme seed", newest: 4 };
-const story = (over: Partial<NonNullable<RoomStoryRead["story"]>> = {}): RoomStoryRead["story"] => ({ kit: "investor", on: false, parts: { what: "Acme fills empty slots", ask: "We're raising £400,000" }, ticked: [NUMBER.id], deck: DECK, language: null, ...over });
+const DECK = { id: "rd_aaaaaaaaaaaa", n: 4, title: "Acme seed", newest: 4, gone: false };
+const AT = "2026-12-20T10:00:00.000Z";
+const story = (over: Partial<NonNullable<RoomStoryRead["story"]>> = {}): RoomStoryRead["story"] => ({ kit: "investor", on: false, at: AT, parts: { what: "Acme fills empty slots", ask: "We're raising £400,000" }, ticked: [NUMBER.id], deck: DECK, language: null, ...over });
 const read = (over: Partial<RoomStoryRead> = {}): RoomStoryRead => ({ included: true, brand: "Acme", kit: "investor", story: story(), offered: [NUMBER, OTHER_NUMBER], decks: [{ id: DECK.id, title: "Acme seed", n: 4 }], links: 2, ...over });
 const textOf = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const draw = (initial: RoomStoryRead, isAdmin = true) => {
@@ -62,9 +63,13 @@ describe("the card", () => {
     const moved = draw(read({ story: story({ deck: { ...DECK, newest: 6 } }) })).text;
     expect(moved).toContain(W.stale(4, 6));
     expect(moved).toContain(W.fillAgain);
-    const gone = draw(read({ story: story({ deck: { ...DECK, title: null, newest: null } }) })).text;
+    const gone = draw(read({ story: story({ deck: { ...DECK, title: null, newest: null, gone: true } }) })).text;
     expect(gone).toContain(W.deckGone);
     expect(gone).not.toContain(W.fillAgain);
+    // Only not read this time: it says neither.
+    const unread = draw(read({ story: story({ deck: { ...DECK, title: null, newest: null } }) })).text;
+    expect(unread).not.toContain(W.deckGone);
+    expect(unread).not.toContain("version 4");
     // A member hears the same with no button.
     expect(draw(read({ story: story({ deck: { ...DECK, newest: 6 } }) }), false).text).not.toContain(W.fillAgain);
   });
@@ -90,6 +95,18 @@ describe("the boxes", () => {
     expect(formFromDraft(draft)).toMatchObject({ parts: { what: "Acme fills slots" }, deck: { n: 5 } });
     expect(missingLine(draft.missing)).toBe(W.emptyParts("The problem, What you do about it"));
     expect(missingLine([])).toBeNull();
+  });
+
+  it("fill from the deck picked, or the first when that one isn't offered any more", () => {
+    const decks = [{ id: "rd_bbbbbbbbbbbb", title: "Acme, new", n: 1 }, { id: DECK.id, title: "Acme seed", n: 4 }];
+    expect(deckToFill(decks, DECK.id)).toBe(DECK.id);
+    expect(deckToFill(decks, "rd_goneaaaaaaaa")).toBe("rd_bbbbbbbbbbbb");
+    expect(deckToFill([], DECK.id)).toBe("");
+  });
+
+  it("name the story the page showed", () => {
+    expect(seenOf(story({ on: true }))).toEqual({ at: AT, on: true });
+    expect(seenOf(null)).toBeNull();
   });
 
   it("tick up to three numbers", () => {

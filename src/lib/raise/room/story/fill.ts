@@ -2,7 +2,7 @@ import { measureOf } from "@/lib/metrics/measures";
 import { onlyLabel } from "@/lib/raise/docs/checks";
 import { deckLanguage, isEnglishDeck, joinInLanguage, sentencesOf } from "@/lib/raise/docs/language";
 import { blockName } from "@/lib/raise/docs/numberWords";
-import { asOfWords, countWords, dayWords, renderText, tokenIdsIn } from "@/lib/raise/docs/text";
+import { asOfWords, countWords, dayWords, renderText, segmentsOf } from "@/lib/raise/docs/text";
 import type { DeckAudience, MetricBlock, SectionKey, Slide } from "@/lib/raise/docs/types";
 import type { RoomKit } from "../types";
 import { STORY_LIMITS as L, STORY_PARTS, cleanStoryPart, type StoryNumber, type StoryPartKey, type StoryParts } from "./types";
@@ -14,8 +14,8 @@ import { STORY_NUMBER_NAMES, STORY_PAGE_WORDS as W } from "./words";
  * no AI is asked, so the story says what the deck says until a person changes it. This is the
  * `room_story_fill` rule in src/lib/loops/registry.ts. Pure and client safe.
  *
- * A line that names a number the deck couldn't fill is never used, as it would read with a hole in
- * it. Numbers are the deck's own blocks, as they stood in that version, the traction slide's first
+ * A line that names a number, or a number's dates, the deck couldn't fill is never used, as it would
+ * read with a hole in it. Numbers are the deck's own blocks, as they stood in that version, the traction slide's first
  * (a lender pack's sales slide), so nothing here reads a tool or works a figure out.
  */
 
@@ -69,10 +69,10 @@ function fits(text: string, lang: string): string | null {
   return out.trim() || null;
 }
 
-/** Some of a slide's text with its numbers filled in, or null when it names one the deck couldn't fill. */
+/** Some of a slide's text with its numbers filled in, or null when it names one, or its dates, that the deck couldn't fill. */
 function lineOf(text: string, slide: Slide, lang: string): string | null {
-  const have = new Set(slide.blocks.filter(hasFigure).map((b) => b.id));
-  if (tokenIdsIn(text).some((id) => !have.has(id))) return null;
+  const have = new Map(slide.blocks.filter(hasFigure).map((b) => [b.id, b]));
+  if (segmentsOf(text).some((s) => s.kind === "block" && (s.part === "period" ? !have.get(s.id)?.periodWords?.trim() : !have.has(s.id)))) return null;
   const line = fits(renderText(text, slide.blocks), lang);
   return line ? cleanStoryPart(line) || null : null;
 }
@@ -92,17 +92,22 @@ function sectionLine(slides: readonly Slide[], section: SectionKey, lang: string
 }
 
 /**
- * What you do: the cover's line under the name, else its headline when that isn't just the name,
- * else the brand map's own statement. The statement is in English, so only an English deck takes it.
+ * What you do: the cover's fullest line that isn't just the name, as its headline or the line under it
+ * can say it and the other is then the stage or a date. Else the brand map's own statement, which is in
+ * English, so only an English deck takes it.
  */
 function whatLine(deck: StoryDeck, lang: string, who: { brand: string; statement: string }): string | null {
   const names = [deck.title, who.brand].map(normal).filter(Boolean);
   for (const slide of deck.slides) {
     if (slide.section !== "cover") continue;
-    for (const text of [...slide.points, slide.headline]) {
+    let fullest: { line: string; words: number } | null = null;
+    for (const text of [slide.headline, ...slide.points]) {
       const line = lineOf(text, slide, lang);
-      if (line && says(line, lang) && !names.includes(normal(line))) return line;
+      if (!line || !says(line, lang) || names.includes(normal(line))) continue;
+      const words = countWords(line, lang);
+      if (!fullest || words > fullest.words) fullest = { line, words };
     }
+    if (fullest) return fullest.line;
   }
   const statement = isEnglishDeck(lang) ? fits(who.statement, lang) : null;
   return statement ? cleanStoryPart(statement) || null : null;
@@ -113,10 +118,11 @@ function whatLine(deck: StoryDeck, lang: string, who: { brand: string; statement
  * total as its figure, so it takes the total's name ("Sign-ups to our launches", never "Sign-ups a
  * week" beside twelve weeks of them); in another language its name was written for the chart, so
  * there it isn't offered. YouGrow's own names speak to the team ("your website"), so the page's say
- * "our". A name a person typed stays as they typed it. Null: not offered.
+ * "our". A name a person typed stays as they typed it, without an email address or a link, as every
+ * other word of the story is. Null: not offered.
  */
 function numberName(b: MetricBlock, lang: string): string | null {
-  const own = b.name.trim() || null;
+  const own = cleanStoryPart(b.name) || null;
   if (b.meaning === "typed") return own;
   const adds = (b.series?.length ?? 0) > 0 && measureOf(b.meaning).kind === "flow";
   if (!isEnglishDeck(lang)) return adds ? null : own;

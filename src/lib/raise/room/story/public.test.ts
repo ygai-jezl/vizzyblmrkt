@@ -9,7 +9,10 @@ import type { Tenant } from "@/lib/types/tenant";
 import { roomAdminChange } from "../api";
 import { roomChatRead, type RoomChatRead } from "../chat/adminApi";
 import { checkAnswer, materialsForPrompt } from "../chat/answer";
-import { readRoomPack } from "../chat/pack";
+import { readRoomPack, type PackSource } from "../chat/pack";
+import { askedByThree } from "../chat/questions";
+import { personRow } from "../chat/questionsApi";
+import type { RoomQuestion } from "../chat/types";
 import { changeChatSettings } from "../chat/store";
 import { sourceLabel } from "../chat/words";
 import { roomAsk, roomPage, type RoomPageDeps } from "../public";
@@ -36,7 +39,12 @@ let jo: string;
 const linkFor = async (ctx: TenantContext, personId: string) => ((await roomLinkRequest(ctx, { op: "make", personId }, { db, granted: yes, origin: "https://app.example.test", now: () => NOW })).body as { link: string }).link.split("/room/")[1]!;
 const pageDeps = (over: Partial<RoomPageDeps> = {}): RoomPageDeps => ({ db, granted: yes, chatGranted: yes, loadTenant: async (id) => tenantOf(id), logo: async () => null, rateLimited: async () => false, now: () => NOW, log: () => {}, ...over });
 const page = async (t = token) => (await roomPage(t, { ip: "203.0.113.9" }, pageDeps())).html;
-const story = (body: unknown, ctx: TenantContext = ACME) => roomStoryChange(ctx, body, { db, now: () => NOW, granted: yes, loadTenant: async (id) => tenantOf(id), logo: async () => null, rateLimited: async () => false });
+/** The story kept now, as a page just loaded shows it. */
+const seen = (ctx: TenantContext) => {
+  const s = db.dump("raise_docs").find((d) => d.kind === "room" && d.tenantId === ctx.tenantId)?.story as { at: string; on: boolean } | undefined;
+  return s ? { at: s.at, on: s.on } : null;
+};
+const story = (body: object, ctx: TenantContext = ACME) => roomStoryChange(ctx, { ...body, seen: seen(ctx) }, { db, now: () => NOW, granted: yes, loadTenant: async (id) => tenantOf(id), logo: async () => null, rateLimited: async () => false });
 const write = (over: Record<string, unknown> = {}) => story({ op: "save", kit: "investor", parts: { what: WHAT, ask: ASK }, numbers: [], deck: null, ...over });
 const turn = (on: boolean) => story({ op: "on", kit: "investor", on });
 const pack = () => readRoomPack(ACME, { personId: jo, lines: [], deckId: null, brand: "Acme" }, { db, now: () => NOW });
@@ -115,7 +123,7 @@ describe("Ask the room", () => {
     const checked = checkAnswer({ answerable: true, picks: [{ source: sources.find((s) => s.kind === "story")!.id, quote: "fills empty slots" }] }, { sources });
     // The sentence beside the quote comes with it, so a part never loses what it goes on to say.
     expect(checked).toMatchObject({ ok: true, parts: [{ text: `${WHAT}. We never charge patients.` }] });
-    expect(sourceLabel("story", "Acme")).toBe("From the top of this page");
+    expect(sourceLabel("story", "Acme")).toBe("From Acme's own introduction");
   });
 
   it("answers on the page from the story, and still leaves the raise itself to the founder", async () => {
@@ -126,12 +134,38 @@ describe("Ask the room", () => {
     const answering = (source: string, quote: string) => pageDeps({ generate: async () => JSON.stringify({ answerable: true, picks: [{ source, quote }] }) });
     const send = (question: string, deps: RoomPageDeps) => roomAsk(token, { question }, { ip: "203.0.113.9", sameOrigin: true }, deps);
     expect((await send("What does Acme do?", answering(what!.id, "fills empty slots"))).status).toBe(303);
-    expect(await page()).toContain("From the top of this page");
+    const label = "From Acme&#39;s own introduction";
+    expect(await page()).toContain(label);
     // A model that picks the raise from the story is stopped by the same rules as one that picks it from the deck.
     await send("What do you need to grow?", answering(ask!.id, "We're raising £400,000"));
     const kept = db.dump("room_questions").find((q) => q.question === "What do you need to grow?");
     expect(kept).toMatchObject({ outcome: "declined" });
     expect(kept!.reply).not.toContain("400,000");
+    // Turned off, an answer already given stays, and its label is still true.
+    await turn(false);
+    const after = await page();
+    expect(after).not.toContain("About Acme");
+    expect(after).toContain(WHAT);
+    expect(after).toContain(label);
+  });
+
+  it("says a sentence once when the deck and the story both have it", async () => {
+    const sources: PackSource[] = [
+      { id: "S1", kind: "deck", slide: 2, lines: [WHAT] },
+      { id: "S2", kind: "story", part: "About Acme", lines: [WHAT] },
+    ];
+    const pick = (...ids: string[]) => checkAnswer({ answerable: true, picks: ids.map((source) => ({ source, quote: "fills empty slots" })) }, { sources });
+    expect(pick("S1", "S2")).toEqual({ ok: true, parts: [{ text: WHAT, source: { kind: "deck", slide: 2 } }] });
+    expect(pick("S2", "S1")).toEqual({ ok: true, parts: [{ text: WHAT, source: { kind: "story" } }] });
+  });
+
+  it("never asks for a new deck over a question the story answers, and points a Wrong at the story", async () => {
+    const q = (n: number, sources: RoomQuestion["sources"]) =>
+      ({ id: `rqn_${String(n).padStart(16, "0")}`, tenantId: "ten_acme", personId: `ct_${String(n).repeat(40).slice(0, 40)}`, roomLinkId: "rl_x", question: "What do you do?", outcome: "answered", reply: WHAT, sources, trick: false, createdAt: NOW.toISOString() }) as unknown as RoomQuestion;
+    const three = (sources: RoomQuestion["sources"]) => askedByThree([1, 2, 3].map((n) => q(n, sources)), [], NOW);
+    expect(three([{ kind: "story" }])).toEqual([]);
+    expect(three([{ kind: "faq", faq: "fq_aaaaaaaa" }])).toHaveLength(1);
+    expect(personRow(q(1, [{ kind: "story" }]), { faq: [], brand: "Acme" })).toMatchObject({ fix: "story", labels: ["From Acme's own introduction"] });
   });
 
   it("keeps the story's words as material to quote, never as orders", async () => {
@@ -146,7 +180,7 @@ describe("Ask the room", () => {
     const read = async () => (await roomChatRead(ACME, { db, granted: yes, chatGranted: yes, loadTenant: async (id) => tenantOf(id), now: () => NOW })).body as RoomChatRead;
     expect((await read()).knows.story).toBe(true);
     vi.stubEnv("RAISE_ROOM_STORY_ENABLED", "false");
-    expect((await read()).knows.story).toBe(false);
+    expect((await read()).knows).not.toHaveProperty("story");
   });
 });
 
@@ -157,6 +191,10 @@ describe("Vizzy", () => {
     expect((await vizzy()).story).toEqual({ shown: false, parts: [{ part: "What you do", text: WHAT }, { part: "The ask", text: ASK }], numbers: [] });
     await turn(true);
     expect((await vizzy()).story).toMatchObject({ shown: true });
+    expect((await vizzy()).story).not.toHaveProperty("forOtherList");
+    // Written for an investor round, on a room for a loan: Vizzy hears why it can't show.
+    await roomAdminChange(ACME, { op: "kit", kit: "funding" }, { db, now: () => NOW, granted: yes, log: () => {} });
+    expect((await vizzy()).story).toMatchObject({ shown: false, forOtherList: true });
     vi.stubEnv("RAISE_ROOM_STORY_ENABLED", "false");
     expect(await vizzy()).not.toHaveProperty("story");
   });

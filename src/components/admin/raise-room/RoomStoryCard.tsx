@@ -14,7 +14,8 @@ import type { RoomKit } from "@/lib/raise/room/types";
  * files on every investor's room page. It shows its first line, with the rest a click away, so the
  * room's list stays near the top; an admin opens it for a box for each part, filled from one of the
  * brand's decks if they like, and the deck's numbers to tick. Nothing reaches an investor until it is
- * saved and turned on, which asks first. Members read it.
+ * saved and turned on, which asks first. A save and Turn on say which story this page showed, so words
+ * another admin changed since are never saved over or put in front of investors unread. Members read it.
  */
 
 const BUTTON = "rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
@@ -57,6 +58,12 @@ export function storyBody(kit: RoomKit, form: StoryForm) {
   };
 }
 
+/** Which story a page showed, for a save and Turn on; null when it showed none. */
+export const seenOf = (story: RoomStoryRead["story"]) => (story ? { at: story.at, on: story.on } : null);
+
+/** The deck Fill reads: the one picked, or the first when that one isn't offered (it has gone, or is for the other list). */
+export const deckToFill = (decks: RoomStoryRead["decks"], picked: string) => (decks.some((d) => d.id === picked) ? picked : (decks[0]?.id ?? ""));
+
 /** The line under the boxes a deck had nothing for, or null. */
 export const missingLine = (missing: readonly StoryPartKey[]) => (missing.length ? W.emptyParts(missing.map((k) => P[k]).join(", ")) : null);
 
@@ -86,7 +93,7 @@ function Numbers({ list }: { list: readonly StoryNumberView[] }) {
 export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRead; isAdmin: boolean; kit: RoomKit }) {
   const [read, setRead] = useState(initial);
   const [form, setForm] = useState<StoryForm | null>(null);
-  const [docId, setDocId] = useState(initial.story?.deck?.id ?? initial.decks[0]?.id ?? "");
+  const [docId, setDocId] = useState(initial.story?.deck?.id ?? "");
   const [missing, setMissing] = useState<readonly StoryPartKey[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,25 +102,35 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
   const [preview, setPreview] = useState<string | null>(null);
   const canEdit = isAdmin && read.included;
 
+  const open = form !== null;
+  const boxes = useRef(open);
+  useEffect(() => {
+    boxes.current = open;
+  }, [open]);
+
   // The list above changed (an investor round, or a loan or a grant): read the story again for it.
   const shownKit = useRef(initial.kit);
   useEffect(() => {
     if (shownKit.current === kit) return;
     shownKit.current = kit;
+    const lost = boxes.current;
     let gone = false;
     void fetch(ROOM_STORY_API, { headers: { accept: "application/json" } })
       .then((res) => (res.ok ? (res.json() as Promise<RoomStoryRead>) : null))
       .catch(() => null)
       .then((next) => {
-        if (gone || !next) return;
-        setRead(next);
-        setDocId(next.decks[0]?.id ?? "");
+        if (gone) return;
         setForm(null);
         setMissing([]);
-        setNote(null);
-        setError(null);
         setConfirming(false);
         setPreview(null);
+        // Not read, or the list moved on again: the card stays shut and says to reload.
+        const shut = next?.kit !== kit;
+        setNote(shut && lost ? W.boxesClosed : null);
+        setError(shut ? storyMessage("wrong_kit") : lost ? W.boxesClosed : null);
+        if (!next || shut) return;
+        setRead(next);
+        setDocId(next.story?.deck?.id ?? "");
       });
     return () => {
       gone = true;
@@ -126,6 +143,7 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
   /** Every part but the opening line, which the card always shows. */
   const rest = parts.filter((k) => k !== "what");
   const has = parts.some((k) => shown.parts[k]) || shown.ticked.length > 0;
+  const fillFrom = deckToFill(read.decks, docId);
   const stale = saved?.deck && saved.deck.newest !== null && saved.deck.newest > saved.deck.n ? { n: saved.deck.n, newest: saved.deck.newest, id: saved.deck.id } : null;
 
   async function run<T>(body: unknown, then: (data: T) => void) {
@@ -134,6 +152,8 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
     setNote(null);
     const r = await post<T>(body);
     setBusy(false);
+    // The list changed while this was on its way: the card shows the new list's story, not this answer.
+    if (shownKit.current !== kit) return;
     if (r.ok) then(r.data);
     else setError(storyMessage(r.data.error));
   }
@@ -149,7 +169,7 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
     });
 
   const save = () =>
-    run<RoomStoryRead>({ op: "save", ...storyBody(read.kit, shown) }, (next) => {
+    run<RoomStoryRead>({ op: "save", ...storyBody(read.kit, shown), seen: seenOf(read.story) }, (next) => {
       setRead(next);
       setForm(null);
       setMissing([]);
@@ -159,19 +179,26 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
     });
 
   const turn = (on: boolean) =>
-    run<RoomStoryRead>({ op: "on", kit: read.kit, on }, (next) => {
+    run<RoomStoryRead>({ op: "on", kit: read.kit, on, seen: seenOf(read.story) }, (next) => {
       setRead(next);
       setConfirming(false);
     });
 
   const see = () => run<{ html: string }>({ op: "preview", ...storyBody(read.kit, shown) }, ({ html }) => setPreview(html));
 
-  function open() {
+  function openBoxes() {
     setForm(formOf(read));
     setMissing([]);
     setNote(null);
     setError(null);
     setConfirming(false);
+    setPreview(null);
+  }
+
+  /** A change in the boxes. A look at the page from before it would show the old words, so it closes. */
+  function change(next: StoryForm) {
+    setForm(next);
+    setPreview(null);
   }
 
   function close() {
@@ -185,6 +212,26 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
   const on = !!saved?.on;
   const numbersAt = STORY_NUMBERS_BEFORE[read.kit];
   const full = shown.ticked.length >= STORY_LIMITS.numbers;
+  /** The words name a valuation or terms on an investor round. The check reads English only. */
+  const saysTerms = (words: string) => read.kit === "investor" && !shown.language && TERMS_RE.test(words);
+
+  if (read.kit !== kit) {
+    return (
+      <section aria-labelledby="room-story-h" className="space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
+        <h3 id="room-story-h" className="text-base font-semibold">
+          {W.title}
+        </h3>
+        {error ? (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            {error}
+          </p>
+        ) : (
+          <p className={QUIET}>{W.reading}</p>
+        )}
+        {error && note ? <p className={QUIET}>{note}</p> : null}
+      </section>
+    );
+  }
 
   return (
     <section aria-labelledby="room-story-h" className="space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
@@ -198,7 +245,7 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
         </div>
         {canEdit && !form ? (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={BUTTON} disabled={busy} onClick={open}>
+            <button type="button" className={BUTTON} disabled={busy} onClick={openBoxes}>
               {has ? W.change : W.write}
             </button>
             {has ? (
@@ -244,7 +291,7 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <label className="flex flex-wrap items-center gap-2">
                 <span className={QUIET}>{W.startFrom}</span>
-                <select value={docId} disabled={busy} onChange={(e) => setDocId(e.target.value)} className="max-w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950">
+                <select value={fillFrom} disabled={busy} onChange={(e) => setDocId(e.target.value)} className="max-w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950">
                   {read.decks.map((d) => (
                     <option key={d.id} value={d.id}>
                       {W.deckOption(d.title, d.n)}
@@ -252,14 +299,16 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
                   ))}
                 </select>
               </label>
-              <button type="button" className={BUTTON} disabled={busy || !read.decks.some((d) => d.id === docId)} onClick={() => void fill(docId)}>
+              <button type="button" className={BUTTON} disabled={busy} onClick={() => void fill(fillFrom)}>
                 {W.fill}
               </button>
+              {has ? <span className={QUIET}>{W.fillReplaces}</span> : null}
             </div>
           ) : (
             <p className={QUIET}>{W.noDecks[read.kit]}</p>
           )}
           {missingLine(missing) ? <p className={WARNING}>{missingLine(missing)}</p> : null}
+          {form.language && read.kit === "investor" ? <p className={WARNING}>{W.termsUnread}</p> : null}
           {parts.map((k) => (
             <div key={k} className="space-y-3">
               {k === numbersAt && form.deck ? (
@@ -274,7 +323,7 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
                           return (
                             <li key={n.id}>
                               <label className="flex flex-wrap items-baseline gap-x-2">
-                                <input type="checkbox" checked={ticked} disabled={busy || (full && !ticked)} onChange={() => setForm({ ...form, ticked: toggled(form.ticked, n.id) })} />
+                                <input type="checkbox" checked={ticked} disabled={busy || (full && !ticked)} onChange={() => change({ ...form, ticked: toggled(form.ticked, n.id) })} />
                                 <b className="tabular-nums">{n.display}</b>
                                 <span>{n.words}</span>
                                 <span className={QUIET}>{n.from}</span>
@@ -283,6 +332,7 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
                           );
                         })}
                       </ul>
+                      {form.offered.some((n) => form.ticked.includes(n.id) && saysTerms(n.words)) ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.terms}</p> : null}
                     </>
                   ) : (
                     <p className={QUIET}>{W.noNumbers}</p>
@@ -298,11 +348,11 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
                   dir="auto"
                   lang={form.language ?? undefined}
                   disabled={busy}
-                  onChange={(e) => setForm({ ...form, parts: { ...form.parts, [k]: e.target.value } })}
+                  onChange={(e) => change({ ...form, parts: { ...form.parts, [k]: e.target.value } })}
                   className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950"
                 />
               </label>
-              {!form.language && TERMS_RE.test(form.parts[k] ?? "") && read.kit === "investor" ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.terms}</p> : null}
+              {saysTerms(form.parts[k] ?? "") ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.terms}</p> : null}
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2">
@@ -361,7 +411,7 @@ export function RoomStoryCard({ initial, isAdmin, kit }: { initial: RoomStoryRea
                 </button>
               ) : null}
             </p>
-          ) : saved?.deck ? (
+          ) : saved?.deck && (saved.deck.gone || saved.deck.title !== null) ? (
             <p className={QUIET}>{saved.deck.title === null ? W.deckGone : W.filledFrom(saved.deck.title, saved.deck.n)}</p>
           ) : null}
           {canEdit ? (

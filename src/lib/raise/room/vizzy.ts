@@ -142,6 +142,8 @@ export interface RoomGapForVizzy {
 export interface RoomStoryForVizzy {
   /** Investors see it on their room page now. */
   shown: boolean;
+  /** It was written for the room's other list (an investor round, or a loan or a grant), so it can't show on this one. */
+  forOtherList?: true;
   parts: Array<{ part: string; text: string }>;
   /** What each number is and when it is for, its figure, and where it came from with its day. */
   numbers: Array<{ name: string; figure: string; from: string }>;
@@ -172,6 +174,7 @@ export function storyForVizzy(room: { kit: RoomKit; story: RoomStory | null }, b
   if (!s) return null;
   return {
     shown: !!storyShown({ kit: room.kit, story: s }),
+    ...(s.kit !== room.kit ? { forOtherList: true as const } : {}),
     parts: STORY_PARTS[s.kit].flatMap((k) => (s.parts[k] ? [{ part: STORY_PART_WORDS[k], text: s.parts[k] }] : [])),
     numbers: s.numbers.map((n) => storyNumberView(n, brand, now, s.language)).map((n) => ({ name: n.words, figure: n.display, from: n.from })),
   };

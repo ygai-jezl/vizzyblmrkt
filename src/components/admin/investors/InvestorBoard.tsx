@@ -276,6 +276,14 @@ const nothing = () => undefined;
 type Loaded = { state: "loading" } | { state: "failed" } | { state: "not_set_up" } | { state: "ready"; board: BoardAnswer };
 const LOAD_FAILED = BOARD_WORDS.errors.load_failed;
 
+/** One card's moves that aren't answered yet: how many, how many were sent, and the card as it was last saved, by which of them. */
+interface CardMoves {
+  waiting: number;
+  sent: number;
+  saved: BoardCard;
+  by: number;
+}
+
 /**
  * The board on People: loads it, moves cards and asks why on Passed. `onFound`: finding investors is
  * on for this admin (isFindInvestorsEnabled), told the card a review made, by its id, to open.
@@ -305,19 +313,20 @@ export function InvestorBoard({
   const [passing, setPassing] = useState<{ card: BoardCard; to: string } | null>(null);
   const find = useFindInvestors({ on: !!onFound, onReview: (batchId, notice) => onFound?.(batchId, notice), addedFirms, opens: opens === "find", onOpened });
 
-  const loads = useRef({ newest: 0, waiting: false });
-  /** Moves on their way, and whether the board is to load once they are answered. */
-  const moves = useRef({ waiting: 0, thenLoad: false });
+  /** `behind`: the newest load hasn't come yet, or didn't, so the board on screen can be an old one. */
+  const loads = useRef({ newest: 0, behind: false });
+  /** The cards with a move on its way, by id, and whether the board is to load once they are all answered. */
+  const moves = useRef({ cards: new Map<string, CardMoves>(), thenLoad: false });
   const reload = useCallback(() => {
     // Read now, it could still hold a card where it was before a move that isn't saved yet.
-    moves.current.thenLoad = moves.current.waiting > 0;
+    moves.current.thenLoad = moves.current.cards.size > 0;
     if (moves.current.thenLoad) return;
     const mine = ++loads.current.newest;
-    loads.current.waiting = true;
+    loads.current.behind = true;
     void loadBoard().then((r) => {
       // Only the newest answer counts.
       if (mine !== loads.current.newest) return;
-      loads.current.waiting = false;
+      loads.current.behind = !r.ok;
       setError((e) => (r.ok ? (e === LOAD_FAILED ? null : e) : LOAD_FAILED));
       if (!r.ok) return setLoaded((l) => (l.state === "ready" ? l : { state: "failed" }));
       setLoaded(r.data.setUp ? { state: "ready", board: r.data as BoardAnswer } : { state: "not_set_up" });
@@ -326,6 +335,7 @@ export function InvestorBoard({
   useEffect(() => reload(), [reload, addedFirms]);
   const firms = useFoundFirms({
     on: atFirms,
+    drawn: loaded.state === "ready",
     opens: opens === "people",
     onOpened,
     addedFirms,
@@ -354,19 +364,30 @@ export function InvestorBoard({
   const setBoard = (next: (b: BoardAnswer) => BoardAnswer) => setLoaded((l) => (l.state === "ready" ? { state: "ready", board: next(l.board) } : l));
 
   async function move(card: BoardCard, to: string, reason?: string | null) {
-    setError(null);
-    const before = card;
-    // A load on its way was asked for before this move, so its answer is left out and it loads again after.
-    if (loads.current.waiting) {
-      loads.current = { newest: loads.current.newest + 1, waiting: false };
+    // That the board is an old one stays said until it has loaded.
+    setError((e) => (e === LOAD_FAILED ? e : null));
+    // It loads after this move. A load on its way was asked for before it, so that answer is left out.
+    if (loads.current.behind) {
+      loads.current.newest += 1;
       moves.current.thenLoad = true;
     }
-    moves.current.waiting += 1;
+    const { cards } = moves.current;
+    const drawn = board.columns.flatMap((c) => c.cards).find((c) => c.id === card.id) ?? card;
+    const mine = cards.get(card.id) ?? { waiting: 0, sent: 0, saved: drawn, by: 0 };
+    cards.set(card.id, mine);
+    mine.waiting += 1;
+    const nth = ++mine.sent;
     setBoard((b) => placeCard(b, movedCard(b, card, to, reason)));
     const r = await moveCard({ personId: card.id, to, from: card.stageOptionId, ...(reason !== undefined ? { reason } : {}) });
-    moves.current.waiting -= 1;
     const saved = r.ok ? r.data.card : undefined;
-    setBoard((b) => placeCard(b, saved ?? before));
+    // The answers can come in another order than the moves were made in.
+    if (saved && nth > mine.by) Object.assign(mine, { saved, by: nth });
+    mine.waiting -= 1;
+    // Moved again meanwhile, it stays where that move put it until that one is answered.
+    if (!mine.waiting) {
+      cards.delete(card.id);
+      setBoard((b) => placeCard(b, mine.saved));
+    }
     if (!saved) setError(boardErrorText(r.data));
     // Someone changed them meanwhile, or they are gone: show the board as it is now.
     if (!saved && (r.data.error === "stale" || r.data.error === "not_found")) moves.current.thenLoad = true;

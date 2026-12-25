@@ -70,7 +70,7 @@ const LARCH = firm("Larch Capital");
 const TEAL = firm("Teal Ventures");
 const MOSS = firm("Moss Partners", { people: [{ id: "ct_jo", name: "Jo Example" }], profile: null });
 const many = (n: number) => Array.from({ length: n }, (_, i) => firm(`Fund ${String.fromCharCode(65 + i)}`));
-const list = (firms: FoundFirm[], total = firms.length) => ({ show: true, firms, total, stage: "Research" });
+const list = (firms: FoundFirm[], total = firms.length) => ({ show: true, firms, total, added: total, stage: "Research" });
 const added = (id: string, name: string, over: Record<string, unknown> = {}) => ({ outcome: "added", person: { id, name }, stage: "Research", intro: true, ...over });
 const refused = (error: keyof typeof FIND_MESSAGES, personId?: string) => ({ error, message: FIND_MESSAGES[error], ...(personId ? { personId } : {}) });
 const DOWN = { status: 500, body: { error: "failed" } };
@@ -168,14 +168,13 @@ describe("the line on the board", () => {
     expect(text()).toContain(nobodyLine(2));
   });
 
-  it("asks for nothing while it is off, and isn't there with no firm waiting, a load that failed or a funding board", async () => {
+  it("asks for nothing while it is off, and isn't there with no firm waiting, a board not set up for raising or a funding board", async () => {
     await show({ atFirms: false });
     expect(asked(FIRMS)).toEqual([]);
     expect(button(FIND_WORDS.addPeople)).toBeUndefined();
     for (const [key, answer] of [
       [FIRMS, { body: list([]) }],
       [FIRMS, { body: { show: false } }],
-      [FIRMS, DOWN],
       [BOARD, { body: board([], { kinds: ["funding"], kind: "funding" }) }],
     ] as const) {
       act(() => root?.unmount());
@@ -183,9 +182,43 @@ describe("the line on the board", () => {
       answers[key] = answer;
       await show();
       expect(button(FIND_WORDS.addPeople)).toBeUndefined();
-      expect(text()).not.toContain(FIND_MESSAGES.firms_not_loaded);
+      expect(button(FIND_WORDS.tryAgain)).toBeUndefined();
       answers[key] = before;
     }
+  });
+
+  it("says when the firms couldn't be read, never that none waits, and reads them again on Try again", async () => {
+    answers[FIRMS] = DOWN;
+    await show();
+    expect(live(host)).toBe(FIND_MESSAGES.firms_not_loaded);
+    hold(FIRMS);
+    await press(FIND_WORDS.tryAgain);
+    expect(live(host)).toBe(FIND_WORDS.loading);
+    await press(FIND_WORDS.tryAgain);
+    expect(held[FIRMS]).toHaveLength(1);
+    await held[FIRMS]![0]!(DOWN.body, 500);
+    expect(live(host)).toBe(FIND_MESSAGES.firms_not_loaded);
+    await press(FIND_WORDS.tryAgain);
+    await held[FIRMS]![1]!(list([LARCH]));
+    // The same button, with what it does now.
+    expect(live(host)).toBe(nobodyLine(1));
+    expect(document.activeElement).toBe(button(FIND_WORDS.addPeople));
+  });
+
+  it("goes when none waits after all, and the board's own button has the focus", async () => {
+    answers[FIRMS] = DOWN;
+    await show();
+    answers[FIRMS] = { body: list([]) };
+    await press(FIND_WORDS.tryAgain);
+    expect(live(host)).toBe("");
+    expect(document.activeElement?.id).toBe(BOARD_IDS.paste);
+  });
+
+  it("keeps to the firms it knows of when they can't be read again", async () => {
+    await show({ addedFirms: [] });
+    answers[FIRMS] = DOWN;
+    await draw({ addedFirms: ["fern-fund.example"] });
+    expect(live(host)).toBe(nobodyLine(3));
   });
 });
 
@@ -271,6 +304,21 @@ describe("the list", () => {
     expect(rows()).toEqual([]);
     await press(FIND_WORDS.close);
     expect(button(FIND_WORDS.addPeople)).toBeUndefined();
+    expect(button(FIND_WORDS.tryAgain)).toBeUndefined();
+  });
+
+  it("never says where people start without a stage to name", async () => {
+    await show();
+    hold(FIRMS);
+    await press(FIND_WORDS.addPeople);
+    await type("Larch Capital", ANA);
+    await held[FIRMS]![0]!({ show: false });
+    expect(live(panel()!)).toBe(FIND_MESSAGES.not_set_up);
+    await press(FIND_WORDS.tryAgain);
+    expect(typed("Larch Capital")).toEqual(ANA);
+    expect(live(panel()!)).toBe(FIND_WORDS.loading);
+    await held[FIRMS]![1]!(list([LARCH]));
+    expect(live(panel()!)).toBe(startLine("Research"));
   });
 });
 
@@ -573,6 +621,23 @@ describe("someone in People there already", () => {
     expect(live(row("Moss Partners"))).toBe(FIND_MESSAGES.person_gone);
     expect(row("Moss Partners").textContent).not.toContain(worksThere("Jo Example"));
     expect(row("Moss Partners").querySelector("form")).not.toBeNull();
+    // The button that was pressed has gone, and the next Tab is still at that firm.
+    expect(document.activeElement).toBe(row("Moss Partners"));
+  });
+
+  it("keeps the focus at that firm when the list loads without them while they are on their way", async () => {
+    await show();
+    hold(FIRMS);
+    hold(ADD);
+    await press(FIND_WORDS.addPeople);
+    await press(FIND_WORDS.putOnBoard, row("Moss Partners"));
+    await held[FIRMS]![0]!(list([LARCH, TEAL, { ...MOSS, people: [] }]));
+    expect(document.activeElement).toBe(row("Moss Partners"));
+    // Anyone elsewhere stays there.
+    await type("Larch Capital", { firstName: "Ana" });
+    await held[ADD]![0]!(refused("person_gone"), 404);
+    await held[FIRMS]![1]!(list([LARCH, TEAL, { ...MOSS, people: [] }]));
+    expect(document.activeElement).toBe(row("Larch Capital").querySelector('input[name="firstName"]'));
   });
 });
 
@@ -582,6 +647,37 @@ describe("where focus goes", () => {
     expect(document.activeElement).toBe(panel());
     await press(FIND_WORDS.close);
     expect(document.activeElement).toBe(button(FIND_WORDS.addPeople));
+  });
+
+  it("to the list once it is drawn, when it was opened before the board had loaded", async () => {
+    hold(BOARD);
+    await show({ addedFirms: ["larch-capital.example"], opens: "people" });
+    expect(document.activeElement).toBe(document.body);
+    await held[BOARD]![0]!(board());
+    expect(document.activeElement).toBe(panel());
+  });
+
+  it("to the board's own button when the last firm is done after Close, as the line goes", async () => {
+    answers[FIRMS] = { body: list([MOSS]) };
+    await open();
+    hold(ADD);
+    await press(FIND_WORDS.putOnBoard, row("Moss Partners"));
+    await press(FIND_WORDS.close);
+    expect(document.activeElement).toBe(button(FIND_WORDS.addPeople));
+    await held[ADD]![0]!(added("ct_jo", "Jo Example", { outcome: "placed" }));
+    expect(button(FIND_WORDS.addPeople)).toBeUndefined();
+    expect(document.activeElement?.id).toBe(BOARD_IDS.paste);
+  });
+
+  it("nowhere else when someone has gone somewhere else since Close", async () => {
+    answers[FIRMS] = { body: list([MOSS]) };
+    await open();
+    hold(ADD);
+    await press(FIND_WORDS.putOnBoard, row("Moss Partners"));
+    await press(FIND_WORDS.close);
+    await act(async () => (document.activeElement as HTMLElement).blur());
+    await held[ADD]![0]!(added("ct_jo", "Jo Example", { outcome: "placed" }));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it("to the board's own buttons on Close, once no firm waits", async () => {
@@ -676,6 +772,75 @@ describe("the board behind it", () => {
     expect(asked(BOARD)).toHaveLength(loads + 1);
   });
 
+  describe("with one card moved twice before the first is answered", () => {
+    const three = (cards: BoardCard[]) => {
+      const b = board(cards);
+      return { ...b, columns: [...b.columns, column("opt_meeting", "Meeting", cards)] };
+    };
+    const at = (stageOptionId: string) => ({ card: { ...sam, stageOptionId } });
+    /** Sam's column, on a board whose two moves wait for their answers. */
+    const where = () => Object.entries(columns()).find(([, people]) => people.includes("Sam Example"))?.[0];
+    const twice = async () => {
+      answers[BOARD] = { body: three([sam]) };
+      await show();
+      hold(MOVE);
+      await moveTo("Sam Example", "Contacted");
+      await moveTo("Sam Example", "Meeting");
+      expect(asked(MOVE).map((c) => c.body)).toEqual([
+        { personId: "ct_sam", to: "opt_contacted", from: "opt_research" },
+        { personId: "ct_sam", to: "opt_meeting", from: "opt_contacted" },
+      ]);
+    };
+
+    it("keeps it where it was put last until that move is answered", async () => {
+      await twice();
+      await held[MOVE]![0]!(at("opt_contacted"));
+      expect(where()).toBe("Meeting");
+      await held[MOVE]![1]!(at("opt_meeting"));
+      expect(where()).toBe("Meeting");
+    });
+
+    it("goes by the moves' own order, not their answers'", async () => {
+      await twice();
+      await held[MOVE]![1]!(at("opt_meeting"));
+      await held[MOVE]![0]!(at("opt_contacted"));
+      expect(where()).toBe("Meeting");
+    });
+
+    it("puts it back where it was last saved when one is refused, or both", async () => {
+      await twice();
+      await held[MOVE]![0]!(at("opt_contacted"));
+      await held[MOVE]![1]!({ error: "failed" }, 500);
+      expect(where()).toBe("Contacted");
+      act(() => root?.unmount());
+      calls = [];
+      await twice();
+      await held[MOVE]![0]!({ error: "failed" }, 500);
+      hold(BOARD);
+      await held[MOVE]![1]!({ error: "stale" }, 409);
+      expect(where()).toBe("Research");
+      // And once that has loaded, wherever it is by then.
+      await held[BOARD]![0]!(three([{ ...sam, stageOptionId: "opt_meeting" }]));
+      expect(where()).toBe("Meeting");
+    });
+  });
+
+  it("keeps saying that it couldn't load through a move, and loads again after it", async () => {
+    answers[BOARD] = { body: board([sam]) };
+    await show({ addedFirms: [] });
+    answers[BOARD] = DOWN;
+    await draw({ addedFirms: ["a.example"] });
+    expect(text()).toContain(BOARD_WORDS.errors.load_failed);
+    const moved = { ...sam, stageOptionId: "opt_contacted" };
+    hold(MOVE);
+    await moveTo("Sam Example", "Contacted");
+    expect(text()).toContain(BOARD_WORDS.errors.load_failed);
+    answers[BOARD] = { body: board([moved, card("ct_jo", "Jo Example", null)]) };
+    await held[MOVE]![0]!({ card: moved });
+    expect(text()).not.toContain(BOARD_WORDS.errors.load_failed);
+    expect(columns()).toMatchObject({ Research: ["Jo Example"], Contacted: ["Sam Example"] });
+  });
+
   it("puts a card back when its move is refused, says why, and keeps saying it as the board loads again", async () => {
     answers[BOARD] = { body: board([sam]) };
     await show();
@@ -689,6 +854,9 @@ describe("the board behind it", () => {
       expect(asked(BOARD)).toHaveLength(loads + more);
       expect(text()).toContain(boardErrorText({ error }));
     }
+    // It was about that move, so it goes as they are moved again.
+    await moveTo("Sam Example", "Contacted");
+    expect(text()).not.toContain(boardErrorText({ error: "stale" }));
   });
 });
 
@@ -721,6 +889,16 @@ describe("opened from elsewhere", () => {
     expect(host.querySelector(`section[aria-label="${FIND_WORDS.button}"]`)).not.toBeNull();
     // The firms that wait keep to their line.
     expect(text()).toContain(nobodyLine(3));
+  });
+
+  it("leaves someone typing at a firm where they are when the search opens after that", async () => {
+    hold(FIND);
+    await show({ opens: "find" });
+    await press(FIND_WORDS.addPeople);
+    await type("Larch Capital", { firstName: "An" });
+    await held[FIND]![0]!({ show: "button", tools: [tool] });
+    expect(host.querySelector(`section[aria-label="${FIND_WORDS.button}"]`)).not.toBeNull();
+    expect(document.activeElement).toBe(row("Larch Capital").querySelector('input[name="firstName"]'));
   });
 
   it("says when the tool can't load, but only to someone who asked for the search", async () => {

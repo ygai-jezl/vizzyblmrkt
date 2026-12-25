@@ -26,8 +26,10 @@ export const linkedinSearch = (firm: string) => `https://www.linkedin.com/search
 /** The board's own buttons, by id, for focus to land on once what was over the board has closed. */
 export const BOARD_IDS = { find: "board-find", paste: "board-paste" } as const;
 
-/** A panel's ref: it takes focus as it is drawn, so the next Tab is in it. */
-export const takesFocus = (panel: HTMLElement | null): void => panel?.focus();
+/** A panel's ref: it takes focus as it is drawn, so the next Tab is in it. Someone typing somewhere else stays there. */
+export const takesFocus = (panel: HTMLElement | null): void => {
+  if (!document.activeElement?.matches("input, select, textarea")) panel?.focus();
+};
 
 /** What the panel's selects hold: "" for not picked, and a place as "country:DE" or "region:EU". */
 export interface FindPicks {

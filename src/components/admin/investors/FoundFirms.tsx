@@ -52,18 +52,29 @@ const BUSY = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 /** Ids to land focus on, once the button that was pressed has gone. */
 const PANEL = "firms-list";
 const LINE = "firms-line";
+/** Once the list has closed, or its line has gone. */
+const PAST = [LINE, BOARD_IDS.find, BOARD_IDS.paste] as const;
+/** Where focus goes when what has it now goes with the next answer: past the line, or the row of the firm it is at. */
+function nextTo(): readonly string[] | null {
+  const at = document.activeElement;
+  const row = at?.closest('li[id^="firm-"]');
+  return at?.id === LINE ? PAST : row ? [row.id] : null;
+}
 const rowId = (companyId: string) => `firm-${companyId}`;
 const introId = (companyId: string) => `firm-${companyId}-next`;
 const firstId = (companyId: string) => `firm-${companyId}-first`;
 const thereId = (companyId: string, personId: string) => `firm-${companyId}-${personId}`;
 
-/** The line on the board while firms wait. */
-function FirmsLine({ n, onOpen }: { n: number; onOpen: () => void }) {
+/** The line on the board while firms wait, or while whether any do isn't known. */
+function FirmsLine({ said, action, busy = false, onPress }: { said: string; action: string; busy?: boolean; onPress: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm dark:border-neutral-800 dark:bg-neutral-900">
-      <p className="min-w-0 flex-1 basis-64 text-neutral-700 dark:text-neutral-300">{nobodyLine(n)}</p>
-      <button id={LINE} type="button" onClick={onOpen} className={button}>
-        {FIND_WORDS.addPeople}
+      {/* Read out as it changes, after Try again. */}
+      <p aria-live="polite" className="min-w-0 flex-1 basis-64 text-neutral-700 dark:text-neutral-300">
+        {said}
+      </p>
+      <button id={LINE} type="button" aria-disabled={busy} onClick={onPress} className={`${button} ${BUSY}`}>
+        {action}
       </button>
     </div>
   );
@@ -226,7 +237,7 @@ function FirmsPanel({
       <div aria-live="polite">
         {problem ? (
           <Banner tone="err">{problem}</Banner>
-        ) : firms.length ? (
+        ) : firms.length && stage ? (
           <p className="text-xs text-neutral-500">{startLine(stage)}</p>
         ) : loading ? (
           <p className="text-neutral-600 dark:text-neutral-400">{FIND_WORDS.loading}</p>
@@ -278,13 +289,15 @@ const without = (found: Found | null, companyId: string): Found | null =>
   found?.firms.some((f) => f.companyId === companyId) ? { ...found, firms: found.firms.filter((f) => f.companyId !== companyId), total: found.total - 1 } : found;
 
 /**
- * What the board draws for the firms that wait: the line, or the list while it is open. Nothing loads
- * while `on` is false. `opens`: open the list now, told back with `onOpened`. `addedFirms`: a new array
- * once a list was added, so the firms on it are read. `onBoard`: the Firm of everyone on the board.
- * `onPlaced`: someone new is on it, so it loads again.
+ * What the board draws for the firms that wait: the line, or the list while it is open. When they
+ * can't be read and none is known of, the line says that instead. Nothing loads while `on` is false.
+ * `drawn`: the board has loaded, so what this gives is on the page. `opens`: open the list now, told
+ * back with `onOpened`. `addedFirms`: a new array once a list was added, so the firms on it are read.
+ * `onBoard`: the Firm of everyone on the board. `onPlaced`: someone new is on it, so it loads again.
  */
 export function useFoundFirms({
   on,
+  drawn,
   opens,
   onOpened,
   addedFirms,
@@ -292,6 +305,7 @@ export function useFoundFirms({
   onPlaced,
 }: {
   on: boolean;
+  drawn: boolean;
   opens: boolean;
   onOpened: () => void;
   addedFirms?: readonly string[];
@@ -311,13 +325,14 @@ export function useFoundFirms({
   const load = useCallback(async () => {
     const mine = ++loads.current;
     setLoading(true);
-    setProblem(null);
     const r = await loadFoundFirms();
     // Only the newest answer counts: an older one can still list a firm that has someone now.
     if (mine !== loads.current) return;
     setLoading(false);
     if (!r.ok) return setProblem(FIND_MESSAGES.firms_not_loaded);
-    if (!r.data.show) setProblem(FIND_MESSAGES.not_set_up);
+    setProblem(r.data.show ? null : FIND_MESSAGES.not_set_up);
+    const near = nextTo();
+    setLandOn((was) => was ?? near);
     const answer = r.data.show ? r.data : null;
     const firms = answer?.firms.filter((f) => (doneAt.current.get(f.companyId) ?? 0) < mine) ?? [];
     const next = answer && { ...answer, firms, total: answer.total - answer.firms.length + firms.length };
@@ -341,12 +356,12 @@ export function useFoundFirms({
   }, [on, opens, open, onOpened]);
 
   useEffect(() => {
-    if (!landOn) return;
+    if (!landOn || !drawn) return;
     const el = landOn.map((id) => document.getElementById(id)).find((x) => x);
     // Someone already in a field somewhere else stays there.
     if (el && (!document.activeElement || document.activeElement.contains(el))) el.focus();
     setLandOn(null);
-  }, [landOn]);
+  }, [landOn, drawn]);
 
   if (!on) return null;
 
@@ -360,7 +375,10 @@ export function useFoundFirms({
       open();
       void load();
     };
-    return n ? <FirmsLine n={n} onOpen={start} /> : null;
+    if (n) return <FirmsLine said={nobodyLine(n)} action={FIND_WORDS.addPeople} onPress={start} />;
+    // Saying nothing here would say that none waits, and that isn't known.
+    if (problem !== FIND_MESSAGES.firms_not_loaded) return null;
+    return <FirmsLine said={loading ? FIND_WORDS.loading : problem} action={FIND_WORDS.tryAgain} busy={loading} onPress={() => void (loading || load())} />;
   }
 
   /** `next`: what changes in a firm's row. A firm with a row stays listed. */
@@ -377,7 +395,7 @@ export function useFoundFirms({
     if (r.ok) {
       doneAt.current.set(id, loads.current);
       setFirms((s) => ({ ...s, found: without(s.found, id), rows: { ...s.rows, [id]: { done: r.data } } }));
-      setLandOn([introId(id)]);
+      setLandOn(document.activeElement?.id === LINE ? PAST : [introId(id)]);
       return onPlaced();
     }
     const { error, personId } = r.data;
@@ -406,7 +424,7 @@ export function useFoundFirms({
       rows={rows}
       stage={found?.stage ?? ""}
       loading={loading}
-      problem={problem}
+      problem={loading ? null : problem}
       onSend={(firm, who, name) => void send(firm, who, name)}
       onUse={({ companyId: id }, form = false) => {
         if (!rows[id] || (form && !rows[id].other)) change(id, form ? { other: true } : {});
@@ -430,7 +448,7 @@ export function useFoundFirms({
       onClose={() => {
         // One whose add is on its way keeps its row, so its answer has somewhere to go.
         setFirms((s) => ({ ...s, listed: null, rows: rowsWhere(s.rows, (row) => !!row.busy) }));
-        setLandOn([LINE, BOARD_IDS.find, BOARD_IDS.paste]);
+        setLandOn(PAST);
       }}
     />
   );

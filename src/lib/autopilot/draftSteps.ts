@@ -48,8 +48,8 @@ export interface DraftDeps extends AdvanceDeps {
 const STALE_PICKS_MS = 7 * 24 * 60 * 60_000;
 /** Kept back from the lane's deadline for saving. */
 const SAVE_MS = 8_000;
-/** One teaser, promo or post may take this long. */
-const NODE_MS = 25_000;
+/** One teaser, promo or post may take this long, its saving and the model's thinking included. */
+const NODE_MS = 35_000;
 
 export const DRAFT_STEP_MS: Partial<Record<AutopilotRun["step"], number>> = {
   pick: 45_000,
@@ -325,8 +325,10 @@ export const nodesStep: StepFn = async (ctx, run, opts, deps) => {
   const fresh = await getContentPlan(ctx, g.workspace.id, g.plan.id, deps.db);
   if (fresh?.autopilot?.runId === run.id) {
     await updateContentPlan(ctx, g.workspace.id, g.plan.id, { autopilot: { runId: run.id, state: "done", at: new Date().toISOString() } }, deps.db);
-    // AI credits: the plan, the article and its posts are one autopilot article, counted once as it finishes.
-    await countAction(ctx, "autopilot_article", 1, { db: deps.db });
+    // AI credits: the plan, the article and its posts are one autopilot article, counted once as it
+    // finishes. When a post couldn't be written, it is counted as the article alone.
+    const allWritten = fresh.graph.nodes.every((n) => n.type === "hub" || n.body.trim());
+    await countAction(ctx, allWritten ? "autopilot_article" : "blog_article", 1, { db: deps.db });
     // The agent record: the autopilot's draft, as it finished it (soft, never fails the step).
     await recordPlanDraft(ctx, g.workspace.id, fresh, "autopilot", { db: deps.db });
   }

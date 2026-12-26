@@ -48,7 +48,7 @@ vi.mock("@/lib/agents/inputs", async (importOriginal) => {
   };
 });
 
-import { generateNode, writingPurposeOf, type GenerateNodeInput } from "./generateNode";
+import { generateNode, POST_THINKING_BUDGET, writingPurposeOf, type GenerateNodeInput } from "./generateNode";
 import { generateText } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
 import { BlogArticleMetaSchema, BlogBriefSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
@@ -188,6 +188,18 @@ describe("generateNode", () => {
     expect(patch.placeholderValues.hub_url).toBe("https://hub.example");
     expect(patch.placeholderValues.subscriber_count).toBe("1280");
     expect(patch.warnings).not.toContain("unfilled_tokens");
+  });
+
+  it("caps how long the model thinks about a post, a teaser or a promo, and never a newsletter", async () => {
+    mocked.mockResolvedValue(JSON.stringify({ body: "Written." }));
+    const hub = node({ id: "hub", type: "hub", body: "hub body" });
+    for (const type of ["spoke", "promo_pre", "promo_post"] as const) {
+      const n = node({ id: "n", type, channel: "linkedin" });
+      await generateNode({ ctx, workspaceId: "ws1", plan: plan([hub, n]), node: n }, noRag);
+      expect(mocked.mock.lastCall![1], type).toMatchObject({ thinkingBudget: POST_THINKING_BUDGET });
+    }
+    await generateNode({ ctx, workspaceId: "ws1", plan: plan([hub]), node: hub }, noRag);
+    expect(mocked.mock.lastCall![1]).not.toHaveProperty("thinkingBudget");
   });
 
   it("blocks a spoke until the hub is written", async () => {

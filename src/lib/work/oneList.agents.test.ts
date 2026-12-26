@@ -107,7 +107,7 @@ describe("one list of drafts, with coding agents beside Vizzy", () => {
         const r = await runKeyTool(call, "suggest_task", { title: `Agent idea ${hour}-${i}` });
         expect(r).toMatchObject({ ok: true });
       }
-      for (const a of await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", db: w.us as never })) {
+      for (const a of await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", now: NOW, db: w.us as never })) {
         value(await dismissSuggestion(nina, { actionId: a.id, rev: a.rev }, w.deps));
       }
     }

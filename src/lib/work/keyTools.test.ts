@@ -459,7 +459,7 @@ describe("writing back", () => {
     const call = await keyCall(w, PEOPLE.nina);
     expect(ok(await run(call, "suggest_task", { title: "Fix the flaky export test", why: "It failed three times." }))).toMatchObject({ outcome: "suggested" });
     const nina = await w.scope(PEOPLE.nina);
-    const [a] = await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", db: w.us as never });
+    const [a] = await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", now: T0, db: w.us as never });
     expect(suggestionOf(a!)!.from).toBe(FROM_CODING_AGENT);
     expect(FROM_CODING_AGENT).not.toMatch(/vizzy|chat/i);
     const card = (await workReviewItems(PEOPLE.nina, w.deps)).find((i) => i.kind === "work_agent")!;
@@ -467,7 +467,7 @@ describe("writing back", () => {
     // Vizzy's own suggestion with no evidence still came from the chat.
     const r = await agentSuggestWorkTask(vizzy(PEOPLE.nina), { tool: "suggest_work_task", title: "Write the release note" }, w.deps);
     expect(r.status).toBe(200);
-    const [v] = (await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "vizzy", db: w.us as never })).filter((x) => suggestionOf(x)!.title === "Write the release note");
+    const [v] = (await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "vizzy", now: T0, db: w.us as never })).filter((x) => suggestionOf(x)!.title === "Write the release note");
     expect(suggestionOf(v!)!.from).toBe("from your chat with Vizzy");
   });
 

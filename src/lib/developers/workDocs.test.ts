@@ -141,7 +141,7 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
   it("says how Antigravity conversations are recorded, only while the Sites tools are on (website builder slice 4)", async () => {
     vi.stubEnv("SITES_MCP_ENABLED", "true");
     const on = (await load(true)).pageMarkdown("work", ORIGIN)!;
-    expect(on).toMatch(/`npx -y @yougrowai\/node@0\.7\.0 work-hook install https?:\/\/[^`\s]+ --for antigravity`/);
+    expect(on).toMatch(/`npx -y @yougrowai\/node@0\.8\.0 work-hook install https?:\/\/[^`\s]+ --for antigravity`/);
     expect(on).toContain("the key is for Claude Code or Antigravity");
     expect(on).toContain("transcripts_app");
     vi.stubEnv("SITES_MCP_ENABLED", "false");
@@ -170,11 +170,11 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
     expect(md).not.toMatch(/ygw_[a-z2-7]{20}_/);
     expect(md).toContain(`(${ORIGIN}/help/work-keys.md)`);
     // Record coding sessions: the install line, the events, the hook's two routes, the scan's table and the cloud.
-    expect(md).toMatch(/`npx -y @yougrowai\/node@0\.7\.0 work-hook install https?:\/\/[^`\s]+`/);
+    expect(md).toMatch(/`npx -y @yougrowai\/node@0\.8\.0 work-hook install https?:\/\/[^`\s]+`/);
     for (const [event, waits] of HOOK_EVENT_ROWS) expect(md, event).toContain(`| \`${event}\` | \`${waits}\` |`);
     for (const route of [`POST ${HOOK_ROUTES.events}`, `PUT ${HOOK_ROUTES.part}`]) expect(md, route).toContain(`\`${route}\``);
     for (const kind of REMOVED_KINDS) expect(md, kind).toContain(`| \`${removedLabel(kind, ".env.local")}\` | \`${kind}\` |`);
-    expect(md).toContain("`npx -y @yougrowai/node@0.7.0 work-hook entries --cloud`");
+    expect(md).toContain("`npx -y @yougrowai/node@0.8.0 work-hook entries --cloud`");
     expect(md).toContain("`YOUGROW_WORK_URL`");
     // The protocol versions the server agrees to, never the client's list (2025-03-26 is refused).
     expect(md).toContain(`Protocol versions: ${MCP_SERVER_VERSIONS.join(", ")}.`);

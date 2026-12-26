@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-135 types: 117 built and 18 planned.
+136 types: 118 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -135,6 +135,26 @@ One published version of an idea's page (SITES_PUBLISH_ENABLED): the blocks and 
 - Export: none. The brand's own words for a page, with no one's personal data.
 - Search: none. A version is never searched on its own.
 - Numbers: none. No numbers an agent reads.
+
+### Page from an editor (`built_page`)
+
+A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` is a user id and `upload.keyId` a Work key's id; read by id.
+  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it; no route serves one; a folder under .local/built-pages in npm run local.
+- Links: `idea` through built_pages.campaignId; `member` through draft.savedBy, as a user id
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - Gap: no path deletes a whole brand and everything it holds
+  - Gap: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
+- Export: none. The brand's own page, with no one's personal data but the user id of who saved it.
+- Search: none. A draft is never searched.
+- Numbers: none. No numbers an agent reads.
+- Made by: `built_page_checks` (see Learning)
 
 ### Page report (`page_report`)
 
@@ -2519,6 +2539,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Test sign-up (`test_signup`):
   - Erase: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
   - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
+- Page from an editor (`built_page`):
+  - Erase: no path deletes a whole brand and everything it holds
+  - Erase: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):
@@ -2754,11 +2777,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-155 kinds: 9 learn, 0 fleet only, 26 own, 48 gap and 72 none.
+156 kinds: 9 learn, 0 fleet only, 26 own, 48 gap and 73 none.
 
-203 call sites: 12 learn, 0 fleet only, 36 own, 58 gap and 97 none.
+204 call sites: 12 learn, 0 fleet only, 36 own, 58 gap and 98 none.
 
-Not learning: 155 of 203 call sites, under gap and none lines.
+Not learning: 156 of 204 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3140,6 +3163,8 @@ No line says this yet.
   - `src/lib/sites/blocks/firstDraft.ts`
 - `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.
   - `src/lib/sites/pages/checks.ts`
+- `built_page_checks` (rule, What stops a page from your editor going live). What stops a page from your editor going live follows fixed rules about your waitlist, your privacy link, forms of its own and files that are missing or from other sites, which keep visitors safe and the page working, so it must never bend to sign-ups.
+  - `src/lib/sites/built/checks.ts`
 - `page_draft_floor` (rule, What Vizzy may put on an idea page). Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.
   - `src/lib/sites/vizzy/floor.ts`
 - `whats_new_presort` (rule, Pull requests What's new leaves out first). Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.

@@ -2,11 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, H3, Lead, Note, P, Pairs, UL } from "@/components/developers/Doc";
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
-import { PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, type SitesErrorRow } from "@/lib/developers/editorToolsDocs";
+import { HOSTING_TOOL_ERRORS, PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, UPLOAD_ERRORS, type SitesErrorRow } from "@/lib/developers/editorToolsDocs";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { PROPOSALS_PER_DAY, USERS_COUNTED } from "@/lib/sites/mcp/connect";
-import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
-import { PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { HOSTING_INSTRUCTIONS, HOSTING_TOOL_WORDS, LIMITS_LINE, SAVED_WORDS } from "@/lib/sites/built/words";
+import { UPLOAD_LIMIT } from "@/lib/sites/built/upload";
+import { isSitesHostingEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
+import { HOSTING_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { DRAFT_PATH, sendCommand } from "@/lib/sites/mcp/hosting";
 import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
 import { MORE_EDITORS_WORDS } from "@/lib/sites/words";
 import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
@@ -39,7 +42,8 @@ const errorRow = (e: SitesErrorRow): [string, string, string] => [e.code, String
  * With SITES_MORE_EDITORS_ENABLED on (website builder 8), the plugin for Claude Code, Grok Build
  * and VS Code too, and the people's steps on Build your page in your editor.
  * Served and listed in llms.txt only while the switch is on. With BASE44_MCP_ENABLED on, the
- * Products tools for a Base44 key too (Work task 34).
+ * Products tools for a Base44 key too (Work task 34). With SITES_HOSTING_ENABLED on, saving a page to
+ * YouGrow (Work task 28).
  */
 export default function EditorToolsDocs() {
   if (!isSitesMcpEnabled()) notFound();
@@ -50,6 +54,7 @@ export default function EditorToolsDocs() {
   const base44 = isBase44McpEnabled();
   const stacks = PAGE_STACKS.filter((s) => s !== "base44" || base44);
   const more = isSitesMoreEditorsEnabled();
+  const hosting = isSitesHostingEnabled();
   // Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9): apps connect with no key.
   const signIn = isSignInServerOn("sites");
   const door = more ? MORE_EDITORS_WORDS.button : "Build in Antigravity";
@@ -68,7 +73,10 @@ export default function EditorToolsDocs() {
       <Lead>
         YouGrow&apos;s Sites server lets the AI in a person&apos;s own editor, such as Antigravity, build a page for one of their
         brand&apos;s ideas: it reads the brand, its look and the idea, gives the code that puts the waitlist on the page, and connects
-        the live page so its visits and sign ups come back. It never publishes or hosts anything, and never reads who signed up.
+        the live page so its visits and sign ups come back.{" "}
+        {hosting
+          ? "For a brand that may host, it takes the built page as a draft too. It never publishes anything, and never reads who signed up."
+          : "It never publishes or hosts anything, and never reads who signed up."}
       </Lead>
       <Note>
         People start from <strong>{door}</strong> on an idea&apos;s Page &amp; widget tab. The steps, for the people who use it, are in{" "}
@@ -172,6 +180,8 @@ export default function EditorToolsDocs() {
         {base44 ? <li>{SITES_WRITE_WORDS.base44Kit}</li> : null}
       </UL>
 
+      {hosting ? <HostingSection origin={origin} /> : null}
+
       {base44 ? (
         <>
           <H2 id="products">Products</H2>
@@ -219,6 +229,12 @@ export default function EditorToolsDocs() {
       <Fields head={["Code", "Status", "Message"]} rows={SITES_GATE_ERRORS.map(errorRow)} />
       <P>Then a tool can refuse, as an isError result:</P>
       <Fields head={["Code", "Status", "Message"]} rows={SITES_TOOL_ERRORS.filter((e) => base44 || e.code !== "base44_off").map(errorRow)} />
+      {hosting ? (
+        <>
+          <P>And a hosting tool:</P>
+          <Fields head={["Code", "Status", "Message"]} rows={HOSTING_TOOL_ERRORS.map(errorRow)} />
+        </>
+      ) : null}
       {base44 ? (
         <>
           <P>And a Products tool:</P>
@@ -233,11 +249,56 @@ export default function EditorToolsDocs() {
           ["Calls, shared with Work's server", `${LIMITS.callsMinute} a minute and ${n(LIMITS.callsHour)} an hour a key; ${n(LIMITS.callsOrganisationHour)} an hour an organisation`],
           ["Request body", `${n(LIMITS.bodyBytes / 1000)} KB`],
           ["connect_page", "the same checks a minute as Connect a page, and 50 pages an idea"],
+          ...(hosting
+            ? ([
+                ["A page saved with save_page_draft", LIMITS_LINE],
+                ["Uploads", `${UPLOAD_LIMIT.burstLimit} a minute and ${UPLOAD_LIMIT.hourlyLimit} an hour a brand`],
+              ] as Array<[string, string]>)
+            : []),
           ...(base44 ? [["propose_catalog", `${PROPOSALS_PER_DAY} proposals a day a brand, apart from Learn from repo's runs`] as [string, string]] : []),
         ]}
       />
       <P>No call runs an AI model, so the tools use no AI credits.</P>
     </article>
+  );
+}
+
+/**
+ * Saving a page to YouGrow (Work task 28, SITES_HOSTING_ENABLED): the two hosting tools, how the
+ * built folder is sent, and what the upload answers.
+ */
+function HostingSection({ origin }: { origin: string }) {
+  return (
+    <>
+      <H2 id="hosting">Save a page to YouGrow</H2>
+      <P>
+        For a brand this copy lets host pages, the editor can save the page it built as the idea&apos;s draft. The instructions then go
+        on: &quot;{HOSTING_INSTRUCTIONS}&quot;
+      </P>
+      <Fields head={["Tool", "Kind", "What it does"]} rows={HOSTING_TOOLS.map((t) => [t.name, t.kind, t.description])} />
+      {HOSTING_TOOLS.map((t) => (
+        <div key={t.name}>
+          <H3>{t.name}</H3>
+          <Fields head={["Argument", "Type", "What it takes"]} rows={argRows(t)} />
+        </div>
+      ))}
+      <P>{HOSTING_TOOL_WORDS.build}</P>
+      <P>
+        <C>save_page_draft</C> answers with a pass, and the editor sends the zip itself to <C>PUT {DRAFT_PATH}</C>. {SAVED_WORDS.send}
+      </P>
+      <Code title="Terminal">{sendCommand(origin, "<the pass>")}</Code>
+      <P>{SAVED_WORDS.folder}</P>
+      <UL>
+        <li>{LIMITS_LINE}</li>
+        <li>
+          The answer says what the checks found: <C>stops</C>, <C>advice</C>, <C>cantCheck</C> and <C>passed</C>. {SAVED_WORDS.leftOut}
+        </li>
+        <li>A key that writes back can save a draft, a member&apos;s too. A new draft replaces the one before it.</li>
+        <li>A zip that is refused leaves the pass working until its time is up. The pass stops when the key it came from does.</li>
+      </UL>
+      <P>What the upload answers when it takes no page:</P>
+      <Fields head={["Code", "Status", "Message"]} rows={UPLOAD_ERRORS.map(errorRow)} />
+    </>
   );
 }
 

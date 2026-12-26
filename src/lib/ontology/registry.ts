@@ -30,6 +30,7 @@ const WORK_KEYS = "src/lib/tenant/workKeys.ts";
 const WORK_SESSIONS = "src/lib/tenant/workSessions.ts";
 const WORK_TRANSCRIPTS = "src/lib/tenant/workTranscripts.ts";
 const WORK_SHIP_PATHS = "src/lib/tenant/workShipPaths.ts";
+const BUILT_PAGE_STORE = "src/lib/tenant/builtPageStore.ts";
 const WORKSPACE_CONTENT = "src/lib/tenant/workspaceContent.ts";
 const KNOWLEDGE = "src/lib/tenant/knowledge.ts";
 const SCRAPER = "workers/knowledge-scraper/src/pipeline.ts";
@@ -343,6 +344,35 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { paths: [LAUNCH_DELETE] },
     export: { none: "the brand's own words for a page, with no one's personal data" },
     search: { none: "a version is never searched on its own" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "built_page",
+    name: "Page from an editor",
+    description:
+      "A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.",
+    place: "idea",
+    status: "built",
+    madeBy: ["built_page_checks"],
+    home: "brand",
+    personal: "team",
+    stores: [
+      regional("built_pages", "one document per idea, with the idea's id; `draft.savedBy` is a user id and `upload.keyId` a Work key's id; read by id"),
+      {
+        collection: "built page drafts",
+        db: "gcs",
+        definedIn: BUILT_PAGE_STORE,
+        note: "the page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it; no route serves one; a folder under .local/built-pages in npm run local",
+      },
+    ],
+    links: [
+      { to: "idea", via: "built_pages.campaignId", many: false },
+      { to: "member", via: "draft.savedBy, as a user id", many: false },
+    ],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE], gaps: ["no path deletes a whole brand and everything it holds", "the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team"] },
+    export: { none: "the brand's own page, with no one's personal data but the user id of who saved it" },
+    search: { none: "a draft is never searched" },
     numbers: { none: NO_NUMBERS },
   },
   {

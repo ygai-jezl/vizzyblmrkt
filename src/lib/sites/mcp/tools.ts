@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
-import type { TenantContext } from "@/lib/tenant";
+import type { BuiltPageStores, TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import type { ThemeDeps } from "@/lib/raise/docs/theme";
 import type { PageReader } from "../pageCheck";
@@ -9,6 +9,9 @@ import { isRateLimited, type RateLimitConfig } from "@/lib/tenant";
 import { KEY_WRITE_LIMIT, type KeyAccess, type KeyToolDeps } from "@/lib/work/keyTools";
 import { keyOpens, type WorkKey } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
+import { tenantMayHost } from "../built/access";
+import { UPLOAD_WORDS } from "../built/words";
+import { isSitesHostingEnabled } from "../flags";
 import { PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
 
 /**
@@ -21,7 +24,7 @@ import { PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
  * no tool takes a brand, a tenant or a person.
  */
 
-export interface SitesDeps extends KeyToolDeps {
+export interface SitesDeps extends KeyToolDeps, BuiltPageStores {
   /** The brand's uploaded fonts, for the font names its look uses (tests pass their own). */
   brandFonts?: ThemeDeps["fonts"];
   /** Reads a page for connect_page's check (tests pass their own). */
@@ -57,8 +60,10 @@ export interface SitesTool<I extends z.ZodType = z.ZodType> {
   /**
    * "products": a Products tool (Work task 34), for a key with Products ticked. With
    * BASE44_MCP_ENABLED or LIFECYCLE_ENABLED off, the server doesn't offer it at all.
+   * "hosting": a hosting tool (Work task 28), for a brand this copy lets host. With
+   * SITES_HOSTING_ENABLED off, the server doesn't offer it at all.
    */
-  needs?: "products";
+  needs?: "products" | "hosting";
   input: I;
   run: (call: SitesCall, args: z.infer<I>) => Promise<SitesAnswer>;
 }
@@ -84,28 +89,42 @@ export function productsToolsOn(): boolean {
   return isBase44McpEnabled() && isLifecycleEnabled();
 }
 
-/** Whether the key may use the tool for what it opens: a Products tool needs a Base44 key with Products ticked. */
-const opensTool = (key: Pick<WorkKey, "permissions" | "app">, t: SitesTool) => !t.needs || (key.app === "base44" && keyOpens(key, "products"));
+/** Whether this copy offers the tool at all, whoever asks. */
+const offered = (t: SitesTool) => (t.needs === "products" ? productsToolsOn() : t.needs === "hosting" ? isSitesHostingEnabled() : true);
+
+/**
+ * Whether the key may use the tool for what it opens: a Products tool needs a Base44 key with
+ * Products ticked, and a hosting tool a brand this copy lets host. Base44 hosts its own apps, so its
+ * keys get no hosting tools.
+ */
+function opensTool(call: Pick<SitesCall, "key" | "brand">, t: SitesTool): boolean {
+  if (t.needs === "products") return call.key.app === "base44" && keyOpens(call.key, "products");
+  if (t.needs === "hosting") return hostsFor(call);
+  return true;
+}
+
+/** Whether the hosting tools are there for the key: its instructions say so only then. */
+export const hostsFor = (call: Pick<SitesCall, "key" | "brand">): boolean => call.key.app !== "base44" && tenantMayHost(call.brand);
 
 /**
  * The tools a key sees: the reads, and the writes when it may write back now; a Products tool only
- * when this copy offers them and the key has Products ticked.
+ * when this copy offers them and the key has Products ticked; a hosting tool only for a brand that
+ * may host.
  */
-export async function sitesToolsFor(call: Pick<SitesCall, "access" | "key">, tools: readonly SitesTool[]): Promise<readonly SitesTool[]> {
+export async function sitesToolsFor(call: Pick<SitesCall, "access" | "key" | "brand">, tools: readonly SitesTool[]): Promise<readonly SitesTool[]> {
   const writes = (await call.access()) === "write";
-  const products = productsToolsOn();
-  return tools.filter((t) => (t.kind === "read" || writes) && (!t.needs || products) && opensTool(call.key, t));
+  return tools.filter((t) => (t.kind === "read" || writes) && offered(t) && opensTool(call, t));
 }
 
 /**
  * Run one tool as the key: a Products tool needs Products ticked, and a write a key that may write
  * back now; then its arguments, then the tool. Every answer carries the note. Unknown names answer
- * null, and so does a Products tool while this copy doesn't offer them.
+ * null, and so does a Products or a hosting tool while this copy doesn't offer them.
  */
 export async function runSitesTool(call: SitesCall, tools: readonly SitesTool[], name: string, args: Record<string, unknown>): Promise<SitesAnswer | null> {
   const t = tools.find((x) => x.name === name);
-  if (!t || (t.needs && !productsToolsOn())) return null;
-  if (!opensTool(call.key, t)) return { ok: false, status: 403, error: "no_products", message: PRODUCTS_WORDS.noProducts };
+  if (!t || !offered(t)) return null;
+  if (!opensTool(call, t)) return t.needs === "hosting" ? { ok: false, status: 403, error: "not_allowed", message: UPLOAD_WORDS.notAllowed } : { ok: false, status: 403, error: "no_products", message: PRODUCTS_WORDS.noProducts };
   if (t.kind === "write") {
     const access = await call.access();
     if (access !== "write") return { ok: false, status: 403, error: access, message: KEY_CALL_MESSAGES[access] };

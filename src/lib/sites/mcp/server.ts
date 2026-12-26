@@ -6,8 +6,9 @@ import { inputSchemaOf } from "@/lib/work/keyTools";
 import { closedDoorMcp, keyAccessOf, openKeyCall, signInProbe, type WorkKeyHttpDeps } from "@/lib/work/keys/http";
 import { noteWorkKeyUse } from "@/lib/work/keys/auth";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "@/lib/work/keys/words";
+import { HOSTING_INSTRUCTIONS } from "../built/words";
 import { isSitesMcpEnabled } from "../flags";
-import { productsToolsOn, runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
+import { hostsFor, productsToolsOn, runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
 import { SERVER_TOOLS } from "./catalog";
 import { keyOpens } from "@/lib/work/keys/types";
 import { PRODUCTS_INSTRUCTIONS, SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
@@ -103,7 +104,7 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
     { method: req.method, header: (n) => req.headers.get(n), body },
     {
       serverInfo: SERVER_INFO,
-      instructions: productsToolsOn() && key.app === "base44" && keyOpens(key, "products") ? `${SITES_INSTRUCTIONS} ${PRODUCTS_INSTRUCTIONS}` : SITES_INSTRUCTIONS,
+      instructions: [SITES_INSTRUCTIONS, ...(hostsFor(call) ? [HOSTING_INSTRUCTIONS] : []), ...(productsToolsOn() && key.app === "base44" && keyOpens(key, "products") ? [PRODUCTS_INSTRUCTIONS] : [])].join(" "),
       tools: async () => {
         try {
           return (await sitesToolsFor(call, tools)).map(asMcpTool);

@@ -116,6 +116,7 @@ env:
   #   Storage, keys and workers
   #     EMAIL_ASSET_BUCKET, AUDIT_LOG_BUCKET                        my-project-email-assets
   #     WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA                       my-project-yougrow-work-us, -eu, -asia
+  #     SITES_DRAFT_BUCKET_US, _EU, _ASIA                           my-project-yougrow-sites-us, -eu, -asia
   #     CONNECT_SIGNING_KMS_KEY                                     projects/.../cryptoKeys/...
   #     CONNECT_SECRET_ENC_KEY, UNSUBSCRIBE_SIGNING_KEY             secrets
   #     INVITE_LINK_SIGNING_KEY, CANVAS_CONTEXT_SIGNING_KEY         secrets

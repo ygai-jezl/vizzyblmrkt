@@ -9,6 +9,9 @@ import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isSitesCanvasEnabled, isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesFormFollowsPageEnabled, isSitesMoreEditorsEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SitePageCard } from "@/components/admin/sites/SitePageCard";
+import { BuiltPageCard } from "@/components/admin/sites/BuiltPageCard";
+import { builtCardOf } from "@/lib/sites/built/card";
+import { helpPage, isHelpPageShown } from "@/lib/help/pages";
 import { Section } from "@/components/admin/connect/ui";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { pageFormLook } from "@/lib/sites/pageFormLook";
@@ -80,6 +83,9 @@ export default async function LaunchWidgetPage({
           askVizzy: await canAskVizzyForPages(ctx),
         }
       : null;
+  // The page a person's editor saved here (SITES_HOSTING_ENABLED), for a brand this copy lets host.
+  const built = await builtCardOf(ctx, campaign, embedOrigin);
+  const builtHelp = built ? ["build-in-your-editor", "build-in-antigravity"].map((slug) => helpPage(slug)).find((p) => p && isHelpPageShown(p)) : null;
   // The live page's look, which the embeds take unless own colours is on (SITES_FORM_FOLLOWS_PAGE_ENABLED).
   const formLook = isSitesFormFollowsPageEnabled() ? await pageFormLook(ctx, campaign, await getTenantById(ctx.tenantId).catch(() => null)) : null;
   // The tidier tab (same switch): Your page, then Your form on other sites with its code first.
@@ -127,6 +133,9 @@ export default async function LaunchWidgetPage({
           askVizzy={sitePage.askVizzy ? { idea: campaign.waitlistName } : null}
           canvas={isSitesCanvasEnabled()}
         />
+      ) : null}
+      {built ? (
+        <BuiltPageCard one={ideaWord(isIdeaWordsEnabled()).one} name={campaign.waitlistName} card={built} help={builtHelp ? `/help/${builtHelp.slug}#save` : null} />
       ) : null}
       {tidy ? (
         <Section title={FORM_CODE_WORDS.title} description={FORM_CODE_WORDS.intro}>

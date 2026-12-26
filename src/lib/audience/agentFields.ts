@@ -8,10 +8,12 @@ import { valueText } from "./fields";
 import { openFieldSuggestions, vizzyTextView } from "./fieldSuggestions";
 import { identityScrubber, type IdentityScrubber } from "./identityScrubber";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
-import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
+import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
 import { readMessages, type MessageHistory } from "@/lib/raise/said/messages";
 import { hasWords } from "@/lib/raise/said/messageView";
+import { checkNumbers, type NumbersCheck } from "@/lib/raise/said/oldNumbers";
+import { deckNumbersNow } from "@/lib/raise/said/oldNumbersRead";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact } from "@/lib/types/contact";
 
@@ -96,8 +98,11 @@ export const VIZZY_INTROS_SENT = 5;
  * `messagesKept` counts them all. Only when their history is whole (nothing went before the oldest,
  * as far as their record shows) does `firstMessage` say when their first went and how, and does
  * `first` mark it; otherwise `keptSince` says when keeping started and `firstMessage` is null.
+ *
+ * With RAISE_STALE_INTROS_ENABLED `numbers` is the draft checked against its deck as it is now: the
+ * draft then says which of its figures are old (`oldNumbers`), or that they couldn't be checked.
  */
-export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string, history: MessageHistory | null = null) {
+export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string, history: MessageHistory | null = null, numbers: NumbersCheck | null = null) {
   if (!isRaiseIntroKeepEnabled()) return null;
   const { draft, sent } = keptOf(contact);
   const on = history !== null && isRaiseMessageHistoryEnabled();
@@ -111,7 +116,14 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
       ...(text.length > VIZZY_INTRO_CHARS ? { cut: true } : {}),
     };
   };
-  const draftView = draft ? { ...view(draft), savedAt: draft.at } : null;
+  const draftView = draft
+    ? {
+        ...view(draft),
+        savedAt: draft.at,
+        ...(numbers?.old.length ? { oldNumbers: numbers.old.map((o) => ({ number: scrub(o.name), draftSays: o.was, deckSays: o.now })) } : {}),
+        ...(numbers?.unchecked ? { numbersUnchecked: true } : {}),
+      }
+    : null;
   if (on) {
     const { messages, complete } = history;
     const oldest = messages[messages.length - 1];
@@ -160,6 +172,10 @@ const INTRO_NOTE =
 const MESSAGES_NOTE =
   ' sent holds the newest of the messages the admin recorded with I sent it since keptSince, and messagesKept counts them all; a message with text null went with no words kept. firstMessage, and first on one message, are set only when their record shows nothing went to them before; when firstMessage is null, earlier contact may not be kept, so never call a message their first.';
 
+/** With intros written before the numbers changed on, for a draft that has either: what they mean. */
+const NUMBERS_NOTE =
+  " oldNumbers lists each figure the draft still says that its deck has changed since: draftSays, and deckSays now (null: not on the deck any more). Say so, and use the deck's figure in any new words. numbersUnchecked true means the deck couldn't be read, so tell the admin to check the draft's figures themselves.";
+
 /** The scrubber for one contact: their name and address taken out of anything sent about them. */
 function contactScrubber(c: { firstName?: string | null; lastName?: string | null; email?: string | null }): IdentityScrubber {
   return identityScrubber({ name: [c.firstName, c.lastName].filter(Boolean).join(" "), email: c.email ?? null });
@@ -203,7 +219,9 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   const names = [text("raise.route_in"), keptOf(contact).draft?.warm ?? ""].map((who) => introducerName(who, text("raise.firm")));
   const introducers = [...new Set(names)].filter(Boolean).map((name) => identityScrubber({ name }));
   const messages = ctx.role === "admin" && isRaiseMessageHistoryEnabled() ? await readMessages(ctx, personId, { db, contact }).catch(() => null) : null;
-  const intro = ctx.role === "admin" ? vizzyIntros(contact, (s) => introducers.reduce((t, takeOut) => takeOut(t), scrub(s)), messages) : null;
+  const kept = ctx.role === "admin" && isStaleIntrosEnabled() ? keptOf(contact).draft : null;
+  const numbers = kept?.numbersFrom ? checkNumbers(kept, kept.numbersFrom.numbers, await deckNumbersNow(ctx, kept.numbersFrom, { db })) : null;
+  const intro = ctx.role === "admin" ? vizzyIntros(contact, (s) => introducers.reduce((t, takeOut) => takeOut(t), scrub(s)), messages, numbers) : null;
   return {
     status: 200,
     body: {
@@ -211,7 +229,7 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
       fields,
       waiting,
       ...(intro ? { intro } : {}),
-      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}`,
+      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}${intro && (numbers?.old.length || numbers?.unchecked) ? NUMBERS_NOTE : ""}`,
     },
   };
 }

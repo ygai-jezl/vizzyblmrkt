@@ -1634,6 +1634,14 @@ export const MEANINGS = {
     unit: "count",
     source: "the brand's follow-ups in Review, checked when asked (get_raise_pipeline)",
   },
+  oldNumberDrafts: {
+    name: "Drafts with old numbers",
+    definition: "Intros being drafted to people not yet in Money in, Funds in or Passed that say a figure the deck they were written from has changed since.",
+    grain: "one person",
+    unit: "count",
+    source: "the intros kept on People and the brand's decks, checked when asked (get_raise_pipeline)",
+    caveat: "Admins only. Reads the 500 most recently active people in each stage: when capped is true there are at least this many.",
+  },
   quietAfterDays: {
     name: "Days before a follow-up",
     definition: "The days without a touch before a follow-up comes up: YouGrow's rule.",

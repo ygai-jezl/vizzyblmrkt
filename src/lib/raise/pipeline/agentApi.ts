@@ -9,7 +9,9 @@ import { readPipeline } from "./board";
 import { QUIET_AFTER_DAYS } from "./due";
 import { isRaiseFollowupsEnabled, isRaisePipelineEnabled } from "./flags";
 import { RAISE_FOLLOWUP_ACTION } from "./followups";
-import { AGENT_NOT_SET_UP, AGENT_NOTE, NOUNS, ROLE_WORDS } from "./words";
+import { AGENT_DRAFTS_NOTE, AGENT_NOT_SET_UP, AGENT_NOTE, NOUNS, ROLE_WORDS } from "./words";
+import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { DRAFT_PATHS, draftsFromRows, oldNumberPeople, type PersonDraft } from "@/lib/raise/said/oldNumbersRead";
 import { lookPaths, lookResultsOn, looksForVizzy, peopleFromRows, resultsFromPeople, type LookPerson } from "@/lib/raise/said/lookResults";
 
 /**
@@ -18,8 +20,9 @@ import { lookPaths, lookResultsOn, looksForVizzy, peopleFromRows, resultsFromPeo
  * many are quiet or past their next step date, each with its meaning. Never a name, an address, a
  * firm or a value: only the team's own stage and reason names, which Vizzy treats as data. With
  * RAISE_LOOK_RESULTS_ENABLED, `looks` counts the people sent each deck look and where they are now
- * (lookResults.ts), numbers only. Read only. The brand and the member come from the signed canvas token. 6 a minute and 60 an hour per
- * brand.
+ * (lookResults.ts), numbers only, and in an admin's chat with RAISE_STALE_INTROS_ENABLED `drafts`
+ * counts the kept intros that say a number their deck has changed since. Read only. The brand and the
+ * member come from the signed canvas token. 6 a minute and 60 an hour per brand.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -51,9 +54,19 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
   // RAISE_LOOK_RESULTS_ENABLED: the look counts come from this same read of people (their Deck sent and first send too).
   const looksOn = await lookResultsOn(ctx);
   const lookPeople: LookPerson[] = [];
+  // RAISE_STALE_INTROS_ENABLED: how many kept intros say an old number. Kept intros are for admins, in the chat too.
+  const checksDrafts = ctx.role === "admin" && isStaleIntrosEnabled();
+  const drafts: PersonDraft[] = [];
   const board = await readPipeline(
     ctx,
-    { cap: AGENT_READ_CAP, ...(looksOn ? { extraPaths: lookPaths, onRows: (o, rows, rf) => lookPeople.push(...peopleFromRows(o, rows, rf)) } : {}) },
+    {
+      cap: AGENT_READ_CAP,
+      extraPaths: (rf) => [...(looksOn ? lookPaths(rf) : []), ...(checksDrafts ? DRAFT_PATHS : [])],
+      onRows: (o, rows, rf) => {
+        if (looksOn) lookPeople.push(...peopleFromRows(o, rows, rf));
+        if (checksDrafts) drafts.push(...draftsFromRows(o, rows));
+      },
+    },
     deps,
   );
   if (!board.setUp) return { status: 200, body: { status: "success", setUp: false, note: AGENT_NOT_SET_UP } };
@@ -82,6 +95,8 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
   // RAISE_LOOK_RESULTS_ENABLED: where the people sent each deck look are now, numbers only (none when off, not granted or no Deck sent).
   const looks = looksOn ? await resultsFromPeople(ctx, board.fields, lookPeople, board.totals.capped, { db: deps.db }).catch(() => null) : null;
 
+  const oldNumbers = checksDrafts ? await oldNumberPeople(ctx, drafts, { db: deps.db }) : null;
+
   const counts = {
     pipelinePeople: board.totals.people,
     stages,
@@ -98,6 +113,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
       overduePeople: board.totals.overdue,
       ...(openFollowUps !== null ? { openFollowUps } : {}),
     },
+    ...(oldNumbers ? { drafts: { oldNumberDrafts: oldNumbers.people.length, ...(oldNumbers.unchecked ? { unchecked: true } : {}) } } : {}),
   };
   return {
     status: 200,
@@ -110,7 +126,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
       capped: board.totals.capped,
       ...(looks?.setUp ? { looks: looksForVizzy(looks) } : {}),
       meanings: meaningsOf(numberKeys(counts)),
-      note: AGENT_NOTE,
+      note: oldNumbers ? `${AGENT_NOTE} ${AGENT_DRAFTS_NOTE}` : AGENT_NOTE,
     },
   };
 }

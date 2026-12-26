@@ -134,7 +134,8 @@ import { CAP_CLOSED_WORDS, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOn
 import { capLeftOutWords } from "@/lib/raise/docs/capPlaces";
 import { leftOutWords } from "@/lib/canvas/kinds/raiseUpdate";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
-import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SCRIPT_WORDS, SLIDES_WORDS } from "@/lib/raise/docs/words";
+import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, MONTH_NUMBER_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SCRIPT_WORDS, SLIDES_WORDS } from "@/lib/raise/docs/words";
+import { NUMBER_NOTES } from "@/lib/raise/updates/words";
 
 
 /**
@@ -443,6 +444,14 @@ function isAppMessage(message: string): boolean {
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
   if (RAISE_CLAIMS.includes(message)) return true;
   if (message === CHANGE_WARNINGS.claimsFixed(5) || message === CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov") || message === CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov")) return true;
+  // The same for a number one month gives, built from a made-up month: too few customers, too few a year before, and none given on a refresh.
+  const shares = [MONTH_NUMBER_WORDS.tooFew("Monthly customer churn", 10, "Oct 2026", 8), MONTH_NUMBER_WORDS.noneOrFewYearAgo("ChartMogul", "net revenue retention", "Oct 2026", 10)].map(MONTH_NUMBER_WORDS.leftOut);
+  if ([...shares, CHANGE_WARNINGS.keptWhy(MONTH_NUMBER_WORDS.none("ChartMogul", "monthly customer churn", "Nov 2026"), 2, "26 Nov")].includes(message)) return true;
+  // A number whose tool couldn't be read, on a deck and an investor update.
+  if (message === CHANGE_WARNINGS.noFigure("ChartMogul", "monthly customer churn")) return true;
+  // Two made-up tools' numbers on one deck, and a number that moved from one to the other, on a deck and an investor update.
+  if ([DECK_CHECK_WORDS.two_tools(["Stripe", "ChartMogul"]), CHANGE_WARNINGS.movedTool(2, "monthly recurring revenue", "ChartMogul", "Stripe")].includes(message)) return true;
+  if ([NUMBER_NOTES.kept("Stripe", "monthly recurring revenue", "26 Nov"), NUMBER_NOTES.moved("Monthly recurring revenue", "ChartMogul", "Stripe")].includes(message)) return true;
   // Save to Google Slides' lines built from a made-up version, chart count and font.
   if ([SLIDES_WORDS.saved(5), SLIDES_WORDS.chartsSome(1), SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"), SLIDES_WORDS.maybeMade("Acme pre-seed, version 5")].includes(message)) return true;
   // The data room's lines from the last check Drive answered, built with a made-up day.
@@ -1279,11 +1288,12 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
-  it("says what the Beta tag means, and that the Papermark and Carta connectors are in beta under their summaries, and no other is", () => {
+  it("says what the Beta tag means, and that the Papermark, Carta and ChartMogul connectors are in beta under their summaries, and no other is", () => {
     const text = md(true);
     expect(text).toContain("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
     expect(text).toContain("The Carta connector is in beta. It was built from Carta's own documentation and plugin, and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
-    expect(text.split("connector is in beta.").length).toBe(3);
+    expect(text).toContain("The ChartMogul connector is in beta. It was built from ChartMogul's own documentation and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
+    expect(text.split("connector is in beta.").length).toBe(4);
     // Under the Status table, after the connector sections it points up to.
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("The Papermark connector is in beta."));
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("Turned off here"));
@@ -1325,6 +1335,27 @@ describe("Connected data", () => {
     expect(line).toContain("Cloudflare");
     expect(line.split("Vizzy reads those from")[1]).not.toContain("Papermark");
     expect(md(false)).not.toContain("Vizzy reads those from");
+  });
+
+  it("has a ChartMogul section from its manifest: its key, what a month adds, and its quoted messages (ADR-0053)", () => {
+    const text = md(true);
+    expect(text).toMatch(/^## ChartMogul$/m);
+    expect(text).toContain("For ChartMogul: a plan that includes its API, and an API key with the access level Read-only");
+    expect(text).toContain("Add an API key and set its access level to Read-only, so the key can't change anything.");
+    // A key goes with the person who made it: said before one is made, when one is turned down and when it is deleted.
+    expect(text).toContain("Sign in to ChartMogul as someone who sees the revenue reports and will stay on the account. Their key stops working when they leave.");
+    expect(text).toContain("A ChartMogul key stops when the person who made it leaves, and is turned down when they can't see the revenue reports, so have someone who sees them and will stay make the new one.");
+    expect(text).toContain("For a key someone else made, an Owner or Admin opens Settings, Security & Access, then Team API Keys.");
+    expect(text).toContain("YouGrow never reads a customer, a subscription or an invoice, and never changes anything in ChartMogul.");
+    expect(text).toContain("**Annual recurring revenue**");
+    // Its days are listed; what only a month has waits on a switch of its own, so the page says it in words.
+    expect(text).toContain("Where your copy reads ChartMogul by month, each month also gives its customer churn, and your net revenue retention over the 12 months to its end.");
+    expect(text).not.toContain("**Monthly customer churn**");
+    expect(text).toContain("Its annual recurring revenue is its monthly figure times 12, not what customers have signed for a year.");
+    expect(text).toContain("Amounts in a currency without two decimal places, such as yen, are left out, because they haven't been checked against a real ChartMogul account yet.");
+    expect(text).toContain("For ChartMogul, the key is for another ChartMogul account: paste a key from the one you connected.");
+    for (const words of [tokenRefusedMessage("ChartMogul", "connected", true), tokenRefusedMessage("ChartMogul", "connecting", true), otherAccountKeyMessage("ChartMogul"), "This ChartMogul plan has no API. Check in ChartMogul that your plan includes it and hasn't passed its limit, then connect again."]) expect(text).toContain(words);
+    expect(text.split("Vizzy reads those from")[1]!.split(".")[0]).toContain("ChartMogul");
   });
 
   it("has a Vizzybl section from its manifest: the key's steps, what it never does, and its quoted messages (ADR-0019)", () => {

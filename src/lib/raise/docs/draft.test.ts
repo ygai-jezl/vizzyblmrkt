@@ -14,6 +14,7 @@ const { reviseDeck } = await import("./revise");
 const { fillBlock, metricReader } = await import("./metrics");
 const { CHANGE_WARNINGS } = await import("./words");
 const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
+const { chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul } = await import("@/lib/connectors/testing/chartmogul");
 const { outlineFor } = await import("./outlines");
 const { raiseContext } = await import("./pack");
 const { listRaiseDocs, readRaiseDoc } = await import("./store");
@@ -477,6 +478,30 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     for (const l of lines) expect(l).not.toMatch(/Size:|Write "(people|sign-ups)"/);
   });
 
+  it("says a month's churn and net revenue retention are one number for the last finished month, never a chart or a figure", async () => {
+    const pack = await raiseContext(ACME, { audience: "investor", stage: "seed" }, { ...on().pack, db, loadTenant: async () => null, metrics: { db, ...on().metrics } });
+    const withTool = {
+      ...pack,
+      menu: {
+        evidence: { ...pack.menu!.evidence, rows: [...pack.menu!.evidence.rows] },
+        measures: pack.menu!.measures,
+        lines: [
+          { ref: "N1", key: "customerChurn" as const, section: "traction" as const, item: "retention" as const, connectionId: "dcn_chartmogul", band: null },
+          { ref: "N2", key: "netRevenueRetention" as const, section: "traction" as const, item: "retention" as const, connectionId: "dcn_chartmogul", band: null },
+        ],
+      },
+    };
+    const lines = draftPrompt(withTool, outlineFor("investor", "seed"), {}, NOW)
+      .split("\n")
+      .filter((l) => /^N\d+ /.test(l));
+    expect(lines).toHaveLength(2);
+    for (const l of lines) {
+      expect(l).toContain("One number, for the last finished month, no chart.");
+      expect(l).not.toMatch(/Grains:|ChartMogul|dcn_chartmogul|as of today/);
+    }
+    expect(requestFor({ ref: "N1", meaning: "customerChurn", connectionId: "dcn_chartmogul" }, { grain: "month", months: 12 })).toEqual({ meaning: "customerChurn", grain: "total", connectionId: "dcn_chartmogul" });
+  });
+
   it("fills a number asked for by its ref month by month, and drops an unknown ref", async () => {
     generate.mockResolvedValue(
       JSON.stringify(
@@ -632,6 +657,103 @@ describe("words that name a number the slide doesn't have", () => {
   });
 });
 
+describe("who stays, from a subscriptions tool that may have no figure for it (ChartMogul)", () => {
+  beforeEach(async () => {
+    for (const k of ["RAISE_KIT_ENABLED", "RAISE_NUMBERS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MONTHS_ENABLED"]) vi.stubEnv(k, "true");
+    await seedChartMogul(ACME, db);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** Too few for either share: 8 customers at the end of September, and none a year before. */
+  const FEW = { first: "2026-06-01", customers: (i: number) => 5 + i };
+  const STAY = ["how many people stay", "retention"];
+  const WHY = [
+    "Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.",
+    "ChartMogul gave no net revenue retention for Oct 2026, or fewer than 10 customers were paying a year before, so it's left out.",
+  ];
+  /**
+   * An app's seed deck, its traction slide on big numbers. `asks`: the numbers the model asks for
+   * there, by name; `headline`, its words; `fix`, the fix pass's answer.
+   */
+  const drafted = async (account: Parameters<typeof madeUpChartMogul>[0], over: { asks?: string[]; headline?: string; fix?: (ref: (name: string) => string) => object } = {}) => {
+    const calls: string[] = [];
+    generate = vi.fn(async (prompt: string) => {
+      calls.push(prompt);
+      const ref = (name: string) => new RegExp(`^(N\\d+) ${name}\\b`, "m").exec(prompt)?.[1] ?? "N99";
+      if (calls.length > 1) return JSON.stringify({ slides: [{ task: "T1", points: [], notes: "Customers pay each month.", ...over.fix!(ref) }] });
+      const slides = outlineFor("investor", "seed").sections.map((section) => ({
+        section,
+        layout: section === "traction" ? "big_number" : "statement",
+        headline: section === "traction" ? (over.headline ?? "Recurring revenue today") : `Acme helps small shops with ${section.replace(/_/g, " ")} every week`,
+        points: [],
+        notes: "Shop owners told us stock day takes a whole Sunday.",
+        blocks: section === "traction" ? (over.asks ?? []).map((name, i) => ({ key: `b${i + 1}`, ref: ref(name), grain: "total" })) : [],
+        needs: [],
+        sources: [],
+      }));
+      return JSON.stringify({ title: "Acme seed", slides });
+    });
+    const app = async () => ({ businessProfile: { answers: { run: "app" } } }) as never;
+    const r = await draftDeck(ACME, { audience: "investor", stage: "seed", by: "usr_admin" }, deps({ loadTenant: app, metrics: { ...deps().metrics, catalog: chartmogulCatalog, live: chartmogulLive(madeUpChartMogul(account), NOW) } }));
+    if (!r.ok) throw new Error(r.error);
+    const s = r.value.doc.current.slides.find((x) => x.section === "traction")!;
+    return { shown: s.blocks.map((b) => [b.meaning, b.display]), needs: s.needs.map((n) => [n.text, n.evidence]), said: r.value.warnings.filter((w) => /churn|retention/.test(w)), calls };
+  };
+
+  it("says once what's missing and why when the tool turns out to have neither share", async () => {
+    // Before the draft the tool is only known to be able to give them, so the prompt offers them.
+    const r = await drafted(FEW);
+    expect(r.calls[0]).toMatch(/^N\d+ customerChurn:/m);
+    expect(r.shown).toEqual([["mrr", "£1,000"]]);
+    expect(r.needs).toEqual([STAY]);
+    expect(r.said).toEqual(WHY);
+  });
+
+  it("says the same when the model asked for them, never a second Need in a number's own name", async () => {
+    const r = await drafted(FEW, { asks: ["mrr", "customerChurn", "netRevenueRetention"] });
+    expect(r.shown).toEqual([["mrr", "£1,000"]]);
+    expect(r.needs).toEqual([STAY]);
+    expect(r.said).toEqual(WHY);
+  });
+
+  it("asks for nothing when one of them has a figure, shown or left out by the model", async () => {
+    // Nobody was paying a year before, but churn has its figure.
+    const young = { first: "2026-01-01" };
+    const shown = await drafted(young, { asks: ["mrr", "customerChurn"] });
+    expect(shown.shown).toEqual([["mrr", "£5,000"], ["customerChurn", "3.1%"]]);
+    expect(shown.needs).toEqual([]);
+    expect(shown.said).toEqual([]);
+    const left = await drafted(young, { asks: ["mrr"] });
+    expect(left.shown).toEqual([["mrr", "£5,000"]]);
+    expect(left.needs).toEqual([]);
+    expect(left.said).toEqual([]);
+  });
+
+  it("keeps the one Need when the fix pass asks for the numbers again", async () => {
+    const r = await drafted(FEW, {
+      asks: ["mrr"],
+      headline: "Weekly revenue is {{b1}}, strong demand",
+      fix: (ref) => ({ headline: "Recurring revenue today", blocks: ["customerChurn", "netRevenueRetention"].map((name, i) => ({ key: `b${i + 1}`, ref: ref(name), grain: "total" })) }),
+    });
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[1]).toMatch(/^N\d+ customerChurn:/m);
+    expect(r.shown).toEqual([["mrr", "£1,000"]]);
+    expect(r.needs).toEqual([STAY]);
+  });
+
+  it("says it on the outline's own slide too, when the model couldn't answer", async () => {
+    generate = vi.fn(async () => {
+      throw new Error("down");
+    });
+    const app = async () => ({ businessProfile: { answers: { run: "app" } } }) as never;
+    const r = await draftDeck(ACME, { audience: "investor", stage: "seed", by: "usr_admin" }, deps({ loadTenant: app, metrics: { ...deps().metrics, catalog: chartmogulCatalog, live: chartmogulLive(madeUpChartMogul(FEW), NOW) } }));
+    if (!r.ok) throw new Error(r.error);
+    const s = r.value.doc.current.slides.find((x) => x.section === "traction")!;
+    expect(s.needs.map((n) => [n.text, n.evidence])).toEqual([STAY]);
+    expect(r.value.warnings.filter((w) => /churn|retention/.test(w))).toEqual(WHY);
+  });
+});
+
 describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
   beforeEach(() => {
     vi.stubEnv("RAISE_KIT_ENABLED", "true");
@@ -664,6 +786,9 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
   it("says a level read by month is each month's figure at that month's end, and off as before", () => {
     expect(numberTell("payingCustomers", "month")).toBe("Counts customers paying at each month's end: not people, users or teams.");
     expect(numberTell("mrr", "month")).toBe("An amount of money each month from subscriptions or retainers, as it stood at each month's end: not a count.");
+    // ARR is a tool's run rate or what a brand typed: its words hold for both, and the writer never works one out.
+    expect(numberTell("arr", "month")).toBe("An amount of money a year, as its source states it at each month's end, not money already earned: never work one out as one month times 12.");
+    expect(numberTell("arr", "total")).toBe("An amount of money a year, as its source states it, not money already earned: never work one out as one month times 12.");
     // One figure of a level is as of now, as before.
     expect(numberTell("payingCustomers", "total")).toBe(NUMBER_TELL.payingCustomers);
     expect(numberTell("payingCustomers")).toBe(NUMBER_TELL.payingCustomers);
@@ -925,15 +1050,15 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
       const s = r.value.doc.current.slides[1]!;
       expect(revenue(s).map((b) => [b.grain, b.months, b.value, b.periodWords])).toEqual([["total", 3, 9200, "3 months to Oct 2026"]]);
       expect(s.headline).toBe(`{{${revenue(s)[0]!.id}}} of sales`);
-      // The 12 by month couldn't be read, so they are a Need, as any number with no data is.
-      expect(salesNeeds(s)).toEqual(["revenue by month"]);
+      // The 12 by month couldn't be read, so they are a Need: the item's own, which a number over all 12 answers later.
+      expect(salesNeeds(s)).toEqual(["monthly_revenue"]);
       expect(r.value.warnings).toEqual([]);
       // With no ask of its own, the same one Need.
       generate = lenderAnswer();
       const none = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern" }, gappy());
       if (!none.ok) throw new Error(none.error);
       expect(revenue(none.value.doc.current.slides[1]!)).toEqual([]);
-      expect(salesNeeds(none.value.doc.current.slides[1]!)).toEqual(["revenue by month"]);
+      expect(salesNeeds(none.value.doc.current.slides[1]!)).toEqual(["monthly_revenue"]);
     });
 
     it("keeps the 12 months Need through Vizzy's changes until a number holds all 12, with month rows on", async () => {
@@ -1222,7 +1347,7 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
       const daysOnly = () => stripeCatalog().map((m) => ({ ...m, produces: m.produces.filter((p) => !p.liveBy.includes("month")) }));
       const s = await sales(deps({ metrics: { ...deps().metrics, catalog: daysOnly, live: stripeLive({ now: NOW }) } }));
       expect(revenue(s)).toEqual([]);
-      expect(salesNeeds(s)).toEqual(["revenue by month"]);
+      expect(salesNeeds(s)).toEqual(["monthly_revenue"]);
     });
 
     it("counts a newer account's empty months as no sales: 12 months to Oct 2026, and the Need is met", async () => {

@@ -54,6 +54,7 @@ describe("the real numbers help switch", { timeout: 30_000 }, () => {
     expect(kit).not.toContain("## What investors and lenders look for");
     expect(kit).not.toContain("## Fill in what a slide needs");
     expect(kit).not.toContain("What we can show");
+    expect(kit).not.toMatch(/ChartMogul|churn/);
     expect(md("connected-data")).not.toContain("A deck in the [Raise kit]");
   });
 
@@ -64,8 +65,9 @@ describe("the real numbers help switch", { timeout: 30_000 }, () => {
     // Every number by its short words; the help says waitlist for one launch's people, whatever ideas are called.
     for (const e of MEASURES) expect(lower, e.key).toContain(e.key === "launchSignups" ? "people on one of your waitlists" : BLOCK_SHORT[e.key]);
     expect(kit).toContain("| From YouGrow: your sign-ups, People and invites |");
-    // A payments tool (Stripe) gives revenue, so it reads from tools, not typed.
-    expect(kit).toContain("| From your tools, once they are connected | Visits, search clicks, key actions, monthly recurring revenue, revenue by month, paying customers. |");
+    // Stripe gives the payments numbers and ChartMogul ARR, churn and net retention, so they read from tools, not typed.
+    expect(kit).toContain("| From your tools, once they are connected | Visits, search clicks, key actions, monthly recurring revenue, revenue by month, paying customers, annual recurring revenue, monthly customer churn, net revenue retention. |");
+    expect(kit).toContain("| Typed by you: nothing in YouGrow reads these yet | The share still using it, gross margin, net burn, months of runway, profit, loan repayments, cash flow forecast, sales forecast. |");
     expect(kit).toContain(`${LABEL_WORDS.seen}, ${LABEL_WORDS.from("Search Console")}, 26 Nov`);
     expect(kit).toContain(needCalloutOnly("monthly recurring revenue"));
     expect(kit).toContain(needCalloutOnly("sales for each of the last 12 months"));
@@ -74,6 +76,16 @@ describe("the real numbers help switch", { timeout: 30_000 }, () => {
     expect(kit).toContain(CHANGE_WARNINGS.claimsFixed(5));
     expect(kit).toContain(CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"));
     expect(kit).toContain(CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"));
+    // The numbers only a month has, from a tool that counts subscriptions.
+    expect(kit).toContain('Each is one figure for the last finished month, such as 3.1% with "of 72 customers, Oct 2026", and never a chart.');
+    expect(kit).toContain("Churn needs at least 10 customers when that month started. Net revenue retention needs at least 10 who were paying a year before");
+    expect(kit).toContain("Annual recurring revenue from ChartMogul is your monthly recurring revenue times 12, not what customers have signed for a year. If you count contracts instead, add your own figure with **Type a number**.");
+    expect(kit).toContain('a seed deck asks for "People who stay" in place of "Still using it after 3 months", and the tool fills it in. A shop isn\'t asked to connect one.');
+    expect(kit).toContain("A number already on a slide keeps its tool, and another figure of it on that deck comes from the same one.");
+    expect(kit).toContain("The subscription numbers here come from Stripe and ChartMogul, which can count customers and revenue differently. Check they agree, or show only one tool's.");
+    expect(kit).toContain("Slide 2's monthly recurring revenue now comes from ChartMogul, as Stripe is no longer connected and shared with your team and Vizzy.");
+    expect(kit).toContain("Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.");
+    expect(kit).toContain("ChartMogul gave no monthly customer churn for Nov 2026, so slide 2 keeps its 26 Nov figure.");
     expect(kit).toContain(`[Counting active people](${ORIGIN}/help/connect-your-product.md)`);
   });
 

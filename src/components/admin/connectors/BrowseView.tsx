@@ -7,7 +7,6 @@ import { BetaTag, ConnectorTile } from "./ConnectorTile";
 import {
   CARD,
   HINT,
-  METHOD_LABELS,
   NOTE_PLAIN,
   SCREEN_COPY,
   TAG,
@@ -17,6 +16,7 @@ import {
   connectorStatus,
   filterConnectors,
   listingPath,
+  methodLabelOf,
 } from "./words";
 
 export interface BrowseProps {
@@ -97,7 +97,7 @@ export function BrowseView({ connectors, connections, chat }: BrowseProps) {
                         {c.beta ? <BetaTag /> : null}
                         {c.ready.map((m) => (
                           <span key={m} className={`${TAG} ${TONE_CLASS.plain}`}>
-                            {METHOD_LABELS[m]}
+                            {methodLabelOf(c, m)}
                           </span>
                         ))}
                       </span>

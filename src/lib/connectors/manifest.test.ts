@@ -77,11 +77,11 @@ describe("connector manifests", () => {
     for (const m of MANIFESTS) {
       const parsed = parseManifest(m);
       const stream = collectedStream(parsed);
-      // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
+      // Stripe and ChartMogul are read live only: money never adds up in kept totals, and paying customers is a level.
       // Papermark's totals cover a link's whole life, read for one link at a time, so nothing is kept.
       // Carta's cap table is money and totals as they stand now, read live, so nothing is kept.
       // Google Drive and Slides gives files, and Fund Momentum firms, so neither has anything to collect.
-      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed) || givesFirms(parsed)) {
+      if (parsed.id === "stripe" || parsed.id === "chartmogul" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed) || givesFirms(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;
@@ -181,7 +181,7 @@ describe("connector manifests", () => {
     expect(issues({ ...base(), icon: { ...icon, svg: "<svg onload=alert(1)>" } }).length).toBeGreaterThan(0);
   });
 
-  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, Papermark, Carta or Fund Momentum, and keeps the letters as the fallback", () => {
+  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, ChartMogul, Papermark, Carta or Fund Momentum, and keeps the letters as the fallback", () => {
     const icons = MANIFESTS.map((m) => parseManifest(m)).map((m) => [m.id, m.icon?.owner, m.icon?.light]);
     expect(icons).toEqual([
       ["search-console", "Google LLC", "/marks/connectors/search-console/icon.png"],
@@ -189,6 +189,7 @@ describe("connector manifests", () => {
       ["cloudflare", "Cloudflare, Inc.", "/marks/connectors/cloudflare/icon.png"],
       ["vizzybl", "Vizzybl", "/marks/connectors/vizzybl/icon.png"],
       ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
+      ["chartmogul", "ChartMogul", "/marks/connectors/chartmogul/icon.svg"],
       ["papermark", "Papermark", "/marks/connectors/papermark/icon.svg"],
       ["carta", "Carta", "/marks/connectors/carta/icon.svg"],
       ["fund-momentum", "Fund Momentum", "/marks/connectors/fund-momentum/icon.svg"],
@@ -325,6 +326,53 @@ describe("connectors that read an MCP server (ADR-0019)", () => {
   });
 });
 
+describe("a pasted token that names its own account", () => {
+  type Token = Extract<ConnectorManifestInput["connect"][number], { method: "token_fields" }>;
+  /** A made-up connector on Cloudflare's shape: one key, nothing else pasted, sent as a Basic sign in. */
+  const oneKey = (over: Partial<Token> = {}): ConnectorManifestInput => {
+    const m = base();
+    const method = m.connect[0] as Token;
+    delete m.hooks.accounts;
+    delete m.api.limits.source;
+    const { account: _account, pick: _pick, ...rest } = method;
+    return { ...m, connect: [{ ...rest, fields: method.fields.filter((f) => f.secret), auth: { field: "token", scheme: "Basic" }, ...over }] };
+  };
+
+  it("needs only its secret, sent with Bearer or Basic, and has no account field to type", () => {
+    expect(issues(oneKey())).toEqual([]);
+    expect(issues(oneKey({ auth: { field: "token", scheme: "Bearer" } }))).toEqual([]);
+    expect(issues(oneKey({ auth: { field: "token", scheme: "Digest" as "Basic" } })).length).toBeGreaterThan(0);
+    // Every call of a connector goes out one way, so a Basic key is its only way in.
+    const both = oneKey();
+    expect(issues({ ...both, connect: [both.connect[0]!, { ...(both.connect[0] as Token), auth: { field: "token", scheme: "Bearer" } }] }).join()).toContain("a Basic sign in is its connector's only way in");
+    expect(pastedFieldsOf(parseManifest(oneKey()))).toMatchObject({ bearer: "token", account: null, fields: [{ key: "token" }] });
+    expect(pastedFieldsOf(parseManifest(base()))).toMatchObject({ bearer: "token", account: "zoneId" });
+  });
+
+  it("refuses anything typed beside the secret, a list to pick from, and sharing across an organisation's brands", () => {
+    const method = base().connect[0] as Token;
+    expect(issues(oneKey({ fields: method.fields })).join()).toContain("zoneId is neither the account nor a secret");
+    const picks = { ...oneKey({ pick: method.pick }), hooks: base().hooks };
+    expect(issues(picks).join()).toContain("token_fields pick needs an account field");
+    expect(issues({ ...oneKey(), api: base().api }).join()).toContain("a token that names its own account is never shared");
+  });
+
+  it("may say which plan includes the API, as its own check tells that refusal apart", () => {
+    expect(issues({ ...oneKey(), planNeeded: "The made-up Team plan includes it." })).toEqual([]);
+    const sc = clone(searchConsoleManifest);
+    expect(issues({ ...sc, planNeeded: "The made-up Team plan includes it." }).join()).toContain("or one read with a pasted token");
+  });
+
+  it("reads money only beside a key named currency", () => {
+    const stream = base().produces[0]!;
+    const money = { ...stream, stream: "money", keys: ["day", "currency"], measures: ["mrr"], collect: undefined };
+    const m = oneKey();
+    delete m.hooks.collect;
+    expect(issues({ ...m, produces: [JSON.parse(JSON.stringify(money))] })).toEqual([]);
+    expect(issues({ ...m, produces: [JSON.parse(JSON.stringify({ ...money, keys: ["day"] }))] }).join()).toContain("a key named currency");
+  });
+});
+
 describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
   const mcp = (): ConnectorManifestInput => JSON.parse(JSON.stringify(testMcpManifest)) as ConnectorManifestInput;
   /** The made-up MCP connector's daily stream, read by month instead. */
@@ -363,10 +411,10 @@ describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
     expect(issues(m).join(" ")).toMatch(/collect\.by/);
   });
 
-  it("leaves every connector but Stripe reading exactly as before: no other stream groups by month", () => {
+  it("leaves every connector but Stripe and ChartMogul reading exactly as before: no other stream groups by month", () => {
     for (const raw of MANIFESTS) {
       const m = parseManifest(raw);
-      if (m.id === "stripe") continue;
+      if (m.id === "stripe" || m.id === "chartmogul") continue;
       for (const p of m.produces) {
         expect(p.liveBy, `${m.id} ${p.stream}`).not.toContain("month");
         expect(p.maxMonths, `${m.id} ${p.stream}`).toBeUndefined();

@@ -4,9 +4,10 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
-const { byLabel, deckView, newDeckEvidence, raiseAdmin, raiseReader, readFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
+const { byLabel, deckView, newDeckEvidence, raiseAdmin, raiseReader, readFromRequest, refreshFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
 const { WHERE_WORDS } = await import("./words");
 const { pendingServerBlock, saveBody } = await import("./edit");
+const { besideStripe, chartmogulCatalog, chartmogulLive, disconnected, madeUpChartMogul, seedChartMogul } = await import("@/lib/connectors/testing/chartmogul");
 const { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 const { fillBlock, metricReader, typedBlock } = await import("./metrics");
 const { chartSource } = await import("@/components/admin/raise-deck/DeckChart");
@@ -156,6 +157,110 @@ describe("a chart by month from Stripe's month rows (CONNECTOR_MONTHS_ENABLED)",
     // The stored figure stays frozen, and a save settles no Need, as before.
     expect(saved.blocks[0]).toMatchObject({ id: year.id, months: 12, value: 12 * 1000 + 100 * 66 });
     expect(saved.needs.map((n) => n.evidence)).toEqual(["monthly_revenue"]);
+  });
+});
+
+describe("a subscriptions tool's numbers inserted by hand (ChartMogul)", () => {
+  beforeEach(() => {
+    for (const k of ["RAISE_NUMBERS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MONTHS_ENABLED"]) vi.stubEnv(k, "true");
+  });
+  const inserting = async (doc: RaiseDoc, over: Parameters<typeof madeUpChartMogul>[0] = {}) => {
+    const slides = doc.current.slides.map((s, i) => (i === 5 ? { ...s, blocks: (["arr", "customerChurn", "netRevenueRetention"] as const).map((meaning) => pendingServerBlock({ meaning, grain: "total" }, true)) } : s));
+    const body = saveBody(doc.version, doc.title, slides);
+    const res = await saveFromRequest(ACME, doc.id, body, { db, theme, granted: async () => true, metrics: { ...metrics, catalog: chartmogulCatalog, live: chartmogulLive(madeUpChartMogul(over), NOW) } });
+    return { status: res.status, body: (await res.json()) as { saved?: boolean; warnings?: string[]; doc?: { slides: Array<{ blocks: Array<{ meaning: string; display: string }> }> } } };
+  };
+
+  it("fill on the save, and say nothing more when each has a figure", async () => {
+    await seedChartMogul(ACME, db);
+    const r = await inserting(await deck());
+    expect(r.status).toBe(200);
+    expect(r.body.doc!.slides[5]!.blocks.map((b) => [b.meaning, b.display])).toEqual([["arr", "£89,300"], ["customerChurn", "3.1%"], ["netRevenueRetention", "108%"]]);
+    expect(r.body).not.toHaveProperty("warnings");
+  });
+
+  it("say why one has nothing to show, once", async () => {
+    await seedChartMogul(ACME, db);
+    const r = await inserting(await deck(), { first: "2026-06-01", customers: (i) => 5 + i, currency: "JPY" });
+    expect(r.body.saved).toBe(true);
+    expect(r.body.warnings).toEqual([
+      "ChartMogul gives annual recurring revenue in JPY. Decks show pounds, dollars and euros for now, so type it in one of those.",
+      "Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.",
+      "ChartMogul gave no net revenue retention for Oct 2026, or fewer than 10 customers were paying a year before, so it's left out.",
+    ]);
+  });
+
+  describe("beside Stripe", () => {
+    type Blocks = Array<{ id: string; meaning: string; display: string; source: { connector?: string } }>;
+    type Answer = { saved?: boolean; warnings?: string[]; changed?: unknown[]; doc?: { version: number; slides: Array<{ blocks: Blocks }>; checks: Array<{ code: string }> } };
+    const deps = (over: Parameters<typeof besideStripe>[1] = {}) => ({ db, theme, granted: async () => true, limited: async () => false, metrics: { ...metrics, ...besideStripe(NOW, over) } });
+    /** A deck whose slide 6 holds `blocks`, saved as the page saves it. */
+    const saving = async (doc: RaiseDoc, blocks: unknown[]) => {
+      const slides = doc.current.slides.map((s, i) => (i === 5 ? { ...s, blocks: blocks as never } : s));
+      const res = await saveFromRequest(ACME, doc.id, saveBody(doc.version, doc.title, slides), deps());
+      expect(res.status).toBe(200);
+      return { answer: (await res.json()) as Answer, doc: (await readRaiseDoc(ACME, doc.id, { db }))! };
+    };
+    const shown = (doc: RaiseDoc) => doc.current.slides[5]!.blocks.map((b) => [b.meaning, b.source.kind === "connected" ? b.source.connector : null]);
+    const mrr = (over: object = {}) => pendingServerBlock({ meaning: "mrr", grain: "total", ...over }, true);
+
+    /** Made while Stripe was the only tool, so its recurring revenue is Stripe's. ChartMogul came after. */
+    const stripesDeck = async () => {
+      await seedStripe(ACME, db);
+      const { doc } = await saving(await deck(), [mrr()]);
+      expect(shown(doc)).toEqual([["mrr", "Stripe"]]);
+      await seedChartMogul(ACME, db);
+      return doc;
+    };
+
+    it("takes another figure of a number the deck shows from the same tool, and one inserted again from today's", async () => {
+      const doc = await stripesDeck();
+      const stored = doc.current.slides[5]!.blocks[0]!;
+      const more = await saving(doc, [stored, mrr({ grain: "month", months: 6 })]);
+      expect(shown(more.doc)).toEqual([["mrr", "Stripe"], ["mrr", "Stripe"]]);
+      expect(more.answer.doc!.checks.map((c) => c.code)).not.toContain("two_tools");
+      // ChartMogul alone gives churn: two tools' subscription numbers, and the deck's checks say so.
+      const churn = await saving(more.doc, [stored, pendingServerBlock({ meaning: "customerChurn", grain: "total" }, true)]);
+      expect(shown(churn.doc)).toEqual([["mrr", "Stripe"], ["customerChurn", "ChartMogul"]]);
+      expect(churn.answer.doc!.checks.map((c) => c.code)).toContain("two_tools");
+      // Both of Stripe's taken out and recurring revenue inserted again: the tool YouGrow reads now.
+      const again = await saving(churn.doc, [churn.doc.current.slides[5]!.blocks[1]!, mrr()]);
+      expect(shown(again.doc)).toEqual([["customerChurn", "ChartMogul"], ["mrr", "ChartMogul"]]);
+      expect(again.answer.doc!.checks.map((c) => c.code)).not.toContain("two_tools");
+    });
+
+    it("says on a save which tool couldn't be read for a number just inserted, and on a refresh while it still can't be", async () => {
+      await seedStripe(ACME, db);
+      const made = await deck();
+      const slides = made.current.slides.map((s, i) => (i === 5 ? { ...s, blocks: [mrr()] as never } : s));
+      const line = "Stripe couldn't be read just now, so there's no figure yet for monthly recurring revenue.";
+      const saved = (await (await saveFromRequest(ACME, made.id, saveBody(made.version, made.title, slides), deps({ down: true }))).json()) as Answer;
+      expect(saved.warnings).toEqual([line]);
+      expect(saved.doc!.slides[5]!.blocks[0]).toMatchObject({ meaning: "mrr", value: null, display: "" });
+      const refresh = async (version: number, over: Parameters<typeof deps>[0] = {}) => (await (await refreshFromRequest(ACME, made.id, { baseVersion: version }, deps(over))).json()) as Answer;
+      const { version } = saved.doc!;
+      const still = await refresh(version, { down: true });
+      expect(still.warnings).toEqual([line]);
+      const filled = await refresh(still.doc!.version);
+      expect(filled.warnings).toEqual([]);
+      expect(filled.doc!.slides[5]!.blocks[0]).toMatchObject({ meaning: "mrr", display: "£6,200", source: { connector: "Stripe" } });
+    });
+
+    it("answers a refresh with what changed and what to say about it, and with no change when a tool only fails", async () => {
+      const doc = await stripesDeck();
+      const refresh = async (version: number, over: Parameters<typeof deps>[0] = {}) => (await (await refreshFromRequest(ACME, doc.id, { baseVersion: version }, deps(over))).json()) as Answer;
+      // The deck's own sign-ups first, so only the tool's number is left to move.
+      const { version } = (await refresh(doc.version)).doc!;
+      const failing = await refresh(version, { down: true });
+      expect(failing).toMatchObject({ changed: [], warnings: ["Stripe couldn't be read, so slide 6 keeps its 26 Nov figure."], doc: { version } });
+      expect(await refresh(version)).toMatchObject({ changed: [], warnings: [], doc: { version } });
+      await disconnected(ACME, db, STRIPE_CONNECTION);
+      const moved = await refresh(version);
+      expect(moved.doc!.version).toBe(version + 1);
+      expect(moved.doc!.slides[5]!.blocks[0]).toMatchObject({ meaning: "mrr", display: "£7,400", source: { connector: "ChartMogul" } });
+      expect(moved.warnings).toEqual(["Slide 6's monthly recurring revenue now comes from ChartMogul, as Stripe is no longer connected and shared with your team and Vizzy."]);
+      expect((await readRaiseDoc(ACME, doc.id, { db }))!.changes[0]!.note).toContain("slide 6 monthly recurring revenue £6,200 from Stripe to £7,400 from ChartMogul");
+    });
   });
 });
 

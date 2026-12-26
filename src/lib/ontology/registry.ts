@@ -3485,6 +3485,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
         "capConvertiblesInvested",
         "capNotesOutstanding",
         "capSafeCount",
+        "customerChurn",
+        "netRevenueRetention",
       ],
       tool: "read_connected_live",
     },

@@ -6,16 +6,16 @@ import { aiUsage } from "@/lib/plans/meter";
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { liveProducts } from "@/lib/metrics/measureReader";
+import { canFill, liveProducts } from "@/lib/metrics/measureReader";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
-import { MEASURE_KEYS, measureOf, readsOf, typedOnlyMeasure, windowsAt } from "@/lib/metrics/measures";
+import { MEASURE_KEYS, measureOf, monthOnly, readsOf, typedOnlyMeasure, windowsAt, type MeasureKey } from "@/lib/metrics/measures";
 import { buildSlide, clip, named, namesOfWords, outlineSlide } from "./draft";
 import { deckLanguage, isEnglishDeck } from "./language";
 import { EVIDENCE_ITEMS, EVIDENCE_KEYS } from "./evidence";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
 import { isRaiseNumbersEnabled } from "./flags";
 import { LAYOUTS } from "./layouts";
-import { aboutUnit, deckCurrency, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
+import { aboutUnit, deckCurrency, deckTools, fillBlock, metricReader, refreshBlocks, typedAbouts, typedBlock, type BlockRequest, type MetricDeps, type MetricReader, type NumberChange } from "./metrics";
 import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
@@ -534,13 +534,19 @@ const fail = (status: number, error: string, extra: { issues?: string[]; version
 const LENDER_NOT_SHOWN: ReadonlySet<string> = new Set(["waitlistSignups", "signupGrowth"]);
 
 /**
+ * Numbers a person types where this copy has no tool that gives them (canFill), so asking YouGrow
+ * for one there is refused with what to do. Recurring revenue, customers and visits leave a Needs.
+ */
+const TYPED_WITHOUT_A_TOOL: ReadonlySet<MeasureKey> = new Set(["arr", "customerChurn", "netRevenueRetention"]);
+
+/**
  * Apply Vizzy's changes to the deck as it is (version `baseVersion`) and save one new version, by
  * Vizzy. The caller has checked the switch, the role, brandCanUse and the limits.
  */
 export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: ReviseInput, deps: ReviseDeps = {}): Promise<RaiseResult<Revised>> {
   if (doc.version !== input.baseVersion) return fail(409, "stale_version", { version: doc.version });
   const now = deps.now?.() ?? new Date();
-  const reader: MetricReader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
+  const reader: MetricReader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now, prefer: deckTools(doc.current.slides) });
   const numbersOn = isRaiseNumbersEnabled();
   const read = doc.current.slides;
   // The deck's own language, picked when it was made (language.ts): its new numbers, words and fills follow it.
@@ -698,13 +704,17 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
         // Off, only S1's three numbers can be filled, as S1 fills them (no months, days or product);
         // on, any the registry reads (never a typed only one).
         const entry = measureOf(op.meaning);
-        if ((!numbersOn && !isServerMeaning(op.meaning)) || typedOnlyMeasure(entry)) {
+        if ((!numbersOn && !isServerMeaning(op.meaning)) || typedOnlyMeasure(entry) || (TYPED_WITHOUT_A_TOOL.has(op.meaning) && !canFill(reader.measures, op.meaning))) {
           issues.push(`ops.${i}.meaning: ${OP_ISSUES.notFilled}`);
           break;
         }
         // On, a lender pack never shows sign-ups or their growth: lenders look at sales.
         if (numbersOn && doc.audience === "lender" && LENDER_NOT_SHOWN.has(op.meaning)) {
           issues.push(`ops.${i}.meaning: ${OP_ISSUES.notForLenders}`);
+          break;
+        }
+        if (monthOnly(entry) && (op.weeks ?? op.months ?? op.days) !== undefined) {
+          issues.push(`ops.${i}.months: ${OP_ISSUES.oneMonthOnly}`);
           break;
         }
         const months = numbersOn ? op.months : undefined;
@@ -762,7 +772,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
         }
         const f = await fillBlock(reader, op.name && !isEnglishDeck(lang) ? { ...named(req, langCtx), name: op.name } : named(req, langCtx), { held: deckCurrencies(read), language: langCtx.language });
         if (f.block.value === null) {
-          warnings.push(CHANGE_WARNINGS.noData(op.slide, BLOCK_SHORT[op.meaning]));
+          warnings.push(CHANGE_WARNINGS.noData(op.slide, BLOCK_SHORT[op.meaning]), ...(f.warning ? [f.warning] : []));
           if (f.need) update(id, (x) => ({ ...x, needs: withNeed(x.needs, f.need!) }));
           break;
         }

@@ -6,13 +6,16 @@ import type { LiveAnswer } from "@/lib/connectors/live";
 import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
 import { addDays } from "@/lib/connectors/period";
 import { putSnapshot, ttlFor } from "@/lib/connectors/snapshots";
+import { CHARTMOGUL_CONNECTION, besideStripe, chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul, type MadeUpChartMogul } from "@/lib/connectors/testing/chartmogul";
 import { testMcpManifest } from "@/lib/connectors/testing/mcpServer";
 import { PLANNING } from "@/lib/connectors/testing/signals";
+import { STRIPE_CONNECTION, seedStripe, stripeCatalog } from "@/lib/connectors/testing/stripeMonths";
 import type { WeekPoint } from "@/lib/insights/overview";
 import { TenantCollection, createDataConnection, type TenantContext } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
-import { availableMeasures, measureReader, readMeasure, resetMeasureCache, type MeasureDeps } from "./measureReader";
+import { freshCollect, type ConnectionGrant, type ConnectionHealth } from "@/lib/types/dataConnection";
+import { availableMeasures, canFill, measureReader, readMeasure, resetMeasureCache, type MeasureDeps } from "./measureReader";
+import type { MeasureKey } from "./measures";
 
 // The measure reader, on made-up brands: Acme (an app) and another brand whose records it must
 // never see. Every connector is made up and every live read is a stub, so no provider is called.
@@ -447,7 +450,7 @@ describe("a tool's numbers", () => {
 
   it("give null for a failed read, never 0, and say why when no connection gives it", async () => {
     const failing = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "token_refused" }));
-    expect(await readMeasure(reader({ catalog, live: failing }), { key: "ga4Sessions" })).toMatchObject({ value: null, why: "failed" });
+    expect(await readMeasure(reader({ catalog, live: failing }), { key: "ga4Sessions" })).toMatchObject({ value: null, why: "failed", failedTool: traffic.name, source: { kind: "own" } });
     // Nothing declares searches here, and connectors off reads nothing at all.
     expect((await readMeasure(reader(deps()), { key: "searchClicks" })).why).toBe("not_connected");
     vi.stubEnv("CONNECTORS_ENABLED", "false");
@@ -494,7 +497,7 @@ describe("a tool's numbers", () => {
       ["ga4Sessions", "held", 2140],
       ["cfVisits", "not_connected", null],
       ["mrr", "readable", null],
-      ["arr", "typed_only", null],
+      ["arr", "not_connected", null],
     ]);
     expect(rows[0]!.value).toMatchObject({ period: { from: "2026-10-27", to: "2026-11-23" }, source: { kind: "connected", from: "collected", connector: "Acme Traffic" } });
     expect(rows[0]!.coverage).toMatchObject({ state: "measured", connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb", alsoConnected: [] });
@@ -678,6 +681,181 @@ describe("a tool's numbers", () => {
   });
 });
 
+describe("a subscriptions tool's numbers: ARR, monthly churn and net retention (ChartMogul)", () => {
+  // Made up: 40 customers at the end of January 2024 and one more each month, so 72 in September
+  // 2026, 73 in October and 74 in November, at 100.00 a month each (testing/chartmogul.ts).
+  const OCTOBER = { from: "2026-10-01", to: "2026-10-31" };
+  const chartmogul = (over: MadeUpChartMogul = {}, now = NOW, ctx = ACME) => {
+    const cm = madeUpChartMogul(over);
+    return { cm, r: measureReader(ctx, { db, now: () => now, catalog: chartmogulCatalog, live: chartmogulLive(cm, now) }) };
+  };
+
+  beforeEach(async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "true");
+    await seedChartMogul(ACME, db);
+  });
+
+  it("give the last finished month's churn out of the customers it started with, and its net retention, from one read", async () => {
+    const { cm, r } = chartmogul();
+    const churn = await readMeasure(r, { key: "customerChurn" });
+    expect(churn).toMatchObject({ value: 3.1, base: 72, period: OCTOBER, band: "tens", grain: "total", source: { kind: "connected", connectionId: CHARTMOGUL_CONNECTION, connector: "ChartMogul", from: "live" } });
+    const kept = await readMeasure(r, { key: "netRevenueRetention" });
+    expect(kept).toMatchObject({ value: 108.4, period: OCTOBER, band: null, source: { connector: "ChartMogul" } });
+    for (const v of [churn, kept]) for (const k of ["series", "months", "trend", "currency"]) expect(v, k).not.toHaveProperty(k);
+    expect(kept).not.toHaveProperty("base");
+    // One read by month gave both.
+    expect(cm.asked().filter((u) => u.startsWith("/v1/metrics/all"))).toHaveLength(1);
+    expect(cm.asked().filter((u) => u.startsWith("/v2/metrics/net_mrr_retention"))).toHaveLength(1);
+  });
+
+  it("give no churn for a month that started with under 10 customers, and no net retention with too few a year before", async () => {
+    // 5 customers at the end of June 2026 and one more each month: 8 at the end of September.
+    const { r } = chartmogul({ first: "2026-06-01", customers: (i) => 5 + i });
+    expect(await readMeasure(r, { key: "customerChurn" })).toMatchObject({ value: null, why: "small_base", base: 8, period: OCTOBER });
+    expect(await readMeasure(r, { key: "netRevenueRetention" })).toMatchObject({ value: null, why: "nothing" });
+    // Ten is enough.
+    expect(await readMeasure(chartmogul({ first: "2026-06-01", customers: (i) => 7 + i }).r, { key: "customerChurn" })).toMatchObject({ value: 3.1, base: 10 });
+    // The first customers came that month: it started with none, which is too few, not a number the tool didn't give.
+    expect(await readMeasure(chartmogul({ first: "2026-10-01", customers: (i) => 12 + i }).r, { key: "customerChurn" })).toMatchObject({ value: null, why: "small_base", base: 0, period: OCTOBER });
+  });
+
+  it("show a month nobody left as 0%, and never stand an older month in for one with no figure", async () => {
+    expect(await readMeasure(chartmogul({ churn: () => 0 }).r, { key: "customerChurn" })).toMatchObject({ value: 0, base: 72, period: OCTOBER });
+    // October (the 34th month) has none; September does.
+    const { r } = chartmogul({ churn: (i) => (i === 33 ? null : 3.1), retention: (month) => (month === "2026-10-01" ? null : 108.4) });
+    for (const key of ["customerChurn", "netRevenueRetention"] as const) expect(await readMeasure(r, { key }), key).toMatchObject({ value: null, why: "nothing", period: OCTOBER, source: { connector: "ChartMogul" } });
+  });
+
+  it("read the month before while the tool's own zone hasn't finished UTC's last month", async () => {
+    // 1 December in UTC, still 30 November in Los Angeles.
+    const first = new Date("2026-12-01T03:00:00.000Z");
+    expect(await readMeasure(chartmogul({ timeZone: "America/Los_Angeles" }, first).r, { key: "customerChurn" })).toMatchObject({ value: 3.1, base: 72, period: OCTOBER });
+    expect(await readMeasure(chartmogul({}, first).r, { key: "customerChurn" })).toMatchObject({ value: 3.1, base: 73, period: { from: "2026-11-01", to: "2026-11-30" } });
+  });
+
+  it("are never read while month reads are off, and never asked for over a window or as a chart", async () => {
+    const { cm, r } = chartmogul();
+    for (const key of ["customerChurn", "netRevenueRetention"] as const) {
+      expect((await readMeasure(r, { key, months: 12 })).why, key).toBe("window");
+      expect((await readMeasure(r, { key, grain: "month" })).why, key).toBe("window");
+    }
+    vi.stubEnv("CONNECTOR_MONTHS_ENABLED", "false");
+    const off = chartmogul().r;
+    for (const key of ["customerChurn", "netRevenueRetention"] as const) expect((await readMeasure(off, { key })).why, key).toBe("off");
+    expect((await availableMeasures(off, { keys: ["arr", "customerChurn", "netRevenueRetention"] })).map((a) => [a.key, a.state])).toEqual([["arr", "readable"], ["customerChurn", "off"], ["netRevenueRetention", "off"]]);
+    expect(cm.transport).not.toHaveBeenCalled();
+  });
+
+  it("take ARR as the tool gives it, never 12 times its month, as of a day or each month's end", async () => {
+    const { r } = chartmogul();
+    expect(await readMeasure(r, { key: "mrr" })).toMatchObject({ value: 7400, currency: "GBP", period: { to: "2026-11-25" } });
+    expect(await readMeasure(r, { key: "arr" })).toMatchObject({ value: 7400 * 12 + 500, currency: "GBP", period: { to: "2026-11-25" } });
+    const chart = await readMeasure(r, { key: "arr", grain: "month" });
+    expect(chart).toMatchObject({ value: 7300 * 12 + 500, months: 12, period: { from: "2025-11-01", to: "2026-10-31" } });
+    expect(chart.series).toHaveLength(12);
+  });
+
+  it("chart the months the tool has finished on the 1st, when its zone is behind UTC, never none for the one it hasn't", async () => {
+    // 1 December in UTC, still 30 November in Los Angeles: its last finished month is October.
+    const first = new Date("2026-12-01T03:00:00.000Z");
+    const behind = chartmogul({ timeZone: "America/Los_Angeles" }, first);
+    for (const [key, value] of [["mrr", 7300], ["arr", 7300 * 12 + 500], ["payingCustomers", 73]] as const) {
+      const chart = await readMeasure(behind.r, { key, grain: "month", months: 12 });
+      expect(chart, key).toMatchObject({ value, months: 12, period: { from: "2025-11-01", to: "2026-10-31" } });
+      expect(chart.series, key).toHaveLength(12);
+    }
+    // One read by month gave all three.
+    expect(behind.cm.asked().filter((u) => u.startsWith("/v1/metrics/all"))).toHaveLength(1);
+    // In London November is finished, and the spare month before the 12 isn't shown.
+    const london = await readMeasure(chartmogul({}, first).r, { key: "mrr", grain: "month", months: 12 });
+    expect(london).toMatchObject({ value: 7400, period: { from: "2025-12-01", to: "2026-11-30" } });
+    expect(london.series!.map((p) => p.start)).toEqual(Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2025, 11 + i, 1)).toISOString().slice(0, 10)));
+    // A month before the first customers is a real zero, as any other.
+    expect((await readMeasure(chartmogul({ first: "2026-01-01" }, first).r, { key: "mrr", grain: "month", months: 12 })).series![0]).toEqual({ start: "2025-12-01", value: 0 });
+  });
+
+  const beside = (over: Partial<MeasureDeps> = {}) => {
+    const r = measureReader(ACME, { db, now: () => NOW, ...besideStripe(NOW), ...over });
+    const toolOf = async (key: MeasureKey) => {
+      const v = await readMeasure(r, { key });
+      return v.source.kind === "connected" ? v.source.connector : v.why;
+    };
+    return { r, toolOf };
+  };
+
+  it("come from Stripe while ChartMogul's calls are paused or its last one failed, and from ChartMogul again once they work", async () => {
+    const tool = async (health: Partial<ConnectionHealth>, now = NOW) => {
+      db = new FakeFirestore();
+      await seedStripe(ACME, db);
+      await seedChartMogul(ACME, db, { health });
+      return beside({ db, now: () => now }).toolOf("mrr");
+    };
+    const until = new Date(NOW.getTime() + 60 * 60_000).toISOString();
+    expect(await tool({ state: "paused", failures: 5, pausedUntil: until })).toBe("Stripe");
+    expect(await tool({ state: "check", failures: 1 })).toBe("Stripe");
+    expect(await tool({ state: "ok" })).toBe("ChartMogul");
+    // With no other tool for it, a failing one is still asked: its next call may work.
+    db = new FakeFirestore();
+    await seedChartMogul(ACME, db, { health: { state: "check", failures: 1 } });
+    expect(await beside({ db }).toolOf("customerChurn")).toBe("ChartMogul");
+  });
+
+  it("name the tool when it is broken, as when one read of it fails", async () => {
+    db = new FakeFirestore();
+    await seedChartMogul(ACME, db, { health: { state: "broken", failures: 1 } });
+    expect(await readMeasure(chartmogul().r, { key: "customerChurn" })).toMatchObject({ value: null, why: "failed", failedTool: "ChartMogul", source: { kind: "own" } });
+    // One not shared, or not connected, wasn't read at all.
+    db = new FakeFirestore();
+    await seedChartMogul(ACME, db, { grants: [{ to: "members", can: "read" }] });
+    const closed = await readMeasure(chartmogul().r, { key: "customerChurn" });
+    expect([closed.why, closed.failedTool]).toEqual(["not_shared", undefined]);
+  });
+
+  it("keep a number from the tool it is already shown from, and the kept list apart for each", async () => {
+    await seedStripe(ACME, db);
+    const { toolOf } = beside({ prefer: { mrr: STRIPE_CONNECTION } });
+    expect(await toolOf("mrr")).toBe("Stripe");
+    expect(await toolOf("payingCustomers")).toBe("ChartMogul");
+    // The 60 second answer is kept for each set of tools, never one for the other.
+    for (const k of ["CONNECTOR_MCP_ENABLED", "CONNECTOR_STRIPE_ENABLED", "CONNECTOR_CHARTMOGUL_ENABLED"]) vi.stubEnv(k, "true");
+    resetMeasureCache();
+    const given = async (prefer?: MeasureDeps["prefer"]) => {
+      const [mrr] = await availableMeasures(measureReader(ACME, { db, now: () => NOW, ...(prefer ? { prefer } : {}) }), { keys: ["mrr"] });
+      return mrr!.coverage?.state === "measured" ? mrr!.coverage.connector : mrr!.state;
+    };
+    expect(await given()).toBe("ChartMogul");
+    expect(await given({ mrr: STRIPE_CONNECTION })).toBe("Stripe");
+    expect(await given()).toBe("ChartMogul");
+  });
+
+  it("come from one tool when Stripe is connected too, payments stay with Stripe, and a number a deck holds keeps its tool", async () => {
+    await seedStripe(ACME, db);
+    const { r, toolOf } = beside();
+    // Stripe was connected first.
+    for (const key of ["mrr", "arr", "payingCustomers", "customerChurn", "netRevenueRetention"] as const) expect(await toolOf(key), key).toBe("ChartMogul");
+    expect(await toolOf("monthlyRevenue")).toBe("Stripe");
+    expect(await readMeasure(r, { key: "mrr", connectionId: STRIPE_CONNECTION })).toMatchObject({ value: 6200, source: { connector: "Stripe" } });
+    const [mrr] = await availableMeasures(r, { keys: ["mrr"] });
+    expect(mrr).toMatchObject({ state: "readable", coverage: { state: "measured", connector: "ChartMogul", alsoConnected: [{ connectionId: STRIPE_CONNECTION, connector: "Stripe" }] } });
+  });
+
+  it("say not shared or not connected as any tool's do, and are never another brand's", async () => {
+    const keys = ["arr", "customerChurn", "netRevenueRetention"] as const;
+    expect((await availableMeasures(chartmogul({}, NOW, OTHER).r, { keys })).map((a) => a.state)).toEqual(["not_connected", "not_connected", "not_connected"]);
+    db = new FakeFirestore();
+    await seedChartMogul(ACME, db, { grants: [{ to: "members", can: "read" }] });
+    expect((await availableMeasures(chartmogul().r, { keys })).map((a) => a.state)).toEqual(["not_shared", "not_shared", "not_shared"]);
+  });
+
+  it("can be filled only where this copy has a tool that gives them", () => {
+    const fills = (catalog: () => ConnectorManifest[]) => (["waitlistSignups", "mrr", "monthlyRevenue", "arr", "customerChurn", "netRevenueRetention", "retainedShare"] as const).filter((key) => canFill(measureReader(ACME, { db, now: () => NOW, catalog }), key));
+    expect(fills(() => [])).toEqual(["waitlistSignups"]);
+    expect(fills(stripeCatalog)).toEqual(["waitlistSignups", "mrr", "monthlyRevenue"]);
+    expect(fills(chartmogulCatalog)).toEqual(["waitlistSignups", "mrr", "arr", "customerChurn", "netRevenueRetention"]);
+  });
+});
+
 describe("what the brand holds", () => {
   it("lists every measure, with a row per launch, and keeps the answer for 60 seconds", async () => {
     vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
@@ -698,7 +876,7 @@ describe("what the brand holds", () => {
     expect(by(first, "ga4Sessions")[0]!.state).toBe("off");
     expect(by(first, "activeProductUsers")[0]).toMatchObject({ state: "not_set_up", value: { why: "no_product" } });
     expect(by(first, "netBurn")[0]!.state).toBe("typed_only");
-    expect(new Set(first.map((a) => a.key)).size).toBe(26);
+    expect(new Set(first.map((a) => a.key)).size).toBe(28);
 
     db.seed("contacts", "late", { tenantId: "ten_acme", memberOf: ["all", "launch:any", "launch:camp_spring"] });
     const counted = vi.spyOn(TenantCollection.prototype, "count");

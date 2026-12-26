@@ -1,4 +1,4 @@
-import type { ConnectorManifest, ConnectorUse, LiveBy } from "@/lib/connectors/manifest";
+import type { ConnectorManifest, ConnectorUse, LiveBy, ProducedStream } from "@/lib/connectors/manifest";
 import { needsId, needsPage } from "@/lib/connectors/mcp/result";
 import type { ConnectionGrant, HealthState } from "@/lib/types/dataConnection";
 import type { MeaningKey } from "./meanings";
@@ -12,7 +12,10 @@ import type { MeaningKey } from "./meanings";
  *
  * - One connection supplies each kind, so nothing counts twice: the first source in order whose
  *   connection is connected and shared with the team and Vizzy (feedsPlanning), then the one that
- *   matched the most of the brand's article pages, then the oldest. The others are "also connected".
+ *   matched the most of the brand's article pages, then one whose calls work now (a paused or failing
+ *   one only when no other gives it), then the one a feature already shows that number from
+ *   (`prefer`), then the one whose one read gives the most of the table's kinds, so numbers that
+ *   belong together come from one tool, then the oldest. The others are "also connected".
  * - A kind nothing measures says why: not shared, the read failed, or not connected, with the
  *   connectors this build offers that could give it, each linked to its Connect page.
  */
@@ -95,6 +98,8 @@ export interface CoverageConnection {
   grants: readonly ConnectionGrant[];
   createdAt: string;
   health?: { state: HealthState } | null;
+  /** False while its calls are paused or its last one failed (health.ts shownState). Left out, it works. */
+  working?: boolean;
 }
 
 /**
@@ -127,15 +132,21 @@ export interface CoverageOptions {
   matched?: Readonly<Record<string, number>>;
   /** Connections whose read failed this time. */
   failed?: Iterable<string>;
+  /** The connection each kind is already shown from, by kind: a deck's own tool for a number it holds. */
+  prefer?: Readonly<Partial<Record<string, string>>>;
 }
 
 /** Both members and Vizzy may read it: the one rule for numbers the whole team sees (grants.ts feedsPlanning). */
 const shared = (grants: readonly ConnectionGrant[]) => ["members", "agent:vizzy"].every((to) => grants.some((g) => g.to === to && g.can === "read"));
 
-/** Whether a manifest gives a source: it declares the use, and one stream gives every number, grouped so, for the whole account. */
-export function givesSource(m: Pick<ConnectorManifest, "uses" | "produces">, s: OutcomeSource): boolean {
-  return m.uses.includes(s.use) && m.produces.some((p) => p.shape === "numbers" && !p.personal && p.liveBy.includes(s.by) && s.measures.every((k) => p.measures.includes(k)) && !needsPage(p.mcp) && !needsId(p.mcp));
+/** The stream a source is read from: the first that gives every number, grouped so, for the whole account. Null when the manifest doesn't declare the use, or none does. */
+function streamOf(m: Pick<ConnectorManifest, "uses" | "produces">, s: OutcomeSource): ProducedStream | null {
+  if (!m.uses.includes(s.use)) return null;
+  return m.produces.find((p) => p.shape === "numbers" && !p.personal && p.liveBy.includes(s.by) && s.measures.every((k) => p.measures.includes(k)) && !needsPage(p.mcp) && !needsId(p.mcp)) ?? null;
 }
+
+/** Whether a manifest gives a source: it declares the use, and one stream gives every number, grouped so, for the whole account. */
+export const givesSource = (m: Pick<ConnectorManifest, "uses" | "produces">, s: OutcomeSource): boolean => streamOf(m, s) !== null;
 
 /**
  * For each kind of a table, in its key order: measured (and from which connection), not shared,
@@ -155,12 +166,25 @@ export function coverageFor<K extends string>(
   const live = connections.filter((c) => c.status === "connected" && c.account && manifests.has(c.connectorId));
   const nameOf = (c: CoverageConnection) => manifests.get(c.connectorId)!.name;
   const broken = (c: CoverageConnection) => failed.has(c.id) || c.health?.state === "broken";
-  const best = (a: CoverageConnection, b: CoverageConnection) => (matched[b.id] ?? 0) - (matched[a.id] ?? 0) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+  const kinds = Object.keys(table) as K[];
+  /** How many of the table's kinds the read that gives this source gives, itself included: a tool with one stream of totals more than a tool with a stream for each. */
+  const together = (c: CoverageConnection, s: OutcomeSource): number => {
+    const p = streamOf(manifests.get(c.connectorId)!, s);
+    return p ? kinds.filter((k) => table[k].sources.some((o) => o.use === s.use && o.by === s.by && o.measures.every((x) => p.measures.includes(x)))).length : 0;
+  };
+  const works = (c: CoverageConnection) => Number(c.working !== false);
+  const best = (s: OutcomeSource, prefer: string | undefined) => (a: CoverageConnection, b: CoverageConnection) =>
+    (matched[b.id] ?? 0) - (matched[a.id] ?? 0) ||
+    works(b) - works(a) ||
+    Number(b.id === prefer) - Number(a.id === prefer) ||
+    together(b, s) - together(a, s) ||
+    a.createdAt.localeCompare(b.createdAt) ||
+    a.id.localeCompare(b.id);
 
-  return (Object.keys(table) as K[]).map((kind): KindCoverage<K> => {
+  return kinds.map((kind): KindCoverage<K> => {
     const outcome = table[kind];
     const bySource = outcome.sources.map((s) => ({ s, list: live.filter((c) => givesSource(manifests.get(c.connectorId)!, s)) }));
-    const usable = bySource.map(({ s, list }) => ({ s, list: list.filter((c) => shared(c.grants) && !broken(c)).sort(best) }));
+    const usable = bySource.map(({ s, list }) => ({ s, list: list.filter((c) => shared(c.grants) && !broken(c)).sort(best(s, opts.prefer?.[kind])) }));
     const pick = usable.find((u) => u.list.length);
     if (pick) {
       const chosen = pick.list[0]!;

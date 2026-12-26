@@ -272,6 +272,23 @@ describe("revising a deck from chat", () => {
     expect(again).toMatchObject({ ok: true, summary: "Every number is up to date, so no new version was saved." });
     expect((await readRaiseDoc(ACME, doc.id, { db }))?.version).toBe(3);
   });
+
+  it("never says every number is up to date when one couldn't be, and gives Vizzy why", async () => {
+    // A number from a tool that is gone, on a deck whose own counts haven't moved.
+    const slides = preSeedSlides();
+    const mrr = block({ id: "mb_mrrmrrmr", meaning: "mrr", weeks: undefined, name: "Monthly recurring revenue", value: 6200, unit: "money", currency: "GBP", display: "£6,200", periodWords: "as of 25 Nov", source: { kind: "connected", connector: "Stripe" }, connectionId: "dcn_gonegonegonegonegone" });
+    slides[3] = { ...slides[3]!, headline: "Recurring revenue is {{mb_mrrmrrmr}}", blocks: [mrr] };
+    const r = await createRaiseDoc(ACME, { audience: "investor", stage: "pre_seed", title: "Acme pre-seed", slides, sources: [], outline: "investor_pre_seed", by: "vizzy", note: "First draft by Vizzy." }, { db, now: () => NOW });
+    if (!r.ok) throw new Error(r.error);
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    const kept = await author({ mode: "revise", scope: { docId: r.value.id }, ops: [{ change: "refresh_numbers" }] });
+    if (!kept.ok) throw new Error(kept.error);
+    expect(kept.summary).toMatch(/^No number changed, so no new version was saved\./);
+    expect(kept.summary).not.toContain("up to date");
+    expect(kept.warnings).toEqual(["Stripe couldn't be read, so slide 4 keeps its 26 Nov figure."]);
+    expect((await readRaiseDoc(ACME, r.value.id, { db }))?.version).toBe(1);
+  });
 });
 
 describe("a deck saved with Carta partly unread", () => {

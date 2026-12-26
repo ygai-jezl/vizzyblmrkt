@@ -4,7 +4,7 @@ import { parseManifest, type ConnectorManifestInput } from "@/lib/connectors/man
 import { testMcpManifest } from "@/lib/connectors/testing/mcpServer";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { ConnectionGrant } from "@/lib/types/dataConnection";
-import { MEANINGS } from "./meanings";
+import { MEANINGS, type MeaningKey } from "./meanings";
 import { OUTCOME_KINDS, OUTCOME_WORDS, OUTCOMES, connectHref, coverageFor, givesSource, outcomeCoverage, type CoverageConnection, type CoverageTable, type KindCoverage } from "./outcomes";
 
 // The kinds of result and what measures each, from every connector this build knows. Connections
@@ -186,12 +186,31 @@ describe("coverageFor, the same coverage for any table of kinds", () => {
       ["recurring_revenue", "not_connected"],
       ["visits", "measured"],
     ]);
-    // Nothing offered in this build reads revenue yet: there is nothing to connect.
-    expect(c[0]).toEqual({ kind: "recurring_revenue", state: "not_connected", could: [] });
+    // ChartMogul gives both numbers in one read; Stripe gives each in a read of its own, so it isn't named.
+    expect(c[0]).toEqual({ kind: "recurring_revenue", state: "not_connected", could: [{ connectorId: "chartmogul", name: "ChartMogul", href: connectHref("chartmogul"), siteOnly: false }] });
+  });
+
+  it("takes a connection whose calls work before one that is paused or failing, and that one when it is the only one", () => {
+    const catalog = [payments];
+    const old = conn("acme-payments", { createdAt: "2026-01-01T00:00:00.000Z" });
+    const newer = conn("acme-payments", { createdAt: "2026-02-01T00:00:00.000Z" });
+    const picked = (list: CoverageConnection[], prefer?: string) => {
+      const c = coverageFor(REVENUE, list, catalog, prefer ? { prefer: { recurring_revenue: prefer } } : {})[0]!;
+      return c.state === "measured" ? c.connectionId : c.state;
+    };
+    expect(picked([old, newer])).toBe(old.id);
+    expect(picked([{ ...old, working: false }, newer])).toBe(newer.id);
+    expect(picked([{ ...old, working: false }])).toBe(old.id);
+    // The one a number is already shown from stays, while it works.
+    expect(picked([old, newer], newer.id)).toBe(newer.id);
+    expect(picked([old, { ...newer, working: false }], newer.id)).toBe(old.id);
+    // Never one that isn't shared, nor one that isn't there.
+    expect(picked([old, { ...newer, grants: [{ to: "members", can: "read" }] }], newer.id)).toBe(old.id);
+    expect(picked([old, newer], "dcn_gonegonegonegonegone")).toBe(old.id);
   });
 
   it("lets a connector that declares a kind of data plug in, with no change to the table", () => {
-    const catalog = [...CATALOG, payments];
+    const catalog = [...CATALOG.filter((m) => m.id !== "chartmogul"), payments];
     expect(coverageFor(REVENUE, [], catalog)[0]).toEqual({
       kind: "recurring_revenue",
       state: "not_connected",
@@ -203,5 +222,65 @@ describe("coverageFor, the same coverage for any table of kinds", () => {
     expect(coverageFor(REVENUE, [open], catalog)[0]).toMatchObject({ state: "measured", connectionId: open.id, measure: "mrr", siteOnly: false });
     // How it went's kinds never read revenue.
     expect(outcomeCoverage([open], catalog).every((x) => x.state === "not_connected")).toBe(true);
+  });
+
+  describe("two tools that give the same number", () => {
+    const one = (measure: MeaningKey, by: "day" | "month" = "day") => ({ sources: [{ use: "signals.revenue" as const, measures: [measure], by, siteOnly: false }] });
+    /** A kind for each number, as a deck's numbers are read: Stripe has a read for each, ChartMogul one for them all. */
+    const NUMBERS = {
+      mrr: one("mrr"),
+      monthlyRevenue: one("monthlyRevenue"),
+      payingCustomers: one("payingCustomers"),
+      arr: one("arr"),
+      customerChurn: one("customerChurn", "month"),
+      netRevenueRetention: one("netRevenueRetention", "month"),
+    } as const satisfies CoverageTable<string>;
+    const early = { createdAt: "2026-10-01T10:00:00.000Z" };
+    const late = { createdAt: "2026-10-02T10:00:00.000Z" };
+    const picks = (list: CoverageConnection[]) => coverageFor(NUMBERS, list, CATALOG).map((c) => [c.kind, c.state === "measured" ? c.connectionId : c.state]);
+
+    it("take the one whose single read gives the most of them, whichever was connected first, and list the other", () => {
+      for (const [forStripe, forChartMogul] of [[early, late], [late, early]]) {
+        const stripe = conn("stripe", forStripe);
+        const chartmogul = conn("chartmogul", forChartMogul);
+        expect(picks([stripe, chartmogul])).toEqual([
+          ["mrr", chartmogul.id],
+          // Only Stripe gives payments.
+          ["monthlyRevenue", stripe.id],
+          ["payingCustomers", chartmogul.id],
+          ["arr", chartmogul.id],
+          ["customerChurn", chartmogul.id],
+          ["netRevenueRetention", chartmogul.id],
+        ]);
+        expect(coverageFor(NUMBERS, [stripe, chartmogul], CATALOG)[0]).toMatchObject({ connector: "ChartMogul", alsoConnected: [{ connectionId: stripe.id, connector: "Stripe" }] });
+      }
+    });
+
+    it("take what there is when only one is connected or shared", () => {
+      const stripe = conn("stripe", early);
+      const closed = conn("chartmogul", { ...late, grants: [{ to: "members", can: "read" }] });
+      expect(picks([stripe])).toEqual([["mrr", stripe.id], ["monthlyRevenue", stripe.id], ["payingCustomers", stripe.id], ["arr", "not_connected"], ["customerChurn", "not_connected"], ["netRevenueRetention", "not_connected"]]);
+      expect(picks([stripe, closed])).toEqual([["mrr", stripe.id], ["monthlyRevenue", stripe.id], ["payingCustomers", stripe.id], ["arr", "not_shared"], ["customerChurn", "not_shared"], ["netRevenueRetention", "not_shared"]]);
+    });
+
+    it("take the oldest of two connections of one tool", () => {
+      const second = conn("chartmogul", late);
+      const first = conn("chartmogul", early);
+      expect(picks([second, first]).filter(([kind]) => kind !== "monthlyRevenue").every(([, id]) => id === first.id)).toBe(true);
+    });
+
+    it("leave How it went's picks as they were: the oldest tool giving a kind's first source", () => {
+      for (const a of CATALOG) {
+        for (const b of CATALOG) {
+          const first = conn(a.id, early);
+          const second = conn(b.id, late);
+          for (const c of outcomeCoverage([second, first], CATALOG)) {
+            if (c.state !== "measured") continue;
+            const source = OUTCOMES[c.kind].sources.find((s) => givesSource(a, s) || givesSource(b, s))!;
+            expect(c.connectionId, `${a.id} then ${b.id}: ${c.kind}`).toBe(givesSource(a, source) ? first.id : second.id);
+          }
+        }
+      }
+    });
   });
 });

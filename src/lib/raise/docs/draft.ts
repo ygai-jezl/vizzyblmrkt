@@ -10,10 +10,10 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { readMeasure } from "@/lib/metrics/measureReader";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
-import { measureOf, readsOf, windowsAt, type MeasureEntry, type MeasureGrain, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
+import { measureOf, monthOnly, readsOf, windowsAt, type MeasureEntry, type MeasureGrain, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
 import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
-import { EVIDENCE_ITEMS, reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
+import { EVIDENCE_ITEMS, STAND_INS, connectionOf, reachesMonths, type EvidenceKey, type EvidenceRow, type MenuLine } from "./evidence";
 import { isRaiseDeckLanguagesEnabled, isRaiseNumbersEnabled } from "./flags";
 import { deckLanguage, isEnglishDeck, sentencesOf } from "./language";
 import { languageName } from "@/lib/i18n/locale";
@@ -43,7 +43,7 @@ import {
   type Slide,
   type SlideNeed,
 } from "./types";
-import { CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_IN_SENTENCE, SECTION_LABEL, SOURCE_LABEL_WORDS } from "./words";
+import { BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_IN_SENTENCE, SECTION_LABEL, SOURCE_LABEL_WORDS } from "./words";
 
 /**
  * Drafting a deck: the context pack, one call to the default text model (prompt raise.deck_draft,
@@ -184,7 +184,9 @@ export const NUMBER_TELL: Record<MeasureKey, string> = {
   mrr: "An amount of money each month from subscriptions or retainers, as of one month: not a count.",
   monthlyRevenue: "An amount of money taken in each whole month, less refunds: not a count.",
   payingCustomers: "Counts customers paying now: not people, users or teams.",
-  arr: "An amount of money a year, as the brand states it: never one month times 12.",
+  arr: "An amount of money a year, as its source states it, not money already earned: never work one out as one month times 12.",
+  customerChurn: "The share of the customers a month started with who left in it, a percent with no sign: one month's figure, never a year's, and lower is better.",
+  netRevenueRetention: "What existing customers, with any who came back, pay now as a share of what customers paid a year ago, new customers left out, a percent with no sign that can pass 100: money, not a count of customers.",
   retainedShare: "The share still using it after 3 months, a percent with no sign.",
   grossMargin: "Revenue less direct costs as a share of revenue, a percent with no sign.",
   netBurn: "An amount of money: money out less money in over one month.",
@@ -207,6 +209,7 @@ const MONTHS_NUMBER_TELL: Partial<Record<MeasureKey, string>> = {
 const LEVEL_MONTH_TELL: Partial<Record<MeasureKey, string>> = {
   mrr: "An amount of money each month from subscriptions or retainers, as it stood at each month's end: not a count.",
   payingCustomers: "Counts customers paying at each month's end: not people, users or teams.",
+  arr: "An amount of money a year, as its source states it at each month's end, not money already earned: never work one out as one month times 12.",
 };
 
 /**
@@ -228,7 +231,7 @@ const TREND_TELL: Record<Trend, string> = { rising: "rising", falling: "falling"
  */
 function grainsTell(e: MeasureEntry, monthRows = false): string {
   const { grains, windows: w } = readsOf(e, monthRows);
-  if (!w) return "One number as of today, no chart.";
+  if (!w) return monthOnly(e) ? "One number, for the last finished month, no chart." : "One number as of today, no chart.";
   const levelMonths = !!w.months?.length && !windowsAt(e, monthRows, "total")?.months;
   const parts = [levelMonths ? '"total" for one number as of today, with no months' : '"total" for one number'];
   if (grains.includes("week") && w.weeks?.length) parts.push(`"week" for a chart week by week, "weeks" ${w.weeks.join(", ")}`);
@@ -293,7 +296,7 @@ function menuText(pack: RaisePack, outline: Outline, slides?: readonly Slide[]):
     const shown = slides?.filter((s) => s.section === section).flatMap((s) => s.blocks) ?? [];
     for (const l of lines) {
       const row = wantedRow(section, pack, l.key);
-      out.push(menuLineText(l, row && !holdsMonths(row, shown) ? row.months : undefined));
+      out.push(menuLineText(l, row && !holdsItem(row, shown) ? row.months : undefined));
     }
     if (missing.length) out.push(`Missing, YouGrow adds a Needs (never write around it): ${missing.map((r) => r.ask).join("; ")}.`);
   });
@@ -660,12 +663,12 @@ export function wantedMonths(section: SectionKey, pack: RaisePack, meaning: Meas
 }
 
 /**
- * Whether a number shown holds the item a slide wants over whole months: YouGrow's over at least those
- * months, or one the person typed of it, which meets its Need as before (meetsMonths).
+ * Whether a number shown holds the item a slide wants: YouGrow's, over at least the whole months it
+ * is wanted over when it is, or one the person typed of it, which meets its Need as before (meetsMonths).
  */
-function holdsMonths(row: EvidenceRow & { months: MeasureMonths }, shown: readonly MetricBlock[]): boolean {
+function holdsItem(row: Pick<EvidenceRow, "key" | "months">, shown: readonly MetricBlock[]): boolean {
   const measures: readonly string[] = EVIDENCE_ITEMS[row.key].measures;
-  return shown.some((x) => (x.meaning === "typed" ? !!x.about && measures.includes(x.about) : measures.includes(x.meaning) && (x.months ?? 0) >= row.months));
+  return shown.some((x) => (x.meaning === "typed" ? !!x.about && measures.includes(x.about) : measures.includes(x.meaning) && (x.months ?? 0) >= (row.months ?? 0)));
 }
 
 /**
@@ -676,8 +679,43 @@ function holdsMonths(row: EvidenceRow & { months: MeasureMonths }, shown: readon
 function crowdedOut(section: SectionKey, pack: RaisePack, left: readonly MetricBlock[], shown: readonly MetricBlock[]): Array<{ text: string; evidence: string }> {
   return left.flatMap((b) => {
     const row = b.meaning === "typed" ? undefined : wantedRow(section, pack, b.meaning);
-    return !row || holdsMonths(row, shown) ? [] : [{ text: row.ask, evidence: row.key }];
+    return !row || holdsItem(row, shown) ? [] : [{ text: row.ask, evidence: row.key }];
   });
+}
+
+/** The names of an item's numbers, as a Need for one of them says it: the item's own Need covers them all. None for a Need with no item. */
+export const itemNames = (evidence: string | undefined): string[] => (evidence && Object.hasOwn(EVIDENCE_ITEMS, evidence) ? EVIDENCE_ITEMS[evidence as EvidenceKey].measures.map((k) => BLOCK_SHORT[k]) : []);
+
+/**
+ * The expected items the menu counted as held only because a tool gives them (nothing of theirs was
+ * read yet) that gave no figure when read for this slide: they are missing after all. Each becomes
+ * its item's Need, never a second one in the number's own name (`names`), and the reason is said
+ * once. One that does have a figure, left out by the model, is no Need: the person can insert it.
+ */
+async function emptied(section: SectionKey, c: BuildCtx, shown: readonly MetricBlock[], warnings: string[]): Promise<{ wanted: Array<{ text: string; evidence: string }>; names: Set<string> }> {
+  const wanted: Array<{ text: string; evidence: string }> = [];
+  const names = new Set<string>();
+  for (const row of c.pack.menu?.evidence.rows ?? []) {
+    if (row.section !== section || row.priority !== "expected" || row.state !== "held") continue;
+    const numbers = row.offered.filter((a) => !STAND_INS.has(a.key));
+    if (!numbers.length || numbers.some((a) => a.state !== "readable") || holdsItem(row, shown)) continue;
+    const said: string[] = [];
+    let holds = false;
+    for (const a of numbers) {
+      const window = row.months ? { grain: readsOf(measureOf(a.key), isConnectorMonthsEnabled()).grains.includes("month") ? "month" : "total", months: row.months } : {};
+      const f = await fillBlock(c.reader, requestFor({ ref: "", meaning: a.key, connectionId: connectionOf(a) }, window), { held: c.held, language: c.language });
+      if (f.block.value !== null) {
+        holds = true;
+        break;
+      }
+      if (f.warning) said.push(f.warning);
+    }
+    if (holds) continue;
+    wanted.push({ text: row.ask, evidence: row.key });
+    for (const name of itemNames(row.key)) names.add(name);
+    for (const w of said) if (!warnings.includes(w)) warnings.push(w);
+  }
+  return { wanted, names };
 }
 
 /**
@@ -708,8 +746,9 @@ function defaultRequests(section: SectionKey, pack: RaisePack, layout: LayoutKey
 
 /**
  * A slide's Needs. With the menu, YouGrow's first: each expected number missing here (with its
- * evidence key), the whole months the slide wants that the model's asks left no room for
- * (`wanted`), what the pack couldn't see for this section and the amount, then what the model
+ * evidence key), the whole months the slide wants that the model's asks left no room for and the
+ * expected numbers a tool turned out not to have (`wanted`: crowdedOut and emptied), what the pack
+ * couldn't see for this section and the amount, then what the model
  * said; one of each evidence key and each text, at most 4. Off, as S1: the model's, then the pack's,
  * then the amount.
  */
@@ -820,7 +859,8 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
   const room = Math.max(0, L.blocks - blocks.length);
   blocks.push(...more.blocks.slice(0, room));
   needTexts.push(...more.needs);
-  const wanted = crowdedOut(section, c.pack, more.blocks.slice(room), blocks);
+  const none = await emptied(section, c, blocks, warnings);
+  const wanted = [...crowdedOut(section, c.pack, more.blocks.slice(room), blocks), ...none.wanted];
 
   const dropped: string[] = [];
   const t = (s: string, max: number) => clip(renameTokens(s, ids, dropped, deckLanguage(c.language)), max);
@@ -854,7 +894,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
     ...(people ? { people } : {}),
     blocks,
     notes,
-    needs: needsFor(section, c.pack, [...m.needs, ...needTexts], wanted),
+    needs: needsFor(section, c.pack, [...m.needs, ...needTexts].filter((x) => !none.names.has(x)), wanted),
     sources: [...new Set(m.sources.map((s) => s.trim()).filter((s) => known.has(s)))].slice(0, L.sources),
     ai: { headline: clip(headline, L.headline), points, notes, at: c.now.toISOString(), prompt: at.prompt ?? DRAFT_PROMPT_TAG },
   };
@@ -870,7 +910,8 @@ async function slideFrom(m: ModelSlide | undefined, i: number, c: BuildCtx, warn
 /** A slide of the outline alone: its section, its layout, the server's numbers and what it needs. No model words. */
 export async function outlineSlide(section: SectionKey, c: BuildCtx, title: string, warnings: string[], layout: LayoutKey = DEFAULT_LAYOUT[section]): Promise<Slide> {
   const { blocks, needs } = await filled(defaultRequests(section, c.pack, layout), c.reader, warnings, c.held, c);
-  const slideNeeds = needsFor(section, c.pack, needs);
+  const none = await emptied(section, c, blocks, warnings);
+  const slideNeeds = needsFor(section, c.pack, needs.filter((x) => !none.names.has(x)), none.wanted);
   const people = section === "team" && c.pack.authors.length ? c.pack.authors.map((a) => ({ name: a.name, role: a.role, line: clip(a.bio, L.personLine), authorId: a.id })) : undefined;
   return {
     id: newId("sl"),

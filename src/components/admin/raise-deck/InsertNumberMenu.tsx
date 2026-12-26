@@ -241,13 +241,15 @@ export function InsertNumberMenu({ open, menu, evidence, section, currency: deck
     <div key={l.ref} className="space-y-1">
       {radio(l.ref, lineName(l), heldWordsOf(l))}
       {pick === l.ref && windows.length > 1 ? (
-        <select aria-label={lineName(l)} value={win} onChange={(e) => setWin(Number(e.target.value))} className={`${FIELD} ml-6 w-auto`}>
-          {windows.map((w, i) => (
-            <option key={w.label} value={i}>
-              {w.label}
-            </option>
-          ))}
-        </select>
+        <div className="ml-6">
+          <select aria-label={lineName(l)} value={win} onChange={(e) => setWin(Number(e.target.value))} className={FIELD}>
+            {windows.map((w, i) => (
+              <option key={w.label} value={i}>
+                {w.label}
+              </option>
+            ))}
+          </select>
+        </div>
       ) : null}
     </div>
   );

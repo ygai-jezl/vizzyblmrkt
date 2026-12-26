@@ -1,4 +1,5 @@
 import { offeredAs, parseManifest, type ConnectMethodName } from "@/lib/connectors/manifest";
+import { chartmogulManifest } from "@/lib/connectors/manifests/chartmogul";
 import { cloudflareManifest } from "@/lib/connectors/manifests/cloudflare";
 import { fundMomentumManifest } from "@/lib/connectors/manifests/fundMomentum";
 import { ga4Manifest } from "@/lib/connectors/manifests/ga4";
@@ -13,7 +14,7 @@ import { listingOf, type ConnectionView, type ConnectorListing } from "@/lib/con
  * them, and connections for the made-up brand Acme. Nothing here reaches a provider.
  */
 
-const MANIFESTS = { cloudflare: cloudflareManifest, "search-console": searchConsoleManifest, "google-analytics": ga4Manifest, vizzybl: vizzyblManifest, "google-drive": googleDriveManifest, papermark: papermarkManifest, "fund-momentum": fundMomentumManifest } as const;
+const MANIFESTS = { cloudflare: cloudflareManifest, "search-console": searchConsoleManifest, "google-analytics": ga4Manifest, vizzybl: vizzyblManifest, "google-drive": googleDriveManifest, papermark: papermarkManifest, "fund-momentum": fundMomentumManifest, chartmogul: chartmogulManifest } as const;
 
 /** A connector as the list route answers it, with the sign-in methods ready on this copy, and saving and Knowledge on or off. */
 export function listingFor(id: keyof typeof MANIFESTS, ready: ConnectMethodName[], saving = false, knowledge = false): ConnectorListing {

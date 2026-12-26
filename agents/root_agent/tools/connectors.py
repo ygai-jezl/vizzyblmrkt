@@ -15,7 +15,7 @@ def _state(tool_context: ToolContext) -> dict:
 
 
 def list_connections(tool_context: ToolContext) -> dict:
-    """List the brand's connected data that Vizzy may read: Cloudflare, Search Console, Google Analytics, Vizzybl, Stripe.
+    """List the brand's connected data that Vizzy may read: Cloudflare, Search Console, Google Analytics, Vizzybl, Stripe, ChartMogul.
 
     Each connection has its `id`, `connector`, `label`, `health` (ok, check, broken or paused) and
     `problem` in plain words, `canRead` with `cannotReadBecause` when something stops it, and its
@@ -55,8 +55,9 @@ def read_connected_live(
     even when the last is still running, and the app reads whole months only, ending with the last
     finished one; `period.words` says which months were read.
     In a read by month each row's `day` is the first day of its month, and its number is that
-    month's total for payments taken, or where monthly recurring revenue or paying customers stood
-    at the month's end.
+    month's total for payments taken, where recurring revenue (monthly or annual) or paying
+    customers stood at the month's end, the share of customers who left in that month for churn, or
+    the 12 months to its end for net revenue retention.
 
     The answer: `period.words` says exactly which days were read (give it as it is); `rows` hold the
     grouping key (`day`, `page` as a path, `query` for a search, or `landing` for a landing page),

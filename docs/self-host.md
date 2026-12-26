@@ -298,6 +298,12 @@ so turn it on by hand once you have read this.
   `CONNECTOR_INVESTORS_ENABLED`) finds venture funds by stage, sector, place and latest close. An
   admin pastes a normal API key from their own Fund Momentum account; a free one gives 300 searches
   a month. An agent key, which charges for every fund, is refused. Searching keeps nothing.
+- ChartMogul (`CONNECTOR_CHARTMOGUL_ENABLED`) reads recurring revenue, annual recurring revenue, paying
+  customers, customer churn and net revenue retention from ChartMogul's own API. An admin pastes an API
+  key with the access level Read-only, from a ChartMogul plan that includes the API. Churn and net
+  revenue retention are one figure a month, so they need `CONNECTOR_MONTHS_ENABLED` too. It reads
+  totals only, never a customer, a subscription or an invoice. Each read is live, and a deck or an
+  investor update keeps only the totals it shows.
 - `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
   a Papermark link. Turn it on only once your privacy notice and data processing terms name that
   data. A person is shown only when they are already one of the brand's people; anyone else is

@@ -259,10 +259,18 @@ const TokenFieldsMethodSchema = z
   .object({
     method: z.literal("token_fields"),
     fields: z.array(TokenFieldSchema).min(1).max(6),
-    /** The non secret field that names what was connected (a zone id, a site). */
-    account: FieldKey,
-    /** The secret field sent as `Authorization: Bearer <value>`. */
-    auth: z.object({ field: FieldKey, scheme: z.literal("Bearer") }).strict(),
+    /**
+     * The non secret field that names what was connected (a zone id, a site). Left out when the
+     * verify hook names the account the token reads (ChartMogul's key belongs to one account), so
+     * nothing but the token is pasted.
+     */
+    account: FieldKey.optional(),
+    /**
+     * The secret field, and how it goes out: `Authorization: Bearer <value>`, or, for a provider
+     * that takes its key as the user name of a Basic sign in with no password (ChartMogul), Basic.
+     * connectorFetch reads it here, so no call says it; such a key is its connector's only way in.
+     */
+    auth: z.object({ field: FieldKey, scheme: z.enum(["Bearer", "Basic"]) }).strict(),
     /** What the token must be allowed to do, in the provider's own words. */
     permissions: z.array(Copy(80)).min(1).max(10),
     /** A link that opens the provider's token form already filled in, where it has one. */
@@ -940,7 +948,8 @@ export const ProduceSchema = z
     }
     // Money is always read with its currency, and kept docs add numbers up, so money is read live only.
     const money = p.measures.filter((k) => MEANINGS[k as keyof typeof MEANINGS]?.unit === "money");
-    if (money.length && !p.mcp?.currency) ctx.addIssue({ code: "custom", message: "a stream with money names the key its currency is in (mcp.currency)" });
+    // An MCP stream says which key holds it; a stream a connector's own hook reads calls it currency.
+    if (money.length && !(p.mcp ? p.mcp.currency : p.keys.includes("currency"))) ctx.addIssue({ code: "custom", message: "a stream with money names the key its currency is in (mcp.currency, or a key named currency)" });
     if (money.length && p.collect) ctx.addIssue({ code: "custom", message: "a stream with money is read live only" });
   });
 
@@ -1108,10 +1117,18 @@ export const ConnectorManifestSchema = z
       if (c.method === "token_fields") {
         const keys = c.fields.map((f) => f.key);
         if (new Set(keys).size !== keys.length) ctx.addIssue({ code: "custom", message: "a field is listed twice" });
-        const account = c.fields.find((f) => f.key === c.account);
-        if (!account || account.secret) ctx.addIssue({ code: "custom", message: "account must name a field that is not secret" });
+        if (c.account !== undefined) {
+          const account = c.fields.find((f) => f.key === c.account);
+          if (!account || account.secret) ctx.addIssue({ code: "custom", message: "account must name a field that is not secret" });
+        } else {
+          if (c.pick) ctx.addIssue({ code: "custom", message: "token_fields pick needs an account field, typed when the token can't list them" });
+          // One key reads one account, so there is nothing to give each of an organisation's brands.
+          if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a token that names its own account is never shared (limits.source)" });
+        }
         // A connection stores its account and its sealed secrets, nothing else a person typed.
         for (const f of c.fields) if (!f.secret && f.key !== c.account) ctx.addIssue({ code: "custom", message: `${f.key} is neither the account nor a secret` });
+        // connectorFetch sends every call of a connector the one way, so a Basic key can't sit beside another way in.
+        if (c.auth.scheme === "Basic" && m.connect.length > 1) ctx.addIssue({ code: "custom", message: "a Basic sign in is its connector's only way in" });
         const auth = c.fields.find((f) => f.key === c.auth.field);
         if (!auth || !auth.secret) ctx.addIssue({ code: "custom", message: "auth.field must name a secret field" });
         for (const p of c.permissions) if (!needs.has(p)) ctx.addIssue({ code: "custom", message: `the permission "${p}" has no shares line` });
@@ -1202,7 +1219,8 @@ export const ConnectorManifestSchema = z
     // What it reads about people is said in its own line, shown only while personal data is read.
     const personal = m.produces.some((p) => p.personal);
     if (personal !== m.shares.some((s) => s.personal)) ctx.addIssue({ code: "custom", message: "a personal stream and a personal shares line come together" });
-    if (m.planNeeded && !mcp?.toolErrors?.plan?.length) ctx.addIssue({ code: "custom", message: "planNeeded is for a connector whose tools refuse for the plan (toolErrors.plan)" });
+    // An MCP server's tools say so by code; a token connector's own hooks tell a plan's refusal apart.
+    if (m.planNeeded && !mcp?.toolErrors?.plan?.length && !m.connect.some((c) => c.method === "token_fields")) ctx.addIssue({ code: "custom", message: "planNeeded is for a connector whose tools refuse for the plan (toolErrors.plan), or one read with a pasted token" });
   });
 
 export type ConnectorManifest = z.infer<typeof ConnectorManifestSchema>;
@@ -1274,13 +1292,14 @@ export function mcpKeyOf(m: Pick<ConnectorManifest, "connect">): (McpMethod & { 
 
 /**
  * The fields a person pastes to connect, for a connector that connects with them: an API token's
- * (token_fields), or an MCP server's key (mcp), with the secret that goes out as the bearer token
- * and the field that names the account, when one is typed. An MCP key's account comes from its
- * verify tool instead, so it has none. An MCP server signed in to with OAuth has nothing to paste.
+ * (token_fields), or an MCP server's key (mcp), with the secret that goes out with each call and
+ * the field that names the account, when one is typed. An MCP key's account comes from its verify
+ * tool instead, and a token's from its verify hook where the manifest names no account field, so
+ * those have none. An MCP server signed in to with OAuth has nothing to paste.
  */
 export function pastedFieldsOf(m: Pick<ConnectorManifest, "connect">): { fields: TokenField[]; bearer: string; account: string | null } | null {
   const token = m.connect.find((c) => c.method === "token_fields") as TokenFieldsMethod | undefined;
-  if (token) return { fields: token.fields, bearer: token.auth.field, account: token.account };
+  if (token) return { fields: token.fields, bearer: token.auth.field, account: token.account ?? null };
   const mcp = mcpKeyOf(m);
   return mcp ? { fields: [mcp.auth.field], bearer: mcp.auth.field.key, account: null } : null;
 }

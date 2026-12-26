@@ -12,6 +12,7 @@ import {
   compareRows,
   fenced,
   gapWarning,
+  itemNames,
   needsFor,
   nounTell,
   numbersText,
@@ -212,14 +213,16 @@ export interface TextCtx extends BuildCtx {
  * A rewritten slide's Needs. With the menu (RAISE_NUMBERS_ENABLED) the slide keeps its own, since
  * YouGrow writes its Needs only at draft and at Add slide and one the person dismissed stays
  * dismissed, then adds the model's and those of numbers that didn't fill, one of each text, at most
- * 4. Off, as S1 built them.
+ * 4, and never a number's own name where the slide's Need for its item already asks for it. Off, as
+ * S1 built them.
  */
 function rewrittenNeeds(s: Slide, c: TextCtx, extra: readonly string[]): SlideNeed[] {
   if (!c.pack.menu) return needsFor(s.section, c.pack, [...extra]);
   const out = [...s.needs];
+  const covered = new Set(s.needs.flatMap((n) => itemNames(n.evidence)));
   for (const text of extra) {
     const t = clip(text, L.need);
-    if (!t || out.length >= L.needs || out.some((n) => n.text === t)) continue;
+    if (!t || covered.has(t) || out.length >= L.needs || out.some((n) => n.text === t)) continue;
     out.push({ id: newId("nd"), text: t });
   }
   return out;

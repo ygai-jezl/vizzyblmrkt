@@ -59,17 +59,29 @@
             "section": "traction",
             "priority": "expected",
             "state": "not_connected",
-            "says": "Connect Stripe to show monthly recurring revenue.",
-            "link": "/admin/account/connections/stripe",
+            "says": "Connect Stripe or ChartMogul to show monthly recurring revenue.",
+            "tools": [
+              {
+                "name": "Stripe",
+                "link": "/admin/account/connections/stripe",
+                "shows": "Monthly recurring revenue, revenue by month and paying customers"
+              },
+              {
+                "name": "ChartMogul",
+                "link": "/admin/account/connections/chartmogul",
+                "shows": "Monthly recurring revenue, paying customers, annual recurring revenue, monthly customer churn and net revenue retention"
+              }
+            ],
             "typeAs": "mrr"
           },
           {
             "key": "retention",
-            "label": "Still using it after 3 months",
+            "label": "People who stay",
             "section": "traction",
             "priority": "expected",
-            "state": "type_only",
-            "says": "",
+            "state": "not_connected",
+            "says": "Connect ChartMogul to show how many people stay.",
+            "link": "/admin/account/connections/chartmogul",
             "typeAs": "retainedShare"
           },
           {

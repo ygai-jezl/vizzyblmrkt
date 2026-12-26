@@ -27,14 +27,14 @@ import type { ConnectorErrorCode } from "./messages";
  */
 
 export interface ConnectorCall {
-  manifest: Pick<ConnectorManifest, "id" | "api">;
+  manifest: Pick<ConnectorManifest, "id" | "api"> & Partial<Pick<ConnectorManifest, "connect">>;
   /** The connection (or, while connecting, the one about to be saved). A part names its source. */
   connection: Pick<DataConnection, "id" | "tenantId" | "pausedAt" | "health"> & { source?: Pick<NonNullable<DataConnection["source"]>, "organisationId" | "connectionId"> };
   url: string;
   method: "GET" | "POST" | "DELETE";
   /** A JSON body, sent as application/json. */
   json?: unknown;
-  /** The bearer token, added as the Authorization header here and nowhere else. */
+  /** The token, added as the Authorization header here and nowhere else, the way the manifest says (auth.scheme). */
   token: string;
   /** What to accept, when not JSON alone. */
   accept?: string;
@@ -133,6 +133,12 @@ function addressRefused(err: unknown): boolean {
 
 export const defaultTransport: Transport = (url, init, opts) => ssrfSafeFetch(url, init, opts);
 
+/** The Authorization header: the token as Bearer, or as the user name of a Basic sign in with no password where the manifest says so. */
+function authorization(manifest: ConnectorCall["manifest"], token: string): string {
+  const basic = manifest.connect?.some((c) => c.method === "token_fields" && c.auth.scheme === "Basic");
+  return basic ? `Basic ${Buffer.from(`${token}:`, "utf8").toString("base64")}` : `Bearer ${token}`;
+}
+
 /** Make one connector API call. Never throws; a refusal or failure comes back as a code. */
 export async function connectorFetch(call: ConnectorCall, deps: ConnectorFetchDeps = {}): Promise<ConnectorResponse> {
   const log = deps.log ?? ((line: string) => console.warn(line));
@@ -161,7 +167,7 @@ export async function connectorFetch(call: ConnectorCall, deps: ConnectorFetchDe
 
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(call.headers ?? {})) if (!OWN_HEADERS.test(name) && !/[\r\n]/.test(value)) headers[name.toLowerCase()] = value;
-  headers.authorization = `Bearer ${call.token}`;
+  headers.authorization = authorization(manifest, call.token);
   headers.accept = call.accept ?? "application/json";
   if (call.json !== undefined) headers["content-type"] = "application/json";
   let res: Response;

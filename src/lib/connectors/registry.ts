@@ -1,4 +1,5 @@
 import {
+  isChartMogulConnectorEnabled,
   isCloudflareConnectorEnabled,
   isConnectorInvestorsEnabled,
   isConnectorMonthsEnabled,
@@ -64,6 +65,7 @@ export const CONNECTOR_SWITCHES: Readonly<Record<string, () => boolean>> = {
   CONNECTOR_GA4_ENABLED: isGa4ConnectorEnabled,
   CONNECTOR_VIZZYBL_ENABLED: isVizzyblConnectorEnabled,
   CONNECTOR_STRIPE_ENABLED: isStripeConnectorEnabled,
+  CONNECTOR_CHARTMOGUL_ENABLED: isChartMogulConnectorEnabled,
   CONNECTOR_GOOGLE_DRIVE_ENABLED: isGoogleDriveConnectorEnabled,
   CONNECTOR_PAPERMARK_ENABLED: isPapermarkConnectorEnabled,
   CONNECTOR_CARTA_ENABLED: isCartaConnectorEnabled,

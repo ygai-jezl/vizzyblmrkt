@@ -64,6 +64,10 @@ export const METHOD_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   mcp: "API key",
 };
 
+/** A way to connect in words: a pasted token that names its own account is a key, as its Listing's form says. */
+export const methodLabelOf = (c: Pick<ConnectorListing, "connect">, method: ConnectMethodName): string =>
+  method === "token_fields" && c.connect.some((m) => m.method === "token_fields" && !m.account) ? METHOD_LABELS.mcp : METHOD_LABELS[method];
+
 /** The display groups the offered connectors fall in, in the order they first appear: Browse's chips. */
 export function categoriesOf(connectors: readonly Pick<ConnectorListing, "category">[]): Array<{ id: string; label: string }> {
   const seen = new Map<string, { id: string; label: string }>();
@@ -326,14 +330,15 @@ export const readsTitleOf = (files: boolean): string => (files ? LISTING_COPY.fi
 /**
  * A Listing's pasted way to connect: an API token (token_fields), or an MCP server's key (mcp,
  * ADR-0019), shown as the same form. An MCP key names its account through the connector's verify
- * tool, so it has no account field (`account` null) and nothing to pick. `namesAccount` says
- * whether that tool names one at all: some keys are only known to work.
+ * tool, and so does a token whose manifest has no account field, through its verify hook: those
+ * have no account field (`account` null) and nothing to pick. `namesAccount` says whether the tool
+ * names one at all: some keys are only known to work.
  */
 export type TokenForm = Pick<TokenFieldsMethod, "fields" | "permissions" | "steps" | "tokenLink" | "organisationSteps" | "pick"> & { method: "token_fields" | "mcp"; account: string | null; namesAccount?: boolean };
 
 export function tokenMethodOf(listing: Pick<ConnectorListing, "connect">): TokenForm | null {
   const token = listing.connect.find((c): c is TokenFieldsMethod => c.method === "token_fields");
-  if (token) return token;
+  if (token) return token.account ? { ...token, account: token.account } : { ...token, account: null, namesAccount: true };
   const mcp = listing.connect.find((c): c is McpMethod => c.method === "mcp");
   // An MCP server signed in to with OAuth (ADR-0046) has nothing to paste: it shows a Sign in card.
   return mcp && mcp.auth.kind === "bearer" ? { method: "mcp", fields: [mcp.auth.field], account: null, namesAccount: !!mcp.verify.account, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
@@ -362,7 +367,7 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
   if (token && listingGivesFirms(listing)) return `A ${listing.name} account, and a normal API key you make there.`;
   if (token) {
     const which = token.permissions.length === 1 ? "this permission" : "these permissions";
-    const what = token.method === "mcp" ? "API keys, and a key" : "API tokens, and a token";
+    const what = token.account === null ? "API keys, and a key" : "API tokens, and a token";
     return `A ${listing.name} account that can make ${what} with ${which}: ${andList(token.permissions)}.`;
   }
   const signIn = listing.ready.includes("mcp") ? signInNounOf(listing) : null;

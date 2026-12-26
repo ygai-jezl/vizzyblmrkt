@@ -16,7 +16,7 @@ function stringsIn(value: unknown, out: string[] = []): string[] {
     stringsIn(
       f === words.NOTE_WORDS.refreshed
         ? f(["slide 4 sign-ups 4,310 to 4,402"])
-        : f === words.orList || f === words.CHAT_WORDS.languagesOffered
+        : f === words.orList || f === words.andList || f === words.CHECK_WORDS.two_tools || f === words.CHAT_WORDS.languagesOffered
           ? f(["Google Analytics", "Cloudflare", "Stripe"])
           : f === words.SCRIPT_WORDS.fromSlides
             ? f(["3 · Traction", "5 · The ask"])

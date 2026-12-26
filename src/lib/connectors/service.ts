@@ -125,14 +125,15 @@ export function providerRefusal(code: ConnectorErrorCode, about?: Parameters<typ
 }
 
 /**
- * A refusal while connecting, before anything is saved: a turned down token names its tool, and an
- * MCP server that refused the check (which takes nothing typed) says the key lacks a permission.
+ * A refusal while connecting, before anything is saved: a turned down token names its tool, and a
+ * check refused for a key that names its own account (so it takes nothing typed) says the key lacks
+ * a permission.
  */
 function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): ServiceResult<never> {
   const r = providerRefusal(code);
   if (r.ok) return r;
   if (code === "token_refused") return { ...r, message: tokenRefusedMessage(m.name, "connecting", isConnectorsChatEnabled()) };
-  if (code === "query_refused" && mcpMethod(m)) return { ...r, message: keyCheckRefusedMessage(m.name) };
+  if (code === "query_refused" && pastedFieldsOf(m)?.account === null) return { ...r, message: keyCheckRefusedMessage(m.name) };
   if (code === "plan_refused") return { ...r, message: planRefusedMessage(m.name, m.planNeeded) };
   if (code === "key_kind_refused" || code === "key_kind_unknown") return { ...r, message: keyKindMessage(m.name, code, mcpMethod(m)?.verify.keyKind?.words) };
   return r;
@@ -605,7 +606,8 @@ export function cleanLabel(label: string | undefined, fallback: string): string 
 
 /**
  * Connect with typed fields: an API token (token_fields), or an MCP server's key (mcp, ADR-0019),
- * whose account comes from the verify tool rather than a field. The token is checked with the
+ * whose account comes from the verify tool rather than a field, as does the account of a token
+ * whose manifest names no account field. The token is checked with the
  * manifest's one verify request before anything is saved; then the record and its "connected"
  * activity are written together, with each secret sealed under the vault. An MCP connection is
  * kept as a token connection (method token_fields): the record says how YouGrow holds the secret,
@@ -646,7 +648,7 @@ export async function connect(ctx: TenantContext, actor: ConnectorActor, connect
   if (!verify) return refuse(503, "connector_unavailable");
   const result = await verify({ manifest: m, connection: { id, tenantId: ctx.tenantId, pausedAt: null, health }, account: typed, token: fields.values[pasted.bearer]! }, deps);
   if (!result.ok) return connectingRefusal(m, result.code);
-  // An MCP key names its account through its verify tool: one account is connected once per brand.
+  // A key that names its own account, through its verify tool or hook: one account is connected once per brand.
   const account = typed || result.account || "";
   if (!account) return providerRefusal("bad_response");
   if (!typed && (await connected(account))) return ALREADY;
@@ -683,8 +685,8 @@ export async function connect(ctx: TenantContext, actor: ConnectorActor, connect
 
 /**
  * Reconnect in place: a new token or key for a connection whose old one was turned down. The new
- * one is checked against the connection's own account before anything changes (an MCP key names
- * its account through the verify tool, so a key for another account is refused in plain words);
+ * one is checked against the connection's own account before anything changes (a key that names its
+ * account through its verify tool or hook, so one for another account is refused in plain words);
  * then only its sealed secrets and health change, so its grants, history and collected numbers
  * stay. A refused, failed or mismatched try changes and erases nothing. A brand's part is its
  * organisation's to sign in again. Admins only.
@@ -709,7 +711,7 @@ async function reconnectInPlace(
   const now = nowOf(deps);
   const verify = VERIFY_HOOKS[m.verify.hook];
   if (!verify) return refuse(503, "connector_unavailable");
-  // Checked as the connection, against the account it reads: an MCP key for another account is account_refused.
+  // Checked as the connection, against the account it reads: a key that names its own account is account_refused for another one.
   const result = await verify({ manifest: m, connection: { id: conn.id, tenantId: ctx.tenantId, pausedAt: null, health: healthyAt(now) }, account: conn.account, token: values[pasted.bearer]! }, deps);
   if (!result.ok) return result.code === "account_refused" && !pasted.account ? otherAccount : connectingRefusal(m, result.code);
   if (result.account && result.account !== conn.account) return otherAccount;

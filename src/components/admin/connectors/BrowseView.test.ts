@@ -8,7 +8,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 const { BrowseView } = await import("./BrowseView");
-const { BETA_LABEL, CATEGORY_GROUPS, METHOD_LABELS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf } = await import("./words");
+const { BETA_LABEL, CATEGORY_GROUPS, METHOD_LABELS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf, methodLabelOf } = await import("./words");
 const { CONNECTOR_CATEGORIES } = await import("@/lib/connectors/manifest");
 const { allConnectors } = await import("@/lib/connectors/catalog");
 
@@ -44,6 +44,14 @@ describe("Browse", () => {
     expect(text).toContain(`Ready ${BETA_LABEL} ${METHOD_LABELS.mcp}`);
     expect(text.split(BETA_LABEL).length).toBe(2);
     expect(textOf(render())).not.toContain(BETA_LABEL);
+  });
+
+  it("calls a pasted token that names its own account an API key", () => {
+    const cf = listingFor("cloudflare", ["token_fields"]);
+    const key = { ...cf, connect: cf.connect.map((c) => (c.method === "token_fields" ? { ...c, account: undefined } : c)) };
+    expect(methodLabelOf(key, "token_fields")).toBe(METHOD_LABELS.mcp);
+    expect(methodLabelOf(cf, "token_fields")).toBe(METHOD_LABELS.token_fields);
+    expect(textOf(render({ connectors: [key] }))).toContain(`Ready ${METHOD_LABELS.mcp}`);
   });
 
   it("leaves out a connector whose switch is off, because the list route never sends it", () => {
@@ -89,7 +97,7 @@ describe("Browse's words", () => {
 
   it("keep the manifests' fine categories, and group them only for display", () => {
     const byId = Object.fromEntries(allConnectors().map((m) => [m.id, m.category]));
-    expect(byId).toEqual({ "search-console": "search", "google-analytics": "analytics", cloudflare: "traffic", vizzybl: "search", stripe: "payments", papermark: "fundraising", carta: "fundraising", "fund-momentum": "fundraising", "google-drive": "files" });
+    expect(byId).toEqual({ "search-console": "search", "google-analytics": "analytics", cloudflare: "traffic", vizzybl: "search", stripe: "payments", chartmogul: "payments", papermark: "fundraising", carta: "fundraising", "fund-momentum": "fundraising", "google-drive": "files" });
     expect(groupOf("analytics")).toEqual({ id: "search-analytics", label: "Search and analytics" });
     expect(groupOf("search")).toEqual({ id: "search-analytics", label: "Search and analytics" });
     expect(groupOf("traffic")).toEqual({ id: "website-traffic", label: "Website and traffic" });
@@ -101,8 +109,8 @@ describe("Browse's words", () => {
   });
 
   it("list the connectors in the approved Browse screen's order", () => {
-    // Then the data only connectors that read an MCP server (ADR-0019).
-    expect(allConnectors().map((m) => m.name)).toEqual(["Google Search Console", "Google Analytics 4", "Cloudflare", "Vizzybl", "Stripe", "Papermark", "Carta", "Fund Momentum", "Google Drive and Slides"]);
+    // Then the data only connectors that read an MCP server (ADR-0019), with ChartMogul, read from its own API, after Stripe.
+    expect(allConnectors().map((m) => m.name)).toEqual(["Google Search Console", "Google Analytics 4", "Cloudflare", "Vizzybl", "Stripe", "ChartMogul", "Papermark", "Carta", "Fund Momentum", "Google Drive and Slides"]);
   });
 
   it("rank a connector's state: attention, then a property to pick, then paused, then connected", () => {

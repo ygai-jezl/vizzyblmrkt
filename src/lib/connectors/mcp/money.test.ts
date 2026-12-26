@@ -197,7 +197,7 @@ describe("the manifest schema", () => {
 
   it("refuses money with no currency key, minor units with nothing to count them in, and money kept to add up", () => {
     const noCurrency = withStream({}, { currency: undefined, minorUnits: undefined });
-    expect(issues(noCurrency)).toContain("a stream with money names the key its currency is in (mcp.currency)");
+    expect(issues(noCurrency)).toContain("a stream with money names the key its currency is in (mcp.currency, or a key named currency)");
     expect(issues(withStream({}, { currency: undefined }))).toContain("minorUnits needs the currency key, to know each amount's minor unit");
     // Features read a row's currency by the name currency, so a stream's currency key is always called that.
     expect(issues(withStream({}, { currency: "day2" })).length).toBeGreaterThan(0);

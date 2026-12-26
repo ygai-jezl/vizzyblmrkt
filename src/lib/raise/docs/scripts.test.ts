@@ -5,7 +5,7 @@ import { sentencesOf } from "./language";
 import { SCRIPT_BANDS, deckForScript, scriptFromAnswer, scriptNounOf, scriptPrompt, scriptWords, wordFigures, writeScript, type ScriptDeps } from "./scripts";
 import { renderText } from "./text";
 import { ACME, FERNHILL, NOW, block, slide } from "./testing/fixtures";
-import type { RaiseDoc, Slide } from "./types";
+import type { MetricBlock, RaiseDoc, Slide } from "./types";
 
 /** Pitch scripts (RAISE_SCRIPTS_ENABLED): the deck as the prompt reads it, cleaning the answer, and writing one. */
 
@@ -65,13 +65,24 @@ describe("the deck as the prompt reads it", () => {
     expect(scriptNounOf(older)).toBe("sign-ups");
     const d = deckForScript(deckDoc({ current: { title: "Acme", slides: [slide({ id: "sl_traction", section: "traction", headline: "{{mb_signups2}} so far", blocks: [older] })] } }), NOW);
     expect(d.numbers).toContain("N1: 13 sign-ups · Total sign-ups, 12 weeks to 26 Nov");
-    // Its own noun wins; a share and a typed number have none.
+    // Its own noun wins; a change and a typed number have none.
     expect(scriptNounOf(signups)).toBe("people");
     expect(scriptNounOf(growth)).toBeNull();
     expect(scriptNounOf(block({ meaning: "typed", noun: undefined }))).toBeNull();
     // One of something is said as one: "1 person", never "1 people".
     expect(scriptNounOf({ ...signups, display: "1" })).toBe("person");
     expect(scriptNounOf({ ...older, display: "1" })).toBe("sign-up");
+  });
+
+  it("says a share is of its people, never that many of them", () => {
+    const share = (over: Partial<MetricBlock>) => block({ id: "mb_share001", meaning: "customerChurn", weeks: undefined, name: "Monthly customer churn", unit: "share", value: 3.1, display: "3.1%", periodWords: "of 72 customers, Oct 2026", ...over });
+    expect(scriptNounOf(share({ noun: "customers" }))).toBe("of customers");
+    expect(scriptNounOf(share({ noun: "customers", display: "1%", value: 1 }))).toBe("of customers");
+    // One that counts nobody, or a typed share with no noun, says none.
+    expect(scriptNounOf(share({ meaning: "netRevenueRetention", noun: undefined }))).toBeNull();
+    expect(scriptNounOf(share({ meaning: "typed", noun: undefined }))).toBeNull();
+    const d = deckForScript(deckDoc({ current: { title: "Acme", slides: [slide({ id: "sl_traction", section: "traction", headline: "{{mb_share001}} leave", blocks: [share({ noun: "customers" })] })] } }), NOW);
+    expect(d.numbers).toContain("N1: 3.1% of customers · Monthly customer churn, of 72 customers, Oct 2026");
   });
 
   it("fences the deck's words and keeps the figures its words state", () => {
@@ -181,6 +192,13 @@ describe("cleaning the answer", () => {
     const hi = deckDoc({ language: "hi", current: { title: "Acme", slides: [slide({ id: "sl_hi000001", section: "ask", headline: "हम पैसे जुटा रहे हैं", notes: "" })] } });
     const h = scriptFromAnswer(answer([{ key: "hook", text: "दुकानें रविवार खो देती हैं।" }, { key: "ask", text: "हमारे 9,000 ग्राहक हैं।" }]), hi, NOW)!;
     expect(h.parts[1]!.text).toBe("हमारे 9,000 ग्राहक हैं।");
+  });
+
+  it("knows a share as the slide shows it, one decimal under 10%, in a language with its own marks", () => {
+    const churn = block({ id: "mb_churn001", meaning: "customerChurn", grain: "total", weeks: undefined, unit: "share", value: 3.0952, display: "3,1 %", name: "Taux d'attrition", periodWords: "n = 72, oct. 2026", source: { kind: "connected", connector: "ChartMogul" } });
+    const fr = deckDoc({ language: "fr", current: { title: "Acme", slides: [slide({ id: "sl_fr000001", section: "traction", headline: "{{mb_churn001}} de départs", notes: "", blocks: [churn] })] } });
+    const r = scriptFromAnswer(answer([{ key: "hook", text: "Nos clients restent." }, { key: "proof", text: "Seuls 3,1 % partent en un mois. Seuls 4,2 % partent en un an." }]), fr, NOW)!;
+    expect(r.parts[1]!.text).toBe("Seuls 3,1 % partent en un mois.");
   });
 
   it("splits sentences in the deck's language and counts its words", () => {

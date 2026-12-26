@@ -17,7 +17,7 @@ describe("the measure registry", () => {
     expect(MEASURES.map((m) => m.key)).toEqual([...MEASURE_KEYS]);
     expect(new Set(MEASURE_KEYS).size).toBe(MEASURE_KEYS.length);
     for (const k of MEASURE_KEYS) expect(all[k], k).toBeDefined();
-    expect(MEASURE_KEYS).toHaveLength(26);
+    expect(MEASURE_KEYS).toHaveLength(28);
     expect(isMeasureKey("mrr")).toBe(true);
     expect(isMeasureKey("ga4ActiveUsers")).toBe(false);
     expect(measureOf("cfVisits").windows).toEqual({ days: [28] });
@@ -50,19 +50,21 @@ describe("the measure registry", () => {
 
   it("sets no family on any new meaning, so Work and the learning loops never offer them", () => {
     const fresh = MEASURE_KEYS.filter((k) => !EXISTING.includes(k));
-    expect(fresh).toHaveLength(19);
+    expect(fresh).toHaveLength(21);
     for (const k of fresh) expect(all[k]!.family, k).toBeUndefined();
   });
 
-  it("reads connected numbers by day through a use in USES, and this build offers a tool for each site number", () => {
+  it("reads connected numbers by day through a use in USES, but churn and net retention by month, and this build has a tool for each", () => {
     const catalog = allConnectors();
+    const monthOnly = ["customerChurn", "netRevenueRetention"];
     for (const m of MEASURES) {
       const s = connectedSource(m);
       if (!s) continue;
       expect(USES, m.key).toContain(s.use);
-      expect([s.by, s.measures]).toEqual(["day", [m.key]]);
-      expect(m.needs, m.key).toContain("connectors");
-      if (m.scope === "site") expect(catalog.some((c) => givesSource(c, s)), m.key).toBe(true);
+      expect([m.key, s.by, s.measures]).toEqual([m.key, monthOnly.includes(m.key) ? "month" : "day", [m.key]]);
+      // A number only a month has needs the month reads' switch too.
+      expect([m.key, m.needs]).toEqual([m.key, monthOnly.includes(m.key) ? ["connectors", "months"] : ["connectors"]]);
+      expect(catalog.some((c) => givesSource(c, s)), m.key).toBe(true);
     }
     expect(connectedSource(measureOf("mrr"))?.use).toBe("signals.revenue");
     expect(connectedSource(measureOf("cfVisits"))?.siteOnly).toBe(true);
@@ -75,9 +77,19 @@ describe("the measure registry", () => {
       if (typedOnlyMeasure(m)) expect([m.key, m.needs]).toEqual([m.key, []]);
       expect(m.from.length, m.key).toBeGreaterThan(0);
     }
-    expect(MEASURES.filter(typedOnlyMeasure).map((m) => m.key)).toEqual(["arr", "retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]);
-    expect((["mrr", "monthlyRevenue", "payingCustomers"] as const).every((k) => canType(measureOf(k)))).toBe(true);
-    expect(canType(measureOf("ga4Sessions"))).toBe(false);
+    expect(MEASURES.filter(typedOnlyMeasure).map((m) => m.key)).toEqual(["retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]);
+    expect((["mrr", "monthlyRevenue", "payingCustomers", "arr"] as const).every((k) => canType(measureOf(k)))).toBe(true);
+    for (const k of ["ga4Sessions", "customerChurn", "netRevenueRetention"] as const) expect(canType(measureOf(k)), k).toBe(false);
+  });
+
+  it("shows a month's churn only beside how many customers the month started with, and no other number has such a base", () => {
+    expect(MEASURES.filter((m) => m.base).map((m) => [m.key, m.base])).toEqual([["customerChurn", "payingCustomers"]]);
+    const churn = measureOf("customerChurn");
+    // The base comes from the same read: the tool that gives one gives the other, by month.
+    const both = { use: connectedSource(churn)!.use, measures: [churn.key, churn.base!], by: "month" as const, siteOnly: false };
+    expect(allConnectors().some((c) => givesSource(c, both))).toBe(true);
+    // One figure each, for one finished month: never a chart, never a window.
+    for (const k of ["customerChurn", "netRevenueRetention"] as const) expect(measureOf(k), k).toMatchObject({ kind: "level", grains: ["total"], windows: null });
   });
 
   it("names only windows a reader can read, and own reads with their switches", () => {
@@ -98,10 +110,11 @@ describe("the measure registry", () => {
 describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
   it("add months and a chart by month only to the payments numbers, and only with the switch the caller passes", () => {
     for (const m of MEASURES) expect(readsOf(m, false), m.key).toEqual({ grains: m.grains, windows: m.windows });
-    expect(MEASURES.filter((m) => m.byMonth).map((m) => m.key)).toEqual(["mrr", "monthlyRevenue", "payingCustomers"]);
+    expect(MEASURES.filter((m) => m.byMonth).map((m) => m.key)).toEqual(["mrr", "monthlyRevenue", "payingCustomers", "arr"]);
     expect(readsOf(measureOf("monthlyRevenue"), true)).toEqual({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
     expect(readsOf(measureOf("mrr"), true)).toEqual({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
     expect(readsOf(measureOf("payingCustomers"), true)).toEqual({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
+    expect(readsOf(measureOf("arr"), true)).toEqual({ grains: ["total", "month"], windows: { months: [3, 6, 12] } });
     // Its own windows are unchanged, so every default stays the same.
     expect(measureOf("monthlyRevenue").windows).toEqual({ months: [3] });
     expect(measureOf("mrr").windows).toBeNull();
@@ -113,7 +126,7 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
   });
 
   it("gives a level its months only month by month, never as one figure over months", () => {
-    for (const key of ["mrr", "payingCustomers"] as const) {
+    for (const key of ["mrr", "payingCustomers", "arr"] as const) {
       const e = measureOf(key);
       expect(windowsAt(e, true, "month"), key).toEqual({ months: [3, 6, 12] });
       expect(windowsAt(e, true, "total"), key).toBeNull();

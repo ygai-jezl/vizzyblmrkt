@@ -52,14 +52,15 @@ beforeEach(() => {
   for (const k of ON) vi.stubEnv(k, "true");
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "a-test-signing-key");
   for (const k of ["GRANTED_ONLY_FEATURES", "EMAIL_DEFAULT_PRIVACY_URL", "NEXT_PUBLIC_PLATFORM_ORIGIN"]) vi.stubEnv(k, "");
-  w = makeWorld(new Date().toISOString());
+  // A set date: the test keys run out on one, so the real clock would end these tests with them.
+  w = makeWorld(T0);
   w.control.seed("tenant_users", `${SAM}_${LUMEN_US}`, { userId: SAM, tenantId: LUMEN_US, role: "member", joinedAt: T0 });
   w.control.seed("tenants", LUMEN_US, { ...w.control.raw("tenants", LUMEN_US), emailSenderConfig: { privacyPolicyUrl: "https://notes.lumen.example/privacy" } });
   w.us.seed("campaigns", "spring", { tenantId: LUMEN_US, waitlistName: "Offline notes", questions: [], createdAt: T0, archivedAt: null });
   w.eu.seed("campaigns", "fern", { tenantId: FERNHILL, waitlistName: "Fern club", questions: [], createdAt: T0, archivedAt: null });
   w.us.seed("launch_page_keys", "spring", { tenantId: LUMEN_US, campaignId: "spring", keyId: PK, createdBy: NINA, createdAt: T0, updatedAt: T0, replacedAt: null, replacedBy: null });
   store = new FakeBuiltPageStore();
-  deps = { ...w.deps, now: () => new Date(), builtPages: store, account: vi.fn(async () => ({ disabled: false, tenantId: null, role: null })), limit: async () => false, log: () => {} };
+  deps = { ...w.deps, now: () => new Date(T0), builtPages: store, account: vi.fn(async () => ({ disabled: false, tenantId: null, role: null })), limit: async () => false, log: () => {} };
 });
 afterEach(() => {
   vi.unstubAllEnvs();

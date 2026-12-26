@@ -50,7 +50,8 @@ beforeEach(async () => {
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "a-test-signing-key");
   vi.stubEnv("GRANTED_ONLY_FEATURES", "");
   vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "");
-  clock = Date.now();
+  // A set date: the test keys run out on one, so the real clock would end these tests with them.
+  clock = Date.parse(T0);
   w = makeWorld(new Date(clock).toISOString());
   w.us.seed("campaigns", "spring", { tenantId: LUMEN_US, waitlistName: "Offline notes", createdAt: T0, archivedAt: null });
   store = new FakeBuiltPageStore();

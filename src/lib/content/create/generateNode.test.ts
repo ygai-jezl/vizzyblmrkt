@@ -326,6 +326,9 @@ describe("generateNode", () => {
       const prompt = String(mocked.mock.calls.at(-1)?.[0] ?? "");
       expect(prompt).toContain('"Acme weekly"');
       expect(prompt).toContain("Title: Bakers");
+      // The headline is the subject line too, so one word ("Friction") won't do.
+      expect(prompt).toContain('as "# Headline", 4 to 10 words');
+      expect(prompt).toContain("never one word");
       expect(prompt).not.toContain("{{hub_url}}");
       expect(rag).toHaveBeenCalledWith(expect.objectContaining({ queryText: "Bakers sell out" }));
       expect(patch).toMatchObject({ body: "# Bakers sell out by ten\n\nThree bakers told us.", status: "generated", warnings: ["link_left_out"], madeBy: { purpose: "content_hub", promptId: "content.newsletter_opening" } });

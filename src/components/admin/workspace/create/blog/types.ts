@@ -33,7 +33,7 @@ export interface BlogHubControls {
   /** Check the copy's claims against the brand's own material and the checked sources. */
   onCheckFacts: () => void;
   /** What is running now, if anything. */
-  busy: null | "research" | "check" | "seen" | "outline";
+  busy: null | "research" | "write" | "check" | "seen" | "outline";
   /** One line on how the last research, check or outline went ("Found 6 questions…"), or what went wrong. */
   note: string | null;
   /** Which action the note is about, so it is shown beside that action's button. */

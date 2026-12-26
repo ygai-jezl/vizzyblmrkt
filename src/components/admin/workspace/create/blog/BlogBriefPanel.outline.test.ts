@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { textMark } from "@/lib/content/blog/brief";
-import { OUTLINE_CHANGE, OUTLINE_EMPTY, OUTLINE_HELD, OUTLINE_MADE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_MAKING, OUTLINE_REPLACES, OUTLINE_STALE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
+import { OUTLINE_CHANGE, OUTLINE_EMPTY, OUTLINE_HELD, OUTLINE_MADE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_MAKING, OUTLINE_REPLACES, OUTLINE_SAVED, OUTLINE_STALE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
 import { BlogBriefSchema, type BlogBrief } from "@/lib/types/contentPlan";
 import { BlogBriefPanel } from "./BlogBriefPanel";
 import type { BlogHubControls, OutlineControls } from "./types";
@@ -92,6 +92,9 @@ describe("The outline in the article's brief (CREATE_BLOG_OUTLINE_ENABLED)", () 
   it("says it is being made, then how that went, beside its own buttons", () => {
     expect(html({ busy: "outline", note: OUTLINE_MAKING, noteFor: "outline" })).toContain(OUTLINE_MAKING);
     expect(html({ note: OUTLINE_MADE, noteFor: "outline" })).toContain(OUTLINE_MADE);
+    expect(html({ note: OUTLINE_SAVED, noteFor: "outline" })).toContain(OUTLINE_SAVED);
+    // Locked while the article is written: a change made now would not be in what it reads.
+    expect(html({ busy: "write" })).toMatch(/<fieldset disabled="" aria-label="Blog brief"/);
     expect(html({ note: "Found 6 questions.", noteFor: "research" }).match(/Found 6 questions\./g)).toHaveLength(1);
   });
 });

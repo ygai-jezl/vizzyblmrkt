@@ -6,8 +6,10 @@ import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { BrandVoiceEditor } from "@/components/admin/brand-kit/BrandVoiceEditor";
+import { AngleLearnedCard } from "@/components/admin/brand-kit/AngleLearnedCard";
 import { ArticleLearnedCard } from "@/components/admin/brand-kit/ArticleLearnedCard";
-import { isArticleLearningOn } from "@/lib/content/create/flags";
+import { isAngleLearningOn, isArticleLearningOn } from "@/lib/content/create/flags";
+import { ANGLE_LOOP } from "@/lib/loops/editLoops/angle";
 import { ARTICLE_EDIT_LOOP } from "@/lib/loops/editLoops/article";
 import { editLearnedView } from "@/lib/loops/editLoops/view";
 
@@ -17,7 +19,8 @@ export const dynamic = "force-dynamic";
  * Brand Kit → Brand voice. Author the tenant-global brand voice (Summary / Do / Don't /
  * guidelines) that grounds all AI-generated copy. Distinct from Account → Brand (the
  * PDF-extracted guidelines kit). With article learning on, what Vizzy learned from how the team
- * changed article drafts shows under the voice.
+ * changed article drafts shows under the voice, and with angle learning on, what it learned from the
+ * angles they turned down or changed shows under that.
  */
 export default async function BrandVoicePage() {
   const ctx = await requireAdminContext();
@@ -31,8 +34,12 @@ export default async function BrandVoicePage() {
         (w) => !w.archivedAt && w.brandVoice?.trim(),
       )
     : [];
-  // What Vizzy learned from how the team changed article drafts (BLOG_EDITS_LEARNING_ENABLED, Work task 55).
-  const articles = isArticleLearningOn() ? await editLearnedView(ctx, ARTICLE_EDIT_LOOP).catch(() => null) : null;
+  // What Vizzy learned from how the team changed article drafts (BLOG_EDITS_LEARNING_ENABLED, Work
+  // task 55), and from the angles they turned down or changed (ANGLE_LEARNING_ENABLED, Work task 54).
+  const [articles, angles] = await Promise.all([
+    isArticleLearningOn() ? editLearnedView(ctx, ARTICLE_EDIT_LOOP).catch(() => null) : null,
+    isAngleLearningOn() ? editLearnedView(ctx, ANGLE_LOOP).catch(() => null) : null,
+  ]);
 
   return (
     <div className="space-y-5">
@@ -68,6 +75,7 @@ export default async function BrandVoicePage() {
       ) : null}
       <BrandVoiceEditor />
       {articles ? <ArticleLearnedCard initial={articles} /> : null}
+      {angles ? <AngleLearnedCard initial={angles} /> : null}
     </div>
   );
 }

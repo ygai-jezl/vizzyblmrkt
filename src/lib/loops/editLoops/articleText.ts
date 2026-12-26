@@ -105,7 +105,7 @@ const wordRe = (alternatives: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N
 const KEPT = "\uE000";
 
 /** The text with every one of the brand's own phrases put as KEPT, after any KEPT it held is gone. */
-const withoutOwn = (text: string, own: readonly string[]) => {
+export const withoutOwn = (text: string, own: readonly string[]): string => {
   const clear = text.replaceAll(KEPT, " ");
   return own.length ? clear.replace(wordRe(own), KEPT) : clear;
 };
@@ -181,6 +181,19 @@ export function cleanArticleText(text: string, names: ArticleNames): string {
   const aside = setAside(facts, names.own);
   const unpeopled = names.people ? aside.text.replace(names.people, "[person]") : aside.text;
   return aside.back(markNamed(unpeopled, names.named));
+}
+
+/**
+ * One short part of a draft as names are read from it: opened as a sentence, so a title of two words
+ * is never read as a line that is only a name, while one written all in lower case still says
+ * nothing about which words are names.
+ */
+export const said = (what: string, text: string | undefined): string => (text?.trim() ? `The ${what}: ${text.trim()}` : "");
+
+/** A text on one line as the model sees it, cut to `max` characters with a "[…]" where it was longer. */
+export function cleanLine(text: string, names: ArticleNames, max: number): string {
+  const t = cleanArticleText(text, names).replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 4).trimEnd()} […]` : t;
 }
 
 /**

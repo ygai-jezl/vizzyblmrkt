@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Made } from "./loopStamp";
+import type { LoopStamp, Made } from "./loopStamp";
 
 /**
  * What's new from pull requests (Work task 39): a product's own setting, kept on its connection
@@ -85,7 +85,7 @@ export const isBranchName = (v: string): boolean => BRANCH_RE.test(v);
  * What a merged pull request is for the people who use the product: something new (feature), something
  * better (improvement), something that works again (fix), nothing they'd notice (internal), or the
  * words don't say (unclear). Only features and improvements are written about unless a person ticks
- * one in.
+ * one in, or what was learned from the team's ticks goes the other way.
  */
 export const WHATS_NEW_KINDS = ["feature", "improvement", "fix", "internal", "unclear"] as const;
 export type WhatsNewKind = (typeof WHATS_NEW_KINDS)[number];
@@ -114,21 +114,27 @@ export interface WhatsNewDraftPull {
   /** It says it ships turned off. */
   off: boolean;
   sortedBy: WhatsNewSortedBy;
-  /** A code for why code sorted it (the pre-sort's, or the analysis's), else null. */
+  /** A code for why code sorted it (the pre-sort's, or the analysis's), or why it's in or out where its kind doesn't say, else null. */
   reason: string | null;
   why: string;
   evidence: string;
-  /** In the section: by default (a feature or improvement that isn't off) or by a person's tick. */
+  /** In the section: by default (a feature or improvement that isn't off, or what was learned) or by a person's tick. */
   written: boolean;
   /** A person's tick: in, out, or null for the default. */
   ticked: "in" | "out" | null;
   /**
    * Whether it would have been written about with no tick and no kind of a person's
    * (PICKS_KEPT_ENABLED, Work task 54): what their choice is read against. Once they choose, it stays
-   * what it was on the draft they chose on. Left out with the switch off, on older drafts, and where
-   * nothing sorted it or only a person's ask had it read, as there was no default to choose over.
+   * what it was on the draft they chose on. Left out with the switch off, on older drafts, where
+   * nothing sorted it or only a person's ask had it read, as there was no default to choose over, and
+   * where their choice can't be read against one (defaultsChosenOver in src/lib/whatsNew/draft.ts).
    */
   byDefault?: boolean;
+  /**
+   * With no `byDefault` to read their tick against, whether it still goes against what this draft's
+   * own sorting would do: it teaches nothing, and counts as a change when the draft is approved.
+   */
+  overruled?: boolean;
 }
 
 export type WhatsNewCheck = "passed" | "rewritten" | "flagged" | "unchecked";
@@ -175,8 +181,8 @@ export interface WhatsNewDraft {
   window: { from: string; to: string };
   repos: string[];
   pulls: WhatsNewDraftPull[];
-  /** Keys of pull requests that make one change together. */
-  groups: string[][];
+  /** The keys of pull requests that make one change together, each group a map: Firestore keeps no array straight inside an array. */
+  groups: Array<{ keys: string[] }>;
   /** The lines as the AI left them, kept for learning from a person's changes later. */
   ai: WhatsNewDraftLine[];
   lines: WhatsNewDraftLine[];
@@ -192,6 +198,12 @@ export interface WhatsNewDraft {
    * kept or edited. Left out on drafts made before it was kept, and when no model wrote anything.
    */
   stamp?: Made | null;
+  /**
+   * The same for which pull requests it writes about (Work task 54): the version of what was
+   * learned from the team's ticks that the sorter followed, if any. Approving counts it once, kept
+   * when no tick changed the choice. Kept with PICKS_KEPT_ENABLED and LOOPS_ENABLED on.
+   */
+  pullsStamp?: LoopStamp | null;
   createdAt: string;
   /** A user id, or "vizzy". */
   createdBy: string;

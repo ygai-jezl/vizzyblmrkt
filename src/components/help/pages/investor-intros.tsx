@@ -197,7 +197,7 @@ export default function InvestorIntrosHelp({
             <li>
               About 1 intro in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. It compares how
               often your team changes drafts written with the rules against the drafts before them, and watches drafts nobody
-              sends. If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or{" "}
+              sends. If the rules read worse, a Go back card waits in <Open href="/admin/approvals">Review</Open>: Go back, or{" "}
               {INTRO_KEEP}.
             </li>
             <li>

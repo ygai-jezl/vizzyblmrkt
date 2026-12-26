@@ -3,12 +3,13 @@ import { writingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
-import { WHATS_NEW_SCOPES } from "@/lib/loops/registry";
+import { WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES } from "@/lib/loops/registry";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { LoopStamp, Made } from "@/lib/types/loopStamp";
 import type { Tenant } from "@/lib/types/tenant";
 import {
   WHATS_NEW_DRAFTS_A_DAY,
@@ -19,17 +20,18 @@ import {
   type WhatsNewDraftPull,
   type WhatsNewKind,
 } from "@/lib/types/whatsNew";
-import { ANALYSE_PROMPT, analysePulls, type Analysis, type PullVerdict } from "./analyse";
+import { ANALYSE_PROMPT, analysePulls, whatsNewPicksStyle, type Analysis, type PullVerdict } from "./analyse";
 import { candidatesFrom, MAX_CANDIDATES, type Candidate, type Generate } from "./candidates";
 import { cleanPullTitle } from "./clean";
 import { isWhatsNewEnabled, isWhatsNewLearningOn } from "./flags";
 import { CHECK_PROMPT, checkMeaning } from "./meaning";
+import { isUnanswered, waitingOn, writtenByDefault } from "./picks";
 import { presortFiles, presortPull, type PresortVerdict } from "./presort";
 import { readProductPulls, type ProductRead, type ReadDeps, type ReadPull, type WhatsNewReadWhy } from "./read";
 import { sectionMarkdown } from "./section";
-import { createDraft, draftsToday, lastApprovedEnd, listDrafts } from "./store";
+import { createDraft, draftsToday, lastApproved, lastApprovedEnd, listDrafts } from "./store";
 import { knownNames, latestMap, vocabularyOf } from "./vocabulary";
-import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeLines, writtenByDefault } from "./write";
+import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeLines } from "./write";
 
 /**
  * One What's new draft for one product (Work task 39), the whole run:
@@ -40,9 +42,11 @@ import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeL
  *    for the ones the pre-sort leaves.
  * 3. Pre-sort by fixed rules, then sort the rest with the model (analyse.ts), up to
  *    MAX_CANDIDATES in calls of SORT_BATCH side by side, plus any past that a person asked for.
- * 4. Write the features and improvements, and anything a person ticked in (write.ts), following
- *    what was learned from the team's edits when WHATS_NEW_LEARNING_ENABLED is on, and check each
- *    line's meaning (meaning.ts).
+ *    With WHATS_NEW_PICKS_LEARNING_ENABLED on it follows what was learned from the team's ticks,
+ *    which a person's tick or kind on this draft always wins over.
+ * 4. Write the ones in by default (features and improvements, or what was learned) and anything a
+ *    person ticked in (write.ts), following what was learned from the team's edits when
+ *    WHATS_NEW_LEARNING_ENABLED is on, and check each line's meaning (meaning.ts).
  * 5. Save the draft: the pull requests with their verdicts and at most 240 characters of evidence,
  *    never a description or file names, and the section as Markdown. Counted once (credits) when
  *    the model answered, and stamped for the learning loops.
@@ -61,8 +65,8 @@ export interface DraftInput {
   ticks?: Record<string, "in" | "out">;
   /** A person's kinds, by key, over the sorter's. */
   kinds?: Record<string, WhatsNewKind>;
-  /** The draft they ticked and set kinds on, for the defaults they chose over (PICKS_KEPT_ENABLED). */
-  chosenOn?: Pick<WhatsNewDraft, "pulls">;
+  /** The draft they ticked and set kinds on, whole, for the defaults they chose over (PICKS_KEPT_ENABLED). */
+  chosenOn?: Pick<WhatsNewDraft, "pulls"> & Partial<Pick<WhatsNewDraft, "groups" | "pullsStamp">>;
 }
 
 export interface DraftDeps {
@@ -140,9 +144,31 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const usage = aiUsage(ctx, "whats_new", { db: deps.db, tenant });
   const map = await latestMap(ctx, conn.id, { db: deps.db });
   const vocabulary = vocabularyOf(conn, map);
-  const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate });
+  // What was learned is read before the call it goes into, and that read's stamp says which version
+  // was followed. The product and where its period starts decide the holdback: the last approved
+  // section's end, which no Draft again moves (the window read can start at "7 days ago", which
+  // moves with every press), so a person can't redraw onto the other side.
+  const by = input.by === "vizzy" ? { by: "vizzy" as const } : {};
+  const period = `${conn.id}:${since ?? "first"}`;
+  // Read whenever defaults are kept, so the share of drafts taken as offered is counted from before
+  // anything is learned; without its own switch on it reads nothing learned.
+  const learnedPicks =
+    forModel.length && isPicksKeptEnabled()
+      ? await learnedFor(ctx, "whats_new_pulls", { scope: WHATS_NEW_PULL_SCOPES[0], outputId: period, promptId: ANALYSE_PROMPT.id, ...by }, { now, db: deps.db }).catch(() => null)
+      : null;
+  const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate }, learnedPicks?.block.rules ? whatsNewPicksStyle(learnedPicks.block.rules) : "");
   const verdicts = mergeVerdicts(cands, analysis, coded, kinds);
-  const defaults = isPicksKeptEnabled() ? defaultsChosenOver(defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded), cands, { ...input, ticks, kinds }) : null;
+  // The sorter's stamp only when it sorted them all: with some left for a person, a tick isn't over its answer.
+  const pullsStamp = analysis.sorted ? stamped(learnedPicks?.stamp) : null;
+  const ownDefaults = isPicksKeptEnabled() ? defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded) : null;
+  const defaults = ownDefaults ? defaultsChosenOver(ownDefaults, cands, { ...input, ticks, kinds }, { verdicts: analysis.verdicts, stamp: pullsStamp }) : null;
+  // A tick that can't be read against what it was chosen over may still go against this sort's own answer.
+  const overruled = (c: Candidate): boolean => {
+    const tick = ticks[keyOf(c)];
+    const own = ownDefaults?.get(c.ref);
+    if (!tick || own === undefined || defaults?.has(c.ref) || coded.get(keyOf(c))) return false;
+    return (tick === "in") !== (kinds[keyOf(c)] ? writtenByDefault(verdicts.get(c.ref)!.verdict) : own);
+  };
 
   // 4. Write what code chose, then check its meaning.
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
@@ -151,15 +177,11 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const changes = changesToWrite(cands, sorted, { in: tickRefs("in"), out: tickRefs("out") });
   const held = heldByOffGroup(sorted, { in: tickRefs("in") });
   const heading = whatsNewHeading(settings);
-  // With What's new learning on, the team's learnings are read before the writer is called, and
-  // that read's stamp says which version the lines followed. The product and where its period
-  // starts decide the holdback: the last approved section's end, which no Draft again moves (the
-  // window read can start at "7 days ago", which moves with every press), so a person can't
-  // redraw onto the other side.
-  const by = input.by === "vizzy" ? { by: "vizzy" as const } : {};
+  // With What's new learning on, the writer follows the team's learnings for its lines too, held
+  // back by the same period in a scope of their own.
   const learned =
     changes.length && isWhatsNewLearningOn()
-      ? await learnedFor(ctx, "whats_new", { scope: WHATS_NEW_SCOPES[0], outputId: `${conn.id}:${since ?? "first"}`, promptId: WRITE_PROMPT.id, ...by }, { now, db: deps.db }).catch(() => null)
+      ? await learnedFor(ctx, "whats_new", { scope: WHATS_NEW_SCOPES[0], outputId: period, promptId: WRITE_PROMPT.id, ...by }, { now, db: deps.db }).catch(() => null)
       : null;
   const teamStyle = learned?.block.rules ? whatsNewTeamStyle(learned.block.rules) : "";
   const written = await writeLines(changes, cands, { vocabulary, heading, ...(teamStyle ? { teamStyle } : {}) }, { usage, generate: deps.generate });
@@ -171,7 +193,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const keyOfRef = new Map(cands.map((c) => [c.ref, keyOf(c)]));
   const writtenRefs = new Set(changes.flatMap((c) => c.refs));
   const pulls: WhatsNewDraftPull[] = [
-    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref), defaults?.get(c.ref))),
+    ...cands.map((c) => ({ ...draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref), defaults?.get(c.ref)), ...(overruled(c) ? { overruled: true } : {}) })),
     // One a person ticked out that newer ones pushed past 150 keeps the default they chose over.
     ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null, defaults && ticks[keyOf(p)] ? defaultsThen(input).get(keyOf(p)) : undefined)),
   ];
@@ -198,7 +220,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
       window: read.window,
       repos: settings.repos.map((r) => r.fullPath),
       pulls,
-      groups: analysis.groups.map((g) => g.map((r) => keyOfRef.get(r)!).filter(Boolean)),
+      groups: analysis.groups.map((g) => ({ keys: g.map((r) => keyOfRef.get(r)!).filter(Boolean) })),
       ai: lines,
       lines,
       heading,
@@ -213,14 +235,29 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
       },
       made: promptIds.length && modelAnswered ? { promptIds, model: TEXT_MODEL } : null,
       ...(made ? { stamp: made } : {}),
+      ...(pullsStamp ? { pullsStamp } : {}),
       createdBy: input.by,
     },
     { db: deps.db, now: () => now },
   );
   if (made) await countMade(ctx, "whats_new", made, { type: "whats_new_draft", db: deps.db, now }).catch(() => undefined);
+  // Draft again picks the same period's pull requests once more, so it is still the one choice.
+  if (pullsStamp && !pickedAlready(drafts, pullsStamp)) await countMade(ctx, "whats_new_pulls", pullsStamp, { db: deps.db, now }).catch(() => undefined);
   // AI credits: one draft the model answered for counts once; a draft code made alone costs nothing.
   if (modelAnswered) await countAction(ctx, "whats_new_draft", 1, { db: deps.db, now: () => now }).catch(() => undefined);
   return { ok: true, draft };
+}
+
+const stamped = (made: Made | null | undefined): LoopStamp | null => (made && !("unstamped" in made) ? made : null);
+
+/**
+ * Whether a draft made since the last approval already picked with this version, on this side of the
+ * holdback. By time, as a draft made before that approval, even one newer than the draft approved,
+ * belongs to the period it closed. Pure.
+ */
+export function pickedAlready(drafts: readonly WhatsNewDraft[], stamp: LoopStamp): boolean {
+  const since = lastApproved(drafts)?.approvedAt ?? "";
+  return drafts.some((d) => d.createdAt > since && d.pullsStamp?.made === stamp.made);
 }
 
 interface Sorted {
@@ -240,8 +277,9 @@ export function mergeVerdicts(cands: readonly Candidate[], analysis: Analysis, c
       ? { verdict: { ref: c.ref, kind: code.kind, off: false, why: "", evidence: "" }, by: "code", reason: code.reason }
       : { verdict: ai ?? { ref: c.ref, kind: "unclear", off: false, why: "", evidence: "", reason: "no_answer" }, by: "ai", reason: ai?.reason ?? null };
     const mine = kinds[key];
-    // Theirs where the sorter agrees too, so the next Draft again still carries it (choicesOf).
-    if (mine) s = { verdict: { ...s.verdict, kind: mine }, by: "person", reason: null };
+    // Theirs where the sorter agrees too, so the next Draft again still carries it (choicesOf). What
+    // was learned went by the kind it had, so theirs goes by its own rule.
+    if (mine) s = { verdict: { ...s.verdict, kind: mine, pick: undefined }, by: "person", reason: null };
     out.set(c.ref, s);
   }
   return out;
@@ -257,7 +295,7 @@ export function defaultsOf(cands: readonly Candidate[], analysis: Analysis, code
   const held = heldByOffGroup({ verdicts: Object.fromEntries([...sorted].map(([ref, s]) => [ref, s.verdict])), groups: analysis.groups });
   const out = new Map<string, boolean>();
   for (const [ref, s] of sorted) {
-    if (s.reason === "no_answer" || s.reason === "ai_unavailable") continue;
+    if (isUnanswered(s.reason)) continue;
     out.set(ref, writtenByDefault(s.verdict) && !held.has(ref));
   }
   return out;
@@ -267,23 +305,58 @@ export function defaultsOf(cands: readonly Candidate[], analysis: Analysis, code
 const defaultsThen = (input: Pick<DraftInput, "chosenOn">): Map<string, boolean | undefined> => new Map((input.chosenOn?.pulls ?? []).map((p) => [p.key, p.byDefault]));
 
 /**
- * The same, but for one a person ticked or gave a kind, the default on the draft they did it on, or
- * none where that draft had none: sorting again may answer differently, and their choice was not over
- * the new answer. Pure.
+ * The same, but for one a person ticked or gave a kind, the default on the draft they did it on:
+ * sorting again may answer differently, and their choice was not over the new answer. Where that
+ * draft wasn't picked with the version this one is (`now.stamp`), it is this one's own, so what was
+ * learned is only ever counted against its own answers. None, so the choice teaches nothing, where:
+ *
+ * - that draft had none, or no answer for it;
+ * - fixed rules put it where it was: code sorted it, or it waited for one that ships turned off;
+ * - this sort says it is something else, so the default then doesn't go with what it is now.
+ *
+ * Pure.
  */
-export function defaultsChosenOver(sorted: ReadonlyMap<string, boolean>, cands: readonly Candidate[], input: Pick<DraftInput, "ticks" | "kinds" | "chosenOn">): Map<string, boolean> {
-  const then = defaultsThen(input);
+export function defaultsChosenOver(
+  sorted: ReadonlyMap<string, boolean>,
+  cands: readonly Candidate[],
+  input: Pick<DraftInput, "ticks" | "kinds" | "chosenOn">,
+  now: { verdicts?: Analysis["verdicts"]; stamp?: LoopStamp | null } = {},
+): Map<string, boolean> {
+  const then = new Map((input.chosenOn?.pulls ?? []).map((p) => [p.key, p]));
+  const waited = waitingOn(input.chosenOn ?? {});
+  const sameVersion = !now.stamp || input.chosenOn?.pullsStamp?.made === now.stamp.made;
+  const defaultOf = (c: Candidate): boolean | undefined => {
+    const key = keyOf(c);
+    const was = input.ticks?.[key] || input.kinds?.[key] ? then.get(key) : undefined;
+    if (!was) return sorted.get(c.ref);
+    if (was.byDefault === undefined || isUnanswered(was.reason) || was.sortedBy === "code" || waited.has(key) || saysOtherwise(was, now.verdicts?.[c.ref])) return undefined;
+    return sameVersion ? was.byDefault : sorted.get(c.ref);
+  };
   return new Map(
     cands.flatMap((c) => {
-      const key = keyOf(c);
-      const chosen = !!input.ticks?.[key] || !!input.kinds?.[key];
-      const is = chosen && then.has(key) ? then.get(key) : sorted.get(c.ref);
+      const is = defaultOf(c);
       return is === undefined ? [] : [[c.ref, is] as const];
     }),
   );
 }
 
-/** `held`: its group has one that ships turned off, so it waits (heldByOffGroup), and the card says so. */
+/** Whether a new answer says a pull request is something else than it was on a draft. A kind a person gave stays theirs, and no answer says nothing. Pure. */
+function saysOtherwise(was: Pick<WhatsNewDraftPull, "kind" | "off" | "sortedBy">, now: PullVerdict | undefined): boolean {
+  if (!now || isUnanswered(now.reason)) return false;
+  return now.off !== was.off || (was.sortedBy !== "person" && now.kind !== was.kind);
+}
+
+/**
+ * Why a pull request is in or out where its kind alone doesn't say: its group has one that ships
+ * turned off, so it waits (`held`, heldByOffGroup), or what was learned chose, with no tick of a
+ * person's on it. Else why code sorted it. Pure.
+ */
+function reasonFor(s: Sorted, written: boolean, ticked: "in" | "out" | null, held: boolean): string | null {
+  if (held && !written && writtenByDefault(s.verdict)) return "group_off";
+  if (s.verdict.pick && !ticked) return s.verdict.pick === "in" ? "learned_in" : "learned_out";
+  return s.reason;
+}
+
 function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null, held = false, byDefault?: boolean): WhatsNewDraftPull {
   return {
     key: keyOf(c),
@@ -295,7 +368,7 @@ function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "ou
     kind: s.verdict.kind,
     off: s.verdict.off,
     sortedBy: s.by,
-    reason: held && !written && writtenByDefault(s.verdict) ? "group_off" : s.reason,
+    reason: reasonFor(s, written, ticked, held),
     why: s.verdict.why,
     evidence: s.verdict.evidence,
     written,

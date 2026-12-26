@@ -1,6 +1,6 @@
 import type { LookRead } from "@/lib/types/loopDay";
-import { editFactsOfScope, INTRO_FACTS } from "./editLoops/facts";
-import { backToLine, pendingLine, ruleHelpLine, RULES_REFUSED, rulesShapeMessage, shortDate, versionLine, type EditCardWords } from "./editLoops/words";
+import { editFactsOfScope, INTRO_FACTS, type ChoiceWords } from "./editLoops/facts";
+import { backToLine, checkWordsOf, makingOf, pendingLine, ruleHelpLine, RULES_REFUSED, rulesShapeMessage, shortDate, versionLine, type EditCardWords } from "./editLoops/words";
 import { introChannelName } from "./introRules";
 import type { IntroScope } from "./registry";
 
@@ -57,30 +57,33 @@ export function introVersionLine(input: { v: number; at: string; changed: number
   return versionLine(INTRO_FACTS, input);
 }
 
-/** The check, in a line: what the read says, with its counts, and what a draft nobody used is called. */
-export function introCheckLine(read: LookRead | null, unused = INTRO_FACTS.unused): string | null {
+/** The check, in a line: what the read says, with its counts, what a draft nobody used is called, and a choice loop's own words. */
+export function introCheckLine(read: LookRead | null, unused = INTRO_FACTS.unused, choice?: ChoiceWords): string | null {
   if (!read?.check) return null;
   const { before, after } = read.check;
-  const counts = `changed ${after.hits} of ${after.n} drafts with it, ${before.hits} of ${before.n} before it`;
+  const { of, did, does } = checkWordsOf(choice);
+  const counts = `${did} ${after.hits} of ${after.n} ${of} with it, ${before.hits} of ${before.n} before it`;
   if (read.call === "too_few") return `Check: ${counts}. Too few to tell yet.`;
-  if (read.call === "better") return `Check: ${counts}. Your team changes fewer drafts since.`;
+  if (read.call === "better") return `Check: ${counts}. Your team ${does} fewer ${of} since.`;
   if (read.call === "same") return `Check: ${counts}. No clear change yet.`;
-  return read.decidedBy === "guard" ? `Check: more drafts go ${unused} since it began.` : `Check: ${counts}. Your team changes more drafts since.`;
+  return read.decidedBy === "guard" ? `Check: more ${of} go ${unused} since it began.` : `Check: ${counts}. Your team ${does} more ${of} since.`;
 }
 
 /** The Go back card's title in Review, for a scope of any edit loop. */
 export function introGoBackTitle(scope: string, from: number, read: Pick<LookRead, "decidedBy">): string {
   const facts = editFactsOfScope(scope);
   const name = facts?.label(scope) ?? scope;
-  return read.decidedBy === "guard" ? `${name}: more drafts go ${facts?.unused ?? INTRO_FACTS.unused} since version ${from}` : `${name}: your team changes more drafts since version ${from}`;
+  const { of, does } = checkWordsOf(facts?.choice);
+  return read.decidedBy === "guard" ? `${name}: more ${of} go ${facts?.unused ?? INTRO_FACTS.unused} since version ${from}` : `${name}: your team ${does} more ${of} since version ${from}`;
 }
 
-/** The Go back card's detail: the counts behind it and the question, with what the loop's drafts are called. */
-export function introGoBackDetail(read: LookRead, from: number, to: number, drafts = "intros", unused = INTRO_FACTS.unused): string {
+/** The Go back card's detail: the counts behind it and the question, with what the loop's drafts are called and a choice loop's own words. */
+export function introGoBackDetail(read: LookRead, from: number, to: number, drafts = "intros", unused = INTRO_FACTS.unused, choice?: ChoiceWords): string {
   const side = read.decidedBy === "guard" ? read.guard : read.check;
-  const verb = read.decidedBy === "guard" ? `Left ${unused}` : "Changed";
-  const counts = side ? `${verb} ${side.after.hits} of ${side.after.n} drafts with version ${from}, against ${side.before.hits} of ${side.before.n} before it.` : "";
-  const ask = to > 0 ? `Go back to version ${to}?` : `Go back to writing ${drafts} without learned rules?`;
+  const { of, did } = checkWordsOf(choice);
+  const verb = read.decidedBy === "guard" ? `Left ${unused}` : `${did.charAt(0).toUpperCase()}${did.slice(1)}`;
+  const counts = side ? `${verb} ${side.after.hits} of ${side.after.n} ${of} with version ${from}, against ${side.before.hits} of ${side.before.n} before it.` : "";
+  const ask = to > 0 ? `Go back to version ${to}?` : `Go back to ${makingOf({ drafts, choice })} without learned rules?`;
   return [counts, ask].filter(Boolean).join(" ");
 }
 

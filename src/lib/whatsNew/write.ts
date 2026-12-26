@@ -9,12 +9,14 @@ import { WHATS_NEW_FACTS } from "@/lib/loops/editLoops/facts";
 import { teamStyleBlock, type EditRules } from "@/lib/loops/editLoops/rules";
 import type { Analysis } from "./analyse";
 import { candidateBlock, SOURCE_BODY_CHARS, type Candidate, type Generate } from "./candidates";
+import { writtenByDefault } from "./picks";
 import { vocabularyText, type ProductVocabulary } from "./vocabulary";
 
 /**
- * What's new's writer (Work task 39). What gets written is chosen by code, never by the model:
- * features and improvements that don't say they ship turned off, plus anything a person ticked in,
- * minus anything they ticked out. Pull requests grouped by the sorter become one change, and when
+ * What's new's writer (Work task 39). What gets written is chosen by code before the writer runs:
+ * what is written about by default (./picks.ts: features and improvements that don't say they ship
+ * turned off, unless what was learned from the team's ticks goes the other way), plus anything a
+ * person ticked in, minus anything they ticked out. Pull requests grouped by the sorter become one change, and when
  * one of a group says it ships turned off the whole group waits, unless a person ticks it in. Then one
  * model call (whats_new.write, in the brand's language) writes a line for each change, and code:
  *
@@ -46,11 +48,6 @@ export interface WrittenLine {
   text: string;
   /** AI tells found in it. */
   tells: string[];
-}
-
-/** Whether a pull request is written about by default: a feature or improvement that isn't turned off. */
-export function writtenByDefault(v: { kind: WhatsNewKind; off: boolean }): boolean {
-  return (v.kind === "feature" || v.kind === "improvement") && !v.off;
 }
 
 /**

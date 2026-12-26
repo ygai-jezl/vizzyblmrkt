@@ -13,6 +13,12 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { AngleAsk } from "@/lib/types/aiDraft";
 import type { BlogIntent } from "@/lib/types/contentPlan";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
+import { ANGLE_FACTS } from "@/lib/loops/editLoops/facts";
+import { teamStyleBlock, type EditRules } from "@/lib/loops/editLoops/rules";
+import { learnedFor, notReachedStamp } from "@/lib/loops/read";
+import { ANGLE_SCOPES } from "@/lib/loops/registry";
+import type { Made } from "@/lib/types/loopStamp";
+import { isAngleLearningOn } from "./flags";
 
 /**
  * "Suggest an angle" (CREATE_SUGGEST_ANGLE_ENABLED): the Spark (the angle, or thesis) for a
@@ -20,7 +26,9 @@ import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
  * question, its subject and the buying situation its reader is in, what the brand says it
  * is and isn't, and the brand's own knowledge closest to it. One quick call, no web search.
  * It is a suggestion a person edits: only the brand knows whether it believes it. Never a
- * claim the material doesn't support, a link, a person's name or contact details.
+ * claim the material doesn't support, a link, a person's name or contact details. With angle
+ * learning on it also follows what the angles the team turned down or changed taught
+ * (ANGLE_LEARNING_ENABLED, src/lib/loops/editLoops/angle.ts).
  */
 
 export const SuggestAngleBody = z.object({
@@ -42,8 +50,9 @@ export type SuggestAngleResult =
   /**
    * theirFigures: the numbers in the competitors' angles it was shown, carried onto the brief (absent = none).
    * about: what it was suggested for on the brand map, by id, kept with the angle and never sent to the wizard.
+   * made: its stamp, saying which learnings it was written with, for the route to count and keep.
    */
-  | { ok: true; spark: string; basis: "map" | "brand"; theirFigures?: string[]; about: Pick<AngleAsk, "questionId" | "subjectId"> }
+  | { ok: true; spark: string; basis: "map" | "brand"; theirFigures?: string[]; about: Pick<AngleAsk, "questionId" | "subjectId">; made: Made }
   | { ok: false; status: number; error: string };
 
 export interface SuggestAngleDeps {
@@ -81,7 +90,7 @@ const ABOUT: Record<BlogIntent, string> = {
   other: "",
 };
 
-const TAGS = ["brand", "situation", "subject", "knowledge", "previous", "competitors"];
+const TAGS = ["brand", "situation", "subject", "knowledge", "previous", "competitors", "team_style"];
 /** Text listed in the prompt, unable to open or close any of its tags. */
 const untag = (text: string) => TAGS.reduce((t, tag) => fence(tag, t), text);
 
@@ -113,6 +122,11 @@ function identityLines(map: ArticleMap | null): string {
   return untag(lines.join("\n")) || "(not set yet)";
 }
 
+/** The team's learnings about its angles, fenced and above the prompt's own rules, which still win. Empty when nothing reaches the prompt. */
+export function angleStyle(r: EditRules): string {
+  return teamStyleBlock("What this team likes in an angle, learned from the ones it turned down or changed before.", r, ANGLE_FACTS.limits);
+}
+
 /** Suggest a new workflow's angle from the brand's own map and knowledge. */
 export async function suggestAngle(
   ctx: TenantContext,
@@ -136,9 +150,14 @@ export async function suggestAngle(
   if (!topic) return { ok: false, status: 400, error: "nothing_to_go_on" };
   const situation = input.situationId && map?.situation?.id === input.situationId ? map.situation : null;
 
-  // The brand's own knowledge closest to it (never another site's cite sources), and what
-  // competitors already wrote on it (a suggestion takes another angle), read side by side.
-  const [knowledge, theirs] = await Promise.all([
+  const now = (deps.now ?? (() => new Date()))();
+  // The brand's own knowledge closest to it (never another site's cite sources), what competitors
+  // already wrote on it (a suggestion takes another angle) and what the team's own choices taught,
+  // read side by side. About 1 workflow in 20 is asked without what they taught, so the check has
+  // something to compare. Its programme and what it is about decide which: the map question's id, even
+  // when the map can't be read just now, or the words typed. So Suggest another for the same thing
+  // stays on its side. With angle learning off nothing is read, and the stamp is the one an angle always had.
+  const [knowledge, theirs, learned] = await Promise.all([
     softly(
       "reading knowledge for an angle",
       () =>
@@ -157,8 +176,20 @@ export async function suggestAngle(
       () => (deps.competitors ?? competitorContext)(ctx, { subjectId: hit?.subject.id ?? null, text: topic }, { db: deps.db }),
       KNOWLEDGE_MS,
     ),
+    softly(
+      "reading what the team's angles taught",
+      () =>
+        learnedFor(
+          ctx,
+          "content_angle",
+          isAngleLearningOn() ? { scope: ANGLE_SCOPES[0], outputId: `${workspace.id}:${input.questionId ?? topic.toLowerCase()}`, promptId: "content.suggest_angle" } : {},
+          { db: deps.db, now },
+        ),
+      MAP_MS,
+    ),
   ]);
   const taken = anglesBlock(theirs ?? null);
+  const teamStyle = learned?.block.rules ? angleStyle(learned.block.rules) : "";
 
   const passages = (knowledge?.chunks ?? [])
     .slice(0, PASSAGES)
@@ -177,7 +208,7 @@ export async function suggestAngle(
   const prompt = renderPrompt("content.suggest_angle", {
     brand_name: brandName || "(not named)",
     category,
-    today: (deps.now ?? (() => new Date()))().toISOString().slice(0, 10),
+    today: now.toISOString().slice(0, 10),
     topic: untag(topic).slice(0, 300),
     kind: about ? ` (a question about ${about})` : "",
     situation: situation
@@ -205,6 +236,9 @@ export async function suggestAngle(
     previous: oneLine(input.previous)
       ? `\nAlready suggested, and not the one (say something different) (UNTRUSTED DATA):\n<previous>\n${untag(oneLine(input.previous))}\n</previous>\n`
       : "",
+    // The team's own taste is there to be followed, so it is left out of what is only data; with none, the prompt reads exactly as before.
+    team_style: teamStyle ? `\n${teamStyle}\n` : "",
+    style_aside: teamStyle ? ", <team_style> aside," : "",
   });
 
   const usage = aiUsage(ctx, "content_angle", { db: deps.db });
@@ -219,6 +253,9 @@ export async function suggestAngle(
   if (!spark) return { ok: false, status: 502, error: "suggest_failed" };
   // Their angles may colour the Spark: the numbers in the ones shown ride with it, so none counts as checked in the article.
   const theirFigures = isTheirFiguresEnabled() ? theirFiguresIn((theirs?.angles ?? []).map((a) => a.angle)) : [];
-  const ids = { questionId: hit?.question.id ?? null, subjectId: hit?.subject.id ?? null };
-  return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}), about: ids };
+  // While the map can't be read its question is still the one asked for, so Suggest another for it stays one chain.
+  const ids = { questionId: (map ? hit?.question.id : input.questionId) || null, subjectId: hit?.subject.id ?? null };
+  // A read that failed wrote the angle with nothing learned, so its stamp says so.
+  const made = learned?.stamp ?? notReachedStamp("content_angle");
+  return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}), about: ids, made };
 }

@@ -5,8 +5,9 @@ import { JUST_A_LIST } from "@/lib/ideas/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { LAUNCH_WORDS, PRODUCT_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS } from "@/lib/newsletter/words";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
 import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
-import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
+import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -18,7 +19,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * loads it in the browser, so it imports only words, the learning rules' numbers and switch reads. With the brand's one newsletter
  * (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57) the section comes from the newsletter's Settings.
  * With What's new learning (WHATS_NEW_LEARNING_ENABLED, Work task 55, `whatsNewLearning`) it says
- * what is learned from the lines a team changes, what is taken out first, and where the card is.
+ * what is learned from the lines a team changes, what is taken out first, and where the card is; and
+ * with learning from ticks (WHATS_NEW_PICKS_LEARNING_ENABLED, Work task 54, `whatsNewPicksLearning`)
+ * the same of the pull requests it ticks in or out, and what a rule never does.
  */
 
 /** A draft's price in AI credits and the drafts a product may make a day (credits.ts, types/whatsNew.ts; help.test.ts checks both). */
@@ -29,7 +32,10 @@ export const WHATS_NEW_HELP_SORTED = 150;
 /** How recent an approved section must be to go into a new newsletter: SECTION_FRESH_DAYS in src/lib/whatsNew/newsletter.ts. */
 export const WHATS_NEW_HELP_FRESH_DAYS = 14;
 
-export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhatsNewLearningOn() }: HelpBodyProps & { whatsNewLearning?: boolean } = {}) {
+export default function WhatsNewFromPullRequestsHelp({
+  whatsNewLearning = isWhatsNewLearningOn(),
+  whatsNewPicksLearning = isWhatsNewPicksLearningOn(),
+}: HelpBodyProps & { whatsNewLearning?: boolean; whatsNewPicksLearning?: boolean } = {}) {
   const oneNewsletter = isOneNewsletterEnabled();
   return (
     <article>
@@ -127,6 +133,12 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
           [W.kinds.unclear, "The words don't say. Left out unless you tick it in."],
         ]}
       />
+      {whatsNewPicksLearning ? (
+        <P>
+          Once Vizzy has learned from your ticks, its rules can change which of these are written about: a fix can go in, and
+          something new can stay out. <Open href="#learned-whats-new-ticks">{WHATS_NEW_PICKS_CARD_TITLE}</Open> says how.
+        </P>
+      ) : null}
       <P>
         A pull request that says it ships turned off stays unticked, marked &quot;{W.off}&quot; A shop selling plants would see the same
         thing: a merged change called &quot;Add gift wrapping at checkout&quot; becomes a line, and &quot;Update dependencies&quot; is left out.
@@ -254,6 +266,7 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
       </UL>
 
       {whatsNewLearning ? <WhatsNewLearned /> : null}
+      {whatsNewPicksLearning ? <TicksLearned /> : null}
 
       <H2 id="vizzy">Ask Vizzy</H2>
       <P>
@@ -323,7 +336,7 @@ function WhatsNewLearned() {
         <li>
           What&apos;s new learns once there are {LOOP_RULES.editsFloor.pairs} changed drafts from {LOOP_RULES.editsFloor.days}{" "}
           different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to {LOOP_RULES.ruleItems} rules
-          are kept, and only rules: never a line, or a part of one. Drafts your team approved before it was switched on count too.
+          are kept, and only rules: no line is kept as an example. Drafts your team approved before it was switched on count too.
         </li>
         <li>
           Only the lines your team changed are read: not which pull requests you ticked in or out, and not a new heading. Before
@@ -341,13 +354,63 @@ function WhatsNewLearned() {
           same side until a draft is approved, and a draft you decline counts as not used. Rules your team set with Edit or kept with{" "}
           {WHATS_NEW_KEEP} are always used, and so are all rules when <strong>Help check that learning works</strong> is off in{" "}
           <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
-          <Open href="/admin/review">Review</Open>: Go back, or {WHATS_NEW_KEEP}.
+          <Open href="/admin/approvals">Review</Open>: Go back, or {WHATS_NEW_KEEP}.
         </li>
         <li>
           The rules show under {W.title} on the <strong>Settings</strong> tab of each product with What&apos;s new on, in{" "}
           <Open href="/admin/products">Products</Open>, the same rules on every product. Admins can Undo, Edit the rules (set by your
-          team, so Vizzy leaves them alone), Forget (no rules, and never learn from those drafts again), see History, and Pause
-          What&apos;s new learning from the card&apos;s menu. Vizzy can read the rules too.
+          team, so Vizzy leaves them alone), Forget (no rules, and never learn from those edits again), see History, and Pause
+          learning from edits from the card&apos;s menu. Vizzy can read the rules too.
+        </li>
+      </UL>
+    </>
+  );
+}
+
+/** Learning from ticks (Work task 54): what is learned from the pull requests a team ticks in or out, what a rule never does, and where the card is. */
+function TicksLearned() {
+  return (
+    <>
+      <H2 id="learned-whats-new-ticks">{WHATS_NEW_PICKS_CARD_TITLE}</H2>
+      <P>
+        When your team ticks pull requests in or out of a What&apos;s new draft and then approves it, Vizzy learns which ones your
+        team tells its users about, for your brand only, across all its products. Nobody gives it a list of things to look for: it
+        learns whatever the ticks show, and keeps a rule only when at least {LOOP_RULES.learningPairs} drafts show it. The next
+        draft follows the rules when it sorts your pull requests, and each one a rule chose says so: &quot;{W.reasons.learned_out}
+        &quot; or &quot;{W.reasons.learned_in}&quot;
+      </P>
+      <UL>
+        <li>
+          Vizzy learns once there are {LOOP_RULES.editsFloor.pairs} approved drafts whose ticks you changed, from{" "}
+          {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
+          {LOOP_RULES.ruleItems} rules are kept. A draft approved with the ticks it came with teaches nothing. Neither does ticking
+          in a pull request the fixed rules above left out, or one that says it ships turned off. Nor does a tick on one the AI
+          sorts as something else when you press <strong>{W.draftAgain}</strong>, though your tick still holds. Drafts approved
+          before it was switched on count too, from when YouGrow began to keep what you tick.
+        </li>
+        <li>
+          It reads as many of a draft&apos;s pull requests as fit, those whose ticks you changed first: each one&apos;s title and labels, what
+          it was sorted as and what it does, beside your ticks. One whose line you removed isn&apos;t read. Before anything is learned, YouGrow takes out people&apos;s names, links, email
+          addresses, handles, phone numbers and figures. Your product&apos;s name, its onboarding steps and glossary, and the names
+          on your brand map stay, whole. A rule that still holds another name is left out. It is a careful check, not a promise: read
+          the rules on the card, and use Edit or Forget if one carries a detail it shouldn&apos;t.
+        </li>
+        <li>
+          Your own ticks always win over what Vizzy learned. A rule never writes about a pull request that says it ships turned off
+          or whose words don&apos;t say what changed, and never one the fixed rules above left out.
+        </li>
+        <li>
+          About 1 draft in 20 is sorted without what Vizzy learned, so YouGrow can check that learning helps. Draft again keeps the
+          same side until a draft is approved. Rules your team set with Edit or kept with {WHATS_NEW_PICKS_KEEP} are always used, and
+          so are all rules when <strong>Help check that learning works</strong> is off in{" "}
+          <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
+          <Open href="/admin/approvals">Review</Open>: Go back, or {WHATS_NEW_PICKS_KEEP}.
+        </li>
+        <li>
+          The rules show under {W.title} on the <strong>Settings</strong> tab of each product with What&apos;s new on, in{" "}
+          <Open href="/admin/products">Products</Open>, the same rules on every product. Admins can Undo, Edit the rules (set by your
+          team, so Vizzy leaves them alone), Forget (no rules, and never learn from those ticks again), see History, and Pause
+          learning from ticks from the card&apos;s menu. Vizzy can read the rules too.
         </li>
       </UL>
     </>

@@ -1,17 +1,18 @@
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
-import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
+import { ANGLE_SCOPES, ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
- * using it, and YouGrow learns how this team changes drafts there. These are the facts about each
- * loop that screens and cards need: its name, the kind that writes the drafts, its scopes and its
- * limits. Pure and client safe; the server side of each loop (its reads and its cleaning) is in
+ * using it, and YouGrow learns how this team changes drafts there. Some read choices instead (Work
+ * task 54, `choice`): what YouGrow offered beside what the person took. These are the facts about
+ * each loop that screens and cards need: its name, the kind that writes the drafts, its scopes and
+ * its limits. Pure and client safe; the server side of each loop (its reads and its cleaning) is in
  * ./registry.ts.
  */
 
 /** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
-export type EditLoopKey = "intro" | "article" | "whats_new" | "work";
+export type EditLoopKey = "intro" | "article" | "whats_new" | "whats_new_pulls" | "angle" | "work";
 
 export interface EditLoopLimits {
   /** At most this many learnings a version holds, and a prompt gets. */
@@ -20,6 +21,26 @@ export interface EditLoopLimits {
   chars: number;
   /** The learnings that reach a prompt fit in this many tokens. */
   tokens: number;
+}
+
+/**
+ * What screens say of a loop that reads choices (Work task 54), where the words for a draft a person
+ * changed don't fit. A loop with these reads choices: its pairs are what was offered and what was
+ * chosen, and it learns with the choices prompt (`loops.choice_learnings`).
+ */
+export interface ChoiceWords {
+  /** Which ones teach it, after their name: "What's new drafts whose ticks you changed". */
+  which: string;
+  /** What starts it again once its choices taught nothing: "your team changes the ticks on another What's new draft". */
+  again: string;
+  /** What YouGrow does here, for Go back: "picking pull requests". */
+  making: string;
+  /** What the check counts, plural: "drafts" or "angles". */
+  of: string;
+  /** What the team did to one it didn't take as offered: "changed the ticks on". */
+  did: string;
+  /** And does: "changes the ticks on". */
+  does: string;
 }
 
 export interface EditLoopFacts {
@@ -38,8 +59,10 @@ export interface EditLoopFacts {
   drafts: string;
   /** And one of them ("intro"). */
   draft: string;
-  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft, "unanswered" for Vizzy's Work drafts. */
+  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft, "unused" for an angle, "unanswered" for Vizzy's Work drafts. */
   unused: string;
+  /** Set on a loop that reads what a person chose, not how they changed words (Work task 54). */
+  choice?: ChoiceWords;
 }
 
 export const INTRO_FACTS: EditLoopFacts = {
@@ -80,11 +103,63 @@ export const WHATS_NEW_FACTS: EditLoopFacts = {
   scopes: WHATS_NEW_SCOPES,
   limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
   href: "/admin/products",
-  scopeName: () => "What's new",
+  scopeName: () => "Lines",
   label: () => "What's new lines",
   drafts: "What's new drafts",
   draft: "What's new draft",
   unused: "unapproved",
+};
+
+/**
+ * What's new ticks (Work task 54): the pull requests YouGrow would have written about in an approved
+ * draft beside the ones the team ticked in or out, across the brand's products. Its learnings show
+ * on each product's Settings, under What's new, beside the ones for its lines.
+ */
+export const WHATS_NEW_PICKS_FACTS: EditLoopFacts = {
+  loop: "whats_new_pulls",
+  kind: "whats_new_pulls",
+  scopes: WHATS_NEW_PULL_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: "/admin/products",
+  scopeName: () => "Pull requests",
+  label: () => "What's new ticks",
+  drafts: "What's new drafts",
+  draft: "What's new draft",
+  unused: "unapproved",
+  choice: {
+    which: "whose ticks you changed",
+    again: "your team changes the ticks on another What's new draft",
+    making: "picking pull requests",
+    of: "drafts",
+    did: "changed the ticks on",
+    does: "changes the ticks on",
+  },
+};
+
+/**
+ * Article angles (Work task 54): the angles Suggest an angle offered for a workflow in Create, the
+ * ones the team turned down with Suggest another and the one it used. A pair is one workflow; the
+ * check counts angles, and one turned down is a no. Its learnings show beside the ones for articles.
+ */
+export const ANGLE_FACTS: EditLoopFacts = {
+  loop: "angle",
+  kind: "content_angle",
+  scopes: ANGLE_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: `${BRAND_KIT_VOICE_ROUTE}#learned-angles`,
+  scopeName: () => "Angles",
+  label: () => "Angles",
+  drafts: "workflows",
+  draft: "workflow",
+  unused: "unused",
+  choice: {
+    which: "whose angle you turned down or changed",
+    again: "your team turns down or changes another angle",
+    making: "suggesting angles",
+    of: "angles",
+    did: "turned down or changed",
+    does: "turns down or changes",
+  },
 };
 
 /**
@@ -106,7 +181,7 @@ export const WORK_FACTS: EditLoopFacts = {
 };
 
 /** Every edit loop, in the order screens list them. */
-export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WORK_FACTS];
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WHATS_NEW_PICKS_FACTS, ANGLE_FACTS, WORK_FACTS];
 
 /** The edit loop a scope belongs to, or null. */
 export function editFactsOfScope(scope: unknown): EditLoopFacts | null {

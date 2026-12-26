@@ -145,6 +145,8 @@ export function CreateWizard({
   // The record of the angle last suggested, sent back with Suggest another and with Create, so what
   // happened to it is kept (AI_DRAFTS_KEPT_ENABLED). The server checks it; nothing on screen uses it.
   const angleDraftId = useRef<string | null>(null);
+  // What it was suggested for. Asked for something else, the next one doesn't turn it down.
+  const angleAbout = useRef("");
   const autoSuggested = useRef(false);
   const [groundingScope, setGroundingScope] = useState<"global" | "scoped">("global");
   const [proof, setProof] = useState("");
@@ -215,6 +217,7 @@ export function CreateWizard({
    * it runs by itself as the wizard opens, and then only fills a Spark nobody has typed in.
    */
   async function suggestSpark(auto = false) {
+    const about = linkedQuestion?.id ?? (blogQuestion.trim() || name.trim());
     setSuggesting(true);
     setSuggestErr(null);
     const res = await fetch(`/api/admin/workspace/${workspaceId}/content-plans/suggest-angle`, {
@@ -227,7 +230,7 @@ export function CreateWizard({
         situationId: situation && situation !== NO_SITUATION ? situation : null,
         // "Suggest another": the one showing, so the next says something different.
         previous: sparkSuggested ? spark : "",
-        draftId: angleDraftId.current,
+        draftId: angleAbout.current === about ? angleDraftId.current : null,
       }),
     }).catch(() => null);
     const body = (await res?.json().catch(() => ({}))) as { spark?: string; basis?: string; theirFigures?: string[]; draftId?: string } | undefined;
@@ -241,6 +244,7 @@ export function CreateWizard({
     if (auto && sparkTyped.current) return;
     sparkTyped.current = false;
     angleDraftId.current = typeof body.draftId === "string" ? body.draftId : null;
+    angleAbout.current = about;
     setSpark(body.spark);
     setSparkSuggested(body.basis === "map" ? "map" : "brand");
     const shown = Array.isArray(body.theirFigures) ? body.theirFigures : [];

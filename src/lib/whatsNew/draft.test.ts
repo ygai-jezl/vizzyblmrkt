@@ -11,9 +11,13 @@ vi.mock("@/lib/plans/meter", async (orig) => ({
   }),
 }));
 
+import { firestoreSafe } from "@/lib/crm/paste/testing/firestoreShape";
+import { loopWeekOf } from "@/lib/loops/count";
 import { isHeldBack } from "@/lib/loops/read";
+import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersion } from "@/lib/tenant/patternVersions";
+import type { WhatsNewDraft } from "@/lib/types/whatsNew";
 import { choicesOf } from "./adminApi";
 import { defaultsChosenOver, defaultsOf, draftWhatsNew, type DraftDeps } from "./draft";
 import type { ProductRead } from "./read";
@@ -258,8 +262,13 @@ describe("drafting What's new: the run", () => {
       const ids = [...prompt.matchAll(/^(L\d+)\nTitle:/gm)].map((m) => m[1]!);
       return JSON.stringify({ checks: ids.map((line) => ({ line, verdict: "same", problem: "", fixed: { title: "", text: "" } })) });
     });
-    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate, readPulls: async () => readOk(pulls) }));
+    const db = seed();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls: async () => readOk(pulls) }));
     if (!r.ok) throw new Error("expected a draft");
+    // Kept as Firestore takes it, which refuses an array straight inside an array: the fake doesn't.
+    expect(r.draft.groups).toEqual([{ keys: ["acme-example/app#701", "acme-example/app#702"] }]);
+    expect(db.dump("whats_new_drafts")).toHaveLength(1);
+    expect(firestoreSafe(db.dump("whats_new_drafts"))).toBeNull();
     const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
     expect(byNumber.get(701)).toMatchObject({ off: true, written: false });
     expect(byNumber.get(702)).toMatchObject({ kind: "improvement", off: false, written: false, reason: "group_off" });
@@ -505,5 +514,148 @@ describe("drafting What's new: the team's learnings (Work task 55)", () => {
     if (!r.ok) throw new Error("expected a draft");
     expect(r.draft.ai).toEqual([]);
     expect(r.draft.stamp).toMatchObject({ scope: "whats_new", v: 0, arm: "none" });
+  });
+});
+
+describe("drafting What's new: what was learned from ticks (Work task 54)", () => {
+  const RULE = "Tell users about fixes to sign in, and leave out export changes.";
+  const SCOPE = "whats_new.pulls";
+  const key = (i: number) => `acme-example/app#${WHATS_NEW_EXAMPLES[i]!.pull.number}`;
+  const [EXPORT, FASTER, RESET, SUMMARIES] = [key(0), key(6), key(7), key(11)];
+  const on = () => {
+    for (const sw of ["LOOPS_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+  };
+
+  /** A sorter that knows each kind, and answers what to write about only when it is asked, as the learning says. */
+  function sorter() {
+    const base = model();
+    const answers: Record<string, unknown> = {
+      "feat(reports): CSV export": { kind: "feature", off: false, why: "A new download.", backing: "CSV export", write: false },
+      "perf: cache": { kind: "improvement", off: false, why: "Faster.", backing: "cache dashboard totals", write: true },
+      "fix: password reset": { kind: "fix", off: false, why: "Reset links last longer.", backing: "password reset links", write: true },
+      "feat: AI summaries": { kind: "feature", off: true, why: "Summaries.", backing: "AI summaries", write: true },
+    };
+    const generate = vi.fn(async (prompt: string) => {
+      const other = await base.generate(prompt);
+      if (!prompt.includes("You sort the pull requests")) return other;
+      const refs = [...prompt.matchAll(/^(P\d+) \(acme-example\/app\)\nTitle: (.*)$/gm)].map((m) => ({ ref: m[1]!, title: m[2]! }));
+      const asked = prompt.includes('"write": true when');
+      return JSON.stringify({
+        pulls: refs.map(({ ref, title }) => {
+          const { write, ...rest } = (answers[Object.keys(answers).find((t) => title.startsWith(t)) ?? ""] ?? { kind: "unclear", off: false, why: "", backing: "", write: false }) as Record<string, unknown>;
+          return { ref, ...rest, ...(asked ? { write } : {}) };
+        }),
+        groups: [],
+      });
+    });
+    return { generate, prompts: base.prompts };
+  }
+  const sortPrompt = (prompts: string[]) => prompts.find((p) => p.includes("You sort the pull requests"))!;
+
+  /** Learned in use, and an approved draft whose end puts this period on the side asked for. */
+  async function world(held: boolean) {
+    on();
+    const db = seed();
+    await appendPatternVersion(
+      A,
+      { channel: SCOPE, version: 1, directive: null, perform: [], avoid: [], judgeRationale: "", evidence: [], createdBy: "auto", createdAt: NOW.toISOString(), loop: "whats_new_pulls", setBy: "learned", items: [{ id: "r1", type: "rule", text: RULE, trust: "own_content", from: "edits" }] },
+      db,
+    );
+    await runLoopsTransaction(A, async (txn) => writeBrandPointersTx(txn, A, { scopes: { [SCOPE]: { v: 1, setBy: "learned", adoptedAt: NOW.toISOString() } } }, db), db);
+    let end = "";
+    for (let hour = 0; !end; hour++) {
+      const at = new Date(Date.UTC(2026, 10, 1, hour)).toISOString();
+      if (isHeldBack(SCOPE, `pcn_1:${at}`) === held) end = at;
+    }
+    db.seed("whats_new_drafts", "wnd_done", { tenantId: "ten_A", connectionId: "pcn_1", status: "approved", createdAt: end, approvedAt: end, window: { from: "2026-10-01T00:00:00.000Z", to: end } });
+    return db;
+  }
+  async function draft(db: FakeFirestore, input: Partial<Parameters<typeof draftWhatsNew>[1]> = {}, over: Partial<DraftDeps> = {}) {
+    const m = sorter();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ...input }, deps(db, { generate: m.generate, ...over }));
+    if (!r.ok) throw new Error(`expected a draft, got ${r.error}`);
+    return { draft: r.draft, prompt: sortPrompt(m.prompts), of: (k: string) => r.draft.pulls.find((p) => p.key === k)! };
+  }
+  const cell = (db: FakeFirestore, v: number, arm: string) =>
+    (sumWeek(db, "ten_A", loopWeekOf(NOW)) as { c?: Record<string, Record<string, Record<string, Record<string, unknown>>>> }).c?.[SCOPE]?.whats_new_pulls?.[`v${v}`]?.[arm];
+
+  it("puts pull requests in and out as the team does, says so on the card, and keeps that as the default beside a tick", async () => {
+    const { draft: d, prompt, of } = await draft(await world(false));
+    expect(prompt).toContain(`<team_style>\n- ${RULE}\n</team_style>`);
+    expect(of(EXPORT)).toMatchObject({ kind: "feature", sortedBy: "ai", written: false, ticked: null, byDefault: false, reason: "learned_out", why: "A new download." });
+    expect(of(RESET)).toMatchObject({ kind: "fix", sortedBy: "ai", written: true, ticked: null, byDefault: true, reason: "learned_in" });
+    // Where what was learned says the same as its kind, nothing is said.
+    expect(of(FASTER)).toMatchObject({ written: true, reason: null });
+    expect(d.lines.flatMap((l) => l.pulls).sort()).toEqual([FASTER, RESET].sort());
+    expect(d.pullsStamp).toMatchObject({ kind: "whats_new_pulls", scope: SCOPE, v: 1, arm: "learned", items: ["r1"], prompt: expect.stringMatching(/^whats_new\.analyse@2#/) });
+    // The lines' own stamp isn't touched by it.
+    expect(d.stamp).toMatchObject({ kind: "whats_new", v: 0, arm: "none" });
+  });
+
+  it("never lets what was learned write about one that ships turned off", async () => {
+    const { of } = await draft(await world(false));
+    expect(of(SUMMARIES)).toMatchObject({ off: true, written: false, byDefault: false, reason: null });
+  });
+
+  it("goes by a person's tick, and by the rule for a kind they set, over what was learned", async () => {
+    const { of, draft: d } = await draft(await world(false), { ticks: { [EXPORT]: "in", [RESET]: "out" } });
+    expect(of(EXPORT)).toMatchObject({ written: true, ticked: "in", byDefault: false, reason: null });
+    expect(of(RESET)).toMatchObject({ written: false, ticked: "out", byDefault: true, reason: null });
+    expect(d.lines.flatMap((l) => l.pulls)).toContain(EXPORT);
+    const kinds = await draft(await world(false), { kinds: { [EXPORT]: "improvement", [RESET]: "fix" } });
+    expect(kinds.of(EXPORT)).toMatchObject({ kind: "improvement", sortedBy: "person", written: true, reason: null });
+    expect(kinds.of(RESET)).toMatchObject({ kind: "fix", sortedBy: "person", written: false, reason: null });
+  });
+
+  it("holds a period back whole, however often it is drafted again: sorted as with nothing learned", async () => {
+    const db = await world(true);
+    for (let i = 0; i < 2; i++) {
+      const { draft: d, prompt, of } = await draft(db);
+      expect(prompt).not.toMatch(/team_style|"write"/);
+      expect(of(EXPORT)).toMatchObject({ written: true, byDefault: true, reason: null });
+      expect(of(RESET)).toMatchObject({ written: false, byDefault: false, reason: null });
+      expect(d.pullsStamp).toMatchObject({ scope: SCOPE, v: 1, arm: "holdback", items: [] });
+    }
+    expect(cell(db, 1, "holdback")).toEqual({ made: 1 });
+  });
+
+  it("sorts as before with its switch off, and counts what the team does from before anything is learned", async () => {
+    const db = await world(false);
+    vi.stubEnv("WHATS_NEW_PICKS_LEARNING_ENABLED", "false");
+    const { draft: d, prompt, of } = await draft(db);
+    expect(prompt).not.toMatch(/team_style|"write"/);
+    expect(of(EXPORT)).toMatchObject({ written: true, reason: null });
+    expect(d.pullsStamp).toMatchObject({ kind: "whats_new_pulls", scope: SCOPE, v: 0, arm: "none" });
+    expect(cell(db, 0, "none")).toEqual({ made: 1 });
+    // With no defaults kept, or the loops off, there is no stamp and nothing is counted.
+    for (const sw of ["PICKS_KEPT_ENABLED", "LOOPS_ENABLED"]) {
+      vi.stubEnv(sw, "false");
+      expect((await draft(db)).draft, sw).not.toHaveProperty("pullsStamp");
+      vi.stubEnv(sw, "true");
+    }
+    expect(cell(db, 0, "none")).toEqual({ made: 1 });
+  });
+
+  it("counts a period once, however often it is drafted again, and the next period afresh", async () => {
+    const db = await world(false);
+    const first = (await draft(db)).draft;
+    await draft(db, { ...choicesOf(first), chosenOn: first });
+    await draft(db, { by: "vizzy" });
+    expect(cell(db, 1, "learned")).toEqual({ made: 1 });
+    // The period ends at the section approved: the next draft is another choice.
+    const [latest] = await listDrafts(A, "pcn_1", { db });
+    db.seed("whats_new_drafts", "wnd_next", { ...(latest as WhatsNewDraft), id: "wnd_next", status: "approved", createdAt: new Date(NOW.getTime() + 1000).toISOString(), approvedAt: new Date(NOW.getTime() + 2000).toISOString() });
+    const later = await draft(db, {}, { now: () => new Date(NOW.getTime() + 60_000) });
+    expect(later.draft.pullsStamp).toMatchObject({ scope: SCOPE, v: 1 });
+    const cells = [cell(db, 1, "learned"), cell(db, 1, "holdback")] as Array<{ made: number } | undefined>;
+    expect(cells.reduce((n, c) => n + (c?.made ?? 0), 0)).toBe(2);
+  });
+
+  it("keeps no stamp on a draft the sorter couldn't sort", async () => {
+    const db = await world(false);
+    const { draft: d } = await draft(db, {}, { generate: model({ sort: false }).generate });
+    expect(d.left.notSorted).toBe(true);
+    expect(d).not.toHaveProperty("pullsStamp");
+    expect(cell(db, 1, "learned")).toBeUndefined();
   });
 });

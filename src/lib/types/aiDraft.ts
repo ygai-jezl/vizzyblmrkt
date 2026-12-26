@@ -7,8 +7,9 @@ import type { OriginalBy } from "./aiOriginal";
  * eBook chapter, a laid out workflow, research and a suggested angle. One record per drafted
  * thing, `ai_drafts/ad_<what>_<id>`, in the brand's region. The AI's version is kept as parts, with
  * the stamp its made count used; the first time the thing is final, the team's parts are paired
- * with it and what changed is measured. Nothing learns from it yet: it is what the learners of
- * tasks 2 to 4 will read. src/lib/aiDrafts/keep.ts writes it.
+ * with it and what changed is measured. An angle's chain is read by the angle loop
+ * (src/lib/loops/editLoops/angle.ts, Work task 54); nothing learns from the other kinds yet.
+ * src/lib/aiDrafts/keep.ts writes it.
  */
 
 /** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */

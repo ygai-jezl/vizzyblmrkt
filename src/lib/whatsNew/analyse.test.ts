@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { AiUsage } from "@/lib/agents/gemini";
+import { getPrompt } from "@/lib/agents/prompts/registry";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { ANALYSE_THINKING, analysePulls, isBacked, saysOff, verdictsFromAnswer } from "./analyse";
+import { ANALYSE_THINKING, analysePulls, analyseResponseSchema, isBacked, saysOff, verdictsFromAnswer, whatsNewPicksStyle } from "./analyse";
 import { candidateBlock, candidatesFrom, MAX_CANDIDATES, SORT_BATCH, type Candidate } from "./candidates";
 import { presortFiles, presortPull } from "./presort";
 import { WHATS_NEW_EXAMPLES } from "./testing/examples";
@@ -236,5 +238,71 @@ describe("analysePulls", () => {
     const generate = vi.fn();
     expect(await analysePulls([], VOCAB, { usage, generate })).toEqual({ verdicts: {}, groups: [], sorted: true });
     expect(generate).not.toHaveBeenCalled();
+  });
+});
+
+describe("the sorter with what was learned from ticks (Work task 54)", () => {
+  const STYLE = whatsNewPicksStyle({ rules: [{ id: "r1", text: "Tell users about fixes to sign in." }, { id: "r2", text: "Leave out export changes." }] });
+  const csv = refOf("feat(reports): CSV export");
+  const perf = refOf("perf: cache dashboard totals");
+  const reset = refOf("fix: password reset links");
+  const split = refOf("Split the billing service");
+  const thin = refOf("Update stuff");
+  const beta = refOf("feat: AI summaries");
+  const ask = (write: Record<string, unknown>) => {
+    const a = idealAnswer() as { pulls: Array<Record<string, unknown>> };
+    return { ...a, pulls: a.pulls.map((p) => (String(p.ref) in write ? { ...p, write: write[String(p.ref)] } : p)) };
+  };
+  const promptOf = async (style?: string) => {
+    const generate = vi.fn(async () => JSON.stringify(idealAnswer()));
+    await analysePulls(cands, VOCAB, { usage, generate }, style);
+    const [prompt, opts] = generate.mock.calls[0] as unknown as [string, { schema: unknown }];
+    return { prompt, schema: opts.schema };
+  };
+
+  it("asks exactly what it asked before when nothing was learned", async () => {
+    const v1 = getPrompt("whats_new.analyse").template.replace("[[team_style]]", "").replace("[[write_rule]]", "").replace("[[write_answer]]", "");
+    expect(createHash("sha256").update(v1).digest("hex")).toBe("e093190b390c7265a753c8794986bf0d4bb9c97bf4f77206b71e5cc74ad983a3");
+    const { prompt, schema } = await promptOf();
+    expect(prompt).toContain("</pulls>\n\nFor each pull request give:");
+    expect(prompt).not.toMatch(/team_style|"write"/);
+    expect(JSON.stringify(schema)).not.toContain("write");
+    expect(whatsNewPicksStyle({ rules: [] })).toBe("");
+  });
+
+  it("reads the team's learnings above its own rules, and is asked whether to write about each one", async () => {
+    const { prompt, schema } = await promptOf(STYLE);
+    expect(prompt).toContain("<team_style>\n- Tell users about fixes to sign in.\n- Leave out export changes.\n</team_style>\n\nFor each pull request give:");
+    expect(prompt.indexOf("</pulls>")).toBeLessThan(prompt.indexOf("<team_style>"));
+    expect(prompt.indexOf("</team_style>")).toBeLessThan(prompt.indexOf("\nRules:\n"));
+    expect(prompt).toContain('- "write": true when the section should tell users about it, otherwise false.');
+    expect(prompt).toContain('"backing":"...","write":true}]');
+    expect(schema).toEqual(analyseResponseSchema(true));
+    expect((schema as { properties: { pulls: { items: { required: string[] } } } }).properties.pulls.items.required).toContain("write");
+  });
+
+  it("keeps an answer only where it goes the other way from the kind, which never changes", () => {
+    const a = verdictsFromAnswer(ask({ [csv]: false, [perf]: true, [reset]: true, [split]: true }), cands, true);
+    expect(a.verdicts[csv]).toMatchObject({ kind: "feature", pick: "out" });
+    expect(a.verdicts[reset]).toMatchObject({ kind: "fix", pick: "in" });
+    expect(a.verdicts[split]).toMatchObject({ kind: "internal", pick: "in" });
+    // It agrees with the kind, or says nothing of it.
+    expect(a.verdicts[perf]).not.toHaveProperty("pick");
+    expect(a.verdicts[refOf("Small tweak")]).not.toHaveProperty("pick");
+  });
+
+  it("never writes about one that ships turned off, one whose words don't say, or one nothing backs, and reads no answer it didn't ask for", () => {
+    const a = verdictsFromAnswer(ask({ [beta]: true, [thin]: true, [csv]: "no" }), cands, true);
+    expect(a.verdicts[beta]).toMatchObject({ kind: "feature", off: true });
+    for (const ref of [beta, thin, csv]) expect(a.verdicts[ref], ref).not.toHaveProperty("pick");
+    // It waits because it is off, whichever way the model answers, so no rule of the team's is said to have chosen that.
+    const off = ask({ [beta]: false, [reset]: true });
+    const waits = verdictsFromAnswer({ ...off, pulls: off.pulls.map((p) => (p.ref === reset ? { ...p, off: true } : p)) }, cands, true);
+    expect(waits.verdicts[reset]).toMatchObject({ kind: "fix", off: true });
+    for (const ref of [beta, reset]) expect(waits.verdicts[ref], ref).not.toHaveProperty("pick");
+    const unbacked = verdictsFromAnswer({ pulls: [{ ref: reset, kind: "fix", off: false, why: "", backing: "words it never said", write: true }], groups: [] }, cands, true);
+    expect(unbacked.verdicts[reset]).toMatchObject({ kind: "unclear", reason: "unbacked" });
+    expect(unbacked.verdicts[reset]).not.toHaveProperty("pick");
+    expect(verdictsFromAnswer(ask({ [csv]: false }), cands).verdicts[csv]).not.toHaveProperty("pick");
   });
 });

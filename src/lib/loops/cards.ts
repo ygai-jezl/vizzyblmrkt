@@ -214,7 +214,7 @@ export function goBackReviewItem(a: AgentAction, role: TenantContext["role"]): R
   const intro = edit !== null;
   const name = intro ? "" : lookLabel(g.scope);
   const title = edit ? introGoBackTitle(g.scope, g.from, basis.read) : g.scope === BRAND_SCOPE ? "Go back to your brand's earlier look?" : `Go back to the earlier ${name} look?`;
-  const details = (edit ? [introGoBackDetail(basis.read, g.from, g.to, edit.drafts, edit.unused), NOT_ADJUSTED_FOR_SEASON] : [verdictWords(basis.read, { since: basis.since }), NOT_ADJUSTED_FOR_SEASON, evidenceLine(basis.evidence)]).filter((l): l is string => !!l);
+  const details = (edit ? [introGoBackDetail(basis.read, g.from, g.to, edit.drafts, edit.unused, edit.choice), NOT_ADJUSTED_FOR_SEASON] : [verdictWords(basis.read, { since: basis.since }), NOT_ADJUSTED_FOR_SEASON, evidenceLine(basis.evidence)]).filter((l): l is string => !!l);
   if (role !== "admin") details.push(intro ? "Only admins can go back or keep these rules." : "Only admins can go back or keep a look.");
   const item = agentActionReviewItem(a, { title, detail: details.join(" "), action: role === "admin" ? "Review" : "Open" });
   return item ? { ...item, details, goBack: { cardId: a.id, scope: g.scope, to: g.to } } : null;

@@ -1,5 +1,6 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { isArticleLearningOn } from "@/lib/content/create/flags";
+import { isAngleLearningOn, isArticleLearningOn } from "@/lib/content/create/flags";
+import { ANGLE_CARD_TITLE } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
@@ -38,9 +39,15 @@ import {
  * (PUBLISHER_ARTICLES_ENABLED) that section says how the posts on your subjects are read, and with
  * Suggested publishers (PUBLISHER_SUGGEST_ENABLED) where suggestions come from, and Dismiss. With
  * article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`) Brand voice also
- * says what Vizzy learns from how the team changes article drafts, and where the card is.
+ * says what Vizzy learns from how the team changes article drafts, and where the card is; with
+ * angle learning (ANGLE_LEARNING_ENABLED, Work task 54, `angleLearning`) it points to the card for
+ * angles, which Write and schedule explains.
  */
-export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), articleLearning = isArticleLearningOn() }: HelpBodyProps & { articleLearning?: boolean } = {}) {
+export default function YourBrandHelp({
+  ideaWords = isIdeaWordsEnabled(),
+  articleLearning = isArticleLearningOn(),
+  angleLearning = isAngleLearningOn(),
+}: HelpBodyProps & { articleLearning?: boolean; angleLearning?: boolean } = {}) {
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
   const coverage = isCompetitorCoverageEnabled();
@@ -216,6 +223,12 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), articl
           Press <strong>Save brand voice</strong>.
         </li>
       </Steps>
+      {angleLearning ? (
+        <P>
+          The same page shows what Vizzy learned from the angles your team turns down or changes in the Create wizard. See{" "}
+          <Open href="/help/write-and-schedule#learned-angles">{ANGLE_CARD_TITLE}</Open>.
+        </P>
+      ) : null}
 
       {articleLearning ? <ArticlesLearned /> : null}
 
@@ -612,7 +625,7 @@ function ArticlesLearned() {
         <li>
           Articles learn once there are {LOOP_RULES.editsFloor.pairs} changed articles from {LOOP_RULES.editsFloor.days} different
           days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to {LOOP_RULES.ruleItems} rules are kept,
-          and only rules: never an article, or a part of one.
+          and only rules: no article is kept as an example.
         </li>
         <li>
           Only the passages your team changed are read. Before anything is learned, YouGrow takes out the article&apos;s author,
@@ -628,7 +641,7 @@ function ArticlesLearned() {
           About 1 article in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. Rules your team
           set with Edit or kept with {ARTICLE_KEEP} are always used, and so are all rules when{" "}
           <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
-          If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {ARTICLE_KEEP}.
+          If the rules read worse, a Go back card waits in <Open href="/admin/approvals">Review</Open>: Go back, or {ARTICLE_KEEP}.
         </li>
         <li>
           The rules show on <Open href="/admin/brand-kit/voice#learned-articles">Brand › Brand voice</Open>, under the voice.

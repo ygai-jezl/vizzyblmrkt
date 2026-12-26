@@ -2,13 +2,17 @@ import { isStampInputsEnabled, isVizzyTraceEnabled } from "@/lib/agents/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { editRulesForVizzy, introLearnedView, introRulesForVizzy } from "./introView";
+import { ANGLE_LOOP } from "./editLoops/angle";
+import { ANGLE_VIZZY_NOTE } from "./editLoops/angleWords";
 import { ARTICLE_EDIT_LOOP } from "./editLoops/article";
 import { ARTICLE_VIZZY_NOTE } from "./editLoops/articleWords";
 import { editLearnedView } from "./editLoops/view";
-import { isArticleLearningOn } from "@/lib/content/create/flags";
+import { isAngleLearningOn, isArticleLearningOn } from "@/lib/content/create/flags";
 import { WHATS_NEW_EDIT_LOOP } from "./editLoops/whatsNew";
+import { WHATS_NEW_PICKS_LOOP } from "./editLoops/whatsNewPicks";
+import { WHATS_NEW_PICKS_VIZZY_NOTE } from "./editLoops/whatsNewPicksWords";
 import { WHATS_NEW_VIZZY_NOTE } from "./editLoops/whatsNewWords";
-import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
+import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import { WORK_EDIT_LOOP } from "./editLoops/work";
 import { WORK_VIZZY_NOTE } from "./editLoops/workWords";
 import { isWorkDraftLearningOn } from "@/lib/work/flags";
@@ -593,6 +597,10 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     ...(isArticleLearningOn() ? { articleRules: await editLearnedView(ctx, ARTICLE_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, ARTICLE_VIZZY_NOTE)).catch(() => null) } : {}),
     // What's new learning (Work task 55): the rules What's new lines use, in words.
     ...(isWhatsNewLearningOn() ? { whatsNewRules: await editLearnedView(ctx, WHATS_NEW_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WHATS_NEW_VIZZY_NOTE)).catch(() => null) } : {}),
+    // Learning from What's new ticks (Work task 54): the rules its pull requests are sorted with, in words.
+    ...(isWhatsNewPicksLearningOn() ? { whatsNewTickRules: await editLearnedView(ctx, WHATS_NEW_PICKS_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WHATS_NEW_PICKS_VIZZY_NOTE)).catch(() => null) } : {}),
+    // Angle learning (Work task 54): the rules Suggest an angle uses, in words.
+    ...(isAngleLearningOn() ? { angleRules: await editLearnedView(ctx, ANGLE_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, ANGLE_VIZZY_NOTE)).catch(() => null) } : {}),
     // Work draft learning (Work task 55): the rules Vizzy's Work suggestions and Log notes use, in words.
     ...(isWorkDraftLearningOn() ? { workRules: await editLearnedView(ctx, WORK_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WORK_VIZZY_NOTE)).catch(() => null) } : {}),
   };

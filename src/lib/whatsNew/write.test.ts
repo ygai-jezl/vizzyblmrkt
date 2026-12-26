@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiUsage } from "@/lib/agents/gemini";
 import type { PullVerdict } from "./analyse";
 import type { Candidate } from "./candidates";
+import { writtenByDefault } from "./picks";
 import { vocabularyOf } from "./vocabulary";
-import { changesToWrite, heldByOffGroup, linesFromAnswer, writeLines, writtenByDefault, type Change } from "./write";
+import { changesToWrite, heldByOffGroup, linesFromAnswer, writeLines, type Change } from "./write";
 
 const usage: AiUsage = { check: async () => null, recordModel: async () => undefined, recordSearches: async () => undefined, recordImages: async () => undefined };
 const cand = (ref: string, title: string, over: Partial<Candidate> = {}): Candidate => ({

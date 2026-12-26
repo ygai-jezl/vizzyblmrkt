@@ -1,4 +1,6 @@
+import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { LOOP_SWITCHES } from "@/lib/loops/switches";
 
 /**
@@ -43,6 +45,15 @@ export function isArticleLearningOn(): boolean {
   return isAiOriginalsEnabled() && isLoopsEnabled() && LOOP_SWITCHES.BLOG_EDITS_LEARNING_ENABLED();
 }
 
+/**
+ * Angle learning (ANGLE_LEARNING_ENABLED, Work task 54): learnings from the angles the team turned
+ * down or changed, which the next suggestion follows. It needs Suggest an angle itself, LOOPS_ENABLED,
+ * AI_DRAFTS_KEPT_ENABLED, which keeps each angle beside what became of it, and PICKS_KEPT_ENABLED,
+ * which keeps the angles turned down before the one used. Off: angles are suggested as before.
+ */
+export function isAngleLearningOn(): boolean {
+  return isSuggestAngleEnabled() && isLoopsEnabled() && isAiDraftsKeptEnabled() && isPicksKeptEnabled() && LOOP_SWITCHES.ANGLE_LEARNING_ENABLED();
+}
 
 /**
  * Keep each workflow email and hub piece a person approves (or a blog article found live) as an

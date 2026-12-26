@@ -1219,7 +1219,7 @@ function WorkLearned() {
         <li>
           Tasks and Log notes learn apart. Each learns once there are {LOOP_RULES.editsFloor.pairs} changed drafts from{" "}
           {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
-          {LOOP_RULES.ruleItems} rules are kept for each, and only rules: never a task or a note, or a part of one.
+          {LOOP_RULES.ruleItems} rules are kept for each, and only rules: no task or note is kept as an example.
         </li>
         <li>
           Only the words are read: a task&apos;s title and description, a note&apos;s workstream and note, and only the parts that
@@ -1241,7 +1241,7 @@ function WorkLearned() {
           On about 1 day in 20 for each person, Vizzy writes without what it learned, so YouGrow can check that learning helps.
           Rules your team set with Edit or kept with {WORK_KEEP} are always used, and so are all rules when{" "}
           <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
-          If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {WORK_KEEP}.
+          If the rules read worse, a Go back card waits in <Open href="/admin/approvals">Review</Open>: Go back, or {WORK_KEEP}.
         </li>
         <li>
           The rules show at the foot of <Open href="/admin/work">Work</Open>&apos;s Tasks page. Admins can Undo, Edit the rules (set

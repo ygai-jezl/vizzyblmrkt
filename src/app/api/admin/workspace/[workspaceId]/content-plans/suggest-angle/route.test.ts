@@ -24,7 +24,7 @@ beforeEach(() => {
   session.getAdminContext.mockResolvedValue(admin);
   tenant.getById.mockResolvedValue({ id: "ws1", name: "Blog" });
   tenant.isRateLimited.mockResolvedValue(false);
-  suggest.suggestAngle.mockResolvedValue({ ok: true, spark: "Rankings no longer show whether buyers see you.", basis: "map" });
+  suggest.suggestAngle.mockResolvedValue({ ok: true, spark: "Rankings no longer show whether buyers see you.", basis: "map", made: { unstamped: "loops_off" } });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -37,7 +37,7 @@ describe("POST …/content-plans/suggest-angle", () => {
   });
 
   it("hands the wizard the numbers in the competitors' angles it showed, for the brief", async () => {
-    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: "Call every new patient back.", basis: "map", theirFigures: ["40"] });
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: "Call every new patient back.", basis: "map", theirFigures: ["40"], made: { unstamped: "loops_off" } });
     const res = await POST(req({ questionId: "q_aaaaaaaa" }), params);
     expect(await res.json()).toEqual({ spark: "Call every new patient back.", basis: "map", theirFigures: ["40"] });
   });

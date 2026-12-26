@@ -946,7 +946,7 @@ describe("generateNode: a blog article with what the team's edits taught (BLOG_E
     expect(told.teamStyle).toContain("<team_style>");
     expect(told.teamStyle).toContain(RULE);
     expect(patch.learnedStamp).toMatchObject({ kind: "blog_write", scope: "article", v: 1, arm: "learned", items: ["r1"], by: "autopilot" });
-    expect(patch.learnedStamp).toHaveProperty("prompt", expect.stringMatching(/^content\.blog_draft@6#/));
+    expect(patch.learnedStamp).toHaveProperty("prompt", expect.stringMatching(/^content\.blog_draft@7#/));
   });
 
   it("holds an article back by its id, the same on every rewrite, and says so on the stamp", async () => {

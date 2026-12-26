@@ -174,7 +174,7 @@ describe("get_work with Work keys on", () => {
     const call = await keyCall(w, PEOPLE.nina);
     await runKeyTool(call, "suggest_task", { title: "Fix the flaky export test" });
     const nina = await w.scope(PEOPLE.nina);
-    const [a] = await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", db: w.us as never });
+    const [a] = await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", now: T0, db: w.us as never });
     value(await dismissSuggestion(nina, { actionId: a!.id, rev: a!.rev, why: "not_now" }, w.deps));
     const b = await body({});
     expect(b.dismissedLately).toEqual([]);

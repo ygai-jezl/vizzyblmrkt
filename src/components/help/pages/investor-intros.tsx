@@ -98,6 +98,11 @@ export default function InvestorIntrosHelp({
       <UL>
         <li>Vizzy writes only from your deck&apos;s own numbers and the fund&apos;s own records. A draft that adds a figure of its own is replaced by a short plain one.</li>
         <li>
+          Someone moved to another firm? Change <strong>Firm</strong> on their page. The panel then says, for example, &quot;
+          {INTRO_WORDS.otherCompany("Northlight Partners", "Teal Ventures")}&quot; A draft that still names the old firm says so.
+          If it&apos;s one firm under two names, give it the same name in both places.
+        </li>
+        <li>
           When Route in names someone, the draft asks them for the intro instead, by email or LinkedIn, even when the investor has
           only one of those. Put in the introducer&apos;s own address or find their profile yourself; no privacy line is added.
         </li>

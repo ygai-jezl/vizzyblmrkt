@@ -72,6 +72,10 @@ export const INTRO_WORDS = {
   messageTimeline: (kind: "first" | "followUp" | "sent", channel: "email" | "linkedin" | null) =>
     `${kind === "first" ? "First message sent" : kind === "followUp" ? "Follow-up sent" : "Message sent"}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}`,
   warm: (who: string) => `Route in names ${who}, so this draft asks them for the intro.`,
+  /** Their Firm names another firm than the company they're linked to, as after they move. */
+  otherCompany: (firm: string, company: string) => `Their Firm says ${firm}, and Companies has them at ${company}. A new draft goes by their Firm and leaves out what Companies has on ${company}.`,
+  /** The draft on screen still names that company: kept from before they moved, or made with that fund's deck. */
+  namesOther: (company: string) => `This draft names ${company}. Check it before you send it.`,
   never: "YouGrow never sends this. You send it yourself, so replies come to you.",
   deckSentNow: "Deck sent",
   outline: "Vizzy couldn't write it just now, so this is a short starting point. Change it before you send it.",

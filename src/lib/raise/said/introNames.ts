@@ -288,6 +288,9 @@ const ENGLISH_ENDING = /^(?:s|t|d|m|ll|re|ve)$/iu;
  */
 const nameFold = (w: Word): string => (w.at > w.from && w.alt && (COMMON.has(w.f) || COMMON.has(w.alt)) ? w.alt : w.f);
 
+/** Whether a folded word is one that names no one firm ("capital", "partners", "and"). */
+export const isFirmGeneric = (f: string): boolean => FIRM_GENERIC.has(f);
+
 /** Whether a folded word is a plain word: one a sentence or a rule may hold in any case without naming anyone. */
 export const isPlainWord = (f: string): boolean => COMMON.has(f);
 

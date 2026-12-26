@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { setFieldValues } from "@/lib/audience/fields";
-import { createRaiseDoc } from "@/lib/raise/docs/store";
+import { copyRaiseDoc, createRaiseDoc } from "@/lib/raise/docs/store";
 import { block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
 import { fitNote, introProblem, introRequest, plainIntro, type IntroFacts } from "./intro";
@@ -201,6 +202,69 @@ describe("a warm intro, when Route in names someone", () => {
     const email = await introRequest(w.ctx, { personId: pat, docId, channel: "email" }, plain);
     expect(email.status).toBe(200);
     expect(email.body).toMatchObject({ to: null, privacyLine: null, warm: "Sam Rivera", subject: "Could you introduce me to Meadow Seed Fund?" });
+  });
+});
+
+describe("someone whose Firm names another firm than their company in Companies, as after they move", () => {
+  /** Jo is linked to Teal Ventures, and their Firm says `firm`. */
+  async function linkedToTeal(firm: string | undefined) {
+    const { w, docId, deps } = await world();
+    const teal = deterministicCompanyId("ten_a", "tealventures.example");
+    db.seed("companies", teal, { tenantId: "ten_a", domain: "tealventures.example", name: "Teal Ventures" });
+    const jo = await w.add({ email: "jo@example.com", first: "Jo", stage: "research", ...(firm ? { firm } : {}) });
+    db.seed("contacts", jo, { ...(db.raw("contacts", jo) as object), companyId: teal });
+    return { w, docId, deps, jo, teal };
+  }
+  const promptFor = async (firm: string | undefined) => {
+    const { w, docId, deps, jo } = await linkedToTeal(firm);
+    let prompt = "";
+    const generate = async (p: string) => ((prompt = p), JSON.stringify({ subject: "Acme", body: "Hi Jo, 188 clinics use Acme." }));
+    const r = await introRequest(w.ctx, { personId: jo, docId, channel: "email" }, { ...deps, generate: generate as never });
+    expect(r.status).toBe(200);
+    return prompt;
+  };
+
+  it("drafts with nothing about the firm they left", async () => {
+    const prompt = await promptFor("Northlight Partners");
+    expect(prompt).toContain("Northlight Partners");
+    expect(prompt).not.toContain("Sectors: Health");
+    expect(prompt).not.toContain("Teal");
+  });
+
+  it("drafts with the firm's facts when their Firm is its name another way, or empty", async () => {
+    for (const firm of ["Teal VC", undefined]) expect(await promptFor(firm), String(firm)).toContain("Sectors: Health");
+  });
+
+  it("drafts with no facts when their company can't be read, rather than ones that may be another firm's", async () => {
+    const { w, docId, deps, jo } = await linkedToTeal("Northlight Partners");
+    const get = db.collection.bind(db);
+    vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "companies") throw new Error("unavailable");
+      return get(name);
+    });
+    const fund = vi.fn(async () => FACTS.fund);
+    expect((await introRequest(w.ctx, { personId: jo, docId, channel: "email" }, { ...deps, fund, generate: (async () => null) as never })).status).toBe(200);
+    expect(fund).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("names a company with no name of its own by its web address", async () => {
+    const { w, deps, jo, teal } = await linkedToTeal("Northlight Partners");
+    db.seed("companies", teal, { ...(db.raw("companies", teal) as object), name: null });
+    expect(await introContext(w.ctx, jo, deps)).toMatchObject({ company: null, otherCompany: { shown: "tealventures.example", named: "tealventures" } });
+  });
+
+  it("gives the panel their Firm, no company to make a deck for, and that Firm's own deck first", async () => {
+    const { w, docId, deps, jo, teal } = await linkedToTeal("Northlight Partners");
+    for (const fund of ["Teal Ventures", "Northlight Partners"]) expect((await copyRaiseDoc(w.ctx, docId, { fund, look: "brand", by: "u_admin" }, deps)).ok).toBe(true);
+    const c = (await introContext(w.ctx, jo, deps))!;
+    expect(c).toMatchObject({ firm: "Northlight Partners", company: null, otherCompany: { shown: "Teal Ventures", named: "Teal Ventures" } });
+    expect(c.decks.map((d) => d.fund)).toEqual(["Northlight Partners", null, "Teal Ventures"]);
+    // Back at the firm they're linked to: today's panel.
+    await setFieldValues(w.ctx, { object: "person", recordId: jo, changes: { [w.ids.firm]: "Teal Ventures" }, by: { type: "member", id: "u_admin" }, source: "editor" }, { db });
+    const back = (await introContext(w.ctx, jo, deps))!;
+    expect(back).toMatchObject({ company: { id: teal, name: "Teal Ventures" }, otherCompany: null });
+    expect(back.decks[0]!.fund).toBe("Teal Ventures");
   });
 });
 

@@ -68,6 +68,7 @@ export function FieldsPanel({
   canEdit,
   title = "Fields",
   footer = null,
+  onSaved,
 }: {
   object: RecordFieldObject;
   recordId: string;
@@ -78,6 +79,8 @@ export function FieldsPanel({
   title?: string;
   /** Under the fields, inside the panel: the firm card's people and its link (PERSON_FIRM_PANEL_ENABLED). */
   footer?: ReactNode;
+  /** A value was saved, for what else on the page reads it. */
+  onSaved?: () => void;
 }) {
   const [fields, setFields] = useState<RecordField[] | null>(null);
   const [team, setTeam] = useState<Team>([]);
@@ -100,6 +103,7 @@ export function FieldsPanel({
     if (!r.ok) return setError(fieldErrorText(r.data));
     setValues(r.data.values);
     setEditing(null);
+    onSaved?.();
   }
 
   return (

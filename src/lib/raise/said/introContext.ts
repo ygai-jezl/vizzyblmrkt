@@ -1,3 +1,4 @@
+import { getDomainWithoutSuffix } from "tldts";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -7,6 +8,7 @@ import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
 import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
+import { canBeTheirFirm } from "./theirFirm";
 import { keptOf } from "./kept";
 import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
@@ -30,6 +32,8 @@ export interface IntroContext {
   firm: string | null;
   routeIn: string | null;
   company: { id: string; name: string } | null;
+  /** The company they're linked to when their Firm names another (then `company` is null), as Companies shows it and as a message names it: nothing it holds goes in an intro. */
+  otherCompany: { shown: string; named: string } | null;
   decks: Array<{ id: string; title: string; version: number; fund: string | null }>;
   deckSent: string | null;
   /** Deck sent is on the list: I sent it can save. */
@@ -65,7 +69,8 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   };
   const firm = val("raise.firm");
   const companyId = str(person.companyId);
-  const company = companyId ? await repo.companies.getById(companyId).catch(() => null) : null;
+  const linked = companyId ? await repo.companies.getById(companyId).catch(() => null) : null;
+  const company = linked && canBeTheirFirm(firm, linked) ? linked : null;
   const fundName = str(company?.name) ?? firm;
   const investor = docs.filter((d) => d.audience === "investor");
   // This fund's own decks first, then the other main decks, then other funds'.
@@ -88,6 +93,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     firm,
     routeIn: val("raise.route_in"),
     company: company && companyId ? { id: companyId, name: str(company.name) ?? firm ?? "" } : null,
+    otherCompany: linked && !company ? { shown: str(linked.name) ?? linked.domain, named: str(linked.name) ?? getDomainWithoutSuffix(linked.domain) ?? "" } : null,
     decks,
     deckSent: val("raise.deck_sent"),
     setUp: !!rf.byPreset["raise.deck_sent"] && !!rf.stage,

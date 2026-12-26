@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 
 import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Sparkles, Trash2 } from "lucide-react";
@@ -84,6 +85,7 @@ export function WholePersonView({
   intro?: ReactNode;
 }) {
   const shell = useShell();
+  const router = useRouter();
   const w = ideaWord(useWords().ideas);
   const [state, setState] = useState<State>({ status: "loading" });
   // Bumped when a suggestion changed their fields, so the Fields panel and the timeline read them again.
@@ -160,7 +162,12 @@ export function WholePersonView({
         ? { tone: "amber", chip: "Some emails only" }
         : { tone: "red", chip: "Can't email" };
 
+  // The Intro panel is read on the server: a changed field, such as Firm, has it read again.
+  const reread = () => {
+    if (intro) router.refresh();
+  };
   const changed = () => {
+    reread();
     void load().then(() => setVersion((v) => v + 1));
   };
   // Vizzy's suggestions: at the top of the side column beside the timeline, else under the fields.
@@ -178,6 +185,7 @@ export function WholePersonView({
           readOnly={p.fields.readOnly}
           voiceChats={p.fields.voiceChats}
           canEdit={canEdit}
+          onSaved={reread}
         />
       ) : null}
       {fields && p.firm ? (

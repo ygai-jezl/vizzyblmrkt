@@ -4,11 +4,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IntroContext } from "@/lib/raise/said/introContext";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
+import { PersonRefreshContext } from "@/components/admin/audience/personRefresh";
 import { IntroPanel } from "./IntroPanel";
 
 // The Intro panel on someone whose Firm names another firm than the company they're linked to.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const JO: IntroContext = {
   personId: "ct_jo",
@@ -34,20 +38,26 @@ const JO: IntroContext = {
 const MOVED: IntroContext = { ...JO, firm: "Northlight Partners", company: null, otherCompany: { shown: "Teal Ventures", named: "Teal Ventures" } };
 const MAIN = JO.decks[0]!;
 const THEIRS = { id: "rd_teal00000001", title: "Acme seed deck for Teal", version: 1, fund: "Teal Ventures" };
-const kept = (body: string) => ({ id: "rid_1", channel: "email" as const, subject: "Acme", body, privacyLine: null, offered: null, drafted: true, rev: 1, at: "2026-12-20T10:00:00.000Z", by: null });
+const kept = (body: string) => ({ id: "rid_1", channel: "email" as const, subject: "Acme", body, privacyLine: null, offered: null, drafted: true, warm: null as string | null | undefined, rev: 1, at: "2026-12-20T10:00:00.000Z", by: null });
 const LINE = INTRO_WORDS.otherCompany("Northlight Partners", "Teal Ventures");
 
 let host: HTMLDivElement;
 let root: Root;
 let sent: Array<{ to: string; body: Record<string, unknown> }>;
+/** Who the server drafts to: null for them, or whoever Route in names there. */
+let warm: string | null;
+const refresh = vi.fn();
 beforeEach(() => {
   sent = [];
+  warm = null;
+  refresh.mockClear();
+  router.refresh.mockClear();
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const to = path.split("/").pop()!;
     sent.push({ to: to === "copy" ? path.split("/").slice(-2).join("/") : to, body: JSON.parse(String(init.body)) });
     const answer = {
       copy: { doc: { id: "rd_fund00000001", title: "Acme seed deck for them", version: 1 } },
-      intro: { subject: "Acme", body: "Hi Jo, 188 clinics use Acme.", privacyLine: null, to: "jo@example.com", profile: null, warm: null, drafted: true },
+      intro: { subject: "Acme", body: "Hi Jo, 188 clinics use Acme.", privacyLine: null, to: warm ? null : "jo@example.com", profile: null, warm, drafted: true },
       sent: { stage: null, deckSent: null },
     }[to];
     return new Response(JSON.stringify(answer), { status: 200 });
@@ -60,14 +70,15 @@ afterEach(() => {
   host.remove();
   vi.unstubAllGlobals();
 });
-const show = (initial: IntroContext) => act(async () => root.render(createElement(IntroPanel, { initial })));
+const show = (initial: IntroContext) => act(async () => root.render(createElement(PersonRefreshContext.Provider, { value: refresh }, createElement(IntroPanel, { initial }))));
 /** The page opened afresh, not read again. */
 const open = async (initial: IntroContext) => {
   await act(async () => root.unmount());
   root = createRoot(host);
   await show(initial);
 };
-const press = (words: string) => act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === words)!.click());
+const button = (words: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === words)!;
+const press = (words: string) => act(async () => button(words).click());
 const deck = () => host.querySelector("select")!;
 const pick = (id: string) =>
   act(async () => {
@@ -127,6 +138,104 @@ describe("the Intro panel's firm", () => {
     expect(host.textContent).not.toContain("This draft names");
     await open({ ...JO, keep: true, draft: kept("Hi Jo, Teal Ventures backs clinics.") });
     expect(host.textContent).not.toContain("This draft names");
+  });
+});
+
+describe("who a draft on screen is written to", () => {
+  const PASTED: IntroContext = { ...JO, keep: true, fromPaste: true };
+  const TO_SAM = { ...kept("Hi Sam, would you introduce me to Jo?"), warm: "Sam Rivera" };
+  const TO_JO = { ...kept("Hi Jo, 188 clinics use Acme."), privacyLine: "I found your details in a list of investors." };
+  const mail = () => decodeURIComponent([...host.querySelectorAll("a")].find((a) => a.textContent === INTRO_WORDS.mailApp)!.href);
+  const line = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const asks = (who: string) => host.textContent!.split(INTRO_WORDS.warm(who)).length - 1;
+
+  it("is the introducer after Route in is emptied: not the investor's address, and the next draft gets its privacy line", async () => {
+    await show({ ...PASTED, draft: TO_SAM });
+    expect(host.textContent).toContain("This draft asks for an intro, because Route in named Sam Rivera. Route in is empty now, so draft it again to write to Jo.");
+    expect(mail()).not.toContain("jo@example.com");
+    expect(line()!.checked).toBe(true);
+    await press(INTRO_WORDS.redraft);
+    expect(sent.at(-1)).toMatchObject({ to: "intro", body: { privacy: true } });
+    expect(host.textContent).not.toContain("Route in named");
+    expect(mail()).toContain("jo@example.com");
+  });
+
+  it("is the investor after Route in names someone, on the page or before it opened", async () => {
+    const said = "This draft is written to Jo. Route in names Sam Rivera now, so draft it again to ask them for the intro.";
+    await show({ ...PASTED, draft: TO_JO });
+    expect(host.textContent).not.toContain("Route in names");
+    for (const how of [show, open]) {
+      await how({ ...PASTED, draft: TO_JO, routeIn: "Sam Rivera" });
+      expect(host.textContent).toContain(said);
+      expect(asks("Sam Rivera")).toBe(0);
+      expect(mail()).toContain("jo@example.com");
+    }
+    await open({ ...PASTED, firstName: null, draft: TO_JO, routeIn: "Sam Rivera" });
+    expect(host.textContent).toContain("This draft is written to this person.");
+  });
+
+  it("is the one it asked, once Route in names another", async () => {
+    await show({ ...PASTED, draft: TO_SAM, routeIn: "Dee Moss" });
+    expect(host.textContent).toContain("because Route in named Sam Rivera. Route in names Dee Moss now: draft it again if that's someone else.");
+    expect(asks("Dee Moss")).toBe(0);
+  });
+
+  it("says nothing new while Route in is as it was, however long, or for a draft kept before this was recorded", async () => {
+    const long = `Sam Rivera, ${"met at a dinner, ".repeat(6)}`;
+    await show({ ...PASTED, draft: { ...TO_SAM, warm: long.slice(0, 80) }, routeIn: long });
+    expect(asks(long)).toBe(1);
+    await open({ ...PASTED, draft: { ...TO_SAM, warm: undefined }, routeIn: "Sam Rivera" });
+    expect(asks("Sam Rivera")).toBe(2);
+    expect(host.textContent).not.toContain("draft it again");
+    // Only a note to them has the privacy line, so an old one with it says who it was to.
+    await open({ ...PASTED, draft: { ...TO_JO, warm: undefined }, routeIn: "Sam Rivera" });
+    expect(host.textContent).toContain("This draft is written to Jo.");
+  });
+
+  it("opens their profile only from a note to them", async () => {
+    const profile = "https://www.linkedin.com/in/jo-example";
+    const opens = () => [...host.querySelectorAll("a")].some((a) => a.href === profile);
+    await show({ ...PASTED, profile, draft: { ...TO_JO, channel: "linkedin" }, routeIn: "Sam Rivera" });
+    expect(opens()).toBe(true);
+    await open({ ...PASTED, profile, draft: { ...TO_SAM, channel: "linkedin" } });
+    expect(opens()).toBe(false);
+  });
+
+  it("is still shown when it asks an introducer and they can't be reached that way, with how to write to them", async () => {
+    for (const [channel, reach, choose] of [["linkedin", { email: "jo@example.com", profile: null }, INTRO_WORDS.email], ["email", { email: null, profile: "https://www.linkedin.com/in/jo-example" }, INTRO_WORDS.linkedin]] as const) {
+      await open({ ...PASTED, ...reach, draft: { ...TO_SAM, channel } });
+      expect(host.querySelector("textarea")!.value).toBe(TO_SAM.body);
+      expect(host.textContent).toContain(`Route in is empty now, so choose ${choose} and draft one to Jo.`);
+      expect(button(INTRO_WORDS.redraft).disabled).toBe(true);
+      await press(choose);
+      expect(button(INTRO_WORDS.draft).disabled).toBe(false);
+      // One written to them goes when that way of reaching them does, as before.
+      await open({ ...PASTED, ...reach, draft: { ...TO_JO, channel } });
+      expect(host.querySelector("textarea")).toBeNull();
+    }
+  });
+
+  it("reads the page again when a new draft went by a Route in this page hadn't seen", async () => {
+    warm = "Dee Moss";
+    await show({ ...PASTED, routeIn: "Dee Moss" });
+    await press(INTRO_WORDS.draft);
+    expect(router.refresh).not.toHaveBeenCalled();
+    await open({ ...PASTED, routeIn: "Sam Rivera" });
+    await press(INTRO_WORDS.draft);
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    // What the page then reads: the line says who the note asks.
+    await show({ ...PASTED, routeIn: "Dee Moss" });
+    expect(asks("Dee Moss")).toBe(2);
+    expect(host.textContent).not.toContain("Route in named");
+  });
+
+  it("starts the privacy line as their last draft had it, and on when that draft can't say", async () => {
+    const starts = async (more: Partial<IntroContext>) => (await open({ ...PASTED, ...more }), line()!.checked);
+    expect(await starts({ draft: TO_JO })).toBe(true);
+    expect(await starts({ draft: { ...TO_JO, privacyLine: null } })).toBe(false);
+    expect(await starts({ draft: { ...TO_SAM, warm: undefined } })).toBe(true);
+    expect(await starts({ draft: { ...TO_JO, warm: undefined }, fromPaste: false })).toBe(true);
+    expect(await starts({ draft: TO_SAM, fromPaste: false })).toBe(false);
   });
 });
 

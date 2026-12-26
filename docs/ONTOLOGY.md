@@ -743,7 +743,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
 - Links: `signup` through campaigns[].signupId (many); `product_user` through products[].productUserId (many); `company` through companyId
 - Events: `record.merged`, `record.repointed`, `record.created`, `consent.recorded`, `record.field_changed`
 - Erase:

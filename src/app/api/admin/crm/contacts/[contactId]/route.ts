@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
+import { withoutIntros } from "@/lib/admin/crm";
 import { forTenant } from "@/lib/tenant";
 import { getContactEmailHistory } from "@/lib/crm/emailHistory";
 import { isConsentRecordEnabled } from "@/lib/consent/flags";
@@ -28,5 +29,5 @@ export async function GET(
     : null;
   // With the consent record on (CONSENT_RECORD_ENABLED), the old consent status isn't shown: it never
   // goes down and gates nothing. It is still written; the person's page has the record.
-  return NextResponse.json({ contact, company, emails, ...(isConsentRecordEnabled() ? { consentRecord: true } : {}) });
+  return NextResponse.json({ contact: withoutIntros(contact), company, emails, ...(isConsentRecordEnabled() ? { consentRecord: true } : {}) });
 }

@@ -943,7 +943,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "contacts",
-        "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them",
+        "with the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them",
       ),
     ],
     links: [

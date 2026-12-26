@@ -184,13 +184,14 @@ describe("introRequest, keeping intros", () => {
     const on = await introRequest(w.ctx, { personId: jo, docId, channel: "email", privacy: false }, { ...deps, generate: generate as never });
     expect(on.body).toMatchObject({ kept: true });
     expect((db.raw("contacts", jo) as { raiseIntro?: unknown }).raiseIntro).toMatchObject({
-      draft: { channel: "email", subject: "Acme and Meadow", body: "Hi Jo, 188 clinics use Acme.", privacyLine: null, offered: { subject: "Acme and Meadow", body: "Hi Jo, 188 clinics use Acme." }, drafted: true, at: NOW.toISOString() },
+      draft: { channel: "email", subject: "Acme and Meadow", body: "Hi Jo, 188 clinics use Acme.", privacyLine: null, offered: { subject: "Acme and Meadow", body: "Hi Jo, 188 clinics use Acme." }, drafted: true, warm: null, at: NOW.toISOString() },
     });
   });
 });
 
 describe("a warm intro, when Route in names someone", () => {
   it("is written to the introducer: no investor profile or address, no privacy line, and email works for a LinkedIn only investor", async () => {
+    vi.stubEnv("RAISE_INTRO_KEEP_ENABLED", "true");
     const { w, docId, deps } = await world();
     const pat = await w.add({ email: "pat@example.com", first: "Pat", stage: "research", firm: "Meadow Seed Fund" });
     db.seed("contacts", pat, { ...(db.raw("contacts", pat) as object), email: null, linkedin: "https://www.linkedin.com/in/pat-example" });
@@ -202,6 +203,8 @@ describe("a warm intro, when Route in names someone", () => {
     const email = await introRequest(w.ctx, { personId: pat, docId, channel: "email" }, plain);
     expect(email.status).toBe(200);
     expect(email.body).toMatchObject({ to: null, privacyLine: null, warm: "Sam Rivera", subject: "Could you introduce me to Meadow Seed Fund?" });
+    // The kept draft says so too, for when Route in has changed.
+    expect((db.raw("contacts", pat) as { raiseIntro?: unknown }).raiseIntro).toMatchObject({ draft: { channel: "email", warm: "Sam Rivera" } });
   });
 });
 

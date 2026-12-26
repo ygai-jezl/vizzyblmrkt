@@ -312,7 +312,7 @@ describe("a key shown once", () => {
     const { token } = newWorkKey();
     const records = html(createElement(KeyShownOnce, { token, app: "claude_code", urls, records: true }));
     expect(records).toContain("  export YOUGROW_WORK_KEY");
-    expect(records).toContain("  npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
+    expect(records).toContain("  npx -y @yougrowai/node@0.8.0 work-hook install https://app.lumen.example");
     // The block ends the key's life in the terminal, so there is no unset line.
     expect(records).not.toContain("unset YOUGROW_WORK_KEY");
     expect(records).not.toContain(token);

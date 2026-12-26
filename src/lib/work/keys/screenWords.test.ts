@@ -132,10 +132,10 @@ describe("the lines that connect an app", () => {
       "export YOUGROW_WORK_KEY",
       "claude mcp remove --scope user yougrow-work 2>/dev/null",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
-      "npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example",
+      "npx -y @yougrowai/node@0.8.0 work-hook install https://app.lumen.example",
       ")",
     ]);
-    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
+    expect(claude.hookLine).toBe("npx -y @yougrowai/node@0.8.0 work-hook install https://app.lumen.example");
     expect(claude.lines).toContain(claude.hookLine);
     expect(claude.intro).toContain("When it asks for your Work key, paste the key and press Enter");
     expect(claude.note).toContain("Never use --scope project");
@@ -231,7 +231,7 @@ describe("the lines that connect an app", () => {
   it("for an Antigravity key that records sessions, add the hook's line after the servers, in the same block (website builder slice 4)", () => {
     const plugin = "https://github.com/acme/yougrow-plugin";
     const ag = connectLines("antigravity", { ...urls, plugin });
-    expect(ag.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example --for antigravity");
+    expect(ag.hookLine).toBe("npx -y @yougrowai/node@0.8.0 work-hook install https://app.lumen.example --for antigravity");
     expect(ag.lines).toEqual([pluginInstallLine(plugin), ...keyBlock([...antigravityMcpLines("https://app.lumen.example"), `export ${KEY_VARIABLE}`, ag.hookLine!])]);
     expect(ag.lines.join("\n")).not.toMatch(/ygw_/);
     expect(ag.intro).toContain("paste the key and press Enter");
@@ -279,10 +279,10 @@ describe("the lines for the other editors (website builder 8, SITES_MORE_EDITORS
       'claude mcp add --transport http --scope user yougrow-sites https://app.lumen.example/api/mcp/sites --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
       "claude mcp remove --scope user yougrow-work 2>/dev/null",
       'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
-      "npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example",
+      "npx -y @yougrowai/node@0.8.0 work-hook install https://app.lumen.example",
       ")",
     ]);
-    expect(c.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
+    expect(c.hookLine).toBe("npx -y @yougrowai/node@0.8.0 work-hook install https://app.lumen.example");
     expect(c.note).toContain("the desktop app and the VS Code extension share");
     expect(c.note).toContain("The npx line installs the hook");
     // Without recording, or without Work, no hook and no export; Sites alone adds only its server.

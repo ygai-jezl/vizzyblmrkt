@@ -149,7 +149,7 @@ chats aren't recorded yet.
    Antigravity:
 
    ```
-   npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity
+   npx -y @yougrowai/node@0.8.0 work-hook install https://your-yougrow-address --for antigravity
    ```
 
    It keeps the key for this plugin's hooks in your system keychain, or a private file where there
@@ -161,7 +161,7 @@ chats aren't recorded yet.
 In Antigravity, the plugin's hook runs one small script, `hooks/work-session.mjs`, when a
 conversation starts and when the agent stops. It runs Work's hook from `~/.yougrow` if that is
 installed, and otherwise does nothing. To stop recording, run
-`npx -y @yougrowai/node@0.7.0 work-hook uninstall --for antigravity`.
+`npx -y @yougrowai/node@0.8.0 work-hook uninstall --for antigravity`.
 
 ## Take it off a computer
 

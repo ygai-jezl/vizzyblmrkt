@@ -110,7 +110,7 @@ describe("Build your page in Antigravity", () => {
   it("says how to record these chats in Work, with the one line, and quotes why Work may not be recording", () => {
     const text = md(BuildInAntigravityHelp({ ideaWords: true }));
     const work = text.slice(text.indexOf("## Record these chats in Work"), text.indexOf("## Check it worked"));
-    expect(work).toContain("npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity");
+    expect(work).toContain("npx -y @yougrowai/node@0.8.0 work-hook install https://your-yougrow-address --for antigravity");
     expect(work).toContain(`**${SESSION_COPY.record}**`);
     expect(work).toContain(`**${W.recordTick}** is on unless you untick it`);
     expect(work).toContain("with no transcript");

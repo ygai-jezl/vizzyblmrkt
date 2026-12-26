@@ -97,7 +97,7 @@ describe("Build your page in your editor", () => {
     const text = md(BuildInYourEditorHelp({ ideaWords: true }));
     for (const t of SITES_TOOLS) expect(text).toContain(`\`${t.name}\`${t.kind === "write" ? " (writes)" : ""}:`);
     const work = text.slice(text.indexOf("## Record these chats in Work"), text.indexOf("## Check it worked"));
-    expect(work).toContain("npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address");
+    expect(work).toContain("npx -y @yougrowai/node@0.8.0 work-hook install https://your-yougrow-address");
     expect(work).toContain("--for antigravity");
     expect(work).toContain("Grok Build and VS Code chats aren't recorded yet");
   });

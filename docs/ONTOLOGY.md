@@ -2754,11 +2754,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-155 kinds: 9 learn, 0 fleet only, 26 own, 48 gap and 72 none.
+155 kinds: 11 learn, 0 fleet only, 26 own, 46 gap and 72 none.
 
-203 call sites: 12 learn, 0 fleet only, 36 own, 58 gap and 97 none.
+203 call sites: 14 learn, 0 fleet only, 36 own, 56 gap and 97 none.
 
-Not learning: 155 of 203 call sites, under gap and none lines.
+Not learning: 153 of 203 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2782,6 +2782,8 @@ Not learning: 155 of 203 call sites, under gap and none lines.
 
 - `blog_write` (AI purpose, Writing blog articles), behind `BLOG_EDITS_LEARNING_ENABLED`: learns from edits in `article`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/content/create/generateNode.ts`
+- `content_angle` (AI purpose, Suggesting angles), behind `ANGLE_LEARNING_ENABLED`: learns from edits in `content_angle`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/content/create/suggestAngle.ts`
 - `vizzy_chat` (AI purpose, Vizzy chat), behind `WORK_DRAFT_LEARNING_ENABLED`: learns from edits in `work_task`, `work_log`, checked by `editShare` and guarded by `unusedShare`.
   - `src/app/api/admin/agent/chat/route.ts`
 - `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
@@ -2801,6 +2803,8 @@ Not learning: 155 of 203 call sites, under gap and none lines.
 - `ebook_image` (AI purpose, eBook images), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns from votes in `image_style.illustration`, `image_style.editorial_photo`, `image_style.soft_3d`, `image_style.paper_collage`, `image_style.natural_photo`, `image_style.product_still_life`, `image_style.brand_character`, `image_style.brand`, checked by `likedShare` and guarded by `remadeShare`.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/images/route.ts`
   - `src/lib/loops/remake.ts`
+- `whats_new_pulls` (rule, Pull requests What's new writes about), behind `WHATS_NEW_PICKS_LEARNING_ENABLED`: learns from edits in `whats_new.pulls`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/whatsNew/picks.ts`
 
 ### Fleet only
 
@@ -2879,16 +2883,12 @@ No line says this yet.
   - `src/lib/content/imageStyle/resolve.ts`
 - `next_action_order` (rule, Your next action order), look again by 2027-02-26. When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.
   - `src/lib/onboarding/homeOrder.ts`
-- `content_angle` (AI purpose, Suggesting angles), look again by 2027-03-23. With drafts and picks kept, an angle your team used keeps which plan it became and the angles turned down before it, and each one is counted kept, edited or turned down, but the next suggestion does not learn from them yet.
-  - `src/lib/content/create/suggestAngle.ts`
 - `lifecycle_lines` (AI purpose, AI lines in emails), look again by 2027-03-23. Each AI line in a journey is written for one person, so no learner may read its words, and with picks kept each journey email keeps only whether its lines were approved, edited, swapped for the standard version or skipped, which no learner reads yet.
   - `src/lib/lifecycle/prepare.ts`
 - `notes_rest` (rule, Notes rest), look again by 2027-03-23. With picks kept, a note keeps the articles your team took it out of, but taking it out again and again never makes it rest yet, so it can go straight into the next one.
   - `src/lib/brandNotes/rest.ts`
 - `work_measure_kind` (rule, Suggested kind of win), look again by 2027-03-23. With picks kept, the kind of win your team set is kept beside the one suggested and the rule that suggested it, but the rule goes on suggesting the same kind.
   - `src/lib/work/measureKind.ts`
-- `whats_new_pulls` (rule, Pull requests What's new writes about), look again by 2027-03-23. With picks kept, a draft keeps which pull requests YouGrow would have written about beside the ones your team ticked in or out, but the next draft still starts from the same rule: features and improvements that don't ship turned off.
-  - `src/lib/whatsNew/write.ts`
 - `blog_outline` (AI purpose, Planning articles), look again by 2027-03-25. A person's changes to an article's outline are kept on its brief, and the finished article keeps its format, but the next outline learns from neither those changes nor how each format did yet.
   - `src/lib/content/blog/articleOutline.ts`
 - `spintax_variant` (rule, Recurring post variant), look again by 2027-03-31. A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.

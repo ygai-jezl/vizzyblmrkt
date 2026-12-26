@@ -30,7 +30,7 @@ import { CITE_TAG, isCiteSourcesUiEnabled } from "@/lib/knowledge/cite";
 import { isBlogHeroUiEnabled } from "@/lib/content/imageStyle/flags";
 import { EMPTY_BLOG_BRIEF } from "@/lib/content/blog/brief";
 import { isFreshOutline } from "@/lib/content/blog/outlineEvidence";
-import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
+import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
 import {
   HubNode,
   PromoNode,
@@ -264,7 +264,7 @@ export function ContentCanvas({
     blogBriefRef.current = next;
     setBlogBriefState(next);
   }, []);
-  const [blogBusy, setBlogBusy] = useState<null | "research" | "check" | "seen" | "outline">(null);
+  const [blogBusy, setBlogBusy] = useState<BlogHubControls["busy"]>(null);
   // Answers to the article's questions save on their own (never with the plan); every save()
   // finishes them first, so a step never runs on an answer still being typed.
   const answers = useSeenAnswers(
@@ -990,11 +990,14 @@ export function ContentCanvas({
     // question): research first. Research replaces only its own rows; a person's stay.
     if (!blogBriefRef.current.researchedAt || (editorialOn && blogBriefRef.current.researchStyle !== "editorial")) await researchBlog();
     else if (seenOn && seenIsStale(blogBriefRef.current)) {
+      setBlogBusy("seen");
       setBlogNote("Looking for your team's notes on this question…", "research");
       await findSeen();
     }
     const hub = (nodesRef.current.find((n) => n.id === id)?.data as ContentNodeData | undefined)?.cn;
     const planFirst = outlineOn && !fillsTemplate(hub) && !isFreshOutline(blogBriefRef.current);
+    // Busy for the whole of it: the toolbar says which step runs only while one does.
+    setBlogBusy("write");
     setBlogNote(planFirst ? OUTLINE_PLANNING : "Writing the article…", "research");
     await generateOne(id);
     const written = (nodesRef.current.find((n) => n.id === id)?.data as ContentNodeData | undefined)?.cn;
@@ -1006,7 +1009,8 @@ export function ContentCanvas({
       // meanwhile, and the rest of the plan doesn't wait for it.
       if (heroOn) void makeHero(id);
     } else {
-      setBlogNote("The article couldn't be written — try again.", "research");
+      setBlogBusy(null);
+      setBlogNote("The article couldn't be written. Try again.", "research");
     }
   }
 
@@ -1055,6 +1059,7 @@ export function ContentCanvas({
       const data = (await res.json().catch(() => ({}))) as { outline?: BlogOutline; error?: string };
       if (!res.ok || !data.outline) return outlineError(data.error, OUTLINE_NOT_SAVED);
       setBlogBrief({ ...blogBriefRef.current, outline: data.outline });
+      setBlogNote(OUTLINE_SAVED, "outline");
       return null;
     } catch {
       return OUTLINE_NOT_SAVED;

@@ -52,7 +52,7 @@ import { PROBLEM_TEXT as PUBLISHER_PROBLEM_TEXT } from "@/lib/publishers/words";
 import type { Publisher } from "@/lib/types/publisher";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
-import { hubWaiting, journeyListed, launchJourneyListed, planListed, REVIEW_IDS } from "./ids";
+import { hubWaiting, journeyListed, launchJourneyListed, planListed, REVIEW_IDS, unwrittenPosts } from "./ids";
 import { canAddPeople, isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_FIELDS_ACTION } from "@/lib/audience/fieldSuggestions";
 import { NEW_PERSON_ACTION } from "@/lib/audience/personDrafts";
@@ -526,15 +526,17 @@ export function agentInviteWaveItem(
 /** A content plan Vizzy drafted that nobody has approved any of yet (nav v2 phase 4). */
 export function agentContentPlanItem(
   workspace: { id: string; name: string },
-  plan: Pick<ContentPlan, "id" | "name" | "graph" | "status" | "authoredBy">,
+  plan: Pick<ContentPlan, "id" | "name" | "graph" | "status" | "authoredBy"> & Partial<Pick<ContentPlan, "autopilot">>,
 ): ReviewItem | null {
   if (!planListed(plan)) return null;
   const hubWritten = plan.graph?.nodes?.some((n) => n.type === "hub" && n.status === "generated");
+  const unwritten = unwrittenPosts(plan);
+  const failed = unwritten === 1 ? " · 1 post wasn't written: open it and press Generate" : unwritten ? ` · ${unwritten} posts weren't written: open it and press Generate on each` : "";
   return {
     id: REVIEW_IDS.contentPlan(workspace.id, plan.id),
     kind: "agent_draft",
     title: `“${plan.name}”`,
-    detail: `${workspace.name} · content plan drafted by Vizzy${hubWritten ? " · approve the hub to continue" : ""}`,
+    detail: `${workspace.name} · content plan drafted by Vizzy${failed}${hubWritten ? " · approve the hub to continue" : ""}`,
     href: `/admin/workspace/${workspace.id}/create/${plan.id}`,
     action: "Open",
   };

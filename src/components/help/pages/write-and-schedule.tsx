@@ -340,7 +340,7 @@ export default function WriteAndScheduleHelp({
             Before a blog article is written, YouGrow plans it. <strong>{OUTLINE_TITLE}</strong> on the blog hub&apos;s{" "}
             <strong>Brief</strong> says what the article argues, its format, such as a comparison or a how to, and its sections
             in order. Under each section you see what backs it: your sources, your own proof or what your team has seen.{" "}
-            <strong>Missing figure</strong> marks a claim that has no number behind it yet, and{" "}
+            <strong>Missing figure</strong> marks a claim that needs a number and has none behind it, and{" "}
             <strong>Would make it stronger</strong> lists the figures worth adding. The article doesn&apos;t
             wait for them.
           </P>

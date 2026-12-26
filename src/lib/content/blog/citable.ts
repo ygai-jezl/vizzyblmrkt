@@ -7,7 +7,7 @@ import { EMPTY_BLOG_BRIEF, hostOf, normalizeUrl, ownHosts, usableSources } from 
 import type { ArticleMap } from "./articleMap";
 import { avoidedUses, countName, mentionsName } from "./names";
 import { aiTellsIn } from "@/lib/content/writingRules";
-import { focusedBrief, isChoosingQuestion, isSloganLabel } from "./focus";
+import { focusedBrief, isChoosingHeading, isChoosingQuestion, isSloganLabel } from "./focus";
 import { isBlogDatesUiEnabled } from "@/lib/brandMap/flags";
 import { hasAsciiTable } from "./asciiTables";
 import { fold } from "@/lib/brandMap/changes";
@@ -107,8 +107,6 @@ const EXPERIENCE =
 /** A section about where it goes wrong. */
 const WRONG =
   /\b(mistakes?|pitfalls?|go(?:es)? wrong|trade-?offs?|when not to|downsides?|limits?|limitations?|what to avoid|risks?|myths?)\b/i;
-/** A title that is about choosing a product, and a heading that is. */
-const CHOOSING_HEADING = /\b(alternatives?|competitors?|vs\.?|versus|top \d+|best (?:\w+ )?(?:tools?|platforms?|software|apps?))\b/i;
 /** A box the editorial shape leaves out. */
 const BOX_LABEL = /^(key\s+(facts|numbers|stats)|tl\s*;?\s*dr|(the\s+)?(direct|quick|short)\s+answer|answer|in\s+short)\b/i;
 
@@ -206,7 +204,7 @@ function voiceItems(markdown: string, o: ArticleOutline, brief: BlogBrief, map: 
     "Give one section to where it goes wrong: the common mistakes, the trade-offs, or when not to do it.",
   );
 
-  const offTopic = o.title && !isChoosingQuestion(o.title) ? o.sections.find((sec) => CHOOSING_HEADING.test(sec.heading)) : undefined;
+  const offTopic = o.title && !isChoosingQuestion(o.title) ? o.sections.find((sec) => isChoosingHeading(sec.heading)) : undefined;
   add(
     "v_focus",
     "Stays on its question",

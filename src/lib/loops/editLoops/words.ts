@@ -35,6 +35,9 @@ export function shortDate(iso: string): string {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 }
 
+/** A scope with nothing learned yet whose changed drafts couldn't be read, so there is no count to show. */
+export const unreadLine = (facts: Pick<EditLoopFacts, "drafts">): string => `The ${facts.drafts} you changed couldn't be read just now. Reload the page to try again.`;
+
 /** Edit's refusal when the rules are too many or too long. */
 export const rulesShapeMessage = (limits: Pick<EditLoopLimits, "items" | "chars">): string => `These rules can't be saved: keep to ${limits.items} rules of ${limits.chars} characters at most.`;
 

@@ -17,6 +17,10 @@ export interface PromptTemplate {
   template: string;
 }
 
+/** A source is quoted in its authors' words, so its "we" must never read as the brand's (the outline and both article writers). */
+const THEIR_WE =
+  "A source's own \"we\", \"our\" or \"us\" means the people who wrote it, never [[brand_name]]. Say who found it, by the publisher's name in its citation, so nobody reads someone else's work as the brand's own.";
+
 /**
  * The rules both learning prompts end with, `loops.edit_learnings` and `loops.choice_learnings`
  * (Work tasks 55 and 54), so what keeps a learning honest is written once: evidence from at least
@@ -497,7 +501,7 @@ FACT: <the sentence> | <the number of the passage it came from>`,
   },
   "content.blog_outline": {
     id: "content.blog_outline",
-    version: 1,
+    version: 2,
     description:
       "Create pillar: plan a blog article before it is written (CREATE_BLOG_OUTLINE_ENABLED): the question it argues and its answer in a sentence, the format that fits, a claim per section with the brief's own material behind it, and the figures that would make it stronger. The writer then writes from it.",
     template: `Plan ONE blog article for the brand "[[brand_name]]" before it is written. You decide what it argues and in what order. A writer follows your outline later, so don't write the article.
@@ -522,17 +526,18 @@ Decide:
 - answer: its answer in one sentence. Make it a claim someone could disagree with, not a description of the subject.
 - format: the one that serves that question best:
 [[formats]][[format_hint]]
-- sections: [[sections]]. They run in the order a reader needs them, and each one moves the argument on. Leave out any opening, takeaways, FAQ, closing or sources section: the writer adds those. For each:
+- sections: [[sections]]. They run in the order a reader needs them, and each one moves the argument on. Leave out any opening, takeaways, FAQ, closing or sources section: the writer adds those.[[stay_on_question]] For each:
   - heading: a question where that reads naturally, else a short plain phrase.
   - claim: one sentence saying what the section argues, not what it is about.
   - evidence: the numbers of the material that backs the claim ("S1", "P1", "N1"), strongest first, 4 at most. Only what really bears on it: [] is an honest answer.
-  - missing: the one figure that would back the claim and isn't in the material, or "".
+  - missing: the one figure the claim needs and has none of. "" when the material you named for it already holds a number, or when the claim stands without one: most do.
 - missing: up to 3 figures that would make the whole article stronger and that only this brand could know, from its own data, customers or work. Say what to measure, in a few words each. [] when nothing would.
 
 Rules:
 - Put the brand's own proof and what its team has seen where they carry the argument: a reader can find a cited source anywhere, and those only here.
 - Never make up a fact, a number, a customer or a result. Write a number only when it is in the material you name for that section, exactly as it is there.
 - Say nothing about another company that the material doesn't.
+- ${THEIR_WE}
 - Plain, concrete words, the ones a reader would use. Each line is one sentence, at most 200 characters.
 - ${NO_DASHES}
 
@@ -543,7 +548,7 @@ Return ONLY JSON:
   },
   "content.blog_draft": {
     id: "content.blog_draft",
-    version: 6,
+    version: 7,
     description:
       "Create pillar — write a blog hub to the CITABLE structure (answer-first, sourced, block-structured) from its brief, following its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one.",
     template: `Write ONE finished blog article for the brand "[[brand_name]]" — one that AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) can retrieve, quote and cite, and that a buyer can act on. It should need only a light edit before publishing.
@@ -602,7 +607,7 @@ RULES
 - The brand's own product: its features, plans, what each plan includes, limits, integrations, customers and results are ONLY what the reference material states. Never fill in how something works, what a plan contains or who uses it.
 - A fact from the brand's own material is cited by linking the page it came from (the address on its "Source:" line), when that page is one of your own pages above.
 - A proof point (a customer result, a headline number) appears at most twice: once in the Key facts box and once where it bears on a section's point.
-- Citing a source: write the citation exactly as it is given above, straight after the sentence it supports. Cite a source only for what it says, and keep its own wording for what the number measures — never re-word a statistic into a different claim. Use each source where it is relevant: in the Key facts box, and at most once more in the body.
+- Citing a source: write the citation exactly as it is given above, straight after the sentence it supports. Cite a source only for what it says, and keep its own wording for what the number measures — never re-word a statistic into a different claim. Use each source where it is relevant: in the Key facts box, and at most once more in the body. ${THEIR_WE}
 - Other companies and products: say about them only what the material or a source says. Where the material says nothing, name them and move on — build that section on the criteria a buyer should compare, and on what the brand's own material says about the brand. Never give another company a table row or a list item of attributes the material does not state; compare approaches or criteria instead.
 - No quality claims the material does not make ("accurate", "leading", "best", "fastest", "#1", "most").
 - Links: use ONLY the URLs in the two lists above, as Markdown links, copied exactly. Never write any other URL. An empty list means no links of that kind.
@@ -626,7 +631,7 @@ SLUG: <lowercase-words-joined-by-hyphens>
   },
   "content.blog_draft_editorial": {
     id: "content.blog_draft_editorial",
-    version: 5,
+    version: 6,
     description:
       "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes, and its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one.",
     template: `Write ONE finished blog article for the brand "[[brand_name]]". It should read as if someone who does this work for a living wrote it for a reader who does too: plain, specific and confident, with a point of view. AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) must still find the answer and be able to quote it, so the answer comes first and every section opens by answering its heading. It should need only a light edit before publishing.
@@ -685,7 +690,7 @@ THE BRAND
 RULES
 - Facts: every number, date, price, percentage, customer name and quotation must come from the reference material, the proof, the brand's notes or a source above. If the fact you want is not there, make the point without the figure: a question that asks for a benchmark gets an honest "there is no published figure" and what to measure instead. Never estimate, round differently, or invent a statistic, a study, a quotation, a customer or a URL. Never state a figure measured two or more years before today's date, even when the material holds one: use a newer figure from the material, or make the point without it.
 - The brand's own product: its features, plans, what each plan includes, limits, integrations, customers and results are ONLY what the reference material states. Never fill in how something works, what a plan contains or who uses it.
-- Citing a source: write the citation exactly as it is given above, straight after the sentence it supports. Cite a source only where it backs the point being made, and leave out any that doesn't: one source that fits beats three dragged in. Cite it only for what it says, and keep its own wording for what the number measures; never re-word a statistic into a different claim. Use each source at most twice.
+- Citing a source: write the citation exactly as it is given above, straight after the sentence it supports. Cite a source only where it backs the point being made, and leave out any that doesn't: one source that fits beats three dragged in. Cite it only for what it says, and keep its own wording for what the number measures; never re-word a statistic into a different claim. Use each source at most twice. ${THEIR_WE}
 - Other companies and products: say about them only what the material or a source says. Where the material says nothing, compare approaches or criteria instead. Never give another company a table row or a list item of attributes the material does not state.
 - No quality claims the material does not make ("accurate", "leading", "best", "fastest", "#1", "most").
 - Links: use ONLY the URLs in the two lists above, as Markdown links, copied exactly. Never write any other URL. An empty list means no links of that kind.
@@ -935,14 +940,14 @@ Return the WHOLE revised article in the same format as before (META_TITLE, META_
   },
   "content.blog_fact_check": {
     id: "content.blog_fact_check",
-    version: 1,
+    version: 2,
     description:
       "Create pillar — fact-check a blog hub against the brand's own material and its checked sources; return exact sentence-level corrections.",
     template: `You are the fact checker for a blog article published by the brand "[[brand_name]]". Today is [[today]]. Compare the ARTICLE with the MATERIAL its writer was given, and find every statement the material does not support.
 
 Check ONLY these kinds of statement:
 1. Anything said about [[brand_name]] or its product — features, how it works, plans and what each includes, prices, limits, integrations, customers, results.
-2. Anything said about another named company, product or person.
+2. Anything said about another named company, product or person, and any finding of a source told as [[brand_name]]'s own ("we found", "our study" for work someone else did). NEW then says who found it, by the publisher's name in its citation.
 3. Any number, date, price or percentage. These figures were already found to be missing from the material, so each sentence holding one must change: [[unsupported_figures]]
 4. Any quotation, and any claim of quality the material does not make ("accurate", "leading", "best", "fastest", "most", "#1").[[experience_check]]
 
@@ -953,7 +958,9 @@ Do NOT flag:
 
 A statement is supported only if the material says it. Something merely plausible is NOT supported. A different wording of what the material says IS supported.
 
-For each unsupported statement return a pair of lines:
+Return at most [[max]] corrections, the ones that matter most first: a wrong figure or a wrong claim about a company before a matter of wording.
+
+For each unsupported statement return these lines:
 OLD: <the sentence, table row or list item copied from the article EXACTLY, character for character, including its Markdown>
 NEW: <the same text rewritten to say only what the material supports — keep its Markdown shape and any link it has — or the single word DELETE if nothing true is left>
 WHY: <five words or fewer>

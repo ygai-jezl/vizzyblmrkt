@@ -85,6 +85,12 @@ import type { IssueGap } from "@/lib/newsletter/gaps";
 
 const HUB_EXCERPT_CHARS = 6000;
 const MAX_BODY_CHARS = 20000;
+/**
+ * How long the model may think before it writes a post, a teaser or a promo, in tokens. Uncapped,
+ * one took over a minute, longer than the autopilot gives it. A hub of another kind (a newsletter)
+ * is a whole piece and stays uncapped.
+ */
+export const POST_THINKING_BUDGET = 1024;
 
 export interface GenerateNodeInput {
   ctx: TenantContext;
@@ -641,9 +647,10 @@ export async function generateNode(
   }
 
   const written = await inBrandLanguage(prompt, usage);
+  const thinking = node.type === "hub" ? {} : { thinkingBudget: POST_THINKING_BUDGET };
   const raw = input.deadlineMs
-    ? await generateTextWithDeadline(written, { timeoutMs: Math.max(1_000, input.deadlineMs - Date.now() - 3_000), usage })
-    : await generateText(written, { usage });
+    ? await generateTextWithDeadline(written, { timeoutMs: Math.max(1_000, input.deadlineMs - Date.now() - 3_000), ...thinking, usage })
+    : await generateText(written, { ...thinking, usage });
   const drafted = coerceBody(raw);
   if (!drafted) {
     return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };

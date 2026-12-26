@@ -1227,6 +1227,11 @@ function WorkLearned() {
           coding agent&apos;s suggestions and the weekly retro&apos;s never do.
         </li>
         <li>
+          Everyone in the brand can read the rules, so Vizzy learns only from tasks and notes everyone in the brand sees. With more
+          than one brand, one for the whole business or for another brand teaches it nothing. A task you move there later, or
+          delete, teaches it nothing more. If a rule it already taught should go too, use Edit or Forget on the card.
+        </li>
+        <li>
           Before anything is learned, YouGrow takes out people&apos;s names, your team&apos;s too, and links, email addresses,
           handles, phone numbers and figures. The names on your brand map stay, whole. A rule that still holds another name is left
           out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one carries a detail it

@@ -13,6 +13,7 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isAddPersonEnabled } from "@/lib/audience/peopleFlags";
 import { isConnectorsSharingEnabled } from "@/lib/connectors/flags";
+import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -257,6 +258,12 @@ export default function PlanAndUsageHelp({
           </UL>
           <P>What each action costs, in AI credits:</P>
           <Pairs head={["Action", "AI credits"]} rows={CREDIT_ACTIONS.map((a) => [a.label, a.note ? `${a.credits}, ${a.note}` : String(a.credits)])} />
+          {isAutopilotEnabled() ? (
+            <P>
+              An autopilot article covers the article and its posts. When a post couldn&apos;t be written, it counts as a blog
+              article instead, and each post you then generate counts on its own.
+            </P>
+          ) : null}
           <P>{FREE_SUMMARY}</P>
           {PRICES_PROVISIONAL ? <P>{PROVISIONAL_NOTE}</P> : null}
           <P>

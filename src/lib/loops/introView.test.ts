@@ -123,6 +123,19 @@ describe("introLearnedView", () => {
     expect(tried.pendingLine).toBe("Vizzy read the 2 intros you changed and learned nothing from them this time. It tries again once your team changes another intro.");
   });
 
+  it("says when the changed intros couldn't be read, rather than counting none", async () => {
+    await world();
+    const real = db.collection.bind(db);
+    const down = vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "person_messages") throw new Error("down");
+      return real(name);
+    });
+    const [email, linkedin] = (await introLearnedView(admin, { db, now: NOW })).channels;
+    expect(email).toMatchObject({ state: "not_yet", pendingLine: "The intros you changed couldn't be read just now. Reload the page to try again." });
+    expect(linkedin).toMatchObject({ state: "in_use", pendingLine: null });
+    down.mockRestore();
+  });
+
   it("says under each learned rule in how many of the changed intros it showed", async () => {
     await version(1, ["Ask for the deck."], "2027-01-05T09:00:00.000Z");
     await appendPatternVersion(

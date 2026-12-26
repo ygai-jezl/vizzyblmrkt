@@ -122,7 +122,7 @@ describe("reading the model's answer", () => {
       format: "comparison",
       sections: [
         { heading: "Why do cancelled slots stay empty?", claim: "Nobody hears about them in time.", evidence: [{ kind: "source", ref: STUDY }, { kind: "note", ref: "bn_note0001" }], missing: "" },
-        { heading: "Reminders against waiting lists", claim: "Reminders act before the gap, a list after it.", evidence: [{ kind: "source", ref: `${STUDY}?utm_source=x` }, { kind: "proof", ref: textMark(PROOF) }], missing: "Slots filled within a day" },
+        { heading: "Reminders against waiting lists", claim: "Reminders act before the gap, a list after it.", evidence: [{ kind: "source", ref: `${STUDY}?utm_source=x` }, { kind: "proof", ref: textMark(PROOF) }], missing: "" },
       ],
       missing: ["How many cancelled slots you fill within a day"],
       by: "model",
@@ -136,6 +136,37 @@ describe("reading the model's answer", () => {
     expect(o.sections).toHaveLength(9);
     expect(o.sections[0]!.evidence).toEqual([{ kind: "source", ref: STUDY }, { kind: "proof", ref: textMark(PROOF) }]);
     expect(o.sections[1]!.heading).toBe("Section 0");
+  });
+
+  it("says a figure is missing only where nothing behind the claim holds one", () => {
+    const material = numbered(
+      evidenceItems(
+        brief({
+          sources: [
+            { url: STUDY, publisher: "Example Research", fact: "A list filled 62% of slots in a day.", status: "verified" },
+            { url: "https://research.example.org/reminders", publisher: "Example Research", fact: "In 2025 reminders saved few slots.", status: "verified" },
+          ],
+        }),
+        [PROOF],
+      ),
+    );
+    const section = (heading: string, evidence: string[]) => ({ heading, claim: "A claim.", evidence, missing: "Slots filled in a day" });
+    const o = readOutline(answer({ sections: [section("A figure", ["S1"]), section("Only a year", ["S2"]), section("Our own proof", ["N1", "P1"]), section("A note", ["N1"]), section("Nothing", [])] }), { byTag: material.byTag, question: "", at: NOW })!;
+    expect(o.sections.map((s) => [s.heading, s.missing])).toEqual([
+      ["A figure", ""],
+      ["Only a year", "Slots filled in a day"],
+      ["Our own proof", ""],
+      ["A note", "Slots filled in a day"],
+      ["Nothing", "Slots filled in a day"],
+    ]);
+  });
+
+  it("leaves out a section on choosing a product, which the article's own check fails, unless that is the question", () => {
+    const sections = ["Why slots stay empty", "What are the top alternatives to Rivalco?", "How do you compare with competitors' clinics nearby?"].map((heading) => ({ heading, claim: "", evidence: [], missing: "" }));
+    const headings = (question: string, onQuestion: boolean) => readOutline(answer({ question, sections }), { byTag, question: "", at: NOW, onQuestion })?.sections.map((s) => s.heading);
+    expect(headings("How fast do cancelled slots get filled?", true)).toEqual([sections[0]!.heading, sections[2]!.heading]);
+    expect(headings("Which tool should a clinic choose?", true)).toHaveLength(3);
+    expect(headings("How fast do cancelled slots get filled?", false)).toHaveLength(3);
   });
 
   it("reads a format it doesn't know as other, takes the brief's question when it gives none, and no dash as punctuation", () => {
@@ -182,9 +213,15 @@ describe("the prompt", () => {
   it("asks each writer's shape: the editorial one's sections and notes, or the standard one's", async () => {
     const editorial = (await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) })).prompt;
     expect(editorial).toContain("4 to 6 sections");
+    // The checklist's "Stays on its question" is the editorial article's, so only its maker is told.
+    expect(editorial).toContain("The question isn't about choosing a product, so no section is either");
+    const choosing = await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief({ primaryQuestion: "What are the best booking tools for a clinic?" })) });
+    expect(choosing.prompt).not.toContain("so no section is either");
+    expect(choosing.onQuestion).toBe(false);
     vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", "false");
     const standard = (await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) })).prompt;
     expect(standard).toContain("5 to 7 sections");
+    expect(standard).not.toContain("so no section is either");
     expect(standard).not.toContain("A clinic stopped calling");
   });
 

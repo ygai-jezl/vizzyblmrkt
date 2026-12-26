@@ -40,6 +40,8 @@ export interface BoardAnswer {
   reasonOptions: ReasonChoice[];
   columns: BoardColumn[];
   totals: { people: number; quiet: number; nextStepPast: number; capped: boolean };
+  /** For an admin (RAISE_STALE_INTROS_ENABLED): whose intro drafts say a number their deck has changed since. `unchecked`: a deck couldn't be read. */
+  oldNumbers?: { people: string[]; unchecked: boolean };
 }
 
 type Failed = { error?: string };

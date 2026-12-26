@@ -9,6 +9,7 @@ import type { IntroContext } from "@/lib/raise/said/introContext";
 import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
 import { namesFirm } from "@/lib/raise/said/firmWords";
 import { hasWords, messageSummary, sentViews, type SentMessageView } from "@/lib/raise/said/messageView";
+import { checkNumbers } from "@/lib/raise/said/oldNumbers";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
 import { introPanelLine } from "@/lib/loops/introWords";
@@ -25,8 +26,10 @@ import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
  * reload brings it back; I sent it keeps the words sent and lists them under Sent. With
  * RAISE_MESSAGE_HISTORY_ENABLED (`initial.history`) every I sent it is kept, with the channel even
  * when there is no draft, and the list names their first message and each follow-up. With
- * RAISE_INTRO_LEARNING_ENABLED a fresh draft in Vizzy's words says whether it followed what Vizzy
- * learned from the team's intro edits, or was held back to check that learning helps. Admins only.
+ * RAISE_STALE_INTROS_ENABLED the panel names each figure a kept draft still says that its deck has
+ * changed since, until the words change. With RAISE_INTRO_LEARNING_ENABLED a fresh draft in Vizzy's
+ * words says whether it followed what Vizzy learned from the team's intro edits, or was held back to
+ * check that learning helps. Admins only.
  */
 
 type Channel = "email" | "linkedin";
@@ -40,7 +43,7 @@ interface Draft {
   drafted: boolean;
   /** The kept draft's id, which each save names; null when it isn't kept. */
   id: string | null;
-  /** The deck it was written with (a kept draft: the one it opened beside), until another is picked. */
+  /** The deck it was written with (a kept draft that doesn't say: the one it opened beside), until another is picked. */
   deck: string | null;
   /** Intro learning: whether this fresh draft followed the channel's learned rules (absent on a kept draft). */
   learned?: { scope: IntroScope; arm: "learned" | "holdback" | "none"; rules: number };
@@ -78,7 +81,7 @@ function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can:
     warm,
     drafted: k.drafted || k.offered === null,
     id: k.id,
-    deck: c.decks[0]?.id ?? null,
+    deck: (c.decks.find((d) => d.id === k.numbersFrom?.docId) ?? c.decks[0])?.id ?? null,
   };
 }
 
@@ -138,6 +141,10 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   // Route in changed after this draft, so a new one would be written to someone else.
   const otherReader = !!draft && asRead(draft.warm) !== asRead(initial.routeIn);
   const namesOther = !!draft && !!ctx.otherCompany && namesFirm(`${draft.subject}\n${draft.body}`, ctx.otherCompany.named);
+  // The figures this draft still says that its deck has changed since. One just drafted has none: `initial`
+  // holds the draft the page was read with, and its deck as it was then.
+  const from = draft?.id && draft.id === initial.draft?.id ? initial.draft.numbersFrom : undefined;
+  const numbers = draft && from ? checkNumbers(draft, from.numbers, initial.deckNow) : null;
 
   function pickDeck(id: string | null) {
     setPicked(id);
@@ -368,6 +375,15 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ) : null}
           {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.outline}</p> : null}
           {namesOther ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.namesOther(ctx.otherCompany!.shown)}</p> : null}
+          {numbers?.old.length ? (
+            <div className="space-y-0.5 text-xs text-amber-800 dark:text-amber-300">
+              {numbers.old.map((o) => (
+                <p key={`${o.name} ${o.was}`}>{W.oldNumber(o.name, o.was, o.now)}</p>
+              ))}
+              <p>{W.oldNumbersFix}</p>
+            </div>
+          ) : null}
+          {numbers?.unchecked ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.numbersUnchecked}</p> : null}
           {channel === "email" ? (
             <label className="block text-sm">
               <span className="text-xs text-neutral-500">{W.subject}</span>

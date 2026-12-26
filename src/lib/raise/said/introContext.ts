@@ -6,12 +6,13 @@ import { canUseRaiseKit } from "@/lib/raise/docs/adminApi";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
-import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
+import type { Contact, DeckNumber, RaiseIntroDraft } from "@/lib/types/contact";
+import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
 import { canBeTheirFirm } from "./theirFirm";
 import { keptOf } from "./kept";
 import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
+import { deckNumbersNow } from "./oldNumbersRead";
 import { linkedInProfileUrl } from "./links";
 import { typedAtFirm } from "./words";
 
@@ -21,7 +22,8 @@ import { typedAtFirm } from "./words";
  * list or were added at a firm a tool found (the privacy line starts on: they never gave the brand
  * their details), their firm and Route in, the brand's investor decks with fund
  * copies first, and their Deck sent. With RAISE_INTRO_KEEP_ENABLED, also the intro being drafted to
- * them and the intros sent, newest first; with RAISE_MESSAGE_HISTORY_ENABLED, every message recorded
+ * them and the intros sent, newest first, and with RAISE_STALE_INTROS_ENABLED the numbers now on the
+ * deck that draft was written from; with RAISE_MESSAGE_HISTORY_ENABLED, every message recorded
  * with I sent it, the oldest marked as their first. Null for someone who isn't this brand's.
  */
 
@@ -52,6 +54,8 @@ export interface IntroContext {
   complete: boolean;
   /** The draft kept for them (null when none, or keeping is off). */
   draft: Omit<RaiseIntroDraft, "made"> | null;
+  /** The numbers now on the deck the draft was written from (RAISE_STALE_INTROS_ENABLED); null when that deck can't be read, or the draft kept none. */
+  deckNow: DeckNumber[] | null;
   /** The messages sent to them, newest first (none while keeping is off). */
   sent: SentMessageView[];
 }
@@ -84,8 +88,11 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const kept = keep ? keptOf(person as Pick<Contact, "raiseIntro">) : { draft: null, sent: [] };
   const read = history ? await readMessages(ctx, personId, { db: deps.db, contact: person as Pick<Contact, "raiseIntro" | "raiseMessages"> }).catch(() => null) : null;
   const sent = read ? sentViews(read.messages, read.complete) : sentViews([...kept.sent].reverse(), false);
-  // The draft's loop stamp stays on the server.
-  const draft = kept.draft ? (({ made: _made, ...d }) => d)(kept.draft) : null;
+  // The draft's loop stamp stays on the server, and so do the numbers it was written from while the check is off.
+  const stale = isStaleIntrosEnabled();
+  const draft = kept.draft ? (({ made: _made, numbersFrom, ...d }) => ({ ...d, ...(stale && numbersFrom ? { numbersFrom } : {}) }))(kept.draft) : null;
+  const from = draft?.numbersFrom;
+  const deckNow = from ? await deckNumbersNow(ctx, from, deps, docs.find((d) => d.id === from.docId)?.version) : null;
   return {
     personId,
     firstName: str(person.firstName),
@@ -105,6 +112,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     history,
     complete: read?.complete ?? false,
     draft,
+    deckNow,
     sent,
   };
 }

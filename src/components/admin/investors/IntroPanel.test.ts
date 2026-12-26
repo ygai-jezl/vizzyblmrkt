@@ -33,6 +33,7 @@ const JO: IntroContext = {
   history: false,
   complete: false,
   draft: null,
+  deckNow: null,
   sent: [],
 };
 const MOVED: IntroContext = { ...JO, firm: "Northlight Partners", company: null, otherCompany: { shown: "Teal Ventures", named: "Teal Ventures" } };
@@ -280,5 +281,54 @@ describe("the deck I sent it records", () => {
     await press(INTRO_WORDS.sentIt);
     await press(INTRO_WORDS.redraft);
     expect(named()).toEqual([["intro", OTHER.id], ["sent", THEIRS.id], ["intro", THEIRS.id]]);
+  });
+});
+
+describe("a draft written before the deck's numbers changed", () => {
+  const WAITLIST = { id: "mb_waitlist", name: "People on the waitlist", display: "1,100" };
+  const from = { docId: MAIN.id, n: 1, numbers: [WAITLIST] };
+  const old = INTRO_WORDS.oldNumber("People on the waitlist", "1,100", "1,240");
+  const STALE: IntroContext = { ...JO, keep: true, draft: { ...kept("Hi Jo, 1,100 people are waiting."), numbersFrom: from }, deckNow: [{ ...WAITLIST, display: "1,240" }] };
+  const type = (value: string) =>
+    act(async () => {
+      const box = host.querySelector("textarea")!;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("says which number is old and what the deck says now, until the words change", async () => {
+    await open(STALE);
+    expect(host.textContent).toContain(old);
+    expect(host.textContent).toContain(INTRO_WORDS.oldNumbersFix);
+    await type("Hi Jo, 1,240 people are waiting.");
+    expect(host.textContent).not.toContain(old);
+    expect(host.textContent).not.toContain(INTRO_WORDS.oldNumbersFix);
+    await type("Hi Jo, 1,100 people are waiting.");
+    expect(host.textContent).toContain(old);
+  });
+
+  it("goes once it is drafted again, before the page is read again", async () => {
+    await open(STALE);
+    await press(INTRO_WORDS.redraft);
+    expect(host.querySelector("textarea")!.value).toBe("Hi Jo, 188 clinics use Acme.");
+    expect(host.textContent).not.toContain(old);
+  });
+
+  it("says nothing while the deck is as it was, and that the numbers weren't checked when it can't be read", async () => {
+    await open({ ...STALE, deckNow: [WAITLIST] });
+    expect(host.textContent).not.toContain(INTRO_WORDS.oldNumbersFix);
+    expect(host.textContent).not.toContain(INTRO_WORDS.numbersUnchecked);
+    await open({ ...STALE, deckNow: null });
+    expect(host.textContent).toContain(INTRO_WORDS.numbersUnchecked);
+    // One kept before its numbers were has nothing to check.
+    await open({ ...STALE, draft: kept("Hi Jo, 1,100 people are waiting."), deckNow: null });
+    expect(host.textContent).not.toContain(INTRO_WORDS.numbersUnchecked);
+  });
+
+  it("opens beside the deck it was written from, and I sent it records that one", async () => {
+    await open({ ...STALE, decks: [THEIRS, MAIN] });
+    expect(host.querySelector("select")!.value).toBe(MAIN.id);
+    await press(INTRO_WORDS.sentIt);
+    expect(sent.at(-1)).toMatchObject({ to: "sent", body: { docId: MAIN.id } });
   });
 });

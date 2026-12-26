@@ -14,6 +14,7 @@ import {
   createWorkTask,
   deleteWorkTask,
   eraseOrganisationWork,
+  findWorkLogRow,
   findWorkTask,
   findWorkTaskByRef,
   getWorkTask,
@@ -403,6 +404,37 @@ describe("the list across regions", () => {
     expect((await findWorkTaskByRef(OTHER_ORG, 1, stores)).task?.title).toBe("Fernhill's");
     const down = { regionDb: by(failingFirestore(eu, { collections: [WORK_TASKS] }), us, asia) };
     expect(await findWorkTaskByRef(ORG, 2, down)).toEqual({ task: null, unanswered: ["eu"] });
+  });
+
+  it("reads the region a row is likely in first, and the others only when it isn't there", async () => {
+    const { b } = await seed();
+    const { rows } = await listTaskLog(ORG, "eu", b.id, {}, stores);
+    const read: Region[] = [];
+    const counted: WorkStores = { regionDb: (r) => (read.push(r), by(eu, us, asia)(r)) };
+    const finds: Array<[string, (near: Region) => Promise<string | undefined>]> = [
+      [b.id, async (near) => (await findWorkTask(ORG, b.id, counted, near)).task?.id],
+      [rows[0]!.id, async (near) => (await findWorkLogRow(ORG, rows[0]!.id, counted, near)).row?.id],
+    ];
+    for (const [id, find] of finds) {
+      read.length = 0;
+      expect(await find("eu")).toBe(id);
+      expect(read).toEqual(["eu"]);
+      expect(await find("us")).toBe(id);
+      expect(read.slice(1)).toEqual(["us", "eu", "asia"]);
+      // One this copy doesn't have is no place to look first.
+      expect(await find("moon" as Region)).toBe(id);
+      expect(read.slice(4)).toEqual(["us", "eu", "asia"]);
+    }
+    // The likely region is down: the others are still read, and it is named when the row isn't there.
+    const down: WorkStores = { regionDb: by(failingFirestore(eu, { collections: [WORK_TASKS] }), us, asia) };
+    expect(await findWorkTask(ORG, b.id, down, "eu")).toEqual({ task: null, unanswered: ["eu"], unreadable: false });
+  });
+
+  it("never takes a task it can't read for one that is gone, and says that is why", async () => {
+    us.seed(WORK_TASKS, "wt_zzzzzzzzzzzzzzzzzzzz", { organisationId: ORG, open: true, closedAt: null, title: 42 });
+    for (const near of [undefined, "us", "eu"] as const) expect(await findWorkTask(ORG, "wt_zzzzzzzzzzzzzzzzzzzz", stores, near), near).toEqual({ task: null, unanswered: ["us"], unreadable: true });
+    // Another organisation's is only not theirs.
+    expect(await findWorkTask(OTHER_ORG, "wt_zzzzzzzzzzzzzzzzzzzz", stores)).toEqual({ task: null, unanswered: [], unreadable: false });
   });
 
   it("counts the organisation's tasks in every region, for the 5,000 cap", async () => {

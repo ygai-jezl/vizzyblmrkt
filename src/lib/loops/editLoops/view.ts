@@ -9,7 +9,7 @@ import { newestRead } from "../verdictWords";
 import type { EditLoopKey } from "./facts";
 import { rulesOf, wordsRemoved } from "./rules";
 import type { EditLoop } from "./types";
-import { pendingLine as pendingWords, seenLine, triedLine, versionLine as versionWords } from "./words";
+import { pendingLine as pendingWords, seenLine, triedLine, unreadLine, versionLine as versionWords } from "./words";
 
 /**
  * What an edit loop learned (Work task 32, piece 2; Work task 55): the card each loop shows, one
@@ -31,7 +31,7 @@ export interface EditScopeView {
   /** For each rule, in how many of the changed drafts it showed, or null when not counted (set by your team, or learned before counts). */
   seen: Array<string | null>;
   checkLine: string | null;
-  /** With nothing learned yet: how far it is from learning. */
+  /** With nothing learned yet: how far it is from learning, or that its drafts couldn't be read. */
   pendingLine: string | null;
   /** A worse read with no Go back card to answer it (a copy without Review, or the attention rule): Keep or Go back here. */
   notice: { title: string; detail: string } | null;
@@ -79,14 +79,16 @@ async function scopeView(
   let pendingLine: string | null = null;
   if (!has) {
     const excluded = new Set(versions.flatMap((r) => r.excludedEvidence ?? []));
-    const pairs = (await loop.readPairs(ctx, scope, deps.db).catch(() => [])).filter((p) => !excluded.has(p.id) && loop.changedEnough(p));
+    const found = await loop.readPairs(ctx, scope, deps.db).catch(() => null);
+    const pairs = (found ?? []).filter((p) => !excluded.has(p.id) && loop.changedEnough(p));
     const gate = gateOf(scope, pointer, false, pairs, new Set(), now);
     // The learner read these same drafts and learned nothing (its tried key, on the lane): it waits for another changed draft.
     // It reads the learner's key only when a run would be due, and the learner keys the pairs its
     // cleaning kept, so a pair it dropped (a person erased since) shows the next run line instead.
     const sent = pairs.slice(0, LOOP_RULES.editPairs);
     const tried = "open" in gate ? await triedOf(scope) : undefined;
-    pendingLine = tried && tried === pairsKey(sent.map((p) => p.id)) ? triedLine(loop, sent.length) : pendingWords(loop, pairs.length, LOOP_RULES.editsFloor, "open" in gate);
+    if (!found) pendingLine = unreadLine(loop);
+    else pendingLine = tried && tried === pairsKey(sent.map((p) => p.id)) ? triedLine(loop, sent.length) : pendingWords(loop, pairs.length, LOOP_RULES.editsFloor, "open" in gate);
   }
 
   const kept = pointer?.keptAt ? Math.max(pointer.keptLook ?? -1, totals.success ? (totals.data.card?.look ?? -1) : -1) : -1;

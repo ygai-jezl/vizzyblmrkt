@@ -8,7 +8,8 @@ import type { DraftPart } from "@/lib/types/aiDraft";
 import { fitPairs, keepDraft, pairDraft, readDraft, RECORD_BYTES } from "./keep";
 
 // Keeping an AI draft and pairing it with the team's version (AI_DRAFTS_KEPT_ENABLED, Work task 56).
-// A made up brand; the clock is moved by hand.
+// A made up brand; the clock is moved by hand. Counting reads the real clock, so that one is stopped
+// in the same week as every date here.
 
 const TENANT = "ten_lumen";
 const person: TenantContext = { tenantId: TENANT, region: "us", source: "idtoken", userId: "uid_1", role: "admin" };
@@ -24,12 +25,16 @@ const deps = () => ({ db, now: () => now });
 const cell = (kind: string) => (sumWeek(db, TENANT, loopWeekOf(now)) as { c?: Record<string, Record<string, unknown>> }).c?.[kind]?.[kind];
 
 beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-12-22T09:00:00.000Z"), toFake: ["Date"] });
   vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "true");
   vi.stubEnv("LOOPS_ENABLED", "true");
   db = new FakeFirestore();
   now = new Date("2026-12-22T09:00:00.000Z");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 describe("keepDraft", () => {
   it("keeps the AI's version with who made it and its stamp, in the brand's store", async () => {

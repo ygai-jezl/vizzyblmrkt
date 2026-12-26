@@ -217,8 +217,8 @@ describe("where each plan entry stands", () => {
 
   it("keeps a skip for 30 days and a combine marked done for good", async () => {
     const db = await seeded();
-    await addLearned(A, { kind: "skipped_pick", text: "Is running bad for my knees after 50?", questionId: "q_aaaaaa03", from: "person" }, { db });
-    await addLearned(A, { kind: "skipped_pick", text: "Runner's knee recovery", reason: COMBINED_REASON, questionId: "combine:q_aaaaaa01", from: "person" }, { db });
+    await addLearned(A, { kind: "skipped_pick", text: "Is running bad for my knees after 50?", questionId: "q_aaaaaa03", from: "person" }, { db, now: () => NOW });
+    await addLearned(A, { kind: "skipped_pick", text: "Runner's knee recovery", reason: COMBINED_REASON, questionId: "combine:q_aaaaaa01", from: "person" }, { db, now: () => NOW });
     expect(statusOf(await entriesNow(A, PLAN, PLAN.roadmap, { db, now: () => NOW }))).toMatchObject({ slt_aaaaaa01: "combined", slt_aaaaaa02: "skipped" });
     const later = () => new Date(NOW.getTime() + 40 * 86_400_000);
     expect(statusOf(await entriesNow(A, PLAN, PLAN.roadmap, { db, now: later }))).toMatchObject({ slt_aaaaaa01: "combined", slt_aaaaaa02: "to_write" });

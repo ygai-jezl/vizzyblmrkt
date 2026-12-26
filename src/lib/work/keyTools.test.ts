@@ -102,7 +102,7 @@ describe("the tools a key sees", () => {
 
 describe("whoami", () => {
   it("says who the key is, what it sees, and what it may and never does, with the note", async () => {
-    const call = await keyCall(w, PEOPLE.nina);
+    const call = await keyCall(w, PEOPLE.nina, { key: { expiresAt: "2027-02-18T09:00:00.000Z" } });
     const b = ok(await run(call, "whoami"));
     expect(b).toMatchObject({
       key: { name: "Laptop", app: "Claude Code", access: "Read and write back", expires: "18 Feb 2027", endsWith: call.key.hint },

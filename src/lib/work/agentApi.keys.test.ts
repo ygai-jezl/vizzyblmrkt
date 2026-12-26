@@ -42,7 +42,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("get_work with Work keys on", () => {
   it("names a coding agent by its key, gives each task's next, and the person's own keys", async () => {
-    const call = await keyCall(w, PEOPLE.nina);
+    const call = await keyCall(w, PEOPLE.nina, { key: { expiresAt: "2027-02-18T09:00:00.000Z" } });
     await runKeyTool(call, "add_log_entry", { workstream: "Export notes", note: "Saved plan v1", ref: t.ref });
     const b = await body({});
     expect(b.log.entries).toEqual([expect.objectContaining({ quoted: { workstream: "Export notes", note: "Saved plan v1" }, by: { kind: "coding_agent", keyId: call.key.id, name: "Claude Code, with nina's key" } })]);

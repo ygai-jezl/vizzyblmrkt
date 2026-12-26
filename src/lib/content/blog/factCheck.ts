@@ -38,7 +38,11 @@ import { OTHER_DATE_LINE } from "./labels";
  * and the figure check — a correction can't smuggle in a link or a number of its own.
  */
 
+/** Asked of the checker and kept by code: a long list is what made a check run out of time. */
 const MAX_CORRECTIONS = 12;
+
+/** A person waits this long at most. A long article's check has taken more than 75 seconds. */
+export const FACT_CHECK_MS = 110_000;
 
 export interface FactCheckInput {
   plan: ContentPlan;
@@ -199,10 +203,11 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
       today: now.toISOString().slice(0, 10),
       unsupported_figures: figuresBefore.length ? figuresBefore.slice(0, 20).join(", ") : "(none)",
       experience_check: editorial ? EXPERIENCE_CHECK : "",
+      max: String(MAX_CORRECTIONS),
       material,
       article: copy.replace(/<\/?\s*(material|article)\s*>/gi, " "),
     }), input.usage),
-    { timeoutMs: input.timeoutMs ?? 75_000, temperature: 0, thinkingBudget: blogCheckerThinkingBudget(), usage: input.usage },
+    { timeoutMs: input.timeoutMs ?? FACT_CHECK_MS, temperature: 0, thinkingBudget: blogCheckerThinkingBudget(), usage: input.usage },
   ).catch(() => null);
   if (raw === null) return { body: node.body, meta: current, corrected: 0, checked: false };
 

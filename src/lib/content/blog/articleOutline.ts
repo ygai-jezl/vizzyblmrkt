@@ -19,8 +19,9 @@ import { writerMapBlock, type ArticleMap } from "./articleMap";
 import { briefOf, formatEntities, formatQuestions, textKey } from "./brief";
 import { pressBlock, theirBarBlock, theirPointsBlock } from "./draft";
 import { blogOutlineThinkingBudget, isBlogEditorialEnabled, isBlogOutlineEnabled } from "./flags";
-import { focusedBrief } from "./focus";
-import { evidenceItems, FORMAT_MEANS, keptEvidence, type EvidenceItem } from "./outlineEvidence";
+import { articleFigures } from "./figures";
+import { focusedBrief, isChoosingHeading, isChoosingQuestion } from "./focus";
+import { evidenceItems, evidenceKey, FORMAT_MEANS, keptEvidence, type EvidenceItem } from "./outlineEvidence";
 import { refreshAnswers } from "./seen";
 
 /**
@@ -108,6 +109,9 @@ function line(v: unknown, max: number): string {
   return (word > max / 2 ? head.slice(0, word) : head).trimEnd();
 }
 
+/** Whether a text states a figure, as an article's are read; a year on its own only dates a thing. */
+const statesFigure = (text: string) => articleFigures(text).some((f) => !/^(19|20)\d\d$/.test(f.display));
+
 const RawSchema = z.object({
   question: z.unknown(),
   answer: z.unknown(),
@@ -118,31 +122,39 @@ const RawSchema = z.object({
 
 /**
  * The model's answer as an outline, or null. Code decides what stands: a format outside the list is
- * Other, a row it was never given is dropped, a heading said twice is kept once, sections past 9 go,
- * and with fewer than 2 left there is no outline.
+ * Other, a row it was never given is dropped, a heading said twice is kept once, a section with a
+ * figure behind it is missing none, sections past 9 go, and with fewer than 2 left there is no
+ * outline. `onQuestion`: neither writer nor checklist lets a section stray into choosing a product,
+ * so one that does goes too, unless the question it settled on is about choosing.
  */
-export function readOutline(raw: string | null, args: { byTag: ReadonlyMap<string, EvidenceItem>; question: string; at: string }): BlogOutline | null {
+export function readOutline(raw: string | null, args: { byTag: ReadonlyMap<string, EvidenceItem>; question: string; at: string; onQuestion?: boolean }): BlogOutline | null {
   const parsed = RawSchema.safeParse(raw ? parseFirstJson(raw) : null);
   if (!parsed.success) return null;
   const items = [...args.byTag.values()];
+  const textOf = new Map<string, string[]>();
+  for (const item of items) textOf.set(evidenceKey(item), [...(textOf.get(evidenceKey(item)) ?? []), item.text]);
+  const question = line(parsed.data.question, 300) || args.question.slice(0, 300);
+  const noChoosing = Boolean(args.onQuestion) && !isChoosingQuestion(question);
   const headings = new Set<string>();
   const sections = parsed.data.sections.flatMap((s) => {
     if (!s || typeof s !== "object") return [];
     const row = s as { heading?: unknown; claim?: unknown; evidence?: unknown; missing?: unknown };
     const heading = line(row.heading, 120).replace(/^#+\s*/, "");
     const key = textKey(heading);
-    if (!key || headings.has(key)) return [];
+    if (!key || headings.has(key) || (noChoosing && isChoosingHeading(heading))) return [];
     headings.add(key);
     const tags = Array.isArray(row.evidence) ? row.evidence.flatMap((t) => (typeof t === "string" ? (t.toUpperCase().match(/\b[SPN]\d{1,2}\b/g) ?? []) : [])) : [];
     const evidence = tags.flatMap((t) => {
       const item = args.byTag.get(t);
       return item ? [{ kind: item.kind, ref: item.ref }] : [];
     });
-    return [{ heading, claim: line(row.claim, 240), evidence: keptEvidence(evidence, items).slice(0, MAX_EVIDENCE), missing: line(row.missing, 160) }];
+    const kept = keptEvidence(evidence, items).slice(0, MAX_EVIDENCE);
+    const hasFigure = kept.some((e) => (textOf.get(evidenceKey(e)) ?? []).some(statesFigure));
+    return [{ heading, claim: line(row.claim, 240), evidence: kept, missing: hasFigure ? "" : line(row.missing, 160) }];
   });
   if (sections.length < MIN_SECTIONS) return null;
   const outline = BlogOutlineSchema.safeParse({
-    question: line(parsed.data.question, 300) || args.question.slice(0, 300),
+    question,
     answer: line(parsed.data.answer, 240),
     format: typeof parsed.data.format === "string" ? parsed.data.format.trim().toLowerCase() : "other",
     sections: sections.slice(0, MAX_SECTIONS),
@@ -159,6 +171,10 @@ const SECTIONS_WANTED = {
   standard: "5 to 7 sections, each headed by a question a buyer would ask",
 };
 
+/** The checklist's "Stays on its question", said to the maker while the question isn't about choosing. */
+const STAY_ON_QUESTION =
+  ' The question isn\'t about choosing a product, so no section is either: none on alternatives, on who the competitors are, or on the "top 5" or "best tools". Two ways of working can be compared, without "versus" or "vs" in the heading: "Weekly or daily checks?".';
+
 /**
  * The outline's prompt, from the plan and its brief alone. The writer's own blocks say what
  * competitors and the press cover, how deep they go and how the brand names things, so the outline
@@ -168,12 +184,13 @@ export async function outlinePrompt(
   ctx: TenantContext,
   args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null },
   deps: OutlineDeps = {},
-): Promise<{ prompt: string; byTag: Map<string, EvidenceItem>; question: string }> {
+): Promise<{ prompt: string; byTag: Map<string, EvidenceItem>; question: string; onQuestion: boolean }> {
   const { plan } = args;
   const editorial = isBlogEditorialEnabled();
   const whole = await briefWithPress(ctx, await refreshAnswers(ctx, briefOf(plan), { db: deps.db }, `${args.workspaceId}/${plan.id}`));
   const question = whole.primaryQuestion.trim() || plan.scope.spark.trim() || plan.name;
   const brief = editorial ? focusedBrief(whole, question) : whole;
+  const onQuestion = editorial && !isChoosingQuestion(question);
   const [coverage, kind] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps)]);
   const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial }));
   const entities = formatEntities(brief.entities);
@@ -193,8 +210,9 @@ export async function outlinePrompt(
     formats: OUTLINE_FORMATS.map((f) => `- ${f}: ${FORMAT_MEANS[f]}`).join("\n"),
     format_hint: kind ? `\nThe brand's content plan has this down as a ${PAGE_KIND_LABEL[kind]}: use "${FORMAT_OF_KIND[kind]}" unless the question clearly needs another.` : "",
     sections: editorial ? SECTIONS_WANTED.editorial : SECTIONS_WANTED.standard,
+    stay_on_question: onQuestion ? STAY_ON_QUESTION : "",
   });
-  return { prompt, byTag: material.byTag, question };
+  return { prompt, byTag: material.byTag, question, onQuestion };
 }
 
 /**
@@ -210,12 +228,12 @@ export async function makeOutline(
   const budget = args.timeoutMs ?? OUTLINE_MS;
   const usage = deps.usage ?? aiUsage(ctx, "blog_outline", { db: deps.db });
   try {
-    const { prompt, byTag, question } = await outlinePrompt(ctx, args, deps);
+    const { prompt, byTag, question, onQuestion } = await outlinePrompt(ctx, args, deps);
     const asked = await inBrandLanguage(prompt, usage);
     const timeoutMs = budget - (Date.now() - started);
     if (timeoutMs < MIN_MS) return null;
     const raw = await (deps.generate ?? generateTextWithDeadline)(asked, { timeoutMs, json: true, thinkingBudget: blogOutlineThinkingBudget(), usage });
-    return readOutline(raw, { byTag, question, at: (deps.now ?? (() => new Date()))().toISOString() });
+    return readOutline(raw, { byTag, question, onQuestion, at: (deps.now ?? (() => new Date()))().toISOString() });
   } catch (err) {
     console.warn(`[blog outline] not made: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return null;

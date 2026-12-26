@@ -18,6 +18,8 @@ export const OUTLINE_MAKING = "Making the outline…";
 export const OUTLINE_CHANGE = "Change it";
 export const OUTLINE_WRITE = "Write from this outline";
 export const OUTLINE_MADE = "The outline is ready. Write from it, or change it first.";
+/** Once a person's change to it is kept. */
+export const OUTLINE_SAVED = "Your changes are saved. The next draft is written from them.";
 export const OUTLINE_PLANNING = "Planning the article, then writing it…";
 export const OUTLINE_HELD = "It can change once the work running on this article finishes.";
 /** Beside Make it again on one a person changed: their words go with it. */

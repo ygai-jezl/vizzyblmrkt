@@ -267,6 +267,45 @@ describe("a Draft run", () => {
     vi.unstubAllEnvs();
   });
 
+  it("counts the article alone when a post couldn't be written, and Review says how many weren't", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const { fillPlanNode } = await import("@/lib/content/create/fillPlan");
+    const { agentContentPlanItem } = await import("@/lib/review/summary");
+    const { deps } = setup();
+    const id = await draftRun(deps);
+    for (let i = 0; i < 4; i += 1) await step(id, deps);
+    // The teaser fails and says so; the post's call never comes back.
+    vi.mocked(fillPlanNode)
+      .mockImplementationOnce(async (ctx, { workspace, plan, nodeId }) => {
+        const nodes = plan.graph.nodes.map((n) => (n.id === nodeId ? { ...n, status: "error" as const, warnings: ["generation_failed"] } : n));
+        await updateContentPlan(ctx, workspace.id, plan.id, { graph: { ...plan.graph, nodes } }, deps.db);
+        return { ok: true, node: nodes.find((n) => n.id === nodeId)! } as never;
+      })
+      .mockRejectedValueOnce(new Error("down"));
+    expect(await step(id, deps)).toMatchObject({ step: "done" });
+    expect((await forTenant(A, deps.db).usageMeters.getById(usageMeterId("ten_A", meterMonth(new Date()))))?.actions).toEqual({ blog_article: 1 });
+    const plan = (await getContentPlan(A, "ws1", "ap_aaaaaaaaaaaaaaaaaaaaaaaa", deps.db))!;
+    expect(agentContentPlanItem({ id: "ws1", name: "Blog" }, plan)?.detail).toContain("2 posts weren't written: open it and press Generate on each");
+    vi.unstubAllEnvs();
+  });
+
+  it("gives each post its time from when it starts, with room for the model to finish", async () => {
+    const { fillPlanNode } = await import("@/lib/content/create/fillPlan");
+    const { deps } = setup();
+    const id = await draftRun(deps);
+    for (let i = 0; i < 4; i += 1) await step(id, deps);
+    vi.mocked(fillPlanNode).mockClear();
+    const before = Date.now();
+    await step(id, deps);
+    const deadlines = vi.mocked(fillPlanNode).mock.calls.map((c) => (c[2] as { deadlineMs: number }).deadlineMs);
+    expect(deadlines).toHaveLength(2);
+    for (const d of deadlines) expect(d - before).toBeGreaterThanOrEqual(35_000);
+  });
+
   it("stops when a person takes over, and when the article was approved meanwhile", async () => {
     const { deps } = setup();
     const id = await draftRun(deps);

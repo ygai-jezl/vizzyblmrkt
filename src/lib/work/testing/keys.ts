@@ -11,6 +11,13 @@ import type { WorkKeyApp } from "../types";
 import { T0, type World } from "./world";
 
 /**
+ * When a made up key or connection ends: far off, because the HTTP doors read the real clock, so an
+ * end date near today fails every test that calls one once that day comes. A test about when a key
+ * ends gives its own date.
+ */
+const FAR_OFF = "2099-12-31T09:00:00.000Z";
+
+/**
  * A made up Work key for tests, stored as the store keeps it, with the header that carries it. The
  * key is made by the code (newWorkKey), so no whole key is ever written out in a file.
  */
@@ -32,7 +39,7 @@ export async function storedKey(
       hash: workKeyHash(made.keyId, made.secret),
       hint: workKeyHint(made.secret),
       createdAt: T0,
-      expiresAt: "2027-02-18T09:00:00.000Z",
+      expiresAt: FAR_OFF,
       lastUsedAt: null,
       lastTool: null,
       today: null,
@@ -75,7 +82,7 @@ export async function storedConnection(
       hash: workKeyHash(id, randomBytes(32).toString("base64url")),
       hint: "none",
       createdAt: T0,
-      expiresAt: "2027-11-20T09:00:00.000Z",
+      expiresAt: FAR_OFF,
       lastUsedAt: null,
       lastTool: null,
       today: null,

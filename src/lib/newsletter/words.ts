@@ -177,6 +177,19 @@ export const CREATE_WORDS = {
   blogOrEbook: "A blog hub, or a long-form eBook written in a split-view studio.",
 } as const;
 
+/** The newsletter's Issues tab, which is Drafts in any other programme (Work task 57). */
+export const ISSUES_WORDS = {
+  title: "Issues",
+  line: "Every issue of your newsletter, and any other draft you keep here. Each week's issue starts on This week.",
+  openThisWeek: "Open This week",
+  newDraft: "+ New draft",
+  none: "No issues yet. Start this week's on This week.",
+  issue: "Newsletter issue",
+  written: "written",
+  notWritten: "not written yet",
+  back: "← All issues",
+} as const;
+
 /** A launch's End step, Settings and Emails tab (Work task 57): where its people go at the end. */
 export const LAUNCH_WORDS = {
   addTo(name: string): string {

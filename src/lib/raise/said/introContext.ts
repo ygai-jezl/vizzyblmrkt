@@ -12,7 +12,8 @@ import { canBeTheirFirm } from "./theirFirm";
 import { keptOf } from "./kept";
 import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
-import { deckNumbersNow } from "./oldNumbersRead";
+import { deckBeside } from "./oldNumbers";
+import { deckNumbers, deckNumbersNow } from "./oldNumbersRead";
 import { linkedInProfileUrl } from "./links";
 import { typedAtFirm } from "./words";
 
@@ -54,8 +55,12 @@ export interface IntroContext {
   complete: boolean;
   /** The draft kept for them (null when none, or keeping is off). */
   draft: Omit<RaiseIntroDraft, "made"> | null;
-  /** The numbers now on the deck the draft was written from (RAISE_STALE_INTROS_ENABLED); null when that deck can't be read, or the draft kept none. */
-  deckNow: DeckNumber[] | null;
+  /**
+   * The numbers now on the deck the draft was written from (`from`, null when it can't be read), and on
+   * the one the panel opens it beside when that is another (`beside`), such as their fund's own copy
+   * (RAISE_STALE_INTROS_ENABLED). Null when the draft kept no numbers.
+   */
+  deckNow: { from: DeckNumber[] | null; beside: { id: string; numbers: DeckNumber[] | null } | null } | null;
   /** The messages sent to them, newest first (none while keeping is off). */
   sent: SentMessageView[];
 }
@@ -92,7 +97,12 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const stale = isStaleIntrosEnabled();
   const draft = kept.draft ? (({ made: _made, numbersFrom, ...d }) => ({ ...d, ...(stale && numbersFrom ? { numbersFrom } : {}) }))(kept.draft) : null;
   const from = draft?.numbersFrom;
-  const deckNow = from ? await deckNumbersNow(ctx, from, deps, docs.find((d) => d.id === from.docId)?.version) : null;
+  const other = from ? deckBeside(decks, fundName, from.docId) : null;
+  const [fromNow, besideNow] = await Promise.all([
+    from ? deckNumbersNow(ctx, from, deps, docs.find((d) => d.id === from.docId)?.version) : null,
+    from && other && other.id !== from.docId ? deckNumbers(ctx, other.id, deps) : null,
+  ]);
+  const deckNow = from ? { from: fromNow, beside: other && other.id !== from.docId ? { id: other.id, numbers: besideNow } : null } : null;
   return {
     personId,
     firstName: str(person.firstName),

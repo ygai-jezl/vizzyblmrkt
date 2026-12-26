@@ -113,7 +113,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
       overduePeople: board.totals.overdue,
       ...(openFollowUps !== null ? { openFollowUps } : {}),
     },
-    ...(oldNumbers ? { drafts: { oldNumberDrafts: oldNumbers.people.length, ...(oldNumbers.unchecked ? { unchecked: true } : {}) } } : {}),
+    ...(oldNumbers ? { drafts: { oldNumberDrafts: oldNumbers.people.length, ...(oldNumbers.unchecked || oldNumbers.gone.length ? { unchecked: true } : {}) } } : {}),
   };
   return {
     status: 200,

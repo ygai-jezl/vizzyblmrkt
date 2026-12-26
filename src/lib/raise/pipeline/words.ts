@@ -164,7 +164,7 @@ export const AGENT_NOTE =
 
 /** With RAISE_STALE_INTROS_ENABLED, in an admin's chat. */
 export const AGENT_DRAFTS_NOTE =
-  "drafts counts the kept intros that say a number their deck has changed since: the board names those people, and each one's page says which number. When drafts has unchecked true, a deck couldn't be read, so say there may be more.";
+  "drafts counts the kept intros that say a number their deck has changed since: the board names those people, and each one's page says which number. When drafts has unchecked true, a deck couldn't be read or was deleted, so say there may be more.";
 
 export const AGENT_NOT_SET_UP =
   "This brand has no investor or funding board yet. An admin can press Set up for raising or Set up for funding in Settings, Data model.";

@@ -19,7 +19,7 @@ type Board = Pick<BoardAnswer, "columns" | "oldNumbers">;
 const NAMES = ["Maya", "Tom", "Ana", "Kim", "Lee", "Priya", "Sam"];
 const board = (people: string[], over: Partial<Board> = {}): Board => ({
   columns: [column("open", NAMES.slice(0, 3)), column("active", NAMES.slice(3)), column("passed", ["Zed"])],
-  oldNumbers: { people: people.map((n) => `ct_${n.toLowerCase()}`), unchecked: false },
+  oldNumbers: { people: people.map((n) => `ct_${n.toLowerCase()}`), gone: [], unchecked: false },
   ...over,
 });
 
@@ -63,10 +63,15 @@ describe("the line", () => {
     expect(host.querySelectorAll("a")).toHaveLength(5);
   });
 
+  it("names whose deck was deleted on a line of its own, and people in a stage no longer in use", async () => {
+    await show(board(["Maya"], { columns: [column("open", ["Maya"]), column("archived", ["Tom"])], oldNumbers: { people: ["ct_maya"], gone: ["ct_tom"], unchecked: false } }));
+    expect(host.textContent).toBe(`${INTRO_WORDS.oldNumbersBoard(1)} Maya.${INTRO_WORDS.goneBoard(1)} Tom.`);
+  });
+
   it("says when the decks couldn't be read, beside whoever is known", async () => {
-    await show(board([], { oldNumbers: { people: [], unchecked: true } }));
+    await show(board([], { oldNumbers: { people: [], gone: [], unchecked: true } }));
     expect(host.textContent).toBe(INTRO_WORDS.boardUnchecked);
-    await show(board([], { oldNumbers: { people: ["ct_maya"], unchecked: true } }));
+    await show(board([], { oldNumbers: { people: ["ct_maya"], gone: [], unchecked: true } }));
     expect(host.textContent).toBe(`${INTRO_WORDS.oldNumbersBoard(1)} Maya.${INTRO_WORDS.boardUnchecked}`);
   });
 });

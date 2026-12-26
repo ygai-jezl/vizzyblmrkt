@@ -4,7 +4,7 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { forTenant } from "@/lib/tenant";
 import { agentPersonFields } from "@/lib/audience/agentFields";
 import { exportWholePerson } from "@/lib/audience/personExport";
-import { createRaiseDoc, deleteRaiseDoc, readRaiseDoc, saveRaiseVersion } from "@/lib/raise/docs/store";
+import { copyRaiseDoc, createRaiseDoc, deleteRaiseDoc, readRaiseDoc, saveRaiseVersion } from "@/lib/raise/docs/store";
 import { block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { agentRaisePipeline } from "@/lib/raise/pipeline/agentApi";
 import { boardRequest } from "@/lib/raise/pipeline/board";
@@ -39,7 +39,7 @@ async function world() {
   if (!made.ok) throw new Error(made.error);
   const docId = made.value.id;
   let base = made.value.version;
-  const jo = await w.add({ email: "jo@example.com", first: "Jo", last: "Okafor", stage: "research" });
+  const jo = await w.add({ email: "jo@example.com", first: "Jo", last: "Okafor", firm: "Meadow Seed Fund", stage: "research" });
   const deps = { db, now: () => NOW, loadTenant: async () => ({ tenantName: "Acme" }) as never, granted: async () => true, limited: async () => false };
   const draft = async (personId = jo, body = "Hi Jo, 1,100 people are waiting for Acme.") => {
     const r = await introRequest(w.ctx, { personId, docId, channel: "email", privacy: false }, { ...deps, generate: (async () => JSON.stringify({ subject: "Acme", body })) as never });
@@ -52,7 +52,7 @@ async function world() {
     base = r.value.doc.version;
   };
   const kept = async (id = jo) => keptOf(await forTenant(w.ctx, db).contacts.getById(id)).draft!;
-  const board = async (role: "admin" | "member" = "admin") => (await boardRequest({ ...w.ctx, role }, { db, now: () => NOW, loadTenant: deps.loadTenant })).body as { oldNumbers?: { people: string[]; unchecked: boolean } };
+  const board = async (role: "admin" | "member" = "admin") => (await boardRequest({ ...w.ctx, role }, { db, now: () => NOW, loadTenant: deps.loadTenant })).body as { oldNumbers?: { people: string[]; gone: string[]; unchecked: boolean } };
   const panel = async () => (await introContext(w.ctx, jo, { db, granted: async () => true }))!;
   const vizzy = async (role: "admin" | "member" = "admin") => (await agentPersonFields({ ...w.ctx, role }, jo, db)).body as { note: string; intro?: { draft: Record<string, unknown> } };
   return { w, jo, docId, draft, deck, kept, board, panel, vizzy };
@@ -83,9 +83,9 @@ describe("the Intro panel", () => {
   it("gets the deck's numbers as they are now, and nothing with the switch off", async () => {
     const { draft, deck, panel } = await world();
     await draft();
-    expect((await panel()).deckNow).toEqual([{ id: "mb_waitlist", name: "People on the waitlist", display: "1,100" }]);
+    expect((await panel()).deckNow).toEqual({ from: [{ id: "mb_waitlist", name: "People on the waitlist", display: "1,100" }], beside: null });
     await deck("1,240");
-    expect((await panel()).deckNow).toMatchObject([{ display: "1,240" }]);
+    expect((await panel()).deckNow).toMatchObject({ from: [{ display: "1,240" }], beside: null });
     vi.stubEnv("RAISE_STALE_INTROS_ENABLED", "false");
     const off = await panel();
     expect(off.deckNow).toBeNull();
@@ -97,7 +97,16 @@ describe("the Intro panel", () => {
     await draft();
     await deleteRaiseDoc(w.ctx, docId, { db });
     expect(await readRaiseDoc(w.ctx, docId, { db })).toBeNull();
-    expect(await panel()).toMatchObject({ deckNow: null, draft: { numbersFrom: { docId } } });
+    expect(await panel()).toMatchObject({ deckNow: { from: null, beside: null }, draft: { numbersFrom: { docId } } });
+  });
+
+  it("gets the numbers on their fund's own copy too, once there is one", async () => {
+    const { w, docId, draft, panel } = await world();
+    await draft();
+    const copy = await copyRaiseDoc(w.ctx, docId, { fund: "Meadow Seed Fund", look: "clean", by: "u_admin" }, { db });
+    if (!copy.ok) throw new Error(copy.error);
+    await saveRaiseVersion(w.ctx, copy.value.id, { baseVersion: copy.value.version, slides: slides("1,240"), by: "u_admin" }, { db });
+    expect((await panel()).deckNow).toMatchObject({ from: [{ display: "1,100" }], beside: { id: copy.value.id, numbers: [{ display: "1,240" }] } });
   });
 });
 
@@ -110,9 +119,18 @@ describe("the board", () => {
     await draft();
     await draft(ana, "Hi Ana, could I send you our deck?");
     await draft(passed);
-    expect((await board()).oldNumbers).toEqual({ people: [], unchecked: false });
+    expect((await board()).oldNumbers).toEqual({ people: [], gone: [], unchecked: false });
     await deck("1,240");
-    expect((await board()).oldNumbers).toEqual({ people: [jo], unchecked: false });
+    expect((await board()).oldNumbers).toEqual({ people: [jo], gone: [], unchecked: false });
+  });
+
+  it("names whose deck was deleted apart, and only when the draft says one of its numbers", async () => {
+    const { w, jo, docId, draft, board } = await world();
+    const ana = await w.add({ email: "ana@example.com", first: "Ana", stage: "contacted" });
+    await draft();
+    await draft(ana, "Hi Ana, could I send you our deck?");
+    await deleteRaiseDoc(w.ctx, docId, { db });
+    expect((await board()).oldNumbers).toEqual({ people: [], gone: [jo], unchecked: false });
   });
 
   it("stops naming someone once the words change", async () => {

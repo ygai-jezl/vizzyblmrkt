@@ -189,12 +189,18 @@ export default function InvestorIntrosHelp({
             <li>
               On the Investors board, admins see everyone it applies to: &quot;{INTRO_WORDS.oldNumbersBoard(2)}&quot; and their names. Each
               name opens the {INTRO_WORDS.title} panel on their page. People in Passed, Money in or Funds in are left out.
+              Anyone whose draft was written from a deck you&apos;ve since deleted is named on a line of their own, as nothing can
+              check those numbers.
             </li>
             <li>
-              A draft is checked against the deck it was written from, so update your deck first. A draft written with no deck has
+              A draft is checked against the deck it was written from, so update your deck first. If you made a deck for their fund
+              since, the panel checks it against that one, and the board still goes by the first. A draft written with no deck has
               nothing to check, and nor does one from before this was turned on.
             </li>
-            <li>It reads numbers in digits, such as 1,100 or £14.2k, not in words, such as &quot;a thousand&quot;.</li>
+            <li>
+              It reads numbers in digits, such as 1,100 or £14.2k, not in words, such as &quot;a thousand&quot;. A length of time,
+              such as 20 minutes, isn&apos;t taken for one of your numbers.
+            </li>
             <li>YouGrow never changes your words by itself, and messages you already sent stay as they were.</li>
             <li>Ask Vizzy about someone on their page, and it says which numbers in their draft are old.</li>
           </UL>
@@ -373,6 +379,7 @@ export default function InvestorIntrosHelp({
             ? ([
                 [INTRO_WORDS.numbersUnchecked, `Reload the page. If it still says so, the deck was probably deleted: compare the numbers with the deck you plan to send, or choose ${INTRO_WORDS.redraft} with that deck picked.`],
                 [INTRO_WORDS.boardUnchecked, "Reload the board. Each person's own page checks their draft too."],
+                [INTRO_WORDS.goneBoard(2), `Open each one, then compare the numbers with the deck you plan to send, or choose ${INTRO_WORDS.redraft} with that deck picked.`],
               ] as [string, string][])
             : []),
           [PASTE_MESSAGES.board_stage_gone, "Pick a stage your board still uses, or choose Not on the board, and read the list again."],

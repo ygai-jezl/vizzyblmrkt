@@ -9,7 +9,7 @@ import type { IntroContext } from "@/lib/raise/said/introContext";
 import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
 import { namesFirm } from "@/lib/raise/said/firmWords";
 import { hasWords, messageSummary, sentViews, type SentMessageView } from "@/lib/raise/said/messageView";
-import { checkNumbers } from "@/lib/raise/said/oldNumbers";
+import { checkNumbers, deckBeside } from "@/lib/raise/said/oldNumbers";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
 import { introPanelLine } from "@/lib/loops/introWords";
@@ -43,7 +43,7 @@ interface Draft {
   drafted: boolean;
   /** The kept draft's id, which each save names; null when it isn't kept. */
   id: string | null;
-  /** The deck it was written with (a kept draft that doesn't say: the one it opened beside), until another is picked. */
+  /** The deck it was written with (a kept draft: the one it opened beside), until another is picked. */
   deck: string | null;
   /** Intro learning: whether this fresh draft followed the channel's learned rules (absent on a kept draft). */
   learned?: { scope: IntroScope; arm: "learned" | "holdback" | "none"; rules: number };
@@ -81,7 +81,7 @@ function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can:
     warm,
     drafted: k.drafted || k.offered === null,
     id: k.id,
-    deck: (c.decks.find((d) => d.id === k.numbersFrom?.docId) ?? c.decks[0])?.id ?? null,
+    deck: deckBeside(c.decks, c.company?.name || c.firm, k.numbersFrom?.docId)?.id ?? null,
   };
 }
 
@@ -141,10 +141,13 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   // Route in changed after this draft, so a new one would be written to someone else.
   const otherReader = !!draft && asRead(draft.warm) !== asRead(initial.routeIn);
   const namesOther = !!draft && !!ctx.otherCompany && namesFirm(`${draft.subject}\n${draft.body}`, ctx.otherCompany.named);
-  // The figures this draft still says that its deck has changed since. One just drafted has none: `initial`
-  // holds the draft the page was read with, and its deck as it was then.
+  // The figures this draft still says that its deck has changed since: the deck on screen when its numbers
+  // were read with the page, else the one the draft was written from, named when it isn't on screen. One just
+  // drafted has none: `initial` holds the draft the page was read with, and its decks as they were then.
   const from = draft?.id && draft.id === initial.draft?.id ? initial.draft.numbersFrom : undefined;
-  const numbers = draft && from ? checkNumbers(draft, from.numbers, initial.deckNow) : null;
+  const now = initial.deckNow;
+  const numbers = draft && from && now ? checkNumbers(draft, from.numbers, now.from, now.beside && now.beside.id === deck?.id ? now.beside.numbers : null) : null;
+  const itsSource = from && from.docId !== deck?.id ? (decks.find((d) => d.id === from.docId)?.title ?? null) : null;
 
   function pickDeck(id: string | null) {
     setPicked(id);
@@ -378,7 +381,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           {numbers?.old.length ? (
             <div className="space-y-0.5 text-xs text-amber-800 dark:text-amber-300">
               {numbers.old.map((o) => (
-                <p key={`${o.name} ${o.was}`}>{W.oldNumber(o.name, o.was, o.now)}</p>
+                <p key={`${o.name} ${o.was}`}>{W.oldNumber(o.name, o.was, o.now, o.beside ? null : itsSource)}</p>
               ))}
               <p>{W.oldNumbersFix}</p>
             </div>

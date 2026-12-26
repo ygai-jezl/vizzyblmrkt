@@ -15,7 +15,8 @@ import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { valuePath } from "@/lib/raise/pipeline/board";
 import { boardKind, raiseFieldsOf, type StageOption } from "@/lib/raise/pipeline/fields";
 import { FUNDING_ONLY } from "@/lib/raise/pipeline/presets";
-import { foldText, isFirmGeneric } from "@/lib/raise/said/introNames";
+import { foldText } from "@/lib/raise/said/introNames";
+import { canBeTheirFirm } from "@/lib/raise/said/theirFirm";
 import { linkedInProfileUrl } from "@/lib/raise/said/links";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -297,24 +298,10 @@ type Typed = { firstName: string; lastName: string | null } | null;
 /** A name's words, as two names are compared: no capitals, no accents. */
 const wordsOf = (name: string | null | undefined): string[] => foldText(name ?? "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/**
- * Whether two names can be one firm's: one starts the other, as "Kleiner" does "Kleiner Perkins", or
- * they differ only in words that name no one firm, as "Teal VC" and "The Teal Ventures LLP" do.
- */
-function sameFirm(a: string, b: string): boolean {
-  const [x, y] = [wordsOf(a), wordsOf(b)];
-  const n = Math.min(x.length, y.length);
-  const own = (words: string[]) => words.filter((w) => !isFirmGeneric(w)).join(" ");
-  return n > 0 && (x.slice(0, n).join(" ") === y.slice(0, n).join(" ") || (own(x) !== "" && own(x) === own(y)));
-}
-
 /** The firm someone's Firm names, when that is another one and nothing links them to this one. */
 function otherFirm(p: Pick<Contact, "companyId" | "fields">, { board: { fill }, firm }: At): string | null {
   const named = fill.firmKey && p.companyId !== firm.id ? p.fields?.[fill.firmKey] : null;
-  if (typeof named !== "string") return null;
-  // A dash or "N/A" names none.
-  if (["", "na"].includes(wordsOf(named).join(""))) return null;
-  return sameFirm(named, firm.name) || sameFirm(named, firm.domain) ? null : named.trim();
+  return typeof named !== "string" || canBeTheirFirm(named, firm) ? null : named.trim();
 }
 
 /**

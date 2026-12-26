@@ -472,7 +472,7 @@ describe("someone already in People", () => {
       expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps()), named).toMatchObject({ ok: true, value: { outcome: "placed" } });
       expect(person(id)).toMatchObject({ companyId: firm, fields: { [board.ids.firm]: named } });
     }
-    for (const [i, named] of ["Åsberg Capital", "Son"].entries()) {
+    for (const [i, named] of ["Åsberg Harbour Capital", "Son"].entries()) {
       const id = await board.add({ email: `q${i}@home.example`, first: "Jo", firm: named });
       expect(await addAtFirm(ADMIN, { companyId: firm, personId: id }, deps()), named).toMatchObject({ ok: false, error: "elsewhere" });
       // Someone linked them to this firm since, and that says more than a Firm typed on the board.

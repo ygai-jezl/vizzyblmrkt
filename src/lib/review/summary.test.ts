@@ -110,6 +110,23 @@ describe("per-source rules", () => {
     expect(contentHubItem(ws, plan("generated", "  ") as never)).toBeNull();
   });
 
+  it("content: says what waits on the hub, and never spokes a plan doesn't have", () => {
+    const ws = { id: "w1", name: "Acme weekly" };
+    const plan = (...rest: string[]) => ({
+      id: "p1",
+      name: "Acme weekly, week of 21 Dec 2026",
+      graph: { nodes: [{ id: "h", type: "hub", status: "generated", body: "Hello" }, ...rest.map((type, i) => ({ id: `n${i}`, type, status: "empty", body: "" }))], edges: [] },
+    });
+    const said = (...rest: string[]) => {
+      const item = contentHubItem(ws, plan(...rest) as never)!;
+      return [item.title, item.detail];
+    };
+    expect(said("promo_pre", "spoke")).toEqual(["Approve the hub of “Acme weekly, week of 21 Dec 2026”", "Acme weekly · its spokes are waiting"]);
+    expect(said("promo_pre", "promo_post")).toEqual(["Approve the hub of “Acme weekly, week of 21 Dec 2026”", "Acme weekly · its promos are waiting"]);
+    // An issue of the newsletter is only its hub.
+    expect(said()).toEqual(["Approve “Acme weekly, week of 21 Dec 2026”", "Acme weekly · written, not approved yet"]);
+  });
+
   it("failed posts say what to fix", () => {
     const post = { id: "sp1", workspaceId: "w1", channel: "linkedin" as const, scheduledAt: "2026-09-22T08:00:00Z" };
     expect(failedPostItem({ ...post, lastError: "linkedin_not_connected" }, "Weekly")).toMatchObject({

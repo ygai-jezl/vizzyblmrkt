@@ -13,10 +13,11 @@ import { isRaiseIntroKeepEnabled } from "./flags";
  *
  * - `draft`: the intro an admin is drafting to them. Drafting it keeps the words YouGrow offered
  *   (Vizzy's, or the short plain start) under a new id, with who they are written to (this person, or
- *   whoever Route in named); the Intro panel then saves the words as the admin types, naming that id
- *   and its own count. A save for a draft since replaced or sent is
- *   refused (`draft_replaced`), and one older than the last saved is ignored, so a late save never
- *   brings back a sent draft or puts old words over new ones. Saving never makes a draft.
+ *   whoever Route in named) and the deck's numbers they were written from
+ *   (RAISE_STALE_INTROS_ENABLED, ./oldNumbers.ts); the Intro panel then saves the words as the admin
+ *   types, naming that id and its own count. A save for a draft since replaced or sent is refused
+ *   (`draft_replaced`), and one older than the last saved is ignored, so a late save never brings back
+ *   a sent draft or puts old words over new ones. Saving never makes a draft.
  * - `sent`: each intro recorded with I sent it, oldest first, at most RAISE_INTRO_KEEP.sent, with the
  *   words offered beside the words sent and whether they differ, so a later step can learn from
  *   the changes (raise_intro in src/lib/loops/registry.ts). I sent it clears the draft.
@@ -88,7 +89,7 @@ export function keptOf(contact: Pick<Contact, "raiseIntro"> | null | undefined):
 export async function keepOffered(
   ctx: TenantContext,
   personId: string,
-  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; warm: string | null; made?: Made; id?: string },
+  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; warm: string | null; made?: Made; numbersFrom?: RaiseIntroDraft["numbersFrom"]; id?: string },
   deps: KeepDeps = {},
 ): Promise<string | null> {
   if (!isRaiseIntroKeepEnabled()) return null;
@@ -104,6 +105,8 @@ export async function keepOffered(
     warm: d.warm ? d.warm.slice(0, RAISE_INTRO_KEEP.warm) : null,
     at: (deps.now?.() ?? new Date()).toISOString(),
     by: ctx.userId ?? null,
+    // The deck's numbers it was written from (RAISE_STALE_INTROS_ENABLED).
+    ...(d.numbersFrom ? { numbersFrom: d.numbersFrom } : {}),
     // Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED), for I sent it to count against.
     ...(d.made ? { made: d.made } : {}),
   };

@@ -53,6 +53,17 @@ export function isRaiseIntroKeepEnabled(): boolean {
 }
 
 /**
+ * Intros written before the numbers changed (RAISE_STALE_INTROS_ENABLED; needs
+ * RAISE_INTRO_KEEP_ENABLED): a new draft keeps the deck's numbers it was given
+ * (src/lib/raise/said/oldNumbers.ts), and one that still says an old figure after its deck moved on is
+ * named on the Intro panel, on the investor board for admins and in an admin's chat with Vizzy. Off,
+ * no numbers are kept and nothing is said; a draft kept with its numbers stays as it is.
+ */
+export function isStaleIntrosEnabled(): boolean {
+  return isRaiseIntroKeepEnabled() && process.env.RAISE_STALE_INTROS_ENABLED === "true";
+}
+
+/**
  * Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED; needs RAISE_INTRO_KEEP_ENABLED): every I sent
  * it keeps one message in their own store (`person_messages`, src/lib/raise/said/messages.ts), with or
  * without words: the channel, the deck that went, the words sent and the words Vizzy offered beside

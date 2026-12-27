@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkKey, getWorkSession, listWorkSessionNotes, WORK_LOG, WORK_SESSIONS, type WorkSessionStores } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { addTask, removeTask } from "../service";
 import { LUMEN_EU, LUMEN_US, ORG, SAM } from "../testing/fixtures";
 import { keyCall } from "../testing/keyCall";
@@ -8,6 +9,9 @@ import { agentId, aSession } from "../testing/sessions";
 import { makeWorld, PEOPLE, T0, type World } from "../testing/world";
 import type { WorkLogRow, WorkTask } from "../types";
 import type { KeyToolCall } from "../keyTools";
+import { workRuleId } from "../rules/ids";
+import { keepRule, offerRule } from "../rules/service";
+import { ruleLines, RULES_UNREAD_AGENT } from "../rules/words";
 import { workSessionId } from "./ids";
 import {
   callSession,
@@ -98,6 +102,33 @@ describe("the hook's start", () => {
     // Sam, a member of Lumen Notes, doesn't see Lumen Europe's tasks, so his branch can't link one.
     const sam = await keyCall(w, PEOPLE.sam);
     expect(await startedSession(sam, { agentSessionId: agentId(3), branch: `feat/work-${europe.ref}-pricing` })).toMatchObject({ taskIds: [] });
+  });
+
+  it("gives the rules the brand keeps as a chat starts, resumes or compacts, and none with the switch off (WORK_RULES_ENABLED)", async () => {
+    const owner = await w.scope(PEOPLE.nina);
+    const words = "Write plans on a page.";
+    const id = workRuleId(LUMEN_US, words);
+    await offerRule(nina.scope, { words, acts: false }, w.deps);
+    const rev = () => (w.us.raw("work_rules", id) as { updatedAt: string }).updatedAt;
+    const context = async (source: "startup" | "resume" | "compact") => {
+      const r = await sessionEvent(nina, start({ source }));
+      if (!r.ok) throw new Error(r.error);
+      return r.value.context;
+    };
+    vi.stubEnv("WORK_RULES_ENABLED", "true");
+    const none = await context("startup");
+    expect(none).not.toMatch(/rule/i);
+    value(await keepRule(owner, id, { rev: rev(), confirm: false }, w.deps));
+    for (const source of ["resume", "compact"] as const) expect(await context(source)).toBe(`${none}\n${ruleLines([words])}`);
+    // Another brand's key never gets them.
+    const eu = await sessionEvent(await keyCall(w, PEOPLE.ninaEu), start({ agentSessionId: agentId(9) }));
+    expect(eu.ok && eu.value.context).not.toMatch(/rule/i);
+    // Unread is said, never taken for none.
+    const broken = { ...nina, deps: { ...nina.deps, regionDb: () => failingFirestore(w.us, { collections: ["work_rules"] }) } };
+    const unread = await sessionEvent(broken, start({ source: "resume" }));
+    expect(unread.ok && unread.value.context).toBe(`${none}\n${RULES_UNREAD_AGENT}`);
+    vi.stubEnv("WORK_RULES_ENABLED", "");
+    expect(await context("resume")).toBe(none);
   });
 
   it("links on a later Stop when the branch is made after the chat started", async () => {

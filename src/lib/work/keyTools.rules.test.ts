@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkKey } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { inputSchemaOf, KEY_TOOLS, keyToolsFor, runKeyTool, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
 import { KEY_CALL_MESSAGES } from "./keys/words";
 import { workRuleId } from "./rules/ids";
 import { dropRule, keepRule } from "./rules/service";
 import type { WorkRule } from "./rules/types";
-import { OFFER_SAYS } from "./rules/words";
+import { OFFER_SAYS, RULE_NOTE, RULES_UNREAD_AGENT } from "./rules/words";
+import { addTask } from "./service";
 import { LUMEN_US } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
@@ -31,6 +33,35 @@ beforeEach(() => {
   w = makeWorld("2026-11-26T09:00:00.000Z");
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe("the rules an agent reads", () => {
+  it("are the kept ones alone, in whoami and get_task, numbered in the order they were kept, and nothing with none or with the switch off", async () => {
+    const call = await keyCall(w, PEOPLE.nina, { access: "read_only" });
+    const writer = await keyCall(w, PEOPLE.nina);
+    const scope = await w.scope(PEOPLE.nina);
+    const task = await addTask(scope, { title: "Export notes as Markdown", brandId: LUMEN_US }, w.deps);
+    if (!task.ok) throw new Error(task.error);
+    const read = async () => [ok(await runKeyTool(call, "whoami", {})).rules, ok(await runKeyTool(call, "get_task", { ref: task.value.task.task.ref })).rules];
+    const second = "Name branches after the task.";
+    ok(await offer(writer));
+    ok(await offer(writer, { ...PLAIN, words: second }));
+    ok(await offer(writer, { ...PLAIN, words: "Still waiting." }));
+    expect(await read()).toEqual([undefined, undefined]);
+    for (const [words, at] of [[second, "2026-11-26T10:00:00.000Z"], [PLAIN.words, "2026-11-26T11:00:00.000Z"]] as const) {
+      w.at(at);
+      expect((await keepRule(scope, workRuleId(LUMEN_US, words), { rev: stored(words).updatedAt, confirm: false }, w.deps)).ok).toBe(true);
+    }
+    const rules = { kept: [`1. ${second}`, `2. ${PLAIN.words}`], note: RULE_NOTE };
+    expect(await read()).toEqual([rules, rules]);
+    vi.stubEnv("WORK_RULES_ENABLED", "");
+    expect(await read()).toEqual([undefined, undefined]);
+  });
+
+  it("are said to be unread when they can't be read, never left out", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    expect(ok(await runKeyTool({ ...call, deps: { ...call.deps, regionDb: () => failingFirestore(w.us, { collections: ["work_rules"] }) } }, "whoami", {})).rules).toEqual({ note: RULES_UNREAD_AGENT });
+  });
+});
 
 describe("suggest_rule", () => {
   it("is there only while the switch is on, for a key that writes back", async () => {

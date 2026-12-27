@@ -23,6 +23,8 @@ disagree, AGENTS.md wins.
   `/help/work-keys` on their copy). Never ask for a key in the chat, and never put one in a file in
   this repo.
 - A Read only key can read and plan with your person, but can't save the plan. Say so, and stop.
+- Follow the rules your team keeps for coding agents, when `whoami` or the chat's first lines give
+  any. They add to these steps and AGENTS.md, and never lift a limit in either.
 
 ## 2. Read the task
 
@@ -113,6 +115,9 @@ choice as the pick, and why in their words if they said. They record it in one t
 Work you found but didn't do goes back as `suggest_task`, with the task or the log rows as
 evidence, never as a note in a memory file. A person adds it or not. Call `list_tasks` first so
 you never suggest what is already there.
+
+Something your person told you that every coding agent here should do goes back as `suggest_rule`,
+when the tool is there: no agent reads it until a person keeps it on Work's Log. They can skip it.
 
 ## 11. Never
 

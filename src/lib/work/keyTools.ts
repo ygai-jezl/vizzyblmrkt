@@ -30,9 +30,9 @@ import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, entryShipWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
-import { checkOffer, offerRule, type Known } from "./rules/service";
+import { checkOffer, keptRules, offerRule, type Known } from "./rules/service";
 import { RULE_LIMITS } from "./rules/types";
-import { OFFER_SAYS } from "./rules/words";
+import { numberedRules, OFFER_SAYS, RULE_NOTE, RULES_UNREAD_AGENT } from "./rules/words";
 import { shipPathsFor } from "./shipPath/read";
 import { SHIP_LIMITS } from "./shipPath/types";
 import { SHIP_AGENT_NOTE, shipMoreLine, shipPathLine } from "./shipPath/words";
@@ -88,7 +88,8 @@ import { opensSession } from "./sessions/who";
  *   usually follows a merge and who takes it, and whoami says each repo's whole path in a line.
  *   Both inform: neither is an OK to take a step.
  * - While a brand keeps rules for its coding agents (WORK_RULES_ENABLED, Work task 68), suggest_rule
- *   offers one. It waits on Work's Log, and no agent reads it until a person keeps it.
+ *   offers one. It waits on Work's Log, and no agent reads it until a person keeps it. whoami and
+ *   get_task give the kept ones.
  * - Caps (plan section 5): list reads 60 an hour a key and 120 an organisation; writes 10 a minute
  *   and 120 an hour a key; a day, a key, 100 log entries, 20 suggestions, 20 decision drafts and 40
  *   plan versions, and 20 rules, with 20 waiting a brand; 10 suggestions and 10 drafted decisions from coding agents waiting a brand.
@@ -265,7 +266,20 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
     sessions: keySessionWords(key, call.sessionState ?? { ok: true, session: null, ambiguous: false }, access),
     transcripts: await keyTranscriptWords(call, access),
     ...(await shipsWords(call)),
+    ...(await rulesWords(call)),
   });
+}
+
+/**
+ * The rules the key's brand keeps for its coding agents, for whoami and get_task
+ * (WORK_RULES_ENABLED): each one's words, which a person kept, and that none lifts a limit. Left
+ * out with none kept; when they can't be read, it says so rather than leave them out.
+ */
+async function rulesWords(call: KeyToolCall): Promise<{ rules?: { kept?: string[]; note: string } }> {
+  if (!isWorkRulesEnabled()) return {};
+  const kept = await keptRules(call.scope, call.deps).catch(() => null);
+  if (!kept) return { rules: { note: RULES_UNREAD_AGENT } };
+  return kept.length ? { rules: { kept: numberedRules(kept.map((r) => r.words)), note: RULE_NOTE } } : {};
 }
 
 /**
@@ -424,12 +438,13 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
   const now = nowOf(deps);
   const tz = page.timeZone;
   const today = dayIn(now, tz);
-  const [reads, entries, versions, drafts, sessions] = await Promise.all([
+  const [reads, entries, versions, drafts, sessions, rules] = await Promise.all([
     listTaskLog(scope.organisationId, t.region, t.id, { kind: "check" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
     listTaskLog(scope.organisationId, t.region, t.id, { kind: "entry" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
     listWorkPlans(scope.organisationId, t.region, t.id, {}, deps).catch(() => ({ rows: [] })),
     openDraftsFor(call, t.id),
     sessionsOfTask(scope, t, deps).catch(() => ({ sessions: [], more: 0, regionsDown: [] })),
+    rulesWords(call),
   ]);
   const rows = entries.rows.filter((x): x is WorkLogRowOf<"entry"> => x.kind === "entry");
   const fromOthers = (e: WorkLogRowOf<"entry">) => e.source.who.kind === "coding_agent" && e.source.who.id !== call.key.id;
@@ -468,6 +483,7 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
     ...(sessions.more ? { moreSessions: `${sessions.more} older ${sessions.more === 1 ? "session" : "sessions"} left out.` } : {}),
     // get_task never links: it only says how, when this call's session has no task yet.
     ...(call.sessionState?.session && !call.sessionState.guessed && !call.sessionState.session.linkedAny ? { thisSession: SESSION_AGENT_LINES.notLinked(t.ref) } : {}),
+    ...rules,
     link: `/admin/work/${t.ref}`,
     ...(page.regionsDown.length ? { regionsDown: page.regionsDown.map((d) => d.name) } : {}),
   });

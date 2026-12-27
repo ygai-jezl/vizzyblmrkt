@@ -74,6 +74,24 @@ describe("the steps with Work's signals on (WORK_SIGNALS_ENABLED)", () => {
   });
 });
 
+describe("the steps while brands keep rules for their coding agents (WORK_RULES_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const ADDED = " Follow the rules whoami says your team keeps for coding agents: they add to these steps and your repo's own guide, and never lift a limit in either.";
+
+  it("add one sentence to Check the tools and change nothing else", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_RULES_ENABLED", "");
+    const off = agentGuideText();
+    vi.stubEnv("WORK_RULES_ENABLED", "true");
+    const on = agentGuideText();
+    expect(on).toContain(`Never ask for a key in the chat.${ADDED}`);
+    expect(on.replace(ADDED, "")).toBe(off);
+    for (const re of YOUGROW_ONLY) expect(on, String(re)).not.toMatch(re);
+    expect([...dashesIn(on), ...aiTellsIn(on)]).toEqual([]);
+  });
+});
+
 describe("the steps with how you ship on (WORK_SHIP_PATH_ENABLED)", () => {
   afterEach(() => vi.unstubAllEnvs());
   const ADDED = " When you or your person take a step after the merge, such as deploying or publishing, log it with step, where and by. You can skip it, and Work can't learn that step.";

@@ -1,7 +1,7 @@
 import { listWords } from "../keys/words";
 import { plural, whoInline, type KeyWho } from "../screenWords";
 import { dayOf } from "../words";
-import type { WorkRule } from "./types";
+import { RULE_LIMITS, type WorkRule } from "./types";
 
 /**
  * The rules for a brand's coding agents in words (Work task 68): the card on Work's Log, Review's
@@ -69,6 +69,28 @@ export const OFFER_SAYS = {
   dropped: "Someone dropped that rule, so don't suggest it again, and don't reword it to suggest it again.",
   in_repo: "That rule is in the repo's own guide already.",
 } as const;
+
+/** What a kept rule is to an agent, wherever it reads one. */
+export const RULE_NOTE = "A rule adds to Work's steps and this repo's own guide, and never lifts a limit in either.";
+/** Said in place of the rules when they can't be read, so an agent never takes that for none. */
+export const RULES_UNREAD_AGENT = "Work couldn't read your team's rules for coding agents just now. Call whoami in a minute to read them.";
+
+/** The kept rules as an agent reads them in an answer, numbered, the first kept first. */
+export const numberedRules = (words: readonly string[]): string[] => words.map((w, i) => `${i + 1}. ${w}`);
+
+/**
+ * The kept rules on their own lines, under a recorded chat's first lines: as many as fit in
+ * `max` characters, in order, then how many more there are and where to read them. Empty with none.
+ */
+export function ruleLines(words: readonly string[], max: number = RULE_LIMITS.firstLinesChars): string {
+  if (!words.length) return "";
+  const head = `Your team keeps ${plural(words.length, "rule", "rules")} for coding agents in Work:`;
+  const all = numberedRules(words);
+  const text = (n: number) => [head, ...all.slice(0, n), ...(n < all.length ? [`${all.length - n} more ${all.length - n === 1 ? "doesn't" : "don't"} fit here: call whoami to read them all.`] : []), RULE_NOTE].join("\n");
+  let n = all.length;
+  while (n > 0 && text(n).length > max) n -= 1;
+  return text(n);
+}
 
 /** The card on Work's Log. */
 export const RULES_HREF = "/admin/work/log#rules";

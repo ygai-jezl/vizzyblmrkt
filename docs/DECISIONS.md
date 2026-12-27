@@ -4,6 +4,30 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0056 · Pages people build themselves are served by a small server of their own, which knows nothing about YouGrow (2026-12-27)
+
+**Context.** People build a page in their own editor and want YouGrow to put it on the web. Such a page is code someone else wrote, and an app that serves it from its own address gives that code the reader's sign in. The app can't stop a page misbehaving by reading it first: the checks catch mistakes, not intent. Work task 28.
+
+**Decision.**
+- Published pages are never served by the app. `workers/pages-server` is a Cloud Run service of its own, on addresses of its own (`<name>.<pages host>/<idea>/`), behind a load balancer. It has no dependencies, no sign in, no database and no secret. Its identity can read one bucket and nothing else, so taking it over gives nothing but pages that are public already.
+- The app decides what is live and writes it down for the server: a copy of a version's files under a random id, and one small file for each address that lists what is live there. The server reads those two things. It has no way to name a draft.
+- That file is built whole from the records after every change, never edited, and written only over the one that was read. Two changes at once end with both in it. A change that couldn't reach it is kept on the record as unfinished, said on the card, and tried again once a day. The server reads the file again when it is 30 seconds old and shows nothing at all once it can't for 60, so a page taken down is gone within a minute.
+- Every answer carries rules for the browser: the page's own files and YouGrow's waitlist work, forms and other sites' code don't, and nobody can frame it.
+- A brand picks a name once. No other brand can ever have it, even after the first one leaves it, so an old link never opens a stranger's page.
+- Only an admin publishes, on the card. An editor's key saves drafts. The checks run again on every Publish and every Restore, on the files themselves. A Restore makes a new version, so the history only grows, up to the last 20.
+- A preview is a copy at an address nobody can guess, for a day. Sign ups there are tests. A page that asks for people's details itself, or runs other sites' code, gets none, since anyone with the link can open one.
+- The people who run a copy can take a page down after a report whatever its switches say, and it stays down until they restore it.
+- The app's side of the wall is ADR-0052 (cookies no subdomain can plant) and the second lock in `src/middleware.ts`: an admin address refuses what another site or a brand's address asked for. `ADMIN_DOOR_MODE=notes` puts the second one back to only writing down what it would refuse.
+- One switch, `SITES_HOSTING_ENABLED`, and two settings that say where: `SITES_PAGES_HOST` and `SITES_LIVE_BUCKET`. Without them a copy keeps drafts and offers no Publish. `infra/sites-hosting/setup.mjs` makes all of it, and takes it down.
+
+**Why not Firebase Hosting, or a bucket behind the balancer.** Both serve files with no code of ours. Neither can answer for a name nobody set up, send each page the rules above from one place, or stop serving within a minute without a purge that may fail. Firebase Hosting also takes a deploy for each publish and a limited number of domains.
+
+**Why not a separate domain.** It would put pages on another site altogether, which is the strongest wall there is. The hosted copy uses names under its own domain for now, so the two locks above carry that weight. A copy may use any host it owns, and one that lets brands bring their own domain should move to a separate one first.
+
+**Consequences.** Hosting costs about $25 a month before the first visitor, nearly all of it the balancer and the limit on requests, so a copy turns it on when it wants it. There is one more service to deploy, and its image only changes when its folder does. A page can't call other services or show other sites' content, which some pages people build will want.
+
+---
+
 ## ADR-0055 · Rules for a team's coding agents: a person keeps each one, and none lifts a limit (2026-12-27)
 
 **Context.** People tell a coding agent how their team works in one chat, and the next chat starts without it. Some of it belongs in the repo's own guide, but much is said by people who never open a repo, and a team with several tools or repos has no one place for it. Work already reaches every coding agent on its keys. Work task 68.

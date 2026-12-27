@@ -5,7 +5,8 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import type { WorkKeyApp } from "@/lib/work/types";
 import type { WorkKey } from "@/lib/work/keys/types";
-import { signInEnding } from "@/lib/work/keys/types";
+import { signInEnding, workKeyAppLabel } from "@/lib/work/keys/types";
+import { isSitesMoreEditorsEnabled } from "../flags";
 import { checkFacts } from "./brand";
 import { checkBuiltPage, factsFingerprint } from "./checks";
 import { canMakeUploadPass, makeUploadPass, sameHash } from "./pass";
@@ -141,6 +142,15 @@ export async function draftNow(ctx: TenantContext, brand: Tenant | null, page: B
   }
 }
 
+/**
+ * The editor a page came from, as people read it: the name the app signed in with, else the editor
+ * its key was made for. Null when neither says which, such as a key for another MCP app.
+ */
+export function editorOf(from: Pick<BuiltPageDraft, "savedWith" | "savedByApp">): string | null {
+  if (from.savedByApp) return from.savedByApp;
+  return from.savedWith && from.savedWith !== "mcp_other" ? workKeyAppLabel(from.savedWith, isSitesMoreEditorsEnabled()) : null;
+}
+
 /** A draft as an editor's agent reads it: how big it is, and what the checks found, by what it means for going live. */
 export function draftAnswer(draft: BuiltPageDraft): Record<string, unknown> {
   const of = (result: BuiltPageCheckResult) => draft.checks.filter((c) => c.result === result).map((c) => c.message);
@@ -153,7 +163,7 @@ export function draftAnswer(draft: BuiltPageDraft): Record<string, unknown> {
  * the files just written are then taken away again. The draft it replaces is deleted last, unless a
  * published version is made of it; one that can't be is logged, and goes with its idea.
  */
-export async function saveDraft(ctx: TenantContext, campaignId: string, o: { hash: string; page: PageFiles; checked: Checked; by: string | null; app: WorkKeyApp | null }, deps: BuiltDeps = {}): Promise<BuiltPageDraft | "pass_over" | "idea_missing"> {
+export async function saveDraft(ctx: TenantContext, campaignId: string, o: { hash: string; page: PageFiles; checked: Checked; by: string | null; app: WorkKeyApp | null; appName?: string }, deps: BuiltDeps = {}): Promise<BuiltPageDraft | "pass_over" | "idea_missing"> {
   const store = builtPageStoreOf(deps);
   const owner = ownerOf(ctx, campaignId);
   const now = deps.now?.() ?? new Date();
@@ -165,6 +175,7 @@ export async function saveDraft(ctx: TenantContext, campaignId: string, o: { has
     savedAt: now.toISOString(),
     savedBy: o.by,
     savedWith: o.app,
+    ...(o.appName ? { savedByApp: o.appName } : {}),
   };
   try {
     await store.put(owner, draft.id, packPage(o.page.files));

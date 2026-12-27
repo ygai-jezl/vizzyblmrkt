@@ -11,7 +11,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { isSitesPublishEnabled } from "../flags";
 import { livePageUrl } from "../built/publish";
 import { pageAddress } from "../pages/paths";
-import { dismissPageReport, finishTakeDown, restoreTakenDownPage, takeDownPage, type ReportDeps } from "./service";
+import { dismissPageReport, finishTakeDown, mayStillShow, restoreTakenDownPage, takeDownPage, type ReportDeps } from "./service";
 
 /**
  * Page reports for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS):
@@ -31,8 +31,10 @@ export interface PageReportRow {
   ideaName: string;
   /** The idea's address, to look at the page. */
   address: string;
-  /** Its page at the brand's own address, when one built in an editor is live there. */
+  /** Its page at the brand's own address, when one built in an editor can be seen there. */
   hosted: string | null;
+  /** Taken down, and visitors may still see it at that address: Try again is offered. */
+  behind: boolean;
 }
 
 export interface PageReportLists {
@@ -57,6 +59,7 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
     const brand = await brandOf(r.tenantId);
     const ctx: TenantContext = { tenantId: r.tenantId, region: r.region, source: "system" };
     const idea = await forTenant(ctx, deps.db).campaigns.getById(r.campaignId).catch(() => null);
+    const behind = r.state === "taken_down" && (await mayStillShow(ctx, brand, r.campaignId, deps));
     return {
       id: r.id,
       state: r.state,
@@ -67,7 +70,8 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
       brandName: brand?.tenantName ?? r.tenantId,
       ideaName: idea?.waitlistName ?? r.campaignId,
       address: pageAddress(origin, r.tenantId, r.campaignId),
-      hosted: await livePageUrl(ctx, brand, r.campaignId, deps).catch(() => null),
+      hosted: r.state === "open" || behind ? await livePageUrl(ctx, brand, r.campaignId, deps).catch(() => null) : null,
+      behind,
     };
   };
   return { open: await Promise.all(open.map(row)), down: await Promise.all(down.map(row)) };

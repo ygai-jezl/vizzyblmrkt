@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { workKeyAppLabel } from "@/lib/work/keys/types";
-import { cannotSave, draftAnswer, draftNow, getBuiltPage, passForDraft } from "../built/drafts";
+import { cannotSave, draftAnswer, draftNow, editorOf, getBuiltPage, passForDraft } from "../built/drafts";
 import { CHECKS_OLD_WORDS, HOSTING_TOOL_WORDS as W, LIMITS_LINE, SAVED_WORDS, UPLOAD_WORDS } from "../built/words";
-import { isSitesMoreEditorsEnabled } from "../flags";
 import { ideaOf } from "./reads";
 import { sitesDone, sitesRefuse, sitesTool, type SitesCall, type SitesTool } from "./tools";
 import { SITES_READ_WORDS } from "./words";
@@ -72,12 +70,13 @@ const checkPageTool = sitesTool({
     const deps = own(call);
     const { draft, old } = await draftNow(call.ctx, call.brand, await getBuiltPage(call.ctx, c.id, deps), call.origin, deps);
     if (!draft) return sitesDone({ idea: c.id, name: c.waitlistName, saved: false, says: W.noDraft });
+    const editor = editorOf(draft);
     return sitesDone({
       idea: c.id,
       name: c.waitlistName,
       saved: true,
       savedAt: draft.savedAt,
-      ...(draft.savedWith ? { savedWith: workKeyAppLabel(draft.savedWith, isSitesMoreEditorsEnabled()) } : {}),
+      ...(editor ? { savedWith: editor } : {}),
       ...draftAnswer(draft),
       ...(old ? { old: CHECKS_OLD_WORDS[old] } : {}),
       next: draft.checks.some((x) => x.result === "stops") ? SAVED_WORDS.fixStops : SAVED_WORDS.lookItOver,

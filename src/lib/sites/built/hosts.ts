@@ -1,4 +1,5 @@
 import { PREVIEW_NAME_PREFIX, siteAddressOf } from "@/lib/types/siteAddress";
+import { isSitesHostingEnabled } from "../flags";
 
 /**
  * Where this copy serves the pages people built (Work task 28): SITES_PAGES_HOST, such as
@@ -17,6 +18,9 @@ export function pagesHost(): string {
   const host = (process.env.SITES_PAGES_HOST ?? "").trim().toLowerCase();
   return HOST.test(host) || LOCAL_HOST.test(host) ? host : "";
 }
+
+/** Whether this copy publishes pages: the switch on, and an address to put them at. */
+export const publishesPages = (): boolean => isSitesHostingEnabled() && pagesHost() !== "";
 
 /** The origin of one name under the pages host, or null while there is none. */
 export function addressOrigin(name: string): string | null {

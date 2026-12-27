@@ -33,6 +33,18 @@ describe("the list of reports", () => {
     await takeBuiltPageOffline(FERN, "spring", w.deps);
     expect(await hosted()).toEqual([null]);
   });
+
+  it("says a page taken down may still show for as long as its address lists it, after a reload too", async () => {
+    const down = async () => (await pageReportLists("https://app.example", deps())).down.map((r) => [r.behind, r.hosted]);
+    w.livePages.failing.add("writeHost");
+    await takeDownPage(OP, reportId, deps());
+    expect(await down()).toEqual([[true, "https://fernhill.pages.example.com/spring/"]]);
+    w.livePages.failing.add("readHost");
+    expect((await down())[0]![0]).toBe(true);
+    w.livePages.failing.clear();
+    await finishTakeDown(OP, reportId, deps());
+    expect(await down()).toEqual([[false, null]]);
+  });
 });
 
 describe("a hosted page taken down", () => {

@@ -6,7 +6,9 @@ import {
   getPageReport,
   listPageReportsFor,
   liftPageTakedown,
+  livePageStoreOf,
   movePageReportsFor,
+  previewName,
   putPageTakedown,
   rebuildAddress,
   setPageReportState,
@@ -16,6 +18,7 @@ import {
 // From the store itself, not the barrel: the schema reads it as this module loads, and route tests mock "@/lib/tenant".
 import { PAGE_REPORT_REASONS } from "@/lib/tenant/pageReports";
 import type { TenantContext } from "@/lib/tenant/types";
+import { siteAddressOf } from "@/lib/types/siteAddress";
 import { cleanText } from "../blocks/schema";
 import type { ServiceResult } from "../pages/service";
 import { forgetTakedown, isTakenDown } from "./takedowns";
@@ -95,6 +98,25 @@ async function followAtAddress(report: PageReportRecord, down: boolean, deps: Re
   } catch (err) {
     console.error(JSON.stringify({ severity: "ERROR", message: "[live_pages] an address didn't follow a take down or a restore", ...who, campaignId: report.campaignId, down, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
     return false;
+  }
+}
+
+/**
+ * Whether a page taken down may still be out there: its brand's address still lists it, or its
+ * preview is still open. Read from what the pages server reads, so it's true after a reload too.
+ * True when that can't be read: the operator is told, never left to think it's gone.
+ */
+export async function mayStillShow(who: Pick<TenantContext, "tenantId" | "region">, brand: { siteAddress?: unknown } | null, campaignId: string, deps: ReportDeps = {}): Promise<boolean> {
+  try {
+    const page = await forTenant({ ...who, source: "system" }, deps.db).builtPages.getById(campaignId);
+    if (!page?.live && !page?.preview) return false;
+    if (!brand) return true;
+    const store = livePageStoreOf(deps);
+    const address = siteAddressOf(brand);
+    if (page.live && address && Object.hasOwn((await store.readHost(address.name)).host?.pages ?? {}, campaignId)) return true;
+    return Boolean(page.preview && (await store.readHost(previewName(page.preview.id))).host);
+  } catch {
+    return true;
   }
 }
 

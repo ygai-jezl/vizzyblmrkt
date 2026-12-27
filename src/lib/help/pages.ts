@@ -1,4 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
+import { publishesPages } from "@/lib/sites/built/hosts";
 import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
@@ -47,7 +48,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -403,6 +404,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Build an idea's page in Antigravity, Claude Code, Grok Build or VS Code with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
     "more_editors",
   ),
+  page(
+    "publish-a-built-page",
+    "Publish a page you built",
+    "launch",
+    "Pick your brand's address, preview the page your editor saved, publish it, put an earlier version back and take it offline.",
+    "sites_publishing",
+  ),
   page("programmes-and-knowledge", "Programmes and knowledge", "grow", "Start a content programme and give it your website and documents to write from."),
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
   page("skills", "Skills", "grow", "Write down how your team does a job, or bring a skill from Claude, and Vizzy follows it when that job comes up.", "brand_skills"),
@@ -564,6 +572,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   // until Build in your editor (SITES_MORE_EDITORS_ENABLED, website builder 8) takes its place.
   if (p.onlyWhen === "editor_door") return isSitesEditorDoorEnabled() && !isSitesMoreEditorsEnabled();
   if (p.onlyWhen === "more_editors") return isSitesMoreEditorsEnabled();
+  // Publish on Page from your editor (SITES_HOSTING_ENABLED), once this copy has an address to publish at (SITES_PAGES_HOST).
+  if (p.onlyWhen === "sites_publishing") return publishesPages();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
   if (p.onlyWhen === "search") return isSearchUiEnabled();
   if (p.onlyWhen === "plans") return isPlansUiEnabled();

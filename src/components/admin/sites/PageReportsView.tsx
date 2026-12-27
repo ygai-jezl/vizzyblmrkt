@@ -22,9 +22,16 @@ function Row({ row, children }: { row: PageReportRow; children: React.ReactNode 
         <p className="text-sm font-medium">
           {row.ideaName} <span className="font-normal text-neutral-500">· {row.brandName}</span>
         </p>
-        <a href={row.address} target="_blank" rel="noopener noreferrer" className="text-sm underline">
-          {PAGE_REPORT_WORDS.view}
-        </a>
+        <span className="flex flex-wrap gap-3 text-sm">
+          {row.hosted ? (
+            <a href={row.hosted} target="_blank" rel="noopener noreferrer" className="underline">
+              {PAGE_REPORT_WORDS.viewHosted}
+            </a>
+          ) : null}
+          <a href={row.address} target="_blank" rel="noopener noreferrer" className="underline">
+            {PAGE_REPORT_WORDS.view}
+          </a>
+        </span>
       </div>
       <p className="text-sm">{PAGE_REPORT_WORDS.reasons[row.reason]}</p>
       <p className="whitespace-pre-line text-sm text-neutral-600 dark:text-neutral-300">{row.details || PAGE_REPORT_WORDS.noDetails}</p>
@@ -36,14 +43,17 @@ function Row({ row, children }: { row: PageReportRow; children: React.ReactNode 
   );
 }
 
-/** Page reports for the people who run this copy: Take down, Dismiss and Restore, each asked first where it changes a page. */
+/**
+ * Page reports for the people who run this copy: Take down, Dismiss and Restore, each asked first
+ * where it changes a page, and Try again for a page that may still show at its brand's own address.
+ */
 export function PageReportsView({ initial }: { initial: PageReportLists }) {
   const [lists, setLists] = useState(initial);
   const [ask, setAsk] = useState<Ask>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  async function act(row: PageReportRow, action: "take_down" | "dismiss" | "restore") {
+  async function act(row: PageReportRow, action: "take_down" | "finish" | "dismiss" | "restore") {
     setBusy(true);
     setProblem(null);
     const res = await fetch(`/api/admin/page-reports/${encodeURIComponent(row.id)}`, {
@@ -51,7 +61,7 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action }),
     }).catch(() => null);
-    const out = (await res?.json().catch(() => null)) as { error?: string } | null;
+    const out = (await res?.json().catch(() => null)) as { error?: string; report?: { behind?: boolean } } | null;
     setBusy(false);
     setAsk(null);
     if (!res?.ok) {
@@ -60,6 +70,8 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
     }
     const fresh = await fetch("/api/admin/page-reports").then((r) => (r.ok ? (r.json() as Promise<PageReportLists>) : null)).catch(() => null);
     if (fresh) setLists(fresh);
+    // A page put back leaves this list, so what is left to do is said here. One taken down keeps its line.
+    if (action === "restore" && out?.report?.behind) setProblem(PAGE_REPORT_WORDS.restoreBehind);
   }
 
   const confirm = (row: PageReportRow) =>
@@ -111,10 +123,18 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
           <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
             {lists.down.map((row) => (
               <Row key={row.id} row={row}>
+                {row.behind ? <Banner tone="err">{PAGE_REPORT_WORDS.behind}</Banner> : null}
                 {confirm(row) ?? (
-                  <Button disabled={busy} onClick={() => setAsk({ row, action: "restore" })}>
-                    {PAGE_REPORT_WORDS.restore}
-                  </Button>
+                  <div className="flex gap-2">
+                    {row.behind ? (
+                      <Button tone="danger" disabled={busy} onClick={() => act(row, "finish")}>
+                        {PAGE_REPORT_WORDS.tryAgain}
+                      </Button>
+                    ) : null}
+                    <Button disabled={busy} onClick={() => setAsk({ row, action: "restore" })}>
+                      {PAGE_REPORT_WORDS.restore}
+                    </Button>
+                  </div>
                 )}
               </Row>
             ))}

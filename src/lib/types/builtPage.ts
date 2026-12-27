@@ -42,6 +42,9 @@ export const BUILT_PAGE_LIMITS = {
 export const BUILT_PAGE_CHECK_CODES = ["title", "files", "waitlist", "privacy", "own_form", "outside_files", "sends_away", "picture_description", "outside_media", "phone", "contrast", "drawn_by_script", "too_much"] as const;
 export type BuiltPageCheckCode = (typeof BUILT_PAGE_CHECK_CODES)[number];
 
+/** What stops a page being shown to anyone, a preview included, when it's what a check found. The other checks are about going live. */
+export const NEVER_SHOWN_CHECKS: ReadonlySet<BuiltPageCheckCode> = new Set(["own_form", "outside_files", "sends_away", "too_much"]);
+
 /** How a check came out: it stops Publish, it's advice, YouGrow couldn't check, or it passed. */
 export type BuiltPageCheckResult = "stops" | "advice" | "unchecked" | "passed";
 
@@ -75,6 +78,8 @@ export interface BuiltPageDraft {
   savedBy: string | null;
   /** The editor its key is for. */
   savedWith: WorkKeyApp | null;
+  /** What the app called itself when it signed in with no key, cleaned. Unset for a key. */
+  savedByApp?: string;
 }
 
 /** The one upload an editor may make now: a pass's fingerprint, never the pass. */
@@ -95,6 +100,7 @@ export interface BuiltPageVersion {
   bytes: number;
   title: string | null;
   savedWith: WorkKeyApp | null;
+  savedByApp?: string;
   publishedAt: string;
   /** Who published it: a user id, never an address. */
   publishedBy: string | null;

@@ -138,7 +138,7 @@ export async function publishBuiltPage(ctx: TenantContext, campaignId: string, o
   const { draft } = ready.value.page;
   if (!draft) return fail(404, "no_draft");
   if (draft.id !== o.draft) return fail(409, "draft_changed");
-  return goLive(ctx, ready.value, { zip: draft.id, files: draft.files.length, bytes: draft.bytes, savedWith: draft.savedWith }, null, o, deps);
+  return goLive(ctx, ready.value, { zip: draft.id, files: draft.files.length, bytes: draft.bytes, savedWith: draft.savedWith, savedByApp: draft.savedByApp }, null, o, deps);
 }
 
 /** Make an earlier version live again, as a new version with the same files. The draft stays as it is. */
@@ -154,7 +154,7 @@ export async function restoreBuiltPage(ctx: TenantContext, campaignId: string, o
 async function goLive(
   ctx: TenantContext,
   { campaign, brand, page }: Ready,
-  from: Pick<BuiltPageVersion, "zip" | "files" | "bytes" | "savedWith">,
+  from: Pick<BuiltPageVersion, "zip" | "files" | "bytes" | "savedWith" | "savedByApp">,
   restoredFrom: number | null,
   o: { expectVersion: number; origin: string },
   deps: PublishDeps,
@@ -192,7 +192,7 @@ async function goLive(
       else if (restoredFrom !== null && !versions.some((v) => v.number === restoredFrom)) refused = fail(404, "version_not_found");
       if (refused) return null;
       const number = (current.lastNumber ?? 0) + 1;
-      const version: BuiltPageVersion = { number, zip: from.zip, files: from.files, bytes: from.bytes, title: checked.title, savedWith: from.savedWith, publishedAt: now, publishedBy: ctx.userId ?? null, restoredFrom };
+      const version: BuiltPageVersion = { number, zip: from.zip, files: from.files, bytes: from.bytes, title: checked.title, savedWith: from.savedWith, ...(from.savedByApp ? { savedByApp: from.savedByApp } : {}), publishedAt: now, publishedBy: ctx.userId ?? null, restoredFrom };
       const next = [version, ...versions].slice(0, BUILT_PAGE_LIMITS.versions);
       const used = new Set([current.draft?.id, ...next.map((v) => v.zip)]);
       dropped = [...new Set(versions.map((v) => v.zip))].filter((zip) => !used.has(zip));

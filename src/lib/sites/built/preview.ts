@@ -1,5 +1,5 @@
 import { clearPreview, forTenant, getPageTakedown, livePageStoreOf, newPreviewId, previewName, type TenantContext } from "@/lib/tenant";
-import { BUILT_PAGE_LIMITS, type BuiltPageCheckCode, type BuiltPagePreview } from "@/lib/types/builtPage";
+import { BUILT_PAGE_LIMITS, NEVER_SHOWN_CHECKS, type BuiltPagePreview } from "@/lib/types/builtPage";
 import type { ServiceResult } from "../pages/service";
 import { getBuiltPage, ideaGone } from "./drafts";
 import { builtPageUrl } from "./hosts";
@@ -14,8 +14,6 @@ import { takeRoom } from "./room";
  * details itself, loads code from elsewhere or sends visitors away gets none.
  */
 
-/** A check that stops a page being shown to anyone at all. The others are about going live. */
-const NEVER_SHOWN: ReadonlySet<BuiltPageCheckCode> = new Set(["own_form", "outside_files", "sends_away", "too_much"]);
 /** An open preview of the same draft is given again while it has this long left. */
 const WORTH_GIVING_MS = 60 * 60_000;
 
@@ -55,7 +53,7 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
     const opened = await openForLive(ctx, brand, campaignId, o.draft, o.origin, deps);
     if (!opened.ok) return opened;
     const { checks } = opened.value.checked;
-    if (checks.some((c) => c.result === "stops" && NEVER_SHOWN.has(c.code))) return fail(422, "checks_failed", checks);
+    if (checks.some((c) => c.result === "stops" && NEVER_SHOWN_CHECKS.has(c.code))) return fail(422, "checks_failed", checks);
     liveId = await putLive(ctx, opened.value.files, deps);
   } finally {
     giveBack();

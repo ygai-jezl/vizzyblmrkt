@@ -1,13 +1,12 @@
 import { getPageTakedown, getTenantById, previewName, type TenantContext } from "@/lib/tenant";
-import type { BuiltPage, BuiltPageCheck, BuiltPageDraft, BuiltPageVersion } from "@/lib/types/builtPage";
+import type { BuiltPage, BuiltPageCheck, BuiltPageVersion } from "@/lib/types/builtPage";
 import type { Campaign } from "@/lib/types/campaign";
 import { siteAddressOf } from "@/lib/types/siteAddress";
 import type { Tenant } from "@/lib/types/tenant";
-import { workKeyAppLabel } from "@/lib/work/keys/types";
-import { isSitesHostingEnabled, isSitesMoreEditorsEnabled } from "../flags";
+import { isSitesHostingEnabled } from "../flags";
 import { tenantMayHost } from "./access";
 import { suggestSiteAddress } from "./address";
-import { draftNow, getBuiltPage } from "./drafts";
+import { draftNow, editorOf, getBuiltPage } from "./drafts";
 import { addressOrigin, builtPageUrl, pagesHost } from "./hosts";
 import { canPublishHere, versionsOf, type PublishDeps } from "./publish";
 import { BUILT_CARD_WORDS, CHECKS_OLD_WORDS } from "./words";
@@ -54,8 +53,6 @@ export interface BuiltCard {
 
 export type CardDeps = Omit<PublishDeps, "check">;
 
-const editorOf = (app: BuiltPageDraft["savedWith"]) => (app ? workKeyAppLabel(app, isSitesMoreEditorsEnabled()) : null);
-
 async function hostingOf(ctx: TenantContext, brand: Tenant, campaign: Pick<Campaign, "id" | "idea">, page: BuiltPage | null, deps: CardDeps): Promise<BuiltHosting | null> {
   const open = tenantMayHost(brand) && canPublishHere(deps);
   const isPublic = Boolean(page && (page.live || page.preview || page.behind));
@@ -76,7 +73,7 @@ async function hostingOf(ctx: TenantContext, brand: Tenant, campaign: Pick<Campa
     behind: Boolean(page?.behind),
     takenDown: (await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb)) !== null,
     preview: preview && previewOrigin ? { url: `${previewOrigin}/${encodeURIComponent(campaign.id)}/`, expiresAt: preview.expiresAt, ofDraft: preview.zip === page?.draft?.id } : null,
-    versions: versions.map(({ number, files, bytes, publishedAt, restoredFrom, savedWith }) => ({ number, files, bytes, publishedAt, restoredFrom, editor: editorOf(savedWith) })),
+    versions: versions.map((v) => ({ number: v.number, files: v.files, bytes: v.bytes, publishedAt: v.publishedAt, restoredFrom: v.restoredFrom, editor: editorOf(v) })),
     exploring: campaign.idea?.status === "exploring",
   };
 }
@@ -114,7 +111,7 @@ export async function builtCardOf(ctx: TenantContext, campaign: Pick<Campaign, "
         files: draft.files.length,
         bytes: draft.bytes,
         savedAt: draft.savedAt,
-        editor: editorOf(draft.savedWith),
+        editor: editorOf(draft),
         checks: draft.checks.map(({ code, result, message }) => ({ code, result, message })),
       },
       problem: old ? CHECKS_OLD_WORDS[old] : null,

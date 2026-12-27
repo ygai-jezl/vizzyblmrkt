@@ -46,6 +46,7 @@ const INTRO: IntroContext = {
   otherCompany: null,
   decks: [],
   deckSent: null,
+  deckNow: null,
   setUp: true,
   onBoard: true,
   canMakeDeck: false,

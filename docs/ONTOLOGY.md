@@ -763,7 +763,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, the deck's numbers it was written from, RAISE_STALE_INTROS_ENABLED, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
 - Links: `signup` through campaigns[].signupId (many); `product_user` through products[].productUserId (many); `company` through companyId
 - Events: `record.merged`, `record.repointed`, `record.created`, `consent.recorded`, `record.field_changed`
 - Erase:
@@ -1017,7 +1017,7 @@ A field the brand adds to people or companies, of one of twelve types, managed i
   - Gap: an erased value can still sit in piece C's view rows until C extends the erase, and in Vizzy's chat sessions and the per person Memory Bank where Vizzy read it before
 - Export: gap. Team member ids stay as ids, with no export by team member; a person's export names each field of theirs with its label.
 - Search: none. A field's values are found with its person.
-- Numbers: `pipelinePeople`, `stagePeople`, `passedPeople`, `reasonPasses`, `noReasonPasses`, `quietPeople`, `nextStepPastPeople`, `overduePeople`, `openFollowUps`, `quietAfterDays`, through `get_raise_pipeline`
+- Numbers: `pipelinePeople`, `stagePeople`, `passedPeople`, `reasonPasses`, `noReasonPasses`, `quietPeople`, `nextStepPastPeople`, `overduePeople`, `openFollowUps`, `oldNumberDrafts`, `quietAfterDays`, through `get_raise_pipeline`
 
 ### Consent purpose (`consent_purpose`)
 

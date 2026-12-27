@@ -7,11 +7,13 @@ import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
-import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
-import { canBeTheirFirm } from "./theirFirm";
+import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
+import { canBeTheirFirm, fundNameOf } from "./theirFirm";
 import { keptOf } from "./kept";
 import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
+import { introDecks, type IntroDeck } from "./introDecks";
+import { numbersBehind, type NumbersBehind } from "./oldNumbersRead";
 import { linkedInProfileUrl } from "./links";
 import { typedAtFirm } from "./words";
 
@@ -21,7 +23,8 @@ import { typedAtFirm } from "./words";
  * list or were added at a firm a tool found (the privacy line starts on: they never gave the brand
  * their details), their firm and Route in, the brand's investor decks with fund
  * copies first, and their Deck sent. With RAISE_INTRO_KEEP_ENABLED, also the intro being drafted to
- * them and the intros sent, newest first; with RAISE_MESSAGE_HISTORY_ENABLED, every message recorded
+ * them and the intros sent, newest first, and with RAISE_STALE_INTROS_ENABLED the numbers now on the
+ * deck that draft was written from; with RAISE_MESSAGE_HISTORY_ENABLED, every message recorded
  * with I sent it, the oldest marked as their first. Null for someone who isn't this brand's.
  */
 
@@ -36,7 +39,7 @@ export interface IntroContext {
   company: { id: string; name: string } | null;
   /** The company they're linked to when their Firm names another (then `company` is null), as Companies shows it and as a message names it: nothing it holds goes in an intro. */
   otherCompany: { shown: string; named: string } | null;
-  decks: Array<{ id: string; title: string; version: number; fund: string | null }>;
+  decks: IntroDeck[];
   deckSent: string | null;
   /** Deck sent is on the list: I sent it can save. */
   setUp: boolean;
@@ -52,6 +55,12 @@ export interface IntroContext {
   complete: boolean;
   /** The draft kept for them (null when none, or keeping is off). */
   draft: Omit<RaiseIntroDraft, "made"> | null;
+  /**
+   * The numbers now on the deck the draft was written from (`from`, null when it can't be read), and on
+   * the one the panel opens it beside when that is another (`beside`), such as their fund's own copy
+   * (RAISE_STALE_INTROS_ENABLED). Null when the draft kept no numbers.
+   */
+  deckNow: NumbersBehind | null;
   /** The messages sent to them, newest first (none while keeping is off). */
   sent: SentMessageView[];
 }
@@ -73,19 +82,19 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const companyId = str(person.companyId);
   const linked = companyId ? await repo.companies.getById(companyId).catch(() => null) : null;
   const company = linked && canBeTheirFirm(firm, linked) ? linked : null;
-  const fundName = str(company?.name) ?? firm;
-  const investor = docs.filter((d) => d.audience === "investor");
-  // This fund's own decks first, then the other main decks, then other funds'.
-  const rank = (d: (typeof docs)[number]) => (d.fund && fundName && d.fund.toLowerCase() === fundName.toLowerCase() ? 0 : d.fund ? 2 : 1);
-  const decks = [...investor].sort((a, b) => rank(a) - rank(b)).map((d) => ({ id: d.id, title: d.title, version: d.version, fund: d.fund ?? null }));
+  const fundName = fundNameOf(firm, linked);
+  const decks = introDecks(docs, fundName);
   const addedBy = person.addedBy as { via?: unknown; source?: unknown } | undefined;
   const keep = isRaiseIntroKeepEnabled();
   const history = isRaiseMessageHistoryEnabled();
   const kept = keep ? keptOf(person as Pick<Contact, "raiseIntro">) : { draft: null, sent: [] };
   const read = history ? await readMessages(ctx, personId, { db: deps.db, contact: person as Pick<Contact, "raiseIntro" | "raiseMessages"> }).catch(() => null) : null;
   const sent = read ? sentViews(read.messages, read.complete) : sentViews([...kept.sent].reverse(), false);
-  // The draft's loop stamp stays on the server.
-  const draft = kept.draft ? (({ made: _made, ...d }) => d)(kept.draft) : null;
+  // The draft's loop stamp stays on the server, and so do the numbers it was written from while the check is off.
+  const stale = isStaleIntrosEnabled();
+  const draft = kept.draft ? (({ made: _made, numbersFrom, ...d }) => ({ ...d, ...(stale && numbersFrom ? { numbersFrom } : {}) }))(kept.draft) : null;
+  const from = draft?.numbersFrom;
+  const deckNow = from ? await numbersBehind(ctx, from, decks, fundName, deps) : null;
   return {
     personId,
     firstName: str(person.firstName),
@@ -105,6 +114,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     history,
     complete: read?.complete ?? false,
     draft,
+    deckNow,
     sent,
   };
 }

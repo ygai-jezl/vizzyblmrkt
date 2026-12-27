@@ -18,7 +18,7 @@ import {
   VSCODE_MCP_FILE,
   workKeyUrls,
 } from "@/lib/work/keys/screenWords";
-import { SERVER_TOOLS, SITES_TOOLS } from "./catalog";
+import { HOSTING_TOOLS, SERVER_TOOLS, SITES_TOOLS } from "./catalog";
 import { KIT_PARTS } from "./pageKit";
 import { defaultPluginSource, pluginRepo, pluginRepoOf, pluginSource } from "./plugin";
 import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_READ_WORDS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "./words";
@@ -315,7 +315,7 @@ describe("the skills", () => {
   });
 
   it("name only tools the servers have, and only parts and CSS variables the kit has", () => {
-    const tools = new Set([...SITES_TOOLS.map((t) => t.name), ...KEY_TOOLS.map((t) => t.name)]);
+    const tools = new Set([...SITES_TOOLS.map((t) => t.name), ...HOSTING_TOOLS.map((t) => t.name), ...KEY_TOOLS.map((t) => t.name)]);
     const kit = readFileSync(join(process.cwd(), "src", "lib", "sites", "kit", "kit.ts"), "utf8");
     for (const s of SKILLS) {
       const text = read(`skills/${s}/SKILL.md`);
@@ -325,9 +325,10 @@ describe("the skills", () => {
     }
   });
 
-  it("between them use every Sites tool", () => {
+  it("between them use every Sites tool, and the hosting tools only where a copy has them", () => {
     const all = SKILLS.map((s) => read(`skills/${s}/SKILL.md`)).join("\n");
-    for (const t of SITES_TOOLS) expect(all, t.name).toContain(`\`${t.name}\``);
+    expect(all).toContain("When YouGrow's tools include `save_page_draft`");
+    for (const t of [...SITES_TOOLS, ...HOSTING_TOOLS]) expect(all, t.name).toContain(`\`${t.name}\``);
   });
 });
 

@@ -61,6 +61,7 @@ import type { SiteKey } from "@/lib/types/siteKey";
 import type { PageKey } from "@/lib/types/pageKey";
 import type { TestSignup } from "@/lib/types/testSignup";
 import type { LaunchPage } from "@/lib/types/launchPage";
+import type { BuiltPage } from "@/lib/types/builtPage";
 import type { SitePage, SitePageVersion } from "@/lib/types/sitePage";
 import type { Competitor, CompetitorArticle, CompetitorChange, CompetitorPagesChunk, CompetitorPost } from "@/lib/types/competitor";
 import type { Publisher, PublisherArticle, PublisherDay } from "@/lib/types/publisher";
@@ -708,6 +709,11 @@ export interface TenantRepositories {
    */
   sitePages: TenantCollection<SitePage>;
   sitePageVersions: TenantCollection<SitePageVersion>;
+  /**
+   * An idea's page built in a person's own editor (SITES_HOSTING_ENABLED, src/lib/sites/built/drafts.ts):
+   * one per idea, what its draft is and its checks. The files are in builtPageStore.ts.
+   */
+  builtPages: TenantCollection<BuiltPage>;
   /** Competitors a brand watches (src/lib/competitors/store.ts), with their sitemap's pages, posts and changes. */
   competitors: TenantCollection<Competitor>;
   competitorPages: TenantCollection<CompetitorPagesChunk>;
@@ -972,6 +978,8 @@ export function forTenant(
     // with the launch it shows → regional DB.
     sitePages: new TenantCollection<SitePage>(regionalDb, "site_pages", t),
     sitePageVersions: new TenantCollection<SitePageVersion>(regionalDb, "site_page_versions", t),
+    // A page built elsewhere for an idea, its file names and checks, no end-user PII → regional DB, with the launch.
+    builtPages: new TenantCollection<BuiltPage>(regionalDb, "built_pages", t),
     // What a brand learns about its competitors (their public pages, no end-user PII) sits with
     // the content it informs → regional DB, like the brand map.
     competitors: new TenantCollection<Competitor>(regionalDb, "competitors", t),

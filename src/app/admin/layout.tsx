@@ -61,7 +61,7 @@ import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkShipPathEnabled, isWor
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { workspaceKind } from "@/lib/types/workspace";
-import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
+import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesHostingEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -300,6 +300,7 @@ export default async function AdminLayout({
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}
+              sitesHosting={isSitesHostingEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

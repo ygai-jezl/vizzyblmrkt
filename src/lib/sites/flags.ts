@@ -168,6 +168,18 @@ export function isSitesTagVerifyEnabled(): boolean {
 }
 
 /**
+ * Host the pages people build in their own editor (Work task 28, website builder 10): the editor
+ * saves a draft with save_page_draft, check_page runs the checks, and Page from your editor on the
+ * Page & widget tab shows both (needs SITES_PUBLISH_ENABLED, SITES_COMPONENTS_ENABLED,
+ * SITES_PAGE_KEYS_ENABLED and SITES_MCP_ENABLED, and a private bucket for drafts in each region).
+ * Each brand also needs the plan feature `site_hosting`, checked live. Off: neither tool is offered,
+ * no upload is taken and no card shows.
+ */
+export function isSitesHostingEnabled(): boolean {
+  return process.env.SITES_HOSTING_ENABLED === "true" && isSitesPublishEnabled() && isSitesPanelEnabled() && isSitesMcpEnabled();
+}
+
+/**
  * Vizzy writes an idea's page (Work task 24, slice 6): the plan card in the chat, Vizzy's page
  * tools, Ask Vizzy to write it on the page card, and the Vizzy part of the page's help (needs
  * SITES_EDITOR_ENABLED). Each brand also needs the plan feature `site_build`, checked live. Off:

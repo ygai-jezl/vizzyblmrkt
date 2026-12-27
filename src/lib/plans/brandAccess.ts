@@ -4,6 +4,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { activePlanOf, INCLUDED_IN_EVERY_PLAN, planIncludes } from "./catalog";
 import { isAiCreditsEnabled, isPlansEnabled, watchLimitsSwitch } from "./flags";
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
+import { isSitesHostingEnabled } from "@/lib/sites/flags";
 
 /**
  * Which brands may use a feature that costs money to run. Each feature also has its own switch;
@@ -57,6 +58,7 @@ export const METERED_FEATURES = [
   "publisher_articles",
   "room_chat",
   "site_build",
+  "site_hosting",
   "whats_new",
   "brand_skills",
 ] as const;
@@ -77,16 +79,17 @@ const isCreditChecked = (f: MeteredFeature): f is CreditCheckedFeature => (CREDI
 /**
  * The metered features in force: the four checked with AI credits only while those are on,
  * Publishers only while PUBLISHERS_ENABLED is on, and Publisher articles only while
- * PUBLISHER_ARTICLES_ENABLED is on, so a copy without them lists, moves and dry runs plans exactly
- * as before. Plan and usage, the plan move dry runs (set-plan, move-brand, backfill) and Bring in
+ * PUBLISHER_ARTICLES_ENABLED is on, and Hosting pages you built only while SITES_HOSTING_ENABLED is
+ * on, so a copy without them lists, moves and dry runs plans exactly as before. Plan and usage, the plan move dry runs (set-plan, move-brand, backfill) and Bring in
  * list these.
  */
 export function meteredFeaturesInForce(
   creditsOn: boolean = isAiCreditsEnabled(),
   publishersOn: boolean = isPublishersEnabled(),
   publisherArticlesOn: boolean = isPublisherArticlesEnabled(),
+  hostingOn: boolean = isSitesHostingEnabled(),
 ): MeteredFeature[] {
-  return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers") && (publisherArticlesOn || f !== "publisher_articles"));
+  return METERED_FEATURES.filter((f) => (creditsOn || !isCreditChecked(f)) && (publishersOn || f !== "publishers") && (publisherArticlesOn || f !== "publisher_articles") && (hostingOn || f !== "site_hosting"));
 }
 
 /**
@@ -122,6 +125,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
   room_chat: ["ROOM_CHAT_ENABLED"],
   site_build: ["VIZZY_SITES_ENABLED"],
+  site_hosting: ["SITES_HOSTING_ENABLED"],
   whats_new: ["NEWSLETTER_WHATS_NEW_ENABLED"],
   brand_skills: ["BRAND_SKILLS_ENABLED"],
 };

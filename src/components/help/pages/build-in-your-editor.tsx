@@ -1,10 +1,12 @@
 import { C, Code, H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
+import { HOSTING_TOOL_LINES, SAVE_PAGE_MESSAGES, SavePageSection } from "@/components/help/SavePageHelp";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { EDITOR_APPS, EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, editorLine, editorName, MORE_EDITORS_WORDS, SIGN_IN_DOOR_WORDS } from "@/lib/sites/words";
+import { isSitesHostingEnabled } from "@/lib/sites/flags";
 import { isMcpSignInEnabled } from "@/lib/work/flags";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
 import {
@@ -36,7 +38,8 @@ import { SITES_TOOL_LINES } from "./build-in-antigravity";
  * the editor picked, and only step 2 changes with it. While the switch is on it replaces Build your
  * page in Antigravity, whose address sends people here. Every label, line and message is quoted from
  * src/lib/sites/words.ts and src/lib/work/keys/screenWords.ts. It renders in the browser too (the
- * How to drawer), so it imports only words and plain data.
+ * How to drawer), so it imports only words and plain data. While hosting is on (SITES_HOSTING_ENABLED,
+ * `sitesHosting`), Save the page to YouGrow shows too.
  */
 
 const W = EDITOR_DOOR_WORDS;
@@ -68,7 +71,7 @@ const days = (ms: number) => Math.round(ms / 86_400_000);
 
 const REACT_EXAMPLE = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 
-export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled(), mcpSignIn = isMcpSignInEnabled() }: HelpBodyProps = {}) {
+export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled(), mcpSignIn = isMcpSignInEnabled(), sitesHosting = isSitesHostingEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const say = (t: string) => editorDoorLine(t, { one: w.one, brand: "Fernhill Plants", name: "Rare plant box" });
   const claude = EDITOR_SETUP.claude_code;
@@ -230,6 +233,8 @@ export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled()
       </P>
       <Code title="React">{REACT_EXAMPLE}</Code>
 
+      {sitesHosting ? <SavePageSection one={w.one} own={w.own} name="Rare plant box" /> : null}
+
       <H2 id="live">Connect the live page</H2>
       <P>{say(W.liveText)}</P>
       <P>
@@ -252,7 +257,7 @@ export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled()
       </UL>
       <P>Its tools, for the brand the key was made in only:</P>
       <UL>
-        {SITES_TOOL_LINES.map((t) => (
+        {[...SITES_TOOL_LINES, ...(sitesHosting ? HOSTING_TOOL_LINES : [])].map((t) => (
           <li key={t.name}>
             <C>{t.name}</C>
             {t.kind === "write" ? " (writes)" : ""}: {t.line}.
@@ -319,6 +324,7 @@ export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled()
           [SITES_READ_WORDS.lookOff, <>Nothing to do: the page keeps its own styles.</>],
           [KEY_CALL_MESSAGES.plan_read_only, <>Reading still works. To let the editor write, move the organisation to Pro.</>],
           [STOPPED_LINES.sites_off, <>Whoever runs your copy of YouGrow turns on <C>SITES_MCP_ENABLED</C>.</>],
+          ...(sitesHosting ? SAVE_PAGE_MESSAGES : []),
         ]}
       />
 

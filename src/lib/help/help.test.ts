@@ -3110,9 +3110,9 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
     const page = (slug: "investor-intros" | "investors-and-funding", followUpDrafts: boolean) => docToMarkdown(HELP_BODIES[slug]!({ followUpDrafts, raiseFollowUps: true }), "https://app.example.com");
     const intros = page("investor-intros", true);
     expect(intros).toMatch(/^## Draft a follow-up$/m);
-    for (const w of [INTRO_WORDS.draftFollowUp, INTRO_WORDS.news, INTRO_WORDS.findEmail, INTRO_WORDS.newIntro, SAID_MESSAGES.follow_up_route!, SAID_MESSAGES.nothing_sent!]) expect(intros).toContain(w);
+    for (const w of [INTRO_WORDS.draftFollowUp, INTRO_WORDS.news, INTRO_WORDS.findEmail, INTRO_WORDS.newIntro, SAID_MESSAGES.follow_up_route!, SAID_MESSAGES.nothing_sent!, SAID_MESSAGES.follow_up_closed!, INTRO_WORDS.toIntroducer]) expect(intros).toContain(w);
     const board = page("investors-and-funding", true);
-    expect(board).toContain("/help/investor-intros#follow-ups");
+    expect(board).toMatch(/\[drafts the follow-up\]\([^)]*\/help\/investor-intros[^)]*\)/);
     for (const line of [...intros.split("\n"), ...board.split("\n")]) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
     expect(page("investor-intros", false)).not.toMatch(/Draft a follow-up|Anything new to tell them|Find your email/);
     expect(page("investors-and-funding", false)).not.toContain("drafts the follow-up");

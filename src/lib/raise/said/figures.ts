@@ -95,5 +95,12 @@ export function figuresOf(text: string, more = false): string[] {
   return [...new Set(keys)];
 }
 
+const ONE_DAY = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTH_NAMES}|May)\\b|\\b(${MONTH_NAMES}|May)\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\s*%)`, "gi");
+/** The days some words name, each as "9 dec". The same reading as figuresOf, which leaves them out, but for "30 may sign". Pure. */
+export function daysIn(text: string): string[] {
+  const days = [...text.matchAll(ONE_DAY)].flatMap((m) => ((m[2] ?? m[3]) === "may" ? [] : [`${Number(m[1] ?? m[4])} ${(m[2] ?? m[3])!.slice(0, 3).toLowerCase()}`]));
+  return [...new Set(days)];
+}
+
 /** What names a figure's currency at the start of its key. */
 export const currencyOf = (more: boolean) => (more ? /^[A-Z]{3}:/ : /^[£$€]/);

@@ -8,7 +8,7 @@ import { day } from "@/components/admin/people/format";
 import type { IntroContext } from "@/lib/raise/said/introContext";
 import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
 import { namesFirm } from "@/lib/raise/said/firmWords";
-import { hasWords, messageSummary, sentViews, wentBy, type SentMessageView } from "@/lib/raise/said/messageView";
+import { hasWords, messageSummary, sentViews, toThem, wentBy, type SentMessageView } from "@/lib/raise/said/messageView";
 import { deckBeside } from "@/lib/raise/said/introDecks";
 import { checkNumbers } from "@/lib/raise/said/oldNumbers";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, gmailSearchUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
@@ -146,13 +146,14 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const deck = itsDeck ?? best;
   const startFrom = itsDeck && (!itsDeck.fund || isTheirs(itsDeck)) ? itsDeck : best;
   const full = draft ? withPrivacy(draft.body, draft.privacyLine) : "";
-  // Once a message went, the next is a follow-up. Not while Route in names someone: nothing says who the last one went to.
-  const canFollow = initial.followUps && !warm && sent.length > 0;
+  // Once a message went to them, the next is a follow-up. Not while Route in names someone: nothing says who one kept before this went to.
+  const theirs = toThem(sent);
+  const canFollow = initial.followUps && !warm && theirs.length > 0;
   const following = canFollow && !asIntro;
   // A follow-up on LinkedIn is a message, not a connection note, once something went to them there.
-  const asMessage = !!draft?.followUp && wentBy(sent, "linkedin");
+  const asMessage = !!draft?.followUp && wentBy(theirs, "linkedin");
   // One by email is best sent as a reply, once an email went.
-  const asReply = !!draft?.followUp && !!draft.to && wentBy(sent, "email");
+  const asReply = !!draft?.followUp && !!draft.to && wentBy(theirs, "email");
   // Route in changed after this draft, so a new one would be written to someone else.
   const otherReader = !!draft && asRead(draft.warm) !== asRead(initial.routeIn);
   const namesOther = !!draft && !!ctx.otherCompany && namesFirm(`${draft.subject}\n${draft.body}`, ctx.otherCompany.named);
@@ -518,6 +519,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
                   <summary className="cursor-pointer text-xs text-neutral-600 dark:text-neutral-400">
                     {initial.history && complete ? `${s.first ? W.firstMessage : W.followUp}: ` : null}
                     {W.sentOn(day(s.at), s.channel)}
+                    {initial.followUps && s.toIntroducer ? `. ${W.toIntroducer}` : null}
                     {s.drafted && s.edited !== null ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}
                   </summary>
                   <div className="mt-1 whitespace-pre-wrap break-words rounded-md bg-neutral-50 p-2 text-xs dark:bg-neutral-900">

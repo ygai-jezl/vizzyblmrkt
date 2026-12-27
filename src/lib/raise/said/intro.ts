@@ -25,7 +25,7 @@ import { currencyOf, figuresOf } from "./figures";
 import { canBeTheirFirm } from "./theirFirm";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
 import { isFollowUpDraftsEnabled, isIntroLearningOn, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
-import { FOLLOW_UP_PROMPT, followUpFacts, followUpFigures, followUpPrompt, followUpRoom, plainFollowUp } from "./followUp";
+import { FOLLOW_UP_PROMPT, followUpFacts, followUpFigures, followUpProblem, followUpPrompt, followUpRoom, followUpStage, followUpWords, plainFollowUp } from "./followUp";
 import { keepOffered, newDraftId } from "./kept";
 import { numbersFrom, numbersOn } from "./oldNumbers";
 import { FOLLOW_UP_NEWS_MAX, PRIVACY_LINE, typedAtFirm } from "./words";
@@ -165,13 +165,15 @@ export function introProblem(d: { subject: string; body: string }, f: IntroFacts
 export function fitNote(body: string, privacy: string | null, max: number = LINKEDIN_NOTE_MAX): string {
   const room = max - (privacy ? privacy.length + 2 : 0);
   if (body.length <= room) return body;
-  const sentences = body.match(/[^.!?]+[.!?]+\s*/g) ?? [body];
+  // A sentence ends where a space follows, so "£14.2k" is never cut at its point.
+  const sentences = body.match(/[^]+?(?:[.!?]+(?=\s|$)\s*|$)/g) ?? [body];
   let out = "";
   for (const s of sentences) {
     if ((out + s).trim().length > room) break;
     out += s;
   }
-  return (out.trim() || body.slice(0, Math.max(0, room - 1)).trim()).slice(0, room);
+  const cut = body.slice(0, Math.max(0, room));
+  return (out.trim() || cut.replace(/\s+\S*$/, "").trim()).slice(0, room);
 }
 
 export async function introRequest(ctx: TenantContext, raw: unknown, deps: IntroDeps = {}): Promise<ApiResult> {
@@ -195,6 +197,10 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const routeIn = text("raise.route_in");
   // Nothing says whether the messages before went to them or to whoever introduces them.
   if (followUp && routeIn) return { status: 409, body: { error: "follow_up_route" } };
+  const stageId = rf.stage ? str(values[rf.stage.field.key]) : "";
+  const stage = rf.stage?.options.find((o) => o.optionId === stageId);
+  // The panel offers none for someone who passed or whose money is in; a page opened before that asks here.
+  if (followUp && (stage?.role === "passed" || stage?.role === "won")) return { status: 409, body: { error: "follow_up_closed" } };
   // LinkedIn only people are never emailed.
   if (!routeIn && channel === "email" && !email) return { status: 409, body: { error: "no_email" } };
   if (!routeIn && channel === "linkedin" && !profile) return { status: 409, body: { error: "no_linkedin" } };
@@ -220,7 +226,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   // The privacy line is for an investor who didn't give you their details: never on a note to an introducer.
   const privacyLine = privacy && !routeIn ? PRIVACY_LINE(facts.brand, typedAtFirm(person.addedBy as Contact["addedBy"])) : null;
 
-  const follow = followUp ? await followUpFacts(ctx, personId, { contact: person as Pick<Contact, "raiseIntro" | "raiseMessages">, doc, news: str(body.data.news).replace(/\s+/g, " "), timeZone: tenant?.timeZone }, deps) : null;
+  const follow = followUp ? await followUpFacts(ctx, personId, { contact: person as Pick<Contact, "raiseIntro" | "raiseMessages">, doc, news: str(body.data.news).replace(/\s+/g, " "), stage: followUpStage(stage, !!stageId), timeZone: tenant?.timeZone }, deps) : null;
   if (followUp && !follow) return { status: 409, body: { error: "nothing_sent" } };
 
   let words: { subject: string; body: string } | null = null;
@@ -258,7 +264,10 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const parsed = answer ? (parseFirstJson(answer) as { subject?: unknown; body?: unknown } | null) : null;
   if (parsed && str(parsed.body)) {
     const draft = { subject: clip(str(parsed.subject), L.subject), body: clip(str(parsed.body), L.body) };
-    if (!introProblem(draft, facts, follow ? followUpFigures(follow) : [])) words = draft;
+    const problem = follow
+      ? (followUpProblem(draft, follow, facts) ?? introProblem({ subject: followUpWords(draft.subject, follow), body: followUpWords(draft.body, follow) }, facts, followUpFigures(follow, `${draft.subject}\n${draft.body}`)))
+      : introProblem(draft, facts);
+    if (!problem) words = draft;
   }
   const plain = follow ? plainFollowUp(follow, facts) : plainIntro(facts, channel);
   const out = words ?? plain;

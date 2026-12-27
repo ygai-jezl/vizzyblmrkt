@@ -74,6 +74,8 @@ export const INTRO_WORDS = {
   /** Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED): their first message and the follow-ups after it. */
   firstMessage: "First message",
   followUp: "Follow-up",
+  /** Beside a message that asked whoever Route in named for the intro. */
+  toIntroducer: "Sent to the person introducing you",
   noWords: "Only that it went was kept: there was no draft on this panel.",
   summary: (day: string, channel: "email" | "linkedin" | null, followUps: number) =>
     `First message ${day}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}${followUps ? `, then ${followUps} ${followUps === 1 ? "follow-up" : "follow-ups"}` : ""}.`,
@@ -122,6 +124,7 @@ export const SAID_MESSAGES: Record<string, string> = {
   no_email: "They have no email address. Send it on LinkedIn instead.",
   no_linkedin: "They have no LinkedIn profile. Send it by email instead.",
   follow_up_route: "Route in names someone, so YouGrow can't tell who your last message went to. Clear Route in to draft a follow-up to them, or draft the intro.",
+  follow_up_closed: "They're in Passed, or the money is in, so there's no follow-up to draft. Reload the page to see their stage.",
   nothing_sent: "No message to them is kept any more. Reload the page, then draft the intro.",
   not_included: "The Raise kit isn't included in your plan.",
   rate_limited: "Too many at once. Try again in a minute.",

@@ -201,14 +201,22 @@ export default function InvestorIntrosHelp({
           </Steps>
           <UL>
             <li>Vizzy reads your first and last message to them and how many you&apos;ve sent. From the second follow-up on, it makes it easy for them to say no.</li>
-            <li>It never says they answered or read anything, and never makes up news. With nothing new, it says plainly that it&apos;s a follow-up.</li>
+            <li>Once their Stage is past Contacted, or past Applied, it stops writing as if they haven&apos;t answered and offers a next step instead.</li>
+            <li>
+              It never says they answered or read anything, and never makes up news. A number that changed counts only when you sent them
+              this same deck before. With nothing new, it says plainly that it&apos;s a follow-up.
+            </li>
             <li>
               {INTRO_WORDS.findEmail} opens a search in your own Gmail. YouGrow doesn&apos;t read your mailbox, so it can&apos;t tell when
               they reply.
             </li>
             <li>
-              While Route in names someone, the panel drafts the intro only, as YouGrow can&apos;t tell whether your last message went to
-              the investor or to the person introducing you. It drafts no follow-ups to anyone in Passed, Money in or Funds in.
+              A message that asked someone else for the intro never counts as one to the investor. In the list it says &quot;
+              {INTRO_WORDS.toIntroducer}&quot;.
+            </li>
+            <li>
+              While Route in names someone, the panel drafts the intro only, as it may not know who an older message went to. It drafts no
+              follow-ups to anyone in Passed, Money in or Funds in.
             </li>
             <li>
               Want a fresh start? Choose <strong>{INTRO_WORDS.newIntro}</strong>.
@@ -425,6 +433,7 @@ export default function InvestorIntrosHelp({
           ...(followUpDrafts
             ? ([
                 [SAID_MESSAGES.follow_up_route!, "Someone filled in Route in after you opened the page. Empty it if your last message went to the investor, then draft again."],
+                [SAID_MESSAGES.follow_up_closed!, "Someone moved them on the board after you opened the page. Move them back if they're still talking to you."],
                 [SAID_MESSAGES.nothing_sent!, `Press ${INTRO_WORDS.sentIt} after each message you send, so the next one can follow up on it.`],
               ] as [string, string][])
             : []),

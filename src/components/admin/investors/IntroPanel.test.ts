@@ -398,6 +398,21 @@ describe("a follow-up", () => {
     }
   });
 
+  it("doesn't count a message that asked someone else to introduce you, and says who it went to", async () => {
+    const asked = { ...went("email"), toIntroducer: true as const };
+    await open({ ...WROTE, sent: [asked] });
+    expect(button(INTRO_WORDS.draftFollowUp)).toBeUndefined();
+    expect(button(INTRO_WORDS.draft)).toBeTruthy();
+    expect(host.textContent).toContain(INTRO_WORDS.toIntroducer);
+    // One to them as well: a follow-up, and only the first says who it went to.
+    await open({ ...WROTE, sent: [{ ...went("linkedin"), first: false }, asked] });
+    expect(button(INTRO_WORDS.draftFollowUp)).toBeTruthy();
+    expect(host.textContent!.split(INTRO_WORDS.toIntroducer)).toHaveLength(2);
+    // Off, the list reads as it did.
+    await open({ ...WROTE, followUps: false, sent: [asked] });
+    expect(host.textContent).not.toContain(INTRO_WORDS.toIntroducer);
+  });
+
   it("by email is a reply: it copies the words alone, and helps find the last email", async () => {
     const copied: string[] = [];
     vi.stubGlobal("navigator", { clipboard: { writeText: async (t: string) => void copied.push(t) } });

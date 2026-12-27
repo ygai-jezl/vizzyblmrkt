@@ -17,6 +17,8 @@ export interface MessageLike {
   drafted: boolean;
   edited: boolean | null;
   at: string;
+  /** Sent to whoever Route in named, asking for an intro, never to this person. */
+  toIntroducer?: true;
 }
 
 /** One message as the panel lists it. */
@@ -32,10 +34,14 @@ export interface SentMessageView {
   at: string;
   /** Their first message: the oldest, when their history is whole. */
   first: boolean;
+  toIntroducer?: true;
 }
 
 /** Whether a message kept its words. */
 export const hasWords = (m: Pick<MessageLike, "body">): boolean => m.body.trim().length > 0;
+
+/** The messages this person got themselves, which are the ones a follow-up is about: not a note asking someone else for the intro. */
+export const toThem = <T extends Pick<MessageLike, "toIntroducer">>(messages: readonly T[]): T[] => messages.filter((m) => !m.toIntroducer);
 
 /** Whether a message kept went this way: an email to reply to, or a LinkedIn request they may have accepted. */
 export const wentBy = (messages: readonly Pick<MessageLike, "channel">[], channel: MessageChannel): boolean => messages.some((m) => m.channel === channel);
@@ -53,6 +59,7 @@ export function sentViews(newestFirst: readonly MessageLike[], complete: boolean
     edited: m.edited,
     at: m.at,
     first: complete && i === last,
+    ...(m.toIntroducer ? { toIntroducer: true as const } : {}),
   }));
 }
 

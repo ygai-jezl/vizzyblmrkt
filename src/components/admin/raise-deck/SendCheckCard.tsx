@@ -32,8 +32,8 @@ export function SendCheckCard({ check }: { check: SendCheck }) {
             {r.lines.length ? (
               <ul className="space-y-1 text-sm">
                 {r.lines.map((l, i) => (
-                  <li key={i} className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 break-words">{l.text}</span>
+                  <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="min-w-0 flex-1 basis-60 break-words">{l.text}</span>
                     {l.href ? (
                       <Link href={l.href} className={link}>
                         {l.action}

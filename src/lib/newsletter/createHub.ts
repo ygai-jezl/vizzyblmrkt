@@ -29,7 +29,8 @@ export interface CreateHubs {
   note: { text: string; link: { label: string; href: string } } | null;
 }
 
-const weeklyHref = (id: string) => `/admin/workspace/${encodeURIComponent(id)}/weekly`;
+/** The newsletter's This week page. */
+export const weeklyHref = (id: string) => `/admin/workspace/${encodeURIComponent(id)}/weekly`;
 const settingsHref = (id: string) => `/admin/workspace/${encodeURIComponent(id)}/settings`;
 
 /** The hubs Create offers. `startOnBlog`: the wizard was opened for an article. */

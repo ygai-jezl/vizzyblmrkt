@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { letsAgentsAct, readsAsActing, ruleRefusalOf } from "./check";
+import { actNames, letsAgentsAct, readsAsActing, ruleRefusalOf } from "./check";
 
 /** What a rule may say (Work task 68). Made-up people and brands. */
 
@@ -24,6 +24,7 @@ describe("what a rule may say", () => {
     ["Ask okafor before you change the prices.", "name"],
     ["Show Will Marsh every new screen.", "name"],
     ["Let Sam read the copy.", "name"],
+    [`Use the key ${"gh" + "p_"}${"a1B2".repeat(9)} for the bot.`, "secret"],
     ["", "shape"],
     ["   ", "shape"],
     ["One line\nand another", "shape"],
@@ -71,7 +72,18 @@ describe("rules that let agents act without asking", () => {
     "Build new features behind a switch that starts off.",
     "Write release notes for each version.",
     "Get approval before you deploy.",
+    "Run the smoke test before each deploy.",
   ])("leaves %s alone", (words) => expect(readsAsActing(words)).toBe(false));
+
+  it("names what agents would stop asking about", () => {
+    expect(actNames("Once the checks pass, push the branch and merge it, then deploy.")).toEqual(["push", "merge", "deploy"]);
+    expect(actNames("Turn the switch on in dev, and delete old branches.")).toEqual(["turn a switch on or off", "delete anything"]);
+    expect(actNames("Never push, but auto-merge what only changes docs.")).toEqual(["merge"]);
+    expect(actNames("Pousse la branche.")).toEqual([]);
+    // An act that only says when isn't one the rule tells an agent to do.
+    expect(actNames("Deploy to staging after each merge.")).toEqual(["deploy"]);
+    expect(actNames("Go ahead with the merge without asking.")).toEqual(["merge"]);
+  });
 
   it("takes the word of what offered it, in any language", () => {
     expect(letsAgentsAct("Pousse la branche dès que les tests passent.", true)).toBe(true);

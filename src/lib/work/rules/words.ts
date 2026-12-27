@@ -1,0 +1,60 @@
+import { listWords } from "../keys/words";
+import { plural, whoInline, type KeyWho } from "../screenWords";
+import { dayOf } from "../words";
+import type { WorkRule } from "./types";
+
+/**
+ * The rules for a brand's coding agents in words (Work task 68): the card on Work's Log, Review's
+ * one line and what an agent reads, so the help page can quote them. Pure, so the browser can use it.
+ */
+
+export const RULES_COPY = {
+  title: "Rules for your coding agents",
+  about: "Every coding agent on a Work key made in this brand reads the kept ones when a chat starts.",
+  /** While something waits: nothing here is asked of anyone, and nothing counts until a person keeps it. */
+  optional: "Optional. Until you keep a rule, no agent reads it.",
+  member: "Admins and owners keep, edit and drop rules.",
+  suggested: "Suggested",
+  kept: "Kept",
+  /** No rule at all yet. */
+  start: "None yet. Ask your coding agent to offer the rules it already follows, and keep the ones you want every agent to read.",
+  noneSuggested: "Nothing is waiting.",
+  acts: "Lets agents act without asking",
+  keep: "Keep",
+  /** Keep on a labelled rule opens the confirm. */
+  keepAsk: "Keep…",
+  edit: "Edit",
+  drop: "Drop",
+  save: "Save",
+  cancel: "Cancel",
+  undo: "Undo",
+  dropped: "Dropped. It won't be suggested again.",
+  editLabel: "The rule's words",
+  editHelp: "One line of up to 200 characters. Leave out links, addresses, phone numbers, keys and teammates' names.",
+  confirmTitle: "Let agents act without asking?",
+  confirmKeep: "Keep this rule",
+  limitsStay: "Work's own limits stay: an agent never approves a plan, merges, deploys, turns a switch on or touches production for a rule. So does any limit in your repo's own guide.",
+  unread: "Work couldn't read this brand's rules just now. Refresh the page to try again.",
+} as const;
+
+/** The card folded, with nothing suggested: "9 kept", or none yet. */
+export const foldedWords = (kept: number): string => (kept ? `${kept} kept` : "none yet");
+
+/** What keeping a labelled rule allows: "Your coding agents would stop asking before they push or merge." */
+export function confirmLine(acts: readonly string[]): string {
+  const list = acts.length ? `they ${listWords(acts).replace(/ and ([^,]*)$/, " or $1")}` : "they do what it says";
+  return `Your coding agents would stop asking before ${list}.`;
+}
+
+/**
+ * Where a rule came from and who kept it: "Offered on 27 Dec by Claude Code, with your key.", and
+ * once kept "Kept on 28 Dec by Nina. Offered by Claude Code, with your key."
+ */
+export function ruleAbout(rule: Pick<WorkRule, "state" | "keyId" | "offeredAt" | "kept">, o: { me: string; names: Readonly<Record<string, string>>; keys: Readonly<Record<string, KeyWho>>; timeZone: string }): string {
+  const from = whoInline({ kind: "coding_agent", id: rule.keyId }, o.me, o.names, o.keys);
+  if (rule.state !== "kept" || !rule.kept) return `Offered on ${dayOf(rule.offeredAt, o.timeZone)} by ${from}.`;
+  return `Kept on ${dayOf(rule.kept.at, o.timeZone)} by ${whoInline({ kind: "person", id: rule.kept.by }, o.me, o.names)}. Offered by ${from}.`;
+}
+
+/** Review's one line: "3 rules for your coding agents wait". */
+export const rulesWaitingTitle = (n: number): string => `${plural(n, "rule", "rules")} for your coding agents ${n === 1 ? "waits" : "wait"}`;

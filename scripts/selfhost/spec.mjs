@@ -246,6 +246,10 @@ export const KEPT_OFF = {
     addon: "work-transcripts",
     why: "needs a private bucket a region for coding session transcripts (addon:work-transcripts); then each organisation's owners turn them on, on Work keys",
   },
+  SITES_HOSTING_ENABLED: {
+    addon: "sites-hosting",
+    why: "pages people build in their own editor and publish at an address of yours: needs private buckets, a server and a load balancer, about $25 a month (addon:sites-hosting)",
+  },
   TRUSTED_CLIENT_IP_ENABLED: {
     addon: null,
     why: "measure the X-Forwarded-For shape your copy receives first (docs/self-host.md, Email and password sign-in)",

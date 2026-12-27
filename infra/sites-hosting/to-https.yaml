@@ -1,0 +1,7 @@
+# Sends anyone who arrives over http on to https (infra/sites-hosting/plan.mjs imports it).
+kind: compute#urlMap
+name: yougrow-pages-to-https
+defaultUrlRedirect:
+  httpsRedirect: true
+  redirectResponseCode: MOVED_PERMANENTLY_DEFAULT
+  stripQuery: false

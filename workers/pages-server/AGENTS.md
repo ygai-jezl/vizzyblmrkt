@@ -34,3 +34,11 @@ app because a published page is code someone else wrote. The root `AGENTS.md` ru
 npx vitest run src/lib/sites/built/pagesServer.test.ts   # its tests, from the repo's root
 npm run local                                             # runs it on LOCAL_PAGES_PORT (3012)
 ```
+
+## Deploy
+
+Ask first: name the project. `infra/sites-hosting/setup.mjs up` builds and deploys it with
+everything around it (`npm run selfhost -- --project <id> --apply addon:sites-hosting` does that and
+the app's settings). Its image is named by what is in this folder, so running it again deploys a
+change and nothing else. Its flags are in `infra/sites-hosting/plan.mjs`: only the balancer can reach
+it, and its identity can only read the live bucket. `--dry-run` prints the commands.

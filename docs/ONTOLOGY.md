@@ -932,7 +932,7 @@ A message the team sent one person themselves and recorded with I sent it on the
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `person_messages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these.
+  - `person_messages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, whether its draft was a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED), whether it asked whoever Route in named for the intro (never who), the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these.
 - Links: `person` through personId: the person the message went to; `raise_doc` through docId and n: the deck version that went with it
 - Person fields: `personId` (written with the row)
 - Erase:
@@ -945,7 +945,7 @@ A message the team sent one person themselves and recorded with I sent it on the
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on)
 - Search: none. The team's own messages to an investor are read on that person's page and by Vizzy for that person, not in brand search.
 - Numbers: none. No numbers an agent reads.
-- Made by: `raise_intro` (see Learning)
+- Made by: `raise_intro`, `raise_follow_up` (see Learning)
 
 ### Person move (`person_move`)
 
@@ -2796,11 +2796,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-158 kinds: 16 learn, 0 fleet only, 26 own, 43 gap and 73 none.
+159 kinds: 16 learn, 0 fleet only, 26 own, 44 gap and 73 none.
 
-206 call sites: 19 learn, 0 fleet only, 36 own, 53 gap and 98 none.
+207 call sites: 19 learn, 0 fleet only, 36 own, 54 gap and 98 none.
 
-Not learning: 151 of 206 call sites, under gap and none lines.
+Not learning: 152 of 207 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3006,6 +3006,8 @@ No line says this yet.
   - `src/lib/raise/docs/revise.ts`
   - `src/lib/raise/docs/scripts.ts`
   - `src/lib/raise/updates/draft.ts`
+- `raise_follow_up` (AI purpose, Writing follow-ups), look again by 2027-06-23. I sent it keeps a follow-up beside the words Vizzy offered, but its changes stay out of the intro rules, as a follow-up is another kind of message, and it has no rules of its own until brands have sent enough of them.
+  - `src/lib/raise/said/intro.ts`
 - `site_write` (AI purpose, Writing idea pages), look again by 2027-06-23. An idea page keeps only a mark that Vizzy drafted a version, not the words it wrote, so there is nothing to set beside what people publish until the AI's text is kept.
   - `src/lib/sites/vizzy/change.ts`
   - `src/lib/sites/vizzy/write.ts`

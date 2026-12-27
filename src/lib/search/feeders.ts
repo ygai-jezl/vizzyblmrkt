@@ -64,7 +64,8 @@ import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { readableLists } from "@/lib/lists/definitions";
 import { listStub } from "@/lib/lists/search";
-import { isSitesBlocksEnabled } from "@/lib/sites/flags";
+import { isSitesBlocksEnabled, isSitesHostingEnabled } from "@/lib/sites/flags";
+import { builtPageStub } from "@/lib/sites/built/search";
 import { pageStub } from "@/lib/sites/pages/search";
 import { getSitePageVersion } from "@/lib/sites/pages/service";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
@@ -612,11 +613,13 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   await read(["list"], async () => (isListsEnabled() ? (await readableLists(ctx)).map(listStub) : []));
   // Idea pages' live versions (SITES_BLOCKS_ENABLED): the words visitors read, loaded only when a page
   // changed. Off, none are listed, so the sweep removes them.
-  await read(["page"], async () =>
-    isSitesBlocksEnabled()
+  // Pages from an editor that are live too (SITES_HOSTING_ENABLED).
+  await read(["page"], async () => [
+    ...(isSitesBlocksEnabled()
       ? (await repo.sitePages.find({ limit: 500 })).map((p) => pageStub(p, (id, n) => getSitePageVersion(ctx, id, n))).filter((x): x is SearchStub => x !== null)
-      : [],
-  );
+      : []),
+    ...(isSitesHostingEnabled() ? (await repo.builtPages.findFields(["live", "versions", "isLive"], { where: [["isLive", "==", true]], limit: 500 })).map((p) => builtPageStub(ctx, p)).filter((x): x is SearchStub => x !== null) : []),
+  ]);
   // Products' approved What's new sections (NEWSLETTER_WHATS_NEW_ENABLED): their lines only. Off, none
   // are listed, so the sweep removes them.
   await read(["whats_new"], async () => {

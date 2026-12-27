@@ -9,7 +9,7 @@ import { forTenant, getTenantById, listPageReports, type PageReportRecord } from
 import type { TenantContext } from "@/lib/tenant/types";
 import { isSitesPublishEnabled } from "../flags";
 import { pageAddress } from "../pages/paths";
-import { dismissPageReport, restoreTakenDownPage, takeDownPage, type ReportDeps } from "./service";
+import { dismissPageReport, finishTakeDown, restoreTakenDownPage, takeDownPage, type ReportDeps } from "./service";
 
 /**
  * Page reports for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS):
@@ -87,9 +87,12 @@ export async function handleListPageReports(req: Request, deps: ReportDeps = {})
   return json(200, await pageReportLists(platformOrigin() || originFromHeaders(req.headers), deps));
 }
 
-const DecideSchema = z.object({ action: z.enum(["take_down", "dismiss", "restore"]) }).strict();
+const DecideSchema = z.object({ action: z.enum(["take_down", "finish", "dismiss", "restore"]) }).strict();
 
-/** POST: take the report's page down, dismiss the report, or restore a page taken down. */
+/**
+ * POST: take the report's page down, dismiss the report, or restore a page taken down. `behind` when
+ * a hosted page's address didn't follow; `finish` tries that again.
+ */
 export async function handleDecidePageReport(req: Request, reportId: string, deps: ReportDeps = {}): Promise<Response> {
   const g = await gate(req);
   if (!g.ok) return g.response;
@@ -97,9 +100,9 @@ export async function handleDecidePageReport(req: Request, reportId: string, dep
   if (!body.success) return json(400, { error: "invalid_input" });
   if (!g.ctx.userId) return json(401, { error: "unauthorized" });
   const op = { userId: g.ctx.userId };
-  const act = body.data.action === "take_down" ? takeDownPage : body.data.action === "dismiss" ? dismissPageReport : restoreTakenDownPage;
+  const act = { take_down: takeDownPage, finish: finishTakeDown, dismiss: dismissPageReport, restore: restoreTakenDownPage }[body.data.action];
   const done = await act(op, reportId, deps);
   if (!done.ok) return json(done.status, { error: done.error });
-  return json(200, { report: { id: done.value.id, state: done.value.state } });
+  return json(200, { report: { id: done.value.id, state: done.value.state, behind: "behind" in done.value && done.value.behind === true } });
 }
 

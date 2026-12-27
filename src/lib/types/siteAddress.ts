@@ -75,3 +75,9 @@ export const SiteAddressSchema = z.object({
   since: z.string().max(40),
 });
 export type SiteAddress = z.infer<typeof SiteAddressSchema>;
+
+/** A brand's own address as its record holds it, or null. */
+export function siteAddressOf(brand: { siteAddress?: unknown } | null | undefined): SiteAddress | null {
+  const parsed = SiteAddressSchema.safeParse(brand?.siteAddress);
+  return parsed.success ? parsed.data : null;
+}

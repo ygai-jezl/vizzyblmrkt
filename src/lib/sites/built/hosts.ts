@@ -1,4 +1,4 @@
-import { PREVIEW_NAME_PREFIX, SiteAddressSchema } from "@/lib/types/siteAddress";
+import { PREVIEW_NAME_PREFIX, siteAddressOf } from "@/lib/types/siteAddress";
 
 /**
  * Where this copy serves the pages people built (Work task 28): SITES_PAGES_HOST, such as
@@ -28,12 +28,6 @@ export function addressOrigin(name: string): string | null {
 export function builtPageUrl(name: string, campaignId: string): string | null {
   const origin = addressOrigin(name);
   return origin ? `${origin}/${encodeURIComponent(campaignId)}/` : null;
-}
-
-/** A brand's own address as its record holds it, or null. */
-export function siteAddressOf(brand: { siteAddress?: unknown } | null | undefined) {
-  const parsed = SiteAddressSchema.safeParse(brand?.siteAddress);
-  return parsed.success ? parsed.data : null;
 }
 
 /**

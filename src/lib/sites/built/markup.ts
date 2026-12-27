@@ -76,10 +76,11 @@ function attributesAt(html: string, at: number): { attrs: Map<string, string>; e
 
 /**
  * Every tag in a page, in order. `seen.letters` counts the letters of its text a visitor would read
- * (not what is in scripts, styles or its title). Comments are passed over. `drawing` is for an SVG
- * or XML file, where any tag may close itself.
+ * (not what is in scripts, styles or its title), and `seen.text`, when given, takes each stretch of
+ * it as written. Comments are passed over. `drawing` is for an SVG or XML file, where any tag may
+ * close itself.
  */
-export function* readTags(html: string, seen = { letters: 0 }, drawing = false): Generator<Tag | null, void> {
+export function* readTags(html: string, seen: { letters: number; text?: (words: string) => void } = { letters: 0 }, drawing = false): Generator<Tag | null, void> {
   let form: FormKind | null = null;
   /** How many drawings it is inside: one can hold another. */
   let svgs = drawing ? 1 : 0;
@@ -88,6 +89,7 @@ export function* readTags(html: string, seen = { letters: 0 }, drawing = false):
   while (i < html.length) {
     const open = html.indexOf("<", i);
     seen.letters += lettersIn(html, i, open < 0 ? html.length : open);
+    seen.text?.(html.slice(i, open < 0 ? html.length : open));
     if (open < 0) break;
     yield null;
     if (html.startsWith("<!--", open)) {

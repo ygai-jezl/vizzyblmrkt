@@ -1,0 +1,175 @@
+import { PREVIEW_NAME_PREFIX, siteAddressOf } from "@/lib/types/siteAddress";
+import type { BuiltPage } from "@/lib/types/builtPage";
+import { liveIdsOf, livePageStoreOf, previewNamesOf, randomName, type LiveHost, type LivePageStores } from "./livePageStore";
+import { getPageTakedown } from "./pageTakedowns";
+import { getTenantById } from "./registry";
+import { forTenant } from "./repository";
+import type { FirestoreLike, TenantContext } from "./types";
+
+/**
+ * Keeps what is live at a brand's address in step with its records (Work task 28,
+ * SITES_HOSTING_ENABLED). The records say what is live; the address's host file is built from them,
+ * whole, after every change to them: a publish, a restore, taking a page offline, a take down by the
+ * people who run the copy, a new name, an idea deleted. The pages server rereads host files every 30
+ * seconds, so a change shows within a minute.
+ *
+ * The host file is read before the records, and written only over the one read. So of two changes at
+ * once, the one that read older records can't write last: it finds the file changed and starts again.
+ */
+
+type Who = Pick<TenantContext, "tenantId" | "region">;
+
+export interface LiveDeps extends LivePageStores {
+  /** The brand's regional database (tests). */
+  db?: FirestoreLike;
+  /** The control plane database (tests). */
+  controlDb?: FirestoreLike;
+}
+
+const TRIES = 8;
+
+export const contextOf = (who: Who): TenantContext => ({ tenantId: who.tenantId, region: who.region, source: "system" });
+export const previewName = (id: string): string => `${PREVIEW_NAME_PREFIX}${id}`;
+
+/** What should be live at one of the brand's names now, or null when the name isn't the brand's. */
+async function hostNow(who: Who, name: string, deps: LiveDeps): Promise<LiveHost | null> {
+  const brand = await getTenantById(who.tenantId, deps.controlDb);
+  const address = siteAddressOf(brand);
+  if (!brand || !address) return null;
+  if (name !== address.name) return address.old.includes(name) ? { v: 1, tenant: who.tenantId, movedTo: address.name, pages: {} } : null;
+  const pages: LiveHost["pages"] = {};
+  // A brand that was suspended has nothing live.
+  if (brand.status !== "suspended") {
+    const live = await forTenant(contextOf(who), deps.db).builtPages.findFields(["live"], { where: [["isLive", "==", true]] });
+    const down = await Promise.all(live.map((p) => getPageTakedown(who.tenantId, p.id, deps.controlDb)));
+    live.forEach((p, i) => {
+      if (p.live && !down[i]) pages[p.id] = { live: p.live.liveId };
+    });
+  }
+  return { v: 1, tenant: who.tenantId, pages: Object.fromEntries(Object.entries(pages).sort(([a], [b]) => (a < b ? -1 : 1))) };
+}
+
+async function rebuildName(who: Who, name: string, deps: LiveDeps): Promise<boolean> {
+  const store = livePageStoreOf(deps);
+  for (let i = 0; i < TRIES; i++) {
+    const read = await store.readHost(name);
+    const host = await hostNow(who, name, deps);
+    // Never written over another brand's: a name belongs to one brand for good, so this can't be.
+    if (!host || (read.host && read.host.tenant !== who.tenantId)) return false;
+    if (read.host && JSON.stringify(read.host) === JSON.stringify(host)) return false;
+    if (await store.writeHost(name, host, read.generation)) return true;
+    await new Promise((r) => setTimeout(r, 20 + Math.random() * 60 * (i + 1)));
+  }
+  throw new Error("address_busy");
+}
+
+/**
+ * Make the brand's address, and the names it had before, say what its records say. How many changed;
+ * none when nothing differed or the brand has no address. Throws when it couldn't be done: whoever
+ * asked is told, and the daily pass tries again.
+ */
+export async function rebuildAddress(who: Who, deps: LiveDeps = {}): Promise<number> {
+  const address = siteAddressOf(await getTenantById(who.tenantId, deps.controlDb));
+  if (!address) return 0;
+  let changed = 0;
+  for (const name of [address.name, ...address.old]) if (await rebuildName(who, name, deps)) changed += 1;
+  return changed;
+}
+
+/** Whether a page has anything public, or a change that didn't finish. */
+const hasPublic = (page: Pick<BuiltPage, "live" | "preview" | "behind">): boolean => Boolean(page.live || page.preview || page.behind);
+
+/**
+ * Take what an idea has public away for good: its page off the brand's address, its preview, and the
+ * copies of their files, in that order, so nothing points at files that are gone. The record keeps
+ * its draft and versions. Throws when any of it couldn't be done, with the record still saying what
+ * is left; doing it again finishes it. False when there was nothing public. With `unfinished`, only
+ * what an earlier one left: a page that is live, published since, stays.
+ */
+export async function clearLivePage(who: Who, campaignId: string, deps: LiveDeps = {}, o: { unfinished?: boolean } = {}): Promise<boolean> {
+  const store = livePageStoreOf(deps);
+  const pages = forTenant(contextOf(who), deps.db).builtPages;
+  const change = randomName();
+  // Read inside the write, so a page published a moment ago is cleared too.
+  const page = await pages.claim(campaignId, (current) => {
+    if (!hasPublic(current) || (o.unfinished && current.isLive)) return null;
+    if (!store.ready()) throw new Error("live_page_storage_not_set");
+    return { isLive: false, behind: change };
+  });
+  if (!page) return false;
+  await rebuildAddress(who, deps);
+  if (page.preview) await store.removeHost(previewName(page.preview.id));
+  for (const id of [page.live?.liveId, page.preview?.liveId]) if (id) await store.removeFiles(id);
+  await pages.claim(campaignId, (current) => ({
+    ...(current.behind === change ? { behind: null } : {}),
+    // Something published or previewed in the meantime stays.
+    ...(!current.isLive && current.live?.liveId === page.live?.liveId ? { live: null } : {}),
+    ...(current.preview?.id === page.preview?.id ? { preview: null } : {}),
+  }));
+  return true;
+}
+
+/**
+ * Close an idea's preview, when it is still the one named: its address first, then its files. False
+ * when it has another or none. Throws when it couldn't be done, with the record still naming it.
+ */
+export async function clearPreview(who: Who, campaignId: string, previewId: string, deps: LiveDeps = {}): Promise<boolean> {
+  const store = livePageStoreOf(deps);
+  const pages = forTenant(contextOf(who), deps.db).builtPages;
+  const preview = (await pages.getById(campaignId))?.preview;
+  if (preview?.id !== previewId) return false;
+  await store.removeHost(previewName(previewId));
+  await store.removeFiles(preview.liveId);
+  return Boolean(await pages.claim(campaignId, (current) => (current.preview?.id === previewId ? { preview: null } : null)));
+}
+
+/** Files nothing points at are kept this long: a publish on its way has put them and not yet said so. */
+const LEFT_OVER_MS = 2 * 24 * 60 * 60_000;
+
+export interface AddressUpkeep {
+  /** Host files that said something other than the records. */
+  rebuilt: number;
+  /** Changes and previews that were finished or closed. */
+  finished: number;
+  /** Copies of files, and previews' addresses, that nothing named. */
+  cleared: number;
+}
+
+/**
+ * What the daily pass does for one brand: finish what a failed publish or take down left, close
+ * previews past their day, build the address from the records again, and clear what nothing names.
+ * Everything is found by the brand's own records and ids, so another brand's is never touched.
+ */
+export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}): Promise<AddressUpkeep> {
+  const store = livePageStoreOf(deps);
+  const pages = forTenant(contextOf(who), deps.db).builtPages;
+  // Listed before the records are read, so what is put meanwhile isn't taken for left over.
+  const [copies, previews] = await Promise.all([store.listFiles(liveIdsOf(who.tenantId)), store.listHosts(previewNamesOf(who.tenantId))]);
+  const done: AddressUpkeep = { rebuilt: 0, finished: 0, cleared: 0 };
+  const all = () => pages.findFields(["live", "isLive", "behind", "preview"], {});
+  // What this pass took away itself, so it isn't counted twice.
+  const gone = new Set<string>();
+  for (const p of await all()) {
+    const unfinished = !p.isLive && Boolean(p.live || p.behind);
+    const over = p.preview && Date.parse(p.preview.expiresAt) <= nowMs ? p.preview : null;
+    if (!(unfinished ? await clearLivePage(who, p.id, deps, { unfinished: true }) : over && (await clearPreview(who, p.id, over.id, deps)))) continue;
+    done.finished += 1;
+    for (const x of [p.preview?.liveId, p.preview && previewName(p.preview.id), unfinished ? p.live?.liveId : null]) if (x) gone.add(x);
+  }
+  const behind = (await all()).filter((p) => p.behind);
+  done.rebuilt = await rebuildAddress(who, deps);
+  for (const p of behind) done.finished += (await pages.claim(p.id, (current) => (current.behind === p.behind ? { behind: null } : null))) ? 1 : 0;
+
+  const now = await all();
+  const used = new Set(now.flatMap((p) => [p.live?.liveId, p.preview?.liveId]));
+  const open = new Set(now.flatMap((p) => (p.preview ? [previewName(p.preview.id)] : [])));
+  for (const name of previews.filter((n) => !open.has(n) && !gone.has(n))) {
+    await store.removeHost(name);
+    done.cleared += 1;
+  }
+  for (const c of copies.filter((f) => !used.has(f.liveId) && !gone.has(f.liveId) && nowMs - f.at >= LEFT_OVER_MS)) {
+    await store.removeFiles(c.liveId);
+    done.cleared += 1;
+  }
+  return done;
+}

@@ -1,8 +1,9 @@
-import { forTenant } from "@/lib/tenant";
+import { forTenant, type LivePageStores } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { parsePageTagClaims } from "@/lib/types/pageTag";
+import { runAddressPass, type AddressPassResult } from "./built/daily";
 import { isSitesPagesEnabled, isSitesTagVerifyEnabled } from "./flags";
 import { removePage, saveCheck } from "./launchPages";
 import { checkPage, readPage, type PageReader } from "./pageCheck";
@@ -142,16 +143,18 @@ export async function runTagRechecks(
 }
 
 /**
- * The scheduled tick's page lane: the weekly tag checks first (a couple at most), then the daily
- * page checks, sharing one read of the brands. Each part does nothing with its switch off.
+ * The scheduled tick's page lane: the daily pass over brands' own addresses first (built/daily.ts),
+ * then the weekly tag checks (a couple at most), then the daily page checks, sharing one read of the
+ * brands. Each part does nothing with its switch off.
  */
 export async function runPageLane(
   opts: { deadlineMs: number },
-  deps: PageCheckDeps & { readHome?: HomePageReader } = {},
-): Promise<PageCheckLaneResult & { tags: TagCheckLaneResult }> {
+  deps: PageCheckDeps & LivePageStores & { readHome?: HomePageReader } = {},
+): Promise<PageCheckLaneResult & { tags: TagCheckLaneResult; addresses: AddressPassResult }> {
   let listed: Promise<Tenant[]> | null = null;
   const listTenants = () => (listed ??= (deps.listTenants ?? listAllTenants)());
+  const addresses = await runAddressPass(opts, { ...deps, controlDb: deps.db, listTenants });
   const tags = await runTagRechecks(opts, { ...deps, listTenants });
   const pages = await runPageChecks(opts, { ...deps, listTenants });
-  return { ...pages, tags };
+  return { ...pages, tags, addresses };
 }

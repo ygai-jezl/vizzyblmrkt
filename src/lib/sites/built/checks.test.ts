@@ -235,6 +235,18 @@ describe("advice", () => {
     expect(stops(page(`<img alt="" src="https://images.example/a.jpg">`))).toEqual([]);
   });
 
+  it("stops a page that sends visitors to another site by itself, however its refresh is written, and lets it move within itself", () => {
+    const refresh = (content: string, at = "Refresh") => page("", `<meta http-equiv="${at}" content="${content}">`);
+    for (const c of ["0;url=https://away.example/in", "0; URL='https://away.example/in'", "5 https://away.example/in", "0,url=//away.example/in", ".5;https://away.example/in"]) {
+      expect(of(refresh(c), "sends_away"), c).toEqual([["stops", "away.example/in"]]);
+      expect(stops(refresh(c)), c).toEqual(["sends_away"]);
+    }
+    expect(of(page("", `<base href="https://away.example/"><meta http-equiv="refresh" content="0;url=in">`), "sends_away")).toEqual([["stops", "away.example/in"]]);
+    for (const c of ["30", "0;url=./", "0;url=#top", "", "https://away.example/in"]) expect(of(refresh(c), "sends_away"), c).toEqual([]);
+    expect(of(refresh("0;url=thanks.html"), "files")).toContainEqual(["advice", "thanks.html"]);
+    expect(of(refresh("0;url=https://away.example/in", "x-ua-compatible"), "sends_away")).toEqual([]);
+  });
+
   it("says when a page isn't set up for phones, and when a link leads nowhere", () => {
     const files = { "index.html": html(`<a href="about/">About</a><a href="faq.html">FAQ</a><a href="/">Home</a><a href="#top">Top</a><a href="mailto:hi@example.com">Write</a>`), "about/index.html": `<title>About</title>` };
     expect(of(files, "phone")).toEqual([["advice", "about/index.html"]]);

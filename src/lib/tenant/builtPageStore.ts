@@ -76,7 +76,8 @@ export function draftBucketFor(region: Region): string | null {
   return (process.env[DRAFT_BUCKET_ENV[region]] ?? "").trim() || null;
 }
 
-function adminApp(): App {
+/** The app Cloud Storage is reached through: the runtime service account, or the emulators' own project. */
+export function adminStorageApp(): App {
   const existing = getApps()[0];
   if (existing) return existing;
   if (process.env.FIRESTORE_EMULATOR_HOST) return initializeApp({ projectId: process.env.GOOGLE_CLOUD_PROJECT ?? "demo-yougrow" });
@@ -90,7 +91,7 @@ export function gcsBuiltPageStore(): BuiltPageStore {
   const bucket = (region: Region) => {
     const name = draftBucketFor(region);
     if (!name) throw new Error("draft_bucket_unset");
-    return getStorage(adminApp()).bucket(name);
+    return getStorage(adminStorageApp()).bucket(name);
   };
   return {
     ready: (region) => draftBucketFor(region) !== null,

@@ -1,0 +1,68 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addPageReport, forTenant, newLiveId, newPreviewId, previewName } from "@/lib/tenant";
+import { FERN, LUMEN, T0, World } from "../built/testing/world";
+import { finishTakeDown, restoreTakenDownPage, takeDownPage } from "./service";
+
+// A take down reaches a page built in an editor: off its brand's address, its preview closed, not
+// published again until restored, and said when that can't be finished.
+
+const OP = { userId: "u_op" };
+let w: World;
+let reportId: string;
+const deps = () => ({ ...w.deps, nowMs: T0 });
+const text = () => w.livePages.text("fernhill", "spring");
+beforeEach(async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  w = new World();
+  await w.live(FERN, "spring", "Spring");
+  await w.live(FERN, "fern", "Ferns");
+  await w.live(LUMEN, "ride", "Rides");
+  reportId = (await addPageReport({ tenantId: "ten_fernhill", region: "eu", campaignId: "spring", reason: "scam", details: "", createdAt: "2026-06-01T10:00:00.000Z" }, w.db)).id;
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("a hosted page taken down", () => {
+  it("leaves the address, closes its preview and stays off until it's restored, and nothing else moves", async () => {
+    const [id, liveId] = [newPreviewId("ten_fernhill"), newLiveId("ten_fernhill")];
+    await w.livePages.putFiles(liveId, new Map());
+    await w.livePages.writeHost(previewName(id), { v: 1, tenant: "ten_fernhill", pages: { spring: { live: liveId } }, expiresAt: "2026-06-02T10:00:00.000Z" }, "0");
+    await forTenant(FERN, w.db).builtPages.claim("spring", () => ({ preview: { id, liveId, zip: "bp_x", expiresAt: "2026-06-02T10:00:00.000Z" } }));
+    expect(await takeDownPage(OP, reportId, deps())).toMatchObject({ ok: true, value: { state: "taken_down", behind: false } });
+    expect(text()).toBeNull();
+    expect(w.livePages.hosts.has(previewName(id))).toBe(false);
+    expect(w.livePages.files.has(liveId)).toBe(false);
+    expect([w.livePages.text("fernhill", "fern"), w.livePages.text("lumen", "ride")]).toEqual([expect.stringContaining("Ferns"), expect.stringContaining("Rides")]);
+    await w.save(FERN, "spring", "Spring again");
+    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: false, error: "taken_down" });
+    expect(await restoreTakenDownPage(OP, reportId, deps())).toMatchObject({ ok: true, value: { state: "restored", behind: false } });
+    expect(text()).toContain("<h1>Spring</h1>");
+  });
+
+  it("says when the address didn't follow, and Try again finishes it", async () => {
+    w.livePages.failing.add("writeHost");
+    expect(await takeDownPage(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: true } });
+    expect(text()).toContain("Spring");
+    expect(await finishTakeDown(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: true } });
+    w.livePages.failing.clear();
+    expect(await finishTakeDown(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: false } });
+    expect(text()).toBeNull();
+    expect(await finishTakeDown(OP, "nope", deps())).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("is taken down with the hosting switch off too: what was published is still out there", async () => {
+    vi.stubEnv("SITES_HOSTING_ENABLED", "");
+    expect(await takeDownPage(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: false } });
+    expect(text()).toBeNull();
+  });
+
+  it("doesn't come back when its brand took it offline in the meantime", async () => {
+    await takeDownPage(OP, reportId, deps());
+    const { takeBuiltPageOffline } = await import("../built/publish");
+    await takeBuiltPageOffline(FERN, "spring", w.deps);
+    await restoreTakenDownPage(OP, reportId, deps());
+    expect(text()).toBeNull();
+  });
+});

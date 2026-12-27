@@ -13,7 +13,7 @@ import { isSearchIndexEnabled } from "@/lib/search/flags";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogFreshnessEnabled, isBlogLiveWatchEnabled, isBlogRefreshEnabled } from "@/lib/brandMap/flags";
-import { isSitesPagesEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { isSitesHostingEnabled, isSitesPagesEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import { isSettingsEraseEnabled } from "@/lib/settings/flags";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
@@ -171,7 +171,7 @@ export async function POST(req: Request) {
   const signals = isSignalsDataForSeoEnabled();
   const autopilot = isAutopilotEnabled();
   const liveWatch = isBlogLiveWatchEnabled();
-  const pageChecks = isSitesPagesEnabled() || isSitesTagVerifyEnabled();
+  const pageChecks = isSitesPagesEnabled() || isSitesTagVerifyEnabled() || isSitesHostingEnabled();
   const connectors = isConnectorsEnabled();
   const freshness = isBlogFreshnessEnabled();
   const refresh = isBlogRefreshEnabled();
@@ -507,7 +507,7 @@ export async function POST(req: Request) {
         ...(signalResult?.tenants ? { signals: signalResult } : {}),
         ...(autopilotResult?.tenants ? { autopilot: autopilotResult } : {}),
         ...(liveWatchResult?.brands ? { liveWatch: liveWatchResult } : {}),
-        ...(pageChecksResult?.checked || pageChecksResult?.tags.checked ? { pageChecks: pageChecksResult } : {}),
+        ...(pageChecksResult?.checked || pageChecksResult?.tags.checked || pageChecksResult?.addresses.brands ? { pageChecks: pageChecksResult } : {}),
         ...(connectorsResult?.brands ? { connectors: connectorsResult } : {}),
         ...(freshnessResult?.brands ? { freshness: freshnessResult } : {}),
         ...(refreshResult?.brands ? { refresh: refreshResult } : {}),

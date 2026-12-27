@@ -106,6 +106,7 @@ export const CHECK_WORDS = {
   noOutsideFiles: "YouGrow found no scripts, fonts or styles from other sites.",
   outsideFiles: "The page loads scripts, fonts or styles from other sites: {names}. A hosted page can't. Put them in the page's folder, or leave them out.",
   outsideInScripts: "The page's scripts name scripts, fonts or styles on other sites: {names}. A hosted page can't load them. If the page uses them, put them in its folder.",
+  sendsAway: "The page sends visitors on to another site by itself: {names}. Take out its refresh line. A link people choose to follow is fine.",
   noDescription: "These pictures have no description for people who can't see them: {names}. Add alt text, or alt=\"\" for one that's only decoration.",
   outsideMedia: "Pictures, videos and frames from other sites won't show: {names}. Put pictures in the page's folder.",
   notForPhones: "The page isn't set up for phones: {names}. Add a viewport line to the head: <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">.",
@@ -147,6 +148,40 @@ export const BUILT_CARD_WORDS = {
   seeFewer: "See fewer",
   unreadable: "YouGrow couldn't read the saved page just now. Reload this page in a minute.",
   results: { stops: "Stops Publish", advice: "Advice", unchecked: "Not checked", passed: "Passed" } satisfies Record<BuiltPageCheckResult, string>,
+} as const;
+
+/** What an admin's action on the card says when it can't be done, by the API's reason. */
+export const BUILT_ERRORS = {
+  draft_changed: "The draft changed since you opened this page. Look at the new one, then publish it.",
+  publish_conflict: "Someone else published or took the page offline a moment ago. Look again, then choose.",
+  checks_failed: "Something stops this page going live. Fix what's under Checks, then save it again from your editor.",
+  taken_down: "The people who run this copy of YouGrow took this page down after a report. It can go live again once they restore it.",
+  not_allowed: "Hosting pages isn't on for this brand any more. The people who run this copy of YouGrow turn it on, brand by brand.",
+  no_hosting: "This copy of YouGrow has nowhere to publish pages yet. The people who run it set that up.",
+  no_address: "Pick your brand's address first, then publish.",
+  no_draft: "No page is saved for this one yet. Save it from your editor first.",
+  files_gone: "This version's files aren't there any more. Save the page again from your editor, then publish it.",
+  version_not_found: "That version isn't there any more. YouGrow keeps the last {versions}.",
+  already_live: "That version is live already.",
+  not_live: "Nothing of this page is public.",
+  link_only: "A list with only a link has no page.",
+  busy: "YouGrow is busy with other pages right now. Nothing changed. Try again in a few seconds.",
+  forbidden: "Only your brand's admins can do this.",
+  behind: "Saved, but the page's address hasn't caught up yet, so visitors may still see it as it was. Try again, or leave it: YouGrow looks again once a day.",
+  failed: "That didn't work, and nothing changed as far as YouGrow can tell. Reload this page, then try again.",
+} as const;
+
+/** The same for the brand's address: a name that can't be used, or a change that couldn't be made. */
+export const ADDRESS_ERRORS = {
+  empty: "Type a name for your address.",
+  too_short: "Use at least {min} characters.",
+  too_long: "Use at most {max} characters.",
+  letters: "Use small letters, numbers and single hyphens, starting and ending with a letter or a number.",
+  reserved: "That name is kept back. Pick another.",
+  taken: "Another brand has that name. Pick another.",
+  changed: "Someone on your team changed the address a moment ago. Reload this page to see it.",
+  too_many: "A brand can have {most} names in all, and this one has. Go back to one it had before.",
+  behind: "The name is saved, but the address hasn't caught up yet. Try again, or leave it: YouGrow looks again once a day.",
 } as const;
 
 /** How the checks came out, counted: "1 to fix, 5 passed, 2 to look at, 1 we couldn't check." */

@@ -232,6 +232,17 @@ export const WORK_TOOL_ERRORS: readonly WorkErrorRow[] = [
   gateError("transcript_reads_limited", 429),
 ];
 
+/** What suggest_rule answers when it refuses, only while a brand can keep rules for its coding agents (WORK_RULES_ENABLED). */
+export const WORK_RULE_ERRORS: readonly WorkErrorRow[] = [
+  gateError("rules_full_key", 429, "mcp"),
+  gateError("rules_waiting", 409, "mcp"),
+  { ...workError("rule_shape", 400), where: "mcp" },
+  { ...workError("rule_contact", 400), where: "mcp" },
+  { ...workError("rule_secret", 400), where: "mcp" },
+  { ...workError("rule_name", 400), where: "mcp" },
+  { ...workError("rule_names_unread", 409), where: "mcp" },
+];
+
 /** What each HTTP status a key's call answers means, for the OpenAPI spec. */
 export const WORK_STATUS_WORDS: Readonly<Record<number, string>> = {
   400: "Something in the call isn't one Work takes: `issues` or `allowed` says what it does take. Fix it rather than retry it.",

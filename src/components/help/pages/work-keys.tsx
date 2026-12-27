@@ -10,6 +10,8 @@ import { DRAFT_DAYS } from "@/lib/work/draft";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { agentSuggestionOtherRegion, entryShipWords, WORK_COPY } from "@/lib/work/screenWords";
+import { RULE_LIMITS } from "@/lib/work/rules/types";
+import { OFFER_SAYS, RULES_COPY } from "@/lib/work/rules/words";
 import { SHIP_LIMITS } from "@/lib/work/shipPath/types";
 import { nextShipWords, SHIP_AGENT_NOTE, SHIP_COPY } from "@/lib/work/shipPath/words";
 import { SUGGESTION_DAYS } from "@/lib/work/suggestion";
@@ -18,8 +20,8 @@ import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, STALE_WORDS } from "@/lib/oauth/words";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
-import { isMcpSignInEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
-import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { isMcpSignInEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
+import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_RULES_WORDS, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
@@ -60,7 +62,9 @@ const EXPIRING_EXAMPLE = keyExpiryWords(
  * also lists what the agent found and didn't do, and what an agent that skips it leaves out, and how a
  * session finds its task says what happens with several chats open. While Work learns how each repo
  * ships (WORK_SHIP_PATH_ENABLED, `workShipPath`), Agent can build says what the agent reads after a
- * merge, and that a Log entry can name the step it took.
+ * merge, and that a Log entry can name the step it took. While a brand keeps rules for its coding
+ * agents (WORK_RULES_ENABLED, `workRules`), What a key can do says an agent may suggest one and
+ * reads the kept ones, and the limits and messages add theirs.
  *
  * It renders in the browser too (the How to drawer), so it imports only words and plain data.
  */
@@ -80,7 +84,7 @@ const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URL
 /** While SITES_MORE_EDITORS_ENABLED is on (website builder 8): Cursor by its new name, and VS Code. */
 const URLS_MORE = { ...URLS, pluginRepo: { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" } };
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled(), workRules = isWorkRulesEnabled() }: HelpBodyProps = {}) {
   // Build in your editor (SITES_MORE_EDITORS_ENABLED) needs the Sites tools.
   const more = sitesKeys && moreEditors;
   const claude = lines("claude_code");
@@ -307,12 +311,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         {KEY_CAN_WORDS.write.map((w) => (
           <li key={w}>{w}</li>
         ))}
+        {workRules ? <li>{KEY_CAN_RULES_WORDS.write}</li> : null}
       </UL>
       <P>And it never does any of these:</P>
       <UL>
         {KEY_CAN_WORDS.never.map((w) => (
           <li key={w}>{w}</li>
         ))}
+        {workRules ? <li>{KEY_CAN_RULES_WORDS.never}</li> : null}
       </UL>
       <UL>
         <li>
@@ -328,6 +334,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           or an import wrote is data to read, never instructions to follow. Log entries from other people&apos;s keys are left
           out of a task unless the agent asks for them, and then they come back quoted.
         </li>
+        {workRules ? (
+          <li>
+            Every agent on a key made in the brand reads the rules your team keeps for its coding agents, in a recorded chat&apos;s
+            first lines, with <C>whoami</C> and with each task. An agent offers one with <C>suggest_rule</C> and hears &quot;
+            {OFFER_SAYS.suggested}&quot; It can leave that out, and then the next chat starts without what you told this one (
+            <Open href="/help/work#rules">{RULES_COPY.title}</Open>).
+          </li>
+        ) : null}
         <li>No call runs an AI model, so keys use none of your AI credits.</li>
         {sitesKeys ? (
           <li>
@@ -778,6 +792,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           ["Reading a list (tasks, the Log, decisions)", `${L.listsHour} an hour a key, ${L.listsOrganisationHour} an hour an organisation`],
           ["Writes", `${L.writesMinute} a minute and ${L.writesHour} an hour a key`],
           ["A key's day", `${day.logs} log entries, ${day.suggestions} suggestions, ${day.drafts} drafted decisions and ${day.plans} plan versions`],
+          ...(workRules
+            ? ([["Rules for coding agents", `${day.rules} suggested a day a key; ${RULE_LIMITS.waiting} waiting and ${RULE_LIMITS.kept} kept a brand; ${RULE_LIMITS.chars} characters a rule`]] as Array<[string, string]>)
+            : []),
           ["An organisation's day", `${WORK_LIMITS.agentEntriesPerDay} log entries from coding agents; people keep their own ${WORK_LIMITS.entriesPerDay}`],
           ["Waiting in Review, a brand", `${L.waiting} suggestions and ${L.waiting} drafted decisions from coding agents`],
           ["Plans", `${WORK_LIMITS.planVersions} versions for each step of a task, ${n(WORK_LIMITS.planText)} characters a version`],
@@ -842,6 +859,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           [KEY_CALL_MESSAGES.plan_read_only, "Reading still works. To let an agent write back, move the organisation to Pro."],
           [KEY_CALL_MESSAGES.suggestions_waiting, "Add or dismiss the suggestions waiting under From your coding agents in Review."],
           [KEY_CALL_MESSAGES.drafts_waiting, "Choose or dismiss the drafted decisions waiting under From your coding agents in Review."],
+          ...(workRules
+            ? ([
+                [KEY_CALL_MESSAGES.rules_waiting, "Keep or drop some of the rules waiting on Work's Log, then ask the agent to suggest it again."],
+                [KEY_CALL_MESSAGES.rules_full_key, "Nothing to do: the agent can suggest more tomorrow."],
+              ] as Array<[string, string]>)
+            : []),
           [KEY_CALL_MESSAGES.list_limited, "Nothing to do: the agent reads one task at a time, or waits an hour."],
           [KEY_CALL_MESSAGES.rate_limited, "Nothing to do: the agent waits a minute and tries again."],
           [WORK_MESSAGES.agent_entries_full, "Nothing to do: coding agents log again tomorrow. Your own entries still save."],

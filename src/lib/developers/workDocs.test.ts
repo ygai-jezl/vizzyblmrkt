@@ -10,7 +10,7 @@ import { KEY_CALL_MESSAGES, KEY_NOTE, KEY_NOTE_DELIVERY, WORK_KEY_MESSAGES } fro
 import { invalidInput, refuse } from "@/lib/work/result";
 import { WORK_MESSAGES, type WorkRefusal } from "@/lib/work/words";
 import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
-import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_STATUS_WORDS, WORK_TOOL_ERRORS } from "./workDocs";
+import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, WORK_GATE_ERRORS, WORK_REST_READS, WORK_RULE_ERRORS, WORK_SKILL_PATH, WORK_STATUS_WORDS, WORK_TOOL_ERRORS } from "./workDocs";
 
 // Work for coding agents (K's Work slice): what /developers/work and the OpenAPI spec say about
 // Work keys has to be what the routes and the code do.
@@ -74,7 +74,7 @@ describe("the errors the docs list", () => {
   const tools = read("src/lib/work/keyTools.ts");
 
   it("say each code's own message", () => {
-    for (const e of [...WORK_GATE_ERRORS, ...WORK_TOOL_ERRORS]) {
+    for (const e of [...WORK_GATE_ERRORS, ...WORK_TOOL_ERRORS, ...WORK_RULE_ERRORS]) {
       const message = (KEY_CALL_MESSAGES as Record<string, string>)[e.code] ?? (WORK_KEY_MESSAGES as Record<string, string>)[e.code] ?? (WORK_MESSAGES as Record<string, string>)[e.code];
       expect(e.message, e.code).toBe(message);
     }
@@ -85,7 +85,7 @@ describe("the errors the docs list", () => {
       if (Object.hasOwn(WORK_KEY_MESSAGES, e.code)) expect(auth, e.code).toMatch(new RegExp(`\\b${e.code}: ${e.status},`));
       else expect(http, e.code).toContain(`said("${e.code}", ${e.status}`);
     }
-    for (const e of WORK_TOOL_ERRORS) {
+    for (const e of [...WORK_TOOL_ERRORS, ...WORK_RULE_ERRORS]) {
       if (Object.hasOwn(KEY_CALL_MESSAGES, e.code)) {
         const explicit = tools.includes(`refuse("${e.code}", ${e.status}`);
         const byDefault = e.status === 400 && tools.includes(`refuse("${e.code}")`);
@@ -102,7 +102,7 @@ describe("the errors the docs list", () => {
   });
 
   it("have words for every status they answer with", () => {
-    for (const e of [...WORK_GATE_ERRORS, ...WORK_TOOL_ERRORS]) expect(WORK_STATUS_WORDS[e.status], `${e.code} ${e.status}`).toBeTruthy();
+    for (const e of [...WORK_GATE_ERRORS, ...WORK_TOOL_ERRORS, ...WORK_RULE_ERRORS]) expect(WORK_STATUS_WORDS[e.status], `${e.code} ${e.status}`).toBeTruthy();
     for (const words of Object.values(WORK_STATUS_WORDS)) {
       expect(dashesIn(words)).toEqual([]);
       expect(aiTellsIn(words)).toEqual([]);
@@ -180,6 +180,23 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
     expect(md).toContain(`Protocol versions: ${MCP_SERVER_VERSIONS.join(", ")}.`);
     expect(md).not.toContain("2025-03-26");
     for (const line of md.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("documents a brand's rules, suggest_rule and what it refuses only while they are on (WORK_RULES_ENABLED)", async () => {
+    const { pageMarkdown } = await load(true);
+    const off = pageMarkdown("work", ORIGIN)!;
+    expect(off).not.toContain("suggest_rule");
+    for (const e of WORK_RULE_ERRORS) expect(off, e.code).not.toContain(e.code);
+    vi.stubEnv("WORK_RULES_ENABLED", "true");
+    const on = pageMarkdown("work", ORIGIN)!;
+    expect(on).toContain("| `suggest_rule` | `write` |");
+    expect(on).toContain("`whoami` and `get_task` carry `rules`");
+    expect(on).toContain("20 suggested a day, a key; 20 waiting and 20 kept, a brand");
+    for (const e of WORK_RULE_ERRORS) expect(on, e.code).toContain(`| \`${e.code}\` | \`${e.status}\` | ${e.message} (MCP only)`);
+    for (const line of on.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }

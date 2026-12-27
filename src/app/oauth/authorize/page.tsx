@@ -9,7 +9,7 @@ import { copyOrigins, issuerOf } from "@/lib/oauth/metadata";
 import { isLoopbackHost, redirectHost } from "@/lib/oauth/redirects";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/types";
 import { isRateLimited } from "@/lib/tenant";
-import { isMcpSignInEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkRulesEnabled } from "@/lib/work/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +80,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
       app={{ name: request.client.name, host: request.client.host, path: request.client.host ? clientPagePath(request.client.clientId) : null }}
       back={{ host: backHost, local: isLoopbackHost(backHost) }}
       server={request.server}
+      rules={isWorkRulesEnabled()}
       brands={page.brands}
       request={page.request}
       signedInAs={session.home.email ?? session.home.userId}

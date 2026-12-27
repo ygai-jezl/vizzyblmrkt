@@ -5,13 +5,15 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
 import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
 import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
-import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { isWorkRulesEnabled } from "@/lib/work/flags";
+import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEY_CAN_RULES_WORDS, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
 
 /**
  * Connect Claude, ChatGPT or another AI app (website builder 9, Work task 27, MCP_SIGN_IN_ENABLED,
  * src/lib/help/pages.ts): an AI app connects to YouGrow by its server's address and a sign in, with
  * no key to copy. It names Sites only while Sites' tools are on (SITES_MCP_ENABLED), as Work keys'
- * Connected apps box does. The Allow screen's own words are quoted from src/lib/oauth/words.ts, and
+ * Connected apps box does, and suggesting a rule only while brands keep rules for their coding
+ * agents (WORK_RULES_ENABLED, `workRules`). The Allow screen's own words are quoted from src/lib/oauth/words.ts, and
  * the full story of a connection is on Work keys' help (#connected-apps). Claude's and ChatGPT's
  * steps follow their own help pages, read 22 Dec 2026. It renders in the browser too (the How to
  * drawer), so it imports only words and plain data.
@@ -21,7 +23,7 @@ import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEYS_PAGE_COPY, workKeyUrls }
 const URLS = workKeyUrls(ADDRESS_PLACEHOLDER);
 const days = (ms: number) => Math.round(ms / 86_400_000);
 
-export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled() }: HelpBodyProps = {}) {
+export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), workRules = isWorkRulesEnabled() }: HelpBodyProps = {}) {
   // The server an app adds first: Sites while its tools are on, else Work, the only one there is.
   const first = sitesKeys ? "Sites" : "Work";
   return (
@@ -164,7 +166,7 @@ export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), s
       ) : null}
       <H3>Work</H3>
       <UL>
-        {[...SIGN_IN_CAN.work.read, ...SIGN_IN_CAN.work.write].map((line) => (
+        {[...SIGN_IN_CAN.work.read, ...SIGN_IN_CAN.work.write, ...(workRules ? [KEY_CAN_RULES_WORDS.write] : [])].map((line) => (
           <li key={line}>{line}</li>
         ))}
       </UL>

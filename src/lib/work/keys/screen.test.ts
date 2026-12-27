@@ -4,7 +4,7 @@ import { LUMEN_EU, LUMEN_US, NINA, SAM } from "../testing/fixtures";
 import { storedKey } from "../testing/keys";
 import { __resetWorkKeyCaches } from "./auth";
 import { keysScreen } from "./screen";
-import { KEY_CAN_WORDS } from "./screenWords";
+import { KEY_CAN_RULES_WORDS, KEY_CAN_WORDS } from "./screenWords";
 import type { WorkKeyDeps } from "./service";
 import { WORK_KEY_LINES } from "./words";
 
@@ -57,6 +57,13 @@ describe("an owner's keys page", () => {
     expect(s.view).toBe("organisation");
     expect(s.urls).toEqual({ mcp: `${HOST}/api/mcp/work`, rest: `${HOST}/api/v2/work` });
     expect(s.can).toEqual([KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write]);
+    // While brands keep rules for their coding agents, a key may suggest one and never keeps one.
+    vi.stubEnv("WORK_RULES_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    const ruled = await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps);
+    expect(ruled.can).toEqual([...s.can, KEY_CAN_RULES_WORDS.write]);
+    expect(ruled.never).toEqual([...s.never, KEY_CAN_RULES_WORDS.never]);
     // No hash and no key reaches the page: only the secret's last 4 characters.
     const all = JSON.stringify(s);
     expect(all).not.toMatch(/[0-9a-f]{64}/);

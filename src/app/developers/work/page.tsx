@@ -3,19 +3,20 @@ import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, H3, Lead, Note, OL, P, Pairs, UL } from "@/components/developers/Doc";
 import { MCP_SERVER_VERSIONS } from "@/lib/connectors/mcp/server";
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
-import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, SCAN_ROWS, WORK_GATE_ERRORS, WORK_REST_READS, WORK_SKILL_PATH, WORK_TOOL_ERRORS } from "@/lib/developers/workDocs";
+import { HOOK_EVENT_ROWS, HOOK_ROUTES, nextExamples, SCAN_ROWS, WORK_GATE_ERRORS, WORK_REST_READS, WORK_RULE_ERRORS, WORK_SKILL_PATH, WORK_TOOL_ERRORS } from "@/lib/developers/workDocs";
 import { REMOVED_KINDS, removedLabel } from "@/lib/work/sessions/scan";
 import { antigravityHookLine, HOOK_CLOUD_ENTRIES_LINE, TRANSCRIPT_LIMITS } from "@/lib/work/sessions/transcriptWords";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
-import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkRulesEnabled } from "@/lib/work/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { keyToolsNow } from "@/lib/work/keyTools";
 import { connectLines, KEY_VARIABLE, keyBlock, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_CALL_LIMITS as LIMITS, WORK_KEY_EXPIRY_DAYS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
 import { WORK_KEY_LENGTH } from "@/lib/work/keys/token";
 import { keyNote } from "@/lib/work/keys/words";
+import { RULE_LIMITS } from "@/lib/work/rules/types";
 import { WORK_LIMITS } from "@/lib/work/types";
 
 const n = (x: number) => x.toLocaleString("en-GB");
@@ -41,6 +42,8 @@ export default function WorkDocs() {
   const errorRow = (e: (typeof WORK_GATE_ERRORS)[number]): [string, string, string] => [e.code, String(e.status), e.where === "mcp" ? `${e.message} (MCP only)` : e.message];
   // Work's delivery line (WORK_DELIVERY_ENABLED, ADR-0038): a pull request's title comes quoted too, by GitHub.
   const delivery = isWorkDeliveryEnabled();
+  // Rules a brand keeps for its coding agents (WORK_RULES_ENABLED, Work task 68).
+  const rules = isWorkRulesEnabled();
   // Antigravity keys, and their sessions, exist only while the Sites tools are on (website builder slice 4).
   const antigravity = isSitesMcpEnabled();
   return (
@@ -145,6 +148,14 @@ export default function WorkDocs() {
           A task&apos;s own words are what people wrote. <C>get_task</C> leaves out other keys&apos; log entries unless{" "}
           <C>include</C> is <C>other_keys</C>.
         </li>
+        {rules ? (
+          <li>
+            <C>whoami</C> and <C>get_task</C> carry <C>rules</C> while the key&apos;s brand keeps rules for its coding agents:{" "}
+            <C>kept</C>, each rule in a line, and <C>note</C>, that none lifts a limit. The first lines of a recorded chat carry them
+            too, up to {n(RULE_LIMITS.firstLinesChars)} characters. A rule an agent offers with <C>suggest_rule</C> isn&apos;t
+            there until a person keeps it. When Work can&apos;t read the rules, <C>rules</C> has only a <C>note</C> that says so.
+          </li>
+        ) : null}
         <li>
           With 7 days or fewer left, every answer also carries <C>notice</C>, a line saying when the key expires, so the agent
           tells its person.
@@ -276,7 +287,7 @@ export default function WorkDocs() {
         A 401 carries <C>WWW-Authenticate: Bearer</C>. A 429 carries <C>Retry-After</C>. An unknown key and a wrong secret get
         the same 401, and expired or revoked is said only after the secret matched. Then a tool can refuse:
       </P>
-      <Fields head={["Code", "Status", "Message"]} rows={WORK_TOOL_ERRORS.map(errorRow)} />
+      <Fields head={["Code", "Status", "Message"]} rows={[...WORK_TOOL_ERRORS, ...(rules ? WORK_RULE_ERRORS : [])].map(errorRow)} />
 
       <H2 id="limits">Limits</H2>
       <Pairs
@@ -287,6 +298,7 @@ export default function WorkDocs() {
           ["List reads (list_tasks, list_decisions, get_log)", `${LIMITS.listsHour} an hour a key; ${LIMITS.listsOrganisationHour} an hour an organisation`],
           ["Writes", `${LIMITS.writesMinute} a minute and ${LIMITS.writesHour} an hour a key`],
           ["A day, a key", `${day.logs} log entries, ${day.suggestions} suggestions, ${day.drafts} decision drafts, ${day.plans} plan versions`],
+          ...(rules ? ([["Rules", `${day.rules} suggested a day, a key; ${RULE_LIMITS.waiting} waiting and ${RULE_LIMITS.kept} kept, a brand; ${RULE_LIMITS.chars} characters a rule`]] as Array<[string, string]>) : []),
           ["A day, an organisation", `${WORK_LIMITS.agentEntriesPerDay} log entries from coding agents; people keep their own ${WORK_LIMITS.entriesPerDay}`],
           ["Waiting in Review, a brand", `${LIMITS.waiting} suggestions and ${LIMITS.waiting} drafted decisions from coding agents`],
           ["Plans", `${WORK_LIMITS.planVersions} versions a step a task; ${n(WORK_LIMITS.planText)} characters a version`],

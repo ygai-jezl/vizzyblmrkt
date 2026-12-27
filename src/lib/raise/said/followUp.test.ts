@@ -9,7 +9,7 @@ import type { MetricBlock } from "@/lib/raise/docs/types";
 import { boardWorld, type BoardPerson } from "@/lib/raise/pipeline/testing/world";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { usageMeterId } from "@/lib/plans/meter";
-import { FOLLOW_UP_LINKEDIN_MAX, followUpProblem, type FollowUpFacts } from "./followUp";
+import { FOLLOW_UP_LINKEDIN_MAX } from "./followUp";
 import { fitNote, introRequest } from "./intro";
 import { introContext } from "./introContext";
 import { readChangedIntros } from "./introPairs";
@@ -174,7 +174,7 @@ describe("a LinkedIn follow-up", () => {
     const { send, follow } = await world();
     await send("linkedin", FIRST);
     const r = await follow({ channel: "linkedin", body: LONG });
-    expect(r.prompt).toContain("who has accepted the founder's request");
+    expect(r.prompt).toContain("only if their request was accepted");
     expect(r.body.body.length).toBeGreaterThan(LINKEDIN_NOTE_MAX);
     expect(r.body.body.length).toBeLessThanOrEqual(FOLLOW_UP_LINKEDIN_MAX);
     expect(r.body.subject).toBe("");
@@ -274,7 +274,7 @@ describe("who the messages went to", () => {
     expect(r.prompt).not.toContain("Dee");
   });
 
-  it("takes one kept before messages said who they went to as theirs, unless it greets someone else", async () => {
+  it("takes one kept before messages said who they went to as theirs, unless it asks someone for them", async () => {
     const { w, jo, send, follow } = await world();
     const older = async (body: string, privacyLine: string | null = null) => {
       await send("email", body, SENT_AT, privacyLine);
@@ -285,10 +285,11 @@ describe("who the messages went to", () => {
       db.seed("person_messages", id, { ...row, tenantId: "ten_gone" });
       return status;
     };
-    expect(await older(ask)).toBe(409);
-    for (const body of [FIRST, "Hi Joanna, a line about Acme.", "Hi there, a line about Acme.", "Hello, a line about Acme.", "Hi, Acme has two shops.", "Dear Ms Okafor, a line about Acme.", "A line about Acme."]) expect(await older(body), body).toBe(200);
+    for (const body of [ask, "Hi Dee and Sam, could you introduce us to Jo?", "Hiya Dee, could you pass this on to Jo?", "Dee, an intro to the team at Meadow Seed Fund would help.", "Hi Dee, do you know Jo Okafor?"]) expect(await older(body), body).toBe(409);
+    // Whatever name it opens with: people go by more than one.
+    for (const body of ["Hi Josie, a line about Acme.", "Dear Lee, a line about Acme.", "Hi Jo, could I send you our deck, or is there someone else to talk to?", FIRST, "Hi Joanna, a line about Acme.", "Hi there, a line about Acme.", "Hello, a line about Acme.", "Hi, Acme has two shops.", "Dear Ms Okafor, a line about Acme.", "A line about Acme."]) expect(await older(body), body).toBe(200);
     // A privacy line only ever goes to the investor.
-    expect(await older("Dear Lee, a line about Acme.", "Acme keeps your details to write to you about its round.")).toBe(200);
+    expect(await older("Hi, I asked Dee for an intro to you, so this is a line to Jo from Acme.", "Acme keeps your details to write to you about its round.")).toBe(200);
   });
 
   it("tells Vizzy which ones never reached them", async () => {
@@ -384,11 +385,62 @@ describe("what changed on the deck", () => {
   };
 
   it("never offers a number that got worse, and knows which are better lower", async () => {
-    const people = { name: "Active people", meaning: "typed" as const };
+    const people = { name: "Active people", meaning: "activeProductUsers" as const };
     expect(await changed({ ...people, value: 1240, display: "1,240" }, { ...people, value: 1100, display: "1,100" })).toBe("(none)");
     const churn = { name: "Customers lost", meaning: "customerChurn" as const, unit: "percent" as const };
     expect(await changed({ ...churn, value: 4, display: "4%" }, { ...churn, value: 6, display: "6%" })).toBe("(none)");
     expect(await changed({ ...churn, value: 6, display: "6%" }, { ...churn, value: 4, display: "4%" })).toContain("4% now, 6% then");
+    // Typed, with which number it is: what the business spends or pays back is better lower too.
+    for (const about of ["netBurn", "debtRepayments"] as const) {
+      const spent = { name: "Each month", meaning: "typed" as const, about, unit: "money" as const, currency: "GBP" as const, weeks: undefined };
+      expect(await changed({ ...spent, value: 9000, display: "£9k" }, { ...spent, value: 12000, display: "£12k" }), about).toBe("(none)");
+      expect(await changed({ ...spent, value: 12000, display: "£12k" }, { ...spent, value: 9000, display: "£9k" }), about).toBe("- Each month: £9k now, £12k then");
+    }
+  });
+
+  it("never offers one typed without saying what it counts: nothing says whether more is good", async () => {
+    const typed = { name: "Refunds", meaning: "typed" as const, weeks: undefined };
+    expect(await changed({ ...typed, value: 4, display: "4" }, { ...typed, value: 9, display: "9" })).toBe("(none)");
+    expect(await changed({ ...typed, about: "waitlistPeople", value: 4, display: "4" }, { ...typed, about: "waitlistPeople", value: 9, display: "9" })).toBe("- Refunds: 9 now, 4 then");
+  });
+
+  it("never offers one below zero, one that names the round, or the same name counted another way", async () => {
+    const money = { name: "Net profit", meaning: "typed" as const, about: "netProfit12m" as const, unit: "money" as const, currency: "GBP" as const, weeks: undefined };
+    expect(await changed({ ...money, value: -9000, display: "-£9k" }, { ...money, value: -4000, display: "-£4k" })).toBe("(none)");
+    expect(await changed({ ...money, value: -9000, display: "-£9k" }, { ...money, value: 4000, display: "£4k" })).toBe("(none)");
+    for (const name of ["Seed raised so far", "Committed", "Funding to date", "Investors in"]) expect(await changed({ ...money, name, value: 4000, display: "£4k" }, { ...money, name, value: 9000, display: "£9k" }), name).toBe("(none)");
+    expect(await changed({ ...money, value: 4000, display: "£4k" }, { ...money, unit: "percent", currency: undefined, value: 9000, display: "9,000%" })).toBe("(none)");
+    expect(await changed({ ...money, per: "month", value: 4000, display: "£4k a month" }, { ...money, per: "year", value: 9000, display: "£9k a year" })).toBe("(none)");
+  });
+
+  it("names no window for a number that stands as of a day", async () => {
+    const people = { name: "People on the waitlist", meaning: "waitlistPeople" as const, weeks: 12 as const };
+    expect(await changed({ ...people, value: 1100, display: "1,100" }, { ...people, value: 1240, display: "1,240" })).toBe("- People on the waitlist: 1,240 now, 1,100 then");
+  });
+
+  it("isn't read from another deck's version of the same number", async () => {
+    const { w, jo, docId, deps, send, deck } = await world();
+    await send();
+    await deck("1,240");
+    const other = await createRaiseDoc(w.ctx, { audience: "investor", stage: "pre_seed", title: "Acme newer deck", outline: "investor_pre_seed", slides: slides("2,000"), sources: [], by: "u_admin", note: "First draft." }, { db });
+    if (!other.ok) throw new Error(other.error);
+    const ask = async (id: string) => {
+      let prompt = "";
+      await introRequest(w.ctx, { personId: jo, docId: id, channel: "email", followUp: true }, { ...deps(), generate: (async (p: string) => ((prompt = p), null)) as never });
+      return prompt;
+    };
+    // Both decks have a version 1, and only this one's was sent.
+    expect(await ask(other.value.id)).toMatch(none);
+    expect(await ask(docId)).toContain("1,240 now, 1,100 then");
+  });
+
+  it("never lets the ask slide's own figure through, in the words or from the intro's list of numbers", async () => {
+    const { docId, send, follow } = await world();
+    const raw = db.raw("raise_docs", docId) as { current: { slides: Array<{ section: string; blocks: unknown[] }> } };
+    db.seed("raise_docs", docId, { ...raw, current: { ...raw.current, slides: raw.current.slides.map((s) => (s.section === "ask" ? { ...s, blocks: [block({ id: "mb_ask00000", name: "Shops we will reach", value: 640, display: "640" })] } : s)) } });
+    await send();
+    expect((await follow({ body: "Hi Jo, we plan to reach 640 shops. Would a short call be useful?" })).body.drafted).toBe(false);
+    expect((await follow({ body: "Hi Jo, 1,100 people are waiting for Acme. Would a short call be useful?" })).body.drafted).toBe(true);
   });
 
   it("reads the window from the number itself, so a deck in French says it in English, and never mixes currencies", async () => {
@@ -418,68 +470,11 @@ describe("what changed on the deck", () => {
 });
 
 describe("what a follow-up may say", () => {
-  const f = (o: Partial<FollowUpFacts> = {}): FollowUpFacts => ({ waiting: true, says: [], sent: 1, lastDay: "1 December", emailed: true, onLinkedIn: false, first: null, last: null, news: "", changed: [], numbers: undefined, ...o });
-  const problem = (body: string, o: Partial<FollowUpFacts> = {}, cover = "Planting plans for small nurseries") => followUpProblem({ subject: "Acme", body }, f(o), { cover });
-
-  it("never that they answered, met or read it, unless the admin said so", () => {
-    for (const body of [
-      "Hi Jo, thanks for getting back to me.",
-      "Thank you for your time and your feedback. Thanks for your quick reply.",
-      "Thanks again for the chat.",
-      "Thank you for taking the time.",
-      "Great speaking with you.",
-      "Hi Jo,\n\nGood to meet you.",
-      "It was lovely to meet you.",
-      "As discussed, here is the deck.",
-      "As you know, we help nurseries.",
-      "I saw you opened the deck.",
-      "You mentioned pricing.",
-      "You\u2019ve asked about churn.",
-      "Following on from our call.",
-      "Since our last chat, two shops joined.",
-      "Since we last spoke, two shops joined.",
-      "When we met, two shops were on trial.",
-      "We spoke about nurseries.",
-      "Following your feedback, we changed the plan.",
-      "In answer to your question, we have two shops.",
-    ])
-      expect(problem(body), body).toBe("answered");
-    for (const body of [
-      "It would be great to meet. Would a short call be useful?",
-      "Could we have a short call?",
-      "Do say if you'd like the deck.",
-      "Our chat widget is live in two shops.",
-      "Our call centre customers love it.",
-      "We talked to 40 shops this month.",
-      "It would be good to hear what you think.",
-      "I'd love your view.",
-    ])
-      expect(problem(body), body).toBeNull();
-    expect(problem("Hi Jo, great speaking with you at the fair.", { news: "Great speaking at the fair" })).toBeNull();
-  });
-
-  it("nothing sent with it, and no time counted back from today", () => {
-    for (const body of ["I've attached the deck.", "The deck is attached.", "Deck enclosed."]) expect(problem(body), body).toBe("attached");
-    expect(problem("See the attachment.", { news: "New attachment for the plough" })).toBeNull();
-    for (const body of ["I wrote last week about Acme.", "I wrote two weeks ago.", "I wrote yesterday.", "We opened a few days ago.", "I wrote last Tuesday."]) expect(problem(body), body).toBe("day");
-    expect(problem("We opened last week.", { news: "The shop opened last week" })).toBeNull();
-    expect(problem("We opened last month.", { news: "The shop opened last week" })).toBe("day");
-  });
-
-  it("no day but the one the founder wrote on, or one in their news", () => {
-    expect(problem("I wrote on 14 November about Acme.")).toBe("day");
-    expect(problem("I wrote on December 1st about Acme.")).toBeNull();
-    expect(problem("We open on 9 January.", { news: "The shop opens 9 Jan" })).toBeNull();
-    expect(problem("We may open 3 more.")).toBeNull();
-  });
-
-  it("not the round's size, unless it is what the brand does or the admin's own news", () => {
-    for (const body of ["We're raising £750k, up from £500k.", "It's a £500k round.", "We've opened a seed round of £1.2m.", "Raising £750k now.", "Seed Round of £1.2m is open.", "We are seeking £750k.", "We're raising 750k.", "We're raising a seed round of £750k."])
-      expect(problem(body), body).toBe("terms");
-    expect(problem("We're raising our seed round and revenue has gone from £12k to £14k.")).toBeNull();
-    expect(problem("We're raising our seed round. Would a call be useful?")).toBeNull();
-    expect(problem("Schools raise £2m a year with us.", {}, "Acme helps schools raise £1m")).toBeNull();
-    expect(problem("We've raised £200k from local shops.")).toBeNull();
+  it("is held to ./followUpChecks.ts, and otherwise gives the short plain one", async () => {
+    const { send, follow } = await world();
+    await send();
+    for (const body of ["Hi Jo, thanks for your reply. Would a call be useful?", "Hi Jo, I've attached the deck.", "Hi Jo, I wrote last week about Acme.", "Hi Jo, we're raising £750k."]) expect((await follow({ body })).body, body).toMatchObject({ drafted: false, body: "Hi Jo,\n\nI wrote on 1 December about Acme. Would a short call be useful?" });
+    expect((await follow({ body: "Hi Jo, thanks for your reply. Would a call be useful?", news: "Jo replied and wants a call" })).body.drafted).toBe(true);
   });
 
   it("may ask for 20 minutes, and write the day with its year", async () => {

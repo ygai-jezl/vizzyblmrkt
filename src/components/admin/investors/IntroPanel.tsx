@@ -522,7 +522,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
                   <summary className="cursor-pointer text-xs text-neutral-600 dark:text-neutral-400">
                     {initial.history && complete && orderOf(s) ? `${orderOf(s)}: ` : null}
                     {W.sentOn(day(s.at), s.channel)}
-                    {initial.followUps && s.toIntroducer ? `. ${W.toIntroducer}` : null}
+                    {counted.includes(s) ? null : `. ${W.toIntroducer}`}
                     {s.drafted && s.edited !== null ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}
                   </summary>
                   <div className="mt-1 whitespace-pre-wrap break-words rounded-md bg-neutral-50 p-2 text-xs dark:bg-neutral-900">

@@ -204,7 +204,7 @@ export default function InvestorIntrosHelp({
             <li>Once their Stage is past Contacted, or past Applied, it stops writing as if they haven&apos;t answered and offers a next step instead.</li>
             <li>
               It never says they answered or read anything, and never makes up news. A number counts only when you sent them this same
-              deck before and it got better over the same length of time. Tell them about one that got worse yourself. With nothing
+              deck before, YouGrow knows what it counts, and it got better over the same length of time. Tell them about one that got worse yourself. With nothing
               new, it says plainly that it&apos;s a follow-up.
             </li>
             <li>
@@ -213,8 +213,8 @@ export default function InvestorIntrosHelp({
             </li>
             <li>
               A message that asked someone else for the intro never counts as one to the investor. In the list it says &quot;
-              {INTRO_WORDS.toIntroducer}&quot;. A message kept before YouGrow noted this counts as one to the investor, unless it greets
-              someone else by name.
+              {INTRO_WORDS.toIntroducer}&quot;. A message kept before YouGrow noted this counts as one to the investor, unless it
+              asks someone to introduce you.
             </li>
             <li>
               While Route in names someone, the panel drafts the intro only, as it may not know who an older message went to. It drafts no

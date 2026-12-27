@@ -40,24 +40,20 @@ export interface SentMessageView {
 /** Whether a message kept its words. */
 export const hasWords = (m: Pick<MessageLike, "body">): boolean => m.body.trim().length > 0;
 
-/** A greeting that stops after a name: "Hi Dee,", "Dear Dee Moss:". Never "Hello, a line about us" or "Hi, Acme has". */
-const GREETING = /^\s*(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear|[Gg]ood (?:morning|afternoon|evening))\s+(\p{Lu}[\p{L}'\u2019]*)(?:\s+\p{Lu}[\p{L}'\u2019]*)?\s*(?:[,.!:;]|\n|$)/u;
-const NO_NAME = new Set(["there", "all", "both", "everyone", "team", "again", "mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir", "madam"]);
-
-/** The words greet someone other than this person, by name: "Hi Dee," to Jo. A short form ("Hi Jo," to Joanna) starts with the same letter. */
-function greetsAnother(body: string, firstName: string | null | undefined): boolean {
-  const hi = GREETING.exec(body)?.[1]?.toLowerCase();
-  const own = firstName?.trim().toLowerCase();
-  return !!hi && !!own && !NO_NAME.has(hi) && hi[0] !== own[0];
+/** The words ask someone for this person: "introduce me to Jo", "pass this on to Jo". A message to Jo has no "to Jo" in it. */
+function asksForThem(body: string, firstName: string | null | undefined): boolean {
+  if (/\b(?:introduce (?:me|us)|intro(?:duction)?) to (?!your\b|any|some|who|the right\b)/i.test(body)) return true;
+  const name = firstName?.trim();
+  return !!name && new RegExp(`\\b(?:to|with|reach|know|knows) ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(body);
 }
 
 /**
  * The messages this person got themselves, which are the ones a follow-up is about: not a note asking
  * someone else for the intro. One kept before messages said who they went to is taken to be theirs,
- * unless its own words greet someone else.
+ * unless its own words ask someone for them. A privacy line only ever goes to the investor.
  */
 export const toThem = <T extends Pick<MessageLike, "toIntroducer" | "body" | "privacyLine">>(messages: readonly T[], firstName: string | null | undefined): T[] =>
-  messages.filter((m) => !(m.toIntroducer ?? (!m.privacyLine && greetsAnother(m.body, firstName))));
+  messages.filter((m) => !(m.toIntroducer ?? (!m.privacyLine && asksForThem(m.body, firstName))));
 
 /** Whether a message kept went this way: an email to reply to, or a LinkedIn request they may have accepted. */
 export const wentBy = (messages: readonly Pick<MessageLike, "channel">[], channel: MessageChannel): boolean => messages.some((m) => m.channel === channel);

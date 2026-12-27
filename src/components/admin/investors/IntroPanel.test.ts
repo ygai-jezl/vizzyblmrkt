@@ -411,6 +411,10 @@ describe("a follow-up", () => {
     // The list calls the one that went to them their first message, and the other neither.
     const rows = [...host.querySelectorAll("li summary")].map((x) => x.textContent!);
     expect(rows.map((t) => [t.startsWith(`${INTRO_WORDS.firstMessage}: `), t.startsWith(`${INTRO_WORDS.followUp}: `)])).toEqual([[true, false], [false, false]]);
+    // One kept before messages said who they went to is told by its words.
+    await open({ ...WROTE, sent: [{ ...went("email"), body: "Hi Dee, could you introduce me to Jo?" }] });
+    expect(button(INTRO_WORDS.draftFollowUp)).toBeUndefined();
+    expect(host.textContent).toContain(INTRO_WORDS.toIntroducer);
     // Off, the list reads as it did.
     await open({ ...WROTE, followUps: false, sent: [asked] });
     expect(host.textContent).not.toContain(INTRO_WORDS.toIntroducer);

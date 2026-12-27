@@ -279,6 +279,32 @@ export async function listUnlinkedWorkSessions(
   return { ...read, rows: read.rows.slice(0, limit) };
 }
 
+/**
+ * One brand's newest sessions that Claude Code has summarised, whatever their state, last active in
+ * the `days` to `now`, newest first, for the rules learner (Work task 68). Its region alone, a day
+ * at a time by equality as above, so no index; a brand that has recorded no chat costs one read.
+ */
+export async function listSummarisedSessionsOfBrand(
+  organisationId: string,
+  brandId: string,
+  region: Region,
+  opts: { now: Date; days: number; limit: number },
+  stores: WorkSessionStores = {},
+): Promise<{ rows: WorkSession[]; unreadable: number }> {
+  const out = { rows: [] as WorkSession[], unreadable: 0 };
+  if (!organisationId || !brandId) return out;
+  const ofBrand = () => regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("brandId", "==", brandId);
+  if ((await ofBrand().limit(1).get()).docs.length === 0) return out;
+  const from = new Date(opts.now.getTime() - opts.days * DAY_MS);
+  for (const day of lastDaysBetween(from, opts.now)) {
+    if (out.rows.length >= opts.limit && Date.parse(out.rows.sort(newestFirst)[opts.limit - 1]!.lastAt) >= dayEndsBy(day)) break;
+    const r = sessionsOf(organisationId, await allPages(() => ofBrand().where("lastDay", "==", day), WORK_SESSION_LIMITS.newPerOrganisationDay));
+    out.rows.push(...r.rows.filter((s) => s.notes.summaryId !== null && s.lastAt >= from.toISOString()));
+    out.unreadable += r.unreadable;
+  }
+  return { rows: out.rows.sort(newestFirst).slice(0, opts.limit), unreadable: out.unreadable };
+}
+
 /** A session's notes, oldest first (at most 200), and how many didn't read. */
 export async function listWorkSessionNotes(organisationId: string, sessionId: string, region: Region, stores: WorkSessionStores = {}): Promise<{ rows: WorkSessionNote[]; unreadable: number }> {
   if (!organisationId || !WORK_SESSION_ID.test(sessionId)) return { rows: [], unreadable: 0 };

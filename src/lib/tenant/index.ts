@@ -403,6 +403,7 @@ export {
   countWorkSessionsStarted,
   lastDaysBetween,
   listUnlinkedWorkSessions,
+  listSummarisedSessionsOfBrand,
   listWorkSessionNotes,
   getWorkSessionNote,
   changeWorkSession,

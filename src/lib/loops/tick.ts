@@ -18,12 +18,15 @@ import { FleetBuffer, heartbeat, type HeartbeatDeps } from "./heartbeat";
 import { runImageVerdicts, newVerdictRun, type VerdictRun } from "./imageVerdict";
 import { runEditVerdicts } from "./editLoops/verdict";
 import { editLoopsOn } from "./editLoops/registry";
+import { dueToday } from "./learners/daily";
 import { runEditsLearner, type EditsLearnerDeps } from "./learners/edits";
+import { runSessionRulesLearner, sessionRulesDue, type SessionRulesDeps } from "./learners/sessionRules";
 import { isHolding, newLearnRun, readLoopCounts, runVotesLearner, type HoldState, type LearnRun, type VotesLearnerDeps, type VotesLearnerResult } from "./learners/votes";
 import { LOOP_RULES } from "./registry";
 import { seedBrand } from "./seed";
 import type { RetroRunDeps } from "./retro/run";
 import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
+import { isWorkSessionLearningEnabled } from "@/lib/work/flags";
 
 /**
  * The loops lane (learning loops steps 4 and 5, 4.5 and 4.6 of the plan for steps 4 and 5), run
@@ -59,6 +62,9 @@ import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
  *      every edit loop): the edits learner (src/lib/loops/learners/edits.ts) for each scope of each
  *      edit loop that is on, then the check of the rules each scope uses
  *      (src/lib/loops/editLoops/verdict.ts), which may offer a Go back card;
+ *   7c. with rules learned from coding sessions on (Work task 68), once a week, tried at most once a
+ *      day: the rules learner (src/lib/loops/learners/sessionRules.ts), which suggests rules for the
+ *      brand's coding agents on Work's Log;
  *   8. the heartbeat (src/lib/loops/heartbeat.ts) for each closed and folded week not yet reported,
  *      with LOOPS_ENABLED: the brand's week moves its organisation's mark on `loop_lane`, and the
  *      run adds every brand's credited increments to `fleet_cells` in one batched write at its end.
@@ -111,19 +117,8 @@ export const LANE = {
 const MIB = 1024 * 1024;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-/** The least time between two of a brand's edit loop runs, so a run late one evening and one early the next morning don't both happen. */
-const EDITS_GAP_MS = 12 * 3_600_000;
-
-/**
- * Whether a brand's edit loop run is due: once a UTC day, at least EDITS_GAP_MS after the last. It
- * goes by the day, not by 24 hours, so it stays daily however often the page comes round.
- */
-export function editsRunDue(introAt: string | undefined, now: Date): boolean {
-  if (!introAt) return true;
-  const at = Date.parse(introAt);
-  if (!Number.isFinite(at)) return true;
-  return introAt.slice(0, 10) !== now.toISOString().slice(0, 10) && now.getTime() - at >= EDITS_GAP_MS;
-}
+/** Whether a brand's edit loop run is due: once a UTC day. */
+export const editsRunDue = dueToday;
 
 /** A tick the lane runs on: Math.floor(now / 120_000) % 5 === 1. */
 export const isLoopsTick = (nowMs: number): boolean => Math.floor(nowMs / LANE.TICK_MS) % LANE.EVERY === LANE.OFFSET;
@@ -214,6 +209,8 @@ export interface LoopsLaneDeps {
   learner?: Pick<VotesLearnerDeps, "synthesize" | "profile" | "configured" | "log" | "loadTenant">;
   /** The edits learner's own dependencies (the model, the log, the loops), for tests. */
   editsLearner?: Pick<EditsLearnerDeps, "synthesize" | "log" | "loadTenant" | "loops">;
+  /** The rules learner's own dependencies (the model, the log, the names), for tests. */
+  sessionRules?: Pick<SessionRulesDeps, "synthesize" | "log" | "loadTenant" | "lookup">;
   /** The brand's open Go back cards (openGoBackCards by default), for tests. */
   openCards?: typeof openGoBackCards;
   /** A brand's usage meter for a month (usageThisMonth by default), for the heartbeat's calls, for tests. */
@@ -318,7 +315,8 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   const imagesRun = versions && full;
   // The edit loops run once a day, whatever else is due.
   const editsDue = edits && editsRunDue(lane.introAt, now);
-  if (!full && !editsDue) {
+  const rulesDue = isWorkSessionLearningEnabled() && !pointers.pause?.session_rules && sessionRulesDue(lane.sessionRules, now);
+  if (!full && !editsDue && !rulesDue) {
     out.idle = true;
     return out;
   }
@@ -456,6 +454,13 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
         if (!again) introAt = now.toISOString();
       }
     }
+  }
+
+  // 7c. Rules for the brand's coding agents, once a week. It keeps its own place in the lane's state.
+  if (rulesDue && run.deadlineMs - clock() >= LANE.MIN_LEFT_MS) {
+    const learned = await runSessionRulesLearner(ctx, run.learn, { db, controlDb: deps.controlDb, now, clock, ...(deps.sessionRules ?? {}) });
+    out.rows += learned.rows;
+    if (learned.outcome === "learned") out.learned += 1;
   }
 
   // 8. The heartbeat, for each closed and folded week not yet reported.

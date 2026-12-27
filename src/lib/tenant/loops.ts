@@ -314,6 +314,27 @@ export async function mergeLaneState(ctx: TenantContext, patch: LaneState, db?: 
 }
 
 /**
+ * Take the rules learner's turn for the day (Work task 68): in one transaction, `due` reads the
+ * state as it is now and `triedAt` moves to `now`, so of two instances visiting the brand at once
+ * only one reads its chats and calls the model. The state it found, or null when it isn't due.
+ */
+export async function takeSessionRulesTurn(ctx: TenantContext, now: Date, due: (state: LaneState["sessionRules"]) => boolean, db?: FirestoreLike): Promise<NonNullable<LaneState["sessionRules"]> | null> {
+  const id = loopDayId.lane(ctx.tenantId);
+  return runLoopsTransaction(
+    ctx,
+    async (txn) => {
+      const [doc] = await readLoopDaysTx(txn, ctx, [id], db);
+      const p = LaneStateSchema.safeParse(doc?.d ?? {});
+      const was = (p.success ? p.data.sessionRules : undefined) ?? {};
+      if (!due(was)) return null;
+      setLoopDayTx(txn, ctx, id, { ...(doc?.d ?? {}), sessionRules: { ...was, triedAt: now.toISOString() } }, {}, db);
+      return was;
+    },
+    db,
+  );
+}
+
+/**
  * The brand's stamp key (`lk:`): the stored one, or `fresh` stored with create() when there is
  * none. When two mint at once, the second create fails and it reads the first's key instead, so
  * a brand only ever has one. Only src/lib/loops/stamp.ts calls this.

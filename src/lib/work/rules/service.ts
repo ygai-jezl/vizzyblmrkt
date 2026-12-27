@@ -87,17 +87,17 @@ const REFUSED: Record<RuleRefusal, "rule_shape" | "rule_hidden" | "rule_contact"
 const TEAM_MAX = 100;
 
 /**
- * The names a rule may not hold: who acts, everyone with a row on the brand's team, the brand's
- * first admin and the owners of its organisation, who may have no row on it. Throws when any of
- * them can't be read.
+ * The names a rule may not hold: `people` (who acts, or whose chats a rule comes from), everyone
+ * with a row on the brand's team, the brand's first admin and the owners of its organisation, who
+ * may have no row on it. Throws when any of them can't be read.
  */
-async function namesHere(scope: WorkScope, deps: WorkDeps): Promise<string[]> {
+export async function namesHere(o: { ctx: TenantContext; organisationId: string | null; people: readonly string[] }, deps: WorkDeps): Promise<string[]> {
   const [rows, tenant, organisation] = await Promise.all([
-    forTenant(scope.ctx, deps.controlDb).members.find({ limit: TEAM_MAX }),
-    getTenantById(scope.ctx.tenantId, deps.controlDb),
-    scope.standalone ? null : getOrganisation(scope.organisationId, deps.controlDb),
+    forTenant(o.ctx, deps.controlDb).members.find({ limit: TEAM_MAX }),
+    getTenantById(o.ctx.tenantId, deps.controlDb),
+    o.organisationId ? getOrganisation(o.organisationId, deps.controlDb) : null,
   ]);
-  const known = [scope.userId, tenant?.ownerId, ...(organisation?.ownerIds ?? []), ...rows.map((r) => r.userId)];
+  const known = [...o.people, tenant?.ownerId, ...(organisation?.ownerIds ?? []), ...rows.map((r) => r.userId)];
   const ids = [...new Set(known.filter((id): id is string => typeof id === "string" && id !== "" && !id.includes("@")))].slice(0, TEAM_MAX);
   const users = await (deps.lookup ?? firebaseLookup)(ids);
   return users.flatMap((u) => u.displayName?.trim() || []);
@@ -107,7 +107,7 @@ async function namesHere(scope: WorkScope, deps: WorkDeps): Promise<string[]> {
 async function refusedWords(scope: WorkScope, words: string, deps: WorkDeps): Promise<WorkRefused | null> {
   let team: string[];
   try {
-    team = await namesHere(scope, deps);
+    team = await namesHere({ ctx: scope.ctx, organisationId: scope.standalone ? null : scope.organisationId, people: [scope.userId] }, deps);
   } catch {
     return refuse("rule_names_unread");
   }

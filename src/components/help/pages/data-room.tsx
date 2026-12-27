@@ -3,11 +3,19 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { CONNECTED_COPY } from "@/components/admin/connectors/words";
-import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { isApplicationsCapTableEnabled, isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
+import { STORY_LIMITS, STORY_PARTS, type StoryPartKey } from "@/lib/raise/room/story/types";
+import { STORY_MESSAGES, STORY_PART_WORDS, STORY_UK_REMINDER, STORY_WORDS } from "@/lib/raise/room/story/words";
 import { starterItem } from "@/lib/raise/room/types";
 import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
+
+/** "What you do, The problem, What you do about it and The ask". */
+const partsOf = (keys: readonly StoryPartKey[]) => {
+  const names = keys.map((k) => STORY_PART_WORDS[k]);
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
 
 /**
  * /help/data-room, shown only while RAISE_ROOM_ENABLED is on. The tab's words are quoted from
@@ -20,6 +28,8 @@ import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROO
  * on the page of a person on the Investors board the items they opened. With RAISE_CAP_TABLE_ENABLED
  * (`raiseCapTable`, isRoomCapTableEnabled), the connected cap table's lines under three items, for the
  * team only; with application drafts on too (`applicationsCapTable`), a link to their cap table section.
+ * With RAISE_ROOM_STORY_ENABLED (`roomStory`, isRoomStoryEnabled), Your story: how to start it from a
+ * deck, change it and turn it on. Its words are quoted from src/lib/raise/room/story/words.ts.
  */
 export default function DataRoomHelp({
   ideaWords,
@@ -27,12 +37,14 @@ export default function DataRoomHelp({
   roomVizzy = isRaiseRoomVizzyEnabled(),
   roomDrive = isRoomDriveEnabled(),
   roomViews = isRoomViewsEnabled(),
+  roomStory = isRoomStoryEnabled(),
   roomViewsPerson = isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled(),
   raiseCapTable = isRoomCapTableEnabled(),
   applicationsCapTable = isApplicationsCapTableEnabled(),
 }: HelpBodyProps = {}) {
   const D = ROOM_DRIVE_WORDS;
   const VW = ROOM_VIEWS_WORDS;
+  const S = STORY_WORDS;
   return (
     <article>
       <H1>Data room</H1>
@@ -112,6 +124,12 @@ export default function DataRoomHelp({
             rest.
           </li>
         ) : null}
+        {roomStory ? (
+          <li>
+            Your story: its words, the numbers you ticked as they stood in that version of your deck, and who on your team saved it.{" "}
+            <Open href="#your-story">Your story</Open> has the rest.
+          </li>
+        ) : null}
         {raiseCapTable ? (
           <li>
             No cap table figure: its lines are read from your cap table tool each time the Room tab opens, and the connection keeps only
@@ -130,6 +148,86 @@ export default function DataRoomHelp({
           The starter lists are a common pattern, not legal advice. Your investor or lender may ask for more, or less.
         </li>
       </UL>
+
+      {roomStory ? (
+        <>
+          <H2 id="your-story">Your story</H2>
+          <P>
+            The few lines an investor or lender reads first, above the files on their room page. It is off until an admin turns it on,
+            and the room works without it.
+          </P>
+          <Steps>
+            <li>
+              On the Room tab, under <strong>{S.title}</strong>, choose <strong>{S.write}</strong>.
+            </li>
+            <li>
+              Pick a deck under <strong>{S.startFrom}</strong> and press <strong>{S.fill}</strong>. Each part starts in that deck&apos;s own
+              words: its slide&apos;s headline, or the first point when the headline only names the section. {STORY_PART_WORDS.what} comes from
+              the cover, or from your brand map when the cover only has your name. No AI writes it, no credits are used and nothing is
+              saved yet.
+            </li>
+            <li>
+              An investor round starts from your investor decks, a loan or a grant from your lender packs, and never from a copy you made
+              for one fund. With no deck, write the parts yourself.
+            </li>
+            <li>
+              Change the words. An investor round has {partsOf(STORY_PARTS.investor)}. A loan or a grant has {partsOf(STORY_PARTS.funding)}. A
+              part you leave empty doesn&apos;t show.
+            </li>
+            <li>
+              Under <strong>{S.numbers}</strong>, tick up to {STORY_LIMITS.numbers} of that deck&apos;s numbers. Each shows as it stood in that version of
+              the deck, with its date and where it came from.
+            </li>
+            <li>
+              Press <strong>{S.preview}</strong> to look at the page as they will, then <strong>{S.save}</strong>.
+            </li>
+            <li>
+              Press <strong>{S.turnOn}</strong>. YouGrow says how many room links you&apos;ve already made will show it, then press{" "}
+              <strong>{S.confirm}</strong>.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              Everyone with a room link sees the same story. Once it&apos;s on, a change shows as soon as you save it.{" "}
+              <strong>{S.turnOff}</strong> takes it off every page and keeps the words.
+              {roomChat ? <> An answer Ask the room already gave from it stays on that investor&apos;s page.</> : null}
+            </li>
+            <li>
+              When your deck moves on, the story stays as you saved it and the card says so, for example &quot;{S.stale(4, 6)}&quot;{" "}
+              <strong>{S.fillAgain}</strong> starts every part again from the newest version, and investors see nothing new until you save.
+            </li>
+            <li>
+              There is one story, for one kind of raise. Switch the room&apos;s list and the story leaves the room page; switch back and it
+              returns. Saving a story for the other list replaces it.
+            </li>
+            <li>Email addresses and links are taken out of its words and its numbers&apos; names.</li>
+            {roomChat ? (
+              <li>
+                While it&apos;s on, <Open href="/help/ask-the-room">Ask the room</Open> can answer from it.
+              </li>
+            ) : null}
+            <li>
+              Before a story for an investor round goes on, YouGrow shows this reminder: &quot;{STORY_UK_REMINDER}&quot;
+            </li>
+          </UL>
+          <Messages
+            rows={[
+              [S.emptyParts(STORY_PART_WORDS.problem), "The deck has no slide for that part, its headline only names the section and it has no points, or its lines name a number the deck still needs."],
+              [S.noNumbers, "The deck has none with a figure yet, or only charts in another language. Add a number, or fill its gaps, then press " + S.fill + " again."],
+              [S.terms, "The deck's own check on The ask says the same. A number named as a valuation starts unticked. It is a reminder: you can still save."],
+              [S.termsUnread, "The deck it was filled from is in another language, so the reminder above can't run on it."],
+              [S.deckGone, "Someone deleted that deck. The numbers you ticked stay too. Fill it from another deck when you like."],
+              [S.otherKit.investor, "The room is on the list for a loan or a grant now. Switch it back to bring the story back."],
+              [S.otherKit.funding, "The room is on the list for an investor round now. Switch it back to bring the story back."],
+              [STORY_MESSAGES.deck_gone!, "Someone deleted the deck, or it has had so many versions since that the one you filled from isn't kept."],
+              [STORY_MESSAGES.wrong_kit!, "Someone switched the room's list while you had the page open. Nothing was saved."],
+              [STORY_MESSAGES.changed!, "Another admin saved it, or turned it on or off, after you opened the page. You read their words before yours replace them."],
+              [S.boxesClosed, "The boxes were open when you picked the other list. Press " + S.write + " or " + S.change + " to start again."],
+              [STORY_MESSAGES.empty!, "A story with no words and no numbers has nothing to show."],
+            ]}
+          />
+        </>
+      ) : null}
 
       {roomDrive ? (
         <>
@@ -349,6 +447,12 @@ export default function DataRoomHelp({
                 email address.
               </li>
             ) : null}
+            {roomStory ? (
+              <li>
+                Vizzy reads <Open href="#your-story">your story</Open> and whether investors see it. It never writes it, changes it or turns it
+                on.
+              </li>
+            ) : null}
             <li>
               Answer that an item isn&apos;t ready yet, or isn&apos;t needed, and Vizzy suggests {ROOM_STATUS_WORDS.missing} or{" "}
               {ROOM_STATUS_WORDS.not_needed} with a short note. The suggestion waits under the item on the Room tab and in Review, for
@@ -377,6 +481,7 @@ export default function DataRoomHelp({
         {roomVizzy ? <li>A suggestion you confirm shows on its item, and its line goes from the Room tab and from Review.</li> : null}
         {roomDrive ? <li>A file you pick from Drive shows its name and &quot;{D.checked("just now")}&quot; under its item.</li> : null}
         {roomViews ? <li>An item with a Papermark link shows how often it was opened and &quot;{VW.checked("just now")}&quot; under it.</li> : null}
+        {roomStory ? <li>With {S.title} turned on, a room link opened in a private window shows it above the files.</li> : null}
         {raiseCapTable ? <li>With your cap table connected, the Cap table item shows a line that starts &quot;From&quot; and your tool&apos;s name.</li> : null}
       </Checks>
 

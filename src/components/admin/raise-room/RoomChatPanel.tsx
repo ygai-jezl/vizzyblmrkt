@@ -9,9 +9,9 @@ import { RAISE_FAQ_HREF, ROOM_CHAT_API } from "@/lib/raise/room/paths";
 
 /**
  * Content › Raise kit › Room › Ask the room (ROOM_CHAT_ENABLED): on or off for the brand, what it
- * knows (the deck, FAQ answers people wrote or accepted, the room's item names and the brand map
- * lines ticked here), the name a hand off gives, this month's use, each investor's link on or off,
- * and Try it as one of them. Members read it; admins change it.
+ * knows (the deck, Your story while it's on the room page, FAQ answers people wrote or accepted, the
+ * room's item names and the brand map lines ticked here), the name a hand off gives, this month's
+ * use, each investor's link on or off, and Try it as one of them. Members read it; admins change it.
  */
 
 type TryResult = { question: string; outcome: RoomOutcome; reply: string; labels: string[] };
@@ -131,6 +131,14 @@ export function RoomChatPanel({ initial, isAdmin, brand }: { initial: RoomChatRe
               </select>
             </label>
           </li>
+          {read.knows.story ? (
+            <li className={ROW}>
+              <span>
+                {W.story}
+                <span className="block text-xs text-neutral-500">{W.storyLine}</span>
+              </span>
+            </li>
+          ) : null}
           <li className={ROW}>
             <span>
               {W.faq}

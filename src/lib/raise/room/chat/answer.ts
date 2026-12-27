@@ -65,7 +65,15 @@ export function materialsForPrompt(pack: Pick<RoomPack, "sources">): string {
   return pack.sources
     .map((s) => {
       const head =
-        s.kind === "deck" ? `[${s.id}] deck slide ${s.slide}` : s.kind === "faq" ? `[${s.id}] FAQ answer` : s.kind === "room" ? `[${s.id}] data room items` : `[${s.id}] ${BRAND_HEADS[s.brandKey ?? ""] ?? "brand"}`;
+        s.kind === "deck"
+          ? `[${s.id}] deck slide ${s.slide}`
+          : s.kind === "faq"
+            ? `[${s.id}] FAQ answer`
+            : s.kind === "room"
+              ? `[${s.id}] data room items`
+              : s.kind === "story"
+                ? `[${s.id}] top of the room page: ${fenced(s.part ?? "")}`
+                : `[${s.id}] ${BRAND_HEADS[s.brandKey ?? ""] ?? "brand"}`;
       const context = s.context ? `\n(asked: ${fenced(s.context)})` : "";
       return `${head}${context}\n${s.lines.map((l) => `- ${fenced(l)}`).join("\n")}`;
     })
@@ -138,8 +146,8 @@ export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">): Chec
     let found: { key: string; text: string } | null = null;
     source.lines.forEach((line, li) => {
       if (found) return;
-      // Brand lines and room items are always whole; a deck line is whole while it fits the cap.
-      const whole = source.kind === "brand" || source.kind === "room" || (source.kind === "deck" && line.trim().length <= L.sentence);
+      // Brand lines, room items and the story's lines are always whole; a deck line is whole while it fits the cap.
+      const whole = source.kind === "brand" || source.kind === "room" || source.kind === "story" || (source.kind === "deck" && line.trim().length <= L.sentence);
       sentencesOf(line, whole).forEach((sentence, si) => {
         if (!found && quoteIn([sentence], quote, L.quoteMin)) found = { key: `${source.id}|${li}|${si}`, text: sentence };
       });
@@ -149,6 +157,8 @@ export function checkAnswer(raw: unknown, pack: Pick<RoomPack, "sources">): Chec
     if (hit.text.length > L.sentence) return { ok: false, why: "too_long" };
     if (seen.has(hit.key)) continue;
     seen.add(hit.key);
+    // A story starts from the deck's own headlines, so one sentence can be picked from both: it is said once.
+    if (parts.some((x) => x.text === hit.text && (source.kind === "story" || x.source.kind === "story"))) continue;
     parts.push({ text: hit.text, source: source.kind === "deck" && source.slide ? { kind: source.kind, slide: source.slide } : source.kind === "faq" && source.faqId ? { kind: source.kind, faq: source.faqId } : { kind: source.kind } });
   }
   if (parts.reduce((n, x) => n + x.text.length + 1, 0) > L.reply) return { ok: false, why: "too_long" };

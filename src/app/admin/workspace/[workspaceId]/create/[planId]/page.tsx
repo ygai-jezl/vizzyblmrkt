@@ -27,6 +27,8 @@ import { resolveTimezone } from "@/lib/lifecycle/sendWindow";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { isPublisherRefreshEnabled, isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { ISSUES_WORDS } from "@/lib/newsletter/words";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +50,7 @@ export default async function ContentPlanPage({
     listTemplates(ctx, workspaceId),
     // The Email style and footer "sent by" newsletter previews wear, as the send does.
     getTenantById(ctx.tenantId)
-      .then((tenant) => ({ style: resolveEmailStyle(tenant), footerBrand: resolveFooterBrand(tenant, null) }))
+      .then((tenant) => ({ style: resolveEmailStyle(tenant), footerBrand: resolveFooterBrand(tenant, null), newsletterId: tenant?.newsletterId ?? null }))
       .catch(() => null),
     // The brand map a blog article is written from: its checklist and markup read it in the
     // browser. Flag off (or none saved): null, and the canvas is as before.
@@ -58,6 +60,8 @@ export default async function ContentPlanPage({
       : null,
   ]);
   if (!plan) notFound();
+  // In the brand's one newsletter the way back is to its Issues (Work task 57).
+  const inNewsletter = isOneNewsletterEnabled() && emailPreview?.newsletterId === workspaceId;
   // The answers to a blog article's questions are read live: one given on Brand › What we've seen shows here.
   const shown =
     plan.blog?.seen?.questions?.length && isSeenQuestionsOn()
@@ -121,7 +125,7 @@ export default async function ContentPlanPage({
         href={`/admin/workspace/${workspaceId}/create`}
         className="text-xs text-neutral-500 hover:underline"
       >
-        ← All workflows
+        {inNewsletter ? ISSUES_WORDS.back : "← All workflows"}
       </Link>
       {autopilotHolds(plan) ? <AutopilotBanner workspaceId={workspaceId} planId={plan.id} /> : null}
       <ContentCanvas

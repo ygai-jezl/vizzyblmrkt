@@ -86,6 +86,8 @@ export interface HelpBodyProps {
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links, on each item, a person's page and for Vizzy (isRoomViewsEnabled()). */
   roomViews?: boolean;
+  /** The brand's own story above the files on every investor's room page (isRoomStoryEnabled()). */
+  roomStory?: boolean;
   /** A person's page names the Papermark items they opened: room links and names from connected tools on too (isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()). */
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled()): its lines under the data room's items and its figures in application answers. */

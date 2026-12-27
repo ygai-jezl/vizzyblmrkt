@@ -16,7 +16,7 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
-import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, ISSUES_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
@@ -618,7 +618,8 @@ export default function WriteAndScheduleHelp({
           <P>
             Your brand has one newsletter. It sits first on <Open href="/admin/workspace">Content</Open>, and every issue starts
             from its Settings, so writing one asks nothing. In your newsletter, the <strong>Drafts</strong> tab is called{" "}
-            <strong>Issues</strong>.
+            <strong>{ISSUES_WORDS.title}</strong>. It lists every issue, and <strong>{ISSUES_WORDS.newDraft}</strong> there starts
+            any other draft, such as a blog article.
           </P>
           <Steps>
             <li>

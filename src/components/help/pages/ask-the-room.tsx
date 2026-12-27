@@ -2,6 +2,7 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
+import { isRoomStoryEnabled } from "@/lib/raise/room/flags";
 import {
   BRAND_LINE_WORDS,
   ROOM_ASK_WORDS,
@@ -20,10 +21,11 @@ import {
  * /help/ask-the-room, shown only while ROOM_CHAT_ENABLED is on. The panel's, the room page's and the
  * replies' words are quoted from src/lib/raise/room/chat/words.ts, so the page says what the screens
  * say. With ROOM_QUESTIONS_ENABLED, the replies say a question was passed on, and the page adds how
- * the team reads and answers them. The examples use a made-up app, Acme, its founder Alex, and a
- * made-up investor, Jo Example at Meadow Seed Fund.
+ * the team reads and answers them. With RAISE_ROOM_STORY_ENABLED (`roomStory`), it also answers from
+ * the brand's story while that is on the room page. The examples use a made-up app, Acme, its founder
+ * Alex, and a made-up investor, Jo Example at Meadow Seed Fund.
  */
-export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuestionsEnabled() }: HelpBodyProps = {}) {
+export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuestionsEnabled(), roomStory = isRoomStoryEnabled() }: HelpBodyProps = {}) {
   const R = replyWords(roomQuestions);
   return (
     <article>
@@ -82,6 +84,12 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           {ROOM_CHAT_WORDS.deck}. {ROOM_CHAT_WORDS.deckLine} Choose it under <strong>{ROOM_CHAT_WORDS.deckChoice}</strong>: it starts as{" "}
           <strong>{ROOM_CHAT_WORDS.deckNone}</strong>. What each slide shows, never your speaker notes.
         </li>
+        {roomStory ? (
+          <li>
+            <Open href="/help/data-room#your-story">{ROOM_CHAT_WORDS.story}</Open>. {ROOM_CHAT_WORDS.storyLine} Each part is shown whole, marked &quot;
+            {sourceLabel("story", "Acme")}&quot;.
+          </li>
+        ) : null}
         <li>
           {ROOM_CHAT_WORDS.faq}. {ROOM_CHAT_WORDS.faqLine(0)}
         </li>
@@ -204,8 +212,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
               it stays on their page. Everyone else on the team can open it.
             </li>
             <li>
-              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeSection}</strong>: the same question from three investors in 30 days that your deck
-              doesn&apos;t answer. Questions you answered into one FAQ question count as the same, and so do ones asked in the same words.
+              <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeSection}</strong>: the same question from three investors in 30 days that{" "}
+              {roomStory ? "neither your deck nor your story answers" : "your deck doesn't answer"}. Questions you answered into one FAQ question count as the same, and so do ones asked in the same words.
               One investor counts once, even on a new link. Press <strong>{ROOM_QUESTIONS_REVIEW_WORDS.threeAsk}</strong> and Vizzy drafts a
               version with a line that answers it; the card keeps &quot;{ROOM_QUESTIONS_REVIEW_WORDS.threeAsked("Tue 15 Dec")}&quot; until you
               press <strong>{ROOM_QUESTIONS_WORDS.notNow}</strong> or it goes after 14 days. You see one card a question a month at most.

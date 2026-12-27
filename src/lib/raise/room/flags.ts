@@ -30,6 +30,18 @@ export function isRaiseRoomLinksEnabled(): boolean {
 }
 
 /**
+ * Your story (RAISE_ROOM_STORY_ENABLED): a short introduction above the files on every investor's room
+ * page, filled from a deck's own headlines and numbers and changed by an admin, with no AI. One per
+ * brand, off until an admin turns it on. Needs data room links, as only their pages show it.
+ *
+ * Off, the Room tab has no story card, every room page is as it was, Ask the room and Vizzy don't
+ * read it, and a story already written stays kept for when it is on again.
+ */
+export function isRoomStoryEnabled(): boolean {
+  return isRaiseRoomLinksEnabled() && process.env.RAISE_ROOM_STORY_ENABLED === "true";
+}
+
+/**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED, room PR 2): Vizzy's get_raise_room reads the room
  * (names, statuses, where each file lives and notes, never a link or a file) and room_propose
  * suggests Missing or Not needed with a note for one item. A suggestion waits under its item on the

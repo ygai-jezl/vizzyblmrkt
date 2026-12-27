@@ -73,6 +73,12 @@ export function sourceLabel(kind: SourceKind, brand: string, slide?: number): st
       return "From the data room";
     case "brand":
       return `From ${brand}'s own description`;
+    // True after the story is changed or turned off too, as an answer already given stays on their page.
+    case "story":
+      return `From ${brand}'s own introduction`;
+    // A kind a later release kept, read by this one after a rollback.
+    default:
+      return `From ${brand}`;
   }
 }
 
@@ -144,6 +150,9 @@ export const ROOM_CHAT_WORDS = {
   deckOf: (title: string, n: number) => `${title}, version ${n}`,
   noDeck: "No deck",
   slides: (n: number) => (n === 1 ? "1 slide" : `${n} slides`),
+  /** Your story (RAISE_ROOM_STORY_ENABLED). Its card above turns it on, so this row never says whether it is. */
+  story: "Your story",
+  storyLine: "Its words and numbers, while it's on the room page.",
   faq: "FAQ answers you wrote or accepted",
   faqLine: (drafts: number) =>
     drafts === 0
@@ -199,6 +208,8 @@ export const ROOM_QUESTIONS_WORDS = {
   markedWrong: "You marked this wrong. Change the answer it came from so the next investor gets a better one.",
   fixFaq: "Change the FAQ answer",
   fixDeck: "Open the deck",
+  /** An answer that came from Your story (RAISE_ROOM_STORY_ENABLED). */
+  fixStory: "Change your story",
   undo: "Undo",
   answerIt: "Answer it",
   answerLabel: "Your answer",
@@ -325,7 +336,7 @@ export const ALL_ROOM_CHAT_STRINGS: readonly string[] = [
   ROOM_REPLY_WORDS.capped("Alex"),
   ROOM_REPLY_WORDS.capped(handoffName("Acme", "")),
   ...Object.values(ROOM_REPLY_WORDS.declined).flatMap((f) => [f("Alex"), f(handoffName("Acme", null))]),
-  ...(["deck", "faq", "room", "brand"] as const).map((k) => sourceLabel(k, "Acme", 6)),
+  ...(["deck", "faq", "room", "brand", "story"] as const).map((k) => sourceLabel(k, "Acme", 6)),
   sourceLabel("deck", "Acme"),
   ...Object.values(ROOM_ASK_WORDS).flatMap((v) => (typeof v === "function" ? [v("Acme")] : [v])),
   ...Object.values(BRAND_LINE_WORDS),

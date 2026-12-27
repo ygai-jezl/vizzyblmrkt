@@ -3,6 +3,7 @@ import type { NewsletterSettingsView } from "./settings";
 import { issueHead, plainLine } from "./head";
 import { DEFAULT_WHATS_NEW_HEADING } from "./settings";
 import { ISSUE_GAP_WORDS, SECTION_WORDS } from "./words";
+import { postGapWords } from "@/lib/content/create/postGapWords";
 
 /**
  * What an issue holds and what was left out of it (Work task 57). Writing an issue records a code on
@@ -66,10 +67,10 @@ export function openGaps(hub: { body: string; warnings: readonly string[] }, wha
   return hub.warnings.filter(isGap).filter((g) => g !== "opening_no_clippings" || !hasOpening(hub.body, whatsNewHeading));
 }
 
-/** A node's warnings as the canvas shows them: an issue's in plain words, any other code as it is. */
+/** A node's warnings as the canvas shows them: an issue's and a post's gaps in plain words, any other code as it is. */
 export function warningTexts(node: { body: string; warnings: readonly string[] }): string[] {
   const open = new Set<string>(openGaps(node));
-  return node.warnings.filter((w) => !isGap(w) || open.has(w)).map((w) => (isGap(w) ? ISSUE_GAP_WORDS[w] : w));
+  return node.warnings.filter((w) => !isGap(w) || open.has(w)).map((w) => (isGap(w) ? ISSUE_GAP_WORDS[w] : postGapWords(w) ?? w));
 }
 
 /** The same for the small card on the canvas: only what happened, with the rest in the panel beside it. */

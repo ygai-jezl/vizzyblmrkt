@@ -31,6 +31,22 @@ function sentencesOf(line: string): string[] {
   return out;
 }
 
+/** What a line that is only a blank link holds besides it: punctuation, bold marks, an arrow or an emoji, never a word. */
+const onlyLink = (line: string) => !/[\p{L}\p{N}]/u.test(line.replace(TOKEN, "").replace(/\[[^\]]*\]\([^)]*\)/g, ""));
+/** A sentence that only introduces the line under it: "Read the full guide here:", or an arrow or pointing hand. */
+const LEADS_IN = /(?::|\u2192|\u2193|\u27A1|\u2B07|\u{1F447}|\u{1F449})[\uFE0F\u{1F3FB}-\u{1F3FF}*_\s]*$/u;
+
+/** Takes the words that only led to a link on the next line, once that link has gone. */
+function dropLeadIn(kept: string[]): void {
+  let at = kept.length - 1;
+  while (at >= 0 && !kept[at]!.trim()) at--;
+  const line = kept[at];
+  if (line === undefined || HEADING.test(line) || !LEADS_IN.test(line)) return;
+  const marker = MARKER.exec(line)![0];
+  const rest = wholeBold(sentencesOf(line.slice(marker.length)).slice(0, -1).join("").trim());
+  kept.splice(at, 1, ...(rest ? [marker + rest] : []));
+}
+
 /** Bold that lost its other half with a sentence would print its asterisks. */
 const wholeBold = (s: string) => ((s.match(/\*\*/g)?.length ?? 0) % 2 ? s.replace(/\*\*/g, "") : s);
 
@@ -54,6 +70,7 @@ export function withoutBlankLinks(body: string, values: Record<string, string>):
     const rest = wholeBold(sentencesOf(line.slice(marker.length)).filter((s) => !isBlank(s)).join("").trim());
     // A list item with no words left goes with its number or dash.
     if (rest) kept.push(marker + rest);
+    else if (!marker.trim() && onlyLink(line)) dropLeadIn(kept);
   }
   return { body: kept.join("\n").replace(/\n{3,}/g, "\n\n").trim(), leftOut };
 }

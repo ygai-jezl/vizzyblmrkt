@@ -1,0 +1,45 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+
+/**
+ * Get your room ready on the Raise kit page (isRoomPathEnabled: data room links, the board and
+ * RAISE_ROOM_PATH_ENABLED on). A server switch, so the How to drawer gets it from the admin shell
+ * (roomPath), and the page reads it itself on the server. Each case loads the modules afresh.
+ */
+async function load() {
+  vi.resetModules();
+  vi.stubEnv("NEXT_PUBLIC_HELP_PAGES_ENABLED", "true");
+  vi.stubEnv("RAISE_KIT_ENABLED", "true");
+  const [bodies, drawer, words] = await Promise.all([import("@/components/help/bodies"), import("@/components/help/HowToDrawer"), import("@/lib/raise/ready/words")]);
+  return { ...bodies, ...drawer, ...words };
+}
+const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
+
+describe("Get your room ready's help switch", { timeout: 30_000 }, () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("the drawer passes the shell's roomPath, off when there is no shell", async () => {
+    const { drawerBodyProps } = await load();
+    expect(drawerBodyProps(null).roomPath).toBe(false);
+    expect(drawerBodyProps({ roomPath: true } as never).roomPath).toBe(true);
+  });
+
+  it("Raise kit says when each step is done, with every message, and nothing of it while off", async () => {
+    const { HELP_BODIES, ROOM_PATH_WORDS: W } = await load();
+    const html = (props: Record<string, unknown>) => renderToStaticMarkup(createElement(HELP_BODIES["raise-kit"] as never, props));
+    const on = html({ roomPath: true, roomStory: true });
+    for (const m of [W.title, W.deck.other.investor, W.deck.other.funding, W.stepUnread, W.unread]) expect(text(on)).toContain(m);
+    expect(on).toContain('href="/help/data-room#your-story"');
+    expect(on).toContain('href="/help/send-the-room"');
+    expect(html({ roomPath: true, roomStory: false })).not.toContain("#your-story");
+    const off = html({ roomPath: false, roomStory: true });
+    expect(off).not.toContain('id="room-ready"');
+    expect(off).not.toContain("#your-story");
+    for (const s of [text(on), text(off)]) {
+      expect(dashesIn(s)).toEqual([]);
+      expect(aiTellsIn(s)).toEqual([]);
+    }
+  });
+});

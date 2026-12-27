@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { NewDeckEvidence } from "@/lib/raise/docs/adminApi";
 import type { LanguageChoice } from "@/lib/raise/docs/deckLanguages";
 import { deckLanguageName, isEnglishDeck } from "@/lib/raise/docs/language";
@@ -22,6 +23,8 @@ export interface RaiseKitListProps {
   evidence?: NewDeckEvidence | null;
   /** RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row (deckLanguageChoices), null for none. */
   languages?: readonly LanguageChoice[] | null;
+  /** RAISE_ROOM_PATH_ENABLED: Get your room ready, above New deck (RoomReadyCard), until the first private link exists. */
+  ready?: ReactNode;
 }
 
 /** Which notices and whether New deck shows. Pure. */
@@ -41,7 +44,7 @@ export function listState(p: Pick<RaiseKitListProps, "docs" | "granted" | "isAdm
  * brand that loses the Raise kit keeps its decks: they still open, present and save as PDF. No hooks
  * here (New deck is its own client form), so the states render in tests.
  */
-export function RaiseKitList({ docs, granted, isAdmin, limit, plansUi, now = new Date(), evidence = null, languages = null }: RaiseKitListProps) {
+export function RaiseKitList({ docs, granted, isAdmin, limit, plansUi, now = new Date(), evidence = null, languages = null, ready = null }: RaiseKitListProps) {
   const s = listState({ docs, granted, isAdmin, limit });
   const notice = "rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300";
   return (
@@ -63,6 +66,8 @@ export function RaiseKitList({ docs, granted, isAdmin, limit, plansUi, now = new
       ) : null}
       {s.memberOnly ? <p className={notice}>{RAISE_MESSAGES.memberOnly}</p> : null}
       {s.atLimit ? <p className={notice}>{RAISE_MESSAGES.deckLimit}</p> : null}
+
+      {ready}
 
       {s.canMake ? <NewDeckForm evidence={evidence} languages={languages} /> : null}
 

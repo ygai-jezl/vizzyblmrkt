@@ -6,14 +6,14 @@ import { canUseRaiseKit } from "@/lib/raise/docs/adminApi";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import type { Contact, DeckNumber, RaiseIntroDraft } from "@/lib/types/contact";
+import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
 import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
-import { canBeTheirFirm } from "./theirFirm";
+import { canBeTheirFirm, fundNameOf } from "./theirFirm";
 import { keptOf } from "./kept";
 import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
-import { deckBeside } from "./oldNumbers";
-import { deckNumbers, deckNumbersNow } from "./oldNumbersRead";
+import { introDecks, type IntroDeck } from "./introDecks";
+import { numbersBehind, type NumbersBehind } from "./oldNumbersRead";
 import { linkedInProfileUrl } from "./links";
 import { typedAtFirm } from "./words";
 
@@ -39,7 +39,7 @@ export interface IntroContext {
   company: { id: string; name: string } | null;
   /** The company they're linked to when their Firm names another (then `company` is null), as Companies shows it and as a message names it: nothing it holds goes in an intro. */
   otherCompany: { shown: string; named: string } | null;
-  decks: Array<{ id: string; title: string; version: number; fund: string | null }>;
+  decks: IntroDeck[];
   deckSent: string | null;
   /** Deck sent is on the list: I sent it can save. */
   setUp: boolean;
@@ -60,7 +60,7 @@ export interface IntroContext {
    * the one the panel opens it beside when that is another (`beside`), such as their fund's own copy
    * (RAISE_STALE_INTROS_ENABLED). Null when the draft kept no numbers.
    */
-  deckNow: { from: DeckNumber[] | null; beside: { id: string; numbers: DeckNumber[] | null } | null } | null;
+  deckNow: NumbersBehind | null;
   /** The messages sent to them, newest first (none while keeping is off). */
   sent: SentMessageView[];
 }
@@ -82,11 +82,8 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const companyId = str(person.companyId);
   const linked = companyId ? await repo.companies.getById(companyId).catch(() => null) : null;
   const company = linked && canBeTheirFirm(firm, linked) ? linked : null;
-  const fundName = str(company?.name) ?? firm;
-  const investor = docs.filter((d) => d.audience === "investor");
-  // This fund's own decks first, then the other main decks, then other funds'.
-  const rank = (d: (typeof docs)[number]) => (d.fund && fundName && d.fund.toLowerCase() === fundName.toLowerCase() ? 0 : d.fund ? 2 : 1);
-  const decks = [...investor].sort((a, b) => rank(a) - rank(b)).map((d) => ({ id: d.id, title: d.title, version: d.version, fund: d.fund ?? null }));
+  const fundName = fundNameOf(firm, linked);
+  const decks = introDecks(docs, fundName);
   const addedBy = person.addedBy as { via?: unknown; source?: unknown } | undefined;
   const keep = isRaiseIntroKeepEnabled();
   const history = isRaiseMessageHistoryEnabled();
@@ -97,12 +94,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const stale = isStaleIntrosEnabled();
   const draft = kept.draft ? (({ made: _made, numbersFrom, ...d }) => ({ ...d, ...(stale && numbersFrom ? { numbersFrom } : {}) }))(kept.draft) : null;
   const from = draft?.numbersFrom;
-  const other = from ? deckBeside(decks, fundName, from.docId) : null;
-  const [fromNow, besideNow] = await Promise.all([
-    from ? deckNumbersNow(ctx, from, deps, docs.find((d) => d.id === from.docId)?.version) : null,
-    from && other && other.id !== from.docId ? deckNumbers(ctx, other.id, deps) : null,
-  ]);
-  const deckNow = from ? { from: fromNow, beside: other && other.id !== from.docId ? { id: other.id, numbers: besideNow } : null } : null;
+  const deckNow = from ? await numbersBehind(ctx, from, decks, fundName, deps) : null;
   return {
     personId,
     firstName: str(person.firstName),

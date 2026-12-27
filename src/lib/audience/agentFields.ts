@@ -12,8 +12,8 @@ import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEna
 import { keptOf } from "@/lib/raise/said/kept";
 import { readMessages, type MessageHistory } from "@/lib/raise/said/messages";
 import { hasWords } from "@/lib/raise/said/messageView";
-import { checkNumbers, type NumbersCheck } from "@/lib/raise/said/oldNumbers";
-import { deckNumbersNow } from "@/lib/raise/said/oldNumbersRead";
+import type { NumbersCheck } from "@/lib/raise/said/oldNumbers";
+import { draftNumbers } from "@/lib/raise/said/oldNumbersRead";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact } from "@/lib/types/contact";
 
@@ -219,8 +219,7 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   const names = [text("raise.route_in"), keptOf(contact).draft?.warm ?? ""].map((who) => introducerName(who, text("raise.firm")));
   const introducers = [...new Set(names)].filter(Boolean).map((name) => identityScrubber({ name }));
   const messages = ctx.role === "admin" && isRaiseMessageHistoryEnabled() ? await readMessages(ctx, personId, { db, contact }).catch(() => null) : null;
-  const kept = ctx.role === "admin" && isStaleIntrosEnabled() ? keptOf(contact).draft : null;
-  const numbers = kept?.numbersFrom ? checkNumbers(kept, kept.numbersFrom.numbers, await deckNumbersNow(ctx, kept.numbersFrom, { db })) : null;
+  const numbers = ctx.role === "admin" && isStaleIntrosEnabled() ? await draftNumbers(ctx, { draft: keptOf(contact).draft, firm: text("raise.firm") || null, companyId: contact.companyId ?? null }, { db }) : null;
   const intro = ctx.role === "admin" ? vizzyIntros(contact, (s) => introducers.reduce((t, takeOut) => takeOut(t), scrub(s)), messages, numbers) : null;
   return {
     status: 200,

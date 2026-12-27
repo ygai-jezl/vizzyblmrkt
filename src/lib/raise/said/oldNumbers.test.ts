@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
-import { checkNumbers, deckBeside, numbersFrom, numbersOn, type DeckNumber } from "./oldNumbers";
+import { checkNumbers, numbersFrom, numbersOn, type DeckNumber } from "./oldNumbers";
 
 /** Which figures an intro still says that its deck has changed since. Made-up brands and numbers. */
 
@@ -89,6 +89,55 @@ describe("an old number", () => {
     expect(old("We're 12 people in the team.", [paying, team, runway], [{ ...paying, display: "15" }, team, runway])).toEqual([]);
   });
 
+  it("goes once a small new figure is beside its name, whatever else has the old one", () => {
+    const paying = num("mb_paying01", "Paying customers", "8");
+    const now = [{ ...paying, display: "15" }];
+    for (const body of ["We have 15 paying customers and a team of 8.", "15 paying customers, live within 8 working days.", "We had 8 paying customers in June and have 15 now."]) expect(old(body, [paying], now), body).toEqual([]);
+    expect(old("We have 8 paying customers.", [paying], now)).toHaveLength(1);
+  });
+
+  it("reads a change in a number that counts time", () => {
+    const runway = num("mb_runway01", "Months of runway", "12");
+    const now = [{ ...runway, display: "9" }];
+    for (const body of ["Runway went from 12 to 9 months.", "Runway went from 12 months to 9 months.", "We have 9 months of runway."]) expect(old(body, [runway], now), body).toEqual([]);
+    expect(old("We have 12 months of runway, and 9 clinics.", [runway], now)).toHaveLength(1);
+  });
+
+  it("knows a number that counts time by any name for it, with its figure before or after", () => {
+    for (const name of ["Runway", "Cash runway (months)", "Months of runway"]) {
+      const g = num("mb_runway01", name, "14");
+      expect(old("We have 14 months of runway.", [g], [{ ...g, display: "9" }]), name).toHaveLength(1);
+      expect(old("14 paying customers in 14 weeks.", [g], [{ ...g, display: "9" }]), name).toEqual([]);
+    }
+    const saved = num("mb_saved001", "Clinic hours saved", "2,400");
+    expect(old("We saved clinics 2,400 hours.", [saved], [{ ...saved, display: "3,100" }])).toHaveLength(1);
+    expect(old("- Runway: 14\n- Team: 3", [num("mb_runway01", "Runway", "14")], [num("mb_runway01", "Runway", "9")])).toHaveLength(1);
+    // A period in a name doesn't make it one.
+    const recent = num("mb_recent01", "Sign-ups in recent weeks", "1,100");
+    expect(old("1,100 people signed up.", [recent], [{ ...recent, display: "1,240" }])).toHaveLength(1);
+  });
+
+  it("keeps lines apart, so a figure at the end of one isn't a length of time", () => {
+    const paying = num("mb_paying01", "Paying customers", "8");
+    expect(old("- On the waitlist: 1,100\n- 12 weeks since launch", [{ ...LIST }], [{ ...LIST, display: "1,240" }])).toHaveLength(1);
+    expect(old("- Paying customers: 8\n- Months of runway: 14", [paying], [{ ...paying, display: "15" }])).toHaveLength(1);
+    expect(old("Paying customers: 8 - Months of runway: 14", [paying], [{ ...paying, display: "15" }])).toHaveLength(1);
+    expect(old("Waitlist: 1,100\nMonth on month: up 18%", [LIST], [{ ...LIST, display: "1,240" }])).toHaveLength(1);
+  });
+
+  it("tells a number that counts time from one that doesn't when both have its figure", () => {
+    const paying = num("mb_paying01", "Paying customers", "12");
+    const runway = num("mb_runway01", "Months of runway", "12");
+    const both = "We have 12 paying customers and 12 months of runway.";
+    expect(old(both, [paying, runway], [paying, { ...runway, display: "9" }]).map((o) => o.name)).toEqual(["Months of runway"]);
+    expect(old(both, [paying, runway], [{ ...paying, display: "15" }, runway]).map((o) => o.name)).toEqual(["Paying customers"]);
+  });
+
+  it("reads which number is meant from the words beside the figure, not the whole sentence", () => {
+    const users = num("mb_users001", "People using it weekly", "1,100");
+    expect(old("1,100 people use Acme every week, and our waitlist is growing.", [LIST, users], [{ ...LIST, display: "1,240" }, users])).toEqual([]);
+  });
+
   it("minds up and down", () => {
     const growth = num("mb_growth01", "Sign-ups against the 12 weeks before", "+18%");
     const down = [{ ...growth, display: "-18%" }];
@@ -136,15 +185,6 @@ describe("a draft that goes with another deck now", () => {
   it("leaves only what that deck doesn't show unchecked when its own can't be read", () => {
     expect(checkNumbers(body, [LIST], null, [LIST])).toEqual({ old: [], unchecked: false });
     expect(checkNumbers(body, [LIST, MRR], null, [{ ...LIST, display: "1,240" }])).toMatchObject({ old: [{ now: "1,240" }], unchecked: true });
-  });
-
-  it("is their fund's own, else the one it was written from, else the first", () => {
-    const deck = (id: string, fund: string | null) => ({ id, fund });
-    const [main, second, theirs, other] = [deck("a", null), deck("b", null), deck("c", "Meadow Seed Fund"), deck("d", "Teal Ventures")];
-    expect(deckBeside([theirs, main, second], "meadow seed fund", "b")).toBe(theirs);
-    expect(deckBeside([main, second, other], "Meadow Seed Fund", "b")).toBe(second);
-    expect(deckBeside([main, second], null, "gone")).toBe(main);
-    expect(deckBeside([], null, "b")).toBeNull();
   });
 });
 

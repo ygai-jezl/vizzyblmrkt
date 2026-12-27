@@ -133,6 +133,38 @@ describe("the board", () => {
     expect((await board()).oldNumbers).toEqual({ people: [], gone: [jo], unchecked: false });
   });
 
+  it("goes by their fund's own copy, as their page and Vizzy do", async () => {
+    const { w, jo, docId, draft, deck, board, vizzy } = await world();
+    await draft();
+    const copy = await copyRaiseDoc(w.ctx, docId, { fund: "Meadow Seed Fund", look: "clean", by: "u_admin" }, { db });
+    if (!copy.ok) throw new Error(copy.error);
+    // The main deck moves on, and their copy still shows what the draft says.
+    await deck("1,240");
+    expect((await board()).oldNumbers).toEqual({ people: [], gone: [], unchecked: false });
+    expect((await vizzy()).intro!.draft).not.toHaveProperty("oldNumbers");
+    // Their copy moves on.
+    await saveRaiseVersion(w.ctx, copy.value.id, { baseVersion: copy.value.version, slides: slides("1,300"), by: "u_admin" }, { db });
+    expect((await board()).oldNumbers!.people).toEqual([jo]);
+    expect((await vizzy()).intro!.draft).toMatchObject({ oldNumbers: [{ draftSays: "1,100", deckSays: "1,300" }] });
+    // The deck it was written from goes: the copy still answers for it.
+    await deleteRaiseDoc(w.ctx, docId, { db });
+    expect((await board()).oldNumbers).toEqual({ people: [jo], gone: [], unchecked: false });
+  });
+
+  it("finds that copy by the company they're linked to, unless their Firm names another", async () => {
+    const { w, jo, docId, draft, board } = await world();
+    await forTenant(w.ctx, db).companies.create("co_larch", { name: "Larch River Partners", domain: "larchriver.example" } as never);
+    const link = (firm: string) => forTenant(w.ctx, db).contacts.claim(jo, (c) => ({ companyId: "co_larch", fields: { ...c.fields, [w.ids.firm]: firm } }) as never);
+    await draft();
+    const copy = await copyRaiseDoc(w.ctx, docId, { fund: "Larch River Partners", look: "clean", by: "u_admin" }, { db });
+    if (!copy.ok) throw new Error(copy.error);
+    await saveRaiseVersion(w.ctx, copy.value.id, { baseVersion: copy.value.version, slides: slides("1,240"), by: "u_admin" }, { db });
+    await link("Larch River");
+    expect((await board()).oldNumbers!.people).toEqual([jo]);
+    await link("Meadow Seed Fund");
+    expect((await board()).oldNumbers!.people).toEqual([]);
+  });
+
   it("stops naming someone once the words change", async () => {
     const { w, jo, draft, deck, board } = await world();
     const { draftId } = await draft();

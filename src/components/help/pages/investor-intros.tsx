@@ -193,9 +193,9 @@ export default function InvestorIntrosHelp({
               check those numbers.
             </li>
             <li>
-              A draft is checked against the deck it was written from, so update your deck first. If you made a deck for their fund
-              since, the panel checks it against that one, and the board still goes by the first. A draft written with no deck has
-              nothing to check, and nor does one from before this was turned on.
+              A draft is checked against the deck it was written from, so update your deck first. If you&apos;ve made a deck
+              for their fund since, it&apos;s checked against that one. A draft written with no deck has nothing to check, and nor
+              does one from before this was turned on.
             </li>
             <li>
               It reads numbers in digits, such as 1,100 or £14.2k, not in words, such as &quot;a thousand&quot;. A length of time,

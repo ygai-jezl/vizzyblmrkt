@@ -47,22 +47,24 @@ const sameFigure = (a: DeckNumber, b: DeckNumber) => a.display === b.display || 
 
 const UNITS: Record<string, string> = { minute: "minute", min: "minute", hour: "hour", hr: "hour", day: "day", week: "week", month: "month", year: "year", yr: "year" };
 const UNIT = "minute|min|hour|hr|day|week|month|year|yr";
-/** A length of time: "20 minutes", "12-month", "6 to 8 hours". */
-const SPAN = new RegExp(`(?<![\\p{L}\\p{N}.,£$€₹])\\d[\\d,]*(?:\\.\\d+)?(?:\\s*(?:to|-)\\s*\\d[\\d,]*(?:\\.\\d+)?)?[\\s-]*(${UNIT})s?(?![\\p{L}\\p{N}])`, "giu");
-const ALWAYS_OPEN = /\b24\s*[/x]\s*7\b/gi;
-/** A number that is itself a length of time: "12 months", or one named for its unit ("Months of runway", "Average hours saved"). */
-const UNIT_NAME = new RegExp(`^(?:average\\s+|median\\s+|typical\\s+)?(${UNIT})s\\b`, "i");
+const FIGURE = "\\d[\\d,]*(?:\\.\\d+)?";
+/** A length of time on one line: "20 minutes", "12-month", "6 to 8 hours". */
+const SPAN = new RegExp(`(?<![\\p{L}\\p{N}.,£$€₹])${FIGURE}(?:(?:-|[ \\t\\u00a0]+to[ \\t\\u00a0]+)${FIGURE})?(?:[ \\t\\u00a0]*|-)(${UNIT})s?(?![\\p{L}\\p{N}])`, "giu");
+const ALWAYS_OPEN = /\b24[ \t]*[/x][ \t]*7\b/gi;
+/** Named for the time it counts: "Months of runway", "Total hours saved", "Cash runway (months)", but not "Sign-ups in recent weeks" or "in the 12 weeks before". */
+const UNIT_NAME = new RegExp(`(?<!\\d[\\s-]*)(?<!\\b(?:last|past|recent|few|these|those|the|in|over|per|every)\\s+)\\b(${UNIT})s\\b`, "iu");
 
-const unitOf = (g: DeckNumber): string | null => {
+/** The unit a number counts, when it is itself a length of time; null for any other number. */
+function unitOf(g: { name: string; display: string }): string | null {
   const m = new RegExp(SPAN.source, "iu").exec(g.display) ?? UNIT_NAME.exec(g.name);
-  return m ? UNITS[m[1]!.toLowerCase()]! : null;
-};
-
-/** The words a number could be said in: for a length of time only the ones in its unit, for any other everything else. */
-function wordsFor(text: string, unit: string | null): string {
-  if (!unit) return text.replace(SPAN, (m) => " ".repeat(m.length)).replace(ALWAYS_OPEN, (m) => " ".repeat(m.length));
-  return [...text.matchAll(SPAN)].flatMap((m) => (UNITS[m[1]!.toLowerCase()] === unit ? [m[0]] : [])).join("; ");
+  if (m) return UNITS[m[1]!.toLowerCase()]!;
+  return /\brunway\b/i.test(g.name) ? "month" : null;
 }
+
+/** The words with every length of time taken out. */
+const withoutTime = (text: string) => text.replace(SPAN, (m) => " ".repeat(m.length)).replace(ALWAYS_OPEN, (m) => " ".repeat(m.length));
+/** The lengths of time in one unit, and nothing else. */
+const timesIn = (text: string, unit: string) => [...text.matchAll(SPAN)].flatMap((m) => (UNITS[m[1]!.toLowerCase()] === unit ? [m[0]] : [])).join("; ");
 
 /** Whether some words say this figure: all of it, with its currency or with none written. */
 function says(words: string, figure: readonly string[]): boolean {
@@ -70,29 +72,64 @@ function says(words: string, figure: readonly string[]): boolean {
   return figure.length > 0 && figure.every((k) => said.has(k) || said.has(k.replace(CURRENCY, "")));
 }
 
+/** How far a number's own name words can stand from its figure, in words. */
+const NEAR = 4;
+const stemsOf = (name: string) => [...new Set((name.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((w) => w.slice(0, 5)))];
+
+/** How many of a number's own name words stand beside its figure, where they stand closest together: 0 with none. */
+function near(words: string, name: string, figure: readonly string[]): number {
+  const stems = stemsOf(name);
+  let most = 0;
+  for (const line of words.split(/(?<=[.!?])\s+|\n+/)) {
+    if (!says(line, figure)) continue;
+    const all = line.split(/\s+/);
+    all.forEach((w, i) => {
+      if (!/\d/.test(w) || !(says(w, figure) || says(all.slice(i, i + 2).join(" "), figure))) return;
+      const beside = all.slice(Math.max(0, i - NEAR), i + NEAR + 1).join(" ").toLowerCase();
+      most = Math.max(most, stems.filter((stem) => beside.includes(stem)).length);
+    });
+  }
+  return most;
+}
+
+/** The figure is given as this number's value: "Runway: 14", "a runway of 14". */
+function labelled(words: string, name: string, figure: readonly string[]): boolean {
+  const stems = stemsOf(name);
+  const named = (w: string | undefined) => !!w && stems.some((stem) => w.toLowerCase().includes(stem));
+  return words.split(/\n+/).some((line) => {
+    const all = line.split(/\s+/);
+    return all.some((w, i) => {
+      if (!/\d/.test(w) || !says(w, figure)) return false;
+      const before = all[i - 1] ?? "";
+      return before.endsWith(":") ? all.slice(Math.max(0, i - NEAR), i).some(named) : /^(?:of|is|at)$/i.test(before) && named(all[i - 2]);
+    });
+  });
+}
+
+/** The words say this figure for this number. One that counts time is said in its own unit, or as its value ("Runway: 14"). */
+function saysFor(text: string, g: { name: string; unit: string | null }, figure: readonly string[]): boolean {
+  if (!g.unit) return says(withoutTime(text), figure);
+  return says(timesIn(text, g.unit), figure) || labelled(withoutTime(text), g.name, figure);
+}
+
 /** One or two digits and nothing else: too common to mean this number just because the words hold it. */
 const isSmall = (figure: readonly string[]) => figure.every((k) => /^\d{1,2}$/.test(k));
-
-/** The words say the new figure too, so the old one is said as what it was ("from 1,100 to 1,240"). A small one counts only written that way. */
-function tells(words: string, was: readonly string[], now: readonly string[]): boolean {
-  if (!says(words, now)) return false;
-  return !isSmall(now) || new RegExp(`\\bfrom\\s+${was[0]}\\b[^.!?\\n]*\\bto\\s+${now[0]}\\b`, "i").test(words);
-}
 
 /** The words say it went down: "-18%", "down 18%". */
 const FALLS = /(?<![\p{L}\p{N}])[-\u2212]\s?\d|\b(?:down|fell|fallen|dropp?ed|declined|shrank)\b/iu;
 
-/** The words already say what the deck shows now. */
-function told(words: string, was: DeckNumber, now: DeckNumber): boolean {
-  const [a, b] = [read(was.display), read(now.display)];
-  return sameKeys(a, b) ? FALLS.test(words) === minus(now.display) : tells(words, a, b);
-}
-
-/** How many of a number's own name words are in the sentences that say its figure. */
-function about(words: string, g: { name: string; figure: readonly string[] }): number {
-  const stems = new Set((g.name.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((w) => w.slice(0, 5)));
-  const near = words.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => says(sentence, g.figure));
-  return Math.max(0, ...near.map((sentence) => [...stems].filter((stem) => sentence.toLowerCase().includes(stem)).length));
+/**
+ * The words already say what the deck shows now, so the old figure is there as what it was ("from
+ * 1,100 to 1,240") or for something else. A small new figure counts only beside the number's name, or
+ * written as a change.
+ */
+function told(text: string, g: { name: string; display: string; unit: string | null; figure: readonly string[] }, now: DeckNumber): boolean {
+  const figure = read(now.display);
+  if (sameKeys(figure, g.figure)) return FALLS.test(text) === minus(now.display);
+  if (!saysFor(text, g, figure)) return false;
+  if (!isSmall(figure) || near(text, g.name, figure) > 0) return true;
+  const [was, is] = [g.figure[0], figure[0]];
+  return new RegExp(`\\bfrom\\s+${was}\\b[^.!?\\n]*\\bto\\s+${is}\\b|\\b${was}\\b[^.!?\\n]*\\b(?:now\\s+(?:\\p{L}+\\s+)?${is}|${is}\\s+(?:now|today))\\b`, "iu").test(text);
 }
 
 /**
@@ -111,24 +148,18 @@ function nowOf(given: DeckNumber, deck: readonly DeckNumber[]): DeckNumber | nul
  */
 export function checkNumbers(draft: { subject: string; body: string }, given: readonly DeckNumber[], deck: readonly DeckNumber[] | null, beside: readonly DeckNumber[] | null = null): NumbersCheck {
   const text = `${draft.subject}\n${draft.body}`;
-  const said = given.map((g) => ({ ...g, figure: read(g.display), words: wordsFor(text, unitOf(g)) })).filter((g) => says(g.words, g.figure));
+  const said = given.map((g) => ({ ...g, unit: unitOf(g), figure: read(g.display) })).filter((g) => saysFor(text, g, g.figure));
   const rows = said.map((g) => {
     const there = beside ? nowOf(g, beside) : null;
     const now = there ?? (deck ? nowOf(g, deck) : null);
     const still = !!now && sameFigure(now, g);
-    return { ...g, now, still, beside: !!there, known: !!there || !!deck, told: !!now && !still && told(g.words, g, now) };
+    return { ...g, now, still, beside: !!there, known: !!there || !!deck, told: !!now && !still && told(text, g, now) };
   });
-  const old = rows
-    .filter((r) => r.known && !r.still && !r.told && !rows.some((o) => o.still && sameKeys(o.figure, r.figure) && about(o.words, o) >= about(r.words, r)))
-    .map((r) => ({ name: r.name, was: r.display, now: r.now?.display ?? null, beside: r.beside }));
+  // Another number with the same figure still stands, and the words are at least as much about that one.
+  const meansAnother = (r: (typeof rows)[number]) =>
+    rows.some((o) => o.still && o.unit === r.unit && sameKeys(o.figure, r.figure) && near(text, o.name, o.figure) >= near(text, r.name, r.figure));
+  const old = rows.filter((r) => r.known && !r.still && !r.told && !meansAnother(r)).map((r) => ({ name: r.name, was: r.display, now: r.now?.display ?? null, beside: r.beside }));
   return { old: old.filter((o, i) => old.findIndex((x) => x.name === o.name && x.was === o.was && x.now === o.now) === i), unchecked: rows.some((r) => !r.known) };
-}
-
-/** The deck a kept draft goes with: their fund's own (first in `decks` when there is one), else the one it was written from, else the first. */
-export function deckBeside<D extends { id: string; fund: string | null }>(decks: readonly D[], fund: string | null, writtenFrom: string | undefined): D | null {
-  const first = decks[0] ?? null;
-  if (first?.fund && fund && first.fund.toLowerCase() === fund.toLowerCase()) return first;
-  return decks.find((d) => d.id === writtenFrom) ?? first;
 }
 
 /** What a draft keeps of the deck it is written from: the numbers it was given, or nothing when it had none. */

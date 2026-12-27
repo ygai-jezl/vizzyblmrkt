@@ -64,7 +64,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
       extraPaths: (rf) => [...(looksOn ? lookPaths(rf) : []), ...(checksDrafts ? DRAFT_PATHS : [])],
       onRows: (o, rows, rf) => {
         if (looksOn) lookPeople.push(...peopleFromRows(o, rows, rf));
-        if (checksDrafts) drafts.push(...draftsFromRows(o, rows));
+        if (checksDrafts) drafts.push(...draftsFromRows(o, rows, rf));
       },
     },
     deps,

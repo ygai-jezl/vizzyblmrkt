@@ -255,7 +255,7 @@ export async function boardRequest(ctx: TenantContext, deps: BoardDeps = {}): Pr
   const drafts: PersonDraft[] = [];
   const board = await readPipeline(
     ctx,
-    { cap: BOARD_CAP, ...(checksDrafts ? { extraPaths: () => DRAFT_PATHS, onRows: (o, rows) => drafts.push(...draftsFromRows(o, rows)) } : {}) },
+    { cap: BOARD_CAP, ...(checksDrafts ? { extraPaths: () => DRAFT_PATHS, onRows: (o, rows, rf) => drafts.push(...draftsFromRows(o, rows, rf)) } : {}) },
     withFollowUps(deps, followUps),
   );
   if (!board.setUp) return { status: 200, body: { setUp: false } };

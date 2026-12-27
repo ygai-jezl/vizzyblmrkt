@@ -60,5 +60,8 @@ export function ruleAbout(rule: Pick<WorkRule, "state" | "keyId" | "offeredAt" |
   return `Kept on ${dayOf(rule.kept.at, o.timeZone)} by ${whoInline({ kind: "person", id: rule.kept.by }, o.me, o.names)}. Offered by ${from}.`;
 }
 
+/** The card on Work's Log. */
+export const RULES_HREF = "/admin/work/log#rules";
+
 /** Review's one line: "3 rules for your coding agents wait". */
 export const rulesWaitingTitle = (n: number): string => `${plural(n, "rule", "rules")} for your coding agents ${n === 1 ? "waits" : "wait"}`;

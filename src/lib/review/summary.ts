@@ -85,6 +85,7 @@ import { pageReportReviewItems } from "@/lib/sites/reporting/review";
 import { PAGE_REPORT_WORDS } from "@/lib/sites/words";
 import { workReviewItems } from "@/lib/work/review";
 import { WORK_REVIEW_COPY, type WorkReviewPayload } from "@/lib/work/reviewCards";
+import { RULES_COPY } from "@/lib/work/rules/words";
 import { isStrategyCheckEnabled, isStrategySuggestEnabled } from "@/lib/brandStrategy/flags";
 import { readBrandStrategyDoc } from "@/lib/brandStrategy/store";
 import { reasonLine } from "@/lib/brandStrategy/checkRules";
@@ -133,6 +134,7 @@ export type ReviewKind =
   | "work_retro"
   | "page_report"
   | "work_agent"
+  | "work_rules"
   | "raise_followup"
   | "raise_three_alike"
   | "raise_room_gap"
@@ -327,6 +329,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     // an outside coding agent's request through a person's Work key, not a choice YouGrow made
     from: null,
   },
+  work_rules: {
+    title: RULES_COPY.title,
+    description: "Short rules offered for every coding agent on this brand's Work keys to follow. No agent reads one until you keep it, and leaving them here is fine.",
+    // WORK_RULES_ENABLED: words an outside coding agent offered through a person's Work key, not a choice YouGrow made
+    from: null,
+  },
   raise_followup: {
     title: REVIEW_WORDS.title,
     description: REVIEW_WORDS.description,
@@ -425,6 +433,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "page_report",
   "agent_draft",
   "brand_skill",
+  "work_rules",
   "translation_check",
   "page_translation",
   "person_suggestion",

@@ -18,7 +18,7 @@ import { roomDocId } from "../store";
 import { ROOM_PERSON_ID, RoomDocSchema } from "../types";
 import { roomChatIncluded, type ChatAccessDeps } from "./access";
 import { isRoomQuestionsEnabled } from "./flags";
-import { answerRoomQuestion, draftRoomAnswer, faqOf, faqWording, fromDeck, isUnanswered, quotedFaq, readPersonQuestions, readRecentQuestions, readRoomQuestion, setRoomQuestionAside, setRoomVerdict, type FaqNow, type QuestionError } from "./questions";
+import { answerRoomQuestion, draftRoomAnswer, faqOf, faqWording, fromDeck, fromStory, isUnanswered, quotedFaq, readPersonQuestions, readRecentQuestions, readRoomQuestion, setRoomQuestionAside, setRoomVerdict, type FaqNow, type QuestionError } from "./questions";
 import { roomLinkIdOf } from "./store";
 import { decideRoomThree } from "./review";
 import { approvedAnswer } from "./pack";
@@ -90,8 +90,8 @@ export interface PersonQuestionRow {
   suggested: string;
   /** Vizzy's draft of an answer, for Answer it to start from. */
   draft: string | null;
-  /** Where a Wrong points: the FAQ answer it quoted, or the deck. Answers only. */
-  fix: "faq" | "deck" | null;
+  /** Where a Wrong points: the FAQ answer it quoted, the deck, or Your story. Answers only. */
+  fix: "faq" | "deck" | "story" | null;
   /** Not now in Review. */
   setAside: boolean;
   /** It looked like an attempt to give Ask the room orders: never in the FAQ, and no Ask Vizzy. */
@@ -145,7 +145,7 @@ export function personRow(r: RoomQuestion, c: RowContext): PersonQuestionRow {
     joined: !!joinedFaq,
     suggested: r.trick ? "" : joinedFaq ? joinedFaq.q : offered,
     draft: r.draft?.text ?? null,
-    fix: r.outcome !== "answered" ? null : quotedFaq(r) ? "faq" : fromDeck(r) ? "deck" : null,
+    fix: r.outcome !== "answered" ? null : quotedFaq(r) ? "faq" : fromDeck(r) ? "deck" : fromStory(r) ? "story" : null,
     setAside: !!r.notNow,
     trick: r.trick,
     onPage: !!c.chatOn && !!c.linkId && r.roomLinkId === c.linkId,

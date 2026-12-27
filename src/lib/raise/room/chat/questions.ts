@@ -60,6 +60,9 @@ export const quotedFaq = (q: Pick<RoomQuestion, "outcome" | "sources">): string 
 /** Whether an answer it gave rests on the deck. Pure. */
 export const fromDeck = (q: Pick<RoomQuestion, "outcome" | "sources">) => q.outcome === "answered" && q.sources.some((s) => s.kind === "deck");
 
+/** Whether an answer it gave rests on Your story, at the top of the room page (RAISE_ROOM_STORY_ENABLED). Pure. */
+export const fromStory = (q: Pick<RoomQuestion, "outcome" | "sources">) => q.outcome === "answered" && q.sources.some((s) => s.kind === "story");
+
 /**
  * The FAQ question a room question is the same as: the one it joined, else the one with the same
  * words (sameQuestion). Never the one an answer quoted: one FAQ answer can answer different questions.
@@ -346,14 +349,17 @@ export interface AskedGroup {
 /** A question's words as a hash, never the words. */
 export const wordsHash = (q: string) => createHash("sha256").update(`room_q|${questionKey(q)}`).digest("hex").slice(0, 16);
 
-/** Whether a question counts toward Asked by three: one it couldn't answer, or answered other than from the deck. Pure. */
-export const countsTowardThree = (r: Pick<RoomQuestion, "outcome" | "sources" | "trick" | "cap">) => r.outcome !== "declined" && !r.trick && r.cap !== "link" && !fromDeck(r);
+/**
+ * Whether a question counts toward Asked by three: one it couldn't answer, or answered other than from
+ * the deck or from Your story, which starts from the deck's own headlines and is on every page. Pure.
+ */
+export const countsTowardThree = (r: Pick<RoomQuestion, "outcome" | "sources" | "trick" | "cap">) => r.outcome !== "declined" && !r.trick && r.cap !== "link" && !fromDeck(r) && !fromStory(r);
 
 /**
  * The same question from three or more investors (different people) in the last 30 days that the deck
  * doesn't answer: questions joined to one FAQ question, or with its words, are the same; questions in
- * none are the same when their words are (sameQuestion). A question answered from the deck never
- * counts; nor does one turned down, one over its link's cap, or one that tried to give orders. Most
+ * none are the same when their words are (sameQuestion). A question answered from the deck, or from
+ * Your story, never counts; nor does one turned down, one over its link's cap, or one that tried to give orders. Most
  * asked first. Pure.
  */
 export function askedByThree(rows: readonly RoomQuestion[], faq: readonly FaqQuestion[], now: Date): AskedGroup[] {

@@ -2,7 +2,9 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
-import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
+import { isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
+import { STORY_LIMITS } from "@/lib/raise/room/story/types";
+import { STORY_WORDS } from "@/lib/raise/room/story/words";
 import { ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_MESSAGES, ROOM_SEND_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
@@ -11,9 +13,10 @@ import { ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_MESSAGES, ROOM_SEND_WORDS
  * The examples use a made-up app, Acme, and a made-up investor, Jo Example at Meadow Seed Fund.
  * With RAISE_ROOM_VIEWS_ENABLED (`roomViews`, isRoomViewsEnabled), a pointer to who opened a Papermark item.
  * With Pick from Drive (`roomDrive`, isRoomDriveEnabled), what a file in the trash or gone looks like
- * to them, in the note and on the panel.
+ * to them, in the note and on the panel. With RAISE_ROOM_STORY_ENABLED (`roomStory`,
+ * isRoomStoryEnabled), the brand's own story above the files.
  */
-export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomDrive = isRoomDriveEnabled(), roomViews = isRoomViewsEnabled() }: HelpBodyProps = {}) {
+export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomDrive = isRoomDriveEnabled(), roomViews = isRoomViewsEnabled(), roomStory = isRoomStoryEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Send your data room</H1>
@@ -68,6 +71,12 @@ export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnable
         <li>
           Your logo and &quot;{ROOM_PAGE_WORDS.title("Acme")}&quot;, then &quot;{ROOM_PAGE_WORDS.sharedWith("Jo Example", "Meadow Seed Fund")}&quot;.
         </li>
+        {roomStory ? (
+          <li>
+            <Open href="/help/data-room#your-story">{STORY_WORDS.title}</Open>, once you turn it on: a few lines on what you do and what you&apos;re
+            raising, with up to {STORY_LIMITS.numbers} numbers from your deck.
+          </li>
+        ) : null}
         <li>How much is ready, for example &quot;{ROOM_WORDS.progress(11, 14)}&quot;.</li>
         <li>
           Each section with its items. A Ready item with a link shows <strong>{ROOM_PAGE_WORDS.open}</strong>, which opens your file in

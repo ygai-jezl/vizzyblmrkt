@@ -21,7 +21,7 @@ export const RULE_LIMITS = {
   kept: 20,
   /** Rules waiting for a person at once. */
   waiting: 20,
-  /** The chats named behind one rule. */
+  /** The chats the learner reads at once, so the most named behind one rule. */
   sessions: 24,
   /** The days of chats the learner reads, and how long a rule is kept before it may move into the repo. */
   days: 28,

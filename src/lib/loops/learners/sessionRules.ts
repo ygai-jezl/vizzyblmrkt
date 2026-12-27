@@ -44,7 +44,7 @@ import { DEADLINE_MARGIN_MS, takeCall, type LearnRun, type Synthesize } from "./
 
 export const SESSION_RULES = {
   days: RULE_LIMITS.days,
-  chats: 24,
+  chats: RULE_LIMITS.sessions,
   /** Chats that are new, or have a newer summary, before it asks again. */
   fresh: 2,
   /** Enough to weigh the chats against each other, and within the call's time. */

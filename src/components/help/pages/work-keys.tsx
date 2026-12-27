@@ -20,7 +20,7 @@ import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, STALE_WORDS } from "@/lib/oauth/words";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
-import { isMcpSignInEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
 import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_RULES_WORDS, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
@@ -64,7 +64,8 @@ const EXPIRING_EXAMPLE = keyExpiryWords(
  * ships (WORK_SHIP_PATH_ENABLED, `workShipPath`), Agent can build says what the agent reads after a
  * merge, and that a Log entry can name the step it took. While a brand keeps rules for its coding
  * agents (WORK_RULES_ENABLED, `workRules`), What a key can do says an agent may suggest one and
- * reads the kept ones, and the limits and messages add theirs.
+ * reads the kept ones, and the limits and messages add theirs. While rules are learned from recorded
+ * chats too (WORK_SESSION_LEARNING_ENABLED, `workSessionLearning`), #sessions says their summaries are read.
  *
  * It renders in the browser too (the How to drawer), so it imports only words and plain data.
  */
@@ -84,7 +85,7 @@ const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URL
 /** While SITES_MORE_EDITORS_ENABLED is on (website builder 8): Cursor by its new name, and VS Code. */
 const URLS_MORE = { ...URLS, pluginRepo: { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" } };
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled(), workRules = isWorkRulesEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled(), workRules = isWorkRulesEnabled(), workSessionLearning = isWorkSessionLearningEnabled() }: HelpBodyProps = {}) {
   // Build in your editor (SITES_MORE_EDITORS_ENABLED) needs the Sites tools.
   const more = sitesKeys && moreEditors;
   const claude = lines("claude_code");
@@ -488,6 +489,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         ) : null}
         Keys for Cursor, other MCP apps and scripts record none for now.
       </P>
+      {workRules && workSessionLearning ? (
+        <P>
+          {SESSION_COPY.recordRules} What it reads, what it leaves out and how to pause it are in{" "}
+          <Open href="/help/work#rules">{RULES_COPY.title}</Open>.
+        </P>
+      ) : null}
       <H3>Record the chats on your computer</H3>
       <P>
         The npx line in the Claude Code lines under <Open href="/help/work-keys#connect">Connect your app</Open> installs the

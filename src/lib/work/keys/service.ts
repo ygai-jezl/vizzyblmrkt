@@ -21,7 +21,7 @@ import type { Region, Tenant } from "@/lib/types/tenant";
 import { dayIn } from "../schedule";
 import { mapLimit, nowOf, workNameOf, type WorkDeps, type WorkScope } from "../scope";
 import { deleteOAuthTokensOfGrant } from "@/lib/tenant/oauthTokens";
-import { isMcpSignInEnabled } from "../flags";
+import { isMcpSignInEnabled, isWorkSessionLearningEnabled } from "../flags";
 import { clientPagePath } from "@/lib/oauth/clientMetadata";
 import { forgetSignInTokens, forgetWorkKey } from "./auth";
 import { newWorkKey, workKeyHash, workKeyHint, type NewWorkKey } from "./token";
@@ -195,6 +195,8 @@ export interface WorkKeysPage {
   everyone: { scope: "organisation" | "brand"; keys: WorkKeyView[]; apps: WorkKeyView[] | null; leavers: string; otherBrands: string | null } | null;
   expiryDays: readonly number[];
   defaultExpiryDays: number;
+  /** Rules are suggested from recorded chats' summaries (WORK_SESSION_LEARNING_ENABLED), so the make dialog says so beside Record coding sessions. */
+  learnsRules: boolean;
   /** Keys may open Sites and be made for Antigravity (SITES_MCP_ENABLED). */
   sites: boolean;
   /** Keys may be made for Base44, and open Products (BASE44_MCP_ENABLED). */
@@ -366,6 +368,7 @@ export async function listWorkKeys(scope: WorkScope, deps: WorkKeyDeps = {}): Pr
       : null,
     expiryDays: WORK_KEY_EXPIRY_DAYS,
     defaultExpiryDays: DEFAULT_WORK_KEY_EXPIRY,
+    learnsRules: isWorkSessionLearningEnabled(),
     sites: isSitesMcpEnabled(),
     base44: isBase44McpEnabled(),
     moreEditors: isSitesMoreEditorsEnabled(),

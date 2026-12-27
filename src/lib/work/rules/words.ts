@@ -88,8 +88,11 @@ const DAY_MS = 86_400_000;
 /** The start of the days one read of the chats covers. */
 const windowStart = (countedAt: string): string => new Date(Date.parse(countedAt) - RULE_LIMITS.days * DAY_MS).toISOString();
 
+/** "Said again in 1 of 6 chats since.", or "in the last 4 weeks" when the count covers less than the time it was kept. */
+export const againWords = (again: { chats: number; of: number }, since: boolean): string => `Said again in ${again.chats} of ${plural(again.of, "chat", "chats")} ${since ? "since" : "in the last 4 weeks"}.`;
+
 /** "Seen in 7 of 21 chats, from 1 person." */
-const seenWords = (seen: NonNullable<WorkRule["seen"]>): string => `Seen in ${seen.chats} of ${plural(seen.of, "chat", "chats")}, from ${plural(seen.people, "person", "people")}.`;
+export const seenWords = (seen: NonNullable<WorkRule["seen"]>): string => `Seen in ${seen.chats} of ${plural(seen.of, "chat", "chats")}, from ${plural(seen.people, "person", "people")}.`;
 
 /**
  * Where a rule came from and who kept it. One an agent offered: "Offered on 27 Dec by Claude Code,
@@ -108,7 +111,7 @@ export function ruleAbout(
   const learned = rule.from === "learner";
   const agent = learned ? "" : whoInline({ kind: "coding_agent", id: rule.keyId }, o.me, o.names, o.keys);
   if (rule.state !== "kept" || !rule.kept) return learned ? (rule.seen ? seenWords(rule.seen) : "Learned from your coding sessions.") : `Offered on ${dayOf(rule.offeredAt, o.timeZone)} by ${agent}.`;
-  const again = o.countedAt && rule.again?.of ? ` Said again in ${rule.again.chats} of ${plural(rule.again.of, "chat", "chats")} ${rule.kept.at < windowStart(o.countedAt) ? "in the last 4 weeks" : "since"}.` : "";
+  const again = o.countedAt && rule.again?.of ? ` ${againWords(rule.again, rule.kept.at >= windowStart(o.countedAt))}` : "";
   return `Kept on ${dayOf(rule.kept.at, o.timeZone)} by ${whoInline({ kind: "person", id: rule.kept.by }, o.me, o.names)}. ${learned ? "Learned from your coding sessions." : `Offered by ${agent}.`}${again}`;
 }
 

@@ -28,6 +28,8 @@ import { KeyShownOnce } from "./KeyShownOnce";
  */
 
 type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly" | "expiryDays" | "defaultExpiryDays"> & {
+  /** Rules are suggested from recorded chats' summaries: said beside Record coding sessions. */
+  learnsRules?: boolean;
   /** YouGrow's tools for your editor are on: the Sites tick and the Antigravity app show. */
   sites?: boolean;
   /** YouGrow inside Base44's AI is on: the Base44 app shows, with its Products tick. */
@@ -181,7 +183,7 @@ export function MakeKeyFields({
           <input type="checkbox" className="mt-0.5" checked={records} onChange={(e) => onChange({ ...form, sessions: e.target.checked })} />
           <span>
             <span className="font-medium">{SESSION_COPY.record}</span>
-            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{form.app === "antigravity" ? SESSION_COPY.recordHintAntigravity : SESSION_COPY.recordHint}</span>
+            <span className="block text-xs text-neutral-500 dark:text-neutral-400">{form.app === "antigravity" ? SESSION_COPY.recordHintAntigravity : `${SESSION_COPY.recordHint}${facts.learnsRules ? ` ${SESSION_COPY.recordRules}` : ""}`}</span>
           </span>
         </label>
       ) : null}

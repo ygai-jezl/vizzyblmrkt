@@ -54,6 +54,18 @@ export function isRoomPathEnabled(): boolean {
 }
 
 /**
+ * Before you send (RAISE_SEND_CHECK_ENABLED): once a private link exists, the same card says what to look
+ * at before the room goes to someone new: the deck's own Needs and checks, the files that aren't ready
+ * and the FAQ's unanswered questions. One line of it shows on Send the room, and Vizzy reads it with the
+ * room. Needs Get your room ready, whose card it takes over.
+ *
+ * Off, the card goes once a link exists, as before. Nothing is stored either way.
+ */
+export function isSendCheckEnabled(): boolean {
+  return isRoomPathEnabled() && process.env.RAISE_SEND_CHECK_ENABLED === "true";
+}
+
+/**
  * Vizzy and the data room (RAISE_ROOM_VIZZY_ENABLED, room PR 2): Vizzy's get_raise_room reads the room
  * (names, statuses, where each file lives and notes, never a link or a file) and room_propose
  * suggests Missing or Not needed with a note for one item. A suggestion waits under its item on the

@@ -18,7 +18,6 @@ export const RULES_COPY = {
   kept: "Kept",
   /** No rule at all yet. */
   start: "None yet. Ask your coding agent to offer the rules it already follows, and keep the ones you want every agent to read.",
-  noneSuggested: "Nothing is waiting.",
   acts: "Lets agents act without asking",
   keep: "Keep",
   /** Keep on a labelled rule opens the confirm. */
@@ -29,6 +28,11 @@ export const RULES_COPY = {
   cancel: "Cancel",
   undo: "Undo",
   dropped: "Dropped. It won't be suggested again.",
+  /** Said once, after each change, where a screen reader hears it. */
+  saidKept: "Kept. Your coding agents read it from their next chat.",
+  saidSaved: "Saved.",
+  saidDropped: "Dropped. Undo puts it back.",
+  saidUndone: "Put back.",
   editLabel: "The rule's words",
   editHelp: "One line of up to 200 characters. Leave out links, addresses, phone numbers, keys and teammates' names.",
   confirmTitle: "Let agents act without asking?",
@@ -37,8 +41,8 @@ export const RULES_COPY = {
   unread: "Work couldn't read this brand's rules just now. Refresh the page to try again.",
 } as const;
 
-/** The card folded, with nothing suggested: "9 kept", or none yet. */
-export const foldedWords = (kept: number): string => (kept ? `${kept} kept` : "none yet");
+/** Beside the card's title, folded or not: "3 suggested, 9 kept", "9 kept", or none yet. */
+export const foldedWords = (suggested: number, kept: number): string => [suggested ? `${suggested} suggested` : "", kept ? `${kept} kept` : ""].filter(Boolean).join(", ") || "none yet";
 
 /** What keeping a labelled rule allows: "Your coding agents would stop asking before they push or merge." */
 export function confirmLine(acts: readonly string[]): string {

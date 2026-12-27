@@ -8,7 +8,9 @@ import type { SectionKey } from "@/lib/raise/docs/types";
 import { getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
+import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
+import { readRoomPath } from "@/lib/raise/ready/read";
+import { roomPathForVizzy, type RoomPathForVizzy } from "@/lib/raise/ready/words";
 import { withViewerNames } from "./papermark";
 import { ROOM_HREF } from "./paths";
 import { readRoomChecked } from "./store";
@@ -29,8 +31,9 @@ import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS
  * fixed list) and whether it has a link, never the link itself, and never who changed what. With
  * Drive on, an item's picked file gives its name, kind, edit date, when it was checked and the
  * check's warning or information line, from the kept check (Vizzy never calls Drive), never its link
- * or ids. With RAISE_ROOM_STORY_ENABLED it gives the brand's story too, and whether investors see it. A suggestion is for admins and waits for one to confirm it on the Room tab
- * (./suggestions.ts).
+ * or ids. With RAISE_ROOM_STORY_ENABLED it gives the brand's story too, and whether investors see it,
+ * and with RAISE_ROOM_PATH_ENABLED the steps left before the first private link. A suggestion is for
+ * admins and waits for one to confirm it on the Room tab (./suggestions.ts).
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -164,6 +167,8 @@ export interface RoomForVizzy {
   canSuggest: boolean;
   /** The brand's story above the files, or null when none is written. Left out while the switch is off. */
   story?: RoomStoryForVizzy | null;
+  /** Get your room ready, as Raise kit's Decks tab says it: null once a private room link exists, or when it can't be read. Left out while the switch is off. */
+  path?: RoomPathForVizzy | null;
   roomHref: string;
   note: string;
 }
@@ -197,6 +202,7 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
   const now = (deps.now ?? (() => new Date()))();
   const nowMs = now.getTime();
   const story = isRoomStoryEnabled() ? await readStoryForVizzy(ctx, now, deps) : undefined;
+  const path = isRoomPathEnabled() ? await readRoomPath(ctx, { db: deps.db }).catch(() => null) : undefined;
   const byItem = new Map(waiting.map((w) => [w.itemId, w] as const));
   const items: RoomItemForVizzy[] = v.items.map((i) => {
     const w = byItem.get(i.id);
@@ -229,6 +235,7 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
     nextGap: first ? { id: first.id, name: first.name, hint: first.hint } : null,
     canSuggest: ctx.role === "admin",
     ...(story !== undefined ? { story } : {}),
+    ...(path !== undefined ? { path: path?.state === "path" ? roomPathForVizzy(path.path) : null } : {}),
     roomHref: ROOM_HREF,
     note: ROOM_VIZZY_WORDS.readNote,
   };

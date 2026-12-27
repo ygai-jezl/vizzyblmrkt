@@ -96,6 +96,8 @@ export interface HelpBodyProps {
   applicationsCapTable?: boolean;
   /** Admins find investors through a connected tool (isConnectorInvestorsEnabled()): Connected data lists the tools that do it only then, and Investors and funding says how with Paste a list on too. */
   findInvestors?: boolean;
+  /** The investor board adds a person at each firm found through a tool (isFoundFirmsEnabled()): Investors and funding says how. */
+  foundFirms?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */

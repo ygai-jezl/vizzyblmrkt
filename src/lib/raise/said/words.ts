@@ -6,9 +6,12 @@ import { LINKEDIN_NOTE_MAX } from "./links";
  * as punctuation, none of the AI tells. The help page quotes some of them (/help/investor-intros).
  */
 
-/** The privacy line on by default for people from a pasted list (decision 4). Wording for the brand's lawyer. */
-export const PRIVACY_LINE = (brand: string) =>
-  `I found your details in a list of investors. If you'd rather not hear from ${brand || "us"}, just say so and I won't contact you again.`;
+/** Someone typed in by hand at a firm a tool found (RAISE_FOUND_FIRMS_ENABLED): only they have where the firm came from. */
+export const typedAtFirm = (addedBy: { via?: unknown; source?: unknown } | null | undefined): boolean => addedBy?.via === "form" && !!addedBy.source;
+
+/** The privacy line on by default for people from a pasted list (decision 4), and for someone typed in at a firm, who was on no list. Wording for the brand's lawyer. */
+export const PRIVACY_LINE = (brand: string, atFirm = false) =>
+  `I found your details ${atFirm ? "while looking for investors" : "in a list of investors"}. If you'd rather not hear from ${brand || "us"}, just say so and I won't contact you again.`;
 
 export const INTRO_WORDS = {
   title: "Intro",

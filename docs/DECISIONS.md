@@ -64,7 +64,14 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **Why not a stream of records.** `readByUse` reads records for days or for a page, joins them by key and may be asked by a scheduled job. A search has none of those, costs an allowance each time and must only follow a person's click.
 
-**Consequences.** Fund Momentum is the first connector of this kind, with two of its eleven tools named and no code of its own. It gives firms and no people, so a founder still finds the person at each one. What a tool charges for can change, so a new kind of key stops working until someone has looked at it. Ranking firms against a raise, and searching several tools at once, are left for later.
+**A person at each firm (2026-12-25).** An intro goes to a person, so a firm added from a search wasn't on the board, and nothing said so. With `RAISE_FOUND_FIRMS_ENABLED` the board names the firms added this way in the last 30 days that have nobody on it, and an admin adds one person at each with a first name and a LinkedIn page or work email.
+- Which firms wait is worked out on each read, from the firm's `addedBy` and the people linked to it. No list is kept, so there is nothing to clear, and a firm an admin decides against goes by itself.
+- They are added as New person adds someone: by hand, never with consent and never emailed. Their record keeps the tool and the day that found the firm, so the team can tell them where it found them.
+- YouGrow looks nobody up. Look on LinkedIn is a link that opens a search in the admin's own browser, because LinkedIn's terms don't let a program read its pages, and a guessed partner is worse than none.
+- Someone already in People at the firm is offered first, and nothing they have is replaced: only an empty name, company, Stage or Firm is filled in. Someone at another firm, by their company or by the Firm typed on the board, is left as they are, and the answer names it. A company only worked out from their address, which isn't in Companies, gives way.
+- Drafting the intro stays a press on that person's page. Vizzy names the firms that wait and never the people there.
+
+**Consequences.** Fund Momentum is the first connector of this kind, with two of its eleven tools named and no code of its own. It gives firms and no people, so a person still finds who to write to at each one. What a tool charges for can change, so a new kind of key stops working until someone has looked at it. Ranking firms against a raise, and searching several tools at once, are left for later.
 
 ---
 

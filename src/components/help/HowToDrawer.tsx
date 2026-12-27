@@ -50,6 +50,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     raiseCapTable: shell?.raiseCapTable ?? false,
     applicationsCapTable: shell?.applicationsCapTable ?? false,
     findInvestors: shell?.findInvestors ?? false,
+    foundFirms: shell?.foundFirms ?? false,
     knowledgeDrive: shell?.knowledgeDrive ?? false,
     applicationsVizzy: shell?.applicationsVizzy ?? false,
     vizzySites: shell?.vizzySites ?? false,

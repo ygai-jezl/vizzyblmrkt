@@ -3,6 +3,7 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { personIdOf } from "@/lib/audience/personSync";
 import { linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
+import { linkedinHolders } from "@/lib/audience/linkedinHolders";
 import { matchReasonWords, optionOverlap, type MatchReason } from "@/lib/audience/fieldMatch";
 import { FIELD_LIMITS, FIELD_TYPE_LABEL, FIELD_TYPES, isVizzyFieldType, vizzyReadsCompanyField, vizzyReadsField, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import type { Contact } from "@/lib/types/contact";
@@ -367,7 +368,7 @@ export async function readKeep(
       if (!profile) return false;
       const liId = personIdOf(ctx.tenantId, linkedinKey(profile));
       const ownId = personIdOf(ctx.tenantId, r.key);
-      const [holders, li] = await Promise.all([repo.contacts.find({ where: [["linkedin", "==", profile.url]], limit: 3 }), repo.contacts.getById(liId)]);
+      const [holders, li] = await Promise.all([linkedinHolders(repo.contacts, profile, 3), repo.contacts.getById(liId)]);
       const others = holders.filter((h) => h.id !== ownId && h.id !== liId);
       if (!r.email && !r.phone) {
         if (others.length) r.target = others[0]!.id;

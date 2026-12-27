@@ -97,7 +97,7 @@ export interface RecordCreatedArgs {
   at: string;
   /** The agent action that filled it, when one did (a pasted list's card, too). */
   agentActionId?: AgentActionId | null;
-  /** Where a pasted list came from, at most 80 characters; written only when set. */
+  /** Where a pasted list, or the firm someone was added at, came from: at most 80 characters, written only when set. */
   source?: string | null;
   key?: string;
 }

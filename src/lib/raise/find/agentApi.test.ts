@@ -3,13 +3,14 @@ import { signCanvasContext } from "@/lib/canvas/auth";
 import { NO_AGENT_GRANT } from "@/lib/connectors/agentApi";
 import { setGrants, type ServiceDeps } from "@/lib/connectors/service";
 import { toolCalls } from "@/lib/connectors/testing/mcpServer";
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { findAgentGate, findAgentRun, matchFilters } from "./agentApi";
 import type { FindDeps, FindTool } from "./find";
-import { ADMIN, CONNECTION, findSwitches, findWorld, fund, fundServer, HARBOUR, LARCH, NO_SITE, NOW } from "./testing/world";
-import { findInvestorsForVizzy } from "./vizzy";
-import { FIND_AGENT, FIND_WORDS } from "./words";
+import { ADMIN, CONNECTION, findSwitches, findWorld, foundFirmsSwitches, fund, fundServer, HARBOUR, LARCH, NO_SITE, NOW, seedFirm } from "./testing/world";
+import { findForVizzy } from "./vizzy";
+import { FIND_AGENT, FIND_WORDS, showingFirms } from "./words";
 
 /** Vizzy's find_investors, against a made-up tool on a made-up MCP server. Every firm is invented. */
 
@@ -154,23 +155,91 @@ describe("the firms named, on a card", () => {
   });
 });
 
-describe("raiseFind in Vizzy's envelope", () => {
-  it("is 1 only for an admin with an investor board and a tool connected", async () => {
+describe("which firms still need a person", () => {
+  beforeEach(() => foundFirmsSwitches((k, v) => vi.stubEnv(k, v)));
+
+  it("names those with nobody on the board and how many people are there, never who, without a search", async () => {
+    const board = await findWorld(db, deps());
+    seedFirm(db, "teal.example", "Teal Ventures");
+    const larch = seedFirm(db, "larch-capital.example", "Larch Capital");
+    const jo = await board.add({ email: "jo@larch-capital.example", first: "Jo" });
+    await forTenant(ADMIN, db).contacts.update(jo, { companyId: larch });
+    seedFirm(db, "moss.example", "Moss Partners");
+    // On the board and naming the firm, though not linked to it.
+    await board.add({ email: "sam@moss.example", first: "Sam", stage: "contacted", firm: "moss partners" });
+    const r = await run({ needsPerson: true });
+    expect(r).toEqual({
+      status: 200,
+      body: {
+        ok: true,
+        status: "needs_person",
+        firms: expect.arrayContaining([{ name: "Larch Capital", inPeople: 1 }, { name: "Teal Ventures", inPeople: 0 }]),
+        how: FIND_AGENT.needsHow,
+        url: "/admin/crm?tab=investors",
+      },
+    });
+    expect(r.body.firms).toHaveLength(2);
+    // Vizzy wasn't let read the connection: this never touches it.
+    expect(searches()).toEqual([]);
+  });
+
+  it("says when none waits, how many more there are, and that a funding board has none", async () => {
+    await findWorld(db, deps());
+    // Never that every firm has someone, when none was added in that time.
+    expect(await run({ needsPerson: true })).toEqual({ status: 200, body: { ok: true, status: "none_waiting", message: FIND_AGENT.needsNoneAdded } });
+    for (let i = 0; i < 52; i++) seedFirm(db, `fund-${i}.example`, `Fund ${i}`);
+    const many = await run({ needsPerson: true });
+    expect(many.body.firms).toHaveLength(50);
+    expect(many.body.showing).toBe(showingFirms(50, 52));
+    db = new FakeFirestore();
+    await findWorld(db, deps(), { kit: "funding" });
+    expect(await run({ needsPerson: true })).toMatchObject({ status: 409, body: { message: FIND_AGENT.needsNoBoard } });
+  });
+
+  it("never says that none waits while there are more than the board is sent", async () => {
+    const board = await findWorld(db, deps());
+    for (let i = 100; i < 301; i++) seedFirm(db, `fund-${i}.example`, `Fund ${i}`);
+    // The 200 sent are all named by someone on the board, and one more wasn't looked at.
+    for (let i = 100; i < 300; i++) await board.add({ email: `p${i}@home.example`, stage: i % 2 ? "contacted" : "research", firm: `Fund ${i}` });
+    expect((await run({ needsPerson: true })).body).toMatchObject({ status: "needs_person", firms: [], showing: showingFirms(0, 1) });
+  });
+
+  it("isn't there while the switch is off, and takes nothing but true", async () => {
+    await findWorld(db, deps());
+    vi.stubEnv("RAISE_FOUND_FIRMS_ENABLED", "false");
+    expect(await run({ needsPerson: true })).toEqual({ status: 503, body: { ok: false, error: "unavailable" } });
+    expect(await run({ needsPerson: "yes" })).toMatchObject({ status: 400, body: { error: "invalid_input" } });
+  });
+});
+
+describe("finding investors in Vizzy's envelope", () => {
+  const none = { raiseFind: "", raiseFirms: "" };
+  beforeEach(() => foundFirmsSwitches((k, v) => vi.stubEnv(k, v)));
+
+  it("lets an admin with an investor board search once a tool is connected, and hear which firms wait with or without one", async () => {
     await findWorld(db, deps(), { connected: false });
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("");
+    // Firms already added go on waiting on the board after their tool is disconnected.
+    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "", raiseFirms: "1" });
     db = new FakeFirestore();
     store.db = db;
     await findWorld(db, deps());
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("1");
-    expect(await findInvestorsForVizzy({ ...ADMIN, role: "member" })).toBe("");
-    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "false");
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("");
-    vi.stubEnv("VIZZY_RAISE_ENABLED", "false");
-    expect(await findInvestorsForVizzy(ADMIN)).toBeUndefined();
+    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "1", raiseFirms: "1" });
+    vi.stubEnv("RAISE_FOUND_FIRMS_ENABLED", "false");
+    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "1", raiseFirms: "" });
   });
 
-  it("is empty on a funding board", async () => {
+  it("says neither to a member, on a funding board or with the search switched off, and nothing at all without Vizzy's deck tools", async () => {
+    await findWorld(db, deps());
+    expect(await findForVizzy({ ...ADMIN, role: "member" })).toEqual(none);
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "false");
+    expect(await findForVizzy(ADMIN)).toEqual(none);
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "false");
+    expect(await findForVizzy(ADMIN)).toEqual({});
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "true");
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "true");
+    db = new FakeFirestore();
+    store.db = db;
     await findWorld(db, deps(), { kit: "funding" });
-    expect(await findInvestorsForVizzy(ADMIN)).toBe("");
+    expect(await findForVizzy(ADMIN)).toEqual(none);
   });
 });

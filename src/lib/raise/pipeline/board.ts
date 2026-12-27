@@ -85,7 +85,7 @@ export interface BoardDeps {
 export const ARCHIVED_COLUMN = "archived";
 
 /** A field value's path for a projection: read only (src/lib/tenant/recordFieldWrites.ts is the one writer). */
-const valuePath = (fieldId: string) => ["fields", fieldId].join(".");
+export const valuePath = (fieldId: string) => ["fields", fieldId].join(".");
 
 const CARD_PRESETS = ["raise.stage", "raise.pass_reason", "raise.firm", "raise.tier", "raise.last_touch", "raise.next_step_date"] as const satisfies readonly FieldPresetKey[];
 

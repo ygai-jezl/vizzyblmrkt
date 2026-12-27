@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ConnectionView } from "@/lib/connectors/service";
+import { FIND_WORDS } from "@/lib/raise/find/words";
 import { connectedActions, revealManage, type ConnectedActions, type ConnectedNote } from "./connectedActions";
 import { BetaTag, ConnectorTile } from "./ConnectorTile";
 import { DialogFrame } from "./GivePartDialog";
@@ -77,6 +78,11 @@ export interface ConnectedProps {
    * Organisation tab is): a part that needs its organisation then offers Fix, to Settings › Organisation.
    */
   owner?: boolean;
+  /**
+   * The board, with its search open, for an admin whose brand has one (RAISE_FOUND_FIRMS_ENABLED): a tool
+   * that finds investors leads there. Null: no way on from its card, as before.
+   */
+  findPath?: string | null;
   /** The server's clock when the page was drawn, so server and browser write the same times. */
   now: string;
 }
@@ -91,7 +97,7 @@ const td = "border-b border-neutral-100 px-3 py-2.5 align-top dark:border-neutra
  * Pause or Resume, Disconnect, and the recent activity. Every change goes through the routes under
  * /api/admin/connectors; members see names and states, read only.
  */
-export function ConnectedView({ connections: initial, isAdmin, uid, chat, collect = false, planning = false, selected: wanted = null, owner = false, now: drawnAt }: ConnectedProps) {
+export function ConnectedView({ connections: initial, isAdmin, uid, chat, collect = false, planning = false, selected: wanted = null, owner = false, findPath = null, now: drawnAt }: ConnectedProps) {
   const router = useRouter();
   const [connections, setConnections] = useState(initial);
   // Chosen once, explicitly, then only by a click or an action: never worked out again from state.
@@ -221,7 +227,7 @@ export function ConnectedView({ connections: initial, isAdmin, uid, chat, collec
       {isAdmin ? (
         <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
           {selected ? (
-            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
+            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} findPath={findPath} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
           ) : live.length ? (
             <p className={NOTE_PLAIN}>{CONNECTED_COPY.chooseRow}</p>
           ) : null}
@@ -469,6 +475,7 @@ function ManageCard({
   chat,
   collect,
   planning,
+  findPath,
   now,
   busy,
   actions,
@@ -481,6 +488,7 @@ function ManageCard({
   chat: boolean;
   collect: boolean;
   planning: boolean;
+  findPath: string | null;
   now: Date;
   busy: string | null;
   /** So a row pick on a narrow screen can bring the card into view. */
@@ -583,6 +591,11 @@ function ManageCard({
         <div className="flex flex-wrap gap-2">
           {c.connectorOn ? (
             <>
+              {firms && findPath && !paused && c.status === "connected" && c.health.state !== "broken" ? (
+                <Link href={findPath} className={BUTTON_PRIMARY}>
+                  {FIND_WORDS.button}
+                </Link>
+              ) : null}
               {sa ? (
                 <button type="button" className={BUTTON} disabled={any} onClick={() => actions.checkAccess(c)}>
                   {busy === `access:${c.id}` ? "Checking…" : "Check access"}

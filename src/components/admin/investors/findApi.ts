@@ -1,14 +1,15 @@
 import type { FindAnswer, FindAsk, FindRow, FindState, FindTool, ReviewAnswer } from "@/lib/raise/find/find";
+import type { AtFirmAnswer, AtFirmAsk, FoundFirm, FoundFirms } from "@/lib/raise/find/foundFirms";
 import { CLOSED_MONTHS, closeWords, sizeWords, type ClosedMonths } from "@/lib/raise/find/words";
 import { api } from "../connect/api";
 
 /**
- * Find investors' calls and the pure helpers its panel uses. Every word is in
+ * Find investors' calls and the pure helpers its panels use. Every word is in
  * src/lib/raise/find/words.ts. Nothing here keeps what a search found: the page shows it, and a
  * review sends only the firms' domains, for the server to look up again.
  */
 
-export type { FindAnswer, FindAsk, FindRow, FindState, FindTool, ReviewAnswer };
+export type { AtFirmAnswer, FindAnswer, FindAsk, FindRow, FindState, FindTool, FoundFirm, FoundFirms, ReviewAnswer };
 type Failed = { error?: string; message?: string; usage?: FindAnswer["usage"] };
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
@@ -16,6 +17,19 @@ export const loadFind = () => api<FindState & Failed>("/api/admin/raise/investor
 export const searchFirms = (connectionId: string, filters: FindAsk) => api<FindAnswer & Failed>("/api/admin/raise/investors/search", post({ connectionId, filters }));
 export const reviewFirms = (connectionId: string, filters: FindAsk, picked: readonly string[]) => api<ReviewAnswer & Failed>("/api/admin/raise/investors/review", post({ connectionId, filters, picked }));
 export const hideSuggestion = () => api<{ hidden?: boolean } & Failed>("/api/admin/raise/investors/hide", { method: "POST" });
+export const loadFoundFirms = () => api<FoundFirms & Failed>("/api/admin/raise/investors/people", { cache: "no-store" });
+export const addAtFirm = (ask: AtFirmAsk) => api<AtFirmAnswer & Failed & { personId?: string }>("/api/admin/raise/investors/people", post(ask));
+
+/** LinkedIn's search for people, by a firm's name. It opens in the person's own browser: YouGrow never reads it. */
+export const linkedinSearch = (firm: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(firm)}`;
+
+/** The board's own buttons, by id, for focus to land on once what was over the board has closed. */
+export const BOARD_IDS = { find: "board-find", paste: "board-paste" } as const;
+
+/** A panel's ref: it takes focus as it is drawn, so the next Tab is in it. Someone typing somewhere else stays there. */
+export const takesFocus = (panel: HTMLElement | null): void => {
+  if (!document.activeElement?.matches("input, select, textarea")) panel?.focus();
+};
 
 /** What the panel's selects hold: "" for not picked, and a place as "country:DE" or "region:EU". */
 export interface FindPicks {

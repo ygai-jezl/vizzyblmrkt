@@ -24,6 +24,7 @@ import { doneInsight } from "@/lib/voiceInsights/view";
 import { RAISE_FOLLOWUP_ACTION } from "@/lib/raise/pipeline/followups";
 import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
 import { TIMELINE_WORDS } from "@/lib/raise/pipeline/words";
+import { atFirmFound } from "@/lib/raise/find/words";
 import { PASTE_TIMELINE, timelineDetail } from "@/lib/crm/paste/words";
 import { readListsSetting } from "@/lib/lists/definitions";
 import { LIST_TIMELINE } from "@/lib/lists/words";
@@ -263,16 +264,17 @@ function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<str
   switch (e.kind) {
     case "record.created": {
       const via = String(e.properties.via ?? "");
+      const source = typeof e.properties.source === "string" ? e.properties.source : null;
       // From a list an admin pasted on People (RAISE_PASTE_ENABLED): who added it and where it is from.
       if (via === "paste") {
-        const source = typeof e.properties.source === "string" ? e.properties.source : null;
         return { ...base, kind: "created", text: PASTE_TIMELINE.text, detail: timelineDetail(by, source) };
       }
       return {
         ...base,
         kind: "created",
         text: "Added by hand",
-        detail: by ? `By ${by}${via === "palette" ? ", from ⌘K" : via === "vizzy" ? ", from Vizzy's draft" : ""}` : null,
+        // Added at a firm a tool found (RAISE_FOUND_FIRMS_ENABLED): where the firm came from.
+        detail: by ? `By ${by}${via === "palette" ? ", from ⌘K" : via === "vizzy" ? ", from Vizzy's draft" : ""}${source ? atFirmFound(source) : ""}` : null,
       };
     }
     case "consent.recorded": {

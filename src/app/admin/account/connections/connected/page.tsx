@@ -3,6 +3,9 @@ import { ConnectedView } from "@/components/admin/connectors/ConnectedView";
 import { ScreenUnavailable } from "@/components/admin/connectors/Notices";
 import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
 import { loadConnectionsScreen } from "@/lib/connectors/screenLoader";
+import { requireAdminContext } from "@/lib/auth/session";
+import { FIND_PATH, hasInvestorBoard } from "@/lib/raise/find/find";
+import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +15,8 @@ export const dynamic = "force-dynamic";
  * their health and, for admins, who may read each one, Check now, Pause, Resume, Disconnect and
  * the recent activity. A connection whose connector is switched off stays listed, reading nothing.
  * `?c=<id>` opens on that connection (a Review row for a data source links here with it).
+ * With a person at each firm found on (RAISE_FOUND_FIRMS_ENABLED), a tool that finds investors leads to
+ * its search on the brand's board: a key pasted a moment ago lands here, with nothing else to do next.
  */
 export default async function ConnectedPage({ searchParams }: { searchParams: Promise<{ c?: string | string[] }> }) {
   if (!isConnectorsScreenEnabled()) notFound();
@@ -19,6 +24,9 @@ export default async function ConnectedPage({ searchParams }: { searchParams: Pr
   if (!screen.core || screen.failed) return <ScreenUnavailable screen={screen} />;
   const c = (await searchParams).c;
   const wanted = typeof c === "string" && DATA_CONNECTION_ID_RE.test(c) ? c : null;
+  const finds = isFoundFirmsEnabled() && screen.isAdmin && screen.connections.some((x) => x.gives === "firms");
+  // A board that can't be read only leaves the link out.
+  const findPath = finds && (await hasInvestorBoard(await requireAdminContext()).catch(() => false)) ? FIND_PATH : null;
   return (
     <ConnectedView
       // A new `c` (a Review link or a search result, opened while already here) selects it afresh.
@@ -31,6 +39,7 @@ export default async function ConnectedPage({ searchParams }: { searchParams: Pr
       planning={screen.planning}
       selected={wanted}
       owner={screen.owner}
+      findPath={findPath}
       now={new Date().toISOString()}
     />
   );

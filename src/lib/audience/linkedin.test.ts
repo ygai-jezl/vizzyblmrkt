@@ -9,7 +9,7 @@ import { exportWholePerson } from "./personExport";
 import type { Contact } from "@/lib/types/contact";
 import { addPerson, newPersonKey, type PastedPerson } from "./addPerson";
 import { personIdOf, syncPerson } from "./personSync";
-import { isLinkedInCompanyPage, isLinkedInKey, linkedinKey, linkedinProfile, LINKEDIN_WORDS } from "./linkedin";
+import { isLinkedInCompanyPage, isLinkedInKey, linkedinKey, linkedinPages, linkedinProfile, LINKEDIN_WORDS, lostItsCapitals } from "./linkedin";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 /** Made-up people and profiles only. */
@@ -39,16 +39,44 @@ describe("linkedinProfile", () => {
       "linkedin.com/in/jo-example",
       "http://uk.linkedin.com/in/jo-example?trk=abc",
       "www.linkedin.com/in/jo-example/details/experience/",
+      // As LinkedIn's own emails and its mobile site link to it.
+      "https://www.linkedin.com/comm/in/jo-example?midToken=abc",
+      "https://www.linkedin.com/mwlite/in/jo-example",
     ]) {
       expect(linkedinProfile(raw)).toEqual({ handle: "jo-example", url: "https://www.linkedin.com/in/jo-example" });
     }
   });
 
+  it("reads a handle in any script, and an accent however it was typed", () => {
+    const hangul = String.fromCodePoint(0xae40, 0xbbfc, 0xc900);
+    const arabic = String.fromCodePoint(0x633, 0x627, 0x631, 0x629);
+    for (const handle of [`${hangul}-1a2b3c`, `${arabic}-example`]) {
+      const page = `https://www.linkedin.com/in/${encodeURIComponent(handle)}`;
+      for (const raw of [page, `linkedin.com/in/${handle}/`]) expect(linkedinProfile(raw)).toEqual({ handle, url: page });
+    }
+    const whole = linkedinProfile(`linkedin.com/in/jos${String.fromCodePoint(0xe9)}-example`);
+    expect(whole?.url).toBe("https://www.linkedin.com/in/jos%C3%A9-example");
+    expect(linkedinProfile(`linkedin.com/in/jose${String.fromCodePoint(0x301)}-example`)).toEqual(whole);
+  });
+
+  it("keeps the capitals of LinkedIn's own member id, which its page doesn't open without", () => {
+    const id = "ACoAABcDeFgHiJkLmNoPqRsTuVwXyZ012345678";
+    const p = linkedinProfile(`https://www.linkedin.com/in/${id}/`)!;
+    expect(p.url).toBe(`https://www.linkedin.com/in/${id}`);
+    // One person, though their page was kept in lower case before.
+    expect(linkedinKey(p)).toBe(`li:${id.toLowerCase()}`);
+    expect(linkedinPages(p)).toEqual([p.url, p.url.toLowerCase()]);
+    expect(linkedinPages(linkedinProfile("linkedin.com/in/Acoaa-Example")!)).toEqual(["https://www.linkedin.com/in/acoaa-example"]);
+    // One that came without them says so, and a handle never does.
+    expect([p, linkedinProfile(p.url.toLowerCase())!, linkedinProfile("linkedin.com/in/jo-example")!].map(lostItsCapitals)).toEqual([false, true, false]);
+  });
+
   it("never reads a company page, another site or junk as a person", () => {
-    for (const raw of ["https://www.linkedin.com/company/meadow-seed", "https://example.test/in/jo", "linkedin.com", "jo-example", "", "https://linkedin.com/in/a", "mailto:jo@example.com", "https://user:pw@linkedin.com/in/jo-example"]) {
-      expect(linkedinProfile(raw)).toBeNull();
+    for (const raw of ["https://www.linkedin.com/company/meadow-seed", "https://example.test/in/jo", "linkedin.com", "jo-example", "", "https://linkedin.com/in/a", "mailto:jo@example.com", "https://user:pw@linkedin.com/in/jo-example", "https://www.linkedin.com/comm/jo-example", "https://www.linkedin.com/jobs/in/jo-example", "https://www.linkedin.com/in/jo%2Fexample"]) {
+      expect(linkedinProfile(raw), raw).toBeNull();
     }
     expect(isLinkedInCompanyPage("https://www.linkedin.com/company/meadow-seed/")).toBe(true);
+    expect(isLinkedInCompanyPage("https://www.linkedin.com/comm/company/meadow-seed/")).toBe(true);
     expect(isLinkedInCompanyPage("https://www.linkedin.com/in/jo-example")).toBe(false);
   });
 

@@ -171,8 +171,10 @@ describe("contextEnvelope brand profile rev (ONBOARDING_ENABLED)", () => {
 
 describe("contextEnvelope finding investors (CONNECTOR_INVESTORS_ENABLED)", () => {
   it("carries 1 or an empty value, and leaves out none or anything else", () => {
-    for (const raiseFind of ["1", ""]) expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseFind }))).toHaveProperty("raiseFind", raiseFind);
-    for (const raiseFind of [undefined, null, "true", "11", "1}]"]) expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseFind }))).not.toHaveProperty("raiseFind");
+    for (const key of ["raiseFind", "raiseFirms"] as const) {
+      for (const value of ["1", ""]) expect(parse(contextEnvelope(ctx, "t1", undefined, { [key]: value }))).toHaveProperty(key, value);
+      for (const value of [undefined, null, "true", "11", "1}]"]) expect(parse(contextEnvelope(ctx, "t1", undefined, { [key]: value }))).not.toHaveProperty(key);
+    }
   });
 });
 

@@ -3,7 +3,9 @@ import { originFromHeaders } from "@/lib/http/origin";
 import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { PageKey } from "@/lib/types/pageKey";
-import { isSitesTestSignupsEnabled } from "./flags";
+import { previewIdOf } from "./built/hosts";
+import { isOpenPreview } from "./built/previewOrigin";
+import { isSitesHostingEnabled, isSitesTestSignupsEnabled } from "./flags";
 import { isLocalOrigin, isVerifiedOrigin, normaliseOrigin, pageOrigins } from "./origins";
 import { brandPageAddresses } from "./tagVerify";
 import { isPageKeyId, resolvePageKey } from "./pageKeys";
@@ -19,7 +21,8 @@ import { PAGE_REFUSALS, type PageRefusal } from "./words";
  * - the page's `Origin` is exactly one of the brand's verified web routing domains
  *   (`allowedOrigins`, kept by provisionWebRouting) or, while SITES_TAG_VERIFY_ENABLED is on, one
  *   of its page addresses proven by a tag (`pageTagOrigins`, src/lib/sites/tagVerify.ts), or, as a
- *   test, `localhost` or `127.0.0.1` on any port while SITES_TEST_SIGNUPS_ENABLED is on.
+ *   test, `localhost` or `127.0.0.1` on any port, or this very launch's open preview of a page from
+ *   an editor (built/preview.ts), while SITES_TEST_SIGNUPS_ENABLED is on.
  *
  * No wildcards and no cookies: the origin is echoed with `Vary: Origin` and credentials are
  * never allowed. CORS is not the lock: a script outside a browser can claim any origin, so the
@@ -70,7 +73,7 @@ export type PageCheck =
       key: PageKey;
       /** The page's origin, as the browser sent it. */
       origin: string;
-      /** A test: the page is on a person's own computer, or the part asked for one. */
+      /** A test: the page is on a person's own computer or is a draft's preview, or the part asked for one. */
       test: boolean;
       /** Where the brand's pages may be (brandPageAddresses), for links back to the page. */
       allowedOrigins: string[];
@@ -158,6 +161,18 @@ export async function checkPageRequest(
   }
   if (isLocalOrigin(origin)) {
     return testsOn ? { ...base, test: true } : { ok: false, error: "tests_off" };
+  }
+  // A draft's preview: this launch's own, and still open.
+  const previewId = isSitesHostingEnabled() ? previewIdOf(origin) : null;
+  if (previewId !== null) {
+    try {
+      if (await isOpenPreview(resolved.ctx, resolved.key.campaignId, previewId, nowMs, { db: opts.db })) {
+        return testsOn ? { ...base, allowedOrigins: [...places, origin], test: true } : { ok: false, error: "tests_off" };
+      }
+    } catch (err) {
+      console.error(`[sites] preview check failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+      return { ok: false, error: "unavailable" };
+    }
   }
   return { ok: false, error: "origin_not_verified" };
 }

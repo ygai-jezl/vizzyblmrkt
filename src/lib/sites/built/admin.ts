@@ -14,12 +14,13 @@ import type { ServiceResult } from "../pages/service";
 import { tenantMayHost } from "./access";
 import { builtCardOf } from "./card";
 import { addressOrigin, pagesHost } from "./hosts";
+import { closePreview, openPreview } from "./preview";
 import { finishBuiltPage, publishBuiltPage, restoreBuiltPage, takeBuiltPageOffline, type PublishDeps, type WentLive } from "./publish";
 
 /**
  * The admin APIs behind Page from your editor (Work task 28, SITES_HOSTING_ENABLED): read the card,
  * publish the draft, restore a version, take the page offline, finish a change its address didn't
- * catch up with, and pick the brand's address. Gate: origin, switch (404 while off), sign-in, then
+ * catch up with, open and close a preview, and pick the brand's address. Gate: origin, switch (404 while off), sign-in, then
  * admin for anything that changes it; the idea must be this brand's, and a link only list never has
  * a page. The editor's own tools can save a draft and never reach these.
  */
@@ -57,17 +58,19 @@ export async function handleGetBuiltPage(req: Request, campaignId: string, deps:
 }
 
 /** One admin action on the idea's page, and the card after it. A refusal says why, with the checks when one stopped it. */
-async function act<T>(req: Request, campaignId: string, body: z.ZodType<T>, deps: PublishDeps, run: (ctx: TenantContext, input: T) => Promise<ServiceResult<WentLive>>): Promise<Response> {
+async function act<T, V extends object | null>(req: Request, campaignId: string, body: z.ZodType<T>, deps: PublishDeps, run: (ctx: TenantContext, input: T) => Promise<ServiceResult<V>>, say: (done: V) => { movedToTesting?: boolean; [more: string]: unknown }): Promise<Response> {
   const g = await gate(req, campaignId, true, deps);
   if (!g.ok) return g.response;
   const input = body.safeParse(await req.json().catch(() => null));
   if (!input.success) return json(400, { error: "invalid_input" });
   const done = await run(g.ctx, input.data);
   if (!done.ok) return json(done.status, { error: done.error, ...(done.error === "checks_failed" ? { checks: done.detail } : {}) });
-  const { number, behind, movedToTesting } = done.value;
-  const campaign = movedToTesting ? { ...g.campaign, idea: { ...g.campaign.idea, status: "testing" as const } } : g.campaign;
-  return json(200, { number, behind, movedToTesting, card: await builtCardOf(g.ctx, campaign, originOf(req), deps) });
+  const said = say(done.value);
+  const campaign = said.movedToTesting ? { ...g.campaign, idea: { ...g.campaign.idea, status: "testing" as const } } : g.campaign;
+  return json(200, { ...said, card: await builtCardOf(g.ctx, campaign, originOf(req), deps) });
 }
+
+const wentLive = ({ number, behind, movedToTesting }: WentLive) => ({ number, behind, movedToTesting });
 
 const seen = z.number().int().min(0).max(1_000_000);
 const PublishSchema = z.object({ draft: z.string().min(1).max(60), expectVersion: seen }).strict();
@@ -76,19 +79,29 @@ const NothingSchema = z.object({}).strict();
 
 /** POST: publish the draft the person saw, over the live version they saw (0 for none). Admins only. */
 export const handlePublishBuiltPage = (req: Request, campaignId: string, deps: PublishDeps = {}) =>
-  act(req, campaignId, PublishSchema, deps, (ctx, o) => publishBuiltPage(ctx, campaignId, { ...o, origin: originOf(req) }, deps));
+  act(req, campaignId, PublishSchema, deps, (ctx, o) => publishBuiltPage(ctx, campaignId, { ...o, origin: originOf(req) }, deps), wentLive);
 
 /** POST: make an earlier version live again, as a new version. Admins only. */
 export const handleRestoreBuiltPage = (req: Request, campaignId: string, deps: PublishDeps = {}) =>
-  act(req, campaignId, RestoreSchema, deps, (ctx, o) => restoreBuiltPage(ctx, campaignId, { ...o, origin: originOf(req) }, deps));
+  act(req, campaignId, RestoreSchema, deps, (ctx, o) => restoreBuiltPage(ctx, campaignId, { ...o, origin: originOf(req) }, deps), wentLive);
 
 /** POST: take the page offline. Admins only, and for a brand that may no longer host too. */
 export const handleTakeBuiltPageOffline = (req: Request, campaignId: string, deps: PublishDeps = {}) =>
-  act(req, campaignId, NothingSchema, deps, (ctx) => takeBuiltPageOffline(ctx, campaignId, deps));
+  act(req, campaignId, NothingSchema, deps, (ctx) => takeBuiltPageOffline(ctx, campaignId, deps), wentLive);
 
 /** POST: finish a change the page's address didn't catch up with. Admins only. */
 export const handleFinishBuiltPage = (req: Request, campaignId: string, deps: PublishDeps = {}) =>
-  act(req, campaignId, NothingSchema, deps, (ctx) => finishBuiltPage(ctx, campaignId, deps));
+  act(req, campaignId, NothingSchema, deps, (ctx) => finishBuiltPage(ctx, campaignId, deps), wentLive);
+
+const PreviewSchema = z.object({ draft: z.string().min(1).max(60) }).strict();
+
+/** POST: open a preview of the draft the person saw, for a day. Admins only. */
+export const handleOpenPreview = (req: Request, campaignId: string, deps: PublishDeps = {}) =>
+  act(req, campaignId, PreviewSchema, deps, (ctx, o) => openPreview(ctx, campaignId, { ...o, origin: originOf(req) }, deps), (preview) => ({ preview }));
+
+/** POST: close the preview now. Admins only. */
+export const handleClosePreview = (req: Request, campaignId: string, deps: PublishDeps = {}) =>
+  act(req, campaignId, NothingSchema, deps, (ctx) => closePreview(ctx, campaignId, deps), () => ({}));
 
 // `expect` is the name the person saw in use, null for none, so a change since answers 409.
 const AddressSchema = z.object({ name: z.string().max(200), expect: z.string().max(60).nullable() }).strict();

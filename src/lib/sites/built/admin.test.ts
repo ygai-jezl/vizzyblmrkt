@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
-import { handleFinishBuiltPage, handleGetBuiltPage, handlePublishBuiltPage, handleRestoreBuiltPage, handleTakeBuiltPageOffline, handleTakeSiteAddress } from "./admin";
+import { handleClosePreview, handleFinishBuiltPage, handleGetBuiltPage, handleOpenPreview, handlePublishBuiltPage, handleRestoreBuiltPage, handleTakeBuiltPageOffline, handleTakeSiteAddress } from "./admin";
 import type { BuiltCard } from "./card";
 import { FERN, LUMEN, ORIGIN, World } from "./testing/world";
 
@@ -30,6 +30,8 @@ const CHANGES = [
   ["restore", (r: Request) => handleRestoreBuiltPage(r, "spring", w.deps), { version: 1, expectVersion: 0 }],
   ["offline", (r: Request) => handleTakeBuiltPageOffline(r, "spring", w.deps), {}],
   ["finish", (r: Request) => handleFinishBuiltPage(r, "spring", w.deps), {}],
+  ["preview", (r: Request) => handleOpenPreview(r, "spring", w.deps), { draft: "bp_x" }],
+  ["close preview", (r: Request) => handleClosePreview(r, "spring", w.deps), {}],
   ["address", (r: Request) => handleTakeSiteAddress(r, w.deps), { name: "ferns", expect: "fernhill" }],
 ] as const;
 
@@ -67,6 +69,17 @@ describe("the card's own way through", () => {
     const [, off] = await read(await handleTakeBuiltPageOffline(req({}), "spring", w.deps));
     expect(off).toMatchObject({ number: null, card: { hosting: { live: null } } });
     expect(await read(await handleTakeBuiltPageOffline(req({}), "spring", w.deps))).toEqual([409, { error: "not_live" }]);
+  });
+
+  it("opens a preview and closes it, with where it is on the card", async () => {
+    const draft = await w.save(FERN, "spring", "One");
+    const [status, body] = await read(await handleOpenPreview(req({ draft }), "spring", w.deps));
+    expect(status).toBe(200);
+    expect(body.card!.hosting!.preview).toEqual({ ...(body as { preview?: object }).preview, ofDraft: true });
+    await w.save(FERN, "spring", "Two");
+    expect((await read(await handleGetBuiltPage(req(), "spring", w.deps)))[1].card!.hosting!.preview).toMatchObject({ ofDraft: false });
+    expect((await read(await handleClosePreview(req({}), "spring", w.deps)))[1].card!.hosting!.preview).toBeNull();
+    expect(await read(await handleClosePreview(req({}), "spring", w.deps))).toEqual([409, { error: "no_preview" }]);
   });
 
   it("answers with the checks when one stops it, and never with a storage id of a live copy, a pass, a key or a person", async () => {

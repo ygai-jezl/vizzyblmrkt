@@ -1,0 +1,120 @@
+import { clearPreview, forTenant, getPageTakedown, livePageStoreOf, newPreviewId, previewName, type TenantContext } from "@/lib/tenant";
+import { BUILT_PAGE_LIMITS, type BuiltPageCheckCode, type BuiltPagePreview } from "@/lib/types/builtPage";
+import type { ServiceResult } from "../pages/service";
+import { getBuiltPage, ideaGone } from "./drafts";
+import { builtPageUrl } from "./hosts";
+import { dropLive, openForLive, putLive, readyToOpen, type PublishDeps } from "./publish";
+import { takeRoom } from "./room";
+
+/**
+ * Preview: a draft at an address of its own for a day (Work task 28, SITES_HOSTING_ENABLED), so a
+ * person can try it on a phone or send it to a colleague before it goes live. The address holds a
+ * random name nobody can guess, is kept out of search, and sign ups there are tests (../cors.ts).
+ * Anyone with the address can open it, so only an admin opens one, and a page that asks for people's
+ * details itself, loads code from elsewhere or sends visitors away gets none.
+ */
+
+/** A check that stops a page being shown to anyone at all. The others are about going live. */
+const NEVER_SHOWN: ReadonlySet<BuiltPageCheckCode> = new Set(["own_form", "outside_files", "sends_away", "too_much"]);
+/** An open preview of the same draft is given again while it has this long left. */
+const WORTH_GIVING_MS = 60 * 60_000;
+
+export interface OpenPreview {
+  url: string;
+  expiresAt: string;
+}
+
+const fail = (status: number, error: string, detail?: unknown): ServiceResult<never> => ({ ok: false, status, error, ...(detail === undefined ? {} : { detail }) });
+const words = (err: unknown) => (err instanceof Error ? err.message.slice(0, 200) : "error");
+
+/** Put a preview's own host file there. Its name is new, so nothing is written over. */
+async function writeHost(ctx: TenantContext, campaignId: string, p: BuiltPagePreview, deps: PublishDeps): Promise<void> {
+  await livePageStoreOf(deps).writeHost(previewName(p.id), { v: 1, tenant: ctx.tenantId, pages: { [campaignId]: { live: p.liveId } }, expiresAt: p.expiresAt }, "0");
+}
+
+/** Open a preview of the draft the person saw. One already open for it is given again, with the time it had. */
+export async function openPreview(ctx: TenantContext, campaignId: string, o: { draft: string; origin: string }, deps: PublishDeps = {}): Promise<ServiceResult<OpenPreview>> {
+  const ready = await readyToOpen(ctx, campaignId, deps);
+  if (!ready.ok) return ready;
+  const { brand, page } = ready.value;
+  if (!page.draft) return fail(404, "no_draft");
+  if (page.draft.id !== o.draft) return fail(409, "draft_changed");
+  const nowMs = (deps.now?.() ?? new Date()).getTime();
+  const open = (p: BuiltPagePreview): ServiceResult<OpenPreview> => ({ ok: true, value: { url: builtPageUrl(previewName(p.id), campaignId)!, expiresAt: p.expiresAt } });
+  const had = page.preview;
+  if (had && had.zip === o.draft && Date.parse(had.expiresAt) - nowMs > WORTH_GIVING_MS) {
+    // It may never have been finished: a name with nothing there would open as Not found.
+    if (!(await livePageStoreOf(deps).readHost(previewName(had.id))).host) await writeHost(ctx, campaignId, had, deps);
+    return open(had);
+  }
+
+  const giveBack = takeRoom(ctx.tenantId);
+  if (!giveBack) return fail(503, "busy");
+  let liveId: string;
+  try {
+    const opened = await openForLive(ctx, brand, campaignId, o.draft, o.origin, deps);
+    if (!opened.ok) return opened;
+    const { checks } = opened.value.checked;
+    if (checks.some((c) => c.result === "stops" && NEVER_SHOWN.has(c.code))) return fail(422, "checks_failed", checks);
+    liveId = await putLive(ctx, opened.value.files, deps);
+  } finally {
+    giveBack();
+  }
+
+  const preview: BuiltPagePreview = { id: newPreviewId(ctx.tenantId), liveId, zip: o.draft, expiresAt: new Date(nowMs + BUILT_PAGE_LIMITS.previewMs).toISOString() };
+  let before: BuiltPagePreview | null = null;
+  // The record first, so whatever happens next the preview is found by it and closed.
+  const kept = await forTenant(ctx, deps.db)
+    .builtPages.claim(campaignId, (current) => {
+      if (current.draft?.id !== o.draft) return null;
+      before = current.preview ?? null;
+      return { preview };
+    })
+    .catch(async (err: unknown) => {
+      await undo();
+      throw err;
+    });
+  /** Take away what was put for it. What can't be is closed by its time, and cleared by the daily pass. */
+  async function undo(): Promise<void> {
+    await clearPreview(ctx, campaignId, preview.id, deps).catch(() => false);
+    await dropLive(liveId, deps);
+  }
+  if (!kept) {
+    await undo();
+    return fail(409, "draft_changed");
+  }
+  try {
+    await writeHost(ctx, campaignId, preview, deps);
+  } catch (err) {
+    await undo();
+    throw err;
+  }
+  await forget(before, deps);
+  // Its idea deleted, or its page taken down, while this ran: then it closes again.
+  if (await ideaGone(ctx, campaignId, deps)) return fail(404, "not_found");
+  if (await getPageTakedown(ctx.tenantId, campaignId, deps.controlDb)) {
+    await clearPreview(ctx, campaignId, preview.id, deps);
+    return fail(409, "taken_down");
+  }
+  return open(preview);
+}
+
+/** The preview a newer one took the place of. */
+async function forget(before: BuiltPagePreview | null, deps: PublishDeps): Promise<void> {
+  if (!before) return;
+  try {
+    await livePageStoreOf(deps).removeHost(previewName(before.id));
+  } catch (err) {
+    console.warn(JSON.stringify({ severity: "WARNING", message: "[live_pages] an earlier preview wasn't closed", error: words(err) }));
+    return;
+  }
+  await dropLive(before.liveId, deps);
+}
+
+/** Close the page's preview now, before its day is over. Throws when it couldn't be, and it can be tried again. */
+export async function closePreview(ctx: TenantContext, campaignId: string, deps: PublishDeps = {}): Promise<ServiceResult<null>> {
+  const page = await getBuiltPage(ctx, campaignId, deps);
+  if (!page?.preview) return fail(409, "no_preview");
+  await clearPreview(ctx, campaignId, page.preview.id, deps);
+  return { ok: true, value: null };
+}

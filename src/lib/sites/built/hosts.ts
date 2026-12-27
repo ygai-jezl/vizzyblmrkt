@@ -39,6 +39,12 @@ export function hostedOrigins(brand: { siteAddress?: unknown } | null | undefine
   return address ? [address.name, ...address.old].map(addressOrigin).filter((o): o is string => o !== null) : [];
 }
 
+/** Whether an origin is an address this copy serves published pages at, whichever brand's. */
+export function isPagesOrigin(origin: string): boolean {
+  const host = pagesHost();
+  return host !== "" && /^https?:\/\//.test(origin) && origin.endsWith(`.${host}`);
+}
+
 /** The id of the preview an origin is, or null for any other address. */
 export function previewIdOf(origin: string): string | null {
   const host = pagesHost();

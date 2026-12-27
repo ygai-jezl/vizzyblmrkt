@@ -164,6 +164,7 @@ export const BUILT_ERRORS = {
   version_not_found: "That version isn't there any more. YouGrow keeps the last {versions}.",
   already_live: "That version is live already.",
   not_live: "Nothing of this page is public.",
+  no_preview: "The preview is closed already.",
   link_only: "A list with only a link has no page.",
   busy: "YouGrow is busy with other pages right now. Nothing changed. Try again in a few seconds.",
   forbidden: "Only your brand's admins can do this.",

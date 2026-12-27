@@ -16,6 +16,7 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { POST_GAP_WORDS } from "@/lib/content/create/postGapWords";
 import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, ISSUES_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
@@ -138,7 +139,9 @@ export default function WriteAndScheduleHelp({
           On the canvas, press <strong>Generate hub</strong>. Click the hub, read it, then press <strong>Approve</strong>.
         </li>
         <li>
-          Press <strong>Generate spokes &amp; promos</strong>. Read each one and approve the ones you&apos;ll use.
+          Press <strong>Generate spokes &amp; promos</strong>. Read each one and approve the ones you&apos;ll use. Set the
+          hub&apos;s web address first if you want them to link to it. Written before that, they have no link, and the canvas
+          says so.
         </li>
       </Steps>
       {isOneNewsletterEnabled() ? (
@@ -838,6 +841,9 @@ export default function WriteAndScheduleHelp({
               ] as Array<[string, string]>)
             : []),
           ["That item isn't generated yet", "Open it in Drafts and generate it first."],
+          [POST_GAP_WORDS.post_link_left_out, "Nothing is broken: the post was written without its link. Blog hubs have Article address. For any other, add the link to the post yourself."],
+          [POST_GAP_WORDS.post_detail_left_out, "Read the post. It is complete without that sentence."],
+          [POST_GAP_WORDS.promo_missing_link, "Read the post before you schedule it, as its job is to send people to the hub."],
           [
             "Connect LinkedIn in Settings › Connections first",
             "Ask an admin to connect it in Settings › Connections, then press Schedule again.",

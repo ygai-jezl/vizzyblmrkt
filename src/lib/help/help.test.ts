@@ -131,6 +131,10 @@ import { nextShipWords, SHIP_AGENT_NOTE, SHIP_COPY, shipSourceLine } from "@/lib
 import { DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
+import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
+import { actNames, letsAgentsAct } from "@/lib/work/rules/check";
+import { RULE_LIMITS } from "@/lib/work/rules/types";
+import { confirmLine, foldedWords, OFFER_SAYS, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT } from "@/lib/work/rules/words";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
@@ -268,6 +272,8 @@ vi.hoisted(() => {
   process.env.WORK_DELIVERY_ENABLED = "true";
   // How you ship (Work task 63): its section on Work, and the lines that link it, are checked too.
   process.env.WORK_SHIP_PATH_ENABLED = "true";
+  // Rules for a brand's coding agents (Work task 68): their section on Work and the messages it quotes.
+  process.env.WORK_RULES_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -3495,7 +3501,7 @@ describe("Delivery on Work's help (WORK_DELIVERY_ENABLED, ADR-0038)", () => {
   const md = (workDelivery: boolean, workKeys = true) => docToMarkdown(HELP_BODIES.work!({ workDelivery, workKeys }), "https://app.example.com");
   const section = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
   const ids = (workDelivery: boolean, workKeys = true) =>
-    elements(HELP_BODIES.work!({ workDelivery, workKeys, workShipPath: false }))
+    elements(HELP_BODIES.work!({ workDelivery, workKeys, workShipPath: false, workRules: false }))
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
   const hrefs = (workDelivery: boolean) =>
@@ -4128,7 +4134,7 @@ describe("How you ship (WORK_SHIP_PATH_ENABLED, Work task 63)", () => {
   });
 
   it("has its section after Delivery, before Check it worked", () => {
-    const ids = elements(HELP_BODIES.work!({ ...props, workShipPath: true }))
+    const ids = elements(HELP_BODIES.work!({ ...props, workShipPath: true, workRules: false }))
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
     expect(ids.slice(ids.indexOf("delivery"), ids.indexOf("check") + 1)).toEqual(["delivery", "how-you-ship", "check"]);
@@ -4137,5 +4143,74 @@ describe("How you ship (WORK_SHIP_PATH_ENABLED, Work task 63)", () => {
   it("follows what the How to drawer is told", () => {
     expect(drawerBodyProps({ workShipPath: true } as never).workShipPath).toBe(true);
     expect(drawerBodyProps(null as never).workShipPath).toBe(false);
+  });
+});
+
+describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () => {
+  const props = { work: true, workKeys: true };
+  const md = (slug: string, over: HelpBodyProps) => docToMarkdown(HELP_BODIES[slug]!({ ...props, ...over }), "https://app.example.com");
+  const ACTS = "Push once the checks pass, without asking.";
+
+  it("says what the card shows, who decides, what a rule never lifts and what agents read, only with the switch on", () => {
+    const words: Record<string, string[]> = {
+      work: [
+        `**${RULES_COPY.title}**, above Today`,
+        `"${foldedWords(2, 9)}"`,
+        RULES_COPY.optional,
+        RULES_COPY.member,
+        `"${RULES_COPY.dropped}"`,
+        `up to ${RULE_LIMITS.kept} rules, and up to ${RULE_LIMITS.waiting} wait`,
+        `${RULE_LIMITS.chars} characters`,
+        `"${ACTS}"`,
+        `"${confirmLine(actNames(ACTS))}"`,
+        RULES_COPY.limitsStay,
+        `"${RULE_NOTE}"`,
+        `"${RULES_UNREAD_AGENT}"`,
+        RULES_COPY.unread,
+        ...Object.entries(WORK_MESSAGES).filter(([code]) => /^rules?_/.test(code) && code !== "rule_confirm").map(([, message]) => message),
+      ],
+      "work-keys": [KEY_CAN_RULES_WORDS.write, KEY_CAN_RULES_WORDS.never, "`suggest_rule`", `"${OFFER_SAYS.suggested}"`, "20 suggested a day a key", KEY_CALL_MESSAGES.rules_waiting, KEY_CALL_MESSAGES.rules_full_key],
+      "review-and-approvals": [`**${RULES_COPY.title}**`, "No agent reads one until you keep it"],
+      "connect-an-ai-app": [KEY_CAN_RULES_WORDS.write],
+    };
+    for (const [slug, quotes] of Object.entries(words)) {
+      const [on, off] = [md(slug, { workRules: true }), md(slug, { workRules: false })];
+      for (const q of quotes) {
+        expect(on, slug).toContain(q);
+        expect(off, slug).not.toContain(q);
+      }
+      for (const line of on.split("\n").filter((l) => !off.includes(l))) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+    }
+  });
+
+  it("asks once more about a rule the code reads as letting agents act", () => {
+    expect(letsAgentsAct(ACTS, false)).toBe(true);
+    expect(letsAgentsAct("Write plans on a page.", false)).toBe(false);
+  });
+
+  it("isn't there without Work keys, whose agents read them", () => {
+    for (const slug of ["work", "review-and-approvals"]) expect(md(slug, { workRules: true, workKeys: false }), slug).not.toContain(RULES_COPY.title);
+  });
+
+  it("has its section after How you ship, before Check it worked", () => {
+    const ids = elements(HELP_BODIES.work!({ ...props, workShipPath: true, workRules: true }))
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+    expect(ids.slice(ids.indexOf("how-you-ship"), ids.indexOf("check") + 1)).toEqual(["how-you-ship", "rules", "check"]);
+  });
+
+  it("follows Drafts from Vizzy on Review and approvals, as Review draws it", () => {
+    const text = md("review-and-approvals", { workRules: true, assetTranslations: true });
+    const at = [REVIEW_SECTIONS.agent_draft.title, REVIEW_SECTIONS.work_rules.title, REVIEW_SECTIONS.translation_check.title].map((t) => text.indexOf(`**${t}**: `));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workRules: true } as never).workRules).toBe(true);
+    expect(drawerBodyProps(null as never).workRules).toBe(false);
   });
 });

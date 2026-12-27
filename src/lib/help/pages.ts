@@ -198,6 +198,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workSignals?: boolean;
   /** Work learns how each repo ships and shows it on the Log (isWorkShipPathEnabled(), a server switch, from the shell too). */
   workShipPath?: boolean;
+  /** Rules a brand keeps for its coding agents, on Work's Log (isWorkRulesEnabled(), a server switch, from the shell too). */
+  workRules?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */

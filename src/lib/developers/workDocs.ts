@@ -1,4 +1,5 @@
 import { GATE_STATES, nextWords, type Gate, type GateState, type PlanLinkState } from "@/lib/work/buildGate";
+import { isWorkRulesEnabled } from "@/lib/work/flags";
 import type { KeyReadTool } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import type { RemovedKind } from "@/lib/work/sessions/scan";
@@ -157,7 +158,7 @@ const EXAMPLES: Record<GateState, Gate> = {
 /** What `next` says in each state of the build gate, in the gate's own order and words. */
 export function nextExamples(): Array<{ state: GateState; words: string }> {
   const name = (id: string) => (id === NINA ? "Nina" : "A person");
-  return GATE_STATES.map((state) => ({ state, words: nextWords(EXAMPLES[state], { name, timeZone: "Europe/London" }) }));
+  return GATE_STATES.map((state) => ({ state, words: nextWords(EXAMPLES[state], { name, timeZone: "Europe/London", rules: isWorkRulesEnabled() }) }));
 }
 
 // --- Errors ------------------------------------------------------------------------------------
@@ -230,6 +231,18 @@ export const WORK_TOOL_ERRORS: readonly WorkErrorRow[] = [
   workError("transcript_forbidden", 403),
   workError("transcript_none", 404),
   gateError("transcript_reads_limited", 429),
+];
+
+/** What suggest_rule answers when it refuses, only while a brand can keep rules for its coding agents (WORK_RULES_ENABLED). */
+export const WORK_RULE_ERRORS: readonly WorkErrorRow[] = [
+  gateError("rules_full_key", 429, "mcp"),
+  gateError("rules_waiting", 409, "mcp"),
+  { ...workError("rule_shape", 400), where: "mcp" },
+  { ...workError("rule_hidden", 400), where: "mcp" },
+  { ...workError("rule_contact", 400), where: "mcp" },
+  { ...workError("rule_secret", 400), where: "mcp" },
+  { ...workError("rule_name", 400), where: "mcp" },
+  { ...workError("rule_names_unread", 409), where: "mcp" },
 ];
 
 /** What each HTTP status a key's call answers means, for the OpenAPI spec. */

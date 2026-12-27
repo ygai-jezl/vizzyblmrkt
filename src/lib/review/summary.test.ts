@@ -917,8 +917,9 @@ describe("the choices each Review section shows", () => {
     }
     // From your coding agents holds an outside coding agent's requests through a person's Work key
     // (and their keys about to expire), not a choice YouGrow made.
+    // A rule for coding agents that waits is words an outside coding agent offered.
     // A skill waiting for an admin is words a person wrote. A publisher whose feed can't be read is health too. A page report is something a visitor sent.
-    expect(none.sort()).toEqual(["brand_skill", "connection", "data_source", "failed_post", "page_report", "publisher_news", "work_agent"]);
+    expect(none.sort()).toEqual(["brand_skill", "connection", "data_source", "failed_post", "page_report", "publisher_news", "work_agent", "work_rules"]);
     // Sections whose rows come from more than one choice name each one.
     expect(REVIEW_SECTIONS.content_refresh.from).toEqual(["blog_refresh", "refresh_due", "freshness_clock"]);
     expect(REVIEW_SECTIONS.next_article.from).toEqual(["next_up", "autopilot", "judge", "seen_notes"]);
@@ -1336,7 +1337,7 @@ describe("Work and the board's follow-ups together (WORK_ENABLED and RAISE_FOLLO
       expect(items.filter((i) => i.followUp).map((i) => i.kind)).toEqual(["raise_followup"]);
       expect(items.filter((i) => i.work).map((i) => i.kind).sort()).toEqual(["work_check", "work_ready", "work_suggestion"]);
     }
-    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_agent", "work_ready", "work_suggestion", "work_retro", "raise_followup"]);
+    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_agent", "work_ready", "work_suggestion", "work_retro", "work_rules", "raise_followup"]);
     expect(await countReview(nina, { lifecycle: false, now: 1_000 }, db)).toBe(4);
     expect(await countReview(theo, { lifecycle: false, now: 1_000 }, db)).toBe(4);
   });

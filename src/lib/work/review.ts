@@ -11,7 +11,7 @@ import { LOOPS_SECTION_HREF } from "./retroView";
 import { namesFor } from "./agentApi";
 import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
 import { chatChoiceOf, decisionDraftHref, type DecisionDraft } from "./draft";
-import { isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
+import { isWorkKeysEnabled, isWorkRulesEnabled, isWorkSignalsEnabled } from "./flags";
 import { keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isLiveWorkKey, isSignInConnection, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
 import { antigravityHookLine, hookAlertDetail, hookAlertTitle, hookUpdateLine } from "./sessions/transcriptWords";
@@ -52,6 +52,9 @@ import {
   type RetroSuggestion,
   type SuggestedTask,
 } from "./suggestion";
+import { REVIEW_IDS } from "@/lib/review/ids";
+import { rulesWaiting } from "./rules/service";
+import { RULES_HREF, rulesWaitingTitle } from "./rules/words";
 import { SET_BY_MEASURE, WORK_LIMITS, type PlanStep, type WorkPlan, type WorkTask } from "./types";
 import { dayOf } from "./words";
 
@@ -75,6 +78,10 @@ import { dayOf } from "./words";
  * From the weekly retro (work_retro, LOOPS_RETRO_ENABLED, learning loops step 6) holds the retro's
  * open cards in the session brand, for the people LOOPS_OPERATOR_EMAILS names only, as a person:
  * everyone else's Review, and its count, never reads them.
+ *
+ * Rules for your coding agents (work_rules, WORK_RULES_ENABLED, Work task 68) is one row that links
+ * to the card on Work's Log while a rule waits, for the people who may keep one: the brand's admins
+ * and its organisation's owners. The rules themselves are listed on that card only.
  *
  * The builders are pure; workReviewItems reads. Every read is soft: a region or a source that
  * doesn't answer leaves its rows out and never fails Review. A due measure's check is counted once,
@@ -513,8 +520,16 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
   const agentItems = keysOn ? await soft("coding agents", codingAgentItems(ctx, scope, { open: ready.open, multiBrand }, deps), [] as ReviewItem[]) : [];
   // From the weekly retro (LOOPS_RETRO_ENABLED): operators only.
   const retro = await soft("retro cards", retroItems(ctx, scope, deps), [] as ReviewItem[]);
+  // Rules for the brand's coding agents that wait (WORK_RULES_ENABLED): one row, for those who may keep one.
+  const rules = isWorkRulesEnabled() && scope.canDelete ? rulesWaitingItem(await soft("rules", rulesWaiting(ctx, deps.regionDb?.(ctx.region)), 0)) : null;
 
-  return [...checkItems, ...agentItems, ...readyItems, ...suggestionItems, ...retro].filter((i): i is ReviewItem => i !== null);
+  return [...checkItems, ...agentItems, ...readyItems, ...suggestionItems, ...retro, rules].filter((i): i is ReviewItem => i !== null);
+}
+
+/** The rules for the brand's coding agents that wait, as one row that opens the card on Work's Log. Pure. */
+export function rulesWaitingItem(waiting: number): ReviewItem | null {
+  if (!waiting) return null;
+  return { id: REVIEW_IDS.workRules, kind: "work_rules", title: rulesWaitingTitle(waiting), detail: "Keep, edit or drop each one on Work's Log", href: RULES_HREF, action: "Read them" };
 }
 
 /** From your coding agents, in its order: plans asked, decisions drafted, tasks suggested, then the person's own keys: a hook to update, then keys about to expire. */

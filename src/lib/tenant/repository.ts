@@ -57,6 +57,7 @@ import type { BrandMapStoredRecord } from "@/lib/types/brandMapRecords";
 import type { BrandAuthor } from "@/lib/types/brandAuthor";
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { BrandSkill, BrandSkillUse, BrandSkillVersion } from "@/lib/types/brandSkill";
+import type { WorkRule } from "@/lib/work/rules/types";
 import type { SiteKey } from "@/lib/types/siteKey";
 import type { PageKey } from "@/lib/types/pageKey";
 import type { TestSignup } from "@/lib/types/testSignup";
@@ -689,6 +690,8 @@ export interface TenantRepositories {
   brandSkillVersions: TenantCollection<BrandSkillVersion>;
   /** Which skills an answer used, with no end date (src/lib/brandSkills/uses.ts). */
   brandSkillUses: TenantCollection<BrandSkillUse>;
+  /** Rules for the brand's coding agents (WORK_RULES_ENABLED, src/lib/work/rules/service.ts). Read here, written only through workRules.ts. */
+  workRules: TenantCollection<WorkRule>;
   /** A launch's site key, one per launch by launch id (src/lib/waitlist/siteKeys.ts). */
   siteKeys: TenantCollection<SiteKey>;
   /** A launch's page key, one per launch by launch id (SITES_PAGE_KEYS_ENABLED, src/lib/sites/pageKeys.ts). */
@@ -965,6 +968,8 @@ export function forTenant(
     brandSkills: new TenantCollection<BrandSkill>(regionalDb, "brand_skills", t),
     brandSkillVersions: new TenantCollection<BrandSkillVersion>(regionalDb, "brand_skill_versions", t),
     brandSkillUses: new TenantCollection<BrandSkillUse>(regionalDb, "brand_skill_uses", t),
+    // How a brand's own team wants its coding agents to work, no end-user PII → regional DB, like its skills.
+    workRules: new TenantCollection<WorkRule>(regionalDb, "work_rules", t),
     // A launch's site key (a sealed secret, no end-user PII) sits with its launch → regional DB.
     // The control-plane `launch_keys` lookup lives in src/lib/tenant/launchKeys.ts.
     // The control-plane `page_keys` lookup lives in src/lib/tenant/pageKeys.ts.

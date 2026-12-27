@@ -33,7 +33,7 @@ import { countsFor } from "@/lib/loops/count";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { keepPick, pickHash } from "@/lib/loops/picks/keep";
-import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkRulesEnabled, isWorkSignalsEnabled } from "./flags";
 import { kindBrandOf } from "./kindHabits";
 import { deliverySummary, type DeliverySummary } from "./delivery/view";
 import type { Region } from "@/lib/types/tenant";
@@ -631,7 +631,7 @@ export async function readTaskPage(scope: WorkScope, ref: number, deps: WorkDeps
     plans: outsidePlans(planLinks),
     planLinks,
     gate,
-    next: gate ? nextWords(gate, { name: (id) => (Object.hasOwn(names, id) ? names[id]! : "A former team member"), timeZone, merged }) : null,
+    next: gate ? nextWords(gate, { name: (id) => (Object.hasOwn(names, id) ? names[id]! : "A former team member"), timeZone, merged, rules: isWorkRulesEnabled() }) : null,
     checkLine: checkLineOf(scope, task),
     timeZone,
     names,

@@ -6,7 +6,10 @@ import { adminDoorNote, doorPathShape, mayNote } from "./adminDoor";
 const ask = (method: string, pathname: string, headers: Record<string, string> = {}) => adminDoorNote({ method, pathname, header: (n) => headers[n] ?? null });
 const from = (site: string, mode: string, dest: string) => ({ "sec-fetch-site": site, "sec-fetch-mode": mode, "sec-fetch-dest": dest });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 describe("the second lock on the admin", () => {
   it("lets the app's own pages, typed addresses and callers with no such header pass", () => {
@@ -25,7 +28,7 @@ describe("the second lock on the admin", () => {
     }
   });
 
-  it("notes a read, a change or a frame asked for from another address, one under the same domain included", () => {
+  it("names a read, a change or a frame asked for from another address, one under the same domain included", () => {
     for (const site of ["same-site", "cross-site"]) {
       expect(ask("GET", "/api/admin/signups", from(site, "cors", "empty"))).toMatchObject({ site, mode: "cors" });
       expect(ask("GET", "/api/admin/signups", from(site, "no-cors", "script"))).not.toBeNull();
@@ -56,16 +59,41 @@ describe("the second lock on the admin", () => {
     expect(ask("GET", "/api/admin/x", { "sec-fetch-site": "Someone's name", "sec-fetch-mode": "<b>" })).toMatchObject({ site: "other", mode: "other" });
   });
 
-  it("only takes notes: the request still goes through, with one line and no address in it", () => {
+  it("refuses it before any route runs, with one line and no address in it", async () => {
     const line = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const res = middleware(new NextRequest("https://app.example.com/api/admin/people/pu_secret9?q=jo", { method: "POST", headers: from("same-site", "cors", "empty") }));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("x-middleware-next")).toBeNull();
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ error: "cross_site_forbidden" });
     expect(line).toHaveBeenCalledTimes(1);
     const said = String(line.mock.calls[0]![0]);
-    expect(JSON.parse(said)).toMatchObject({ event: "admin_door_note", path: "/api/admin/people/:id", method: "POST", site: "same-site" });
+    expect(JSON.parse(said)).toMatchObject({ event: "admin_door_note", refused: true, path: "/api/admin/people/:id", method: "POST", site: "same-site" });
     expect(said).not.toMatch(/pu_secret9|q=jo/);
-    middleware(new NextRequest("https://app.example.com/api/admin/people", { headers: from("same-origin", "cors", "empty") }));
-    expect(line).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the app's own requests, links followed in a tab and the public parts through", () => {
+    const line = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const passes = (path: string, method: string, headers: Record<string, string>) => middleware(new NextRequest(`https://app.example.com${path}`, { method, headers })).headers.get("x-middleware-next");
+    expect(passes("/api/admin/people", "POST", from("same-origin", "cors", "empty"))).toBe("1");
+    expect(passes("/api/auth/session", "POST", from("same-origin", "cors", "empty"))).toBe("1");
+    expect(passes("/api/admin/connectors/callback?code=x", "GET", from("cross-site", "navigate", "document"))).toBe("1");
+    expect(passes("/admin/home", "GET", from("same-site", "navigate", "document"))).toBe("1");
+    expect(passes("/api/waitlist/c1/signup", "POST", from("same-site", "cors", "empty"))).toBe("1");
+    expect(passes("/api/admin/people", "POST", {})).toBe("1");
+    expect(line).not.toHaveBeenCalled();
+  });
+
+  it("goes back to notes with one setting, and only the exact word does it", () => {
+    const line = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const ask = () => middleware(new NextRequest("https://app.example.com/api/admin/people", { method: "POST", headers: from("same-site", "cors", "empty") }));
+    vi.stubEnv("ADMIN_DOOR_MODE", "notes");
+    expect(ask().headers.get("x-middleware-next")).toBe("1");
+    expect(JSON.parse(String(line.mock.calls[0]![0]))).toMatchObject({ event: "admin_door_note", refused: false });
+    for (const value of ["", "true", "Notes", "refuse"]) {
+      vi.stubEnv("ADMIN_DOOR_MODE", value);
+      expect(ask().status).toBe(403);
+    }
   });
 
   it("stops writing after 30 notes in a minute, and starts again the next", () => {

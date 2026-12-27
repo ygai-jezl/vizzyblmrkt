@@ -631,6 +631,13 @@ an address. When that entry is `other` (the visitor) on real traffic, set `TRUST
 it isn't 2, then `TRUSTED_CLIENT_IP_ENABLED` to `"true"`, and roll out. A CDN in front of your
 app adds its own hop: count it.
 
+**Requests for the admin from other addresses.** A page on another address, one under your own
+domain included, can't call the admin: the app answers 403 and logs
+`jsonPayload.event="admin_door_note"` with the area asked for, never whose page it was. Links in
+emails and the way back from signing in to another service still open. If something real is turned
+away, set `ADMIN_DOOR_MODE` to `"notes"` in your settings file and roll out: the lines keep
+coming and nothing is refused while you look into it.
+
 **Trying it on your laptop.** `npm run local` turns password sign-in on with the Auth emulator. No
 email is sent: the code is in the server log, `.local/local.log`, on a line that starts
 `[email:log]` with the subject `<code> is your YouGrow code`. Only addresses on the local admin

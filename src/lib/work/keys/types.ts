@@ -105,9 +105,9 @@ export const WORK_KEY_REVOKE_LABEL: Record<WorkKeyRevokeWhy, string> = {
 
 /**
  * The counters a key keeps for its day caps (plan section 5), reset on a new day. Logs,
- * suggestions, drafts and plans are the write tools'; sessions and notes are coding sessions'.
+ * suggestions, drafts, plans and rules are the write tools'; sessions and notes are coding sessions'.
  */
-export const WORK_KEY_DAY_COUNTERS = ["logs", "suggestions", "drafts", "plans", "sessions", "notes"] as const;
+export const WORK_KEY_DAY_COUNTERS = ["logs", "suggestions", "drafts", "plans", "sessions", "notes", "rules"] as const;
 export type WorkKeyDayCounter = (typeof WORK_KEY_DAY_COUNTERS)[number];
 
 export const WORK_KEY_LIMITS = {
@@ -118,7 +118,7 @@ export const WORK_KEY_LIMITS = {
   /** Live keys in an organisation. */
   livePerOrganisation: 50,
   /** A key's day caps (plan section 5), each counted on the key's own record. */
-  day: { logs: 100, suggestions: 20, drafts: 20, plans: 40, sessions: 30, notes: 50 } satisfies Record<WorkKeyDayCounter, number>,
+  day: { logs: 100, suggestions: 20, drafts: 20, plans: 40, sessions: 30, notes: 50, rules: 20 } satisfies Record<WorkKeyDayCounter, number>,
   /** Making a key needs a sign in this recent (decision 6). */
   freshSignInMs: 10 * 60_000,
   /** When this little is left, a key is about to expire (decision 4). */
@@ -177,6 +177,8 @@ export const WorkKeyDaySchema = z.object({
   plans: Count,
   sessions: Count,
   notes: Count,
+  /** Rules offered today (Work task 68). Missing reads as 0. */
+  rules: z.number().int().min(0).optional(),
   /** Transcript bytes kept today, gzipped (a key keeps at most 1 GB a day). Missing reads as 0. */
   transcriptBytes: z.number().int().min(0).optional(),
 });

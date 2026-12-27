@@ -626,9 +626,11 @@ describe("the gates people keep", () => {
     ask_plan_approval: { ref: 1, step: "plan" },
     link_pull_request: { ref: 1, repo: REPO, number: 9 },
     draft_decision: { ref: 1, question: "Which?", options: ["A", "B"] },
+    suggest_rule: { words: "Write plans on a page.", acts_without_asking: false },
   };
 
   it.each(KEY_TOOLS.flatMap((x) => FORBIDDEN.map(([what, extra]) => [`${x.name} with ${what}`, x.name, extra] as const)))("%s is refused and changes nothing", async (_name, toolName, extra) => {
+    vi.stubEnv("WORK_RULES_ENABLED", "true");
     const call = await keyCall(w, PEOPLE.nina);
     const before = await getWorkTask(ORG, t.id, "us", w.deps);
     const r = await run(call, toolName, { ...VALID[toolName], ref: t.ref, ...extra });
@@ -639,7 +641,7 @@ describe("the gates people keep", () => {
 
   it("has no tool for any of them", async () => {
     const call = await keyCall(w, PEOPLE.nina);
-    for (const name of ["set_must_have", "set_status", "close_task", "approve_plan", "choose_decision", "mark_check", "delete_task", "import_tasks", "tick_agent_can_build", "add_loop_line", "edit_task", "merge", "deploy"]) {
+    for (const name of ["set_must_have", "set_status", "close_task", "approve_plan", "choose_decision", "mark_check", "delete_task", "import_tasks", "tick_agent_can_build", "add_loop_line", "edit_task", "merge", "deploy", "keep_rule", "edit_rule", "drop_rule"]) {
       expect(await run(call, name, { ref: t.ref })).toBeNull();
     }
   });

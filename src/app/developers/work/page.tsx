@@ -11,7 +11,7 @@ import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
-import { KEY_TOOLS } from "@/lib/work/keyTools";
+import { keyToolsNow } from "@/lib/work/keyTools";
 import { connectLines, KEY_VARIABLE, keyBlock, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_CALL_LIMITS as LIMITS, WORK_KEY_EXPIRY_DAYS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
 import { WORK_KEY_LENGTH } from "@/lib/work/keys/token";
@@ -33,8 +33,9 @@ export default function WorkDocs() {
   const claude = connectLines("claude_code", urls);
   const cursor = connectLines("cursor", urls);
   const script = connectLines("script", urls);
-  const reads = KEY_TOOLS.filter((t) => t.kind === "read");
-  const writes = KEY_TOOLS.filter((t) => t.kind === "write");
+  const tools = keyToolsNow();
+  const reads = tools.filter((t) => t.kind === "read");
+  const writes = tools.filter((t) => t.kind === "write");
   const auth = `-H "Authorization: Bearer $${KEY_VARIABLE}"`;
   const day = WORK_KEY_LIMITS.day;
   const errorRow = (e: (typeof WORK_GATE_ERRORS)[number]): [string, string, string] => [e.code, String(e.status), e.where === "mcp" ? `${e.message} (MCP only)` : e.message];
@@ -124,7 +125,7 @@ export default function WorkDocs() {
       </P>
       <Fields
         head={["Tool", "Kind", "What it does"]}
-        rows={KEY_TOOLS.map((t) => [t.name, t.kind === "read" ? "read" : "write", t.description])}
+        rows={tools.map((t) => [t.name, t.kind === "read" ? "read" : "write", t.description])}
       />
       <UL>
         <li>

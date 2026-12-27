@@ -60,6 +60,16 @@ export function ruleAbout(rule: Pick<WorkRule, "state" | "keyId" | "offeredAt" |
   return `Kept on ${dayOf(rule.kept.at, o.timeZone)} by ${whoInline({ kind: "person", id: rule.kept.by }, o.me, o.names)}. Offered by ${from}.`;
 }
 
+/** What an agent hears about a rule it suggested: that it waits, or that the brand has decided on it already. */
+export const OFFER_SAYS = {
+  suggested: "Suggested. It waits on Work's Log until an admin or an owner keeps, edits or drops it. It isn't your team's rule until then.",
+  acts: "It carries the label Lets agents act without asking, so whoever keeps it confirms that first.",
+  waiting: "That rule is waiting on Work's Log already.",
+  kept: "Your team keeps that rule already, so follow it.",
+  dropped: "Someone dropped that rule, so don't suggest it again, and don't reword it to suggest it again.",
+  in_repo: "That rule is in the repo's own guide already.",
+} as const;
+
 /** The card on Work's Log. */
 export const RULES_HREF = "/admin/work/log#rules";
 

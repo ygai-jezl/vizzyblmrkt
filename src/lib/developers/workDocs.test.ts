@@ -5,7 +5,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MCP_SERVER_VERSIONS } from "@/lib/connectors/mcp/server";
 import { GATE_STATES } from "@/lib/work/buildGate";
 import { AGENT_STEPS, SESSION_STEPS, SESSION_STEPS_INTRO } from "@/lib/work/agentGuide";
-import { inputSchemaOf, KEY_READ_TOOLS, KEY_TOOLS } from "@/lib/work/keyTools";
+import { inputSchemaOf, KEY_READ_TOOLS, KEY_TOOLS, keyToolsNow } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES, KEY_NOTE, KEY_NOTE_DELIVERY, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { invalidInput, refuse } from "@/lib/work/result";
 import { WORK_MESSAGES, type WorkRefusal } from "@/lib/work/words";
@@ -153,7 +153,7 @@ describe("/developers/work (WORK_KEYS_ENABLED)", () => {
   it("documents every tool, every read, every error, the generic steps and the skill", async () => {
     const { pageMarkdown } = await load(true);
     const md = pageMarkdown("work", ORIGIN)!;
-    for (const t of KEY_TOOLS) expect(md, t.name).toContain(`| \`${t.name}\` | \`${t.kind}\` | ${t.description} |`);
+    for (const t of keyToolsNow()) expect(md, t.name).toContain(`| \`${t.name}\` | \`${t.kind}\` | ${t.description} |`);
     for (const r of WORK_REST_READS) expect(md, r.path).toContain(`| \`GET ${r.path}\` | \`${r.tool}\` |`);
     for (const e of [...WORK_GATE_ERRORS, ...WORK_TOOL_ERRORS]) expect(md, e.code).toContain(`| \`${e.code}\` | \`${e.status}\` | ${e.message}`);
     AGENT_STEPS.forEach((s, i) => expect(md, s.name).toContain(`${i + 1}. **${s.name}.** ${s.text}`));

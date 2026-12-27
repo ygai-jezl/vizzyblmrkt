@@ -194,34 +194,34 @@ export async function undoDrop(scope: WorkScope, id: string, o: { rev: string },
 
 // --- What a coding agent does ----------------------------------------------------------------------
 
-/** What an offered rule is: new and now waiting, or one the brand has already. */
-export type Offered = "suggested" | "waiting" | "kept" | "dropped" | "in_repo" | "full";
-const HAS: Record<WorkRule["state"], Offered> = { suggested: "waiting", kept: "kept", dropped: "dropped", in_repo: "in_repo" };
+/** What the brand has done with a rule offered before. */
+export type Known = "waiting" | "kept" | "dropped" | "in_repo";
+const HAS: Record<WorkRule["state"], Known> = { suggested: "waiting", kept: "kept", dropped: "dropped", in_repo: "in_repo" };
 
 /**
  * Whether a coding agent's rule is new here, before anything is written: its words are checked, then
  * looked for among the brand's rules by the words they have now and by the words they were first
  * offered in. `full`: 20 wait already.
  */
-export async function checkOffer(scope: WorkScope, words: string, deps: WorkDeps = {}): Promise<WorkResult<{ has: Exclude<Offered, "suggested"> | null }>> {
+export async function checkOffer(scope: WorkScope, words: string, deps: WorkDeps = {}): Promise<WorkResult<{ has: Known | "full" | null }>> {
   const bad = await refusedWords(scope, words, deps);
   if (bad) return bad;
   // A dropped rule counts too, by the words a person left it in: no one is asked about it again.
   const same = await ruleWith(scope, words, ["kept", "suggested", "in_repo", "dropped"], deps);
-  if (same) return ok({ has: HAS[same.state] as Exclude<Offered, "suggested"> });
+  if (same) return ok({ has: HAS[same.state] });
   const before = await changeWorkRule(scope.ctx, workRuleId(scope.ctx.tenantId, words), (r) => ({ result: r?.state ?? null }), db(scope, deps));
-  if (before) return ok({ has: HAS[before] as Exclude<Offered, "suggested"> });
+  if (before) return ok({ has: HAS[before] });
   const waiting = await listWorkRules(scope.ctx, "suggested", db(scope, deps));
   return ok({ has: waiting.length >= RULE_LIMITS.waiting ? "full" : null });
 }
 
 /** Keep a checked offer as a waiting rule. No agent reads it until a person keeps it. */
-export async function offerRule(scope: WorkScope, o: { words: string; acts: boolean }, deps: WorkDeps = {}): Promise<{ offered: Offered; acts: boolean }> {
+export async function offerRule(scope: WorkScope, o: { words: string; acts: boolean }, deps: WorkDeps = {}): Promise<{ offered: "suggested" | Known; acts: boolean }> {
   const at = nowOf(deps).toISOString();
   const actor = scope.actor.kind === "coding_agent" ? scope.actor : null;
   const words = o.words.trim();
   const acts = letsAgentsAct(words, o.acts);
-  return changeWorkRule<{ offered: Offered; acts: boolean }>(
+  return changeWorkRule<{ offered: "suggested" | Known; acts: boolean }>(
     scope.ctx,
     workRuleId(scope.ctx.tenantId, words),
     (r) =>

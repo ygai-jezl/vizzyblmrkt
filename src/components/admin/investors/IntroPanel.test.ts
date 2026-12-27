@@ -389,7 +389,7 @@ describe("a follow-up", () => {
     expect(sent.at(-1)!.body).not.toHaveProperty("news");
   });
 
-  it("isn't offered with the switch off, to someone who passed, or while Route in names someone", async () => {
+  it("isn't offered when the page says no follow-ups (switch off, passed, money in), or while Route in names someone", async () => {
     for (const c of [{ ...WROTE, followUps: false }, { ...WROTE, routeIn: "Sam Rivera" }]) {
       await open(c);
       expect(button(INTRO_WORDS.draftFollowUp)).toBeUndefined();
@@ -408,6 +408,9 @@ describe("a follow-up", () => {
     await open({ ...WROTE, sent: [{ ...went("linkedin"), first: false }, asked] });
     expect(button(INTRO_WORDS.draftFollowUp)).toBeTruthy();
     expect(host.textContent!.split(INTRO_WORDS.toIntroducer)).toHaveLength(2);
+    // The list calls the one that went to them their first message, and the other neither.
+    const rows = [...host.querySelectorAll("li summary")].map((x) => x.textContent!);
+    expect(rows.map((t) => [t.startsWith(`${INTRO_WORDS.firstMessage}: `), t.startsWith(`${INTRO_WORDS.followUp}: `)])).toEqual([[true, false], [false, false]]);
     // Off, the list reads as it did.
     await open({ ...WROTE, followUps: false, sent: [asked] });
     expect(host.textContent).not.toContain(INTRO_WORDS.toIntroducer);

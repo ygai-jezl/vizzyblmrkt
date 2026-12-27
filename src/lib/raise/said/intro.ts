@@ -25,7 +25,7 @@ import { currencyOf, figuresOf } from "./figures";
 import { canBeTheirFirm } from "./theirFirm";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
 import { isFollowUpDraftsEnabled, isIntroLearningOn, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
-import { FOLLOW_UP_PROMPT, followUpFacts, followUpFigures, followUpProblem, followUpPrompt, followUpRoom, followUpStage, followUpWords, plainFollowUp } from "./followUp";
+import { FOLLOW_UP_PROMPT, followUpFacts, followUpFigures, followUpProblem, followUpPrompt, followUpRoom, followUpWords, plainFollowUp, stillWaiting } from "./followUp";
 import { keepOffered, newDraftId } from "./kept";
 import { numbersFrom, numbersOn } from "./oldNumbers";
 import { FOLLOW_UP_NEWS_MAX, PRIVACY_LINE, typedAtFirm } from "./words";
@@ -165,8 +165,8 @@ export function introProblem(d: { subject: string; body: string }, f: IntroFacts
 export function fitNote(body: string, privacy: string | null, max: number = LINKEDIN_NOTE_MAX): string {
   const room = max - (privacy ? privacy.length + 2 : 0);
   if (body.length <= room) return body;
-  // A sentence ends where a space follows, so "£14.2k" is never cut at its point.
-  const sentences = body.match(/[^]+?(?:[.!?]+(?=\s|$)\s*|$)/g) ?? [body];
+  // A sentence ends where a space follows, after any closing quote, so "£14.2k" is never cut at its point.
+  const sentences = body.match(/[^]+?(?:[.!?]+["'\u201d\u2019)]*(?=\s|$)\s*|$)/g) ?? [body];
   let out = "";
   for (const s of sentences) {
     if ((out + s).trim().length > room) break;
@@ -226,7 +226,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   // The privacy line is for an investor who didn't give you their details: never on a note to an introducer.
   const privacyLine = privacy && !routeIn ? PRIVACY_LINE(facts.brand, typedAtFirm(person.addedBy as Contact["addedBy"])) : null;
 
-  const follow = followUp ? await followUpFacts(ctx, personId, { contact: person as Pick<Contact, "raiseIntro" | "raiseMessages">, doc, news: str(body.data.news).replace(/\s+/g, " "), stage: followUpStage(stage, !!stageId), timeZone: tenant?.timeZone }, deps) : null;
+  const follow = followUp ? await followUpFacts(ctx, personId, { contact: person as Pick<Contact, "raiseIntro" | "raiseMessages" | "firstName">, doc, news: str(body.data.news).replace(/\s+/g, " "), waiting: stillWaiting(stage, !!stageId), timeZone: tenant?.timeZone }, deps) : null;
   if (followUp && !follow) return { status: 409, body: { error: "nothing_sent" } };
 
   let words: { subject: string; body: string } | null = null;
@@ -259,19 +259,22 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     schema: { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"] },
     timeoutMs: INTRO_TIMEOUT_MS,
     temperature: 0.5,
-    usage: aiUsage(ctx, follow ? "raise_follow_up" : "raise_intro", { db: deps.db, tenant }),
+    usage: follow ? aiUsage(ctx, "raise_follow_up", { db: deps.db, tenant }) : aiUsage(ctx, "raise_intro", { db: deps.db, tenant }),
   }).catch(() => null);
   const parsed = answer ? (parseFirstJson(answer) as { subject?: unknown; body?: unknown } | null) : null;
   if (parsed && str(parsed.body)) {
-    const draft = { subject: clip(str(parsed.subject), L.subject), body: clip(str(parsed.body), L.body) };
+    const whole = clip(str(parsed.body), L.body);
+    // A follow-up is cut to fit before it is checked, so a cut never leaves an old figure without the new one after it.
+    const draft = { subject: clip(str(parsed.subject), L.subject), body: follow && channel === "linkedin" ? fitNote(whole, privacyLine, followUpRoom(follow)) : whole };
     const problem = follow
-      ? (followUpProblem(draft, follow, facts) ?? introProblem({ subject: followUpWords(draft.subject, follow), body: followUpWords(draft.body, follow) }, facts, followUpFigures(follow, `${draft.subject}\n${draft.body}`)))
+      ? (followUpProblem(draft, follow, facts) ?? introProblem({ subject: followUpWords(draft.subject, follow), body: followUpWords(draft.body, follow) }, { ...facts, numbers: [] }, followUpFigures(follow, `${draft.subject}\n${draft.body}`)))
       : introProblem(draft, facts);
     if (!problem) words = draft;
   }
   const plain = follow ? plainFollowUp(follow, facts) : plainIntro(facts, channel);
   const out = words ?? plain;
-  const bodyText = channel === "linkedin" ? fitNote(out.body, privacyLine, follow ? followUpRoom(follow) : LINKEDIN_NOTE_MAX) : out.body;
+  // The plain follow-up is the founder's own news in full: over the limit, the panel says so and they choose what goes.
+  const bodyText = channel === "linkedin" && !follow ? fitNote(out.body, privacyLine) : out.body;
   // AI credits: a draft with the model's words counts once, like a deck draft; the plain one costs nothing.
   if (words) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
   const subject = channel === "email" ? out.subject || plain.subject : "";

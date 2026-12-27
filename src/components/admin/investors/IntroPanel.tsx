@@ -147,7 +147,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const startFrom = itsDeck && (!itsDeck.fund || isTheirs(itsDeck)) ? itsDeck : best;
   const full = draft ? withPrivacy(draft.body, draft.privacyLine) : "";
   // Once a message went to them, the next is a follow-up. Not while Route in names someone: nothing says who one kept before this went to.
-  const theirs = toThem(sent);
+  const theirs = toThem(sent, initial.firstName);
   const canFollow = initial.followUps && !warm && theirs.length > 0;
   const following = canFollow && !asIntro;
   // A follow-up on LinkedIn is a message, not a connection note, once something went to them there.
@@ -321,7 +321,10 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
 
   const count = full.length;
   // Messages to a person: their first message and the follow-ups since, or since when they were kept.
-  const summary = initial.history ? messageSummary(sent, complete) : null;
+  // With follow-ups on, a note that asked someone else for the intro is neither.
+  const counted = initial.followUps ? theirs : sent;
+  const summary = initial.history ? messageSummary(counted, complete) : null;
+  const orderOf = (s: SentMessageView) => (!counted.includes(s) ? null : s === counted[counted.length - 1] ? W.firstMessage : W.followUp);
   return (
     <section id="intro" aria-labelledby="intro-h" className="space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
       <h2 id="intro-h" className="text-sm font-semibold">
@@ -517,7 +520,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               <li key={s.id}>
                 <details>
                   <summary className="cursor-pointer text-xs text-neutral-600 dark:text-neutral-400">
-                    {initial.history && complete ? `${s.first ? W.firstMessage : W.followUp}: ` : null}
+                    {initial.history && complete && orderOf(s) ? `${orderOf(s)}: ` : null}
                     {W.sentOn(day(s.at), s.channel)}
                     {initial.followUps && s.toIntroducer ? `. ${W.toIntroducer}` : null}
                     {s.drafted && s.edited !== null ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}

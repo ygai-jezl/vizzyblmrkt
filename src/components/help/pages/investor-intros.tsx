@@ -185,7 +185,7 @@ export default function InvestorIntrosHelp({
           <Steps>
             <li>
               Under <strong>{INTRO_WORDS.news}</strong>, type what has happened since, such as &quot;Two shops started a trial
-              last week.&quot; Leave it empty and Vizzy uses a number that has changed on your deck since your last message, if one
+              last week.&quot; Leave it empty and Vizzy uses a number that has got better on your deck since your last message, if one
               has.
             </li>
             <li>
@@ -203,8 +203,9 @@ export default function InvestorIntrosHelp({
             <li>Vizzy reads your first and last message to them and how many you&apos;ve sent. From the second follow-up on, it makes it easy for them to say no.</li>
             <li>Once their Stage is past Contacted, or past Applied, it stops writing as if they haven&apos;t answered and offers a next step instead.</li>
             <li>
-              It never says they answered or read anything, and never makes up news. A number that changed counts only when you sent them
-              this same deck before. With nothing new, it says plainly that it&apos;s a follow-up.
+              It never says they answered or read anything, and never makes up news. A number counts only when you sent them this same
+              deck before and it got better over the same length of time. Tell them about one that got worse yourself. With nothing
+              new, it says plainly that it&apos;s a follow-up.
             </li>
             <li>
               {INTRO_WORDS.findEmail} opens a search in your own Gmail. YouGrow doesn&apos;t read your mailbox, so it can&apos;t tell when
@@ -212,7 +213,8 @@ export default function InvestorIntrosHelp({
             </li>
             <li>
               A message that asked someone else for the intro never counts as one to the investor. In the list it says &quot;
-              {INTRO_WORDS.toIntroducer}&quot;.
+              {INTRO_WORDS.toIntroducer}&quot;. A message kept before YouGrow noted this counts as one to the investor, unless it greets
+              someone else by name.
             </li>
             <li>
               While Route in names someone, the panel drafts the intro only, as it may not know who an older message went to. It drafts no

@@ -17,8 +17,8 @@ export interface MessageLike {
   drafted: boolean;
   edited: boolean | null;
   at: string;
-  /** Sent to whoever Route in named, asking for an intro, never to this person. */
-  toIntroducer?: true;
+  /** Sent to whoever Route in named, asking for an intro, never to this person. Absent when nothing says (one kept before this was). */
+  toIntroducer?: boolean;
 }
 
 /** One message as the panel lists it. */
@@ -34,14 +34,30 @@ export interface SentMessageView {
   at: string;
   /** Their first message: the oldest, when their history is whole. */
   first: boolean;
-  toIntroducer?: true;
+  toIntroducer?: boolean;
 }
 
 /** Whether a message kept its words. */
 export const hasWords = (m: Pick<MessageLike, "body">): boolean => m.body.trim().length > 0;
 
-/** The messages this person got themselves, which are the ones a follow-up is about: not a note asking someone else for the intro. */
-export const toThem = <T extends Pick<MessageLike, "toIntroducer">>(messages: readonly T[]): T[] => messages.filter((m) => !m.toIntroducer);
+/** A greeting that stops after a name: "Hi Dee,", "Dear Dee Moss:". Never "Hello, a line about us" or "Hi, Acme has". */
+const GREETING = /^\s*(?:[Hh]i|[Hh]ello|[Hh]ey|[Dd]ear|[Gg]ood (?:morning|afternoon|evening))\s+(\p{Lu}[\p{L}'\u2019]*)(?:\s+\p{Lu}[\p{L}'\u2019]*)?\s*(?:[,.!:;]|\n|$)/u;
+const NO_NAME = new Set(["there", "all", "both", "everyone", "team", "again", "mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir", "madam"]);
+
+/** The words greet someone other than this person, by name: "Hi Dee," to Jo. A short form ("Hi Jo," to Joanna) starts with the same letter. */
+function greetsAnother(body: string, firstName: string | null | undefined): boolean {
+  const hi = GREETING.exec(body)?.[1]?.toLowerCase();
+  const own = firstName?.trim().toLowerCase();
+  return !!hi && !!own && !NO_NAME.has(hi) && hi[0] !== own[0];
+}
+
+/**
+ * The messages this person got themselves, which are the ones a follow-up is about: not a note asking
+ * someone else for the intro. One kept before messages said who they went to is taken to be theirs,
+ * unless its own words greet someone else.
+ */
+export const toThem = <T extends Pick<MessageLike, "toIntroducer" | "body" | "privacyLine">>(messages: readonly T[], firstName: string | null | undefined): T[] =>
+  messages.filter((m) => !(m.toIntroducer ?? (!m.privacyLine && greetsAnother(m.body, firstName))));
 
 /** Whether a message kept went this way: an email to reply to, or a LinkedIn request they may have accepted. */
 export const wentBy = (messages: readonly Pick<MessageLike, "channel">[], channel: MessageChannel): boolean => messages.some((m) => m.channel === channel);
@@ -59,7 +75,7 @@ export function sentViews(newestFirst: readonly MessageLike[], complete: boolean
     edited: m.edited,
     at: m.at,
     first: complete && i === last,
-    ...(m.toIntroducer ? { toIntroducer: true as const } : {}),
+    ...(m.toIntroducer === undefined ? {} : { toIntroducer: m.toIntroducer }),
   }));
 }
 

@@ -11,7 +11,7 @@ import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
 import { isFollowUpDraftsEnabled, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
 import { readMessages, type MessageHistory } from "@/lib/raise/said/messages";
-import { hasWords } from "@/lib/raise/said/messageView";
+import { hasWords, toThem } from "@/lib/raise/said/messageView";
 import type { NumbersCheck } from "@/lib/raise/said/oldNumbers";
 import { draftNumbers } from "@/lib/raise/said/oldNumbersRead";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
@@ -105,7 +105,7 @@ export const VIZZY_INTROS_SENT = 5;
  * With RAISE_STALE_INTROS_ENABLED `numbers` is the draft checked against its deck as it is now: the
  * draft then says which of its figures are old (`oldNumbers`), or that they couldn't be checked.
  */
-export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string, history: MessageHistory | null = null, numbers: NumbersCheck | null = null) {
+export function vizzyIntros(contact: Pick<Contact, "raiseIntro" | "firstName">, scrub: (s: string) => string, history: MessageHistory | null = null, numbers: NumbersCheck | null = null) {
   if (!isRaiseIntroKeepEnabled()) return null;
   const { draft, sent } = keptOf(contact);
   const on = history !== null && isRaiseMessageHistoryEnabled();
@@ -130,17 +130,20 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
     : null;
   if (on) {
     const { messages, complete } = history;
+    // With follow-ups on, a note that asked someone else for the intro isn't their first message.
+    const theirs = isFollowUpDraftsEnabled() ? toThem(messages, contact.firstName) : messages;
     const oldest = messages[messages.length - 1];
+    const firstToThem = theirs[theirs.length - 1];
     return {
       draft: draftView,
-      sent: messages.slice(0, VIZZY_INTROS_SENT).map((m, i) => ({
+      sent: messages.slice(0, VIZZY_INTROS_SENT).map((m) => ({
         ...(hasWords(m) ? view(m) : { channel: m.channel, subject: null, text: null }),
         day: m.at.slice(0, 10),
-        first: complete && i === messages.length - 1,
+        first: complete && m === firstToThem,
         ...(m.toIntroducer && isFollowUpDraftsEnabled() ? { toIntroducer: true } : {}),
         changedVizzysDraft: m.drafted && m.edited !== null ? m.edited : null,
       })),
-      firstMessage: complete && oldest ? { day: oldest.at.slice(0, 10), channel: oldest.channel } : null,
+      firstMessage: complete && firstToThem ? { day: firstToThem.at.slice(0, 10), channel: firstToThem.channel } : null,
       keptSince: oldest ? oldest.at.slice(0, 10) : null,
       messagesKept: messages.length,
     };

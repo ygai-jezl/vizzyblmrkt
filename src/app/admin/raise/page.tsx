@@ -9,6 +9,8 @@ import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { loadOverview } from "@/lib/raise/updates/adminApi";
 import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { RaiseKitList } from "@/components/admin/raise-deck/RaiseKitList";
+import { RoomReadyCard } from "@/components/admin/raise-deck/RoomReadyCard";
+import { readRoomPath } from "@/lib/raise/ready/read";
 import { RaiseTabs } from "@/components/admin/raise-updates/RaiseTabs";
 import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
 import { FaqCard, type FaqRow } from "@/components/admin/raise-deck/FaqCard";
@@ -47,6 +49,8 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * RAISE_ROOM_VIZZY_ENABLED, Vizzy's suggestions wait under their items; with
  * RAISE_ROOM_STORY_ENABLED, Your story sits above them. With
  * RAISE_APPLICATIONS_ENABLED, an Applications tab (?tab=applications) holds application drafts.
+ * With RAISE_ROOM_PATH_ENABLED, the Decks tab starts with Get your room ready until the first private
+ * room link exists.
  * With RAISE_INTRO_LEARNING_ENABLED, the Decks tab shows what Vizzy learned from the team's intro
  * edits (#learned-intros), between Which looks land and Your FAQ.
  */
@@ -110,12 +114,15 @@ export default async function RaiseKitPage({ searchParams }: Props) {
       </div>
     );
   }
-  const [docs, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => []), canUseRaiseKit(ctx).catch(() => false)]);
+  const [read, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => null), canUseRaiseKit(ctx).catch(() => false)]);
+  const docs = read ?? [];
   const canMake = ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks;
-  const evidence = canMake ? await newDeckEvidence(ctx) : null;
+  // RAISE_ROOM_PATH_ENABLED: what comes next, up to the brand's first private room link (null once it has one).
+  const [evidence, path] = await Promise.all([canMake ? newDeckEvidence(ctx) : null, granted ? readRoomPath(ctx, { decks: read }).catch(() => null) : null]);
   // RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row, from the brand's languages.
   const languages = canMake && isRaiseDeckLanguagesEnabled() ? deckLanguageChoices(await getTenantById(ctx.tenantId).catch(() => null)) : null;
-  const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} languages={languages} />;
+  const ready = path ? <RoomReadyCard read={path} isAdmin={ctx.role === "admin"} /> : null;
+  const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} languages={languages} ready={ready} />;
   // RAISE_REASONS_ENABLED: the questions investors asked, under the decks.
   const faq = isRaiseReasonsEnabled() ? ((await faqRead(ctx).catch(() => ({ body: { questions: [] } }))).body as { questions: FaqRow[] }).questions : null;
   // RAISE_LOOK_RESULTS_ENABLED: which looks land, between the decks and the FAQ (null when off, not granted or no board;

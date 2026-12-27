@@ -283,6 +283,7 @@ export async function listUnlinkedWorkSessions(
  * One brand's newest sessions that Claude Code has summarised, whatever their state, last active in
  * the `days` to `now`, newest first, for the rules learner (Work task 68). Its region alone, a day
  * at a time by equality as above, so no index; a brand that has recorded no chat costs one read.
+ * `unsummarised`: the chats on the days it read that have no summary, which is every short one.
  */
 export async function listSummarisedSessionsOfBrand(
   organisationId: string,
@@ -290,8 +291,8 @@ export async function listSummarisedSessionsOfBrand(
   region: Region,
   opts: { now: Date; days: number; limit: number },
   stores: WorkSessionStores = {},
-): Promise<{ rows: WorkSession[]; unreadable: number }> {
-  const out = { rows: [] as WorkSession[], unreadable: 0 };
+): Promise<{ rows: WorkSession[]; unsummarised: number; unreadable: number }> {
+  const out = { rows: [] as WorkSession[], unsummarised: 0, unreadable: 0 };
   if (!organisationId || !brandId) return out;
   const ofBrand = () => regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("brandId", "==", brandId);
   if ((await ofBrand().limit(1).get()).docs.length === 0) return out;
@@ -299,10 +300,13 @@ export async function listSummarisedSessionsOfBrand(
   for (const day of lastDaysBetween(from, opts.now)) {
     if (out.rows.length >= opts.limit && Date.parse(out.rows.sort(newestFirst)[opts.limit - 1]!.lastAt) >= dayEndsBy(day)) break;
     const r = sessionsOf(organisationId, await allPages(() => ofBrand().where("lastDay", "==", day), WORK_SESSION_LIMITS.newPerOrganisationDay));
-    out.rows.push(...r.rows.filter((s) => s.notes.summaryId !== null && s.lastAt >= from.toISOString()));
+    const active = r.rows.filter((s) => s.lastAt >= from.toISOString());
+    const summarised = active.filter((s) => s.notes.summaryId !== null);
+    out.rows.push(...summarised);
+    out.unsummarised += active.length - summarised.length;
     out.unreadable += r.unreadable;
   }
-  return { rows: out.rows.sort(newestFirst).slice(0, opts.limit), unreadable: out.unreadable };
+  return { ...out, rows: out.rows.sort(newestFirst).slice(0, opts.limit) };
 }
 
 /** A session's notes, oldest first (at most 200), and how many didn't read. */

@@ -1,5 +1,6 @@
 import { listWords } from "../keys/words";
 import { plural, whoInline, type KeyWho } from "../screenWords";
+import { WORK_LIMITS } from "../types";
 import { dayOf } from "../words";
 import { RULE_LIMITS, type WorkRule } from "./types";
 
@@ -11,6 +12,8 @@ import { RULE_LIMITS, type WorkRule } from "./types";
 export const RULES_COPY = {
   title: "Rules for your coding agents",
   about: "Every coding agent on a Work key made in this brand reads the kept ones when a chat starts.",
+  /** Before it, while rules are learned from recorded chats too (WORK_SESSION_LEARNING_ENABLED). */
+  learned: "Learned from your coding sessions, and kept by your team.",
   /** While something waits: nothing here is asked of anyone, and nothing counts until a person keeps it. */
   optional: "Optional. Until you keep a rule, no agent reads it.",
   member: "Admins and owners keep, edit and drop rules.",
@@ -39,6 +42,21 @@ export const RULES_COPY = {
   confirmKeep: "Keep this rule",
   limitsStay: "Work's own limits stay, whatever a rule says: an agent never approves a plan, merges, deploys, turns a switch on or touches production. So does any limit in your repo's own guide, such as a line that says to ask before a push.",
   unread: "Work couldn't read this brand's rules just now. Refresh the page to try again.",
+  /** The card's menu, for admins and owners, and what it says while paused. */
+  menu: "More for rules for your coding agents",
+  pause: "Pause learning from sessions",
+  resume: "Resume learning from sessions",
+  resumeShort: "Resume",
+  paused: "Learning is paused. Kept rules stay in use and nothing new is learned.",
+  saidPaused: "Paused.",
+  saidResumed: "Learning again. Work reads your recorded chats on its next weekly run.",
+  /** A rule kept 4 weeks and not said again: a task to write it into the repo, then Work stops sending it. */
+  toRepo: "Suggest a task to put this in the repo",
+  inRepo: "In the repo",
+  movedToRepo: "In the repo. Work stops sending it.",
+  saidInRepo: "Work stops sending it. Undo puts it back.",
+  /** On Add a task, when the rule it was opened for isn't kept any more. */
+  notKept: "That rule isn't kept any more, so this form starts empty.",
 } as const;
 
 /** Beside the card's title, folded or not: "3 suggested, 9 kept", "9 kept", or none yet. */
@@ -66,14 +84,57 @@ export function confirmLine(acts: readonly string[]): string {
     .join(" ");
 }
 
+const DAY_MS = 86_400_000;
+/** The start of the days one read of the chats covers. */
+const windowStart = (countedAt: string): string => new Date(Date.parse(countedAt) - RULE_LIMITS.days * DAY_MS).toISOString();
+
+/** "Seen in 7 of 21 chats, from 1 person." */
+const seenWords = (seen: NonNullable<WorkRule["seen"]>): string => `Seen in ${seen.chats} of ${plural(seen.of, "chat", "chats")}, from ${plural(seen.people, "person", "people")}.`;
+
 /**
- * Where a rule came from and who kept it: "Offered on 27 Dec by Claude Code, with your key.", and
- * once kept "Kept on 28 Dec by Nina. Offered by Claude Code, with your key."
+ * Where a rule came from and who kept it. One an agent offered: "Offered on 27 Dec by Claude Code,
+ * with your key.", and once kept "Kept on 28 Dec by Nina. Offered by Claude Code, with your key."
+ * One learned from chats: "Seen in 7 of 21 chats, from 1 person.", and once kept "Kept on 4 Jan by
+ * you. Learned from your coding sessions."
+ *
+ * `countedAt`: when the learner last counted the chats, or null when no fresh count is there. A kept
+ * rule then ends with how often a person had to say it again: "Said again in 1 of 6 chats since.",
+ * or "in the last 4 weeks" for one kept before the days that count covers.
  */
-export function ruleAbout(rule: Pick<WorkRule, "state" | "keyId" | "offeredAt" | "kept">, o: { me: string; names: Readonly<Record<string, string>>; keys: Readonly<Record<string, KeyWho>>; timeZone: string }): string {
-  const from = whoInline({ kind: "coding_agent", id: rule.keyId }, o.me, o.names, o.keys);
-  if (rule.state !== "kept" || !rule.kept) return `Offered on ${dayOf(rule.offeredAt, o.timeZone)} by ${from}.`;
-  return `Kept on ${dayOf(rule.kept.at, o.timeZone)} by ${whoInline({ kind: "person", id: rule.kept.by }, o.me, o.names)}. Offered by ${from}.`;
+export function ruleAbout(
+  rule: Pick<WorkRule, "state" | "from" | "keyId" | "offeredAt" | "kept" | "seen" | "again">,
+  o: { me: string; names: Readonly<Record<string, string>>; keys: Readonly<Record<string, KeyWho>>; timeZone: string; countedAt?: string | null },
+): string {
+  const learned = rule.from === "learner";
+  const agent = learned ? "" : whoInline({ kind: "coding_agent", id: rule.keyId }, o.me, o.names, o.keys);
+  if (rule.state !== "kept" || !rule.kept) return learned ? (rule.seen ? seenWords(rule.seen) : "Learned from your coding sessions.") : `Offered on ${dayOf(rule.offeredAt, o.timeZone)} by ${agent}.`;
+  const again = o.countedAt && rule.again?.of ? ` Said again in ${rule.again.chats} of ${plural(rule.again.of, "chat", "chats")} ${rule.kept.at < windowStart(o.countedAt) ? "in the last 4 weeks" : "since"}.` : "";
+  return `Kept on ${dayOf(rule.kept.at, o.timeZone)} by ${whoInline({ kind: "person", id: rule.kept.by }, o.me, o.names)}. ${learned ? "Learned from your coding sessions." : `Offered by ${agent}.`}${again}`;
+}
+
+/** Whether a rule has held for 4 weeks in the words it has now: kept that long, read against at least one chat since, and never said again. */
+export function heldLongEnough(rule: Pick<WorkRule, "state" | "kept" | "edited" | "again">, countedAt: string | null, now: Date): boolean {
+  if (rule.state !== "kept" || !rule.kept || !countedAt || !rule.again?.of || rule.again.chats > 0) return false;
+  const since = rule.edited && rule.edited.at > rule.kept.at ? rule.edited.at : rule.kept.at;
+  return now.getTime() - Date.parse(since) >= RULE_LIMITS.days * DAY_MS;
+}
+
+/**
+ * The card's last line: what the learner's newest look at the brand's chats came to. A look that
+ * failed says so, and one that has never happened is never shown as nothing to learn.
+ */
+export function readWords(state: { triedAt?: string; failedAt?: string; chats?: number; unread?: number; countedAt?: string } | undefined, timeZone: string): string {
+  const failed = state?.failedAt && state.failedAt === state.triedAt ? `Work couldn't finish reading your chats on ${dayOf(state.failedAt, timeZone)}. It tries again the next day, and the rules here stay as they are.` : "";
+  if (!state?.countedAt) return failed || "Work hasn't read your recorded chats yet. It looks once a week, and needs 2 with a summary.";
+  const { chats = 0, unread = 0 } = state;
+  return [
+    failed,
+    `${failed ? "Before that, it read" : "Read"} ${plural(chats, "chat", "chats")} on ${dayOf(state.countedAt, timeZone)}.`,
+    unread ? `${unread} more had no list of messages, so ${unread === 1 ? "it" : "they"} taught nothing.` : "",
+    chats < 2 ? "It needs 2 it can read before it suggests a rule." : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** What an agent hears about a rule it suggested: that it waits, or that the brand has decided on it already. */
@@ -119,6 +180,20 @@ export function ruleLines(words: readonly string[], max: number = RULE_LIMITS.fi
 
 /** The card on Work's Log. */
 export const RULES_HREF = "/admin/work/log#rules";
+/** The task that puts a kept rule in the repo, as Add a task opens with it: a person changes it, adds it or leaves it. */
+export function toRepoTask(words: string): { title: string; description: string } {
+  const title = `Put a rule in the repo: ${words}`;
+  return {
+    title: title.length > WORK_LIMITS.title ? `${title.slice(0, WORK_LIMITS.title - 1)}…` : title,
+    description: [
+      "Put this rule from Work in the repo, as a line in its guide for coding agents (such as AGENTS.md) or as a test that checks it:",
+      words,
+      "Your team has kept it for 4 weeks and nobody had to say it again. Once the change is merged, choose In the repo beside the rule on Work's Log, and Work stops sending it.",
+    ].join("\n\n"),
+  };
+}
+/** Add a task, filled in with a kept rule to put in the repo. */
+export const toRepoHref = (ruleId: string): string => `/admin/work/new?rule=${encodeURIComponent(ruleId)}`;
 
 /** Review's one line: "3 rules for your coding agents wait". */
 export const rulesWaitingTitle = (n: number): string => `${plural(n, "rule", "rules")} for your coding agents ${n === 1 ? "waits" : "wait"}`;

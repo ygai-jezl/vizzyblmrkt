@@ -9,9 +9,9 @@ import { WORK_KEY_ID } from "../types";
  * ids of the chats behind it and who kept it. Never a quote from a chat, and nothing here is an OK
  * to do anything: a rule adds to Work's steps and a repo's own guide, and lifts no limit in either.
  *
- * `sessions`, `seen`, `again`, `repo` and the state `in_repo` are for the learner that reads
- * recorded chats, which comes behind its own switch. They are stored from the start so a rule kept
- * today needs no change then. Pure, so the browser can use it.
+ * `seen`, `again`, `repo` and the state `in_repo` come from the learner that reads recorded chats
+ * (WORK_SESSION_LEARNING_ENABLED, src/lib/loops/learners/sessionRules.ts), and so do the `sessions`
+ * of a rule it found. Pure, so the browser can use it.
  */
 
 export const RULE_LIMITS = {
@@ -23,6 +23,8 @@ export const RULE_LIMITS = {
   waiting: 20,
   /** The chats named behind one rule. */
   sessions: 24,
+  /** The days of chats the learner reads, and how long a rule is kept before it may move into the repo. */
+  days: 28,
   /** What the rules may take of a recorded chat's first lines. */
   firstLinesChars: 1400,
 } as const;

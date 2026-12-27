@@ -124,6 +124,7 @@ const STATUS: Record<WorkRefusal, WorkStatusCode> = {
   // Rules for a brand's coding agents (Work task 68).
   rule_missing: 404,
   rule_admins: 403,
+  rules_pause_admins: 403,
   rule_changed: 409,
   rule_confirm: 409,
   rules_full: 409,

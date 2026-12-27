@@ -64,6 +64,12 @@ function chat(n: number, daysAgo: number, messages: string[] | string, over: Par
   w.control.seed("work_session_notes", noteId, noteRow);
   return id;
 }
+/** One with no summary, as a short chat has none. */
+function bare(n: number, daysAgo: number): void {
+  const id = chat(n, daysAgo, "");
+  const row = w.control.raw("work_sessions", id) as Record<string, unknown>;
+  w.control.seed("work_sessions", id, { ...row, notes: { n: 0, lastAt: null, closingId: null, summaryId: null } });
+}
 const twoChats = () => [chat(1, 3, ["build the plant finder", "merged, check it on staging"]), chat(2, 1, ["thanks Marcus Webb liked it", "that's merged, now look at staging and tell Rosa"], { userId: ROSA })];
 const learn = (over: Partial<SessionRulesDeps> = {}, run = newLearnRun({ deadlineMs: Date.now() + 60_000 })) =>
   runSessionRulesLearner(ctx, run, {
@@ -139,8 +145,9 @@ describe("a run", () => {
     twoChats();
     chat(3, 2, "A summary in a shape nobody has seen.");
     chat(4, 2, "");
+    bare(5, 2);
     await learn();
-    expect(await state()).toMatchObject({ chats: 2, unread: 1 + 1 });
+    expect(await state()).toMatchObject({ chats: 2, unread: 1 + 1 + 1, countedAt: NOW.toISOString() });
     expect((await listWorkRules(ctx, "suggested", w.control))[0]?.seen?.of).toBe(2);
   });
 });
@@ -211,6 +218,8 @@ describe("when", () => {
       answer = bad;
       const at = later(bad === null ? 0 : 24);
       expect(await learn({ now: at })).toMatchObject({ outcome: "refused", reason: "error", code });
+      // The card can say this look failed: it is the last one.
+      expect(await state()).toMatchObject({ failedAt: at.toISOString(), triedAt: at.toISOString() });
       expect(await learn({ now: new Date(at.getTime() + HOUR) })).toMatchObject({ why: "day" });
     }
     expect(await learn({ now: later(48), lookup: async () => Promise.reject(new Error("down")) })).toMatchObject({ reason: "error", code: "read" });
@@ -218,6 +227,7 @@ describe("when", () => {
     expect((await state())?.at).toBeUndefined();
     answer = '{"rules":[]}';
     expect(await learn({ now: later(72) })).toMatchObject({ reason: "floor" });
+    expect(await state()).toMatchObject({ failedAt: later(48).toISOString(), triedAt: later(72).toISOString(), countedAt: later(72).toISOString() });
   });
 
   it("keeps the day's turn when the run has no time or no calls left", async () => {
@@ -225,6 +235,8 @@ describe("when", () => {
     expect(await learn({ clock: () => 0 }, newLearnRun({ deadlineMs: LOOP_RULES.learnStartMs - 1 }))).toMatchObject({ reason: "budget", code: "time" });
     expect(await learn({}, newLearnRun({ deadlineMs: Date.now() + 60_000, callsToday: LOOP_RULES.learnCallsPerDay }))).toMatchObject({ reason: "budget", code: "day" });
     expect(asked).toEqual([]);
+    // It never began, so it isn't a look that failed.
+    expect(await state()).toBeUndefined();
     expect(await learn()).toMatchObject({ outcome: "learned" });
   });
 

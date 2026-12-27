@@ -9,7 +9,7 @@ import { chatNames, cleanMessage, foundRefusalOf } from "@/lib/work/rules/clean"
 import { askFor, FOUND_SCHEMA, foundFrom, ground, listedFor, saveFound, type ShownChat } from "@/lib/work/rules/learn";
 import { newestThatFit, oneChatEach, ownMessages, type ChatSaid } from "@/lib/work/rules/messages";
 import { namesHere } from "@/lib/work/rules/service";
-import { RULE_STATES } from "@/lib/work/rules/types";
+import { RULE_LIMITS, RULE_STATES } from "@/lib/work/rules/types";
 import { seenByWholeBrand, type WorkDeps } from "@/lib/work/scope";
 import type { WorkSession } from "@/lib/work/sessions/types";
 import { countLearnOutcome } from "../count";
@@ -43,7 +43,7 @@ import { DEADLINE_MARGIN_MS, takeCall, type LearnRun, type Synthesize } from "./
  */
 
 export const SESSION_RULES = {
-  days: 28,
+  days: RULE_LIMITS.days,
   chats: 24,
   /** Chats that are new, or have a newer summary, before it asks again. */
   fresh: 2,
@@ -114,6 +114,8 @@ export async function runSessionRulesLearner(ctx: TenantContext, run: LearnRun, 
   const work: WorkDeps = { ...(db ? { regionDb: () => db } : {}), ...(deps.controlDb ? { controlDb: deps.controlDb } : {}), ...(deps.lookup ? { lookup: deps.lookup } : {}) };
   const loadTenant = onceTenant(deps.loadTenant ?? ((id) => getTenantById(id, deps.controlDb)));
   let rows = 0;
+  // Once it has the day's turn, a look that fails is kept as one, so the card says so.
+  let looked = false;
 
   const log = async (result: LearnResult, chats?: number) => {
     const facts = await brandLearnFacts(ctx, loadTenant).catch(() => ({ plan: "none" as const, granted: null, grantedOnly: false, region: ctx.region, agentRegion: null }));
@@ -121,6 +123,7 @@ export async function runSessionRulesLearner(ctx: TenantContext, run: LearnRun, 
     await countLearnOutcome(ctx, "work_rules", result.outcome === "learned" ? "learned" : result.reason, { db, now });
   };
   const refused = async (reason: LearnReason, code?: string): Promise<SessionRulesOutcome> => {
+    if (looked && (reason === "error" || reason === "budget")) await mergeLaneState(ctx, { sessionRules: { failedAt: now.toISOString() } }, db).catch(() => undefined);
     await log({ outcome: "skipped", reason, ...(code ? { code } : {}) });
     return { outcome: "refused", reason, ...(code ? { code } : {}), rows };
   };
@@ -134,6 +137,7 @@ export async function runSessionRulesLearner(ctx: TenantContext, run: LearnRun, 
     if (run.callsLeft <= 0 || run.dayLeft <= 0) return await refused("budget", run.dayLeft <= 0 ? "day" : "run");
     const was = await takeSessionRulesTurn(ctx, now, (s) => sessionRulesDue(s, now), db);
     if (!was) return waiting("day");
+    looked = true;
 
     const tenant = await loadTenant(ctx.tenantId);
     const home = tenant ? await brandWorkHome(tenant, deps.controlDb) : null;
@@ -145,7 +149,7 @@ export async function runSessionRulesLearner(ctx: TenantContext, run: LearnRun, 
 
     const open = await openToAll(ctx, found.rows, work);
     const { chats, unread } = await readChats(home, open, ctx.region, work);
-    const counts = { chats: chats.length, unread: unread + found.unreadable };
+    const counts = { chats: chats.length, unread: unread + found.unsummarised + found.unreadable, countedAt: now.toISOString() };
     if (chats.length < SESSION_RULES.fresh) {
       await mergeLaneState(ctx, { sessionRules: counts }, db);
       return waiting("chats");

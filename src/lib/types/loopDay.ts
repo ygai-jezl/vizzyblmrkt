@@ -301,17 +301,20 @@ export const LaneStateSchema = z.object({
   introTried: z.record(z.string().max(40), z.string().max(40)).optional(),
   /**
    * Rules learned from coding sessions (Work task 68, src/lib/loops/learners/sessionRules.ts), ids
-   * and counts only: when it last looked, whatever came of it; when a run last had an answer; the
-   * summaries that run read, by id, so the next one waits for 2 that are new; and how many chats it
-   * could read and couldn't, for the card.
+   * and counts only: when it last looked, whatever came of it; when a run last had an answer; when
+   * a look last failed, which is the last look while it equals `triedAt`; the summaries the last
+   * answer read, by id, so the next run waits for 2 that are new; and how many chats it could read
+   * and couldn't, and when that was counted, for the card.
    */
   sessionRules: z
     .object({
       triedAt: Iso.optional(),
       at: Iso.optional(),
+      failedAt: Iso.optional(),
       read: z.array(z.string().max(40)).max(24).optional(),
       chats: z.number().int().min(0).optional(),
       unread: z.number().int().min(0).optional(),
+      countedAt: Iso.optional(),
     })
     .optional(),
 });

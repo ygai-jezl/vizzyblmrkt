@@ -1,7 +1,10 @@
 import { changeWorkRule, forTenant, getOrganisation, getTenantById, listWorkRules } from "@/lib/tenant";
+import { readBrandPointers, readLaneState, setLearningPaused } from "@/lib/tenant/loops";
 import type { TenantContext } from "@/lib/tenant/types";
+import type { LaneState } from "@/lib/types/loopDay";
 import { firebaseLookup } from "@/lib/team/names";
 import { namesFor } from "../agentApi";
+import { isWorkSessionLearningEnabled } from "../flags";
 import { keyWhoOf } from "../keys/names";
 import { ok, refuse, type WorkRefused, type WorkResult } from "../result";
 import { nowOf, type WorkDeps, type WorkScope } from "../scope";
@@ -10,7 +13,7 @@ import { WORK_SESSION_ID } from "../sessions/types";
 import { actNames, letsAgentsAct, ruleRefusalOf, stillLetsAct, type RuleRefusal } from "./check";
 import { sameWords, workRuleId } from "./ids";
 import { RULE_LIMITS, type WorkRule } from "./types";
-import { confirmLine, ruleAbout } from "./words";
+import { confirmLine, heldLongEnough, readWords, ruleAbout } from "./words";
 
 /**
  * Rules for a brand's coding agents (Work task 68, WORK_RULES_ENABLED): what people do with them on
@@ -20,7 +23,9 @@ import { confirmLine, ruleAbout } from "./words";
  * - People: an admin of the brand or an owner of its organisation keeps, edits, drops and puts back
  *   (the check Work uses for deleting a task). Each carries the rule as the person saw it (`rev`), so
  *   nobody keeps words that changed under them. Keeping a rule that lets agents act without asking
- *   needs `confirm`, and without it is refused with what they would stop asking about.
+ *   needs `confirm`, and without it is refused with what they would stop asking about. While rules
+ *   are learned from recorded chats too (WORK_SESSION_LEARNING_ENABLED), they also pause that, and
+ *   mark a rule that has held as in the repo, so Work stops sending it.
  * - Coding agents: they offer a rule and never keep one. The callers read the switch.
  */
 
@@ -32,11 +37,13 @@ const db = (scope: Pick<WorkScope, "ctx">, deps: WorkDeps) => deps.regionDb?.(sc
 export interface RuleRow {
   id: string;
   words: string;
-  state: "suggested" | "kept" | "dropped";
+  state: WorkRule["state"];
   /** What agents would stop asking about, on a rule that lets them act without asking; else null. */
   asks: string | null;
-  /** Where it came from, and who kept it. */
+  /** Where it came from, who kept it, and how often it was said again since. */
   about: string;
+  /** It has held for 4 weeks (./words.ts), so the card offers a task to put it in the repo. */
+  toRepo: boolean;
   /** The rule as this row shows it: a change sends it back. */
   rev: string;
 }
@@ -48,16 +55,33 @@ export interface RulesView {
   decides: boolean;
   /** The rules couldn't be read just now, so an empty card never reads as none. */
   unread: boolean;
+  /** Rules learned from recorded chats: whether that is paused, and what its newest look came to. Null while WORK_SESSION_LEARNING_ENABLED is off, and the card is as without it. */
+  learned: { paused: boolean; read: string } | null;
 }
 
-async function rowsOf(scope: WorkScope, rules: readonly WorkRule[], deps: WorkDeps): Promise<RuleRow[]> {
+/** When the learner last counted this brand's chats, while that count is no older than the days it covers; else null. */
+const freshCount = (lane: LaneState, now: Date): string | null => {
+  const at = lane.sessionRules?.at;
+  return at && now.getTime() - Date.parse(at) <= RULE_LIMITS.days * 86_400_000 ? at : null;
+};
+
+/** The learner's state for the brand, or none while its switch is off. */
+const laneOf = async (scope: WorkScope, deps: WorkDeps): Promise<LaneState> => (isWorkSessionLearningEnabled() ? readLaneState(scope.ctx, db(scope, deps)) : {});
+
+async function rowsOf(scope: WorkScope, rules: readonly WorkRule[], lane: LaneState, deps: WorkDeps): Promise<RuleRow[]> {
+  const now = nowOf(deps);
+  const countedAt = freshCount(lane, now);
   const keys = await keyWhoOf(rules.map((r) => r.keyId), deps.controlDb);
   const names = await namesFor(scope, [...rules.map((r) => r.kept?.by), ...Object.values(keys).map((k) => k.userId)], deps);
-  return rules.flatMap((r) =>
-    r.state === "in_repo"
-      ? []
-      : [{ id: r.id, words: r.words, state: r.state, asks: r.acts ? confirmLine(actNames(r.words)) : null, about: ruleAbout(r, { me: scope.userId, names, keys, timeZone: scope.session.timeZone }), rev: r.updatedAt }],
-  );
+  return rules.map((r) => ({
+    id: r.id,
+    words: r.words,
+    state: r.state,
+    asks: r.acts ? confirmLine(actNames(r.words)) : null,
+    about: ruleAbout(r, { me: scope.userId, names, keys, timeZone: scope.session.timeZone, countedAt }),
+    toRepo: heldLongEnough(r, countedAt, now),
+    rev: r.updatedAt,
+  }));
 }
 
 const byKept = (a: WorkRule, b: WorkRule): number => (a.kept?.at ?? "").localeCompare(b.kept?.at ?? "") || a.id.localeCompare(b.id);
@@ -66,12 +90,24 @@ const byKept = (a: WorkRule, b: WorkRule): number => (a.kept?.at ?? "").localeCo
 export async function rulesView(scope: WorkScope, deps: WorkDeps = {}): Promise<RulesView> {
   const decides = scope.canDelete;
   try {
-    const [suggested, kept] = await Promise.all([listWorkRules(scope.ctx, "suggested", db(scope, deps)), listWorkRules(scope.ctx, "kept", db(scope, deps))]);
-    const rows = await rowsOf(scope, [...suggested, ...kept.sort(byKept)], deps);
-    return { suggested: rows.filter((r) => r.state === "suggested"), kept: rows.filter((r) => r.state === "kept"), decides, unread: false };
+    const learns = isWorkSessionLearningEnabled();
+    const [suggested, kept, lane, pointers] = await Promise.all([
+      listWorkRules(scope.ctx, "suggested", db(scope, deps)),
+      listWorkRules(scope.ctx, "kept", db(scope, deps)),
+      laneOf(scope, deps),
+      learns ? readBrandPointers(scope.ctx, db(scope, deps)) : null,
+    ]);
+    const rows = await rowsOf(scope, [...suggested, ...kept.sort(byKept)], lane, deps);
+    return {
+      suggested: rows.filter((r) => r.state === "suggested"),
+      kept: rows.filter((r) => r.state === "kept"),
+      decides,
+      unread: false,
+      learned: learns ? { paused: Boolean(pointers?.pause?.session_rules), read: readWords(lane.sessionRules, scope.session.timeZone) } : null,
+    };
   } catch (err) {
     console.warn(`[work] reading rules for ${scope.ctx.tenantId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
-    return { suggested: [], kept: [], decides, unread: true };
+    return { suggested: [], kept: [], decides, unread: true, learned: null };
   }
 }
 
@@ -152,7 +188,8 @@ async function decide(scope: WorkScope, id: string, rev: string, deps: WorkDeps,
     db(scope, deps),
   );
   if (!done.ok) return done;
-  const [row] = await rowsOf(scope, [done.rule], deps);
+  // The change is saved: a count that can't be read only leaves its words out of this row.
+  const [row] = await rowsOf(scope, [done.rule], await laneOf(scope, deps).catch(() => ({})), deps);
   return row ? ok({ rule: row }) : refuse("rule_missing");
 }
 
@@ -196,14 +233,34 @@ export async function dropRule(scope: WorkScope, id: string, o: { rev: string },
   return decide(scope, id, o.rev, deps, (rule, at) => (rule.state === "suggested" || rule.state === "kept" ? { ok: true, rule: { state: "dropped", dropped: { by: scope.userId, at } } } : refuse("rule_changed")));
 }
 
-/** Undo a drop: a rule that was kept is kept again, as the person who kept it left it, and one that waited waits again. */
-export async function undoDrop(scope: WorkScope, id: string, o: { rev: string }, deps: WorkDeps = {}): Promise<WorkResult<{ rule: RuleRow }>> {
+/** A kept rule is in the repo's own guide now, or in a test there, so Work stops sending it. It is never suggested again, and Undo keeps it here again. */
+export async function markInRepo(scope: WorkScope, id: string, o: { rev: string }, deps: WorkDeps = {}): Promise<WorkResult<{ rule: RuleRow }>> {
+  return decide(scope, id, o.rev, deps, (rule, at) => (rule.state === "kept" ? { ok: true, rule: { state: "in_repo", repo: { by: scope.userId, at } } } : refuse("rule_changed")));
+}
+
+/** Undo a drop, or In the repo: a rule that was kept is kept again, as the person who kept it left it, and one that waited waits again. */
+export async function undoRule(scope: WorkScope, id: string, o: { rev: string }, deps: WorkDeps = {}): Promise<WorkResult<{ rule: RuleRow }>> {
   const full = scope.canDelete && (await isFull(scope, deps));
   return decide(scope, id, o.rev, deps, (rule) => {
-    if (rule.state !== "dropped") return refuse("rule_changed");
+    if (rule.state !== "dropped" && rule.state !== "in_repo") return refuse("rule_changed");
     if (rule.kept && full) return refuse("rules_full");
-    return { ok: true, rule: { state: rule.kept ? "kept" : "suggested", dropped: null } };
+    return { ok: true, rule: { state: rule.kept ? "kept" : "suggested", dropped: null, repo: null } };
   });
+}
+
+/** Pause or resume learning rules from the brand's recorded chats. Kept rules stay in use, and what waits stays. */
+export async function pauseRules(scope: WorkScope, paused: boolean, deps: WorkDeps = {}): Promise<WorkResult<{ paused: boolean }>> {
+  const people = peopleOnly(scope);
+  if (people) return people;
+  if (!scope.canDelete) return refuse("rules_pause_admins");
+  await setLearningPaused(scope.ctx, "session_rules", paused, { db: db(scope, deps), now: nowOf(deps) });
+  return ok({ paused });
+}
+
+/** One kept rule, for the task that puts it in the repo; null when it isn't kept in this brand now. */
+export async function keptRule(scope: WorkScope, id: string, deps: WorkDeps = {}): Promise<WorkRule | null> {
+  const rule = await changeWorkRule(scope.ctx, id, (r) => ({ result: r }), db(scope, deps));
+  return rule?.state === "kept" ? rule : null;
 }
 
 // --- What a coding agent does ----------------------------------------------------------------------

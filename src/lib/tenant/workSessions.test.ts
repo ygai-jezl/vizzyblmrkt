@@ -256,6 +256,8 @@ describe("a brand's newest summarised sessions", () => {
     expect((await read()).rows.map((s) => s.id)).toEqual([b.id, a.id]);
     expect((await read({ limit: 1 })).rows.map((s) => s.id)).toEqual([b.id]);
     expect((await read({ days: 2 })).rows.map((s) => s.id)).toEqual([b.id]);
+    // The one with no summary is counted, never read as a chat that said nothing.
+    expect(await read()).toMatchObject({ unsummarised: 1, unreadable: 0 });
   });
 
   it("are never another brand's or another organisation's", async () => {
@@ -269,7 +271,7 @@ describe("a brand's newest summarised sessions", () => {
   it("cost one read for a brand that has recorded none", async () => {
     let queries = 0;
     const counting = { ...stores, regionDb: () => new Proxy(us, { get: (t, k) => (k === "collection" ? (n: string) => ((queries += 1), t.collection(n)) : Reflect.get(t, k)) }) };
-    expect(await listSummarisedSessionsOfBrand(ORG, LUMEN_US, "us", { now: NOW, days: 28, limit: 24 }, counting)).toEqual({ rows: [], unreadable: 0 });
+    expect(await listSummarisedSessionsOfBrand(ORG, LUMEN_US, "us", { now: NOW, days: 28, limit: 24 }, counting)).toEqual({ rows: [], unsummarised: 0, unreadable: 0 });
     expect(queries).toBe(1);
   });
 

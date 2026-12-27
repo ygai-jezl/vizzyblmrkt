@@ -104,6 +104,7 @@ export {
 export type { DomainGrantAudit, SocialSubscription } from "./control";
 export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClaim, dropPageTagClaim } from "./pageTags";
 export type { AddPageTagClaimResult } from "./pageTags";
+export { siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
 export {
   ORGANISATIONS,
   ORGANISATION_CHANGES,

@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { isReservedHost } from "@/lib/domains/reservedHosts";
 import { isPlatformOrigin } from "@/lib/platform/origin";
 import { TAG_NAME, TAG_ORIGIN_RE, TAG_TOKEN_RE, liveTagOrigins, type TagResult } from "@/lib/types/pageTag";
-import { isSitesTagVerifyEnabled } from "./flags";
+import { hostedOrigins } from "./built/hosts";
+import { isSitesHostingEnabled, isSitesTagVerifyEnabled } from "./flags";
 import { readTextCapped, safeFetch } from "@/lib/security/ssrf";
 import { PAGE_READ_MS } from "./pageCheck";
 
@@ -282,14 +283,15 @@ export async function checkTag(origin: string, token: string, read: HomePageRead
 
 /**
  * Where a brand's pages may be: its verified domains, and with SITES_TAG_VERIFY_ENABLED on, its
- * page addresses proven by a tag whose proof is fresh at `nowMs` (liveTagOrigins). Each once,
- * verified domains first.
+ * page addresses proven by a tag whose proof is fresh at `nowMs` (liveTagOrigins). With
+ * SITES_HOSTING_ENABLED on, also its own address here, where the pages it built are published
+ * (built/hosts.ts). Each once, verified domains first.
  */
 export function brandPageAddresses(
-  tenant: { allowedOrigins?: readonly string[] | null; pageTagOrigins?: readonly unknown[] | null; pageTagClaims?: unknown } | null | undefined,
+  tenant: { allowedOrigins?: readonly string[] | null; pageTagOrigins?: readonly unknown[] | null; pageTagClaims?: unknown; siteAddress?: unknown } | null | undefined,
   nowMs: number = Date.now(),
 ): string[] {
   const allowed = tenant?.allowedOrigins ?? [];
-  if (!isSitesTagVerifyEnabled() || !tenant) return [...allowed];
-  return [...new Set([...allowed, ...liveTagOrigins(tenant, nowMs)])];
+  if (!tenant) return [];
+  return [...new Set([...allowed, ...(isSitesTagVerifyEnabled() ? liveTagOrigins(tenant, nowMs) : []), ...(isSitesHostingEnabled() ? hostedOrigins(tenant) : [])])];
 }

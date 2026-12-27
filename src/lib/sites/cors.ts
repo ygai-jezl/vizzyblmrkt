@@ -80,7 +80,7 @@ export type PageCheck =
 // The brand's verified origins and status change rarely; a short cache spares a read per request.
 const TENANT_CACHE_MS = 60_000;
 const MAX_TENANTS = 2_000;
-type BrandOrigins = { allowedOrigins: string[]; pageTagOrigins: string[]; pageTagClaims: unknown; active: boolean };
+type BrandOrigins = { allowedOrigins: string[]; pageTagOrigins: string[]; pageTagClaims: unknown; siteAddress: unknown; active: boolean };
 const tenantCache = new Map<string, { value: BrandOrigins | null; until: number }>();
 
 async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike) {
@@ -88,7 +88,7 @@ async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike)
   if (hit && hit.until > nowMs) return hit.value;
   const tenant = await getTenantById(tenantId, db);
   const value = tenant
-    ? { allowedOrigins: tenant.allowedOrigins ?? [], pageTagOrigins: tenant.pageTagOrigins ?? [], pageTagClaims: tenant.pageTagClaims, active: tenant.status !== "suspended" }
+    ? { allowedOrigins: tenant.allowedOrigins ?? [], pageTagOrigins: tenant.pageTagOrigins ?? [], pageTagClaims: tenant.pageTagClaims, siteAddress: tenant.siteAddress, active: tenant.status !== "suspended" }
     : null;
   if (tenantCache.size >= MAX_TENANTS) {
     const oldest = tenantCache.keys().next().value;

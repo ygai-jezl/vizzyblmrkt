@@ -376,6 +376,31 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { none: NO_NUMBERS },
   },
   {
+    id: "site_address",
+    name: "Site address",
+    description:
+      "The name of a brand's own address for the pages it built in an editor (SITES_HOSTING_ENABLED), such as fernhill in fernhill.pages.example.com, which its admin picks. A name used once belongs to that brand for good, so a link shared today never opens another brand's page. Not a kind of domain, which is a name the brand owns itself.",
+    place: "platform",
+    status: "built",
+    madeBy: ["site_address_name"],
+    home: "control",
+    personal: "none",
+    stores: [
+      control(
+        "site_addresses",
+        "src/lib/tenant/siteAddresses.ts",
+        "one document per name ever used, with the name as its id and the brand it belongs to; read by id, never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction",
+        "a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States",
+      ),
+    ],
+    links: [{ to: "brand", via: "site_addresses.tenantId", many: false }],
+    events: [],
+    erase: { none: "kept on purpose, so the name is never given to another brand; it holds the brand's id and no one's personal data" },
+    export: { none: "a setting with no one's personal data" },
+    search: { none: "a setting, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
     id: "page_report",
     name: "Page report",
     description:

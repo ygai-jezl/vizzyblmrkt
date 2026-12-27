@@ -90,6 +90,7 @@ export const RULE_DECISIONS = {
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   built_page_checks: { label: "What stops a page from your editor going live", file: "src/lib/sites/built/checks.ts" },
+  site_address_name: { label: "Name offered for a brand's own address", file: "src/lib/sites/built/address.ts" },
   page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
   whats_new_presort: { label: "Pull requests What's new leaves out first", file: "src/lib/whatsNew/presort.ts" },
   whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/picks.ts" },
@@ -584,6 +585,9 @@ export const LOOPS = {
   ),
   built_page_checks: none(
     "What stops a page from your editor going live follows fixed rules about your waitlist, your privacy link, forms of its own and files that are missing or from other sites, which keep visitors safe and the page working, so it must never bend to sign-ups.",
+  ),
+  site_address_name: none(
+    "The name offered for your pages' address is your brand's own name in plain letters, which you can change before you take it, and most brands pick one once, so there is nothing to learn from.",
   ),
   page_draft_floor: none(
     "Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.",

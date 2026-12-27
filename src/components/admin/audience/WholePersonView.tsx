@@ -15,6 +15,7 @@ import { CONSENT_WAYS, NEW_PERSON_AS_IDEAS, NEW_PERSON_MESSAGES, NEW_PERSON_NOTE
 import { ideaWord } from "@/lib/nav/terms";
 import { INVITE_STAGE_LABEL } from "@/lib/invites/inviteStage";
 import { personPastedLine } from "@/lib/crm/paste/words";
+import { atFirmFound } from "@/lib/raise/find/words";
 import { api, errorText } from "../connect/api";
 import { Banner, Button, inputClass, Section } from "../connect/ui";
 import { Chip } from "../people/Chip";
@@ -361,7 +362,8 @@ export function WholePersonView({
           ) : p.added ? (
             <p className="text-xs text-neutral-500">
               Added by hand by {p.added.by} on {day(p.added.at)}
-              {p.added.via === "palette" ? ", from ⌘K" : ""}.
+              {p.added.via === "palette" ? ", from ⌘K" : ""}
+              {p.added.source ? atFirmFound(p.added.source) : ""}.
             </p>
           ) : null}
         </div>

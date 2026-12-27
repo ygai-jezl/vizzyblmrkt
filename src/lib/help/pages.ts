@@ -114,6 +114,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links, on each item, a person's page and for Vizzy (isRoomViewsEnabled()). */
   roomViews?: boolean;
+  /** The brand's own story above the files on every investor's room page (isRoomStoryEnabled()). */
+  roomStory?: boolean;
   /** A person's page names the Papermark items they opened: room links and names from connected tools on too (isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()). */
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled()): its lines under the data room's items and its figures in application answers. */
@@ -122,6 +124,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   applicationsCapTable?: boolean;
   /** Admins find investors through a connected tool (isConnectorInvestorsEnabled()): Connected data lists the tools that do it only then, and Investors and funding says how with Paste a list on too. */
   findInvestors?: boolean;
+  /** The investor board adds a person at each firm found through a tool (isFoundFirmsEnabled()): Investors and funding says how. */
+  foundFirms?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */

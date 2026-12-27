@@ -82,7 +82,7 @@ export interface WholePerson {
     by: string;
     at: string;
     via: AddedVia;
-    /** Where a pasted list came from, in the admin's own words (`via: "paste"`); null otherwise. */
+    /** Where a pasted list came from, in the admin's own words (`via: "paste"`), or the tool and day that found the firm they were added at; null otherwise. */
     source: string | null;
     consent: { how: string; howLabel: string; note: string | null; by: string; at: string } | null;
     /** The team withdrew the agreement it recorded: who, when and their note. Null unless withdrawn. */

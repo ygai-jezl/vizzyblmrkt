@@ -13,11 +13,13 @@ import { keptOf } from "./kept";
 import { readMessages } from "./messages";
 import { sentViews, type SentMessageView } from "./messageView";
 import { linkedInProfileUrl } from "./links";
+import { typedAtFirm } from "./words";
 
 /**
  * What the Intro panel on a person needs (RAISE_REASONS_ENABLED), read on the server for an admin:
  * how they can be reached (an email, a LinkedIn profile, or both), whether they came from a pasted
- * list (the privacy line starts on), their firm and Route in, the brand's investor decks with fund
+ * list or were added at a firm a tool found (the privacy line starts on: they never gave the brand
+ * their details), their firm and Route in, the brand's investor decks with fund
  * copies first, and their Deck sent. With RAISE_INTRO_KEEP_ENABLED, also the intro being drafted to
  * them and the intros sent, newest first; with RAISE_MESSAGE_HISTORY_ENABLED, every message recorded
  * with I sent it, the oldest marked as their first. Null for someone who isn't this brand's.
@@ -76,7 +78,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   // This fund's own decks first, then the other main decks, then other funds'.
   const rank = (d: (typeof docs)[number]) => (d.fund && fundName && d.fund.toLowerCase() === fundName.toLowerCase() ? 0 : d.fund ? 2 : 1);
   const decks = [...investor].sort((a, b) => rank(a) - rank(b)).map((d) => ({ id: d.id, title: d.title, version: d.version, fund: d.fund ?? null }));
-  const addedBy = person.addedBy as { via?: unknown } | undefined;
+  const addedBy = person.addedBy as { via?: unknown; source?: unknown } | undefined;
   const keep = isRaiseIntroKeepEnabled();
   const history = isRaiseMessageHistoryEnabled();
   const kept = keep ? keptOf(person as Pick<Contact, "raiseIntro">) : { draft: null, sent: [] };
@@ -89,7 +91,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     firstName: str(person.firstName),
     email: str(person.email)?.includes("@") ? str(person.email) : null,
     profile: linkedInProfileUrl(person.linkedin),
-    fromPaste: addedBy?.via === "paste",
+    fromPaste: addedBy?.via === "paste" || typedAtFirm(addedBy),
     firm,
     routeIn: val("raise.route_in"),
     company: company && companyId ? { id: companyId, name: str(company.name) ?? firm ?? "" } : null,

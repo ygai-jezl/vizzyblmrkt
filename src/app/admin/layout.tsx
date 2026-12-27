@@ -29,9 +29,10 @@ import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwit
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
+import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
-import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { isApplicationsCapTableEnabled, isRaiseCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
@@ -270,10 +271,12 @@ export default async function AdminLayout({
               vizzySizes={isVizzyPanelSizesEnabled()}
               roomDrive={isRoomDriveEnabled()}
               roomViews={isRoomViewsEnabled()}
+              roomStory={isRoomStoryEnabled()}
               roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}
               raiseCapTable={isRaiseCapTableEnabled()}
               applicationsCapTable={isApplicationsCapTableEnabled()}
               findInvestors={isConnectorInvestorsEnabled()}
+              foundFirms={isFoundFirmsEnabled()}
               knowledgeDrive={isKnowledgeDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}

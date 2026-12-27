@@ -9,6 +9,7 @@ import {
   CREATE_WORDS,
   GENERATE_AGAIN_NOTE,
   ISSUE_GAP_WORDS,
+  ISSUES_WORDS,
   LAUNCH_WORDS,
   PRODUCT_WORDS,
   SETTINGS_WORDS,
@@ -45,7 +46,7 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
     expect(text).toContain(`Under **${SETTINGS_WORDS.whoTitle}**, tick the sign-up lists`);
     expect(text).toContain("Lists start unticked.");
     expect(text).toContain("Someone on two lists gets one copy");
-    expect(text).toContain("the **Drafts** tab is called **Issues**");
+    expect(text).toContain(`the **Drafts** tab is called **${ISSUES_WORDS.title}**. It lists every issue, and **${ISSUES_WORDS.newDraft}** there starts any other draft`);
     expect(text).toContain(newsletterError("newsletter_exists"));
     expect(text).toContain(SETTINGS_WORDS.countsNoMailchimp);
     // The screens show the same words the page quotes.

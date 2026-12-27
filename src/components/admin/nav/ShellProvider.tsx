@@ -68,6 +68,8 @@ interface Shell {
   roomDrive: boolean;
   /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server), for the How to drawer. */
   roomViews: boolean;
+  /** Your story on the investor's room page (isRoomStoryEnabled(), from the server), for the How to drawer. */
+  roomStory: boolean;
   /** A person's page names the Papermark items they opened (room links and names from connected tools on too, from the server), for the How to drawer. */
   roomViewsPerson: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled(), from the server), for the How to drawer. */
@@ -78,6 +80,8 @@ interface Shell {
   knowledgeDrive: boolean;
   /** Admins find investors through a connected tool (isConnectorInvestorsEnabled(), from the server), for the How to drawer. */
   findInvestors: boolean;
+  /** The board adds a person at each firm found that way (isFoundFirmsEnabled(), from the server), for the How to drawer. */
+  foundFirms: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server), for the How to drawer. */
   applicationsVizzy: boolean;
   /** Vizzy writes idea pages (isVizzySitesEnabled(), from the server), for the How to drawer and an open page editor. */
@@ -265,11 +269,13 @@ export function ShellProvider({
   vizzySizes = false,
   roomDrive = false,
   roomViews = false,
+  roomStory = false,
   roomViewsPerson = false,
   raiseCapTable = false,
   applicationsCapTable = false,
   knowledgeDrive = false,
   findInvestors = false,
+  foundFirms = false,
   applicationsVizzy = false,
   views = false,
   catalogHistory = false,
@@ -385,6 +391,8 @@ export function ShellProvider({
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server): the data room's and Send the room's help say so. */
   roomViews?: boolean;
+  /** Your story on the investor's room page (isRoomStoryEnabled(), from the server): the data room's, Send the room's and Ask the room's help say so. */
+  roomStory?: boolean;
   /** A person's page names the Papermark items they opened (isRaiseRoomLinksEnabled() and isRoomViewsPeopleEnabled(), from the server): the data room's help says so. */
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled(), from the server): the data room's and application drafts' help say so. */
@@ -395,6 +403,8 @@ export function ShellProvider({
   knowledgeDrive?: boolean;
   /** Admins find investors through a connected tool (isConnectorInvestorsEnabled(), from the server): Connected data's help lists the tools that do it. */
   findInvestors?: boolean;
+  /** The board adds a person at each firm found that way (isFoundFirmsEnabled(), from the server): Investors and funding's help says how. */
+  foundFirms?: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server): the applications help says so. */
   applicationsVizzy?: boolean;
   /** Views on People are on (isViewsEnabled(), from the server): the How to drawer shows their help. */
@@ -595,11 +605,13 @@ export function ShellProvider({
       roomVizzy,
       roomDrive,
       roomViews,
+      roomStory,
       roomViewsPerson,
       raiseCapTable,
       applicationsCapTable,
       knowledgeDrive,
       findInvestors,
+      foundFirms,
       applicationsVizzy,
       vizzySites,
       sitesFullEditor,
@@ -663,7 +675,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, workSignals, workShipPath, sitesKeys, moreEditors, mcpSignIn, sitesHosting, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, workSignals, workShipPath, sitesKeys, moreEditors, mcpSignIn, sitesHosting, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

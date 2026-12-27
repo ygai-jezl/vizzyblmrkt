@@ -1,4 +1,5 @@
 import type { ThreadItem } from "./chat/types";
+import type { RoomStoryView } from "./story/view";
 import { ROOM_GROUP_WORDS } from "./words";
 import { pageOpens, readyForInvestors, roomLink, roomView, type RoomDoc, type RoomGroup } from "./types";
 
@@ -6,7 +7,8 @@ import { pageOpens, readyForInvestors, roomLink, roomView, type RoomDoc, type Ro
  * What an investor's room page shows (RAISE_ROOM_LINKS_ENABLED), from the brand's room as it is now.
  * Pure and client safe.
  *
- * Shows: the brand, who it was shared with, "N of M ready", and each section's items. A Ready item
+ * Shows: the brand, who it was shared with, the brand's own story while it is on, "N of M ready", and
+ * each section's items. A Ready item
  * with a link shows Open (pageOpens); every other item that counts shows "On its way". With Drive on
  * (`files`), a Ready item whose picked file Drive last said is in the trash or gone shows no Open
  * and doesn't count as ready: the page reads the kept check and never calls Drive. Never: items marked Not needed, hidden items,
@@ -37,6 +39,8 @@ export interface RoomPageView {
   sections: RoomPageSection[];
   /** Ask the room's box (ROOM_CHAT_ENABLED), or null when this link doesn't offer it. */
   ask?: RoomAskView | null;
+  /** The brand's own introduction above the files (RAISE_ROOM_STORY_ENABLED), or null when it has none on. */
+  story?: RoomStoryView | null;
 }
 
 /** Ask the room on the page: the link's own questions and replies, and where the form posts. */

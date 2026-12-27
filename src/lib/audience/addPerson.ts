@@ -66,7 +66,22 @@ export type PastedPerson = Omit<NewPerson, "via" | "agreed" | "draftId"> & {
   companyId?: string | null;
 };
 
-/** The person key the form's details give: the address, else the trimmed phone, else (a pasted row) their LinkedIn profile. */
+/**
+ * Someone an admin adds at a firm a connected tool found (RAISE_FOUND_FIRMS_ENABLED): typed in by
+ * hand, so added as New person adds someone, never with consent. A LinkedIn profile is enough, as it
+ * is on a pasted list, and they are linked to that firm whatever their address says.
+ */
+export type PersonAtFirm = Omit<NewPerson, "via" | "agreed" | "draftId"> & {
+  via: "form";
+  agreed: null;
+  draftId: null;
+  linkedin: string | null;
+  companyId: string;
+  /** Where the firm was found, as the firm keeps it ("Fund Finder on 24 Dec 2026"); null when it doesn't say. */
+  source: string | null;
+};
+
+/** The person key the form's details give: the address, else the trimmed phone, else (a pasted row, or a person at a firm) their LinkedIn profile. */
 export function newPersonKey(p: Pick<NewPerson, "email" | "phone"> & { linkedin?: string | null }): string | null {
   const profile = p.linkedin ? linkedinProfile(p.linkedin) : null;
   return (p.email ? normalizeEmail(p.email) : null) || p.phone?.trim() || (profile ? linkedinKey(profile) : null);
@@ -98,12 +113,12 @@ async function checkFields(ctx: TenantContext, values: Record<string, unknown>, 
  */
 export async function addPerson(
   ctx: TenantContext,
-  input: NewPerson | PastedPerson,
+  input: NewPerson | PastedPerson | PersonAtFirm,
   deps: { db?: FirestoreLike; nowIso?: string; fields?: boolean } = {},
 ): Promise<AddPersonResult> {
   const key = newPersonKey(input);
   const userId = ctx.userId;
-  if (!key) throw new Error("addPerson needs an email, a phone or (pasted) a LinkedIn profile");
+  if (!key) throw new Error("addPerson needs an email, a phone or (pasted, or at a firm) a LinkedIn profile");
   if (!userId || userId.includes("@")) return { outcome: "rejected", error: "no_user" };
   const personId = personIdOf(ctx.tenantId, key);
   if (!isContactPersonId(personId)) throw new Error("not a person id");
@@ -118,10 +133,12 @@ export async function addPerson(
   const emailDomain = email ? domainFromEmail(email) : null;
   const isCorporate = !!email && !!emailDomain && !isPublicEmailProvider(email);
   const pasted = input.via === "paste" ? input : null;
-  // The firm on a pasted row first, else a work address's domain.
-  const companyId = pasted?.companyId || (isCorporate && emailDomain ? deterministicCompanyId(ctx.tenantId, emailDomain) : null);
-  const profile = pasted?.linkedin ? linkedinProfile(pasted.linkedin) : null;
-  const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via: input.via, ...(pasted ? { source: pasted.source } : {}) };
+  // What only a pasted row or a person at a firm says: their profile, their firm and where it came from.
+  const from = "source" in input ? input : null;
+  // The firm on a pasted row, or the one they are added at, first; else a work address's domain.
+  const companyId = from?.companyId || (isCorporate && emailDomain ? deterministicCompanyId(ctx.tenantId, emailDomain) : null);
+  const profile = from?.linkedin ? linkedinProfile(from.linkedin) : null;
+  const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via: input.via, ...(from?.source ? { source: from.source } : {}) };
   const consent = input.agreed ? { marketing_email: consentEntry(input.agreed, userId, nowIso) } : undefined;
   // Consent in one place (CONSENT_RECORD_ENABLED): their agreement is also the record's entry for all
   // of the brand's marketing, proved by one piece F event (in place of B's, never beside it).
@@ -178,7 +195,8 @@ export async function addPerson(
       via: input.via,
       actor,
       at: nowIso,
-      ...(pasted ? { source: pasted.source, agentActionId: pasted.agentActionId } : {}),
+      ...(from?.source ? { source: from.source } : {}),
+      ...(pasted ? { agentActionId: pasted.agentActionId } : {}),
     }),
     ...(agreedEvent ? [agreedEvent] : []),
     ...(input.agreed && !agreedEvent

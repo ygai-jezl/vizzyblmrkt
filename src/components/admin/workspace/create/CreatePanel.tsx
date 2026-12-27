@@ -9,7 +9,10 @@ import { isEbookUiEnabled } from "@/lib/content/create/ebook";
 import type { WriteNext } from "@/lib/content/blog/articleMap";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
 import type { ContentPlan } from "@/lib/types/contentPlan";
-import type { CreateNewsletterView } from "@/lib/newsletter/createHub";
+import { weeklyHref, type CreateNewsletterView } from "@/lib/newsletter/createHub";
+import { issueWritten } from "@/lib/newsletter/issuesTab";
+import { ISSUES_WORDS } from "@/lib/newsletter/words";
+import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
 import { FRESHNESS_STATE } from "./blog/FreshnessCard";
 
@@ -17,6 +20,9 @@ import { FRESHNESS_STATE } from "./blog/FreshnessCard";
  * Create pillar landing — lists the workspace's saved content workflows and hosts
  * the intake wizard for new ones. Each plan links to its canvas. After the wizard
  * builds a plan (Architect), we route straight to the canvas to watch it fill.
+ *
+ * In the brand's one newsletter this is the Issues tab: it says so, and points to This week, where
+ * an issue is started. The wizard there is for any other draft, so it waits to be asked for.
  */
 const STATUS_STYLE: Record<string, string> = {
   draft: "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
@@ -81,7 +87,9 @@ export function CreatePanel({
   const dueCount = freshnessOn ? plans.filter((p) => freshnessOf(p)?.state === "due").length : 0;
   const [onlyDue, setOnlyDue] = useState(false);
   const shown = onlyDue ? plans.filter((p) => freshnessOf(p)?.state === "due") : plans;
-  const [showWizard, setShowWizard] = useState(initialPlans.length === 0 || Boolean(prefill) || Boolean(prefillNumbers));
+  // This programme is the brand's newsletter: Drafts is its Issues tab (Work task 57).
+  const inNewsletter = newsletter?.here ? newsletter.newsletter : null;
+  const [showWizard, setShowWizard] = useState((initialPlans.length === 0 && !inNewsletter) || Boolean(prefill) || Boolean(prefillNumbers));
 
   function onCreated(plan: ContentPlan) {
     // eBook plans open the authoring studio first; everything else goes straight to the
@@ -97,11 +105,15 @@ export function CreatePanel({
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold">{isNavV2Phase3Enabled() ? "Drafts" : "Create"}</h2>
-          <p className="text-sm text-neutral-500">
-            Describe your goal — an agent builds a hub-and-spoke content workflow on a canvas,
-            grounded in your knowledge base.
-          </p>
+          <h2 className="text-lg font-semibold">{inNewsletter ? ISSUES_WORDS.title : isNavV2Phase3Enabled() ? "Drafts" : "Create"}</h2>
+          {inNewsletter ? (
+            <NewsletterNote note={{ text: ISSUES_WORDS.line, link: { label: ISSUES_WORDS.openThisWeek, href: weeklyHref(inNewsletter.id) } }} />
+          ) : (
+            <p className="text-sm text-neutral-500">
+              Describe your goal — an agent builds a hub-and-spoke content workflow on a canvas,
+              grounded in your knowledge base.
+            </p>
+          )}
         </div>
         {!showWizard ? (
           <button
@@ -109,7 +121,7 @@ export function CreatePanel({
             onClick={() => setShowWizard(true)}
             className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900"
           >
-            + New workflow
+            {inNewsletter ? ISSUES_WORDS.newDraft : "+ New workflow"}
           </button>
         ) : null}
       </div>
@@ -164,6 +176,8 @@ export function CreatePanel({
             const done = p.graph.nodes.filter(
               (n) => n.status === "generated" || n.status === "approved",
             ).length;
+            // An issue is only its Newsletter hub, so its row says whether it is written.
+            const written = inNewsletter && p.status !== "archived" ? issueWritten(p) : null;
             // An eBook that hasn't been finalized (no graph yet) resumes in the STUDIO, not the
             // empty canvas — otherwise there's no way back into the authoring surface. Guarded by
             // the flag so a flag-off rollback falls back to the canvas (which degrades gracefully)
@@ -183,6 +197,8 @@ export function CreatePanel({
                     <div className="text-xs text-neutral-500">
                       {isEbookDraft ? (
                         <>📖 eBook · {p.ebookDraft?.chapters.length ?? 0} chapters · resume in studio</>
+                      ) : written !== null ? (
+                        ISSUES_WORDS.issue
                       ) : (
                         <>
                           {p.topology.hubChannel} hub · {p.topology.spokeChannels.length} spoke
@@ -198,10 +214,10 @@ export function CreatePanel({
                     ) : null}
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-                        STATUS_STYLE[p.status] ?? STATUS_STYLE.draft
+                        (written === null ? STATUS_STYLE[p.status] : written ? STATUS_STYLE.ready : null) ?? STATUS_STYLE.draft
                       }`}
                     >
-                      {p.status}
+                      {written === null ? p.status : written ? ISSUES_WORDS.written : ISSUES_WORDS.notWritten}
                     </span>
                   </span>
                 </Link>
@@ -211,7 +227,7 @@ export function CreatePanel({
         </ul>
       ) : !showWizard ? (
         <p className="rounded-md border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-700">
-          No workflows yet. Create one to get started.
+          {inNewsletter ? ISSUES_WORDS.none : "No workflows yet. Create one to get started."}
         </p>
       ) : null}
     </div>

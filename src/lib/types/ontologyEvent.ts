@@ -119,7 +119,7 @@ const FieldChangedPropertiesSchema = z.object({
 const RecordCreatedPropertiesSchema = z.object({
   object: z.enum(FIELD_OBJECTS),
   via: z.string().regex(/^[a-z_]{1,40}$/),
-  /** Where a pasted list came from (RAISE_PASTE_ENABLED). */
+  /** Where a pasted list came from (RAISE_PASTE_ENABLED), or the firm someone was added at (RAISE_FOUND_FIRMS_ENABLED). */
   source: z.string().max(80).optional(),
 });
 

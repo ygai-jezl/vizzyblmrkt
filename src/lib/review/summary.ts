@@ -229,7 +229,7 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
   },
   content_hub: {
     title: "Content waiting for approval",
-    description: "Approve a hub to let its spokes be written.",
+    description: "Written, and yours to approve. A plan's other pieces are written once its hub is approved.",
     from: ["content_hub", "blog_write", "ebook", "blog_refresh"],
   },
   failed_post: {
@@ -655,17 +655,22 @@ async function agentRecordItems(ctx: TenantContext, db?: FirestoreLike): Promise
   ].filter((i): i is ReviewItem => !!i);
 }
 
-/** A hub-and-spoke plan whose hub is written but not approved (its spokes wait on it). */
+/**
+ * A plan whose hub is written but not approved, with what waits on it: its spokes, else its promos.
+ * One that is only its hub, as a newsletter issue is, has nothing waiting and says so.
+ */
 export function contentHubItem(
   workspace: { id: string; name: string },
   plan: Pick<ContentPlan, "id" | "name" | "graph">,
 ): ReviewItem | null {
   if (!hubWaiting(plan)) return null;
+  const rest = plan.graph.nodes.filter((n) => n.type !== "hub");
+  const waiting = rest.some((n) => n.type === "spoke") ? "its spokes are waiting" : rest.length ? "its promos are waiting" : "written, not approved yet";
   return {
     id: REVIEW_IDS.contentHub(workspace.id, plan.id),
     kind: "content_hub",
-    title: `Approve the hub of “${plan.name}”`,
-    detail: `${workspace.name} · its spokes are waiting`,
+    title: rest.length ? `Approve the hub of “${plan.name}”` : `Approve “${plan.name}”`,
+    detail: `${workspace.name} · ${waiting}`,
     href: `/admin/workspace/${workspace.id}/create/${plan.id}`,
     action: "Review",
   };

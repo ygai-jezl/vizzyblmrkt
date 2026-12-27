@@ -150,6 +150,21 @@ describe("introRequest", () => {
     expect((r.body as { privacyLine: string }).privacyLine).toContain("If you'd rather not hear from");
   });
 
+  it("says where their details came from: a list for someone pasted, the search for an investor for someone typed in at a firm", async () => {
+    const { w, docId, deps } = await world();
+    const line = async (addedBy: Record<string, string>) => {
+      const id = await w.add({ email: `${addedBy.via}@example.com`, first: "Jo", stage: "research" });
+      db.seed("contacts", id, { ...(db.raw("contacts", id) as object), addedBy: { kind: "member", id: "u_admin", at: NOW.toISOString(), ...addedBy } });
+      const r = await introRequest(w.ctx, { personId: id, docId, channel: "email" }, { ...deps, generate: (async () => null) as never });
+      return [(r.body as { privacyLine: string }).privacyLine, (await introContext(w.ctx, id, deps))!.fromPaste];
+    };
+    const rest = "If you'd rather not hear from Acme, just say so and I won't contact you again.";
+    expect(await line({ via: "paste", source: "An investor directory" })).toEqual([`I found your details in a list of investors. ${rest}`, true]);
+    expect(await line({ via: "form", source: "Fund Finder on 1 Dec 2026" })).toEqual([`I found your details while looking for investors. ${rest}`, true]);
+    // Typed in with no firm found: the line is there to add, and isn't ticked.
+    expect(await line({ via: "form" })).toEqual([`I found your details in a list of investors. ${rest}`, false]);
+  });
+
   it("falls back to the plain draft when the model writes a figure of its own", async () => {
     const { w, docId, deps } = await world();
     const jo = await w.add({ email: "jo@example.com", first: "Jo", stage: "research" });

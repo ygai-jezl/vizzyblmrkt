@@ -125,10 +125,11 @@ export type AddedVia = (typeof ADDED_VIA)[number];
  * Who added a person by hand (piece B, New person): a team member by user id, or Vizzy's
  * suggestion (its agent action id) once someone confirmed it. Its presence makes the person a
  * source of their own, whatever any switch says: no sync deletes them, renames them or marks
- * them deleted, and a later sign-up never replaces the name that was typed. `source` is set only
- * with `via: "paste"`: the admin's answer to "Where is this list from?", so the team can tell
+ * them deleted, and a later sign-up never replaces the name that was typed. `source` with
+ * `via: "paste"` is the admin's answer to "Where is this list from?", so the team can tell
  * someone where their details were found. A company added from a pasted list carries one too, and
- * one from a tool's search (`via: "tool"`) names the tool and the day.
+ * one from a tool's search (`via: "tool"`) names the tool and the day. With `via: "form"` it is that
+ * same tool and day, of the firm someone was added at (RAISE_FOUND_FIRMS_ENABLED).
  */
 export const ContactAddedBySchema = z.object({
   kind: z.enum(["member", "agent"]),

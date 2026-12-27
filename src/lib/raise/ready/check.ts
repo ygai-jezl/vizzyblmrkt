@@ -2,6 +2,7 @@ import { deckChecks, uncheckedNotes, type CheckCode } from "@/lib/raise/docs/che
 import type { DeckAudience, Slide } from "@/lib/raise/docs/types";
 import { NEEDS_LEAD } from "@/lib/raise/docs/words";
 import { readyForInvestors, type RoomKit, type RoomView } from "@/lib/raise/room/types";
+import { approvedAnswer } from "@/lib/raise/said/approved";
 import type { FaqQuestion } from "@/lib/raise/said/faq";
 
 /**
@@ -22,7 +23,9 @@ export interface DeckLine {
 }
 
 export type DeckCheck =
-  | { state: "none" | "unread" }
+  | { state: "unread" }
+  /** `copies`: the only decks of this kind left are ones made for a fund, which aren't checked. */
+  | { state: "none"; copies: boolean }
   /** `count`: every Need and check, of which `lines` are the first. `partly`: some checks read only English and didn't run on this deck. */
   | { state: "read"; id: string; title: string; version: number; count: number; lines: DeckLine[]; partly: boolean };
 
@@ -59,9 +62,9 @@ export function roomCheck(view: Pick<RoomView, "items">): SendCheck["room"] {
   return { ready: counted.filter(readyForInvestors).length, counted: counted.length, waiting: counted.filter((i) => !readyForInvestors(i)).map((i) => i.name) };
 }
 
-/** The questions nobody on the team has answered, most asked first, as the FAQ lists them. A draft of Vizzy's isn't the team's answer yet. */
+/** The questions nobody on the team has answered, most asked first, as the FAQ lists them: every one Ask the room wouldn't answer from, so a draft of Vizzy's or an answer with a gap is still open. */
 export function questionsCheck(sorted: readonly Pick<FaqQuestion, "q" | "count" | "answer" | "answerBy">[] | null): QuestionsCheck {
   if (!sorted) return { state: "unread" };
-  const open = sorted.filter((q) => !q.answer?.trim() || q.answerBy === "vizzy");
+  const open = sorted.filter((q) => !approvedAnswer(q));
   return { state: "read", kept: sorted.length, count: open.length, lines: open.slice(0, SEND_CHECK_SHOWN).map((q) => ({ question: q.q, asked: q.count })) };
 }

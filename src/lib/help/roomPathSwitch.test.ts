@@ -56,6 +56,12 @@ describe("Get your room ready's help switch", { timeout: 30_000 }, () => {
     expect(text(off)).toContain("Then the card goes. It comes back if you have no link left");
     expect(html({ roomPath: false, sendCheck: true })).not.toContain("before-you-send");
     expect([...dashesIn(text(on)), ...aiTellsIn(text(on))]).toEqual([]);
+    // Send the room says it too, on its own page.
+    const send = (sendCheck: boolean) => renderToStaticMarkup(createElement(HELP_BODIES["send-the-room"] as never, { sendCheck } as never));
+    expect(text(send(true))).toContain(C.send.deck("Acme seed deck", 6, 3));
+    expect(send(true)).toContain('href="/help/raise-kit#before-you-send"');
+    expect(send(false)).not.toContain("before-you-send");
+    expect([...dashesIn(text(send(true))), ...aiTellsIn(text(send(true)))]).toEqual([]);
     expect(drawerBodyProps(null).sendCheck).toBe(false);
     expect(drawerBodyProps({ sendCheck: true } as never).sendCheck).toBe(true);
   });

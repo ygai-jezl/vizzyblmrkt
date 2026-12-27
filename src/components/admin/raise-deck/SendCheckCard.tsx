@@ -23,9 +23,11 @@ export function SendCheckCard({ check }: { check: SendCheck }) {
               <h3 className="text-sm font-medium">{r.label}</h3>
               {r.detail ? <span className="min-w-0 text-xs text-neutral-500">{r.detail}</span> : null}
               <span className={`min-w-0 flex-1 text-xs ${r.look ? "font-medium" : "text-neutral-500"}`}>{r.count}</span>
-              <Link href={r.href} className={link}>
-                {r.action}
-              </Link>
+              {r.href ? (
+                <Link href={r.href} className={link}>
+                  {r.action}
+                </Link>
+              ) : null}
             </div>
             {r.lines.length ? (
               <ul className="space-y-1 text-sm">

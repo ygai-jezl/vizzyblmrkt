@@ -162,7 +162,7 @@ export interface RoomSendContext {
    * while RAISE_ROOM_VIEWS_ENABLED and CONNECTOR_PERSONAL_DATA_ENABLED are both on, else empty.
    */
   opened: RoomOpened[];
-  /** What is left to look at on the deck and in the FAQ (RAISE_SEND_CHECK_ENABLED), in one line; null when nothing is, or on a copy without it. */
+  /** What is left to look at on the deck and in the FAQ (RAISE_SEND_CHECK_ENABLED), in one line; null when nothing is, or on a copy without it. The panel shows it once this person has a link. */
   check: string | null;
   /** When the panel was built, so "2 days ago" reads the same on the server and in the browser. */
   now: string;

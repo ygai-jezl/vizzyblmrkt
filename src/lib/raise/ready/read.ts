@@ -5,6 +5,7 @@ import type { RaiseDocSummary } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isSendCheckEnabled } from "@/lib/raise/room/flags";
 import { readRoomChecked } from "@/lib/raise/room/store";
+import { STORY_AUDIENCE } from "@/lib/raise/room/story/fill";
 import { readRoomWithStory } from "@/lib/raise/room/story/store";
 import { storyHasWords, storyShown } from "@/lib/raise/room/story/types";
 import { readyForInvestors, roomView, type RoomView } from "@/lib/raise/room/types";
@@ -49,8 +50,9 @@ async function readBoard(ctx: TenantContext, db?: FirestoreLike): Promise<NonNul
 export async function readSendCheck(ctx: TenantContext, view: Pick<RoomView, "kit" | "items">, deps: RoomPathDeps = {}): Promise<SendCheck> {
   const newest = async (): Promise<SendCheck["deck"]> => {
     const decks = deps.decks !== undefined ? deps.decks : await listRaiseDocs(ctx, { db: deps.db });
-    const own = decks && ownDeck(decks, view.kit);
-    if (!own) return { state: decks ? "none" : "unread" };
+    if (!decks) return { state: "unread" };
+    const own = ownDeck(decks, view.kit);
+    if (!own) return { state: "none", copies: decks.some((d) => d.audience === STORY_AUDIENCE[view.kit]) };
     const doc = await readRaiseDoc(ctx, own.id, { db: deps.db });
     return doc ? deckCheck({ id: doc.id, title: doc.title, version: doc.version, audience: doc.audience, language: doc.language, slides: doc.current.slides }) : { state: "unread" };
   };

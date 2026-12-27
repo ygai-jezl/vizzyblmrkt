@@ -1,4 +1,4 @@
-import { RAISE_KIT_HREF, raiseDocHref } from "@/lib/raise/docs/paths";
+import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { ROOM_HREF, RAISE_FAQ_HREF } from "@/lib/raise/room/paths";
 import type { RoomKit } from "@/lib/raise/room/types";
 import { ROOM_WORDS } from "@/lib/raise/room/words";
@@ -12,7 +12,6 @@ import { SEND_CHECK_SHOWN, type SendCheck } from "./check";
  */
 
 const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
-const open = (n: number) => (n === 1 ? "1 question has" : `${n} questions have`);
 
 export const SEND_CHECK_WORDS = {
   title: "Before you send",
@@ -23,9 +22,12 @@ export const SEND_CHECK_WORDS = {
   deck: {
     label: "Deck",
     none: { investor: "You have no pitch deck for an investor round.", funding: "You have no lender pack." } satisfies Record<RoomKit, string>,
+    onlyCopies: "The only ones left are copies made for one fund, which aren't checked here.",
     named: (title: string, version: number) => `${title}, version ${version}`,
     count: (n: number) => `${n} to look at`,
     slide: (n: number, text: string) => `Slide ${n}: ${text}`,
+    /** No check found anything, but not all of them ran: never "Nothing to look at". */
+    clearSoFar: "Nothing found by the checks that ran",
     partly: "Some checks read only English, so they didn't run on this deck. Its Checks tab says which.",
     open: "Open the deck",
     openSlide: (n: number) => `Open slide ${n}`,
@@ -41,14 +43,16 @@ export const SEND_CHECK_WORDS = {
     clear: "Every question in your FAQ has an answer",
     count: (n: number) => `${n} without an answer`,
     asked: (question: string, n: number) => `"${question}" ${FAQ_WORDS.asked(n)}.`,
-    draft: "A draft by Vizzy counts as no answer until one of you changes it and saves.",
+    draft: "A draft by Vizzy, or an answer with a gap still to fill, counts as no answer until one of you changes it and saves.",
     open: "Open your FAQ",
   },
   /** One line on Send the room; the room's own count is already beside its title. */
   send: {
-    deck: (n: number) => `Your deck has ${things(n)} to look at.`,
-    deckUnread: "Your deck can't be checked just now.",
-    questions: (n: number) => `${open(n)} no answer in your FAQ.`,
+    /** It names the deck, as this person may have been sent another. */
+    deck: (title: string, version: number, n: number) => `Your newest deck, ${title}, version ${version}, has ${things(n)} to look at.`,
+    deckPartly: (title: string, version: number) => `Some checks didn't run on your newest deck, ${title}, version ${version}.`,
+    deckUnread: "Your newest deck can't be checked just now.",
+    questions: (n: number) => (n === 1 ? "1 question in your FAQ still needs your answer." : `${n} questions in your FAQ still need your answer.`),
     questionsUnread: "Your FAQ can't be read just now.",
     see: "See Before you send",
   },
@@ -66,25 +70,28 @@ export interface SendCheckRow {
   look: boolean;
   lines: Array<{ text: string; href: string | null; action: string | null }>;
   note: string | null;
-  href: string;
-  action: string;
+  /** Null when there is nothing to open: no deck, or one that can't be read. */
+  href: string | null;
+  action: string | null;
 }
 
 const moreLine = (count: number) => (count > SEND_CHECK_SHOWN ? [{ text: W.more(count - SEND_CHECK_SHOWN), href: null, action: null }] : []);
 
 function deckRow(c: SendCheck): SendCheckRow {
-  const base = { key: "deck" as const, label: W.deck.label, lines: [], note: null, href: RAISE_KIT_HREF, action: W.deck.open };
-  if (c.deck.state !== "read") return { ...base, detail: null, count: c.deck.state === "none" ? W.deck.none[c.kit] : W.unread, look: true };
+  const base = { key: "deck" as const, label: W.deck.label, lines: [], note: null, href: null, action: null };
+  if (c.deck.state === "unread") return { ...base, detail: null, count: W.unread, look: true };
+  if (c.deck.state === "none") return { ...base, detail: null, count: W.deck.none[c.kit], look: true, note: c.deck.copies ? W.deck.onlyCopies : null };
   const { id, title, version, count, lines, partly } = c.deck;
   const href = raiseDocHref(id);
   return {
     ...base,
     detail: W.deck.named(title, version),
-    count: count ? W.deck.count(count) : W.clear,
+    count: count ? W.deck.count(count) : partly ? W.deck.clearSoFar : W.clear,
     look: count > 0 || partly,
     lines: [...lines.map((l) => (l.slide ? { text: W.deck.slide(l.slide, l.text), href: `${href}?slide=${l.slide}`, action: W.deck.openSlide(l.slide) } : { text: l.text, href: null, action: null })), ...moreLine(count)],
     note: partly ? W.deck.partly : null,
     href,
+    action: W.deck.open,
   };
 }
 
@@ -117,8 +124,9 @@ export const sendCheckRows = (c: SendCheck): SendCheckRow[] => [deckRow(c), room
 
 /** What Send the room says above the note, or null when there is nothing to say. A deck that isn't there is for the card. */
 export function sendCheckLine(c: Pick<SendCheck, "deck" | "questions">): string | null {
+  const deck = c.deck.state === "read" ? c.deck : null;
   const said = [
-    c.deck.state === "unread" ? W.send.deckUnread : c.deck.state === "read" && c.deck.count ? W.send.deck(c.deck.count) : null,
+    c.deck.state === "unread" ? W.send.deckUnread : deck?.count ? W.send.deck(deck.title, deck.version, deck.count) : deck?.partly ? W.send.deckPartly(deck.title, deck.version) : null,
     c.questions?.state === "unread" ? W.send.questionsUnread : c.questions?.state === "read" && c.questions.count ? W.send.questions(c.questions.count) : null,
   ].filter(Boolean);
   return said.length ? said.join(" ") : null;

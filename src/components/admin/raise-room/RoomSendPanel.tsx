@@ -91,7 +91,8 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
         </a>
       </div>
       <p className="text-xs text-neutral-500">{W.line}</p>
-      {ctx.check ? (
+      {/* Only beside a link: that is when there is something to send, and when Raise kit shows the card this opens. */}
+      {ctx.link && ctx.check ? (
         <p className="text-sm">
           {ctx.check}{" "}
           <a href={RAISE_KIT_HREF} className="text-blue-700 underline dark:text-blue-300">

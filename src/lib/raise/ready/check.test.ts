@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SendCheckCard } from "@/components/admin/raise-deck/SendCheckCard";
 import { RoomSendPanel } from "@/components/admin/raise-room/RoomSendPanel";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { copyRaiseDoc, createRaiseDoc } from "@/lib/raise/docs/store";
+import { copyRaiseDoc, createRaiseDoc, deleteRaiseDoc } from "@/lib/raise/docs/store";
 import type { Slide } from "@/lib/raise/docs/types";
 import { CHECK_WORDS } from "@/lib/raise/docs/words";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
@@ -100,19 +100,33 @@ describe("the deck", () => {
     const c = of(investorSlides(), { language: "fr" });
     expect(c.partly).toBe(true);
     const [row] = sendCheckRows({ kit: "investor", deck: { ...c, count: 0, lines: [] }, room: { ready: 0, counted: 0, waiting: [] }, questions: null });
-    expect(row).toMatchObject({ look: true, note: W.deck.partly });
+    expect(row).toMatchObject({ look: true, count: W.deck.clearSoFar, note: W.deck.partly });
+    expect(sendCheckLine({ deck: { ...c, count: 0, lines: [] }, questions: null })).toBe("Some checks didn't run on your newest deck, Fernhill seed, version 6.");
     expect(of(investorSlides()).partly).toBe(false);
   });
 
   it("is the newest for this kind of raise that isn't a fund's copy, read as it is now", async () => {
     await link();
-    expect((await check()).deck).toEqual({ state: "none" });
+    expect((await check()).deck).toEqual({ state: "none", copies: false });
+    // Nothing to open, and no link back to the page it is on.
+    expect(sendCheckRows(await check())[0]).toMatchObject({ count: W.deck.none.investor, note: null, href: null, action: null });
     await newDeck("Older", investorSlides(), { at: new Date("2026-12-01T10:00:00.000Z") });
     const newest = await newDeck("Fernhill seed", needing(investorSlides(), ["your churn"]), { at: new Date("2026-12-20T10:00:00.000Z") });
     await newDeck("Loan pack", lenderSlides(), { audience: "lender" });
     await copyRaiseDoc(ACME, newest.id, { by: "usr_admin", fund: "Meadow Seed Fund", look: "clean" }, { db, now: () => NOW });
     await newDeck("Someone else's", investorSlides(), { ctx: { ...ACME, tenantId: "ten_other" } });
     expect((await check()).deck).toMatchObject({ state: "read", id: newest.id, title: "Fernhill seed", version: 1, lines: [{ slide: 2, text: "Needs: your churn" }, expect.anything(), expect.anything()] });
+  });
+
+  it("says when only a fund's copy is left, which it doesn't read", async () => {
+    await link();
+    const d = await newDeck("Fernhill seed", investorSlides());
+    await copyRaiseDoc(ACME, d.id, { by: "usr_admin", fund: "Meadow Seed Fund", look: "clean" }, { db, now: () => NOW });
+    await deleteRaiseDoc(ACME, d.id, { db });
+    const c = await check();
+    expect(c.deck).toEqual({ state: "none", copies: true });
+    expect(sendCheckRows(c)[0]!.note).toBe(W.deck.onlyCopies);
+    expect(JSON.stringify(sendCheckRows(c))).not.toContain("Meadow");
   });
 
   it("that can't be read says so, and the other parts are still read", async () => {
@@ -122,6 +136,7 @@ describe("the deck", () => {
     expect(r).toMatchObject({ state: "check", check: { deck: { state: "unread" }, room: { ready: 0 }, questions: { state: "read" } } });
     db.seed("raise_docs", d.id, { ...(db.raw("raise_docs", d.id) as object), current: "broken" });
     expect((await check()).deck).toEqual({ state: "unread" });
+    expect(sendCheckRows(await check())[0]).toMatchObject({ count: W.unread, look: true, href: null });
     expect((await send())!.check).toBe(W.send.deckUnread);
   });
 });
@@ -154,11 +169,12 @@ describe("the questions", () => {
       { q: "Who else does this?", count: 1 },
       { q: "How do you win customers?", count: 3, answer: "Word of mouth.", answerBy: "vizzy" },
       { q: "What is your churn?", count: 5, answer: "2% a month.", answerBy: "usr_admin" },
+      { q: "What was last year's revenue?", count: 2, answer: "We made [Add: revenue for 2025].", answerBy: "usr_admin" },
     ]);
     const c = await check();
-    expect(c.questions).toEqual({ state: "read", kept: 3, count: 2, lines: [{ question: "How do you win customers?", asked: 3 }, { question: "Who else does this?", asked: 1 }] });
-    expect(sendCheckRows(c).find((r) => r.key === "questions")!.lines.map((l) => l.text)).toEqual(['"How do you win customers?" Asked 3 times.', '"Who else does this?" Asked once.']);
-    expect((await send())!.check).toBe("2 questions have no answer in your FAQ.");
+    expect(c.questions).toEqual({ state: "read", kept: 4, count: 3, lines: [{ question: "How do you win customers?", asked: 3 }, { question: "What was last year's revenue?", asked: 2 }, { question: "Who else does this?", asked: 1 }] });
+    expect(sendCheckRows(c).find((r) => r.key === "questions")!.lines.map((l) => l.text)).toEqual(['"How do you win customers?" Asked 3 times.', '"What was last year\'s revenue?" Asked 2 times.', '"Who else does this?" Asked once.']);
+    expect((await send())!.check).toBe("3 questions in your FAQ still need your answer.");
   });
 
   it("say when there are none, when all are answered, when they can't be read, and nothing on a copy without the FAQ", async () => {
@@ -192,13 +208,17 @@ describe("where it shows", () => {
   });
 
   it("Send the room says it in one line, and nothing when nothing is left", async () => {
-    expect(sendCheckLine(at)).toBe("Your deck has 3 things to look at. 1 question has no answer in your FAQ.");
-    expect(sendCheckLine({ deck: { state: "none" }, questions: { state: "read", kept: 1, count: 0, lines: [] } })).toBeNull();
-    await link();
+    expect(sendCheckLine(at)).toBe("Your newest deck, Fernhill seed, version 6, has 3 things to look at. 1 question in your FAQ still needs your answer.");
+    expect(sendCheckLine({ deck: { state: "none", copies: false }, questions: { state: "read", kept: 1, count: 0, lines: [] } })).toBeNull();
     faq([{}]);
+    // Nothing to send without their link, and before the first one Raise kit has no such card.
+    const none = (await send())!;
+    expect(none.link).toBeNull();
+    expect(renderToStaticMarkup(createElement(RoomSendPanel, { initial: none }))).not.toContain(W.send.see);
+    await link();
     const initial = (await send())!;
     const h = renderToStaticMarkup(createElement(RoomSendPanel, { initial }));
-    expect(h).toContain("1 question has no answer in your FAQ.");
+    expect(h).toContain("1 question in your FAQ still needs your answer.");
     expect(h).toContain(W.send.see);
     expect(renderToStaticMarkup(createElement(RoomSendPanel, { initial: { ...initial, check: null } }))).not.toContain(W.send.see);
   });
@@ -222,13 +242,13 @@ describe("where it shows", () => {
 
   it("keeps to house style, and speaks of a pack on a loan or a grant", () => {
     const said = (["investor", "funding"] as const).flatMap((kit) =>
-      ([at, { ...at, deck: { state: "none" }, questions: { state: "read", kept: 0, count: 0, lines: [] } }, { ...at, deck: { state: "unread" }, questions: { state: "unread" } }] as SendCheck[]).flatMap((c) => [
+      ([at, { ...at, deck: { state: "none", copies: true }, questions: { state: "read", kept: 0, count: 0, lines: [] } }, { ...at, deck: { state: "unread" }, questions: { state: "unread" } }] as SendCheck[]).flatMap((c) => [
         sendCheckLine(c) ?? "",
-        ...sendCheckRows({ ...c, kit }).flatMap((r) => [r.label, r.detail ?? "", r.count, r.note ?? "", r.action, ...r.lines.map((l) => l.text)]),
+        ...sendCheckRows({ ...c, kit }).flatMap((r) => [r.label, r.detail ?? "", r.count, r.note ?? "", r.action ?? "", ...r.lines.map((l) => l.text)]),
       ]),
     );
-    expect(sendCheckRows({ ...at, kit: "funding", deck: { state: "none" } })[0]!.count).toBe("You have no lender pack.");
-    for (const t of [...said, W.title, W.line, W.more(2), W.deck.partly, W.send.see]) {
+    expect(sendCheckRows({ ...at, kit: "funding", deck: { state: "none", copies: false } })[0]!.count).toBe("You have no lender pack.");
+    for (const t of [...said, W.title, W.line, W.more(2), W.deck.partly, W.deck.clearSoFar, W.send.deckPartly("Fernhill seed", 6), W.send.see]) {
       expect(dashesIn(t), t).toEqual([]);
       expect(aiTellsIn(t), t).toEqual([]);
     }

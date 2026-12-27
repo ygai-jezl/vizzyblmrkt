@@ -273,7 +273,7 @@ export default function RaiseKitHelp({
           <UL>
             <li>
               <strong>{SEND_CHECK_WORDS.deck.label}:</strong> your newest deck for the kind of raise your room&apos;s list is on, never a copy
-              made for one fund. First what its slides still need, then slides it&apos;s missing, then its other checks, three at a time.
+              made for one fund. Someone you sent another deck to still gets that one. First what its slides still need, then slides it&apos;s missing, then its other checks, three at a time.
             </li>
             <li>
               <strong>{SEND_CHECK_WORDS.room.label}:</strong> the files an investor would see as on their way. A file in your Drive&apos;s trash
@@ -285,15 +285,15 @@ export default function RaiseKitHelp({
             </li>
           </UL>
           <P>
-            <Open href="/help/send-the-room">Send the room</Open> says in one line how many things are left on your deck and in your FAQ. The card uses no AI and no
+            <Open href="/help/send-the-room">Send the room</Open> says the same of your deck and your FAQ in one line, once that person has a link. The card uses no AI and no
             credits. When Vizzy can read your room in your copy, ask &quot;What should I fix before I send this?&quot;
           </P>
           <Messages
             rows={[
-              [SEND_CHECK_WORDS.unread, "Only that part couldn't be read. The others are right."],
+              [SEND_CHECK_WORDS.unread, "Only that part couldn't be read. The others are right. If it stays, ask whoever runs your YouGrow."],
               [SEND_CHECK_WORDS.deck.partly, "Read the slides with numbers, and the ask, yourself before you send."],
-              [SEND_CHECK_WORDS.send.deckUnread, "Open the deck to see its checks. You can still send."],
-              [SEND_CHECK_WORDS.send.questionsUnread, "Open Raise kit to see your FAQ. You can still send."],
+              [SEND_CHECK_WORDS.send.deckUnread, "Reload the page to try again. You can still send."],
+              [SEND_CHECK_WORDS.send.questionsUnread, "Reload the page to try again. You can still send."],
             ]}
           />
         </>

@@ -36,15 +36,17 @@ const onlyLink = (line: string) => !/[\p{L}\p{N}]/u.test(line.replace(TOKEN, "")
 /** A sentence that only introduces the line under it: "Read the full guide here:", or an arrow or pointing hand. */
 const LEADS_IN = /(?::|\u2192|\u2193|\u27A1|\u2B07|\u{1F447}|\u{1F449})[\uFE0F\u{1F3FB}-\u{1F3FF}*_\s]*$/u;
 
-/** Takes the words that only led to a link on the next line, once that link has gone. */
-function dropLeadIn(kept: string[]): void {
+/** Takes the words that only led to what came next (a link, a table), once that has gone. Returns them, "" for none. */
+export function dropLeadIn(kept: string[]): string {
   let at = kept.length - 1;
   while (at >= 0 && !kept[at]!.trim()) at--;
   const line = kept[at];
-  if (line === undefined || HEADING.test(line) || !LEADS_IN.test(line)) return;
+  if (line === undefined || HEADING.test(line) || !LEADS_IN.test(line)) return "";
   const marker = MARKER.exec(line)![0];
-  const rest = wholeBold(sentencesOf(line.slice(marker.length)).slice(0, -1).join("").trim());
+  const sentences = sentencesOf(line.slice(marker.length));
+  const rest = wholeBold(sentences.slice(0, -1).join("").trim());
   kept.splice(at, 1, ...(rest ? [marker + rest] : []));
+  return (sentences.at(-1) ?? "").trim();
 }
 
 /** Bold that lost its other half with a sentence would print its asterisks. */

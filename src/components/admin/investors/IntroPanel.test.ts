@@ -389,6 +389,21 @@ describe("a follow-up", () => {
     expect(sent.at(-1)!.body).not.toHaveProperty("news");
   });
 
+  it("starts where the last message to them went", async () => {
+    const asked = async (c: IntroContext) => {
+      await open(c);
+      await press(c.followUps ? INTRO_WORDS.draftFollowUp : INTRO_WORDS.draft);
+      return (sent.at(-1)!.body as { channel: string }).channel;
+    };
+    const later = { ...went("linkedin"), first: false, at: "2026-12-08T10:00:00.000Z" };
+    expect(await asked({ ...WROTE, sent: [later, went("email")] })).toBe("linkedin");
+    expect(await asked({ ...WROTE, sent: [{ ...later, channel: "email" as const }, went("linkedin")] })).toBe("email");
+    // Not one that asked somebody else, not without a profile to open, and never with follow-ups off.
+    expect(await asked({ ...WROTE, sent: [{ ...later, toIntroducer: true as const }, went("email")] })).toBe("email");
+    expect(await asked({ ...WROTE, profile: null, sent: [later] })).toBe("email");
+    expect(await asked({ ...WROTE, followUps: false, sent: [later] })).toBe("email");
+  });
+
   it("isn't offered when the page says no follow-ups (switch off, passed, money in), or while Route in names someone", async () => {
     for (const c of [{ ...WROTE, followUps: false }, { ...WROTE, routeIn: "Sam Rivera" }]) {
       await open(c);

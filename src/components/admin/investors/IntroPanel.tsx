@@ -115,7 +115,9 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const warm = !!initial.routeIn;
   const can = (c: Channel) => warm || (c === "email" ? !!initial.email : !!initial.profile);
   const kept = fromKept(initial.draft, initial, can);
-  const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : initial.email || warm ? "email" : "linkedin");
+  // A follow-up starts where the last message to them went, when that was LinkedIn.
+  const lastOnLinkedIn = initial.followUps && !warm && !!initial.profile && toThem(initial.sent, initial.firstName)[0]?.channel === "linkedin";
+  const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : (initial.email && !lastOnLinkedIn) || warm ? "email" : "linkedin");
   // As their kept draft had it. A note to an introducer never has the line, so it says nothing about the next one to them.
   const [privacy, setPrivacy] = useState(kept && initial.draft?.warm === null ? initial.draft.privacyLine !== null : (initial.fromPaste && !(initial.followUps && initial.sent.some((s) => s.privacyLine))) || !!initial.draft?.privacyLine);
   const [draft, setDraft] = useState<Draft | null>(kept);

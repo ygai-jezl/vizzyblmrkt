@@ -3116,6 +3116,11 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
     for (const line of [...intros.split("\n"), ...board.split("\n")]) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
     expect(page("investor-intros", false)).not.toMatch(/Draft a follow-up|Anything new to tell them|Find your email/);
     expect(page("investors-and-funding", false)).not.toContain("drafts the follow-up");
+    // Every section this page can show links to a screen that exists, whatever is on.
+    const all = docToMarkdown(HELP_BODIES["investor-intros"]!({ followUpDrafts: true, staleIntros: true, introLearning: true, introKeep: true, messageHistory: true }), "");
+    const links = [...all.matchAll(/\]\((\/admin[^)\s]*)\)/g)].map((m) => m[1]!);
+    expect(links).toContain("/admin/approvals");
+    for (const href of links) expect(adminRouteExists(href), href).toBe(true);
     expect(drawerBodyProps({ followUpDrafts: true } as never).followUpDrafts).toBe(true);
     expect(drawerBodyProps(null as never).followUpDrafts).toBe(false);
   });

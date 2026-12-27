@@ -179,7 +179,7 @@ export default function InvestorIntrosHelp({
           <H2 id="follow-ups">Draft a follow-up</H2>
           <P>
             Once an <strong>{INTRO_WORDS.sentIt}</strong> is kept on someone, their {INTRO_WORDS.title} panel offers{" "}
-            <strong>{INTRO_WORDS.draftFollowUp}</strong>. When <Open href="/admin/review">Review</Open> says someone has gone quiet, its
+            <strong>{INTRO_WORDS.draftFollowUp}</strong>. When <Open href="/admin/approvals">Review</Open> says someone has gone quiet, its
             Open button takes an admin straight there.
           </P>
           <Steps>

@@ -147,7 +147,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   // drafted has none: `initial` holds the draft the page was read with, and its decks as they were then.
   const from = draft?.id && draft.id === initial.draft?.id ? initial.draft.numbersFrom : undefined;
   const now = initial.deckNow;
-  const numbers = draft && from && now ? checkNumbers(draft, from.numbers, now.from, now.beside && now.beside.id === deck?.id ? now.beside.numbers : null) : null;
+  const numbers = draft && from && now ? checkNumbers(draft, from.numbers, now.from, now.beside && now.beside.id === deck?.id ? now.beside.numbers : undefined) : null;
   const itsSource = from && from.docId !== deck?.id ? (decks.find((d) => d.id === from.docId)?.title ?? null) : null;
 
   function pickDeck(id: string | null) {

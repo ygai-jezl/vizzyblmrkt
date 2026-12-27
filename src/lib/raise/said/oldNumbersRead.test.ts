@@ -151,6 +151,19 @@ describe("the board", () => {
     expect((await board()).oldNumbers).toEqual({ people: [jo], gone: [], unchecked: false });
   });
 
+  it("says it wasn't checked in all three places when that copy can't be read", async () => {
+    const { w, jo, docId, draft, board, panel, vizzy } = await world();
+    await draft();
+    const copy = await copyRaiseDoc(w.ctx, docId, { fund: "Meadow Seed Fund", look: "clean", by: "u_admin" }, { db });
+    if (!copy.ok) throw new Error(copy.error);
+    await saveRaiseVersion(w.ctx, copy.value.id, { baseVersion: copy.value.version, slides: slides("1,240"), by: "u_admin" }, { db });
+    db.seed("raise_docs", copy.value.id, { ...(db.raw("raise_docs", copy.value.id) as object), current: "broken" });
+    expect((await board()).oldNumbers).toEqual({ people: [], gone: [], unchecked: true });
+    expect((await vizzy()).intro!.draft).toMatchObject({ numbersUnchecked: true });
+    expect((await panel()).deckNow!.beside).toEqual({ id: copy.value.id, numbers: null });
+    expect(jo).toMatch(/^ct_/);
+  });
+
   it("finds that copy by the company they're linked to, unless their Firm names another", async () => {
     const { w, jo, docId, draft, board } = await world();
     await forTenant(w.ctx, db).companies.create("co_larch", { name: "Larch River Partners", domain: "larchriver.example" } as never);

@@ -133,6 +133,55 @@ describe("an old number", () => {
     expect(old(both, [paying, runway], [{ ...paying, display: "15" }, runway]).map((o) => o.name)).toEqual(["Paying customers"]);
   });
 
+  it("isn't a length of time about something else than the number", () => {
+    const runway = num("mb_runway01", "Months of runway", "12");
+    const now = [{ ...runway, display: "11" }];
+    for (const body of ["Revenue doubled in the last 12 months.", "We launched 12 months ago.", "We want to be in 40 clinics in the next 12 months."]) expect(old(body, [runway], now), body).toEqual([]);
+    for (const body of ["We have 12 months of runway.", "Our runway is 12 months.", "Runway of 12.", "12-month runway", "We have 12 months of cash left."]) expect(old(body, [runway], now), body).toHaveLength(1);
+  });
+
+  it("is a small one only beside its own name, in any form of it", () => {
+    const paying = num("mb_paying01", "Paying customers", "8");
+    const now = [{ ...paying, display: "15" }];
+    for (const body of ["We're a team of 8 building for clinics.", "Could you do Thursday at 8:30?", "Your 8 health investments caught my eye.", "15 clinics pay for Acme and we're a team of 8.", "Could we meet at 8 pm on Tuesday?"]) expect(old(body, [paying], now), body).toEqual([]);
+    for (const body of ["8 clinics pay us.", "We have 8 customers.", "Paying customers: 8"]) expect(old(body, [paying], now), body).toHaveLength(1);
+  });
+
+  it("goes when the words say what it went up from", () => {
+    const paying = num("mb_paying01", "Paying customers", "8");
+    for (const body of ["We have 15 clinics, up from 8.", "15 clinics now pay us, up from 8 in October.", "15 clinics pay us today (8 in October).", "15 paying customers, up from 8."]) expect(old(body, [paying], [{ ...paying, display: "15" }]), body).toEqual([]);
+    const nps = num("mb_nps00001", "NPS", "62");
+    expect(old("Our NPS is 70, up from 62.", [nps], [{ ...nps, display: "70" }])).toEqual([]);
+    expect(old("Our NPS is 62.", [nps], [{ ...nps, display: "70" }])).toHaveLength(1);
+  });
+
+  it("is read in a length of time written with a plus, short, or with a dash between", () => {
+    const paying = num("mb_paying01", "Paying customers", "12");
+    const runway = num("mb_runway01", "Months of runway", "14");
+    const now = [{ ...runway, display: "9" }];
+    for (const body of ["We have 14+ months of runway.", "14 mo of runway", "14\u201316 months of runway", "We have 14 more months of runway."]) expect(old(body, [runway], now), body).toHaveLength(1);
+    expect(old("14 clinics pay us and we have 12+ months of runway.", [paying], [{ ...paying, display: "14" }])).toEqual([]);
+  });
+
+  it("is a count when the word after it only looks like time", () => {
+    const paying = num("mb_paying01", "Paying customers", "140");
+    for (const body of ["140 HR teams pay for Acme.", "140 Year 6 teachers pay for Acme."]) expect(old(body, [paying], [{ ...paying, display: "146" }]), body).toHaveLength(1);
+    for (const body of ["1,100 day-one sign-ups.", "Sign-ups are at 1,100 year to date."]) expect(old(body, [LIST], [{ ...LIST, display: "1,240" }]), body).toHaveLength(1);
+  });
+
+  it("is money or a share, whatever time its name spells out", () => {
+    const cases: Array<[string, string, string, string]> = [
+      ["Revenue, trailing twelve months", "£170,000", "£185,000", "We made £170,000 over the last year."],
+      ["Retention after six months", "41%", "38%", "41% of clinics still use Acme after six months."],
+      ["Active people on Office Hours", "312", "402", "312 active people on Office Hours."],
+    ];
+    for (const [name, was, now, body] of cases) expect(old(body, [num("mb_named001", name, was)], [num("mb_named001", name, now)]), body).toHaveLength(1);
+  });
+
+  it("isn't one the deck still shows under another name", () => {
+    expect(old("1,100 sign-ups so far.", [num("mb_signups1", "Sign-ups to your launches", "1,100")], [num("mb_weekly01", "Sign-ups a week", "1,100")])).toEqual([]);
+  });
+
   it("reads which number is meant from the words beside the figure, not the whole sentence", () => {
     const users = num("mb_users001", "People using it weekly", "1,100");
     expect(old("1,100 people use Acme every week, and our waitlist is growing.", [LIST, users], [{ ...LIST, display: "1,240" }, users])).toEqual([]);
@@ -180,6 +229,12 @@ describe("a draft that goes with another deck now", () => {
     expect(checkNumbers(body, [LIST, MRR], [LIST, MRR], [{ ...LIST, id: "mb_copy0001", display: "1,240" }])).toEqual({ old: [{ name: "People on the waitlist", was: "1,100", now: "1,240", beside: true }], unchecked: false });
     // The main deck moved on, the fund's copy still shows what the draft says.
     expect(checkNumbers(body, [LIST, MRR], [{ ...LIST, display: "1,240" }, { ...MRR, display: "£15,800 a month" }], [LIST])).toEqual({ old: [{ name: "Monthly recurring revenue", was: "£14,200 a month", now: "£15,800 a month", beside: false }], unchecked: false });
+  });
+
+  it("leaves everything it says unchecked when that deck can't be read, never checked on the other alone", () => {
+    expect(checkNumbers(body, [LIST], [LIST], null)).toEqual({ old: [], unchecked: true });
+    expect(checkNumbers(body, [LIST], [{ ...LIST, display: "1,240" }], null)).toEqual({ old: [], unchecked: true });
+    expect(checkNumbers(says("Could I send you our deck?"), [LIST], [LIST], null)).toEqual({ old: [], unchecked: false });
   });
 
   it("leaves only what that deck doesn't show unchecked when its own can't be read", () => {

@@ -40,10 +40,12 @@ export async function numbersBehind(ctx: TenantContext, from: From, decks: reado
 export async function draftNumbers(ctx: TenantContext, p: { draft: RaiseIntroDraft | null; firm: string | null; companyId: string | null }, deps: StoreDeps = {}): Promise<NumbersCheck | null> {
   const from = p.draft?.numbersFrom;
   if (!p.draft || !from) return null;
-  const [docs, linked] = await Promise.all([listRaiseDocs(ctx, deps).catch(() => []), p.companyId ? forTenant(ctx, deps.db).companies.getById(p.companyId).catch(() => null) : null]);
+  const [docs, linked] = await Promise.all([listRaiseDocs(ctx, deps).catch(() => null), p.companyId ? forTenant(ctx, deps.db).companies.getById(p.companyId).catch(() => null) : null]);
+  // Which deck it goes with isn't known, so nothing says its numbers are right.
+  if (!docs) return checkNumbers(p.draft, from.numbers, null);
   const fund = fundNameOf(p.firm, linked);
   const now = await numbersBehind(ctx, from, introDecks(docs, fund), fund, deps);
-  return checkNumbers(p.draft, from.numbers, now.from, now.beside?.numbers ?? null);
+  return checkNumbers(p.draft, from.numbers, now.from, now.beside?.numbers);
 }
 
 /** Where a person's kept draft is, and the company they're linked to, for a board read that wants them too. */
@@ -89,7 +91,7 @@ export async function oldNumberPeople(ctx: TenantContext, drafts: readonly Perso
     const version = new Map(docs.map((d) => [d.id, d.version]));
     // A company's name only decides between funds' own decks, so it is read only when there are any.
     const ids = docs.some((d) => d.fund) ? [...new Set(drafts.flatMap((d) => d.companyId ?? []))] : [];
-    const companies = new Map(await Promise.all(ids.map(async (id) => [id, await forTenant(ctx, deps.db).companies.getById(id)] as const)));
+    const companies = new Map(await Promise.all(ids.map(async (id) => [id, await forTenant(ctx, deps.db).companies.getById(id).catch(() => null)] as const)));
     const checks = drafts.flatMap((d) => {
       const fund = fundNameOf(d.firm, (d.companyId && companies.get(d.companyId)) || null);
       const from = d.draft.numbersFrom!;
@@ -101,10 +103,11 @@ export async function oldNumberPeople(ctx: TenantContext, drafts: readonly Perso
     if (!checks.length) return out;
     const decks = version.size ? new Map((await listDecksForSearch(ctx, deps)).map((d) => [d.id, plain(d)])) : new Map<string, DeckNumber[]>();
     for (const { personId, draft, from, other, same } of checks) {
-      const check = checkNumbers(draft, from.numbers, same ? from.numbers : (decks.get(from.docId) ?? null), other ? (decks.get(other) ?? null) : null);
+      const check = checkNumbers(draft, from.numbers, same ? from.numbers : (decks.get(from.docId) ?? null), other ? (decks.get(other) ?? null) : undefined);
       if (check.old.length) out.people.push(personId);
-      if (check.unchecked && version.has(from.docId)) out.unchecked = true;
-      else if (check.unchecked) out.gone.push(personId);
+      if (!check.unchecked) continue;
+      if (version.has(from.docId) || (other && !decks.has(other))) out.unchecked = true;
+      else out.gone.push(personId);
     }
     return out;
   } catch (err) {

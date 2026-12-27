@@ -342,6 +342,12 @@ describe("a draft written before the deck's numbers changed", () => {
     expect(sent.at(-1)).toMatchObject({ to: "sent", body: { docId: THEIRS.id } });
   });
 
+  it("says the numbers weren't checked when that copy can't be read", async () => {
+    await open({ ...STALE, decks: [THEIRS, MAIN], deckNow: { from: [WAITLIST], beside: { id: THEIRS.id, numbers: null } } });
+    expect(host.textContent).toContain(INTRO_WORDS.numbersUnchecked);
+    expect(host.textContent).not.toContain(INTRO_WORDS.oldNumbersFix);
+  });
+
   it("names the deck when it isn't the one on screen", async () => {
     await open({ ...STALE, decks: [MAIN, OTHER] });
     await act(async () => {

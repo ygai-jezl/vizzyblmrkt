@@ -199,7 +199,8 @@ export default function InvestorIntrosHelp({
             </li>
             <li>
               It reads numbers in digits, such as 1,100 or £14.2k, not in words, such as &quot;a thousand&quot;. A length of time,
-              such as 20 minutes, isn&apos;t taken for one of your numbers.
+              such as 20 minutes, isn&apos;t taken for one of your numbers. A number under 100 counts only beside its own name, as in
+              &quot;8 paying customers&quot;, because &quot;a team of 8&quot; means something else.
             </li>
             <li>YouGrow never changes your words by itself, and messages you already sent stay as they were.</li>
             <li>Ask Vizzy about someone on their page, and it says which numbers in their draft are old.</li>

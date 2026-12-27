@@ -14,6 +14,7 @@ import { BOARD_WORDS, NOUNS, PASS_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { atFirmFound, elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, foundSource, NEXT_LINE, nobodyLine, placedLine, showingLine, startLine, suggestLine, worksThere } from "@/lib/raise/find/words";
 import { RAISE_AREAS, RAISE_REASONS } from "@/lib/raise/reasons";
+import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
 
 /**
@@ -22,7 +23,8 @@ import { INTRO_WORDS } from "@/lib/raise/said/words";
  * show while RAISE_FOLLOWUPS_ENABLED is on too (`raiseFollowUps`; the How to drawer passes the
  * shell's answer), Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`), Find
  * investors while finding them through a connected tool is on too (`findInvestors`), and A person at
- * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
+ * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). Whose intro says an old number shows
+ * while RAISE_STALE_INTROS_ENABLED is on (`staleIntros`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
  * and src/lib/raise/find/words.ts for finding), and the reason table comes from src/lib/raise/reasons.ts, so neither
  * can drift. Client safe: the drawer loads it in the browser, so it imports no server code
  * (help.test.ts checks the 14 day expiry and the board's address against the server's).
@@ -38,7 +40,7 @@ const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0,
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), staleIntros = isStaleIntrosEnabled() }: HelpBodyProps = {}) {
   // The firms picked become a Paste a list card, so finding them needs that on too.
   const find = findInvestors && paste;
   const atFirms = find && foundFirms;
@@ -150,6 +152,13 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         Admins drag a card onto another column, or pick a stage from the card&apos;s <strong>{BOARD_WORDS.moveTo}</strong> menu, which works
         with a keyboard and on a phone. It changes their Stage, just as changing it on their page does. Members read the board only.
       </P>
+      {staleIntros ? (
+        <P>
+          When a deck&apos;s numbers change, admins see who has an intro draft that still says an old one: &quot;{INTRO_WORDS.oldNumbersBoard(2)}&quot;
+          and their names. Each name opens the Intro panel on their page, which says which number (
+          <Open href="/help/investor-intros#old-numbers">When your deck&apos;s numbers change</Open>).
+        </P>
+      ) : null}
       {paste ? (
         <P>
           Admins add people and firms from a sheet with <strong>{PASTE_WORDS.button}</strong>, beside {BOARD_WORDS.howItWorks} (

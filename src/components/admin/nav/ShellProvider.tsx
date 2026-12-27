@@ -84,6 +84,8 @@ interface Shell {
   findInvestors: boolean;
   /** The board adds a person at each firm found that way (isFoundFirmsEnabled(), from the server), for the How to drawer. */
   foundFirms: boolean;
+  /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled(), from the server), for the How to drawer. */
+  staleIntros: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server), for the How to drawer. */
   applicationsVizzy: boolean;
   /** Vizzy writes idea pages (isVizzySitesEnabled(), from the server), for the How to drawer and an open page editor. */
@@ -281,6 +283,7 @@ export function ShellProvider({
   knowledgeDrive = false,
   findInvestors = false,
   foundFirms = false,
+  staleIntros = false,
   applicationsVizzy = false,
   views = false,
   catalogHistory = false,
@@ -413,6 +416,8 @@ export function ShellProvider({
   findInvestors?: boolean;
   /** The board adds a person at each firm found that way (isFoundFirmsEnabled(), from the server): Investors and funding's help says how. */
   foundFirms?: boolean;
+  /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled(), from the server): Investor intros' help says so. */
+  staleIntros?: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server): the applications help says so. */
   applicationsVizzy?: boolean;
   /** Views on People are on (isViewsEnabled(), from the server): the How to drawer shows their help. */
@@ -622,6 +627,7 @@ export function ShellProvider({
       knowledgeDrive,
       findInvestors,
       foundFirms,
+      staleIntros,
       applicationsVizzy,
       vizzySites,
       sitesFullEditor,
@@ -686,7 +692,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomPath, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, workSignals, workShipPath, workRules, sitesKeys, moreEditors, mcpSignIn, sitesHosting, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomPath, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, staleIntros, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, workSignals, workShipPath, workRules, sitesKeys, moreEditors, mcpSignIn, sitesHosting, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

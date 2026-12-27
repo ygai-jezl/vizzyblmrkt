@@ -13,6 +13,7 @@ import { Banner } from "../connect/ui";
 import { BOARD_IDS } from "./findApi";
 import { useFindInvestors } from "./FindInvestors";
 import { useFoundFirms } from "./FoundFirms";
+import { OldNumbersLine } from "./OldNumbersLine";
 import { PassReasonDialog } from "./PassReasonDialog";
 import { boardErrorText, loadBoard, moveCard, type BoardAnswer, type BoardCard, type BoardColumn } from "./investorsApi";
 
@@ -236,6 +237,7 @@ export function BoardView({
           {onPaste ? boardPasteButton(board, onPaste) : null}
         </div>
       </div>
+      <OldNumbersLine board={board} titleOf={(card) => cardLines(card, board.today).title} />
       {below}
       {error ? <Banner tone="err">{error}</Banner> : null}
       {board.canMove ? null : <p className="text-xs text-neutral-500">{BOARD_WORDS.membersOnly}</p>}

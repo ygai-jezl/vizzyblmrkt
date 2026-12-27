@@ -83,7 +83,7 @@ import {
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
-import { PRIVACY_LINE } from "@/lib/raise/said/words";
+import { INTRO_WORDS, PRIVACY_LINE } from "@/lib/raise/said/words";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -3053,6 +3053,21 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
 
     expect(drawerBodyProps({ foundFirms: true } as never).foundFirms).toBe(true);
     expect(drawerBodyProps(null as never).foundFirms).toBe(false);
+  });
+
+  it("says what happens to an intro when its deck's numbers change, on both pages, only while that is on", () => {
+    const page = (slug: "investor-intros" | "investors-and-funding", staleIntros: boolean) => docToMarkdown(HELP_BODIES[slug]!({ staleIntros }), "https://app.example.com");
+    const intros = page("investor-intros", true);
+    expect(intros).toMatch(/^## When your deck's numbers change$/m);
+    expect(intros).toContain(INTRO_WORDS.oldNumber("People on the waitlist", "1,100", "1,240"));
+    for (const w of [INTRO_WORDS.oldNumbersBoard(2), INTRO_WORDS.numbersUnchecked, INTRO_WORDS.boardUnchecked]) expect(intros).toContain(w);
+    const board = page("investors-and-funding", true);
+    expect(board).toContain(`"${INTRO_WORDS.oldNumbersBoard(2)}"`);
+    expect(board).toContain("/help/investor-intros");
+    for (const line of [...intros.split("\n"), ...board.split("\n")]) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+    for (const slug of ["investor-intros", "investors-and-funding"] as const) expect(page(slug, false)).not.toMatch(/old one|numbers change|has changed since|numbers weren't checked/);
+    expect(drawerBodyProps({ staleIntros: true } as never).staleIntros).toBe(true);
+    expect(drawerBodyProps(null as never).staleIntros).toBe(false);
   });
 
   it("puts Follow-ups from your board on Review and approvals only while they are on", () => {

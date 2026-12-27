@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // /report?idea=: the form for an idea we host, else what's wrong, and nothing with the switch off.
 
-const m = vi.hoisted(() => ({ campaign: null as Record<string, unknown> | null, down: false, ctx: { tenantId: "ten_A", region: "us", source: "tenant_param" } as unknown }));
+const m = vi.hoisted(() => ({ campaign: null as Record<string, unknown> | null, down: false, hosted: null as string | null, ctx: { tenantId: "ten_A", region: "us", source: "tenant_param" } as unknown }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "app.yougrow.test", "x-forwarded-proto": "https" }) }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -18,6 +18,7 @@ vi.mock("@/lib/tenant", async (orig) => ({
   forTenant: () => ({ campaigns: { getById: async () => m.campaign } }),
 }));
 vi.mock("@/lib/sites/reporting/takedowns", () => ({ isTakenDown: async () => m.down }));
+vi.mock("@/lib/sites/built/publish", () => ({ livePageUrl: async () => m.hosted }));
 vi.mock("@/components/sites/report/ReportForm", () => ({
   ReportForm: (p: { idea: string; endpoint: string }) => `form:${p.idea}:${p.endpoint}`,
 }));
@@ -29,6 +30,7 @@ beforeEach(() => {
   for (const n of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED"]) vi.stubEnv(n, "true");
   m.campaign = { id: "spring", tenantId: "ten_A", waitlistName: "Spring" };
   m.down = false;
+  m.hosted = null;
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -40,6 +42,14 @@ describe("the report page", () => {
     expect(html).toContain("form:spring:/api/report?t=ten_A");
     expect(html).toContain('href="/waitlist/spring?t=ten_A"');
     expect(metadata.robots).toEqual({ index: false, follow: false });
+  });
+
+  it("goes back to the page at the brand's own address when the visitor came from there", async () => {
+    m.hosted = "https://fernhill.pages.example.com/spring/";
+    expect(await open({ idea: "spring", t: "ten_A", from: "page" })).toContain('href="https://fernhill.pages.example.com/spring/"');
+    expect(await open({ idea: "spring", t: "ten_A" })).toContain('href="/waitlist/spring?t=ten_A"');
+    m.hosted = null;
+    expect(await open({ idea: "spring", t: "ten_A", from: "page" })).toContain('href="/waitlist/spring?t=ten_A"');
   });
 
   it("says when the page isn't one we host, a link only list included", async () => {

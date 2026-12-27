@@ -5,6 +5,7 @@ import { originFromHeaders } from "@/lib/http/origin";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import { localeInfo, resolveCampaignLocale } from "@/lib/i18n/locale";
 import { getMessage } from "@/lib/i18n/messages";
+import { livePageUrl } from "@/lib/sites/built/publish";
 import { isSitesPublishEnabled } from "@/lib/sites/flags";
 import { isTakenDown } from "@/lib/sites/reporting/takedowns";
 import { forTenant, getTenantById, PAGE_REPORT_REASONS, resolveTenantForRequest } from "@/lib/tenant";
@@ -20,6 +21,8 @@ const one = (v: string | string[] | undefined): string | undefined => (typeof v 
  * Report this page (SITES_PUBLISH_ENABLED), at `/report?idea=<idea>`, with `?t=` on the shared
  * address: a reason and what they saw, sent to the people who run this copy. No sign in, nothing
  * about the visitor kept. Kept out of search. An idea we don't host, or a link only list, says so.
+ * With `&from=page`, which a brand's own address adds (workers/pages-server), Back goes to the page
+ * there: its address is looked up, never taken from the link.
  */
 export default async function ReportPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!isSitesPublishEnabled()) notFound();
@@ -33,7 +36,8 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const t = (key: string) => getMessage(locale, key);
   const found = Boolean(ctx && campaign && !campaign.linkOnly);
   const gone = found && (await isTakenDown(ctx!.tenantId, idea));
-  const back = found && !gone ? appendTenantParam(`/waitlist/${encodeURIComponent(idea)}`, ctx!.source === "tenant_param" ? ctx!.tenantId : undefined) : null;
+  const hosted = found && !gone && one(sp.from) === "page" ? await livePageUrl(ctx!, tenant, idea).catch(() => null) : null;
+  const back = hosted ?? (found && !gone ? appendTenantParam(`/waitlist/${encodeURIComponent(idea)}`, ctx!.source === "tenant_param" ? ctx!.tenantId : undefined) : null);
 
   return (
     <main lang={locale} dir={localeInfo(locale).dir} className="mx-auto max-w-lg space-y-4 px-4 py-10 text-neutral-900">

@@ -33,6 +33,7 @@ export const PORT_SPECS = [
   { id: "hub", env: "LOCAL_HUB_PORT", fallback: 4400, label: "emulator hub" },
   { id: "logging", env: "LOCAL_LOGGING_PORT", fallback: 4500, label: "emulator logging" },
   { id: "firestoreWs", env: "LOCAL_FIRESTORE_WS_PORT", fallback: 9150, label: "Firestore UI websocket" },
+  { id: "pages", env: "LOCAL_PAGES_PORT", fallback: 3012, label: "pages server" },
 ];
 
 /** Resolved ports, e.g. { app: 3002, firestore: 8080, ... }. Throws on a bad override. */
@@ -67,6 +68,19 @@ export function emulatorRunEnv(ports) {
     FIRESTORE_EMULATOR_HOST: `127.0.0.1:${ports.firestore}`,
     FIREBASE_AUTH_EMULATOR_HOST: `127.0.0.1:${ports.auth}`,
     NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: `127.0.0.1:${ports.auth}`,
+  };
+}
+
+/** Where a local run serves the pages people publish (workers/pages-server), and what that server is told. */
+export function localPagesHost(ports) {
+  return `pages.localhost:${ports.pages}`;
+}
+export function pagesServerEnv(ports) {
+  return {
+    SITES_PAGES_HOST: localPagesHost(ports),
+    PAGES_APP_ORIGIN: `http://localhost:${ports.app}`,
+    PAGES_LOCAL_FOLDER: join(REPO_ROOT, ".local", "live-pages"),
+    PORT: String(ports.pages),
   };
 }
 

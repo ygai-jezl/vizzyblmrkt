@@ -12,7 +12,7 @@ It is a Next.js 15 app on Firebase App Hosting with Firestore, Firebase Auth, Ge
 3. `npm run local` runs the app on the Firebase emulators: the offline project `demo-yougrow`, no accounts, nothing reaches Google. It keeps running, so start it in the background and wait for the `App: http://localhost:3002` line. The first run takes a few minutes. Log: `.local/local.log`.
 4. Open http://localhost:3002, click **Sign in with Google**, then pick or add `admin@example.com` on the emulator's test page. You land in the demo brand Acme (`ten_demo`).
 
-Ports busy? Move them, for example `LOCAL_APP_PORT=3010 npm run local`. The others are `LOCAL_FIRESTORE_PORT`, `LOCAL_AUTH_PORT`, `LOCAL_UI_PORT`, `LOCAL_HUB_PORT`, `LOCAL_LOGGING_PORT` and `LOCAL_FIRESTORE_WS_PORT`.
+Ports busy? Move them, for example `LOCAL_APP_PORT=3010 npm run local`. The others are `LOCAL_FIRESTORE_PORT`, `LOCAL_AUTH_PORT`, `LOCAL_UI_PORT`, `LOCAL_HUB_PORT`, `LOCAL_LOGGING_PORT`, `LOCAL_FIRESTORE_WS_PORT` and `LOCAL_PAGES_PORT`.
 AI writing, images and knowledge search need `GEMINI_API_KEY` in `.env.local`. The user adds it themselves, never through the chat. Everything else works without it.
 
 ## Skills
@@ -53,6 +53,7 @@ Step by step guides in `.claude/skills/<name>/SKILL.md`. Claude Code and Cursor 
 - `src/components`: React components. Help page bodies are in `src/components/help/pages/`.
 - `agents/root_agent`: Vizzy, the Python ADK agent. It has its own AGENTS.md.
 - `workers/knowledge-scraper`: the Cloud Run Job that reads sites and repos into knowledge. Own AGENTS.md.
+- `workers/pages-server`: the Cloud Run service that serves pages brands built in their own editor, apart from the app. Own AGENTS.md.
 - `infra`: setup scripts, each for one Google Cloud project. Own AGENTS.md.
 - `sdk/node`: the MIT Node SDK, `@yougrowai/node`. Own AGENTS.md.
 - `src/ee`: Enterprise code under its own licence (`src/ee/LICENSE`, map in `LICENSING.md`). Only `src/lib/enterprise/registry.ts` imports it, and the app must build without it. Own AGENTS.md.

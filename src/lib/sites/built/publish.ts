@@ -20,7 +20,7 @@ import { siteAddressOf } from "@/lib/types/siteAddress";
 import type { ServiceResult } from "../pages/service";
 import { tenantMayHost } from "./access";
 import { checkPage, dropZip, getBuiltPage, ideaGone, ownerOf, type BuiltDeps, type Checked } from "./drafts";
-import { pagesHost } from "./hosts";
+import { builtPageUrl, pagesHost } from "./hosts";
 import { takeRoom } from "./room";
 import { indexBuiltPage, forgetBuiltPage } from "./search";
 import { extensionOf, PAGE_FILE_TYPES, unpackPage } from "./unpack";
@@ -66,6 +66,13 @@ export const versionsOf = (page: Pick<BuiltPage, "versions"> | null): BuiltPageV
 /** Whether this copy has somewhere to publish pages to. */
 export function canPublishHere(deps: LiveDeps = {}): boolean {
   return pagesHost() !== "" && livePageStoreOf(deps).ready();
+}
+
+/** Where an idea's page is live at its brand's address, or null when it isn't. */
+export async function livePageUrl(ctx: TenantContext, brand: Pick<Tenant, "siteAddress"> | null, campaignId: string, deps: Pick<PublishDeps, "db"> = {}): Promise<string | null> {
+  const address = siteAddressOf(brand);
+  if (!address || !(await getBuiltPage(ctx, campaignId, deps))?.isLive) return null;
+  return builtPageUrl(address.name, campaignId);
 }
 
 type Ready = { campaign: Campaign; brand: Tenant; page: BuiltPage };

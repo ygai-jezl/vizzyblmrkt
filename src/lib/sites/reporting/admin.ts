@@ -7,7 +7,9 @@ import { isLoopsOperator } from "@/lib/loops/operators";
 import { platformOrigin } from "@/lib/platform/origin";
 import { forTenant, getTenantById, listPageReports, type PageReportRecord } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
 import { isSitesPublishEnabled } from "../flags";
+import { livePageUrl } from "../built/publish";
 import { pageAddress } from "../pages/paths";
 import { dismissPageReport, finishTakeDown, restoreTakenDownPage, takeDownPage, type ReportDeps } from "./service";
 
@@ -29,6 +31,8 @@ export interface PageReportRow {
   ideaName: string;
   /** The idea's address, to look at the page. */
   address: string;
+  /** Its page at the brand's own address, when one built in an editor is live there. */
+  hosted: string | null;
 }
 
 export interface PageReportLists {
@@ -44,9 +48,9 @@ export function seesPageReports(ctx: Pick<TenantContext, "email" | "emailVerifie
 /** The open reports and the pages taken down, each with its brand's and idea's names. */
 export async function pageReportLists(origin: string, deps: ReportDeps = {}): Promise<PageReportLists> {
   const [open, down] = await Promise.all([listPageReports("open", deps.controlDb), listPageReports("taken_down", deps.controlDb)]);
-  const brands = new Map<string, Promise<{ name: string; region: string } | null>>();
+  const brands = new Map<string, Promise<Tenant | null>>();
   const brandOf = (id: string) => {
-    if (!brands.has(id)) brands.set(id, getTenantById(id, deps.controlDb).then((t) => (t ? { name: t.tenantName, region: t.region } : null)).catch(() => null));
+    if (!brands.has(id)) brands.set(id, getTenantById(id, deps.controlDb).catch(() => null));
     return brands.get(id)!;
   };
   const row = async (r: PageReportRecord): Promise<PageReportRow> => {
@@ -60,9 +64,10 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
       details: r.details,
       createdAt: r.createdAt,
       decidedAt: r.decidedAt,
-      brandName: brand?.name ?? r.tenantId,
+      brandName: brand?.tenantName ?? r.tenantId,
       ideaName: idea?.waitlistName ?? r.campaignId,
       address: pageAddress(origin, r.tenantId, r.campaignId),
+      hosted: await livePageUrl(ctx, brand, r.campaignId, deps).catch(() => null),
     };
   };
   return { open: await Promise.all(open.map(row)), down: await Promise.all(down.map(row)) };

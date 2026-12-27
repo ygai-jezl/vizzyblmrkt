@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addPageReport, forTenant, newLiveId, newPreviewId, previewName } from "@/lib/tenant";
 import { FERN, LUMEN, T0, World } from "../built/testing/world";
+import { pageReportLists } from "./admin";
 import { finishTakeDown, restoreTakenDownPage, takeDownPage } from "./service";
 
 // A take down reaches a page built in an editor: off its brand's address, its preview closed, not
@@ -22,6 +23,16 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe("the list of reports", () => {
+  it("links to the hosted page while it is live, and to nothing hosted once it's off", async () => {
+    const hosted = async () => (await pageReportLists("https://app.example", deps())).open.map((r) => r.hosted);
+    expect(await hosted()).toEqual(["https://fernhill.pages.example.com/spring/"]);
+    const { takeBuiltPageOffline } = await import("../built/publish");
+    await takeBuiltPageOffline(FERN, "spring", w.deps);
+    expect(await hosted()).toEqual([null]);
+  });
 });
 
 describe("a hosted page taken down", () => {

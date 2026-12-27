@@ -1,6 +1,9 @@
 import { parseFirstJson } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { fence } from "@/lib/brandMap/lineChecks";
+import { changeWorkRule } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { letsAgentsAct } from "./check";
 import { closeWords, sameWords, workRuleId } from "./ids";
 import type { ChatSaid } from "./messages";
 import { RULE_LIMITS, type WorkRule } from "./types";
@@ -10,7 +13,7 @@ import { RULE_LIMITS, type WorkRule } from "./types";
  * list of things to look for and no examples. What keeps it honest is evidence: the model names the
  * chats and messages each rule rests on, and code checks they exist and that a new rule is in 2 chats
  * or more. The words are checked as any rule's are, and a person decides before an agent reads one.
- * Pure: the caller reads the chats and calls the model.
+ * The caller reads the chats and calls the model (src/lib/loops/learners/sessionRules.ts).
  */
 
 export const LEARN_LIMITS = {
@@ -134,4 +137,83 @@ export function ground(
   }
   out.fresh = out.fresh.sort((a, b) => b.chats.length - a.chats.length).slice(0, LEARN_LIMITS.fresh);
   return out;
+}
+
+/** The chats' ids, the newest chat first, as many as one rule names. */
+const idsOf = (chats: readonly ShownChat[]): string[] => [...chats].reverse().flatMap((c) => c.ids).slice(0, RULE_LIMITS.sessions);
+
+/**
+ * What a run found, on the brand's list, one transaction a rule:
+ * - new: it joins Suggested, while fewer than the most a brand has waiting wait.
+ * - waiting already: its count is this run's, when 2 chats or more say it.
+ * - kept: how many of the chats that began after it was kept say it again. Every kept rule is
+ *   counted, so one nobody says again reads as that.
+ * - dropped, or in the repo: nothing.
+ *
+ * A count leaves the rule's `updatedAt` alone: it is what a person's page sends back, and nothing
+ * they decide on has changed. A rule someone decided on during the run keeps what they decided.
+ */
+export async function saveFound(
+  ctx: TenantContext,
+  got: Grounded,
+  o: { chats: readonly ShownChat[]; all: readonly WorkRule[]; now: Date },
+  db?: FirestoreLike,
+): Promise<{ suggested: number }> {
+  const seenIn = (at: Iterable<number>) => {
+    const chats = [...at].sort((a, b) => a - b).map((i) => o.chats[i]!);
+    return { sessions: idsOf(chats), seen: { chats: chats.length, of: o.chats.length, people: new Set(chats.map((c) => c.by)).size } };
+  };
+  for (const rule of o.all) {
+    const said = got.known.get(rule.id) ?? new Set<number>();
+    if (rule.state === "suggested" && said.size >= LEARN_LIMITS.chats) {
+      const { sessions, seen } = seenIn(said);
+      await changeWorkRule(ctx, rule.id, (r) => ({ result: null, ...(r?.state === "suggested" ? { rule: { ...r, seen, sessions: [...new Set([...sessions, ...r.sessions])].slice(0, RULE_LIMITS.sessions) } } : {}) }), db);
+    }
+    if (rule.state === "kept") {
+      await changeWorkRule(
+        ctx,
+        rule.id,
+        (r) => {
+          if (r?.state !== "kept" || !r.kept) return { result: null };
+          const since = [...o.chats.keys()].filter((i) => o.chats[i]!.startedAt > r.kept!.at);
+          return { result: null, rule: { ...r, again: { chats: since.filter((i) => said.has(i)).length, of: since.length } } };
+        },
+        db,
+      );
+    }
+  }
+  const room = RULE_LIMITS.waiting - o.all.filter((r) => r.state === "suggested").length;
+  const at = o.now.toISOString();
+  let suggested = 0;
+  for (const f of got.fresh.slice(0, Math.max(0, room))) {
+    const made = await changeWorkRule<boolean>(
+      ctx,
+      workRuleId(ctx.tenantId, f.words),
+      (r) =>
+        r
+          ? { result: false }
+          : {
+              result: true,
+              rule: {
+                words: f.words,
+                acts: letsAgentsAct(f.words, f.acts),
+                saidActs: f.acts,
+                state: "suggested",
+                from: "learner",
+                keyId: null,
+                ...seenIn(f.chats),
+                again: null,
+                offeredAt: at,
+                edited: null,
+                kept: null,
+                dropped: null,
+                repo: null,
+                updatedAt: at,
+              },
+            },
+      db,
+    );
+    if (made) suggested += 1;
+  }
+  return { suggested };
 }

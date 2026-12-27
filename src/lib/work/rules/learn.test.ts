@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { getPrompt } from "@/lib/agents/prompts/registry";
 import { AI_TELLS, NO_DASHES } from "@/lib/content/writingRules";
+import { changeWorkRule, listWorkRules } from "@/lib/tenant";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
 import { closeWords, workRuleId } from "./ids";
-import { askFor, foundFrom, ground, LEARN_LIMITS, listedFor, type FoundRule, type ShownChat } from "./learn";
+import { askFor, foundFrom, ground, LEARN_LIMITS, listedFor, saveFound, type FoundRule, type ShownChat } from "./learn";
 import type { WorkRule } from "./types";
 
 // The rules learner's question and the check on its answer (Work task 68). Made-up Fernhill Plants.
@@ -133,4 +136,86 @@ describe("close words", () => {
     ["Ask your person before you push a branch to main.", "Ask your person before you merge a branch to main.", false],
     ["", "", false],
   ])("%s / %s", (a, b, close) => expect(closeWords(a, b)).toBe(close));
+});
+
+describe("what a found rule does", () => {
+  const ctx: TenantContext = { tenantId: TENANT, region: "eu", source: "system" };
+  const NOW = new Date("2026-11-27T09:00:00.000Z");
+  let db: FakeFirestore;
+  beforeEach(() => {
+    db = new FakeFirestore();
+  });
+  /** Three chats: one before AT, two after, by two people. */
+  const chats: ShownChat[] = [
+    { ...chat(1, ["merged, check it on staging"]), startedAt: "2026-11-19T09:00:00.000Z" },
+    { ...chat(2, ["that's merged, look at staging now"]), startedAt: "2026-11-21T09:00:00.000Z", by: "uid_rosa" },
+    { ...chat(3, ["staging please"]), startedAt: "2026-11-22T09:00:00.000Z", ids: [`ws_${"c".repeat(20)}`, `ws_${"d".repeat(20)}`] },
+  ];
+  const put = async (r: WorkRule) => {
+    const { id, tenantId: _tenantId, ...body } = r;
+    await changeWorkRule(ctx, id, () => ({ result: null, rule: body }), db);
+    return r;
+  };
+  const stored = (id: string) => db.raw("work_rules", id) as unknown as WorkRule;
+  const run = async (f: FoundRule[]) => {
+    const all = (await Promise.all((["kept", "suggested", "dropped", "in_repo"] as const).map((s) => listWorkRules(ctx, s, db)))).flat();
+    return saveFound(ctx, check(f, all, undefined, chats), { chats, all, now: NOW }, db);
+  };
+
+  it("new: joins Suggested with where it was seen, and never a word from a chat", async () => {
+    expect(await run([found(STAGING, [[1, 1], [3, 1]])])).toEqual({ suggested: 1 });
+    const r = stored(workRuleId(TENANT, STAGING));
+    expect(r).toMatchObject({ words: STAGING, state: "suggested", from: "learner", keyId: null, kept: null, seen: { chats: 2, of: 3, people: 1 }, offeredAt: NOW.toISOString() });
+    expect(r.sessions).toEqual([`ws_${"c".repeat(20)}`, `ws_${"d".repeat(20)}`, `ws_${"a".repeat(20)}`]);
+    expect(JSON.stringify(r)).not.toContain("staging please");
+  });
+
+  it("new: labelled when the model or the words say it lets agents act", async () => {
+    await run([found("Deploy to staging after each merge.", [[1, 1], [2, 1]]), found("Go on once the checks are green.", [[1, 1], [2, 1]], { acts: true }), found("Keep replies short.", [[1, 1], [2, 1]])]);
+    expect((await listWorkRules(ctx, "suggested", db)).map((r) => [r.words, r.acts, r.saidActs]).sort()).toEqual([["Deploy to staging after each merge.", true, false], ["Go on once the checks are green.", true, true], ["Keep replies short.", false, false]]);
+  });
+
+  it("waiting already: refreshes its count and nothing a person's page sends back", async () => {
+    const mine = await put(rule(STAGING, { sessions: [`ws_${"z".repeat(20)}`] }));
+    expect(await run([found("Look at staging when it is in.", [[1, 1], [2, 1]], { same: 1 })])).toEqual({ suggested: 0 });
+    expect(stored(mine.id)).toMatchObject({ words: STAGING, from: "agent", updatedAt: AT, seen: { chats: 2, of: 3, people: 2 }, sessions: [`ws_${"b".repeat(20)}`, `ws_${"a".repeat(20)}`, `ws_${"z".repeat(20)}`] });
+    // Said in one chat now, it keeps the count it had.
+    await run([found(STAGING, [[1, 1]])]);
+    expect(stored(mine.id).seen).toEqual({ chats: 2, of: 3, people: 2 });
+  });
+
+  it("dropped or in the repo: does nothing, in these words or nearly these", async () => {
+    const dropped = await put(rule(STAGING, { state: "dropped", dropped: { by: "uid_priya", at: AT } }));
+    const moved = await put(rule("Keep replies short.", { state: "in_repo", repo: { by: "uid_priya", at: AT } }));
+    const was = [stored(dropped.id), stored(moved.id)];
+    expect(await run([found(STAGING, [[1, 1], [2, 1]]), found("After a merge, check the change on staging too.", [[1, 1], [2, 1]]), found("Keep replies short", [[1, 1], [2, 1]])])).toEqual({ suggested: 0 });
+    expect([stored(dropped.id), stored(moved.id)]).toEqual(was);
+    expect(await listWorkRules(ctx, "suggested", db)).toEqual([]);
+  });
+
+  it("kept: counts as said again only the chats that began after it was kept", async () => {
+    const kept = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: AT } }));
+    const quiet = await put(rule("Keep replies short.", { state: "kept", kept: { by: "uid_priya", at: AT } }));
+    await run([found(STAGING, [[1, 1], [2, 1]])]);
+    expect(stored(kept.id)).toMatchObject({ state: "kept", updatedAt: AT, again: { chats: 1, of: 2 } });
+    // One nobody says again is counted too, so it can be told from one never looked for.
+    expect(stored(quiet.id).again).toEqual({ chats: 0, of: 2 });
+    await run([found(STAGING, [[1, 1]])]);
+    expect(stored(kept.id).again).toEqual({ chats: 0, of: 2 });
+  });
+
+  it("leaves a rule someone decided on during the run as they left it", async () => {
+    const mine = await put(rule(STAGING));
+    const got = check([found(STAGING, [[1, 1], [2, 1]])], [mine], undefined, chats);
+    await put(rule(STAGING, { state: "dropped", dropped: { by: "uid_priya", at: AT } }));
+    await saveFound(ctx, got, { chats, all: [mine], now: NOW }, db);
+    expect(stored(mine.id)).toMatchObject({ state: "dropped", seen: null });
+  });
+
+  it("adds nothing past 20 waiting, and two runs at once add a rule once", async () => {
+    const both = await Promise.all([run([found(STAGING, [[1, 1], [2, 1]])]), run([found(STAGING, [[1, 1], [2, 1]])])]);
+    expect(both.map((b) => b.suggested).sort()).toEqual([0, 1]);
+    for (let i = 0; i < 19; i++) await put(rule(`House rule number ${i + 1}.`));
+    expect(await run([found("Keep replies short.", [[1, 1], [2, 1]])])).toEqual({ suggested: 0 });
+  });
 });

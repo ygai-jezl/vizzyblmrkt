@@ -202,6 +202,16 @@ export function checkNumbers(draft: { subject: string; body: string }, given: re
   return { old: old.filter((o, i) => old.findIndex((x) => x.name === o.name && x.was === o.was && x.now === o.now) === i), unchecked: rows.some((r) => !r.known) };
 }
 
+/** The numbers that show another figure now than they did, in the order they are on the deck now: at most `most`. */
+export function numbersChanged(was: readonly DeckNumber[], now: readonly DeckNumber[], most: number): Array<{ was: string; now: DeckNumber }> {
+  const out: Array<{ was: string; now: DeckNumber }> = [];
+  for (const n of now) {
+    const before = nowOf(n, was);
+    if (before && !sameFigure(before, n) && !out.some((o) => o.now.name === n.name)) out.push({ was: before.display, now: n });
+  }
+  return out.slice(0, most);
+}
+
 /** What a draft keeps of the deck it is written from: the numbers it was given, or nothing when it had none. */
 export function numbersFrom(deck: Pick<RaiseDoc, "id" | "version" | "current"> | null, most: number): RaiseIntroDraft["numbersFrom"] {
   const numbers = deck ? numbersOn(deck).slice(0, most).map(({ id, name, display }) => ({ id, name, display })) : [];

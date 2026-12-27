@@ -89,7 +89,7 @@ export function keptOf(contact: Pick<Contact, "raiseIntro"> | null | undefined):
 export async function keepOffered(
   ctx: TenantContext,
   personId: string,
-  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; warm: string | null; made?: Made; numbersFrom?: RaiseIntroDraft["numbersFrom"]; id?: string },
+  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; warm: string | null; made?: Made; numbersFrom?: RaiseIntroDraft["numbersFrom"]; followUp?: boolean; id?: string },
   deps: KeepDeps = {},
 ): Promise<string | null> {
   if (!isRaiseIntroKeepEnabled()) return null;
@@ -107,6 +107,8 @@ export async function keepOffered(
     by: ctx.userId ?? null,
     // The deck's numbers it was written from (RAISE_STALE_INTROS_ENABLED).
     ...(d.numbersFrom ? { numbersFrom: d.numbersFrom } : {}),
+    // Drafted as a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED).
+    ...(d.followUp ? { followUp: true as const } : {}),
     // Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED), for I sent it to count against.
     ...(d.made ? { made: d.made } : {}),
   };

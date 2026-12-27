@@ -15,6 +15,11 @@ export function gmailComposeUrl(m: { to?: string | null; subject: string; body: 
   return `https://mail.google.com/mail/?${parts.join("&")}`;
 }
 
+/** A search of the admin's own Gmail for what they sent an address, so a follow-up can go as a reply. */
+export function gmailSearchUrl(to: string): string {
+  return `https://mail.google.com/mail/#search/${enc(`to:${to}`)}`;
+}
+
 /** The admin's own mail app, filled in. */
 export function mailtoUrl(m: { to?: string | null; subject: string; body: string }): string {
   return `mailto:${m.to ? enc(m.to) : ""}?subject=${enc(m.subject)}&body=${enc(m.body)}`;

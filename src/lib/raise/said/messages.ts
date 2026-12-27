@@ -126,6 +126,7 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
             edited: words ? wasEdited(offered, { subject: w.channel === "email" ? subject : (offered?.subject ?? ""), body: w.body }) : null,
             docId: w.docId,
             n: w.n,
+            ...(paired?.followUp ? { followUp: true as const } : {}),
             ...(made ? { made } : {}),
             source: "i_sent_it",
             at: deps.nowIso,

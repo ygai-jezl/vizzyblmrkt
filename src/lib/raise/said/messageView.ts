@@ -37,6 +37,9 @@ export interface SentMessageView {
 /** Whether a message kept its words. */
 export const hasWords = (m: Pick<MessageLike, "body">): boolean => m.body.trim().length > 0;
 
+/** Whether a message kept went this way: an email to reply to, or a LinkedIn request they may have accepted. */
+export const wentBy = (messages: readonly Pick<MessageLike, "channel">[], channel: MessageChannel): boolean => messages.some((m) => m.channel === channel);
+
 /** The list as the panel shows it, newest first, the oldest marked first when the history is whole. Pure. */
 export function sentViews(newestFirst: readonly MessageLike[], complete: boolean): SentMessageView[] {
   const last = newestFirst.length - 1;

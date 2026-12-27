@@ -207,6 +207,8 @@ export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
     .object({ docId: z.string().max(40), n: z.number().int().min(1), numbers: z.array(DeckNumberSchema).min(1).max(RAISE_INTRO_KEEP.numbers) })
     .optional()
     .catch(undefined),
+  /** Drafted as a follow-up to messages already sent (RAISE_FOLLOWUP_DRAFTS_ENABLED); absent on an intro. */
+  followUp: z.literal(true).optional().catch(undefined),
   /** Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED), so I sent it counts it kept or edited. */
   made: MadeSchema.optional().catch(undefined),
 });

@@ -127,6 +127,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   // A deck stays in English for now: its checks, talk time and the words around its numbers read English and words
   // split by spaces, and a change must keep the deck's own language. Decks follow the brand's language in a later piece.
   "raise.update_draft": "an investor update stays in English until its own checks read other languages, as a deck's do",
+  "raise.follow_up": "a follow-up to an investor stays in English for the same reason as an intro",
   "raise.intro_draft": "an intro to an investor stays in English until its own checks read other languages, as a deck's do",
   "room_chat.answer": "quotes the brand's approved materials word for word, so it answers in their language",
   "i18n.translate_email": "translates into the language it is given, which is not the brand's default",

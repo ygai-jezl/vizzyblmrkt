@@ -48,7 +48,7 @@ export type IntroPair = Pick<PersonMessage, "id" | "personId" | "channel" | "sub
 /**
  * A brand's intros on one channel that Vizzy drafted and the team changed, newest first, read on the
  * (tenantId, channel, drafted, edited, at desc) index. Only ones with Vizzy's words kept beside the
- * words sent.
+ * words sent. A follow-up is another kind of message, so its changes teach nothing about intros.
  */
 export async function readChangedIntros(ctx: TenantContext, channel: "email" | "linkedin", opts: { limit?: number; db?: FirestoreLike } = {}): Promise<IntroPair[]> {
   const rows = await forTenant(ctx, opts.db).personMessages.find({
@@ -60,7 +60,7 @@ export async function readChangedIntros(ctx: TenantContext, channel: "email" | "
     orderBy: [["at", "desc"]],
     limit: opts.limit ?? PAIRS_READ_MAX,
   });
-  return rows.filter((m) => m.offered && m.offered.body.trim() && m.body.trim());
+  return rows.filter((m) => !m.followUp && m.offered && m.offered.body.trim() && m.body.trim());
 }
 
 /** The words a pair compares: an email's subject and body, a note's body. */

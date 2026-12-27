@@ -2777,11 +2777,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-157 kinds: 15 learn, 0 fleet only, 26 own, 43 gap and 73 none.
+158 kinds: 15 learn, 0 fleet only, 26 own, 44 gap and 73 none.
 
-205 call sites: 18 learn, 0 fleet only, 36 own, 53 gap and 98 none.
+206 call sites: 18 learn, 0 fleet only, 36 own, 54 gap and 98 none.
 
-Not learning: 151 of 205 call sites, under gap and none lines.
+Not learning: 152 of 206 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2969,6 +2969,8 @@ No line says this yet.
   - `src/lib/raise/room/review.ts`
 - `room_story_fill` (rule, What a data room's story starts from), look again by 2027-05-01. A story starts from the deck's own headlines and its traction or sales numbers, picked the same way for every brand, and what an admin then changes in the words, or which numbers they untick, never changes how the next one starts.
   - `src/lib/raise/room/story/fill.ts`
+- `send_check` (rule, What to look at before the data room is sent), look again by 2027-05-01. The deck's Needs come first, then the slides it is missing, then its other checks, in one order for every brand; which of them a team fixes before it sends, and whether that leads to meetings, is not counted yet.
+  - `src/lib/raise/ready/check.ts`
 - `deck_outline` (rule, Deck sections by kind and stage), look again by 2027-05-01. Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.
   - `src/lib/raise/docs/outlines.ts`
 - `canvas.site_page` (canvas), look again by 2027-06-16. With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.

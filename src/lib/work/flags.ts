@@ -182,3 +182,14 @@ export function isWorkShipPathEnabled(): boolean {
 export function isWorkRulesEnabled(): boolean {
   return isWorkKeysEnabled() && process.env.WORK_RULES_ENABLED === "true";
 }
+
+/**
+ * Rules learned from coding sessions (Work task 68, pull request 2): once a week, in the learning
+ * loops' run, one model call reads what the brand's people typed in their newest recorded chats and
+ * suggests the rules they repeat in 2 or more of them, on the same list as the ones agents offer.
+ * Needs the list (WORK_RULES_ENABLED) and LOOPS_ENABLED, whose run it is part of. Server only. Off:
+ * no chat is read, no model is called, and the card is as before; what it suggested stays.
+ */
+export function isWorkSessionLearningEnabled(): boolean {
+  return isWorkRulesEnabled() && isLoopsEnabled() && process.env.WORK_SESSION_LEARNING_ENABLED === "true";
+}

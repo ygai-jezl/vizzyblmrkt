@@ -6,7 +6,7 @@ import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled } from "@/lib/raise/room/flags";
 import { readRoomChecked } from "@/lib/raise/room/store";
 import { readRoomWithStory } from "@/lib/raise/room/story/store";
-import { storyShown } from "@/lib/raise/room/story/types";
+import { storyHasWords, storyShown } from "@/lib/raise/room/story/types";
 import { readyForInvestors, roomView } from "@/lib/raise/room/types";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -53,6 +53,6 @@ export async function readRoomPath(ctx: TenantContext, deps: RoomPathDeps = {}):
     deps.decks !== undefined ? deps.decks : listRaiseDocs(ctx, { db: deps.db }).catch(() => null),
     readBoard(ctx, deps.db).catch(() => null),
   ]);
-  const story: RoomPathFacts["story"] = !isRoomStoryEnabled() ? null : storyShown({ kit: view.kit, story: kept.story ?? undefined }) ? "shown" : kept.story && kept.story.kit === view.kit ? "written" : "none";
+  const story: RoomPathFacts["story"] = !isRoomStoryEnabled() ? null : storyShown({ kit: view.kit, story: kept.story ?? undefined }) ? "shown" : kept.story && kept.story.kit === view.kit && storyHasWords(kept.story) ? "written" : "none";
   return { state: "path", path: roomPath({ kit: view.kit, files: { ready: view.items.filter(readyForInvestors).length, counted: view.counted }, story, decks, board }) };
 }

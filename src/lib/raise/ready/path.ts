@@ -56,7 +56,8 @@ export function roomPath(f: RoomPathFacts): RoomPath {
     story: is(f.story === "shown"),
     files: is(f.files.ready >= f.files.counted),
     person: f.board === null ? "unread" : is(onBoard),
-    link: onBoard ? "todo" : "later",
+    // Who is on the board decides whether a link can be made, so a board that can't be read leaves both unread.
+    link: f.board === null ? "unread" : onBoard ? "todo" : "later",
   };
   const steps = ROOM_PATH_STEPS.filter((k) => k !== "story" || f.story !== null).map((key) => ({ key, state: state[key] }));
   // Files never hold up what comes after them: once one is ready, the next step is the one after.

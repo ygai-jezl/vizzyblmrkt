@@ -117,11 +117,10 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   const [read, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => null), canUseRaiseKit(ctx).catch(() => false)]);
   const docs = read ?? [];
   const canMake = ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks;
-  const evidence = canMake ? await newDeckEvidence(ctx) : null;
+  // RAISE_ROOM_PATH_ENABLED: what comes next, up to the brand's first private room link (null once it has one).
+  const [evidence, path] = await Promise.all([canMake ? newDeckEvidence(ctx) : null, granted ? readRoomPath(ctx, { decks: read }).catch(() => null) : null]);
   // RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row, from the brand's languages.
   const languages = canMake && isRaiseDeckLanguagesEnabled() ? deckLanguageChoices(await getTenantById(ctx.tenantId).catch(() => null)) : null;
-  // RAISE_ROOM_PATH_ENABLED: what comes next, up to the brand's first private room link (null once it has one).
-  const path = granted ? await readRoomPath(ctx, { decks: read }).catch(() => null) : null;
   const ready = path ? <RoomReadyCard read={path} isAdmin={ctx.role === "admin"} /> : null;
   const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} languages={languages} ready={ready} />;
   // RAISE_REASONS_ENABLED: the questions investors asked, under the decks.

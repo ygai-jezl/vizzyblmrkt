@@ -223,27 +223,28 @@ export default function RaiseKitHelp({
               </li>
             ) : null}
             <li>
-              <strong>Your files:</strong> done once nothing on the <Open href="/help/data-room">data room</Open>&apos;s list is missing. This
-              one never holds you up. As soon as one file is ready, the card moves on to the next step.
+              <strong>Your files:</strong> done once every item on the <Open href="/help/data-room">data room</Open>&apos;s list is ready or not
+              needed. A file in your Drive&apos;s trash counts as missing. As soon as one file is ready, the card moves on to the next step.
             </li>
             <li>
               <strong>Your first investor, lender or funder:</strong> done once someone on <Open href="/help/investors-and-funding">your board</Open>{" "}
-              has a Stage other than Passed. If your board isn&apos;t set up yet, this step opens that first.
+              has a Stage other than Passed. You give someone a Stage on their page. If your board isn&apos;t set up yet, this step opens
+              that first.
             </li>
             <li>
               <strong>Their private link:</strong> made on their page, under Data room. See <Open href="/help/send-the-room">Send the room</Open>.
-              Then the card goes, and it comes back only if you switch every link off.
+              Then the card goes. It comes back if you have no link left, such as when you switch every one off.
             </li>
           </UL>
           <P>
             The card uses no AI and no credits, and YouGrow keeps nothing for it. Members see it without the buttons. When Vizzy can
-            read your room in your copy, ask &quot;What do I do first?&quot; for the same steps.
+            read your room in your copy, ask &quot;What comes first for our data room?&quot; for the same steps.
           </P>
           <Messages
             rows={[
               [ROOM_PATH_WORDS.deck.other.investor, "Your deck and your room are for different kinds of raise. Pick the one you mean."],
               [ROOM_PATH_WORDS.deck.other.funding, "The same, the other way round."],
-              [ROOM_PATH_WORDS.stepUnread, "Only that step couldn't be read. The others are right."],
+              [ROOM_PATH_WORDS.stepUnread, "Only the steps that say so couldn't be read. The others are right."],
               [ROOM_PATH_WORDS.unread, "Nothing is lost. If it stays, ask whoever runs your YouGrow."],
             ]}
           />

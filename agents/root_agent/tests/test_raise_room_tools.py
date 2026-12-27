@@ -154,7 +154,9 @@ def test_what_comes_first_is_read_as_the_app_says_it(monkeypatch):
     assert "missing when this copy doesn't have that, and null once a link exists or when it can't be read" in doc
     for key in ("`steps`", "`step`", "`done`", "`detail`", "`next`"):
         assert key in doc, key
-    assert "Files never hold up the steps after them" in doc and "You never tick a step" in doc
+    assert "Once one file is ready, the rest never hold up the steps after them" in doc and "You never tick a step" in doc
+    assert "null when that step couldn't be read just now: say so, never that it isn't done" in doc
+    assert "answer from it and don't walk `gaps`" in doc
     path = {"steps": [{"step": "Make your pitch deck", "done": False, "detail": "New deck on Raise kit makes a first draft"}], "next": "Make your pitch deck"}
     _capture(monkeypatch, body={**ROOM, "path": path})
     assert rt.get_raise_room(_ctx(dict(ON)))["path"] == path

@@ -5,3 +5,5 @@ export const INVESTORS_TAB_HREF = "/admin/crm?tab=investors";
 
 /** Set up for raising or funding, on Settings › Data model. */
 export const RAISE_SETUP_HREF = "/admin/account/data-model";
+/** Everyone in People, where someone is found or added before they have a Stage. */
+export const PEOPLE_LIST_HREF = "/admin/crm";

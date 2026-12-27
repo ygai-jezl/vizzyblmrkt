@@ -6,7 +6,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { copyRaiseDoc, createRaiseDoc, deleteRaiseDoc } from "@/lib/raise/docs/store";
 import { archiveStage, boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { roomAdminChange } from "@/lib/raise/room/api";
-import { isRoomPathEnabled } from "@/lib/raise/room/flags";
+import { isRoomDriveEnabled, isRoomPathEnabled } from "@/lib/raise/room/flags";
 import { roomLinkRequest } from "@/lib/raise/room/sendApi";
 import { roomDocId } from "@/lib/raise/room/store";
 import { investorSlides, lenderSlides } from "@/lib/raise/room/story/testing/deck";
@@ -28,6 +28,8 @@ const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtok
 const OTHER: TenantContext = { tenantId: "ten_other", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
 const ON = ["RAISE_ROOM_ENABLED", "RAISE_ROOM_LINKS_ENABLED", "RAISE_ROOM_STORY_ENABLED", "RAISE_ROOM_PATH_ENABLED"];
 const yes = async () => true;
+/** A file picked from Drive that Drive last said is in the trash. */
+const TRASHED = { connectionId: `dcn_${"a".repeat(20)}`, fileId: "file_accounts_2026", name: "Accounts", mimeType: "application/pdf", modifiedTime: NOW.toISOString(), check: { state: "trashed", at: NOW.toISOString(), anyone: "people" } };
 
 const facts = (more: Partial<RoomPathFacts> = {}): RoomPathFacts => ({ kit: "investor", files: { ready: 0, counted: 19 }, story: "none", decks: [], board: { setUp: false, people: "none", only: null }, ...more });
 const deck = (audience: "investor" | "lender" = "investor", more: Record<string, unknown> = {}) => ({ id: "rd_one", title: "Fernhill seed", version: 6, audience, ...more });
@@ -116,7 +118,8 @@ describe("the steps", () => {
 
   it("say what couldn't be read, and never call it done or missing", () => {
     const p = roomPath(facts({ decks: null, board: null, story: "shown", files: { ready: 19, counted: 19 } }));
-    expect(p.steps.map((s) => s.state)).toEqual(["unread", "done", "done", "unread", "later"]);
+    // Who is on the board decides whether a link can be made, so that step isn't known either.
+    expect(p.steps.map((s) => s.state)).toEqual(["unread", "done", "done", "unread", "unread"]);
     expect(p.next).toBeNull();
     expect(roomPathLines(p)[0]).toMatchObject({ detail: W.stepUnread, href: null });
     expect(p.boardToSetUp).toBe(false);
@@ -134,12 +137,18 @@ describe("what is there", () => {
     await deleteRaiseDoc(ACME, d.id, { db });
     expect(await stateOf("deck")).toBe("todo");
 
-    const story = (on: boolean) => changeStory(ACME, () => ({ kit: "investor", on, parts: { what: "Fernhill runs plant shops" }, numbers: [], at: NOW.toISOString(), by: "usr_admin" }) as never, NOW.toISOString(), { db });
+    const story = (on: boolean, parts: Record<string, string> = { what: "Fernhill runs plant shops" }, kit = "investor") => changeStory(ACME, () => ({ kit, on, parts, numbers: [], at: NOW.toISOString(), by: "usr_admin" }) as never, NOW.toISOString(), { db });
     expect((await story(false)).ok).toBe(true);
     expect(await path()).toMatchObject({ storyWritten: true });
     expect(await stateOf("story")).toBe("todo");
     expect((await story(true)).ok).toBe(true);
     expect(await stateOf("story")).toBe("done");
+    // Saved with every box empty, or written for the other list: there is nothing to turn on.
+    expect((await story(false, {})).ok).toBe(true);
+    expect(await path()).toMatchObject({ storyWritten: false });
+    expect((await story(true, { money_for: "Stock for spring" }, "funding")).ok).toBe(true);
+    expect(await path()).toMatchObject({ storyWritten: false });
+    expect(await stateOf("story")).toBe("todo");
 
     const pat = await w.add({ email: "pat@example.com", first: "Pat", stage: "passed" });
     expect(await stateOf("person")).toBe("todo");
@@ -165,6 +174,46 @@ describe("what is there", () => {
     expect(await stateOf("files")).toBe("done");
   });
 
+  it("a file in Drive's trash isn't ready, as an investor's page has it", async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GOOGLE_DRIVE_ENABLED", "true");
+    const [first] = roomView(null).items;
+    await room({ op: "item", id: first!.id, status: "ready", link: "https://drive.example.test/one" });
+    expect((await path()).files.ready).toBe(1);
+    const kept = db.raw("raise_docs", roomDocId("ten_acme")) as { items: Record<string, object> };
+    db.seed("raise_docs", roomDocId("ten_acme"), { ...kept, items: { ...kept.items, [first!.id]: { ...kept.items[first!.id], file: TRASHED } } });
+    expect(isRoomDriveEnabled()).toBe(true);
+    expect((await path()).files.ready).toBe(0);
+  });
+
+  it("reads a room for a loan or a grant by its own list, deck and story", async () => {
+    await room({ op: "kit", kit: "funding" });
+    await newDeck();
+    expect(await path()).toMatchObject({ kit: "funding", deck: null, otherDeck: true });
+    const d = await newDeck("lender", "Fernhill loan");
+    expect((await path()).deck).toMatchObject({ id: d.id });
+    expect((await path()).files.counted).toBe(roomView(null, "funding").items.length);
+  });
+
+  it("reads nothing with the switch off, and only the room once a private link exists", async () => {
+    const jo = await w.add({ email: "jo@example.com", first: "Jo", stage: "contacted" });
+    const reads = async () => {
+      const seen: string[] = [];
+      const spy = vi.spyOn(db, "collection").mockImplementation(function (this: FakeFirestore, name: string) {
+        seen.push(name);
+        return FakeFirestore.prototype.collection.call(db, name);
+      } as never);
+      await read();
+      spy.mockRestore();
+      return seen;
+    };
+    expect((await reads()).length).toBeGreaterThan(2);
+    await link(jo);
+    expect(await reads()).toEqual(["raise_docs"]);
+    vi.stubEnv("RAISE_ROOM_PATH_ENABLED", "false");
+    expect(await reads()).toEqual([]);
+  });
+
   it("a board that isn't set up comes first, and another brand's things never count", async () => {
     await archiveStage(ACME, db);
     const p = await path();
@@ -172,6 +221,10 @@ describe("what is there", () => {
     expect(roomPathLines(p).find((l) => l.key === "person")).toMatchObject({ detail: W.person.setUp.investor, href: "/admin/account/data-model", action: W.open.setUp });
     await newDeck("investor", "Someone else's", OTHER);
     expect(await stateOf("deck")).toBe("todo");
+    const theirs = await boardWorld(db, { ctx: OTHER });
+    await theirs.add({ email: "lee@example.com", first: "Lee", stage: "contacted" });
+    expect(await path()).toMatchObject({ onlyPerson: null });
+    expect(await stateOf("person")).toBe("todo");
   });
 
   it("a room that doesn't read says so, and isn't taken for an empty one", async () => {
@@ -202,6 +255,11 @@ describe("the card", () => {
     expect(h.indexOf("(next)")).toBeLessThan(h.indexOf('data-step="files"'));
     // A done step has nothing to press.
     expect(h).not.toContain(W.open.deck);
+  });
+
+  it("sends someone to People to give the first Stage, which the board can't do", () => {
+    const person = (board: RoomPathFacts["board"]) => roomPathLines(roomPath(facts({ board }))).find((l) => l.key === "person");
+    expect(person({ setUp: true, people: "none", only: null })).toMatchObject({ detail: W.person.todo, href: "/admin/crm", action: W.open.people });
   });
 
   it("a member reads the same steps with nothing to press", () => {
@@ -254,5 +312,11 @@ describe("Vizzy", () => {
     expect((await vizzy()).path).toBeNull();
     vi.stubEnv("RAISE_ROOM_PATH_ENABLED", "false");
     expect(await vizzy()).not.toHaveProperty("path");
+  });
+
+  it("is told when a step couldn't be read, not that it isn't done, and nothing of a page to reload", () => {
+    const p = roomPathForVizzy(roomPath(facts({ decks: null, board: null })));
+    expect(p.steps.filter((s) => s.done === null).map((s) => s.step)).toEqual(["Make your pitch deck", "Add your first investor", "Make their private link"]);
+    expect(JSON.stringify(p)).not.toMatch(/reload/i);
   });
 });

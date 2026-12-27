@@ -1,4 +1,4 @@
-import { INVESTORS_TAB_HREF, RAISE_SETUP_HREF } from "@/lib/raise/pipeline/paths";
+import { INVESTORS_TAB_HREF, PEOPLE_LIST_HREF, RAISE_SETUP_HREF } from "@/lib/raise/pipeline/paths";
 import { personHref } from "@/lib/audience/paths";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { ROOM_HREF, ROOM_STORY_HREF } from "@/lib/raise/room/paths";
@@ -45,7 +45,7 @@ export const ROOM_PATH_WORDS = {
     } satisfies Record<RoomKit, string>,
   },
   story: {
-    done: { investor: "Investors see it at the top of the room", funding: "Lenders see it at the top of the room" } satisfies Record<RoomKit, string>,
+    done: "Turned on, so it shows at the top of every room you share",
     written: "Written, and not turned on yet",
     todo: "A few lines at the top of the room, started from your deck",
   },
@@ -56,13 +56,13 @@ export const ROOM_PATH_WORDS = {
   person: {
     done: "On your board",
     setUp: { investor: "Set up for raising first, then give someone a Stage", funding: "Set up for funding first, then give someone a Stage" } satisfies Record<RoomKit, string>,
-    todo: "Give someone a Stage on your board",
+    todo: "Give someone a Stage on their page, and they show up on your board",
   },
   link: {
     later: { investor: "Once an investor is on your board", funding: "Once a lender or funder is on your board" } satisfies Record<RoomKit, string>,
     todo: "On their page, under Data room",
   },
-  open: { deck: "Open the deck", room: "Open the room", story: "Open your story", board: "Open the board", setUp: "Set it up", person: "Open their page" },
+  open: { deck: "Open the deck", room: "Open the room", story: "Open your story", board: "Open the board", people: "Open People", setUp: "Set it up", person: "Open their page" },
 } as const;
 
 /** One step as the card, Vizzy and help say it. `href` is null when there is nothing to open. */
@@ -88,12 +88,12 @@ export function roomPathLines(p: RoomPath): RoomPathLine[] {
           : { detail: W.deck.todo, href: null, action: null },
     story: () => ({ detail: p.storyWritten ? W.story.written : W.story.todo, href: ROOM_STORY_HREF, action: W.open.story }),
     files: () => ({ detail: W.files.todo(p.files.ready, p.files.counted), href: ROOM_HREF, action: W.open.room }),
-    person: () => (p.boardToSetUp ? { detail: W.person.setUp[p.kit], href: RAISE_SETUP_HREF, action: W.open.setUp } : { detail: W.person.todo, href: INVESTORS_TAB_HREF, action: W.open.board }),
+    person: () => (p.boardToSetUp ? { detail: W.person.setUp[p.kit], href: RAISE_SETUP_HREF, action: W.open.setUp } : { detail: W.person.todo, href: PEOPLE_LIST_HREF, action: W.open.people }),
     link: () => (p.onlyPerson ? { detail: W.link.todo, href: `${personHref(p.onlyPerson)}#room`, action: W.open.person } : { detail: W.link.todo, href: INVESTORS_TAB_HREF, action: W.open.board }),
   };
   const finished: Record<RoomPathStepKey, () => string> = {
     deck: () => said.deck().detail,
-    story: () => W.story.done[p.kit],
+    story: () => W.story.done,
     files: () => W.files.done(p.files.ready, p.files.counted),
     person: () => W.person.done,
     link: () => W.link.todo,
@@ -107,14 +107,14 @@ export function roomPathLines(p: RoomPath): RoomPathLine[] {
   });
 }
 
-/** The steps as Vizzy reads them with the room: what each is, whether it is done, and its line. Never a link or anyone's name. */
+/** The steps as Vizzy reads them with the room: what each is, whether it is done (null when it couldn't be read), and its line. Never a link or anyone's name. */
 export interface RoomPathForVizzy {
-  steps: { step: string; done: boolean; detail: string }[];
+  steps: { step: string; done: boolean | null; detail: string | null }[];
   /** The step to do next, by its words; null when what is left couldn't be read. */
   next: string | null;
 }
 
 export function roomPathForVizzy(p: RoomPath): RoomPathForVizzy {
   const lines = roomPathLines(p);
-  return { steps: lines.map((l) => ({ step: l.label, done: l.state === "done", detail: l.detail })), next: lines.find((l) => l.key === p.next)?.label ?? null };
+  return { steps: lines.map((l) => (l.state === "unread" ? { step: l.label, done: null, detail: null } : { step: l.label, done: l.state === "done", detail: l.detail })), next: lines.find((l) => l.key === p.next)?.label ?? null };
 }

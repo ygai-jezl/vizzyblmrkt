@@ -4,7 +4,7 @@ import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { isFollowUpDraftsEnabled, isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_PAGE_OLD, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { INTRO_FACTS } from "@/lib/loops/editLoops/facts";
@@ -29,6 +29,7 @@ export default function InvestorIntrosHelp({
   introLearning = isIntroLearningOn(),
   foundFirms = isFoundFirmsEnabled(),
   staleIntros = isStaleIntrosEnabled(),
+  followUpDrafts = isFollowUpDraftsEnabled(),
 }: HelpBodyProps & { introKeep?: boolean; messageHistory?: boolean; introLearning?: boolean } = {}) {
   // The brand's one look for pages and decks (SITES_LOOKS_ENABLED); read on the server only.
   const brandLook = isSitesLooksEnabled();
@@ -169,6 +170,50 @@ export default function InvestorIntrosHelp({
                 doesn&apos;t learn from your changes yet.
               </li>
             )}
+          </UL>
+        </>
+      ) : null}
+
+      {followUpDrafts ? (
+        <>
+          <H2 id="follow-ups">Draft a follow-up</H2>
+          <P>
+            Once an <strong>{INTRO_WORDS.sentIt}</strong> is kept on someone, their {INTRO_WORDS.title} panel offers{" "}
+            <strong>{INTRO_WORDS.draftFollowUp}</strong>. When <Open href="/admin/review">Review</Open> says someone has gone quiet, its
+            Open button takes an admin straight there.
+          </P>
+          <Steps>
+            <li>
+              Under <strong>{INTRO_WORDS.news}</strong>, type what has happened since, such as &quot;Two shops started a trial
+              last week.&quot; Leave it empty and Vizzy uses a number that has changed on your deck since your last message, if one
+              has.
+            </li>
+            <li>
+              Choose <strong>{INTRO_WORDS.draftFollowUp}</strong>, and change any words you like. It uses the same AI credits as an intro.
+            </li>
+            <li>
+              By email, choose <strong>{INTRO_WORDS.copy}</strong>, then <strong>{INTRO_WORDS.findEmail}</strong>, and paste it as a
+              reply to your last email. On LinkedIn, send it as a message once they&apos;ve accepted your request.
+            </li>
+            <li>
+              Choose <strong>{INTRO_WORDS.sentIt}</strong>. Last touch becomes today, and the reminder in Review goes.
+            </li>
+          </Steps>
+          <UL>
+            <li>Vizzy reads your first and last message to them and how many you&apos;ve sent. From the second follow-up on, it makes it easy for them to say no.</li>
+            <li>It never says they answered or read anything, and never makes up news. With nothing new, it says plainly that it&apos;s a follow-up.</li>
+            <li>
+              {INTRO_WORDS.findEmail} opens a search in your own Gmail. YouGrow doesn&apos;t read your mailbox, so it can&apos;t tell when
+              they reply.
+            </li>
+            <li>
+              While Route in names someone, the panel drafts the intro only, as YouGrow can&apos;t tell whether your last message went to
+              the investor or to the person introducing you. It drafts no follow-ups to anyone in Passed, Money in or Funds in.
+            </li>
+            <li>
+              Want a fresh start? Choose <strong>{INTRO_WORDS.newIntro}</strong>.
+            </li>
+            {introLearning ? <li>Changes your team makes to a follow-up don&apos;t change what Vizzy learned about your intros.</li> : null}
           </UL>
         </>
       ) : null}
@@ -346,6 +391,7 @@ export default function InvestorIntrosHelp({
         <li>&quot;Draft an answer to the most asked question in our FAQ.&quot;</li>
         {deckLooks && lookResults ? <li>&quot;Which of our deck looks is getting more first meetings?&quot;</li> : null}
         {introKeep && introLearning ? <li>&quot;What have you learned from how we change your intros?&quot;</li> : null}
+        {followUpDrafts ? <li>&quot;Make the follow-up on this page shorter and warmer.&quot;</li> : null}
       </UL>
 
       <H2 id="check">Check it worked</H2>
@@ -376,6 +422,12 @@ export default function InvestorIntrosHelp({
           [SAID_MESSAGES.sent_full!, `Every version you send is kept, so a deck has room for so many. On the next investor's page, press ${INTRO_WORDS.makeForFund} under Intro, or ask Vizzy to copy this deck for their fund, and send the copy.`],
           [SAID_MESSAGES.deck_full!, `Make a copy for the next funds the same way, with ${INTRO_WORDS.makeForFund} on an investor's Intro or by asking Vizzy, and change the copy. The versions you already sent stay as they were.`],
           [INTRO_WORDS.outline, "Change the words before you send it, or draft it again later."],
+          ...(followUpDrafts
+            ? ([
+                [SAID_MESSAGES.follow_up_route!, "Someone filled in Route in after you opened the page. Empty it if your last message went to the investor, then draft again."],
+                [SAID_MESSAGES.nothing_sent!, `Press ${INTRO_WORDS.sentIt} after each message you send, so the next one can follow up on it.`],
+              ] as [string, string][])
+            : []),
           ...(staleIntros
             ? ([
                 [INTRO_WORDS.numbersUnchecked, `Reload the page. If it still says so, the deck was probably deleted: compare the numbers with the deck you plan to send, or choose ${INTRO_WORDS.redraft} with that deck picked.`],

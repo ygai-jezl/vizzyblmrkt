@@ -7,7 +7,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
 import { isMcpSignInEnabled } from "../flags";
 import { bearerOf, checkWorkKeySecret, parseWorkKey } from "./token";
-import { keyOpens, signInEnding, type WorkKey } from "./types";
+import { keyOpens, signInEnding, type WorkKey, type WorkKeyPermission } from "./types";
 import { WORK_KEY_MESSAGES, type WorkKeyRefusal } from "./words";
 
 /**
@@ -226,4 +226,21 @@ export async function noteWorkKeyUse(key: WorkKey, tool: string, deps: Pick<Work
   } catch (err) {
     console.warn(JSON.stringify({ severity: "WARNING", message: "[work_keys] last used not written", keyId: key.id, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
   }
+}
+
+/**
+ * Who a key (or a sign in's connection) acts as now, by its id alone: for a short pass YouGrow gave
+ * out in its name (src/lib/sites/built/pass.ts), so the pass stops when the key does. The id must
+ * come from something this app signed, never from a request as it is. Its state, its brand and its
+ * person are read live, as on a call.
+ */
+export async function actingKeyNow(keyId: string, need: WorkKeyPermission, deps: WorkKeyAuthDeps = {}): Promise<WorkKeyAuth> {
+  const now = deps.now?.() ?? new Date();
+  const key = await keyById(keyId, now.getTime(), deps.controlDb);
+  if (!key || !keyOpens(key, need)) return refused("key_invalid");
+  // A revoke clears the hash first, so either mark means it has stopped.
+  if (key.revokedAt !== null || key.hash === "") return refused(key.signIn ? "sign_in_ended" : "key_revoked");
+  if (key.signIn && !isMcpSignInEnabled()) return refused("sign_in_ended");
+  if (Date.parse(key.expiresAt) <= now.getTime()) return refused(key.signIn ? "sign_in_ended" : "key_expired");
+  return actingAs(key, now, deps, key.signIn ? "sign_in" : "key");
 }

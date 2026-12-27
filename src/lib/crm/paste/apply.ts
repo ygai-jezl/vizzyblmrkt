@@ -13,7 +13,7 @@ import { isAgentActionId, type AgentActionId } from "@/lib/types/agentAction";
 import { checkFieldValue, type FieldValue, type RecordField } from "@/lib/types/recordField";
 import { fillable } from "./columns";
 import { keepAllOn, PasteProposalSchema, pasteFieldLists, valueAt, type PasteDeps, type PasteRow } from "./batch";
-import { isPasteBatch } from "./review";
+import { cardVia, isPasteBatch } from "./review";
 import { isKeepProposal } from "./keepBatch";
 import { addKeepBatch, type KeepAddCounts, type KeepChoices } from "./keepApply";
 
@@ -80,9 +80,9 @@ export async function twice<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Whether a company was made from a pasted list with this source: a stopped add of this list may have left it unfinished. */
+/** Whether a company was made from a card with this source, a pasted list's or a tool's: a stopped add of it may have left it unfinished. */
 export function madeFromPaste(company: Company, source: string): boolean {
-  return company.addedBy?.kind === "member" && company.addedBy.via === "paste" && company.addedBy.source === source;
+  return company.addedBy?.kind === "member" && (company.addedBy.via === "paste" || company.addedBy.via === "tool") && company.addedBy.source === source;
 }
 
 /**
@@ -152,7 +152,8 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
 
   const repo = forTenant(ctx, deps.db);
   const actor = actorOf(ctx);
-  const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via: "paste", source };
+  const via = cardVia(a);
+  const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via, source };
 
   const outcomes = await inOrder(rows, AT_ONCE, async (row, i): Promise<RowOutcome> => {
     const { values, dropped } = valuesFor(row, i);
@@ -188,7 +189,7 @@ export async function addPasteBatch(ctx: TenantContext, id: string, rev: number,
 
     const companyId = deterministicCompanyId(ctx.tenantId, row.domain);
     const createdRow = (at: string) =>
-      recordCreatedEvent({ subject: { type: "company", id: companyId }, personId: null, via: "paste", source, agentActionId: a.id, actor, at });
+      recordCreatedEvent({ subject: { type: "company", id: companyId }, personId: null, via, source, agentActionId: a.id, actor, at });
     const setValues = async (): Promise<boolean> => {
       if (!hasValues) return true;
       const set = await setFieldValues(ctx, { object: "company", recordId: companyId, changes: values, by: actor, source: "import" }, { db: deps.db }).catch(() => null);

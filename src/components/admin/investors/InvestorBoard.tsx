@@ -10,6 +10,7 @@ import { dueReasons, dueTallies } from "@/lib/raise/pipeline/due";
 import { BOARD_WORDS } from "@/lib/raise/pipeline/words";
 import { HowToLink } from "@/components/help/HowToLink";
 import { Banner } from "../connect/ui";
+import { useFindInvestors } from "./FindInvestors";
 import { PassReasonDialog } from "./PassReasonDialog";
 import { boardErrorText, loadBoard, moveCard, type BoardAnswer, type BoardCard, type BoardColumn } from "./investorsApi";
 
@@ -199,6 +200,7 @@ export function boardPasteButton(board: Pick<BoardAnswer, "kind" | "totals">, on
 export function BoardView({
   board,
   actions,
+  below,
   error = null,
   onMove,
   onPaste,
@@ -206,6 +208,8 @@ export function BoardView({
   board: BoardAnswer;
   /** Buttons beside How the board works. */
   actions?: ReactNode;
+  /** Under the header, over the columns: finding investors. */
+  below?: ReactNode;
   error?: string | null;
   onMove?: (card: BoardCard, to: string) => void;
   /** Paste a list is on for this admin: its button, told whether the board is empty. */
@@ -229,6 +233,7 @@ export function BoardView({
           {onPaste ? boardPasteButton(board, onPaste) : null}
         </div>
       </div>
+      {below}
       {error ? <Banner tone="err">{error}</Banner> : null}
       {board.canMove ? null : <p className="text-xs text-neutral-500">{BOARD_WORDS.membersOnly}</p>}
       {board.totals.capped ? <p className="text-xs text-neutral-500">{BOARD_WORDS.capped}</p> : null}
@@ -263,11 +268,25 @@ export function BoardView({
 
 type Loaded = { state: "loading" } | { state: "failed" } | { state: "not_set_up" } | { state: "ready"; board: BoardAnswer };
 
-/** The board on People: loads it, moves cards and asks why on Passed. */
-export function InvestorBoard({ actions, onPaste }: { actions?: ReactNode; onPaste?: (openPublicList: boolean) => void }) {
+/**
+ * The board on People: loads it, moves cards and asks why on Passed. `onFound`: finding investors is
+ * on for this admin (isFindInvestorsEnabled), told the card a review made, by its id, to open.
+ * `addedFirms`: a new array each time a list was added, with its firms' web addresses. The board loads
+ * again and keeps an open search, where those firms are in Companies now.
+ */
+export function InvestorBoard({
+  onPaste,
+  onFound,
+  addedFirms,
+}: {
+  onPaste?: (openPublicList: boolean) => void;
+  onFound?: (batchId: string, notice: string | null) => void;
+  addedFirms?: readonly string[];
+}) {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [error, setError] = useState<string | null>(null);
   const [passing, setPassing] = useState<{ card: BoardCard; to: string } | null>(null);
+  const find = useFindInvestors({ on: !!onFound, onReview: (batchId, notice) => onFound?.(batchId, notice), addedFirms });
 
   const reload = useCallback(() => {
     void loadBoard().then((r) => {
@@ -275,7 +294,7 @@ export function InvestorBoard({ actions, onPaste }: { actions?: ReactNode; onPas
       setLoaded(r.data.setUp ? { state: "ready", board: r.data as BoardAnswer } : { state: "not_set_up" });
     });
   }, []);
-  useEffect(() => reload(), [reload]);
+  useEffect(() => reload(), [reload, addedFirms]);
 
   // Paste a list stays on the tab while the board loads, can't load or isn't set up: the tab row's
   // own button steps aside on this tab.
@@ -321,7 +340,14 @@ export function InvestorBoard({ actions, onPaste }: { actions?: ReactNode; onPas
 
   return (
     <>
-      <BoardView board={board} actions={actions} error={error} onMove={requestMove} onPaste={onPaste} />
+      <BoardView
+        board={board}
+        actions={board.kind === "raising" ? find.button : null}
+        below={board.kind === "raising" ? find.below : null}
+        error={error}
+        onMove={requestMove}
+        onPaste={onPaste}
+      />
       {passing ? (
         <PassReasonDialog
           options={board.reasonOptions}

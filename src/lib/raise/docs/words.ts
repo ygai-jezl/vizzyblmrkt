@@ -132,6 +132,15 @@ export const MONEY_WORDS = {
   noCurrency: (tool: string, what: string) => `${tool} gave ${what} without one currency, so type it.`,
 } as const;
 
+/** Why a number only a whole month has (churn, net revenue retention) can't be shown, before what happens to it. */
+export const MONTH_NUMBER_WORDS = {
+  tooFew: (what: string, need: number, month: string, had: number) => `${what} needs at least ${need} customers at the start of the month, and ${month} started with ${had}`,
+  none: (tool: string, what: string, month: string) => `${tool} gave no ${what}${month ? ` for ${month}` : ""}`,
+  /** Net revenue retention, which has a floor of its own: which of the two it was isn't known here. */
+  noneOrFewYearAgo: (tool: string, what: string, month: string, need: number) => `${tool} gave no ${what}${month ? ` for ${month}` : ""}, or fewer than ${need} customers were paying a year before`,
+  leftOut: (why: string) => `${why}, so it's left out.`,
+} as const;
+
 /** An outline slide's need when nothing else is missing there. */
 export const OUTLINE_NEED = "the point of this slide";
 
@@ -168,6 +177,8 @@ export const BLOCK_NAME = {
   monthlyRevenue: "Revenue by month",
   payingCustomers: "Paying customers",
   arr: "Annual recurring revenue",
+  customerChurn: "Monthly customer churn",
+  netRevenueRetention: "Net revenue retention",
   retainedShare: "Still using it after 3 months",
   grossMargin: "Gross margin",
   netBurn: "Net burn",
@@ -198,6 +209,8 @@ export const BLOCK_SHORT = {
   monthlyRevenue: "revenue by month",
   payingCustomers: "paying customers",
   arr: "annual recurring revenue",
+  customerChurn: "monthly customer churn",
+  netRevenueRetention: "net revenue retention",
   retainedShare: "the share still using it",
   grossMargin: "gross margin",
   netBurn: "net burn",
@@ -225,8 +238,8 @@ export const PERIOD_WORDS = {
   ofBase: (n: number | string, who: number | string) => `of ${n} ${who}`,
 } as const;
 
-/** Who a share of YouGrow's own is out of, for its period words. */
-export const BASE_WHO: Partial<Record<MeasureKey, string>> = { activationRate: "people", inviteSignupRate: "people invited" };
+/** Who a share is out of, for its period words. */
+export const BASE_WHO: Partial<Record<MeasureKey, string>> = { activationRate: "people", inviteSignupRate: "people invited", customerChurn: "customers" };
 
 export const LABEL_WORDS = {
   seen: "Seen by YouGrow",
@@ -330,6 +343,8 @@ export const CHECK_WORDS = {
   cumulative_chart: "This chart only ever goes up, so it reads as a running total. Show each week or month on its own.",
   chart_no_source: "This chart has no source line. Say where the numbers came from.",
   too_many_in_section: (n: number, section: string) => `${n} slides on ${section}. Keep it to 3 at most.`,
+  /** Two tools give the subscription numbers: a deck's check, and an investor update's. */
+  two_tools: (tools: readonly string[]) => `The subscription numbers here come from ${andList(tools)}, which can count customers and revenue differently. Check they agree, or show only one tool's.`,
   house_style: (found: string) => `Dashes or stock phrases: "${found}". Say it plainly.`,
   /** A deck in another language (RAISE_DECK_LANGUAGES_ENABLED): the checks that read English didn't run. */
   englishOnly: "Some checks only read English, so they didn't run on this deck: words that claim more than their number, and terms on the ask slide. Read those slides for both before you send it.",
@@ -368,6 +383,8 @@ export const CLAIM_WORDS = {
     monthlyRevenue: "an amount of money",
     payingCustomers: "paying customers",
     arr: "an amount of money",
+    customerChurn: "the share of customers who left in a month",
+    netRevenueRetention: "what existing customers pay now against a year ago",
     retainedShare: "the share still using it",
     grossMargin: "a share of revenue",
     netBurn: "an amount of money",
@@ -384,6 +401,9 @@ export const CLAIM_WORDS = {
     /** A level read by month (CONNECTOR_MONTHS_ENABLED): a chart of where it stood at each month's end. */
     levelMonths: (months: number | string) => `each month's figure at that month's end, over ${months} months`,
     totalDays: (days: number | string) => `a total over ${days} days`,
+    /** A number only a whole month has: its last finished month's (churn), or the 12 months to its end (net revenue retention). */
+    month: "one month's figure",
+    year: "one figure for 12 months",
     change: "a change between two halves of the weeks",
     typed: "one figure, not one a week or a month",
   },
@@ -582,6 +602,8 @@ export const STUDIO_WORDS = {
   saveFirst: "Save your changes first.",
   refreshed: (n: number) => `Numbers refreshed as version ${n}.`,
   upToDate: "Every number is up to date.",
+  /** A refresh that changed nothing because a number couldn't be brought up to date: the lines under it say which and why. */
+  nothingNew: "No number changed.",
   versionsTitle: "Versions",
   versionN: (n: number) => `Version ${n}`,
   byVizzy: "by Vizzy",
@@ -725,6 +747,8 @@ export const CHAT_WORDS = {
   /** RAISE_NUMBERS_ENABLED: an item the readers expect that the draft couldn't show, what to do, and its link. */
   missingItem: (label: string, says: string, link?: string) => `Missing: ${label}.${says ? ` ${says}` : ""}${link ? ` (${link})` : ""}`,
   upToDate: "Every number is up to date, so no new version was saved.",
+  /** The same, when a number couldn't be brought up to date: the warnings say which and why. */
+  nothingNew: "No number changed, so no new version was saved.",
   /** RAISE_DECK_LANGUAGES_ENABLED: a language the brand doesn't offer, with the ones it does. */
   languagesOffered: (names: readonly string[]) => `decks here can be in ${orList(names)}. An admin adds another language in Settings › General › Languages`,
   cta: "Open deck",
@@ -742,10 +766,16 @@ export const CHANGE_WARNINGS = {
   notRewritten: (n: number) => `I couldn't rewrite slide ${n} just now, so it is as it was.`,
   /** The fix pass after a draft (RAISE_NUMBERS_ENABLED). */
   claimsFixed: (n: number) => `Vizzy changed the words on slide ${n} to match its number.`,
-  /** A refresh that couldn't read a tool's number again: the block keeps its figure. */
-  keptFigure: (tool: string | number, n: number | string, day: string | number) => `${tool} couldn't be read, so slide ${n} keeps its ${day} figure.`,
+  /** A refresh that couldn't read a tool's number again: the block keeps its figure. `many`: several on the slide, said once. */
+  keptFigure: (tool: string | number, n: number | string, day: string | number, many = false) => `${tool} couldn't be read, so slide ${n} keeps its ${day} ${many ? "figures" : "figure"}.`,
+  /** The same, when the tool was read and gave none for a reason we can say (MONTH_NUMBER_WORDS). */
+  keptWhy: (why: string, n: number | string, day: string | number, many = false) => `${why}, so slide ${n} keeps its ${day} ${many ? "figures" : "figure"}.`,
   /** The same, for a number read from a tool's month rows after they are turned off (CONNECTOR_MONTHS_ENABLED). */
-  keptMonthsOff: (n: number | string, day: string | number) => `Reading by month is off here, so slide ${n} keeps its ${day} figure.`,
+  keptMonthsOff: (n: number | string, day: string | number, many = false) => `Reading by month is off here, so slide ${n} keeps its ${day} ${many ? "figures" : "figure"}.`,
+  /** A number with no figure yet, on a save, a draft or a refresh, because its tool couldn't be read. */
+  noFigure: (tool: string | number, what: string) => `${tool} couldn't be read just now, so there's no figure yet for ${what}.`,
+  /** A refresh whose tool is gone, filled by the other tool that gives the number. */
+  movedTool: (n: number | string, what: string, to: string, from: string) => `Slide ${n}'s ${what} now comes from ${to}, as ${from} is no longer connected and shared with your team and Vizzy.`,
   addOutline: (n: number) => `I couldn't write slide ${n} just now, so it says what goes there.`,
   emptyNotes: (n: number) => `I couldn't write new notes for slide ${n} just now, so they are as they were.`,
 } as const;
@@ -786,11 +816,15 @@ export const OP_ISSUES = {
   numbersOff: "that change isn't on here",
   /** A level (recurring revenue, customers) over months: only a chart month by month, never one figure. */
   levelMonths: "that number stands as of a day, so its months come only as a chart month by month: add it to a chart slide with no chart yet, or leave months out for today's figure",
+  /** customerChurn and netRevenueRetention: a tool's last finished month, never a chart or a window. */
+  oneMonthOnly: "that number is one figure, for the last finished month: leave weeks, months and days out",
   unknownLook: (keys: string) => `no such look: use ${keys}`,
 } as const;
 
 // ----- What investors and lenders look for, and asking for the rest (RAISE_NUMBERS_ENABLED) -------
 
+/** "Stripe", "Stripe and ChartMogul", "A, B and C". */
+export const andList = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 /** "Stripe", "Google Analytics or Cloudflare", "A, B or C". */
 export const orList = (names: readonly string[]) => (names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
 
@@ -814,7 +848,7 @@ export const EVIDENCE_WORDS = {
   nothingReads: (topic: string) => `Nothing in YouGrow reads ${topic} yet.`,
   lenderMonths: "Lenders want 12 months of sales. Type them or paste them from your till or accounts.",
   typed: "Typed on this deck.",
-  readLive: (tool: string) => `${tool} gives it when the deck is made`,
+  readLive: (tool: string) => `read from ${tool} once it's on the deck`,
   from: (tool: string) => `from ${tool}`,
   setUp: {
     no_launch: "Start a launch to collect sign-ups.",

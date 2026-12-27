@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { IMAGE_VOTE_REASON_KEYS, VOTE_NOTE_CHARS } from "@/lib/loops/reasons";
+import { ImageStyleIdSchema } from "./imageStyle";
 import { MadeSchema } from "./loopStamp";
 import { StyleProfileSchema } from "./styleProfile";
 
@@ -27,6 +28,18 @@ export const ImageAssetSourceSchema = z.object({
 });
 export type ImageAssetSource = z.infer<typeof ImageAssetSourceSchema>;
 
+/**
+ * Who chose the style an image was made in, and the style YouGrow would have used
+ * (PICKS_KEPT_ENABLED, Work task 54): a person or Vizzy for this one image, else the brand's style
+ * for the channel, its default, or neither (`fallback`). `offered` is null where the brand has
+ * picked nothing and the image keeps the look from before image styles.
+ */
+export const StyleChosenSchema = z.object({
+  by: z.enum(["person", "vizzy", "channel", "default", "fallback"]),
+  offered: ImageStyleIdSchema.nullable(),
+});
+export type StyleChosen = z.infer<typeof StyleChosenSchema>;
+
 export const ImageAssetSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -47,6 +60,8 @@ export const ImageAssetSchema = z.object({
   /** Destination channel for social images ("linkedin" | "x" | "instagram"). */
   channel: z.string().max(40).nullable().optional(),
   source: ImageAssetSourceSchema.nullable().optional(),
+  /** Who chose its style, and what would have been used (PICKS_KEPT_ENABLED). Left out when that isn't known. */
+  styleChosen: StyleChosenSchema.nullable().optional(),
   /** Lineage: the ImageAsset this was derived from (Customise). null for originals. */
   parentAssetId: z.string().nullable().optional(),
   title: z.string().max(200).nullable().optional(),

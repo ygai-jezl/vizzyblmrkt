@@ -414,7 +414,7 @@ printf 'Paste your Work key, then press Enter: '
 read -rs YOUGROW_WORK_KEY
 echo
 export YOUGROW_WORK_KEY
-npx -y @yougrowai/node@0.7.0 work-hook install https://app.hearth.example
+npx -y @yougrowai/node@0.8.0 work-hook install https://app.hearth.example
 )
 ```
 
@@ -481,14 +481,14 @@ chat: the Work key on this computer was revoked. Make a new one on Work keys."
 To update the hook, run the `install` line again: without `YOUGROW_WORK_KEY` in
 the terminal, it uses the key it saved for that copy, so no new key is needed.
 To take it out, with its key and its
-files: `npx -y @yougrowai/node@0.7.0 work-hook uninstall`. Sessions already in
+files: `npx -y @yougrowai/node@0.8.0 work-hook uninstall`. Sessions already in
 Work stay there.
 
 ### Cloud sessions
 
 Your own settings don't reach Claude Code on the web, so a team that wants its
 cloud sessions recorded commits the hooks to its repo's `.claude/settings.json`.
-`npx -y @yougrowai/node@0.7.0 work-hook entries --cloud` prints them. They hold
+`npx -y @yougrowai/node@0.8.0 work-hook entries --cloud` prints them. They hold
 no key and run `work-hook run <event>`, which does nothing unless
 `YOUGROW_WORK_URL` is set on the cloud environment. Give the environment the
 key as a network secret for your copy's host, so the session never holds it.
@@ -504,7 +504,7 @@ one block: they install the plugin, add YouGrow's two servers with
 `agy mcp add`, and end with `--for antigravity`:
 
 ```sh
-npx -y @yougrowai/node@0.7.0 work-hook install https://app.hearth.example --for antigravity
+npx -y @yougrowai/node@0.8.0 work-hook install https://app.hearth.example --for antigravity
 ```
 
 - It checks the key is an Antigravity key, asks first, and saves it apart from
@@ -524,14 +524,23 @@ npx -y @yougrowai/node@0.7.0 work-hook install https://app.hearth.example --for 
   event prints exactly one JSON object, as Antigravity reads hook output
   strictly.
 
-To take it out, with its key: `npx -y @yougrowai/node@0.7.0 work-hook uninstall --for antigravity`.
+To take it out, with its key: `npx -y @yougrowai/node@0.8.0 work-hook uninstall --for antigravity`.
 Each uninstall keeps the launcher while the other app's hook still uses it.
+
+## Upgrading from 0.7.0
+
+- `work-hook` adds a hook, `PreToolUse`, for Work's own tools only: a call that
+  names no session gets this chat's, so it lands on the right chat when several
+  are open.
+- The scan removes Sign in with YouGrow tokens too.
+- Run the `install` line again to update the hook: it replaces its own entries
+  and uses the key it saved. Nothing else changed.
 
 ## Upgrading from 0.6.2
 
 - New: `work-hook install --for antigravity` and `work-hook antigravity <start|stop>`,
   for Antigravity conversations. Claude Code's hook works as before; running
-  its `install` line again updates it to 0.7.0.
+  its `install` line again updates it.
 
 ## Upgrading from 0.6.0
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { deckChecks, numbersIn, type CheckCode } from "./checks";
+import { deckChecks, mixedTools, numbersIn, type CheckCode } from "./checks";
 import { block, preSeedSlides, slide } from "./testing/fixtures";
-import type { Slide } from "./types";
+import type { MetricBlock, Slide } from "./types";
 import { CHECK_WORDS } from "./words";
 
 /** Built from its code point, so no literal dash sits in the source. */
@@ -113,6 +113,32 @@ describe("deck checks", () => {
   it("find more than 3 slides on one section", () => {
     const d = [...preSeedSlides(), ...[1, 2, 3].map((i) => slide({ section: "problem", headline: `Another real problem number ${["one", "two", "three"][i - 1]}` }))];
     expect(only("too_many_in_section", d).map((c) => c.message)).toEqual([CHECK_WORDS.too_many_in_section(4, "problem")]);
+  });
+
+  it("find subscription numbers from two tools, wherever they are in the deck, and say so once", () => {
+    const from = (meaning: MetricBlock["meaning"], connector: string, over: Partial<MetricBlock> = {}) => block({ id: `mb_${meaning.slice(0, 8)}`, meaning, weeks: undefined, name: "A number", source: { kind: "connected", connector }, ...over });
+    const d = deckWith(3, { blocks: [from("mrr", "Stripe", { unit: "money", currency: "GBP" }), from("payingCustomers", "ChartMogul")] });
+    d[7] = { ...d[7]!, blocks: [from("customerChurn", "ChartMogul", { unit: "share", value: 3.1, display: "3.1%" })] };
+    expect(only("two_tools", d)).toEqual([
+      { code: "two_tools", slideId: null, message: "The subscription numbers here come from Stripe and ChartMogul, which can count customers and revenue differently. Check they agree, or show only one tool's." },
+    ]);
+    expect(only("two_tools", d, "lender")).toHaveLength(1);
+    // One tool's, or payments taken beside the other's, is as it should be.
+    expect(mixedTools([from("mrr", "Stripe"), from("payingCustomers", "Stripe")])).toEqual([]);
+    expect(mixedTools([from("monthlyRevenue", "Stripe"), from("mrr", "ChartMogul"), from("arr", "ChartMogul")])).toEqual([]);
+    // Nor does a number with no figure, one typed in, or one YouGrow counts itself.
+    expect(mixedTools([from("mrr", "Stripe"), from("arr", "ChartMogul", { value: null, display: "" }), from("typed", "ChartMogul"), block()])).toEqual([]);
+  });
+
+  it("know a small share said as it reads, one decimal under 10%, in any language's words", () => {
+    // What the tool gave: 3 of 97 customers, shown as 3.1%.
+    const churn = (display: string) => block({ id: "mb_churn001", meaning: "customerChurn", weeks: undefined, name: "Monthly customer churn", unit: "share", value: 3.0927, display, periodWords: "of 97 customers, Oct 2026", source: { kind: "connected", connector: "ChartMogul" } });
+    const notes = (lang: string, display: string, said: string) => deckChecks({ audience: "investor", slides: deckWith(3, { blocks: [churn(display)], notes: said }), language: lang }).filter((c) => c.code === "number_in_notes").map((c) => c.message);
+    expect(notes("en", "3.1%", "Only 3.1% leave in a month.")).toEqual([]);
+    expect(notes("tr", "%3,1", "Bir ayda yalnızca %3,1 ayrılıyor.")).toEqual([]);
+    expect(notes("fr", "3,1 %", "Seuls 3,1 % partent en un mois.")).toEqual([]);
+    // Another share is still one no block shows.
+    expect(notes("en", "3.1%", "Only 4.2% leave in a month.")).toEqual([CHECK_WORDS.number_in_notes("4.2%")]);
   });
 
   it("find dashes and stock phrases in slide text and notes", () => {

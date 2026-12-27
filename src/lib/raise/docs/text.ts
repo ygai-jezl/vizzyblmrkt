@@ -10,6 +10,7 @@ import {
   numberInLanguage,
   percentInLanguage,
   perInLanguage,
+  shareShown,
   spanInLanguage,
   wordsInLanguage,
 } from "./language";
@@ -196,8 +197,9 @@ export function formatMoney(n: number, currency: Currency = "GBP", lang?: string
 
 /**
  * A block's figure as a slide shows it: "4,310", "£14,200 a month", "+18%" for a change and "41%"
- * for a share, which has no sign because it is a part of a whole, never a rise. "None" for a typed
- * loan repayment of none. In another language: "+18 %", "1.500.000 €", "14 200 £/mois", and 0 for none.
+ * for a share, which has no sign because it is a part of a whole, never a rise; a share under 10%
+ * keeps one decimal ("3.1%"). "None" for a typed loan repayment of none. In another language:
+ * "+18 %", "1.500.000 €", "14 200 £/mois", and 0 for none.
  */
 export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" | "per"> & { none?: true }, lang?: string): string {
   if (b.value === null) return "";
@@ -209,7 +211,7 @@ export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" |
     const v = Math.round(b.value);
     out = `${v > 0 ? "+" : ""}${formatNumber(v)}%`;
   } else if (b.unit === "share") {
-    out = `${formatNumber(Math.round(b.value))}%`;
+    out = `${formatNumber(shareShown(b.value))}%`;
   } else if (b.unit === "money") {
     out = formatMoney(b.value, b.currency ?? "GBP");
   } else {

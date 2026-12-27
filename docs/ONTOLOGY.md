@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-133 types: 115 built and 18 planned.
+136 types: 118 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -135,6 +135,26 @@ One published version of an idea's page (SITES_PUBLISH_ENABLED): the blocks and 
 - Export: none. The brand's own words for a page, with no one's personal data.
 - Search: none. A version is never searched on its own.
 - Numbers: none. No numbers an agent reads.
+
+### Page from an editor (`built_page`)
+
+A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` is a user id and `upload.keyId` a Work key's id; read by id.
+  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it; no route serves one; a folder under .local/built-pages in npm run local.
+- Links: `idea` through built_pages.campaignId; `member` through draft.savedBy, as a user id
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - Gap: no path deletes a whole brand and everything it holds
+  - Gap: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
+- Export: none. The brand's own page, with no one's personal data but the user id of who saved it.
+- Search: none. A draft is never searched.
+- Numbers: none. No numbers an agent reads.
+- Made by: `built_page_checks` (see Learning)
 
 ### Page report (`page_report`)
 
@@ -509,7 +529,7 @@ A brand's link to an outside source of numbers, such as a Cloudflare zone, a Sea
   - Gap: a files connection's own id is derived from its brand and the Google account it signed in with, so someone who already knows both (the brand's id and that person's Google id, which Drive shows on any file they share) can recognise whose account it is; the id stays on the record after Disconnect and the purge
 - Export: none. A sealed secret and its settings, never exported.
 - Search: none. Credentials and settings, never searched.
-- Numbers: `cfRequests`, `cfPageViews`, `cfVisits`, `cfUniqueVisitors`, `searchClicks`, `searchImpressions`, `searchCtr`, `searchPosition`, `merged`, `ga4Sessions`, `ga4ActiveUsers`, `ga4Views`, `ga4KeyEvents`, `aiShareOfVoice`, `aiMentions`, `aiRank`, `aiSentiment`, `promptEngines`, `promptBrandMentions`, `promptCompetitors`, `promptCitations`, `aiCitations`, `aiCitationShare`, `capFullyDiluted`, `capAuthorizedShares`, `capPoolReserved`, `capPoolAvailable`, `capFmvPerShare`, `capCashRaised`, `capCashRaisedEntries`, `capPostMoney`, `capConvertiblesInvested`, `capNotesOutstanding`, `capSafeCount`, through `read_connected_live`
+- Numbers: `cfRequests`, `cfPageViews`, `cfVisits`, `cfUniqueVisitors`, `searchClicks`, `searchImpressions`, `searchCtr`, `searchPosition`, `merged`, `ga4Sessions`, `ga4ActiveUsers`, `ga4Views`, `ga4KeyEvents`, `aiShareOfVoice`, `aiMentions`, `aiRank`, `aiSentiment`, `promptEngines`, `promptBrandMentions`, `promptCompetitors`, `promptCitations`, `aiCitations`, `aiCitationShare`, `capFullyDiluted`, `capAuthorizedShares`, `capPoolReserved`, `capPoolAvailable`, `capFmvPerShare`, `capCashRaised`, `capCashRaisedEntries`, `capPostMoney`, `capConvertiblesInvested`, `capNotesOutstanding`, `capSafeCount`, `customerChurn`, `netRevenueRetention`, through `read_connected_live`
 
 ### Organisation connection (`organisation_connection`)
 
@@ -656,7 +676,7 @@ A product's What's new section drafted from the pull requests merged into its re
 - Export: gap. Team member ids on a draft stay as ids, with no export by team member.
 - Search: `whats_new`
 - Numbers: none. No numbers an agent reads.
-- Made by: `whats_new`, `whats_new_presort` (see Learning)
+- Made by: `whats_new`, `whats_new_presort`, `whats_new_pulls` (see Learning)
 
 ### Product user (`product_user`)
 
@@ -743,7 +763,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
 - Links: `signup` through campaigns[].signupId (many); `product_user` through products[].productUserId (many); `company` through companyId
 - Events: `record.merged`, `record.repointed`, `record.created`, `consent.recorded`, `record.field_changed`
 - Erase:
@@ -759,7 +779,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 
 ### Company (`company`)
 
-A business people work at, or a firm an admin added from a pasted list, by its web address, with how many of the brand's people are there, and the brand's own company fields (`fields.<fieldId>`), which can hold what the team knows about the people there. One added from a pasted list keeps who added it and where the list is from (`addedBy`).
+A business people work at, or a firm an admin added from a pasted list or picked from a connected tool's search for investors, by its web address, with how many of the brand's people are there, and the brand's own company fields (`fields.<fieldId>`), which can hold what the team knows about the people there. One added from a pasted list keeps who added it and where the list is from, and one from a tool's search who added it, the tool and the day (`addedBy`).
 
 - Status: built
 - Home: the brand's region
@@ -1178,7 +1198,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). Public pages and names, never a person.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). Public pages and names, never a person.
 
 - Status: built
 - Home: the brand's region
@@ -1193,7 +1213,7 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -1611,7 +1631,7 @@ The exact copy a writer made for one piece of a content plan (an article, its te
 
 ### AI draft (`ai_draft`)
 
-What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote, an email's layout on a content plan, an eBook chapter, the workflow laid out for a plan, the sources research found for an article and the angle the Create wizard suggested, kept as parts (each email's subject, preview and body, each wait and condition, each layout block, a chapter's title and body, each piece and link, each source and own page by its link, an angle's words) with the stamp its made count used; and for its last 3 final moments (publish, turn on, approve, confirm, first piece scheduled, found live, a plan created, Suggest another), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, minutes to final, for a chapter the studio chat edits it took, for research what became of each source (kept, cut, removed on the brief, never used, added), and for an angle passed over by Suggest another, that it was declined. What the learning loops will learn from a team's edits with. One record per drafted thing.
+What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote, an email's layout on a content plan, an eBook chapter, the workflow laid out for a plan, the sources research found for an article and the angle the Create wizard suggested, kept as parts (each email's subject, preview and body, each wait and condition, each layout block, a chapter's title and body, each piece and link, each source and own page by its link, an angle's words) with the stamp its made count used; and for its last 3 final moments (publish, turn on, approve, confirm, first piece scheduled, found live, a plan created, Suggest another), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, minutes to final, for a chapter the studio chat edits it took, for research what became of each source (kept, cut, removed on the brief, never used, added), and for an angle passed over by Suggest another, that it was declined. With PICKS_KEPT_ENABLED an angle also keeps its question and subject on the brand map and the angle it replaced, each by id, and once Create makes a plan from it, that plan's id. What the learning loops will learn from a team's edits with. One record per drafted thing.
 
 - Status: built
 - Home: the brand's region
@@ -1623,7 +1643,7 @@ What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): 
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's drafts go with it, on either journey engine)
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record (a content plan's drafts go with it)
   - Gap: a product journey is archived, never deleted, so its draft stays as the journey does
-  - Gap: a suggested angle is kept before any plan exists, so it has no plan to go with and goes only with the brand
+  - Gap: a suggested angle is kept before any plan exists, so it goes only with the brand, except one Create made a plan from while PICKS_KEPT_ENABLED was on, which goes with that plan
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Earlier copies of a journey's or a plan's words; the thing itself is searched.
 - Numbers: none. Each pair counts kept or edited for its kind, and those counts reach Vizzy through get_learning.
@@ -1711,7 +1731,7 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
   - `readApplication` in `src/lib/raise/applications/store.ts`, on the team member themselves (anyone on the team copies an application's answers on its page (Copy all))
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on: the data room items whose last Papermark check names them, by name, with when they last opened each and for how long)
 - Search: `raise_doc`, `raise_application`
-- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `customerChurn`, `netRevenueRetention`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, `talkSeconds`, through `get_raise_doc`
 - Made by: `raise_write`, `deck_outline`, `canvas.raise_deck`, `canvas.raise_application` (see Learning)
 
 ### Room question (`room_question`)
@@ -1758,7 +1778,7 @@ A monthly update for the people on the brand's private updates list, one record 
 - Export:
   - `readUpdate` in `src/lib/raise/updates/store.ts`, on the team member themselves (anyone on the team opens the update on its page)
 - Search: none. A short monthly email read whole on its page and by Vizzy, not searched.
-- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, through `get_raise_update`
+- Numbers: `waitlistSignups`, `signupGrowth`, `launchSignups`, `waitlistPeople`, `reachablePeople`, `siteSignups`, `activeProductUsers`, `productUsers`, `activationRate`, `inviteSignupRate`, `ga4Sessions`, `cfVisits`, `searchClicks`, `ga4KeyEvents`, `mrr`, `monthlyRevenue`, `payingCustomers`, `arr`, `customerChurn`, `netRevenueRetention`, `retainedShare`, `grossMargin`, `netBurn`, `runwayMonths`, `netProfit12m`, `debtRepayments`, `cashFlowForecast`, `salesForecast`, through `get_raise_update`
 - Made by: `raise_write`, `canvas.raise_update` (see Learning)
 
 ### Work task (`work_task`)
@@ -1787,7 +1807,7 @@ One task on an organisation's Work list (ADR-0020): anything the business has to
 
 ### Work log (`work_log`)
 
-The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them, and, with WORK_SIGNALS_ENABLED on, the reason picked for approving and whether the person said they chose in chat, both optional), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
+The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links, and, with WORK_SHIP_PATH_ENABLED on, the step a coding agent says it took towards the people who use the work: its kind, where it went in up to 3 words, and whether an agent or a person took it, all optional), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them, and, with WORK_SIGNALS_ENABLED on, the reason picked for approving and whether the person said they chose in chat, both optional), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
 
 - Status: built
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
@@ -1852,6 +1872,25 @@ One Claude Code chat or Antigravity conversation a person's coding agent ran, re
 - Export: gap. Team member ids stay as ids, with no export by team member; the team reads a session on its task.
 - Search: none. Found on its tasks, on Today and by get_task and get_session.
 - Numbers: none. Turns and compactions are counts of the chat itself; no meaning is defined for them yet.
+
+### How a repo ships (`work_ship_path`)
+
+The path one repo's work takes from a merge to the people who use it, as Work learned it (WORK_SHIP_PATH_ENABLED): the steps its last 20 delivered tasks took (a pull request opened, merged into a branch, promoted to another, its code in this copy, its switch on, and what Log entries say was deployed, published, released or checked), when, and whether an agent or a person took each. From them the path worked out once a day: each step at least 2 of the tasks took, in order, on how many of the tasks that got that far, who usually takes it, the middle wait before it, and the checks only its branch runs; with the last day of the Log it holds and when GitHub was last read for it. Everyone who sees Work and has a brand with the repo reads it on Work's Log, coding agents read the next step in get_task and the whole path in whoami, and the weekly retro says this copy's own. It never does, approves or holds up a step. Holds the repo's name, branch names, places, check names, counts and times, with pull request numbers and the ids of tasks and Log rows; never a title, a person or anyone's words.
+
+- Status: built
+- Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
+- Personal: no
+- Stores:
+  - `work_ship_paths`, the brand's regional Firestore, in `src/lib/tenant/workShipPaths.ts`. One document an organisation and repo in each region its tasks are kept in, its id worked out from both, written by id and read by id or by the organisation alone; the places in it are names coding agents gave, read as data; residency gap: a repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo.
+- Links: `organisation` through organisationId; `work_task` through tasks[].id, the tasks it was worked out from (many); `work_log` through a logged step's row id (many)
+- Erase:
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its learned paths go in every region)
+  - Gap: no path deletes an organisation, so its paths are kept for its life
+  - Gap: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Found on Work's Log, and by coding agents in get_task and whoami.
+- Numbers: gap. The counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences.
+- Made by: `work_ship_path` (see Learning)
 
 ### Legal entity (`legal_entity`)
 
@@ -2044,7 +2083,7 @@ What the brand asked a partner to set up, which fields were sent (names only, va
 
 ### Agent action (`agent_action`)
 
-One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired), and each Asked by three card (agent raise_room_three, ROOM_QUESTIONS_ENABLED) when three investors ask Ask the room the same question the deck doesn't answer, holding only the question group's key, its FAQ question's id, a hash of each wording (never the words) and the count, from proposed to approved (a person asked Vizzy for a new version, with who and when) or declined (Not now, asked or not, or the tick once a proposed one has expired). An asked card stays approved, which the tick never declines: Review shows it, without counting it, until its 14 days are up, and then no more. Vizzy's data room suggestions (action raise_room.suggest, RAISE_ROOM_VIZZY_ENABLED) are recorded here until an admin confirms them on the Room tab: one item's Missing or Not needed and a note, from proposed through approved (claimed by the admin confirming it) to acted, or declined (dismissed, replaced, out of date or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it, and so do the weekly retro's (agent retro, action work_task.retro, LOOPS_RETRO_ENABLED), up to 3 a week in the home brand for the people who run the copy, whose evidence names cells across brands and registry lines by id only, never a count; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts, and, with AGENT_RECORD_DECKS_ENABLED, each deck version Vizzy saves (kept when a person saves a version over it, marks it or a later one sent or copies the deck for a fund; dismissed when they put an older version back or delete the deck); a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.
+One record per suggestion an agent makes for the brand: what it proposes and on what basis (references with meaning keys, never free text), its state from proposed to acted, undone or declined, who decided and how to undo it. Every open one expires within 90 days, and the lifecycle tick declines it once it has. Its trail is the agent kinds of event in the event history. Vizzy's suggested changes to a person's fields and the New person forms it fills in are recorded here (piece B), and so is what it heard about the business in a chat, until an admin keeps it in About your business, the learning lane's offers to go back to an earlier learned image look, and each step on Home's Your next action, from proposed to acted (done or answered) or declined (dismissed, or superseded when a new card replaced it untouched), and lists pasted on People, or firms picked from a connected tool's search for investors, until an admin adds or dismisses them. So is each follow-up YouGrow's rule raises from an investor or funding board on People, from proposed to acted (followed up) or declined (dismissed, set aside or expired), and each Asked by three card (agent raise_room_three, ROOM_QUESTIONS_ENABLED) when three investors ask Ask the room the same question the deck doesn't answer, holding only the question group's key, its FAQ question's id, a hash of each wording (never the words) and the count, from proposed to approved (a person asked Vizzy for a new version, with who and when) or declined (Not now, asked or not, or the tick once a proposed one has expired). An asked card stays approved, which the tick never declines: Review shows it, without counting it, until its 14 days are up, and then no more. Vizzy's data room suggestions (action raise_room.suggest, RAISE_ROOM_VIZZY_ENABLED) are recorded here until an admin confirms them on the Room tab: one item's Missing or Not needed and a note, from proposed through approved (claimed by the admin confirming it) to acted, or declined (dismissed, replaced, out of date or expired). Vizzy's Work task suggestions keep their details once decided (clearDetailsOnClose false), so what Vizzy proposed stays beside the task as a person added it, or beside why they dismissed it, and so do the weekly retro's (agent retro, action work_task.retro, LOOPS_RETRO_ENABLED), up to 3 a week in the home brand for the people who run the copy, whose evidence names cells across brands and registry lines by id only, never a count; so do the Log notes and decisions Vizzy drafts for Work, beside the row a person saved from them. With the agent record on (AGENT_RECORD_ENABLED, ADR-0026), what Vizzy, research and the autopilot draft is recorded too, one open record per draft from saved to kept (and whether a person edited it first) or dismissed, holding ids, a label and a fingerprint only: journeys in either engine, invite waves, content plans, email and image style suggestions, a journey's own style, brand map suggestions and research runs, notes from chat, learning a product's map from its repo, and the autopilot's drafts, and, with AGENT_RECORD_DECKS_ENABLED, each deck version Vizzy saves (kept when a person saves a version over it, marks it or a later one sent or copies the deck for a fund; dismissed when they put an older version back or delete the deck); a daily catch-up closes what moved on another way, and Vizzy reads them with get_drafts. Work's Log lists them under Drafts from Vizzy on the day they were made, with Work's task suggestions, as each stands now: a view over these records by the same ids Review uses, never a copy (ADR-0031). With voice chat insights on (VOICE_INSIGHTS_ENABLED, ADR-0032), a value someone stated in a sign-up voice chat AI read becomes a field suggestion here, asked by the system for the tick or by the admin who pressed Sum up this chat, with a voice_chat signal naming the sign-up; the person's page and Review name the launch it came from, never what was said. Lifecycle AI lines and plans for one person are not recorded (decision 2), nor refresh reviews, Next up picks, the judge's sorting, email assist or Edit mode.
 
 - Status: built
 - Home: the brand's region
@@ -2139,20 +2178,35 @@ Which inputs one Vizzy answer or one article draft used, by id only: the keys th
 - Search: none. Ids and hashes, never text.
 - Numbers: `turns`, through `get_learning`
 
+### What people pick over a suggestion (`kept_pick`)
+
+The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last: never a word, a search, a person, an investor or who chose. Nothing learns from it yet.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `lp:` documents only, one per place and situation under the one map `d`, written through forTenant.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after the day of its last choice, and the investor follow-up counts at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on.
+- Erase: none. Ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts).
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Ids and counts, not text.
+- Numbers: none. Raw choices for the learner that counts them, planned next; what it learns will show where the suggestion does.
+
 ### Learning lane bookkeeping (`loop_lane`)
 
-The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy.
+The learning loops lane's own bookkeeping for this copy of YouGrow: where its page through the brands has got to, how many brands there are, how many learner calls it made today, and one mark per organisation, so an organisation with several brands counts once in the counts across brands. A mark holds its newest week only: the cells it is already counted in and the outputs counted so far against the cap. With the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6), one `retro` document says where the retro writes (the home organisation and brand, and the user id of the owner who runs the copy and picked it), the branch an operator picked, the last week written, the picks of a run in flight and its tries; Settings › Loops reads it for the people who run the copy. With how you ship on (WORK_SHIP_PATH_ENABLED), one `ship_path` document says the last day of the Log each region's learned paths hold.
 
 - Status: built
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `loop_lane`, control plane Firestore, in `src/lib/tenant/loopLane.ts`. The `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), and the weekly retro's `retro` document, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only; residency gap: the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts.
+  - `loop_lane`, control plane Firestore, in `src/lib/tenant/loopLane.ts`. The `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), the weekly retro's `retro` document and the `ship_path` document's day for each region, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only; residency gap: the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts.
 - Links: `organisation` through a mark's id, and the retro document's home.organisationId (many); `brand` through the cursor, a brand's own mark, and the retro document's home.brandId (many); `member` through the retro document's home.setBy, the owner who picked where the retro writes, as a user id
 - Erase: gap. A mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next. The retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home.
 - Export: gap. The retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops.
 - Search: none. The lane's own bookkeeping.
-- Numbers: none. The lane's own bookkeeping: a cursor, one mark per organisation and where the weekly retro writes, with no meaning to count.
+- Numbers: none. The lane's own bookkeeping: a cursor, one mark per organisation, where the weekly retro writes and how far the ship paths have read, with no meaning to count.
 
 ### Counts across brands (`fleet_cell`)
 
@@ -2177,6 +2231,7 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
 - Personal: the brand's own team
 - Stores:
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id.
   - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member.
   - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection.
   - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation.
@@ -2484,6 +2539,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Test sign-up (`test_signup`):
   - Erase: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
   - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
+- Page from an editor (`built_page`):
+  - Erase: no path deletes a whole brand and everything it holds
+  - Erase: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):
@@ -2561,7 +2619,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Numbers: read in words by the people who run the copy, through the weekly retro, with counts under 10 organisations left in the Loops section. get_retro gives Vizzy the retro without these counts, in the brand it writes into; a Work key never reads it. A brand's agent otherwise works through brand-locked tools and never reads across brands, and Work's Used counts are to reach get_work
 - AI draft (`ai_draft`):
   - Erase: a product journey is archived, never deleted, so its draft stays as the journey does
-  - Erase: a suggested angle is kept before any plan exists, so it has no plan to go with and goes only with the brand
+  - Erase: a suggested angle is kept before any plan exists, so it goes only with the brand, except one Create made a plan from while PICKS_KEPT_ENABLED was on, which goes with that plan
 - Vizzy chat (`vizzy_chat`):
   - Erase: while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts
   - Erase: no path deletes a member's chats with Vizzy sooner, when they leave the team or ask
@@ -2625,6 +2683,10 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it
   - Erase: a brand move leaves transcript parts where they are; their names hold no organisation
   - Export: team member ids stay as ids, with no export by team member; the team reads a session on its task
+- How a repo ships (`work_ship_path`):
+  - Erase: no path deletes an organisation, so its paths are kept for its life
+  - Erase: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
+  - Numbers: the counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences
 - Email job (`email_job`):
   - Erase: a person's erase leaves their queued jobs; a queued send for a deleted sign-up drops when it runs
   - Export: queued jobs are not in a person's export; what they sent is in email sends
@@ -2698,6 +2760,7 @@ Stores that don't keep to the brand's region.
 - Work task: `work_tasks` in `src/lib/tenant/work.ts`. A whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region.
 - Work log: `work_log` in `src/lib/tenant/work.ts`. Rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
 - Work plan version: `work_plans` in `src/lib/tenant/work.ts`. A whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
+- How a repo ships: `work_ship_paths` in `src/lib/tenant/workShipPaths.ts`. A repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo.
 - Mailchimp audience: `audience members` in `src/lib/mailchimp/sync.ts`. Mailchimp keeps it where Mailchimp runs.
 - Mandrill message log: `messages` in `src/lib/email/index.ts`. Mandrill keeps it where Mandrill runs.
 - Organisation connection: `organisation_connections` in `src/lib/tenant/organisationConnections.ts`. Kept in the region of the brand it was connected from, which may not be the region of every brand it serves: only the sign in (its token, read into server memory) and each part's brand id, region and name cross; collected numbers stay in each brand's region.
@@ -2714,11 +2777,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-149 kinds: 9 learn, 0 fleet only, 24 own, 46 gap and 70 none.
+156 kinds: 11 learn, 0 fleet only, 26 own, 46 gap and 73 none.
 
-197 call sites: 12 learn, 0 fleet only, 34 own, 56 gap and 95 none.
+204 call sites: 14 learn, 0 fleet only, 36 own, 56 gap and 98 none.
 
-Not learning: 151 of 197 call sites, under gap and none lines.
+Not learning: 154 of 204 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2734,12 +2797,16 @@ Not learning: 151 of 197 call sites, under gap and none lines.
 - `next_action_card`: The card's record keeps the newest 30 outcomes of its steps and each step's newest dismissal of the last 30 days, with the reason a person gave for it.
 - `brand_strategy`: The brand strategy keeps the newest 50 names a person marked Not a competitor, and the monthly suggestions a person put off with Not now with their reasons, beside the stars, ticks, groups and edits people made.
 - `lifecycle_journey`: A launch's journey on the lifecycle engine keeps each email test winner a person picked, with when and the versions it was picked from.
+- `agent_action`: The record of what an agent suggested keeps each weekly retro card with whether the team added it, dismissed it or let it expire, and the reason a person gave.
 - `press_signals`: Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.
+- `work_ship_path`: How a repo ships keeps the steps its last 20 delivered tasks took, when, and whether a person or an agent took each, with the path worked out from them.
 
 ### Learns
 
 - `blog_write` (AI purpose, Writing blog articles), behind `BLOG_EDITS_LEARNING_ENABLED`: learns from edits in `article`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/content/create/generateNode.ts`
+- `content_angle` (AI purpose, Suggesting angles), behind `ANGLE_LEARNING_ENABLED`: learns from edits in `content_angle`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/content/create/suggestAngle.ts`
 - `vizzy_chat` (AI purpose, Vizzy chat), behind `WORK_DRAFT_LEARNING_ENABLED`: learns from edits in `work_task`, `work_log`, checked by `editShare` and guarded by `unusedShare`.
   - `src/app/api/admin/agent/chat/route.ts`
 - `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
@@ -2759,6 +2826,8 @@ Not learning: 151 of 197 call sites, under gap and none lines.
 - `ebook_image` (AI purpose, eBook images), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns from votes in `image_style.illustration`, `image_style.editorial_photo`, `image_style.soft_3d`, `image_style.paper_collage`, `image_style.natural_photo`, `image_style.product_still_life`, `image_style.brand_character`, `image_style.brand`, checked by `likedShare` and guarded by `remadeShare`.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/images/route.ts`
   - `src/lib/loops/remake.ts`
+- `whats_new_pulls` (rule, Pull requests What's new writes about), behind `WHATS_NEW_PICKS_LEARNING_ENABLED`: learns from edits in `whats_new.pulls`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/whatsNew/picks.ts`
 
 ### Fleet only
 
@@ -2822,19 +2891,29 @@ No line says this yet.
   - `src/lib/competitors/coverage.ts`
 - `strategy_suggest` (rule, The strategy's suggestion each month), kept in `brand_strategy`. A suggestion your team put off with Not now stays away 60 days, or 90 for one about connecting a tool, and the reason they gave is kept with the strategy.
   - `src/lib/brandStrategy/suggestRules.ts`
+- `work_ship_path` (rule, How a repo ships), kept in `work_ship_path`. Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next.
+  - `src/lib/work/shipPath/path.ts`
 - `publisher_suggest` (rule, Suggested publishers), kept in `press_signals`. A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested.
   - `src/lib/publishers/suggest.ts`
+- `retro_pick` (rule, Weekly retro suggestions), kept in `agent_action`. Where the weekly retro is on, a card the team dismissed for good stays away while what it is about is the same, and a kind of card dismissed or left to expire more than half the time over 4 weeks rests for 4 weeks.
+  - `src/lib/loops/retro/pick.ts`
 
 ### Gap
 
-- `canvas.image_style` (canvas), look again by 2027-01-31. Vizzy suggests an image style without reading the thumbs on the brand's images or the look each style learned, and with the agent record on a dismissed suggestion is kept as a record that nothing learns from yet.
+- `canvas.image_style` (canvas), look again by 2027-01-31. With picks kept, the styles Vizzy suggested are kept beside whether your team saved, changed or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.
   - `src/lib/canvas/kinds/imageStyle.ts`
-- `image_style_pick` (rule, Image style used), look again by 2027-01-31. Where image versions are on, each painted style learns its own look from votes, but which style an image uses is still the brand's pick or a fixed preset for its surface, and votes never change it.
+- `image_style_pick` (rule, Image style used), look again by 2027-01-31. With picks kept, the style your team chose for an image is kept beside the one YouGrow would have used, but which style the next image uses is still the brand's pick or a fixed preset for its surface.
   - `src/lib/content/imageStyle/resolve.ts`
 - `next_action_order` (rule, Your next action order), look again by 2027-02-26. When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.
   - `src/lib/onboarding/homeOrder.ts`
-- `lifecycle_lines` (AI purpose, AI lines in emails), look again by 2027-03-23. Each AI line in a journey is written for one person, so no learner may read its words, and what is left, the line approved, swapped for the fallback or skipped, is a choice that waits for a learner that reads choices.
+- `lifecycle_lines` (AI purpose, AI lines in emails), look again by 2027-03-23. Each AI line in a journey is written for one person, so no learner may read its words, and with picks kept each journey email keeps only whether its lines were approved, edited, swapped for the standard version or skipped, which no learner reads yet.
   - `src/lib/lifecycle/prepare.ts`
+- `notes_rest` (rule, Notes rest), look again by 2027-03-23. With picks kept, a note keeps the articles your team took it out of, but taking it out again and again never makes it rest yet, so it can go straight into the next one.
+  - `src/lib/brandNotes/rest.ts`
+- `work_measure_kind` (rule, Suggested kind of win), look again by 2027-03-23. With picks kept, the kind of win your team set is kept beside the one suggested and the rule that suggested it, but the rule goes on suggesting the same kind.
+  - `src/lib/work/measureKind.ts`
+- `blog_outline` (AI purpose, Planning articles), look again by 2027-03-25. A person's changes to an article's outline are kept on its brief, and the finished article keeps its format, but the next outline learns from neither those changes nor how each format did yet.
+  - `src/lib/content/blog/articleOutline.ts`
 - `spintax_variant` (rule, Recurring post variant), look again by 2027-03-31. A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.
   - `src/lib/distribute/spintax.ts`
 - `blog_research` (AI purpose, Blog research), look again by 2027-05-01. With drafts kept, research keeps the sources it found, and approval marks each one kept, cut, removed on the brief or never used, but the next research does not learn from those marks yet.
@@ -2844,8 +2923,6 @@ No line says this yet.
   - `src/lib/content/blog/research.ts`
 - `architect` (AI purpose, Laying out workflows), look again by 2027-05-01. With drafts kept, a laid out workflow is kept, and when its first piece goes to Distribute the pieces and links your team kept, changed, added or removed are counted, but the next layout does not follow them yet.
   - `src/lib/content/create/architectRun.ts`
-- `content_angle` (AI purpose, Suggesting angles), look again by 2027-05-01. With drafts kept, an angle you turn down with Suggest another is kept and counted as a no, and Create counts the one you used as kept or edited, but the next suggestion does not learn from them yet.
-  - `src/lib/content/create/suggestAngle.ts`
 - `ebook` (AI purpose, eBooks), look again by 2027-05-01. With drafts kept, each chapter keeps its draft until it is confirmed, with the studio chat edits it took, but nothing learns from them yet, and the outline and chat turns are not answered, so its kept share reads low.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/chapters/[chapterId]/generate/route.ts`
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/chat/route.ts`
@@ -2862,20 +2939,12 @@ No line says this yet.
   - `src/lib/canvas/kinds/journey.ts`
 - `canvas.lifecycle` (canvas), look again by 2027-05-01. With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is counted, and with drafts kept what they changed is kept beside it, but the next draft does not learn from it yet.
   - `src/lib/canvas/kinds/lifecycle.ts`
-- `rising_search` (connector rule), look again by 2027-05-01. A rising search your team plans or dismisses in Review stays away for 30 days, and one proposed as a question on a large brand map never comes back, but neither changes which searches count as rising.
-  - `src/lib/connectors/signals/detect.ts`
-- `losing_page` (connector rule), look again by 2027-05-01. Pages losing clicks are flagged by fixed cut offs, and what the team did with earlier flags, or whether a refresh won clicks back, never tunes them.
-  - `src/lib/connectors/signals/detect.ts`
-- `within_reach` (connector rule), look again by 2027-05-01. Questions whose search averages position 5 to 20 on Google are offered by fixed cut offs, and whether an article then moved them up is never looked at.
-  - `src/lib/connectors/signals/detect.ts`
 - `send_time` (rule, Send time), look again by 2027-05-01. Product journeys send in a weekday morning window unless a person changes it, waitlist journeys send at any time, and opens by hour never move either.
   - `src/lib/lifecycle/sendWindow.ts`
 - `journey_shape` (rule, Journey template shape), look again by 2027-05-01. The templates start from default email counts and days between emails that a person or Vizzy can change, and how earlier journeys did never moves those defaults.
   - `src/lib/lifecycle/architect.ts`
 - `insight_pick` (rule, Insight an email features), look again by 2027-05-01. Each email features the product's highest weighted insight not used yet, and whether emails with that insight got clicks never changes the pick.
   - `src/lib/lifecycle/recipientContext.ts`
-- `notes_rest` (rule, Notes rest), look again by 2027-05-01. A note the team keeps taking out of articles can go straight into the next one, because each removal is kept on that article alone and never makes the note rest.
-  - `src/lib/brandNotes/rest.ts`
 - `ai_answer_match` (rule, AI answers prompt matched), look again by 2027-05-01. A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and the picks your team skips never change which prompt is matched.
   - `src/lib/connectors/signals/aiAnswers.ts`
 - `slot_merge` (rule, Questions merged into slots), look again by 2027-05-01. Questions close in meaning are merged into one article at a fixed closeness, and the closeness cut off never moves, though the slots your team splits or joins are kept on the plan.
@@ -2888,16 +2957,10 @@ No line says this yet.
   - `src/lib/competitors/profile.ts`
 - `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-05-01. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and nothing a person does on the brief moves either cut off yet.
   - `src/lib/competitors/points.ts`
-- `strategy_check` (rule, Weekly strategy check), look again by 2027-05-01. The weekly strategy check keeps each row your team acted on with Propose or dismissed, but how many new articles or names make a row never changes from them yet.
-  - `src/lib/brandStrategy/checkRules.ts`
-- `work_ready` (rule, Ready to start), look again by 2027-05-01. Which ready task to start first could learn from what people pick; Work records the picks now, and learns once the votes learner can read them.
-  - `src/lib/work/service.ts`
-- `work_measure_kind` (rule, Suggested kind of win), look again by 2027-05-01. The kind people pick over the suggested one could teach the suggestion; Work keeps both now, and learns once the votes learner can read them.
-  - `src/lib/work/measureKind.ts`
-- `investor_quiet` (rule, Investor follow-ups), look again by 2027-05-01. A follow-up comes up after 14 quiet days or a past next step date, and the follow-ups your team dismisses never change that rule.
-  - `src/lib/raise/pipeline/due.ts`
 - `three_alike` (rule, Three funds passed for one reason), look again by 2027-05-01. A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.
   - `src/lib/raise/said/threeAlike.ts`
+- `find_order` (rule, Order found investors are shown in), look again by 2027-05-01. Firms a connected tool finds are shown in the tool's own order, ten or so a search, and which ones a founder ticks, or later moves along the board, never changes the order they come in.
+  - `src/lib/raise/find/find.ts`
 - `look_results` (rule, Which deck look does better), look again by 2027-05-01. Which looks land counts, for your brand only, where the people first sent each deck look are now, read from the board and each person's first send, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.
   - `src/lib/raise/said/lookResults.ts`
 - `room_asked_three` (rule, The same question from three investors), look again by 2027-05-01. A card comes up when three investors ask the same question in 30 days and the deck doesn't answer it, at most once a month for a question; whether the team asked Vizzy for a new version or chose Not now is kept on each card, and whether a new deck version stops the question being asked is not counted yet.
@@ -2906,9 +2969,7 @@ No line says this yet.
   - `src/lib/raise/room/review.ts`
 - `deck_outline` (rule, Deck sections by kind and stage), look again by 2027-05-01. Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.
   - `src/lib/raise/docs/outlines.ts`
-- `retro_pick` (rule, Weekly retro suggestions), look again by 2027-05-01. The weekly retro picks up to 3 tasks a week by fixed rules and rests a kind the team keeps turning down, but which signals deserve a card learns nothing from what people added or dismissed until the votes learner reads them.
-  - `src/lib/loops/retro/pick.ts`
-- `canvas.site_page` (canvas), look again by 2027-06-16. Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.
+- `canvas.site_page` (canvas), look again by 2027-06-16. With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.
   - `src/lib/canvas/kinds/sitePage.ts`
 - `brand_strategy` (AI purpose, Proposing the brand strategy), look again by 2027-06-23. The brand strategy keeps each focus star a person kept or removed and each claim they edited, but that is a few edits a quarter, and a claim is a fact that has to stand on its proof rather than on what the team changed before.
   - `src/lib/brandStrategy/propose.ts`
@@ -2929,6 +2990,18 @@ No line says this yet.
   - `src/lib/canvas/kinds/listDraft.ts`
 - `retro_measure` (rule, Weekly retro measure), look again by 2027-06-23. No model writes a retro task's measure, which comes from a fixed table, and only whoever runs this copy changes it, at most 3 a week, so there is no brand's writing here for the edit loops to learn from yet.
   - `src/lib/loops/retro/measure.ts`
+- `rising_search` (connector rule), look again by 2027-06-24. With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from them yet.
+  - `src/lib/connectors/signals/detect.ts`
+- `losing_page` (connector rule), look again by 2027-06-24. With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, but neither those nor whether a refresh won clicks back moves the fixed cut offs that flag one yet.
+  - `src/lib/connectors/signals/detect.ts`
+- `within_reach` (connector rule), look again by 2027-06-24. With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but neither those nor whether an article moved it up changes the fixed cut offs yet.
+  - `src/lib/connectors/signals/detect.ts`
+- `strategy_check` (rule, Weekly strategy check), look again by 2027-06-24. The weekly strategy check keeps each row your team acted on with Propose or dismissed, but with one row a week at most and 30 quiet days after a no there are too few to move how many new articles or names make a row.
+  - `src/lib/brandStrategy/checkRules.ts`
+- `work_ready` (rule, Ready to start), look again by 2027-06-24. With picks kept, Start keeps which of the ready tasks shown your team began and the order they were shown in, but that order never changes from those choices yet.
+  - `src/lib/work/service.ts`
+- `investor_quiet` (rule, Investor follow-ups), look again by 2027-06-24. With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.
+  - `src/lib/raise/pipeline/due.ts`
 
 ### None
 
@@ -3072,6 +3145,8 @@ No line says this yet.
   - `src/lib/work/service.ts`
 - `work_delivery` (rule, Delivery line). Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.
   - `src/lib/work/delivery/line.ts`
+- `find_suggest` (rule, When the board suggests a tool that finds investors). The line shows on an investor board only while no tool that finds investors is connected, and Not for us hides it for the whole brand for good, so the brand's own answer is what is kept.
+  - `src/lib/raise/find/find.ts`
 - `room_decline` (rule, Investor questions Ask the room turns down). Which questions are turned down follows fixed rules about terms, returns, advice and other investors, so it must never bend to what investors keep asking.
   - `src/lib/raise/room/chat/declines.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.
@@ -3088,12 +3163,16 @@ No line says this yet.
   - `src/lib/sites/blocks/firstDraft.ts`
 - `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.
   - `src/lib/sites/pages/checks.ts`
+- `built_page_checks` (rule, What stops a page from your editor going live). What stops a page from your editor going live follows fixed rules about your waitlist, your privacy link, forms of its own and files that are missing or from other sites, which keep visitors safe and the page working, so it must never bend to sign-ups.
+  - `src/lib/sites/built/checks.ts`
 - `page_draft_floor` (rule, What Vizzy may put on an idea page). Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.
   - `src/lib/sites/vizzy/floor.ts`
 - `whats_new_presort` (rule, Pull requests What's new leaves out first). Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.
   - `src/lib/whatsNew/presort.ts`
 - `newsletter_home` (rule, Which programme is suggested as the newsletter). The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.
   - `src/lib/newsletter/pick.ts`
+- `newsletter_clippings` (rule, Clippings a newsletter's opening is written from). The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.
+  - `src/lib/newsletter/clippings.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

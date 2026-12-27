@@ -15,6 +15,7 @@ import {
   draftDecidedLine,
   draftKindWord,
   draftOutcomeWord,
+  entryShipWords,
   ENTRY_STATE_LABEL,
   logDayLink,
   MEASURE_KIND_LABEL,
@@ -198,11 +199,11 @@ export function quotedTaskWords<T extends { title?: unknown; description?: unkno
   return { ...rest, quoted: [{ quoted: text, by: writerOf(writer, n) }, ...quotedOf(rest)] };
 }
 
-/** A Log row a coding agent or Vizzy wrote: its workstream and note quoted, with who wrote them. A person's stays as it is. */
-export function quotedLogRow<T extends { workstream: string; note: string; by: string }>(w: T, who: WorkWho, n: WriterNames): T | (Omit<T, "workstream" | "note" | "by"> & Quoted) {
+/** A Log row a coding agent or Vizzy wrote: its workstream, note and step quoted, with who wrote them. A person's stays as it is. */
+export function quotedLogRow<T extends { workstream: string; note: string; by: string; step?: string }>(w: T, who: WorkWho, n: WriterNames): T | (Omit<T, "workstream" | "note" | "by" | "step"> & Quoted) {
   if (who.kind === "person") return w;
-  const { workstream, note, by: _by, ...rest } = w;
-  return { ...rest, quoted: { workstream, ...(note ? { note } : {}) }, by: writerOf(who, n) };
+  const { workstream, note, step, by: _by, ...rest } = w;
+  return { ...rest, quoted: { workstream, ...(note ? { note } : {}), ...(step ? { step } : {}) }, by: writerOf(who, n) };
 }
 
 const clip = (s: string, max: number) => {
@@ -448,6 +449,7 @@ export function logWords(
       workstream: f.workstream,
       state: ENTRY_STATE_LABEL[f.state],
       note: f.note,
+      ...(f.ship ? { step: entryShipWords(f.ship) } : {}),
       since: dayNWords(f.dayN, f.longer),
       by: whoWords(f.by, NOBODY, o.names, keys),
       task: rowTask(day, f.taskId),
@@ -459,6 +461,7 @@ export function logWords(
       workstream: e.workstream,
       state: ENTRY_STATE_LABEL[e.state],
       note: e.note,
+      ...(e.ship ? { step: entryShipWords(e.ship) } : {}),
       by: who(e),
       at: timeOf(e.at, day.timeZone),
       task: rowTask(day, e.taskId),

@@ -1,9 +1,9 @@
-import { getOrganisation, getTenantById, organisationIdFor, organisationMembership, REGION_CONFIGS, type TenantContext, type WorkStores } from "@/lib/tenant";
+import { brandWorkHome, findWorkLogRow, findWorkTask, getOrganisation, getTenantById, organisationIdFor, organisationMembership, REGION_CONFIGS, type TenantContext, type WorkStores } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import type { UserLookup } from "@/lib/team/names";
 import type { Region, Tenant } from "@/lib/types/tenant";
-import { WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp, type WorkTask } from "./types";
+import { WORK_KEY_APPS, WORK_KEY_ID, type WorkKeyApp, type WorkLogRow, type WorkTask } from "./types";
 import { zoneOf } from "./schedule";
 
 /**
@@ -234,6 +234,49 @@ export function brandIn(scope: WorkScope, id: string | null | undefined): WorkBr
 export function seesTask(scope: WorkScope, task: Pick<WorkTask, "organisationId" | "brandId">): boolean {
   if (task.organisationId !== scope.organisationId) return false;
   return scope.view === "organisation" || task.brandId === scope.session.id;
+}
+
+/** What everyone in a brand sees of Work, as it is now. */
+export interface WholeBrandView {
+  /** Whether everyone in the brand sees what is for this brand, or for the whole business (null). */
+  sees(brandId: string | null): boolean;
+  /** This task; null when it is gone, another organisation's, one not everyone in the brand sees, or one this build can't read. */
+  task(id: string): Promise<WorkTask | null>;
+  /** This line of the Log, likewise. The Log shows a line by the brand it was written for, whatever its task is for since. */
+  logRow(id: string): Promise<WorkLogRow | null>;
+}
+
+/**
+ * What everyone in a brand sees: what is for the brand and, where it is its organisation's only
+ * brand, for the whole business. What a brand learns from Work is read by all of its members (the
+ * card on Work, get_work, get_learning), so its loops learn from this alone: never from a task only
+ * the organisation's owners see, nor from another brand's. A read that fails throws, so a learner
+ * tries again rather than guessing. One task this build can't read is left out instead, as trying
+ * again would stop the others from ever teaching.
+ */
+export async function seenByWholeBrand(ctx: Pick<TenantContext, "tenantId">, stores: WorkStores = {}): Promise<WholeBrandView> {
+  const tenant = await getTenantById(ctx.tenantId, stores.controlDb);
+  const org = tenant?.organisationId ? await getOrganisation(tenant.organisationId, stores.controlDb) : null;
+  const oneBrand = tenant !== null && (!tenant.organisationId || (org?.brandIds.length === 1 && org.brandIds[0] === tenant.id));
+  const home = tenant ? await brandWorkHome(tenant, stores.controlDb) : null;
+  const sees = (brandId: string | null) => brandId === ctx.tenantId || (brandId === null && oneBrand);
+  const seen = <T extends { brandId: string | null }>(found: T | null, unanswered: readonly Region[]): T | null => {
+    if (!found && unanswered.length) throw new Error("work_unread");
+    return found && sees(found.brandId) ? found : null;
+  };
+  // A brand's own tasks and lines are nearly always kept in its region, so that one is read first.
+  const near = tenant?.region;
+  return {
+    sees,
+    task: async (id) => {
+      const { task, unanswered, unreadable } = await findWorkTask(home ?? "", id, stores, near);
+      return unreadable ? null : seen(task, unanswered);
+    },
+    logRow: async (id) => {
+      const { row, unanswered } = await findWorkLogRow(home ?? "", id, stores, near);
+      return seen(row, unanswered);
+    },
+  };
 }
 
 /** The brand a task counts as: its own, or in a one brand organisation the one brand. */

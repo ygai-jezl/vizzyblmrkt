@@ -8,6 +8,8 @@ import { checkPlanBlogFacts } from "@/lib/content/blog/hubActions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// The checker may take FACT_CHECK_MS (110 seconds), then the copy is saved.
+export const maxDuration = 120;
 
 type RouteParams = {
   params: Promise<{ workspaceId: string; planId: string; nodeId: string }>;

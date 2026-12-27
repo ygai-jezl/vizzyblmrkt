@@ -55,6 +55,8 @@ export interface LaunchDeletionCounts {
   /** Its page made from blocks and that page's versions (SITES_PUBLISH_ENABLED); only when present. */
   sitePages?: number;
   sitePageVersions?: number;
+  /** Its page built in an editor (SITES_HOSTING_ENABLED), files and all; only when present. */
+  builtPages?: number;
   /** What visitors reported about its page, and a take down (SITES_PUBLISH_ENABLED); only when present. */
   pageReports?: number;
   pageTakedowns?: number;

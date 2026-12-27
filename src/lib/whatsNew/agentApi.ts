@@ -128,7 +128,7 @@ export async function agentDraftWhatsNew(ctx: TenantContext, raw: unknown, deps:
   if (!picked.ok) return picked.result;
   const { product } = picked;
   const open = (await listDrafts(ctx, product.id, deps)).find((d) => d.status === "draft");
-  const choices = open ? choicesOf(open) : { ticks: {}, kinds: {} };
+  const choices = open ? { ...choicesOf(open), chosenOn: open } : { ticks: {}, kinds: {} };
   const r = await draftWhatsNew(ctx, { connectionId: product.id, by: "vizzy", ...choices }, { db: deps.db, now: deps.now, loadTenant: deps.loadTenant, read: deps.read, ...deps.draft });
   if (!r.ok) return { status: r.status, body: { error: r.error, message: W.errors[r.error] ?? W.errors.error, ...(r.window ? { window: r.window } : {}) } };
   return { status: 201, body: { product: { ...brief(product), url: whatsNewUrl(product.id) }, draft: draftOut(r.draft), note: WHATS_NEW_NOTE } };

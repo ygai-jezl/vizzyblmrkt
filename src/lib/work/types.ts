@@ -55,6 +55,8 @@ export const WORK_LIMITS = {
   recent: 20,
   /** Signals a Vizzy suggestion's origin keeps. */
   evidence: 10,
+  /** The most tasks Review's Ready to start lists, and a Start's row keeps the numbers of. */
+  readyShown: 10,
   linkUrl: 2000,
   linkLabel: 120,
   waitingOn: 120,
@@ -62,6 +64,8 @@ export const WORK_LIMITS = {
   workstream: 80,
   entryNote: 280,
   entryLinks: 3,
+  /** Where a shipping step went, on a Log entry (WORK_SHIP_PATH_ENABLED). */
+  shipWhere: 40,
   question: 200,
   optionLabel: 120,
   reason: 280,
@@ -372,11 +376,21 @@ const RunsBetterFields = { kind: z.literal("runs_better"), what: z.enum(RUNS_BET
 export const ThenSchema = z.discriminatedUnion("kind", [z.object(UsedFields), z.object(MovesFields), z.object(RunsBetterFields)]);
 export type ThenMeasure = z.infer<typeof ThenSchema>;
 
+/** Which branch of the rule in measureKind.ts proposed the kind, first match wins, kept so picks can be counted per branch (Work task 54). */
+export const KIND_RULES = ["set_up", "billing_tax", "legal", "runs", "switch", "idea", "brand"] as const;
+export type KindRule = (typeof KIND_RULES)[number];
+
 /**
  * The kind proposed for the task, set by the server: the rule's (measureKind.ts), Vizzy's, a coding
- * agent's or the weekly retro's (learning loops step 6, src/lib/loops/retro/measure.ts).
+ * agent's or the weekly retro's (learning loops step 6, src/lib/loops/retro/measure.ts). `rule` says
+ * which one matched, kept while PICKS_KEPT_ENABLED is on (Work task 54).
  */
-export const ProposedKindSchema = z.object({ kind: z.enum(MEASURE_KINDS), reason: oneLine(WORK_LIMITS.proposedReason).min(1), by: z.enum(["rule", "vizzy", "coding_agent", "retro"]) });
+export const ProposedKindSchema = z.object({
+  kind: z.enum(MEASURE_KINDS),
+  reason: oneLine(WORK_LIMITS.proposedReason).min(1),
+  by: z.enum(["rule", "vizzy", "coding_agent", "retro"]),
+  rule: z.enum(KIND_RULES).optional(),
+});
 export type ProposedKind = z.infer<typeof ProposedKindSchema>;
 
 const SetFields = { setBy: MemberId, setAt: Canonical, proposed: ProposedKindSchema.nullable().optional() };
@@ -974,6 +988,38 @@ export type WorkLogKind = (typeof WORK_LOG_KINDS)[number];
 export const ENTRY_STATES = ["doing", "done", "blocked", "waiting"] as const;
 export type EntryState = (typeof ENTRY_STATES)[number];
 
+/**
+ * The steps a Log entry can say it took towards the people who use the work (how you ship,
+ * WORK_SHIP_PATH_ENABLED), in the order they usually come. Work learns each repo's path from them,
+ * beside what the delivery line reads (src/lib/work/shipPath/).
+ */
+export const SHIP_STEPS = ["pushed", "pull_request", "merged", "deployed", "promoted", "switched_on", "published", "released", "checked"] as const;
+export type ShipStep = (typeof SHIP_STEPS)[number];
+/** Who takes a step: a coding agent or a script, or a person. */
+export const SHIP_BY = ["agent", "person"] as const;
+export type ShipBy = (typeof SHIP_BY)[number];
+const SHIP_WHERE = /^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: [\p{L}\p{N}][\p{L}\p{N}._/-]*){0,2}$/u;
+/** Letters that are drawn as a quote mark: the modifier letters, and the ones of Greek, NKo, Latin and Japanese. */
+const QUOTE_LIKE = /[\u02B0-\u02FF\u0374\u07F4\u07F5\uA78B\uA78C\uFF9E\uFF9F]/;
+const partsOf = (s: string): number => s.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+/**
+ * Where a step went: up to three words ("production", "npm", "eu west", "my-notes.example.app") of
+ * letters, digits, dots, slashes, dashes and underscores, with at most six parts between those and
+ * four joined by dashes or underscores ("prod-eu-west-1"). No letter that looks like a quote mark.
+ * Other agents read it back in what they are told to do next, so it is a name and never a sentence
+ * or a command.
+ */
+export const isShipPlace = (s: string): boolean =>
+  s.length <= WORK_LIMITS.shipWhere && SHIP_WHERE.test(s) && !QUOTE_LIKE.test(s) && partsOf(s) <= 6 && s.split(/[ ./]/).every((label) => partsOf(label) <= 4);
+// A refine, not a regex: a tool's JSON Schema would carry the pattern, and not every client reads \p{L}.
+export const ShipWhereSchema = z
+  .string()
+  .trim()
+  .max(WORK_LIMITS.shipWhere)
+  .refine(isShipPlace, { message: "a short name such as production or app.example.com: up to 3 words and 6 parts, no more than 4 of them joined by dashes, with letters, digits, dots, slashes, dashes and underscores" });
+export const EntryShipSchema = z.object({ step: z.enum(SHIP_STEPS), where: ShipWhereSchema.optional(), by: z.enum(SHIP_BY).optional() });
+export type EntryShip = z.infer<typeof EntryShipSchema>;
+
 export const CHECK_ACTIONS = ["checked", "look_again", "read"] as const;
 export type CheckAction = (typeof CHECK_ACTIONS)[number];
 
@@ -1023,6 +1069,8 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
     links: z.array(WorkLinkSchema).max(WORK_LIMITS.entryLinks),
     /** The coding session whose workstream this row is (K's Work slice, decision S17); missing on everyone else's. */
     sessionId: z.string().regex(WORK_SESSION_ID).optional(),
+    /** The step it took towards the people who use the work, when a coding agent said so (WORK_SHIP_PATH_ENABLED). A row whose step can't be read keeps its words. */
+    ship: EntryShipSchema.optional().catch(undefined),
   }),
   z.object({
     ...RowBase,
@@ -1032,6 +1080,12 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
     /** The value before and after, each at its field's own cap, so text keeps its full words. */
     before: z.unknown(),
     after: z.unknown(),
+    /**
+     * The numbers of the tasks Review's Ready to start listed when a person started this one, in
+     * order, as the page had them: one started from the same page a moment before is still there
+     * (PICKS_KEPT_ENABLED, Work task 54). Numbers only, for a later learner: no screen gets them.
+     */
+    shown: z.array(WorkRefSchema).max(WORK_LIMITS.readyShown).optional(),
   }),
   z.object({ ...RowBase, kind: z.literal("check"), taskId: WorkTaskIdSchema, check: CheckRowSchema }),
   z.object({ ...RowBase, kind: z.literal("decision"), taskId: WorkTaskIdSchema, decision: DecisionSchema }),

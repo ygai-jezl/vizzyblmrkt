@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
 import { day } from "@/components/admin/people/format";
 import type { IntroContext } from "@/lib/raise/said/introContext";
 import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
+import { namesFirm } from "@/lib/raise/said/firmWords";
 import { hasWords, messageSummary, sentViews, type SentMessageView } from "@/lib/raise/said/messageView";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
@@ -38,6 +40,8 @@ interface Draft {
   drafted: boolean;
   /** The kept draft's id, which each save names; null when it isn't kept. */
   id: string | null;
+  /** The deck it was written with (a kept draft: the one it opened beside), until another is picked. */
+  deck: string | null;
   /** Intro learning: whether this fresh draft followed the channel's learned rules (absent on a kept draft). */
   learned?: { scope: IntroScope; arm: "learned" | "holdback" | "none"; rules: number };
 }
@@ -58,10 +62,13 @@ async function post<T>(path: string, body: unknown, method: "POST" | "PUT" = "PO
   }
 }
 
-/** A kept draft as the panel shows it; null when its channel can't be used any more. */
+/** A kept draft as the panel shows it; null when it is written to them and its channel can't be used any more. */
 function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can: (ch: Channel) => boolean): Draft | null {
-  if (!k || !can(k.channel)) return null;
-  const warm = c.routeIn;
+  if (!k) return null;
+  // Who it was written to, whatever Route in says now. One kept before that was recorded goes by Route in,
+  // unless it has the privacy line, which only they get.
+  const warm = k.warm === undefined ? (k.privacyLine ? null : c.routeIn) : k.warm;
+  if (!warm && !can(k.channel)) return null;
   return {
     subject: k.subject,
     body: k.body,
@@ -71,8 +78,12 @@ function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can:
     warm,
     drafted: k.drafted || k.offered === null,
     id: k.id,
+    deck: c.decks[0]?.id ?? null,
   };
 }
+
+/** Route in as the intro writer reads it. */
+const asRead = (routeIn: string | null) => (routeIn ?? "").slice(0, RAISE_INTRO_KEEP.warm);
 
 type Save = null | "saving" | "saved" | "failed" | "replaced" | "unkept";
 type SaveBody = { personId: string; draftId: string; rev: number; channel: Channel; subject: string; body: string; privacyLine: string | null };
@@ -82,16 +93,23 @@ const SAVE_PROBLEM: ReadonlySet<Save> = new Set<Save>(["failed", "replaced", "un
 
 export function IntroPanel({ initial }: { initial: IntroContext }) {
   const shell = useShell();
+  const router = useRouter();
   // I sent it changes Stage, Last touch and Deck sent: the page's Fields and timeline read them again.
   const refresh = usePersonRefresh();
-  const [ctx, setCtx] = useState(initial);
-  const [deckId, setDeckId] = useState(initial.decks[0]?.id ?? "");
+  // The page reads `initial` again when a field is saved, so a changed Firm shows here at once, beside
+  // the decks this tab made.
+  const [made, setMade] = useState<IntroContext["decks"]>([]);
+  const [deckSent, setDeckSent] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const decks = [...made.filter((m) => !initial.decks.some((d) => d.id === m.id)), ...initial.decks];
+  const ctx = { ...initial, decks, canMakeDeck: initial.canMakeDeck && decks.length < 20, deckSent: deckSent ?? initial.deckSent };
   // A warm intro goes to whoever Route in names, by either channel, whatever the investor's own details.
   const warm = !!initial.routeIn;
   const can = (c: Channel) => warm || (c === "email" ? !!initial.email : !!initial.profile);
   const kept = fromKept(initial.draft, initial, can);
   const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : initial.email || warm ? "email" : "linkedin");
-  const [privacy, setPrivacy] = useState(kept && initial.draft ? initial.draft.privacyLine !== null : initial.fromPaste);
+  // As their kept draft had it. A note to an introducer never has the line, so it says nothing about the next one to them.
+  const [privacy, setPrivacy] = useState(kept && initial.draft?.warm === null ? initial.draft.privacyLine !== null : initial.fromPaste || !!initial.draft?.privacyLine);
   const [draft, setDraft] = useState<Draft | null>(kept);
   const [sent, setSent] = useState<SentMessageView[]>(initial.sent);
   // Messages to a person: whether the oldest is their first message (the server says after each send).
@@ -107,10 +125,24 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const acting = useRef(false);
   const [busy, setBusy] = useState<null | "draft" | "copy" | "sent">(null);
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
-  const deck = ctx.decks.find((d) => d.id === deckId) ?? null;
   const fund = ctx.company?.name || ctx.firm;
-  const hasFundDeck = !!fund && ctx.decks.some((d) => d.fund && d.fund.toLowerCase() === fund.toLowerCase());
+  const isTheirs = (d: IntroContext["decks"][number]) => !!fund && d.fund?.toLowerCase() === fund.toLowerCase();
+  const hasFundDeck = decks.some(isTheirs);
+  // Shown, and recorded by I sent it: the deck the draft on screen was written with, else the one picked,
+  // else the best for their Firm. A new draft starts from it too, unless it was made for another fund.
+  const best = decks.find((d) => d.id === picked) ?? decks[0] ?? null;
+  const itsDeck = decks.find((d) => d.id === draft?.deck);
+  const deck = itsDeck ?? best;
+  const startFrom = itsDeck && (!itsDeck.fund || isTheirs(itsDeck)) ? itsDeck : best;
   const full = draft ? withPrivacy(draft.body, draft.privacyLine) : "";
+  // Route in changed after this draft, so a new one would be written to someone else.
+  const otherReader = !!draft && asRead(draft.warm) !== asRead(initial.routeIn);
+  const namesOther = !!draft && !!ctx.otherCompany && namesFirm(`${draft.subject}\n${draft.body}`, ctx.otherCompany.named);
+
+  function pickDeck(id: string | null) {
+    setPicked(id);
+    setDraft((d) => d && { ...d, deck: null });
+  }
 
   /** Save the newest words now, after any save still on its way, so they arrive in order. */
   function flush(): Promise<void> {
@@ -169,27 +201,31 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     setNote(null);
     // Words still waiting are saved first: a draft that fails to come keeps them.
     await flush();
-    const r = await post<Omit<Draft, "id"> & { kept?: boolean; draftId?: string | null }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(deckId ? { docId: deckId } : {}) });
+    const r = await post<Omit<Draft, "id" | "deck"> & { kept?: boolean; draftId?: string | null }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(startFrom ? { docId: startFrom.id } : {}) });
     acting.current = false;
     setBusy(null);
     if (r.ok) {
       dropPending();
-      setDraft({ ...r.data, id: r.data.draftId ?? null });
+      setDraft({ ...r.data, id: r.data.draftId ?? null, deck: startFrom?.id ?? null });
+      // Route in changed somewhere else since this page was read: read it again, or the panel says who the draft is to
+      // wrongly. Not `refresh`: that redraws the page, and a field someone is typing in would lose their words.
+      if (asRead(r.data.warm) !== asRead(initial.routeIn)) router.refresh();
       // Drafting kept these words on their record, or says it couldn't (they live in this tab only).
       setSave(initial.keep ? (r.data.kept === false ? "unkept" : "saved") : null);
     } else setNote({ tone: "error", text: saidMessage(r.data.error) });
   }
 
   async function makeFundDeck() {
-    if (!deckId || !fund) return;
+    if (!startFrom || !fund) return;
     setBusy("copy");
     setNote(null);
-    const r = await post<{ doc?: { id: string; title: string; version: number } }>(`/api/admin/raise/docs/${encodeURIComponent(deckId)}/copy`, { fund, ...(ctx.company ? { companyId: ctx.company.id } : {}) });
+    const r = await post<{ doc?: { id: string; title: string; version: number } }>(`/api/admin/raise/docs/${encodeURIComponent(startFrom.id)}/copy`, { fund, ...(ctx.company ? { companyId: ctx.company.id } : {}) });
     setBusy(null);
     if (r.ok && r.data.doc) {
       const d = r.data.doc;
-      setCtx({ ...ctx, decks: [{ id: d.id, title: d.title, version: d.version, fund }, ...ctx.decks], canMakeDeck: ctx.decks.length + 1 < 20 });
-      setDeckId(d.id);
+      setMade([{ id: d.id, title: d.title, version: d.version, fund }, ...made]);
+      // First in the list while they're at this fund. A pick would outlast their move to another.
+      pickDeck(null);
       setNote({ tone: "ok", text: W.madeForFund(fund) });
     } else setNote({ tone: "error", text: saidMessage(r.data.error) });
   }
@@ -229,7 +265,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     acting.current = false;
     setBusy(null);
     if (r.ok) {
-      setCtx({ ...ctx, deckSent: r.data.deckSent ?? ctx.deckSent });
+      if (r.data.deckSent) setDeckSent(r.data.deckSent);
       const said = W.sent(r.data.stage ?? null, !!deck);
       if (r.data.intro) {
         const intro = r.data.intro;
@@ -263,7 +299,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="w-16 text-xs text-neutral-500">{W.deck}</span>
         {ctx.decks.length ? (
-          <select aria-label={W.deck} value={deckId} onChange={(e) => setDeckId(e.target.value)} className="rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950">
+          <select aria-label={W.deck} value={deck?.id ?? ""} disabled={busy !== null} onChange={(e) => pickDeck(e.target.value)} className="rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950">
             {ctx.decks.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.title} · v{d.version}
@@ -273,12 +309,13 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
         ) : (
           <span className="text-neutral-500">{W.noDeck}</span>
         )}
-        {fund && !hasFundDeck && deckId && ctx.canMakeDeck ? (
+        {fund && !hasFundDeck && startFrom && ctx.canMakeDeck ? (
           <button type="button" className="text-blue-700 underline disabled:opacity-50 dark:text-blue-300" disabled={busy !== null} onClick={() => void makeFundDeck()}>
             {W.makeForFund}
           </button>
         ) : null}
       </div>
+      {ctx.firm && ctx.otherCompany ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.otherCompany(ctx.firm, ctx.otherCompany.shown)}</p> : null}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="w-16 text-xs text-neutral-500">{W.sendBy}</span>
         <div role="radiogroup" aria-label={W.sendBy} className="inline-flex overflow-hidden rounded-md border border-neutral-300 dark:border-neutral-700">
@@ -304,7 +341,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ))}
         </div>
         {warm ? (
-          <span className="text-xs text-neutral-500">{W.warm(initial.routeIn!)}</span>
+          otherReader ? null : <span className="text-xs text-neutral-500">{W.warm(initial.routeIn!)}</span>
         ) : !ctx.email ? (
           <span className="text-xs text-neutral-500">{W.linkedinOnly}</span>
         ) : !ctx.profile ? (
@@ -324,8 +361,13 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       </div>
       {draft ? (
         <div className="space-y-2">
-          {draft.warm ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.warm(draft.warm)}</p> : null}
+          {otherReader ? (
+            <p className="text-xs text-amber-800 dark:text-amber-300">{W.writtenTo(ctx.firstName ?? "this person", draft.warm, initial.routeIn, can(channel) ? null : channel === "email" ? "linkedin" : "email")}</p>
+          ) : draft.warm ? (
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.warm(draft.warm)}</p>
+          ) : null}
           {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.outline}</p> : null}
+          {namesOther ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.namesOther(ctx.otherCompany!.shown)}</p> : null}
           {channel === "email" ? (
             <label className="block text-sm">
               <span className="text-xs text-neutral-500">{W.subject}</span>

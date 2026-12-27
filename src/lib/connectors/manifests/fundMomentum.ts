@@ -222,6 +222,7 @@ export const fundMomentumManifest: ConnectorManifestInput = {
         },
         sizeKinds: { raised: "Raised", target: "Target" },
         closeKinds: { first: "First close", closed_unspecified: "Close" },
+        suggest: "A free account is enough.",
         usage: { tool: "get_usage", used: "calls_used", limit: "calls_limit", left: "calls_remaining", resetsAt: "resets_at", inMeta: true },
       },
     },

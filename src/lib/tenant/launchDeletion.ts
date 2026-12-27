@@ -9,6 +9,7 @@ import {
 } from "./audit";
 import { gcsAuditSink, type AuditObjectSink } from "./auditSink";
 import { TenantIsolationError } from "./errors";
+import { builtPageStoreOf, type BuiltPageStores } from "./builtPageStore";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
 import { deletePageReportsFor } from "./pageReports";
@@ -65,7 +66,7 @@ const WORM_WRITE_ATTEMPTS = 3;
 export async function deleteLaunch(
   ctx: TenantContext,
   campaignId: string,
-  opts: { reason?: string } = {},
+  opts: { reason?: string } & BuiltPageStores = {},
   db?: FirestoreLike,
   sink: AuditObjectSink = gcsAuditSink(),
 ): Promise<DeleteLaunchResult> {
@@ -154,6 +155,9 @@ export async function deleteLaunch(
       await repo.sitePages.delete(campaignId);
       deleted.sitePages = 1;
     }
+    // Its page built in an editor (SITES_HOSTING_ENABLED): the files first, so a failure leaves the
+    // record to find them by and the deletion can be tried again.
+    if (await deleteBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
     // What visitors reported about its page, and a take down (control plane), with it.
     const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
     if (pageReports) deleted.pageReports = pageReports;
@@ -184,6 +188,9 @@ export async function deleteLaunch(
     if (history.agentActions) deleted.agentActions = history.agentActions;
     await repo.campaigns.delete(campaignId);
     deleted.campaigns = 1;
+    // Once more, for a page an editor saved while the rest was being deleted. A save that ends after
+    // this finds the idea gone and takes itself away (src/lib/sites/built/drafts.ts).
+    if (await clearLateBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
   } catch (err) {
     await emitOutcome(
       {
@@ -204,6 +211,35 @@ export async function deleteLaunch(
     sink,
   );
   return { campaignName: campaign.waitlistName, deleted, auditComplete: wormPersisted };
+}
+
+/** The idea's page built in an editor, files first. False when it has none. */
+async function deleteBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike): Promise<boolean> {
+  const { builtPages } = forTenant(ctx, db);
+  const page = await builtPages.getById(campaignId);
+  if (!page) return false;
+  const files = builtPageStoreOf(stores);
+  if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
+  // A copy that no longer says where drafts are kept can't delete this one's files: stop, so it's put right.
+  else if (page.draft) throw new Error("built_page_storage_not_set");
+  await builtPages.deleteWhere([["campaignId", "==", campaignId]]);
+  return true;
+}
+
+/**
+ * What a save left behind while its idea was being deleted: its files, even with no record, then its
+ * record. The idea is gone by now, so what can't be cleared is logged and never fails the deletion,
+ * which couldn't be run again. True when there was a record.
+ */
+async function clearLateBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike): Promise<boolean> {
+  try {
+    const files = builtPageStoreOf(stores);
+    if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
+    return (await forTenant(ctx, db).builtPages.deleteWhere([["campaignId", "==", campaignId]])) > 0;
+  } catch (err) {
+    console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's page wasn't looked for once more", tenantId: ctx.tenantId, campaignId, error: errorMessage(err).slice(0, 200) }));
+    return false;
+  }
 }
 
 /**

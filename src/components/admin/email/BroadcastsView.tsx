@@ -60,6 +60,8 @@ export function BroadcastsView({
   const w = ideaWord(ideas);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // A new broadcast has no id until it is saved: this names it to its own images meanwhile.
+  const [newId, setNewId] = useState("");
   const [name, setName] = useState("");
   const [value, setValue] = useState<EmailComposerValue>(EMPTY);
   const [saving, setSaving] = useState(false);
@@ -90,6 +92,7 @@ export function BroadcastsView({
 
   function openNew() {
     setEditingId(null);
+    setNewId(`new_${crypto.randomUUID()}`);
     setName("");
     setValue(EMPTY);
     setError(null);
@@ -406,6 +409,7 @@ export function BroadcastsView({
             value={value}
             onChange={setValue}
             draftKey={`broadcast:${campaignId}:${editingId ?? "new"}`}
+            emailId={editingId ?? newId}
           />
 
           {error ? (

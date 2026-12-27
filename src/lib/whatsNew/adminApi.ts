@@ -107,14 +107,14 @@ export async function postDraft(ctx: TenantContext, connectionId: string, raw: u
   const parsed = DraftBodySchema.safeParse(raw ?? {});
   if (!parsed.success) return err(400, "invalid_input");
   let { ticks, kinds } = parsed.data;
-  if (parsed.data.from) {
-    const from = await getDraft(ctx, connectionId, parsed.data.from, deps);
-    if (!from) return err(404, "not_found");
+  const from = parsed.data.from ? await getDraft(ctx, connectionId, parsed.data.from, deps) : null;
+  if (parsed.data.from && !from) return err(404, "not_found");
+  if (from) {
     const carried = choicesOf(from);
     ticks = { ...carried.ticks, ...ticks };
     kinds = { ...carried.kinds, ...kinds };
   }
-  const r = await draftWhatsNew(ctx, { connectionId, by: ctx.userId ?? "member", ticks, kinds }, { db: deps.db, now: deps.now, loadTenant: deps.loadTenant, read: deps.read, ...deps.draft });
+  const r = await draftWhatsNew(ctx, { connectionId, by: ctx.userId ?? "member", ticks, kinds, ...(from ? { chosenOn: from } : {}) }, { db: deps.db, now: deps.now, loadTenant: deps.loadTenant, read: deps.read, ...deps.draft });
   return r.ok ? { status: 201, body: { draft: r.draft } } : err(r.status, r.error, r.window ? { window: r.window } : {});
 }
 

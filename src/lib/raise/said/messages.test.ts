@@ -189,7 +189,7 @@ describe("a Vizzy intro, stamped and counted for the learning loops", () => {
 });
 
 describe("intros kept on the contact before", () => {
-  const OFFERED = { channel: "linkedin" as const, subject: "", body: "Hi Jo, we help clinics.", privacyLine: null, drafted: true };
+  const OFFERED = { channel: "linkedin" as const, subject: "", body: "Hi Jo, we help clinics.", privacyLine: null, drafted: true, warm: null };
 
   it("are read beside the store under one id, stay on the contact, mean the history is not whole, and show again with the switch off", async () => {
     const { w, jo, deps } = await world();

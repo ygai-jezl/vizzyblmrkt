@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bot, CalendarClock, EyeOff, GitCommitHorizontal, ListChecks, Repeat2, Scale, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
-import { Chip } from "@/components/admin/people/Chip";
+import { Chip, chipToneClass } from "@/components/admin/people/Chip";
 import { logLineOf } from "@/lib/work/form";
 import {
   carriedLine,
@@ -20,6 +20,7 @@ import {
   logDayLink,
   draftOutcomeWord,
   DRAFT_OUTCOME_TONE,
+  entryShipWords,
   ENTRY_STATE_LABEL,
   ENTRY_STATE_TONE,
   initialsOf,
@@ -272,7 +273,12 @@ export function WorkLog({ screen }: { screen: LogScreen }) {
                           {dayNWords(f.dayN, f.longer)}
                         </span>
                       </p>
-                      {f.note ? <p className="text-neutral-600 dark:text-neutral-300">{f.note}</p> : null}
+                      {f.note || f.ship ? (
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-neutral-600 dark:text-neutral-300">
+                          {f.note ? <span className="min-w-0">{f.note}</span> : null}
+                          {f.ship ? <span className={`rounded-full px-1.5 text-[11px] font-medium leading-5 ${chipToneClass("muted")}`}>{entryShipWords(f.ship)}</span> : null}
+                        </p>
+                      ) : null}
                       {live ? <SessionLive live={live} /> : null}
                       <p className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
                         <span>{who}</span>

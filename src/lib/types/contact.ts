@@ -114,10 +114,11 @@ const ActorId = z.string().min(1).max(200).refine(noAt, { message: "an id, never
 
 /**
  * Where someone added by hand came in: the People list's form, ⌘K, Vizzy's draft, or a list an
- * admin pasted on People (RAISE_PASTE_ENABLED). New person's own form never sends "paste"
- * (NEW_PERSON_VIA in src/lib/audience/newPerson.ts).
+ * admin pasted on People (RAISE_PASTE_ENABLED). "tool" is a company only: a firm an admin picked
+ * from a connected tool's search (Find investors). New person's own form never sends "paste" or
+ * "tool" (NEW_PERSON_VIA in src/lib/audience/newPerson.ts).
  */
-export const ADDED_VIA = ["form", "palette", "vizzy", "paste"] as const;
+export const ADDED_VIA = ["form", "palette", "vizzy", "paste", "tool"] as const;
 export type AddedVia = (typeof ADDED_VIA)[number];
 
 /**
@@ -126,7 +127,8 @@ export type AddedVia = (typeof ADDED_VIA)[number];
  * source of their own, whatever any switch says: no sync deletes them, renames them or marks
  * them deleted, and a later sign-up never replaces the name that was typed. `source` is set only
  * with `via: "paste"`: the admin's answer to "Where is this list from?", so the team can tell
- * someone where their details were found. A company added from a pasted list carries one too.
+ * someone where their details were found. A company added from a pasted list carries one too, and
+ * one from a tool's search (`via: "tool"`) names the tool and the day.
  */
 export const ContactAddedBySchema = z.object({
   kind: z.enum(["member", "agent"]),
@@ -162,7 +164,7 @@ export const ContactConsentSchema = z.object({
 export type ContactConsent = z.infer<typeof ContactConsentSchema>;
 
 /** Keeping intros (RAISE_INTRO_KEEP_ENABLED): the most of each part kept on a person's record. */
-export const RAISE_INTRO_KEEP = { subject: 200, body: 4000, privacyLine: 400, sent: 10 } as const;
+export const RAISE_INTRO_KEEP = { subject: 200, body: 4000, privacyLine: 400, warm: 80, sent: 10 } as const;
 
 const RaiseIntroWordsSchema = z.object({ subject: z.string().max(RAISE_INTRO_KEEP.subject), body: z.string().max(RAISE_INTRO_KEEP.body) });
 
@@ -189,6 +191,8 @@ const RaiseIntroWordsKeptSchema = z.object({
 export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
   id: z.string().regex(/^ind_[a-z0-9]{1,32}$/),
   rev: z.number().int().min(0),
+  /** Who it asks for the intro, as Route in named them when it was drafted; null when it's written to this person. Absent on a draft kept before this was. */
+  warm: z.string().max(RAISE_INTRO_KEEP.warm).nullable().optional(),
   /** Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED), so I sent it counts it kept or edited. */
   made: MadeSchema.optional().catch(undefined),
 });

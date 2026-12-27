@@ -147,13 +147,15 @@ export function InsertNumberDialog({
             <>
               {choice("launch", NUMBER_DIALOG.launch, options.launches.length === 0)}
               {pick === "launch" ? (
-                <select aria-label={NUMBER_DIALOG.launch} value={launchId} onChange={(e) => setLaunchId(e.target.value)} className={`${FIELD} ml-6 w-auto`}>
-                  {options.launches.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="ml-6">
+                  <select aria-label={NUMBER_DIALOG.launch} value={launchId} onChange={(e) => setLaunchId(e.target.value)} className={FIELD}>
+                    {options.launches.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               ) : null}
             </>
           ) : null}

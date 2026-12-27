@@ -7,6 +7,7 @@ import { ImageAssetSchema, type ImageAsset } from "@/lib/types/imageAsset";
 import type { Made } from "@/lib/types/loopStamp";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { countImageVote } from "@/lib/loops/imageRows";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { withinOutcomeDays } from "@/lib/loops/remake";
 import { isVoteReason, VOTE_NOTE_CHARS } from "@/lib/loops/reasons";
 import { textRefusalOf } from "@/lib/loops/textCheck";
@@ -261,14 +262,15 @@ const IMAGE_ASSET_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
  * `.catch(...)` so a Firestore blip never fails an already-stored image.
  *
  * Its stamp (`made`), and an upload's `brandVoteVia` and `firstVotedAt`, are kept only while image
- * style versions are on, so with them off the row is exactly as before (decision 22). The id it
- * was given is refused if a row already has it.
+ * style versions are on, so with them off the row is exactly as before (decision 22). Who chose its
+ * style is kept only with PICKS_KEPT_ENABLED on (Work task 54). The id it was given is refused if a
+ * row already has it.
  */
 export async function recordImageAsset(
   scope: { tenantId: string; region: Region },
   input: RecordImageInput,
 ): Promise<ImageAsset> {
-  const { id: given, made, brandVoteVia, firstVotedAt, ...rest } = input;
+  const { id: given, made, brandVoteVia, firstVotedAt, styleChosen, ...rest } = input;
   const id = given ?? newImageAssetId();
   if (!IMAGE_ASSET_ID_RE.test(id)) throw new Error("recordImageAsset needs an image id of letters, digits, underscores and hyphens");
   const versions = isImageStyleVersionsOn();
@@ -277,6 +279,7 @@ export async function recordImageAsset(
     ...(versions && made ? { made } : {}),
     ...(versions && brandVoteVia ? { brandVoteVia } : {}),
     ...(versions && firstVotedAt ? { firstVotedAt } : {}),
+    ...(styleChosen && isPicksKeptEnabled() ? { styleChosen } : {}),
     id,
     tenantId: scope.tenantId,
     createdAt: new Date().toISOString(),

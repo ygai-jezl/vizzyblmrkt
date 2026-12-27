@@ -17,6 +17,19 @@ export function isChoosingQuestion(question: string): boolean {
 }
 
 /**
+ * A heading that is about choosing a product: alternatives, one against another, a "top 5" or a list
+ * of a company's competitors. A heading that only mentions competitors ("How do you benchmark
+ * competitor presence?") is about the work, not about choosing.
+ */
+const CHOOSING_HEADING =
+  /\b(?:alternatives?|vs\.?|versus|top \d+|best (?:\w+ )?(?:tools?|platforms?|software|apps?)|(?:top|best|main|biggest|leading|closest) competitors?|competitors? (?:to|of)|who (?:are|is) .{0,60}\bcompetitors?)\b|^(?:the |\S+['’]s )?competitors?\W*$/i;
+
+/** The checklist's "Stays on its question" and the outline's maker read this one rule. */
+export function isChoosingHeading(heading: string): boolean {
+  return CHOOSING_HEADING.test(heading.trim());
+}
+
+/**
  * The brief as the editorial writer is given it. Research's own questions about alternatives and
  * definitions, and its alternative companies, are left out unless the question is about choosing.
  * A person's own rows are theirs and stay.

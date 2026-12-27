@@ -661,7 +661,9 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
             </li>
             <li>
               <strong>Draft</strong> also writes the whole workflow: the article, its teaser, its promo and a post for each
-              channel you tick. It waits in Review as one of Vizzy&apos;s drafts. Nothing is ever scheduled or published.
+              channel you tick. It waits in Review as one of Vizzy&apos;s drafts. Nothing is ever scheduled or published. If
+              a post couldn&apos;t be written, its row in Review says how many weren&apos;t: open the workflow and press{" "}
+              <strong>Generate</strong> on each.
             </li>
           </UL>
           <P>

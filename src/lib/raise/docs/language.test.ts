@@ -77,6 +77,10 @@ describe("numbers and dates in a deck's language", () => {
 
   it("writes a value's sign, share and per in the language, with no English words", () => {
     expect(spaced(formatValue({ value: 18, unit: "percent" }, "fr"))).toBe("+18 %");
+    expect(spaced(formatValue({ value: 41.2, unit: "share" }, "fr"))).toBe("41 %");
+    expect(spaced(formatValue({ value: 3.1, unit: "share" }, "fr"))).toBe("3,1 %");
+    expect(formatValue({ value: 3.1, unit: "share" }, "ja")).toBe("3.1%");
+    expect(spaced(formatValue({ value: 3.1, unit: "percent" }, "fr"))).toBe("+3 %");
     // French names the pound as its own rules do ("£GB"), so it is never taken for another.
     expect(spaced(formatValue({ value: 14_200, unit: "money", currency: "GBP", per: "month" }, "fr"))).toBe("14 200 £GB/mois");
     expect(formatValue({ value: 0, unit: "money", currency: "GBP", none: true }, "de")).toBe("0");

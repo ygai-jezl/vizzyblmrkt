@@ -6,7 +6,8 @@ import { KIT_URL, PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { PASTE_NOTES, PASTE_WORDS } from "@/lib/crm/paste/words";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { pastedLine } from "./CompanyDetail";
-import { PasteDone, PasteListSheet, PastePreview } from "./PasteListSheet";
+import { FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
+import { PasteDone, PasteListSheet, PastePreview, ToolDone } from "./PasteListSheet";
 import { PublicListCard } from "./PublicListCard";
 import type { PasteBatchView } from "./pasteApi";
 
@@ -110,6 +111,28 @@ describe("PasteDone", () => {
     expect(out).toContain("Added 10 people and 3 companies. Each timeline says where the list is from.");
     expect(out).toContain("2 were already here, so they were left as they are.");
     expect(out).toContain(PASTE_WORDS.done);
+  });
+});
+
+// Firms a connected tool found (src/lib/raise/find/): the same card, and a last screen that says what comes next.
+describe("a card a tool made", () => {
+  const result = { added: { people: 0, companies: 2 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 };
+
+  it("leaves out the pasted list's own lines, which its title says", () => {
+    const out = html(createElement(PastePreview, { view: { ...VIEW, tool: true, source: "Fund Finder on 24 Dec 2026" }, skipped: null, warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(out).not.toContain("Read 4 rows");
+    expect(out).not.toContain("Where it's from");
+    expect(out).toContain("Add 1 person and 1 company");
+  });
+
+  it("says where the firms went, that the board shows people, and opens what comes next", () => {
+    const out = html(createElement(ToolDone, { result, source: "Fund Finder on 24 Dec 2026", onDone: noop, onNext: noop }));
+    expect(out).toContain("Added 2 companies. They are in Companies, each saying it came from Fund Finder on 24 Dec 2026.");
+    expect(out).toContain(NEXT_LINE);
+    expect(out).not.toContain("Each timeline says");
+    expect([FIND_WORDS.openCompanies, FIND_WORDS.pasteAList].every((w) => out.includes(w))).toBe(true);
+    expect(out).not.toContain(PASTE_WORDS.done);
+    expect(html(createElement(ToolDone, { result, source: "Fund Finder on 24 Dec 2026", onDone: noop }))).toContain(PASTE_WORDS.done);
   });
 });
 

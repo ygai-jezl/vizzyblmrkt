@@ -24,6 +24,7 @@ from root_agent_pkg.sub_agents.raise_ops.tools.raise_tools import (  # noqa: E40
     investor_fields_read,
     investor_fit_read,
     shortlist_propose,
+    find_investors,
     draft_raise_doc,
     draft_raise_update,
     get_raise_doc,
@@ -55,6 +56,7 @@ TOOLS = [
     fund_read,
     investor_fit_read,
     shortlist_propose,
+    find_investors,
     get_room_questions,
     get_raise_room,
     room_propose,
@@ -120,6 +122,8 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {"where", "limit"} and not required
     props, required = _params(FunctionTool(shortlist_propose)._get_declaration())
     assert set(props) == {"firm_ids", "list_name", "stage", "purpose"} and sorted(required) == ["firm_ids", "list_name"]
+    props, required = _params(FunctionTool(find_investors)._get_declaration())
+    assert set(props) == {"stage", "sector", "place", "closed_within_months", "add", "tool"} and not required
     props, required = _params(FunctionTool(get_room_questions)._get_declaration())
     assert set(props) == {"person_id", "question_id"} and not required
     props, required = _params(FunctionTool(get_raise_room)._get_declaration())
@@ -153,6 +157,7 @@ def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
         "fund_read",
         "investor_fit_read",
         "shortlist_propose",
+        "find_investors",
         "get_room_questions",
         "get_raise_room",
         "room_propose",

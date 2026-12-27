@@ -18,6 +18,7 @@ import { aiUsage } from "@/lib/plans/meter";
 import { resolveImageModel } from "@/lib/agents/modelConfig";
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
+import { keepStylePick } from "@/lib/content/imageStyle/picks";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
 import { formatTemplate, renderStyleImage, templateFor, type StyleImageRequest, type StyleImageResult } from "@/lib/content/imageStyle/render/styleImage";
 import { chartFromCopy, figureFromCopy, type CopyText } from "@/lib/content/imageStyle/chartFromCopy";
@@ -26,6 +27,7 @@ import { seedFor } from "@/lib/content/imageStyle/render/templates/lineArt";
 import type { BlogBrief } from "@/lib/types/contentPlan";
 import type { Chart, Figure, FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 import { countLostStamp, countMade } from "@/lib/loops/count";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { imageScopeOf, learnedFor } from "@/lib/loops/read";
 import { readRemake, recordRemake, remakeUsage } from "@/lib/loops/remake";
 import { settleStamp, type StampUse } from "@/lib/loops/stamp";
@@ -148,6 +150,20 @@ export function cleanAlt(raw: string | null, fallback: string): string {
   return (line || fallback).slice(0, 250);
 }
 
+/**
+ * Who picked the article's own style, for the hero to keep (PICKS_KEPT_ENABLED, Work task 54): the
+ * asker for a pick sent now, else whoever made the one it already has. Resending the same pick
+ * doesn't make it the asker's, so a style Vizzy set never becomes a person's. With picks not kept
+ * nobody is named, and a name from before goes with the pick it was for.
+ */
+function styleByFor(input: Pick<MakeHeroInput, "ctx" | "styleOverride">, stored: BlogHero | null | undefined): Pick<BlogHero, "styleBy"> {
+  if (input.styleOverride === undefined) return {};
+  if (!isPicksKeptEnabled()) return stored?.styleBy && stored.styleOverride !== input.styleOverride ? { styleBy: null } : {};
+  if (!input.styleOverride) return { styleBy: null };
+  if (stored?.styleOverride === input.styleOverride) return {};
+  return { styleBy: input.ctx.source === "idtoken" ? "person" : "vizzy" };
+}
+
 const isBlogArticle = (n: ContentNode) => n.type === "hub" && n.channel === "blog" && n.body.trim().length > 0;
 
 export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaultDeps): Promise<MakeHeroResult> {
@@ -158,7 +174,10 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
 
   // 1. The lease.
   let article = true;
+  /** Whether the run before this one saved no image, so a style picked for it isn't kept yet. */
+  let unsaved = false;
   const claim = await deps.update(ctx, workspaceId, planId, nodeId, (stored, node) => {
+    unsaved = stored?.status === "failed" || stored?.status === "pending";
     if (!isBlogArticle(node)) {
       article = false;
       return "keep";
@@ -168,6 +187,7 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
       ...(stored ?? {}),
       status: "pending",
       styleOverride: input.styleOverride === undefined ? (stored?.styleOverride ?? null) : input.styleOverride,
+      ...styleByFor(input, stored),
       ...(input.format !== undefined ? { format: input.format } : {}),
       ...(input.formatInputs !== undefined ? { formatInputs: input.formatInputs } : {}),
       attempts: 0,
@@ -191,7 +211,7 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
   const footer = tenant?.rootDomain?.replace(/^https?:\/\//, "").replace(/\/.*$/, "") || null;
 
   // 2. The style.
-  const choice = styleForImage({ surface: "blogHero", tenant, override: claim.hero?.styleOverride ?? null });
+  const choice = styleForImage({ surface: "blogHero", tenant, override: claim.hero?.styleOverride ?? null, pickedBy: claim.hero?.styleBy ?? null });
   const resolved = choice.resolved;
 
   let made: { hero: Buffer; share: Buffer; styleId: string; status: "ready" | "fallback"; alt: string; prompt?: string; note?: BlogHero["note"]; art?: GeneratedImage; chart?: Chart } | null = null;
@@ -387,6 +407,7 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
           style: made.styleId,
           channel: "blog",
           source: { planId, nodeId },
+          styleChosen: choice.chosen,
           parentAssetId: null,
           byteSize: made.hero.length,
         },
@@ -428,6 +449,12 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
     // The image row is the only record that keeps a hero's stamp: the hero went on the article
     // without it, so its stamp is lost (4.1).
     else await countLostStamp(ctx, stamp, loopsDeps);
+    // A style a person picked for this article, now or for a hero that then failed to save, or their
+    // going back to the brand's, beside the one it would have had (PICKS_KEPT_ENABLED; soft). A hero
+    // the canvas made by itself, in the brand's style or Vizzy's, is nobody's choice, and one made
+    // again in a style already kept is the same choice, not a new one.
+    const picked = input.styleOverride !== undefined || (unsaved && choice.chosen?.by === "person");
+    await keepStylePick(ctx, { surface: "blogHero", piece: [planId, nodeId], picked }, choice, loopsDeps);
   }
   return { ok: true, node: saved.node, hero: saved.hero ?? claim.hero! };
 }

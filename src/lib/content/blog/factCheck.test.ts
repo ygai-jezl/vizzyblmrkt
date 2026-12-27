@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { BlogArticleMetaSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
-import { applyCorrections, checkBlogFacts, parseCorrections, type FactCheckInput } from "./factCheck";
+import { applyCorrections, checkBlogFacts, FACT_CHECK_MS, parseCorrections, type FactCheckInput } from "./factCheck";
 import { NO_USAGE } from "@/lib/agents/gemini";
 import { SAMPLE_BRIEF } from "./testing/sampleArticle";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
@@ -124,7 +124,12 @@ describe("the blog fact check", () => {
     // Naming an alternative the brief lists is not a claim to strike out.
     expect(prompt).toContain("Rivalco — an alternative in the category");
     expect(prompt).toContain("Today is 2026-10-07.");
-    expect(generate.mock.calls[0]![1]).toMatchObject({ temperature: 0, thinkingBudget: 4096 });
+    expect(generate.mock.calls[0]![1]).toMatchObject({ temperature: 0, thinkingBudget: 4096, timeoutMs: FACT_CHECK_MS });
+    // It asks for no more than code keeps, so a long list can't run out the clock.
+    expect(prompt).toContain("Return at most 12 corrections");
+    // A source's own "we" is not the brand's.
+    expect(prompt).toContain("any finding of a source told as");
+    expect(prompt).not.toMatch(/\[\[/);
   });
 
   it("never lets the checker touch the date the system stamped", async () => {

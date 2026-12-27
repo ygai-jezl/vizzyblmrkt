@@ -8,13 +8,17 @@ import type { EditLoopFacts } from "./facts";
  * shape, so a new place learns by adding its loop to ./registry.ts. Server only.
  */
 
-/** One changed draft as a loop reads it: the stored row's id, and when it was sent or kept. A loop's own pairs carry whatever its cleaning needs. */
+/**
+ * One changed draft as a loop reads it: the stored row's id, and when it was sent or kept. For a loop
+ * that reads choices (`choice` in ./facts.ts), one time a person took something else than what was
+ * offered. A loop's own pairs carry whatever its cleaning needs.
+ */
 export interface EditPair {
   id: string;
   at: string;
 }
 
-/** A pair as the model sees it, already cleaned. */
+/** A pair as the model sees it, already cleaned: YouGrow's draft and what the team used, or what was offered and what the team chose. */
 export interface ShownPair {
   draft: string;
   sent: string;

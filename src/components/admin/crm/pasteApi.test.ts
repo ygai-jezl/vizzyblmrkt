@@ -4,6 +4,7 @@ import {
   addedLines,
   checkBox,
   columnChip,
+  firmsOn,
   kindWord,
   noteLines,
   pasteError,
@@ -71,6 +72,15 @@ describe("the Paste a list sheet's words", () => {
     ]);
   });
 
+  it("name the firms on a list by web address, never a person's email", () => {
+    const rows: PasteBatchView["rows"] = [
+      { row: 2, kind: "person", name: "Jo Example", contact: "jo@meadow-seed.test", fields: 0, firm: "meadow-seed.test" },
+      { row: 2, kind: "company", name: "Meadow Seed Fund", contact: "meadow-seed.test", fields: 1 },
+      { row: 3, kind: "company", name: null, contact: "northlight.test", fields: 0 },
+    ];
+    expect(firmsOn({ rows })).toEqual(["meadow-seed.test", "northlight.test"]);
+  });
+
   it("say why a company can't be removed", () => {
     expect(removeError({ data: { error: "has_people" } })).toBe(COMPANY_REMOVE.has_people);
     expect(removeError({ data: { error: "not_found" } })).toBe(COMPANY_REMOVE.failed);
@@ -80,5 +90,6 @@ describe("the Paste a list sheet's words", () => {
     expect(withoutPaste("/admin/crm", "?paste=aa_123")).toBe("/admin/crm");
     expect(withoutPaste("/admin/crm", "?tab=companies&paste=aa_123")).toBe("/admin/crm?tab=companies");
     expect(withoutPaste("/admin/crm", "")).toBe("/admin/crm");
+    expect(withoutPaste("/admin/crm", "?tab=investors&paste=aa_123", "companies")).toBe("/admin/crm?tab=companies");
   });
 });

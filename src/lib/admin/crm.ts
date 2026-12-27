@@ -30,6 +30,14 @@ export interface ListResult<T> {
 }
 
 /**
+ * A contact as the CRM's lists and drawers get it, for anyone on the team: without the intros kept on
+ * it, whose words are for admins on the Intro panel (src/lib/raise/said/kept.ts). Pure.
+ */
+export function withoutIntros({ raiseIntro: _intros, ...contact }: Contact): Contact {
+  return contact;
+}
+
+/**
  * List contacts for the CRM Contacts tab. Firestore allows only ONE
  * array-contains and limited multi-field composites, so we apply a single
  * primary filter server-side (indexed) ordered by createdAt, and let the caller
@@ -56,7 +64,7 @@ export async function listContacts(
     startAfter: params.cursor ? [params.cursor] : undefined,
     limit: limit + 1,
   });
-  const page = paginate(rows, limit, (c) => c.createdAt);
+  const page = paginate(rows.map(withoutIntros), limit, (c) => c.createdAt);
   // A search can't take a second array filter: people who only use a product are left out here.
   return token && params.launchesOnly ? { ...page, items: page.items.filter(isOnALaunch) } : page;
 }

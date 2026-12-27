@@ -13,7 +13,7 @@ import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } fro
 import { allowedCurrencies, deckCurrencies } from "./currencies";
 import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
-import { blockName, businessKind, metricReader, numberMenu, numberOptions, outlineMenus, typedAbouts, type MetricDeps, type MetricReader } from "./metrics";
+import { blockName, businessKind, deckTools, metricReader, numberMenu, numberOptions, outlineMenus, typedAbouts, type MetricDeps, type MetricReader } from "./metrics";
 import { KIND_LABEL } from "./words";
 import { lookChoices, lookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
@@ -224,7 +224,7 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
   const checks = deckChecks({ audience: doc.audience, slides, language: doc.language });
   const totals = deckTotals(slides, doc.language);
   const currencies = allowedCurrencies(deckCurrencies(slides));
-  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
+  const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now, prefer: deckTools(slides) });
   // RAISE_NUMBERS_ENABLED: the menu a slide can ask for, and what this deck's readers look for.
   const real = isRaiseNumbersEnabled() ? await deckEvidence(ctx, doc, reader, deps) : null;
   const options = real ? null : await numberOptions(reader);

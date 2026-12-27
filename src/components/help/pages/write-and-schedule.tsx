@@ -1,8 +1,9 @@
-import { H1, H2, Lead, P } from "@/components/developers/Doc";
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled } from "@/lib/content/blog/flags";
+import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled, isBlogOutlineEnabled } from "@/lib/content/blog/flags";
+import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
 import { BAR_TITLE } from "@/lib/competitors/barView";
 import {
   isEditModeEnabled,
@@ -10,12 +11,12 @@ import {
   isEditModeVizzyEnabled,
   isEditModeVizzyLearningEnabled,
 } from "@/lib/content/editor/flags";
-import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isApprovedExamplesEnabled } from "@/lib/content/create/flags";
+import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isAngleLearningOn, isApprovedExamplesEnabled } from "@/lib/content/create/flags";
 import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distribute/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
-import { CARD_WORDS, CREATE_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
@@ -28,6 +29,8 @@ import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newe
 import { KEPT_APPLIED_SAID } from "@/lib/content/blog/refreshWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -37,9 +40,14 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 /**
  * The How to drawer passes the server's switches (connectorSignals, ideaWords): it can't read them
  * itself. With ideas in the words a launch is called an idea; "about our launch" is the general
- * sense and stays.
+ * sense and stays. With angle learning on (ANGLE_LEARNING_ENABLED, Work task 54, `angleLearning`) it
+ * says what is learned from the angles a team turns down or changes in the Create wizard.
  */
-export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSignalsEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function WriteAndScheduleHelp({
+  connectorSignals = isConnectorSignalsEnabled(),
+  ideaWords = isIdeaWordsEnabled(),
+  angleLearning = isAngleLearningOn(),
+}: HelpBodyProps & { angleLearning?: boolean } = {}) {
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -322,6 +330,35 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
         You can also ask Vizzy. Press <strong>Ask Vizzy</strong> in the sidebar and say what you want, such as &quot;Draft a
         LinkedIn series about our launch&quot;. Vizzy only drafts. You approve, schedule and publish.
       </P>
+
+      {angleLearning ? <AnglesLearned /> : null}
+
+      {isBlogOutlineEnabled() ? (
+        <>
+          <H2 id="outline">{OUTLINE_TITLE}</H2>
+          <P>
+            Before a blog article is written, YouGrow plans it. <strong>{OUTLINE_TITLE}</strong> on the blog hub&apos;s{" "}
+            <strong>Brief</strong> says what the article argues, its format, such as a comparison or a how to, and its sections
+            in order. Under each section you see what backs it: your sources, your own proof or what your team has seen.{" "}
+            <strong>Missing figure</strong> marks a claim that needs a number and has none behind it, and{" "}
+            <strong>Would make it stronger</strong> lists the figures worth adding. The article doesn&apos;t
+            wait for them.
+          </P>
+          <P>
+            Press <strong>{OUTLINE_MAKE}</strong> to see it first, or just generate the article: when it has no outline yet,
+            one is made on the way. Then press <strong>{OUTLINE_WRITE}</strong>, or <strong>{OUTLINE_CHANGE}</strong> to
+            reword what it argues, pick another format, and add, move or remove sections. An outline your team changed stays
+            as you left it until you press <strong>{OUTLINE_MAKE_AGAIN}</strong>. One YouGrow made is made again after new
+            research, and the box says so: &quot;{OUTLINE_STALE}&quot;
+          </P>
+          <P>
+            When an outline can&apos;t be made in time, the article is written as before. An article that fills a template has
+            none, since the template sets its sections.
+            {isAutopilotEnabled() ? " The autopilot makes its own outline before it writes, and leaves one your team changed alone." : null}{" "}
+            Outlines come with some plans: when yours doesn&apos;t have them, the box isn&apos;t shown.
+          </P>
+        </>
+      ) : null}
 
       {isBlogLiveWatchEnabled() ? (
         <>
@@ -642,11 +679,12 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           <Steps>
             <li>
               Press <strong>{CARD_WORDS.write}</strong> on the newsletter card on <Open href="/admin/workspace">Content</Open>, or on{" "}
-              <strong>{THIS_WEEK_WORDS.tab}</strong>. The issue opens on the canvas. Pressing it again in the same week opens the
-              same issue.
+              <strong>{THIS_WEEK_WORDS.tab}</strong>. The issue opens on the canvas, ready to write. Pressing it again in the same
+              week opens the same issue.
             </li>
             <li>
-              Generate the issue and read it. {SECTION_WORDS.opening.label} is written from your clippings
+              Generate the issue and read it. {SECTION_WORDS.opening.label} is written from the clippings in your newsletter&apos;s{" "}
+              <Open href="/help/write-and-schedule#scrapbook">Scrapbook</Open> saved since your last issue
               {isWhatsNewEnabled() ? (
                 <>
                   , {SECTION_WORDS.whats_new.label} is each ticked product&apos;s newest approved section, word for word,
@@ -662,6 +700,21 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
               and press <strong>{THIS_WEEK_WORDS.schedule}</strong>.
             </li>
           </Steps>
+          <P>
+            {SECTION_WORDS.opening.label} uses up to 10 clippings with words in them: pasted text or a quick thought. YouGrow
+            doesn&apos;t open a link or read a picture, so paste the words you want too. To ask for something else, write it in the
+            issue&apos;s <strong>Brief</strong>. With no clippings and no brief, YouGrow doesn&apos;t make up a topic: the
+            other sections go in, and the opening is yours to write.
+          </P>
+          <P>
+            A section with nothing new to show is left out. Once the issue is written, <strong>{THIS_WEEK_WORDS.tab}</strong> lists
+            the sections in it under <strong>{THIS_WEEK_WORDS.sectionsIn}</strong>, and the rest under{" "}
+            <strong>{THIS_WEEK_WORDS.sectionsOut}</strong> with why. The subject line starts as the issue&apos;s headline.
+          </P>
+          <P>
+            To put a missing section in, press <strong>Regenerate</strong> on the issue. {GENERATE_AGAIN_NOTE} With no clippings and
+            no brief, your words stay as they are and only the missing sections are added after them.
+          </P>
           <P>
             One send goes to everyone on the lists ticked in Settings, as one Mailchimp campaign. Someone on two lists gets one
             copy, and people who asked to stop never get it.
@@ -818,6 +871,10 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
                 [issueSendError("already_sent"), "It went out, or is going now. Each issue goes once. Next week's issue starts on Monday."],
                 [issueSendError("already_sending"), "Mailchimp has started sending it, so it can't be stopped from YouGrow."],
                 [THIS_WEEK_WORDS.memberOnly, "Ask an admin of the brand to send it."],
+                [ISSUE_GAP_WORDS.opening_no_clippings, "Write the opening on the canvas, under the headline. Or paste some text into the Scrapbook and press Regenerate, and it is written for you."],
+                [ISSUE_GAP_WORDS.link_left_out, "The writer had no address for a link. Nothing is broken: the sentence isn't in the issue."],
+                [ISSUE_GAP_WORDS.from_blog_none_live, "Mark an article live on your blog, then generate the issue again."],
+                [ISSUE_GAP_WORDS.not_rewritten, "Nothing was lost. Press Regenerate again in a minute."],
               ] as Array<[string, string]>)
             : []),
           ...(isBlogLiveWatchEnabled()
@@ -973,5 +1030,55 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
 
       <NextPage slug="write-and-schedule" ideaWords={ideaWords} />
     </article>
+  );
+}
+
+/** Angle learning (Work task 54): what is learned from the angles a team turns down or changes in the Create wizard, what teaches nothing, and where the card is. */
+function AnglesLearned() {
+  return (
+    <>
+      <H2 id="learned-angles">{ANGLE_CARD_TITLE}</H2>
+      <P>
+        On the wizard&apos;s <strong>Scope</strong> step, <strong>Suggest an angle</strong> writes a <strong>Spark</strong> for you
+        and <strong>Suggest another</strong> writes a different one. When your team turns an angle down or changes it and then
+        builds the workflow, Vizzy learns which angles your team likes, for your brand only. Nobody gives it a list of things to look
+        for: it learns whatever the choices show, and keeps a rule only when at least {LOOP_RULES.learningPairs} workflows show it.
+        The next angle follows the rules.
+      </P>
+      <UL>
+        <li>
+          Angles learn once there are {LOOP_RULES.editsFloor.pairs} workflows whose angle you turned down or changed, from{" "}
+          {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
+          {LOOP_RULES.ruleItems} rules are kept, and only rules: no angle is kept as an example.
+        </li>
+        <li>
+          Using the only angle suggested, as written or with a word or two changed, teaches nothing. Neither does a wizard your team
+          closes without building the workflow, or a workflow deleted before Vizzy learns from it. And if you change what the piece
+          is about before you press <strong>Suggest another</strong>, the angle showing isn&apos;t counted as turned down.
+        </li>
+        <li>
+          Before anything is learned, YouGrow takes out people&apos;s names, links, email addresses, handles, phone numbers and
+          figures. The names on your brand map stay, whole, as your brand&apos;s own. A rule that still holds another name is left
+          out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one carries a detail it
+          shouldn&apos;t.
+        </li>
+        <li>
+          Suggest an angle&apos;s own rules always win over what Vizzy learned: it takes only a position your brand&apos;s own
+          material supports, and never invents a fact, a figure or a customer.
+        </li>
+        <li>
+          About 1 workflow in 20 gets its angles without what Vizzy learned, so YouGrow can check that learning helps. Suggest
+          another keeps the same side while the piece is about the same thing. Rules your team set with Edit or kept with{" "}
+          {ANGLE_KEEP} are always used, and so are all rules when <strong>Help check that learning works</strong> is off in{" "}
+          <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
+          <Open href="/admin/approvals">Review</Open>: Go back, or {ANGLE_KEEP}.
+        </li>
+        <li>
+          The rules show on <Open href="/admin/brand-kit/voice#learned-angles">Brand › Brand voice</Open>, under the voice. Admins can
+          Undo, Edit the rules (set by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those angles
+          again), see History, and Pause angle learning from the card&apos;s menu. Vizzy can read the rules too.
+        </li>
+      </UL>
+    </>
   );
 }

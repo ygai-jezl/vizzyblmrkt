@@ -6,7 +6,7 @@ import { RETRO_CARD_COPY, RETRO_COPY, RETRO_PANEL_COPY, RETRO_RUNG_WORDS } from 
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { DECLINE_WHY_LABEL } from "@/lib/work/screenWords";
-import { isWorkSignalsEnabled } from "@/lib/work/flags";
+import { isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
 import { DRAFT_WAIT_DAYS, FIX_AFTER_DAYS } from "@/lib/loops/retro/types";
 import { NOT_NOW_DAYS } from "@/lib/work/suggestion";
 
@@ -24,9 +24,11 @@ import { NOT_NOW_DAYS } from "@/lib/work/suggestion";
  * bakery's own (Hearth Bakery). Served and listed only while the switch is on. The line on Vizzy's
  * own week in your brand shows only while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED,
  * `vizzyTrace`), since the retro reads that week only then, and the line on fixes and waiting
- * decisions only with Work's signals on (WORK_SIGNALS_ENABLED, `workSignals`).
+ * decisions only with Work's signals on (WORK_SIGNALS_ENABLED, `workSignals`). The line on how long
+ * the copy's own code takes to reach its users shows only while Work learns it
+ * (WORK_SHIP_PATH_ENABLED, `workShipPath`).
  */
-export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled(), workSignals = isWorkSignalsEnabled() }: HelpBodyProps = {}) {
+export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled() }: HelpBodyProps = {}) {
   const reasons = Object.values(DECLINE_WHY_LABEL);
   const rule = LOOP_RULES;
   return (
@@ -66,6 +68,13 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled(), wo
             the tasks whose fix merged within {FIX_AFTER_DAYS} days of the change it fixes, and the decisions coding agents drafted
             that have waited in Review for more than {DRAFT_WAIT_DAYS} days. A fix is a pull request whose title starts &quot;fix:&quot; or
             &quot;fix(&quot;. It lists these, and suggests no task from them;
+          </li>
+        ) : null}
+        {workShipPath ? (
+          <li>
+            how your copy&apos;s own code ships, as Work learned it (<Open href="/help/work#how-you-ship">How you ship</Open>): the
+            middle time from a merge to your users, and how many of the steps people take. It lists this, and suggests no task
+            from it;
           </li>
         ) : null}
         <li>the learning registry in the code your copy runs, and its gaps past their date;</li>

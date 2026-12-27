@@ -712,6 +712,24 @@
       ]
     },
     {
+      "collectionGroup": "ai_drafts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "tenantId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "kind",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "pairedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "whats_new_drafts",
       "queryScope": "COLLECTION",
       "fields": [

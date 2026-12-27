@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isMcpSignInEnabled,
   isWorkAddToastEnabled,
+  isWorkDeliveryEnabled,
   isWorkEnabled,
   isWorkKeysEnabled,
   isWorkQuickEditEnabled,
   isWorkSessionStatusEnabled,
   isWorkSessionTitlesEnabled,
+  isWorkShipPathEnabled,
   isWorkSignalsEnabled,
   isWorkTranscriptsEnabled,
   isWorkVizzyEnabled,
@@ -184,5 +186,28 @@ describe("Work signals' switch", () => {
     vi.stubEnv("WORK_ENABLED", "false");
     vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
     expect(isWorkSignalsEnabled()).toBe(false);
+  });
+});
+
+describe("How you ship's switch", () => {
+  it("is on only with WORK_SHIP_PATH_ENABLED and WORK_ENABLED both exactly true", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    expect(isWorkShipPathEnabled()).toBe(true);
+    for (const v of ["", "false", "TRUE", "1", "yes", " true"]) {
+      vi.stubEnv("WORK_SHIP_PATH_ENABLED", v);
+      expect(isWorkShipPathEnabled(), v).toBe(false);
+    }
+    vi.stubEnv("WORK_ENABLED", "false");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    expect(isWorkShipPathEnabled()).toBe(false);
+  });
+
+  it("stands apart from the delivery line, whose reads it uses only while that is on too", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
+    expect(isWorkShipPathEnabled()).toBe(true);
+    expect(isWorkDeliveryEnabled()).toBe(false);
   });
 });

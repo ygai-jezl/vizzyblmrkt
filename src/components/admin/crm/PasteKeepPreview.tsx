@@ -80,8 +80,12 @@ export function PasteKeepPreview({
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <p className="font-medium">{viewSummary(view)}</p>
-        <p className="text-xs text-neutral-500">{timelineDetail(null, view.source)}</p>
+        {view.tool ? null : (
+          <>
+            <p className="font-medium">{viewSummary(view)}</p>
+            <p className="text-xs text-neutral-500">{timelineDetail(null, view.source)}</p>
+          </>
+        )}
         {view.list ? (
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
             {pasteJoinsLine(view.list.name ?? "the list", view.list.stageName, view.list.existing)} {LIST_MESSAGES.consent}

@@ -22,13 +22,15 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useAdminColorMode } from "@/components/admin/nav/AdminThemeRoot";
-import type { BlogBrief, BlogHero, BlogSeen, ContentNode, ContentPlan, ContentNodeType } from "@/lib/types/contentPlan";
+import type { BlogBrief, BlogHero, BlogOutline, BlogSeen, ContentNode, ContentPlan, ContentNodeType } from "@/lib/types/contentPlan";
 import { BlogArticleMetaSchema, CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
 import { frameworkLabel } from "@/lib/content/frameworks";
 import { isBlogCitableUiEnabled } from "@/lib/content/blog/flags";
 import { CITE_TAG, isCiteSourcesUiEnabled } from "@/lib/knowledge/cite";
 import { isBlogHeroUiEnabled } from "@/lib/content/imageStyle/flags";
 import { EMPTY_BLOG_BRIEF } from "@/lib/content/blog/brief";
+import { isFreshOutline } from "@/lib/content/blog/outlineEvidence";
+import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
 import {
   HubNode,
   PromoNode,
@@ -47,6 +49,7 @@ import { EditModeView } from "@/components/admin/editor/EditModeView";
 import { isEditModeEnabled } from "@/lib/content/editor/flags";
 import { CitableChecklist } from "./blog/CitableChecklist";
 import { splitBlogTitle } from "./preview/contentPreviewHelpers";
+import { hubSaid } from "./hubSaid";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
@@ -148,6 +151,8 @@ export function ContentCanvas({
   seenRestOn = false,
   theirCoverageOn = false,
   barOn = false,
+  outlineOn = false,
+  outlineHeld = false,
   theirPointsOn = false,
   pressOn = false,
   newerSourceOn = false,
@@ -195,6 +200,10 @@ export function ContentCanvas({
   theirCoverageOn?: boolean;
   /** The bar their articles set shows above what they cover (CREATE_BLOG_BAR_ENABLED, with theirCoverageOn). */
   barOn?: boolean;
+  /** An article is planned before it is written (CREATE_BLOG_OUTLINE_ENABLED, the brand granted): its outline shows on the brief. */
+  outlineOn?: boolean;
+  /** The autopilot or a refresh review was working on the article when the page opened: its outline is only shown. */
+  outlineHeld?: boolean;
   /** Keep up with them (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows a competitor's new points. */
   theirPointsOn?: boolean;
   /** What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles). */
@@ -255,7 +264,7 @@ export function ContentCanvas({
     blogBriefRef.current = next;
     setBlogBriefState(next);
   }, []);
-  const [blogBusy, setBlogBusy] = useState<null | "research" | "check" | "seen">(null);
+  const [blogBusy, setBlogBusy] = useState<BlogHubControls["busy"]>(null);
   // Answers to the article's questions save on their own (never with the plan); every save()
   // finishes them first, so a step never runs on an answer still being typed.
   const answers = useSeenAnswers(
@@ -267,9 +276,9 @@ export function ContentCanvas({
   const heroAsked = useRef(new Set<string>());
   // The article's address (the plan's hub URL). Saved on its own, never with the canvas.
   const [pageUrl, setPageUrl] = useState<string | null>(initial.strategy.hubUrl ?? null);
-  const [blogNote, setBlogNoteState] = useState<{ text: string; about: "research" | "check" } | null>(null);
+  const [blogNote, setBlogNoteState] = useState<{ text: string; about: "research" | "check" | "outline" } | null>(null);
   const setBlogNote = useCallback(
-    (text: string, about: "research" | "check") => setBlogNoteState({ text, about }),
+    (text: string, about: "research" | "check" | "outline") => setBlogNoteState({ text, about }),
     [],
   );
 
@@ -482,9 +491,11 @@ export function ContentCanvas({
           `/api/admin/workspace/${workspaceId}/content-plans/${planId}/nodes/${id}/generate`,
           { method: "POST", headers: { "Content-Type": "application/json" } },
         );
-        const data = (await res.json().catch(() => ({}))) as { node?: ContentNode };
+        const data = (await res.json().catch(() => ({}))) as { node?: ContentNode; outline?: BlogOutline };
         if (res.ok && data.node) {
           patchNode(id, { busy: false, cn: data.node });
+          // The outline made on the way (CREATE_BLOG_OUTLINE_ENABLED) is on the saved brief: show it.
+          if (data.outline) setBlogBrief({ ...blogBriefRef.current, outline: data.outline });
         } else {
           patchNode(id, { busy: false });
           updateCn(id, { status: "error", warnings: ["request_failed"] });
@@ -493,7 +504,7 @@ export function ContentCanvas({
         patchNode(id, { busy: false });
       }
     },
-    [workspaceId, planId, patchNode, updateCn],
+    [workspaceId, planId, patchNode, updateCn, setBlogBrief],
   );
   // Persist the graph (fresh brief/channel/template) BEFORE the server reads the node,
   // then generate. Every SINGLE-node generate entry point funnels through here so an
@@ -966,6 +977,11 @@ export function ContentCanvas({
     }
   }
 
+  /** Whether the hub fills a template's own words: such an article has no outline (fillPlanNode). */
+  function fillsTemplate(cn: ContentNode | undefined): boolean {
+    return Boolean(cn?.templateId && templates.some((t) => t.id === cn.templateId && t.channel === cn.channel));
+  }
+
   /** Write (or rewrite) the blog hub: research first if it never ran, then the article,
    *  then its fact check. The caller has saved the plan and holds the node busy. */
   async function writeBlogHub(id: string): Promise<void> {
@@ -974,10 +990,15 @@ export function ContentCanvas({
     // question): research first. Research replaces only its own rows; a person's stay.
     if (!blogBriefRef.current.researchedAt || (editorialOn && blogBriefRef.current.researchStyle !== "editorial")) await researchBlog();
     else if (seenOn && seenIsStale(blogBriefRef.current)) {
+      setBlogBusy("seen");
       setBlogNote("Looking for your team's notes on this question…", "research");
       await findSeen();
     }
-    setBlogNote("Writing the article…", "research");
+    const hub = (nodesRef.current.find((n) => n.id === id)?.data as ContentNodeData | undefined)?.cn;
+    const planFirst = outlineOn && !fillsTemplate(hub) && !isFreshOutline(blogBriefRef.current);
+    // Busy for the whole of it: the toolbar says which step runs only while one does.
+    setBlogBusy("write");
+    setBlogNote(planFirst ? OUTLINE_PLANNING : "Writing the article…", "research");
     await generateOne(id);
     const written = (nodesRef.current.find((n) => n.id === id)?.data as ContentNodeData | undefined)?.cn;
     if (written?.status === "generated" && written.body) {
@@ -988,7 +1009,8 @@ export function ContentCanvas({
       // meanwhile, and the rest of the plan doesn't wait for it.
       if (heroOn) void makeHero(id);
     } else {
-      setBlogNote("The article couldn't be written — try again.", "research");
+      setBlogBusy(null);
+      setBlogNote("The article couldn't be written. Try again.", "research");
     }
   }
 
@@ -1000,6 +1022,47 @@ export function ContentCanvas({
     else {
       setBlogBusy(null);
       setBlogNote("Save failed — not researched.", "research");
+    }
+  }
+
+  /** Make the article's outline from the brief on screen, over the one there. */
+  async function onMakeOutline(): Promise<void> {
+    if (blogBusy || busy) return;
+    setBlogBusy("outline");
+    setBlogNote(OUTLINE_MAKING, "outline");
+    let said = "Save failed. The outline wasn't made.";
+    try {
+      if (await save()) {
+        const res = await fetch(`/api/admin/workspace/${workspaceId}/content-plans/${planId}/blog/outline`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        });
+        const data = (await res.json().catch(() => ({}))) as { outline?: BlogOutline; error?: string };
+        if (res.ok && data.outline) setBlogBrief({ ...blogBriefRef.current, outline: data.outline });
+        said = res.ok && data.outline ? OUTLINE_MADE : outlineError(data.error, OUTLINE_NOT_MADE);
+      }
+    } catch {
+      said = OUTLINE_NOT_MADE;
+    }
+    setBlogNote(said, "outline");
+    setBlogBusy(null);
+  }
+
+  /** Keep a person's change to the outline. Saved on its own: the plan's save never carries it. */
+  async function onSaveOutline(edit: OutlineEdit): Promise<string | null> {
+    try {
+      const res = await fetch(`/api/admin/workspace/${workspaceId}/content-plans/${planId}/blog/outline`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(edit),
+      });
+      const data = (await res.json().catch(() => ({}))) as { outline?: BlogOutline; error?: string };
+      if (!res.ok || !data.outline) return outlineError(data.error, OUTLINE_NOT_SAVED);
+      setBlogBrief({ ...blogBriefRef.current, outline: data.outline });
+      setBlogNote(OUTLINE_SAVED, "outline");
+      return null;
+    } catch {
+      return OUTLINE_NOT_SAVED;
     }
   }
 
@@ -1100,6 +1163,8 @@ export function ContentCanvas({
   const hubCn = hubNode ? cnOf(hubNode) : null;
   const hubHasBody = Boolean(hubCn?.body);
   const hubApproved = hubCn?.status === "approved";
+  // An issue of the brand's newsletter is only its hub: there is nothing after it to generate.
+  const hasRest = nodes.some((n) => cnOf(n).type !== "hub");
 
   async function genHub() {
     if (!hubCn) return;
@@ -1115,7 +1180,7 @@ export function ContentCanvas({
     if (citableBlog && hubCn.channel === "blog") await writeBlogHub(hubCn.id);
     else await generateOne(hubCn.id);
     setBusy(false);
-    setMsg("Hub drafted — review it, then approve to build the spokes.");
+    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest));
   }
 
   async function genRest() {
@@ -1242,6 +1307,17 @@ export function ContentCanvas({
           ...(seenOn && seenQuestionsOn && seenRestOn ? { seenRest: true } : {}),
           ...(theirCoverageOn ? { theirCoverage: { checked: selectedCn.blog?.theirPoints ?? null, ...(barOn ? { bar: true } : {}) } } : {}),
           ...(pressOn ? { press: { checked: selectedCn.blog?.pressPoints ?? null } } : {}),
+          ...(outlineOn && !fillsTemplate(selectedCn)
+            ? {
+                outline: {
+                  proofAssets: initial.knowledge.proofAssets,
+                  ...(outlineHeld ? { held: true } : {}),
+                  onMake: () => void onMakeOutline(),
+                  onSave: onSaveOutline,
+                  onWrite: () => void saveThenGenerate(selectedCn.id),
+                },
+              }
+            : {}),
           ...(heroOn
             ? {
                 hero: {
@@ -1309,7 +1385,7 @@ export function ContentCanvas({
           >
             {busy ? "Generating…" : "✨ Generate hub"}
           </button>
-        ) : (
+        ) : !hasRest ? null : (
           <button
             type="button"
             onClick={genRest}
@@ -1333,7 +1409,7 @@ export function ContentCanvas({
         </span>
         {blogBusy && blogNote ? (
           <span className="text-xs text-neutral-500">{blogNote.text}</span>
-        ) : !isSequence && hubHasBody && !hubApproved ? (
+        ) : !isSequence && hasRest && hubHasBody && !hubApproved ? (
           <span className="text-xs text-amber-600 dark:text-amber-400">
             Review &amp; approve the hub to generate the rest.
           </span>

@@ -6,6 +6,8 @@ import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsColle
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { LOOP_RULES } from "@/lib/loops/registry";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
@@ -218,7 +220,8 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
  * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
  * line. `findInvestors` is whether admins find investors through a connected tool
  * (isConnectorInvestorsEnabled): the tools that do only that, and their marks, are on the page only
- * then. The How to drawer passes what the server said.
+ * then. The How to drawer passes what the server said. `picksKept` is whether what your team did with
+ * a suggestion is kept with its numbers (isPicksKeptEnabled); the drawer leaves that line out.
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -232,7 +235,8 @@ export default function ConnectedDataHelp({
   roomViews = isRoomViewsEnabled(),
   knowledgeDrive = isKnowledgeDriveEnabled(),
   findInvestors = isConnectorInvestorsEnabled(),
-}: HelpBodyProps = {}) {
+  picksKept = isPicksKeptEnabled(),
+}: HelpBodyProps & { picksKept?: boolean } = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
   // Disconnect words, each only while it is offered.
   const help = connectedDataHelp(allConnectors().filter((m) => findInvestors || !givesFirms(m)).map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
@@ -249,6 +253,7 @@ export default function ConnectedDataHelp({
   const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
   const onlyVizzyForFirms = firms.length ? `${names(firms)} ${firms.length > 1 ? "are" : "is"} searched by admins only${connectorsChat ? ", so whether Vizzy can search for them is the one choice there" : ""}.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
+  const chartmogul = help.connectors.some((c) => c.id === "chartmogul");
   const papermark = help.connectors.some((c) => c.id === "papermark");
   const carta = help.connectors.some((c) => c.id === "carta");
   const health = help.health;
@@ -277,6 +282,7 @@ export default function ConnectedDataHelp({
             <li>For Google: a Google account that can see the site or property, or someone who can add users to it</li>
             <li>For Vizzybl: a plan that comes with API keys (Ultra or Enterprise), and a key with read scopes only</li>
             {stripe ? <li>For Stripe: a Stripe account where you can make restricted keys, and an agent key that reads Data, Metrics and Accounts only</li> : null}
+            {chartmogul ? <li>For ChartMogul: a plan that includes its API, and an API key with the access level Read-only</li> : null}
             {papermark ? <li>For Papermark: a Business or Data Rooms plan, and an API token made with the Read Only preset</li> : null}
             {carta ? <li>For Carta: a Carta login that can see your company&apos;s cap table</li> : null}
             {firms.map((c) => (
@@ -295,6 +301,15 @@ export default function ConnectedDataHelp({
                 from Stripe.
                 Each month gives its payments taken over the whole month, and its recurring revenue and paying subscribers as they
                 stood at the month&apos;s end.
+              </li>
+            ) : null}
+            {chartmogul ? (
+              <li>
+                From ChartMogul, your monthly and annual recurring revenue and paying customers, for the Raise kit&apos;s decks. Where
+                your copy reads ChartMogul by month, each month also gives its customer churn, and your net revenue retention over the
+                12 months to its end. Its annual recurring revenue is its monthly figure times 12, not what customers have signed for
+                a year. Amounts in a currency without two decimal places, such as yen, are left out, because they haven&apos;t been
+                checked against a real ChartMogul account yet.
               </li>
             ) : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
@@ -474,6 +489,14 @@ export default function ConnectedDataHelp({
             {connectorsChat ? <li>{SIGNALS_HELP.vizzy}</li> : null}
           </UL>
           <P>{SIGNALS_HELP.erase}</P>
+          {picksKept ? (
+            <P>
+              When your team plans an article from a suggestion, adds its question or dismisses it, YouGrow keeps which they did
+              with its Search Console numbers, for up to {LOOP_RULES.picksDays} days after the last one, and never the search or
+              the page. Disconnect and Change property delete these too. See{" "}
+              <Open href="/help/what-yougrow-learned#picks-kept">What your team picks</Open>.
+            </P>
+          ) : null}
         </>
       ) : null}
 
@@ -590,7 +613,7 @@ export default function ConnectedDataHelp({
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.token
               ? [
-                  [tokenRefusedMessage(c.name, "connected", connectorsChat), "Make a new token with the same permissions, then press Reconnect on Connected and paste it."],
+                  [tokenRefusedMessage(c.name, "connected", connectorsChat), `Make a new token with the same permissions, then press Reconnect on Connected and paste it.${c.id === "chartmogul" ? " A ChartMogul key stops when the person who made it leaves, and is turned down when they can't see the revenue reports, so have someone who sees them and will stay make the new one." : ""}`],
                   [tokenRefusedMessage(c.name, "connecting", connectorsChat), "Copy the token again with nothing cut off, or make a new one with the permissions in the steps above."],
                   ...(c.token.kind === "key"
                     ? ([
@@ -603,7 +626,7 @@ export default function ConnectedDataHelp({
           ),
           [
             help.messages.account_refused,
-            `Check the Zone ID, and that the token includes that site, then connect again. For Vizzybl, the key now belongs to another brand: connect that brand's key again.${stripe ? " For Stripe, the key is for another Stripe account: paste a key from the account you connected." : ""}`,
+            `Check the Zone ID, and that the token includes that site, then connect again. For Vizzybl, the key now belongs to another brand: connect that brand's key again.${stripe ? " For Stripe, the key is for another Stripe account: paste a key from the account you connected." : ""}${chartmogul ? " For ChartMogul, the key is for another ChartMogul account: paste a key from the one you connected." : ""}`,
           ],
           ...(stripe ? ([[help.messages.query_refused, "For Stripe, the key may be missing a permission: give it Data, Metrics Read and Accounts Read in Stripe, then press Check now."]] as Array<[string, string]>) : []),
           ...help.connectors.flatMap((c): Array<[string, string]> =>

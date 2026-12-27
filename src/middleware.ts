@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { adminDoorNote, mayNote } from "@/lib/http/adminDoor";
 
 /**
  * Collapse accidental leading slashes in the request path.
@@ -22,6 +23,11 @@ export function middleware(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = pathname.replace(/^\/+/, "/");
     return NextResponse.redirect(url, 308);
+  }
+  // The second lock on the admin: it takes notes, and refuses nothing yet.
+  const note = adminDoorNote({ method: request.method, pathname, header: (n) => request.headers.get(n) });
+  if (note && mayNote(Date.now())) {
+    console.warn(JSON.stringify({ severity: "NOTICE", message: "[admin_door] asked for from another address", event: "admin_door_note", ...note }));
   }
   // The public site in another language (/es, /fr/loop/plan, ...): say so in a
   // header, since the shared root layout's <html lang> is English.

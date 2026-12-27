@@ -13,7 +13,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { checkAllowance, type UsageDeps } from "@/lib/plans/usage";
 import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId } from "@/lib/types/agentAction";
-import type { FieldValue, RecordField } from "@/lib/types/recordField";
+import type { FieldType, FieldValue, RecordField } from "@/lib/types/recordField";
 import { mapColumns } from "./columns";
 import { PASTE_LIMITS, parseSheet, type ParseError, type Sheet } from "./parse";
 import { readRows, type LeftReason, type RowRead } from "./rows";
@@ -94,9 +94,9 @@ export type PasteListTargetInput = z.infer<typeof PasteListTarget>;
 
 const LEFT_REASONS = ["no_contact", "bad_email", "bad_phone", "not_a_firm_site", "repeated"] as const satisfies readonly LeftReason[];
 
-/** The card's basis: counts and note codes only, never text. */
+/** The card's basis: counts and note codes only, never text. `from`: the People box, Ask Vizzy, or a connected tool's search. */
 export const PasteBasisSchema = z.object({
-  from: z.enum(["box", "chat"]),
+  from: z.enum(["box", "chat", "tool"]),
   read: z.number().int().min(0),
   left: z.object(Object.fromEntries(LEFT_REASONS.map((r) => [r, z.number().int().min(0)])) as Record<LeftReason, z.ZodNumber>),
   already: z.object({ people: z.number().int().min(0), companies: z.number().int().min(0) }),
@@ -126,6 +126,8 @@ export interface PasteBatchView {
   counts: { read: number; people: number; companies: number; left: number; already: number };
   columns: { read: Array<{ header: string; as: string; example?: string }>; left: string[] };
   notes: PasteNote[];
+  /** Firms a connected tool found (readToolFirms), not a pasted list: the sheet's title and last screen say so. */
+  tool?: true;
   /** Version 2: the list the rows join, by id, and how many already here join it too. Names are read when shown. */
   list?: { listId: string; stage: string | null; existing: number; name?: string; stageName?: string };
   /** Put them on the board (RAISE_REASONS_ENABLED): the Stage option everyone starts at, named as it is now. */
@@ -249,6 +251,7 @@ function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company
     },
     columns: { read: plan.read, left: plan.left },
     notes: b.data.notes,
+    ...(b.data.from === "tool" ? { tool: true as const } : {}),
     keep,
     ...(p.data.list ? { list: { listId: p.data.list.listId, stage: p.data.list.stage, existing: p.data.existing?.length ?? 0 } } : {}),
     ...(p.data.board ? { board: { stage: p.data.board.stage, ...withStageName(lists, p.data.board.stage) } } : {}),
@@ -289,6 +292,7 @@ export function batchViewOf(a: AgentAction, lists: { person: RecordField[]; comp
     },
     columns,
     notes: b.data.notes,
+    ...(b.data.from === "tool" ? { tool: true as const } : {}),
     ...(p.data.v === 2 ? { list: { listId: p.data.list.listId, stage: p.data.list.stage, existing: p.data.existing.length } } : {}),
   };
 }
@@ -340,10 +344,75 @@ export async function readPaste(
     if (parsed.header && !mapColumns(parsed.header, { person: [], company: [] }).isHeader) return { ok: false, error: "no_header" };
     return { ok: false, error: parsed.error };
   }
-  if (keepAllOn(deps)) return readPasteKeepAll(ctx, { ...input, source }, parsed.sheet, deps, target);
-  const map = mapColumns(parsed.sheet.header, await pasteFieldLists(ctx, deps));
+  return readSheet(ctx, { source, from: input.from, agent: input.from === "chat" ? "vizzy" : "paste", board: input.board }, parsed.sheet, deps, target);
+}
+
+/** A firm a connected tool found, for the card: its own domain, and a cell for each of the columns, empty where the tool gave nothing. */
+export interface ToolFirmRow {
+  domain: string;
+  cells: readonly string[];
+}
+
+/** The columns a tool's firms fill: a header as a sheet would have it, and the type its field takes when the brand has none. */
+export type ToolColumn = { header: string; kind?: { type: FieldType; options?: readonly string[] } };
+
+/**
+ * Firms a connected tool found, picked by an admin or by Vizzy for one (Find investors), as the same
+ * card a paste makes. The server builds the rows from the tool's own answer and sets `source` itself;
+ * from here on they are read as a pasted sheet is, so a field the brand has is reused, a close one is
+ * asked about, and nothing is added until an admin adds the card.
+ *
+ * A firm already in Companies is left as it is: it is answered as a skipped row, never on the card.
+ */
+export async function readToolFirms(
+  ctx: TenantContext,
+  input: { source: string; columns: readonly ToolColumn[]; firms: readonly ToolFirmRow[]; by: "admin" | "vizzy" },
+  deps: PasteDeps = {},
+): Promise<PasteReadResult> {
+  const source = cleanSource(input.source);
+  if (!source) return { ok: false, error: "source_needed" };
+  if (!input.firms.length) return { ok: false, error: "empty" };
+  if (input.firms.length > PASTE_LIMITS.rows) return { ok: false, error: "too_many_rows" };
+  const repo = forTenant(ctx, deps.db);
+  const here = await Promise.all(input.firms.map((f) => repo.companies.getById(deterministicCompanyId(ctx.tenantId, f.domain))));
+  // Rows are numbered as they were picked, the header being row 1, so a skipped one can be named.
+  const rows = input.firms.map((f, i) => ({ row: i + 2, cells: [...f.cells], here: !!here[i] }));
+  const skipped: Skipped[] = rows.filter((r) => r.here).map((r) => ({ row: r.row, reason: "in_companies" }));
+  const fresh = rows.filter((r) => !r.here).map(({ row, cells }) => ({ row, cells }));
+  if (!fresh.length) return { ok: true, outcome: "nothing_to_add", skipped, counts: { read: rows.length, people: 0, companies: 0, left: 0, already: skipped.length } };
+  // A column none of them has a value for says nothing, and would only make an empty field.
+  const used = input.columns.map((_, i) => i).filter((i) => fresh.some((r) => r.cells[i]?.trim()));
+  const sheet: Sheet = {
+    delimiter: ",",
+    header: used.map((i) => input.columns[i]!.header),
+    rows: fresh.map((r) => ({ row: r.row, cells: used.map((i) => r.cells[i] ?? "") })),
+    kinds: used.map((i) => input.columns[i]!.kind ?? null),
+  };
+  const r = await readSheet(ctx, { source, from: "tool", agent: input.by === "vizzy" ? "vizzy" : "paste" }, sheet, deps);
+  return r.ok && skipped.length ? { ...r, skipped: [...skipped, ...r.skipped].sort((a, b) => a.row - b.row) } : r;
+}
+
+/** Where a sheet came from, and who proposes its card. */
+interface SheetInput {
+  source: string;
+  from: PasteBasis["from"];
+  agent: "paste" | "vizzy";
+  board?: PasteBoardTargetInput | null;
+}
+
+/** Read a sheet into one card: every row and column of it, whoever filled it. */
+async function readSheet(
+  ctx: TenantContext,
+  input: SheetInput,
+  sheet: Sheet,
+  deps: PasteDeps,
+  target: { listId: string; stage: string | null; object: "person" | "company" } | null = null,
+): Promise<PasteReadResult> {
+  const source = input.source;
+  if (keepAllOn(deps)) return readPasteKeepAll(ctx, input, sheet, deps, target);
+  const map = mapColumns(sheet.header, await pasteFieldLists(ctx, deps));
   if (!map.isHeader) return { ok: false, error: "no_header" };
-  const read = readRows(parsed.sheet, map);
+  const read = readRows(sheet, map);
 
   // Already here: counted, never stored.
   const repo = forTenant(ctx, deps.db);
@@ -360,7 +429,7 @@ export async function readPaste(
   const left = Object.fromEntries(LEFT_REASONS.map((r) => [r, read.left.filter((l) => l.reason === r).length])) as Record<LeftReason, number>;
   const basis: PasteBasis = {
     from: input.from,
-    read: parsed.sheet.rows.length,
+    read: sheet.rows.length,
     left,
     already: { people: already.filter((r) => r.kind === "person").length, companies: already.filter((r) => r.kind === "company").length },
     notes: PASTE_NOTE_CODES.filter((n) => read.notes.includes(n)),
@@ -389,7 +458,7 @@ export async function readPaste(
   // A one off: each paste its own key, so a dismissed list never blocks pasting it again.
   const dedupeKey = agentDedupeKey(PASTE_ACTION, randomUUID().replace(/-/g, ""));
   const id = deterministicAgentActionId(ctx.tenantId, dedupeKey);
-  const agent = input.from === "chat" ? "vizzy" : "paste";
+  const agent = input.agent;
   // What made the card (LOOPS_ENABLED, learning loops step 5): the code that reads the columns,
   // by whoever proposed it. The card keeps the stamp, so Add and Dismiss count against it.
   const made = (await learnedFor(ctx, "paste_columns", { by: agent })).stamp;
@@ -461,7 +530,7 @@ export async function dismissPasteBatch(ctx: TenantContext, id: string, rev: num
  */
 async function readPasteKeepAll(
   ctx: TenantContext,
-  input: { text: string; source: string; from: "box" | "chat"; board?: PasteBoardTargetInput | null },
+  input: SheetInput,
   sheet: Sheet,
   deps: PasteDeps,
   target: { listId: string; stage: string | null; object: "person" | "company" } | null = null,
@@ -511,7 +580,7 @@ async function readPasteKeepAll(
   const nowMs = deps.nowMs ?? Date.now();
   const dedupeKey = agentDedupeKey(PASTE_ACTION, randomUUID().replace(/-/g, ""));
   const id = deterministicAgentActionId(ctx.tenantId, dedupeKey);
-  const agent = input.from === "chat" ? "vizzy" : "paste";
+  const agent = input.agent;
   const made = (await learnedFor(ctx, "paste_columns", { by: agent })).stamp;
   const fieldIds = [...new Set(k.plan.items.flatMap((i) => (i.fieldKey ? [i.fieldKey] : [])))];
   const saved = await proposeAgentAction(

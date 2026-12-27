@@ -7,6 +7,7 @@ import {
   CONTENT_PLAN_LIMITS,
   type BlogArticleMeta,
   type BlogBrief,
+  type BlogOutline,
   type BlogSource,
   type ContentNode,
   type ContentPlan,
@@ -36,6 +37,7 @@ import { slugify } from "./markdown";
 import { isNotEnglish, withWritingLanguage, writingLanguage } from "@/lib/i18n/writingLanguage";
 import { mapMaterial, writerMapBlock, type ArticleMap } from "./articleMap";
 import { focusedBrief, writerLinks } from "./focus";
+import { evidenceItems, outlineBlock } from "./outlineEvidence";
 import { asciiTablesToMarkdown } from "./asciiTables";
 
 /**
@@ -104,6 +106,12 @@ export interface BlogDraftInput {
    * "": as before.
    */
   teamStyle?: string;
+  /**
+   * The outline the article is written from (CREATE_BLOG_OUTLINE_ENABLED and the brand granted), as
+   * outlineForWrite (src/lib/content/create/fillPlan.ts) decided it. Its words are never what a
+   * figure is checked against. Absent: as before, whatever the brief holds.
+   */
+  outline?: BlogOutline | null;
   /** The brand's usage: every pass's tokens are counted. */
   usage: AiUsage;
 }
@@ -441,6 +449,7 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
   const entities = formatEntities(brief.entities);
   const sources = usableSources(brief, { press: input.press });
   const byline = editorial ? bylineOf(brief) : "";
+  const outline = outlineBlock(input.outline, input.outline ? evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: input.press, notes: editorial }) : []);
   return renderPrompt(editorial ? "content.blog_draft_editorial" : "content.blog_draft", {
     brand_name: input.brandName.replace(/["\n]/g, " ").slice(0, 120),
     primary_question: primary,
@@ -463,6 +472,7 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
     sources: formatSources(sources),
     sources_note: sourcesNote(sources, ownHosts(brief, [plan.strategy.hubUrl])),
     links: formatLinks(editorial ? writerLinks(brief.links) : brief.links),
+    outline: outline ? `\n${outline}\n` : "",
     // A blank line either side when there is a block, and the team's style may then ask for another
     // arrangement too; with none, the prompt reads exactly as before.
     team_style: input.teamStyle?.trim() ? `\n${input.teamStyle.trim()}\n` : "",
@@ -522,6 +532,7 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReferen
     ...(input.theirFigures?.length ? { theirFigures: input.theirFigures } : {}),
     ...(editorial ? { style: "editorial" } : {}),
     ...(isNotEnglish(language) ? { language } : {}),
+    ...(input.outline ? { fromOutline: { format: input.outline.format, by: input.outline.by, at: input.outline.at } } : {}),
   });
   const report = evaluateCitable(fitted.body, { brief: input.brief, meta, pageUrl: input.plan.strategy.hubUrl, map: input.map ?? null, ...(input.press ? { press: true } : {}) });
   return { body: fitted.body, meta, report, cut: fitted.cut };

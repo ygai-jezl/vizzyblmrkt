@@ -27,7 +27,7 @@ import {
 import { isBestOfNEnabled, bestOfNCount } from "@/lib/content/create/brandStyleLoop";
 import { generateBestOfN } from "@/lib/content/create/bestOfN";
 import type { GeneratedImage } from "./gemini";
-import type { ImageAsset } from "@/lib/types/imageAsset";
+import type { ImageAsset, StyleChosen } from "@/lib/types/imageAsset";
 import type { Made } from "@/lib/types/loopStamp";
 import type { Region } from "@/lib/types/tenant";
 import { settleStamp } from "@/lib/loops/stamp";
@@ -291,6 +291,8 @@ export interface GenerateSocialImageInput {
   /** Optional source linkage for the Brand Kit registry (best-effort). */
   planId?: string;
   nodeId?: string;
+  /** Who chose its style and what would have been used, for its library row (Work task 54). */
+  styleChosen?: StyleChosen | null;
   /**
    * Brand-style loop override (default true = automatic apply). When false, skip the
    * learned style reference images for THIS generation (the "Use learned brand style"
@@ -441,6 +443,7 @@ export async function generateSocialPostImage(
         style: input.style,
         channel: input.channel,
         source: { planId: input.planId ?? null, nodeId: input.nodeId ?? null },
+        ...(input.styleChosen ? { styleChosen: input.styleChosen } : {}),
         parentAssetId: null,
         byteSize: img.bytes.length,
       },
@@ -481,6 +484,8 @@ export interface GenerateEbookImageInput {
   /** Optional source linkage for the Brand Kit registry (best-effort). */
   planId?: string;
   chapterId?: string;
+  /** Who chose its style and what would have been used, for its library row (Work task 54). */
+  styleChosen?: StyleChosen | null;
   /** Brand-style loop override (default true). When false, skip style references. */
   useBrandStyle?: boolean;
   /**
@@ -650,6 +655,7 @@ export async function generateEbookSlotImage(
         aspect: input.aspect,
         style: input.style,
         source: { planId: input.planId ?? null, chapterId: input.chapterId ?? null },
+        ...(input.styleChosen ? { styleChosen: input.styleChosen } : {}),
         parentAssetId: null,
         byteSize: img.bytes.length,
       },

@@ -83,6 +83,23 @@ describe("an article's competitor numbers through saves", () => {
     expect(stored(fresh).blog as Record<string, unknown>).not.toHaveProperty("pressPoints");
   });
 
+  it("a canvas Save keeps the outline the article was written from, and can't add one", async () => {
+    const db = new FakeFirestore();
+    const fromOutline = { format: "comparison", by: "person", at: "2026-12-24T10:00:00.000Z" };
+    seed(db, [hub({ slug: "why", fromOutline })]);
+    for (const sent of [{ slug: "why-now" }, { slug: "why-now", fromOutline: { format: "guide", by: "model", at: T } }]) {
+      await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub(sent)], edges: [] }) }, db);
+      expect(stored(db)).toMatchObject({ blog: { slug: "why-now", fromOutline } });
+    }
+    const fresh = new FakeFirestore();
+    seed(fresh, [hub({ slug: "why" })]);
+    await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub({ slug: "why", fromOutline })], edges: [] }) }, fresh);
+    expect(stored(fresh).blog as Record<string, unknown>).not.toHaveProperty("fromOutline");
+    // An article written again with no outline loses it: the writer's meta is the whole truth.
+    const updated = await updateContentPlanNode(ctx, WS, PLAN, "hub", { body: "# New", blog: BlogArticleMetaSchema.parse({ slug: "why" }), made: { unstamped: "nothing_made" } }, db);
+    expect(updated?.blog).not.toHaveProperty("fromOutline");
+  });
+
   it("the writer's node write stores its list", async () => {
     const db = new FakeFirestore();
     seed(db, [hub({ slug: "why", theirFigures: ["40"] })]);

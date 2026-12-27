@@ -90,6 +90,16 @@ RAISE_SHORTLIST_BLOCK = (
     "public investor directories while they have firms on the board."
 )
 
+# Find investors (ADR-0051): only while the app sends `raiseFind` "1", for an admin of a brand with a tool
+# that finds investors connected. Off, an ask for new investors routes as it always has.
+RAISE_FIND_BLOCK = (
+    "## Find investors\n"
+    "When the operator asks to find or search for new investors or funds, by stage, sector or place, "
+    "delegate to the Raise Ops specialist (`raise_ops_agent`): it searches through a tool the brand "
+    "connected and puts the firms they pick on a card for an admin to add. Never answer with investors "
+    "from your own knowledge or a web search instead."
+)
+
 # Questions from investors (ROOM_QUESTIONS_ENABLED): only while the app sends `raiseRoomQuestions` "1" for
 # the brand. Off, an ask about investors' questions routes as it always has.
 RAISE_ROOM_QUESTIONS_BLOCK = (
@@ -168,6 +178,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_REASONS_BLOCK}"
     if state and state.get("raiseShortlist") == "1":
         instruction = f"{instruction}\n\n{RAISE_SHORTLIST_BLOCK}"
+    if state and state.get("raiseFind") == "1":
+        instruction = f"{instruction}\n\n{RAISE_FIND_BLOCK}"
     if state and state.get("raiseRoomQuestions") == "1":
         instruction = f"{instruction}\n\n{RAISE_ROOM_QUESTIONS_BLOCK}"
     if state and state.get("raiseRoom") == "1":

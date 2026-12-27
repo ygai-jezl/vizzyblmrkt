@@ -69,6 +69,15 @@ export function planListed(plan: PlanShape): boolean {
   return !plan.graph?.nodes?.some((n) => n.status === "approved");
 }
 
+/**
+ * How many of a plan's posts (its teaser and promo with them) couldn't be written: ones that failed,
+ * and any the article autopilot left without words once it was done. One written since no longer counts.
+ */
+export function unwrittenPosts(plan: PlanShape & { autopilot?: { state?: string | null } | null }): number {
+  const finished = plan.autopilot?.state === "done";
+  return (plan.graph?.nodes ?? []).filter((n) => n.type !== "hub" && !n.body?.trim() && (n.status === "error" || finished)).length;
+}
+
 /** Review lists a plan's hub (contentHubItem): written, with words, and not approved yet. */
 export function hubWaiting(plan: PlanShape): boolean {
   const hub = plan.graph?.nodes?.find((n) => n.type === "hub");

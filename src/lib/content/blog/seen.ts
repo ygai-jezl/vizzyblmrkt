@@ -24,6 +24,7 @@ import {
   askQuestions,
   createNote,
   holdNotes,
+  keepTakenOut,
   listNotes,
   markNotesUsed,
   nearestNotes,
@@ -39,6 +40,7 @@ import {
 import { suggestKind } from "@/lib/brandNotes/prompts";
 import { isBrandNotesQuestionsEnabled, isBrandNotesRestEnabled } from "@/lib/brandNotes/flags";
 import { noteRest, type NoteRestState } from "@/lib/brandNotes/rest";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { answeredQuestions } from "./citable";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
@@ -567,16 +569,42 @@ const heldBy = (brief: BlogBrief | null | undefined): string[] =>
   brief?.seen ? [...brief.seen.notes.map((n) => n.id), ...(brief.seen.questions ?? []).filter(isAnswered).map((q) => q.id)] : [];
 
 /**
- * A person changed an article's notes by hand (BRAND_NOTES_REST_ENABLED): a note they added (Use
- * it, Use anyway) or a question they answered is held for the article even when it rests, and one
- * they took out is let go. `after` null: the article is gone, and everything it held is let go.
- * Never throws: a save stands even when this fails.
+ * The notes a save took out of an article YouGrow had put them in, and the ones it put back. A note
+ * the person added themselves says nothing about the match when they take it out again: it was marked
+ * as theirs, or it was only offered beside the notes. A note that rested on its own is never in
+ * `removed`, and neither is one a new match left out.
+ */
+function takenOut(before: BlogBrief | null | undefined, after: BlogBrief): { out: string[]; back: string[] } {
+  const was = before?.seen;
+  const now = after.seen;
+  const had = new Set(was?.removed ?? []);
+  const has = new Set(now?.removed ?? []);
+  const theirs = (id: string) => {
+    const note = was?.notes.find((n) => n.id === id);
+    return note ? note.why === ADDED_BY_YOU : [...(was?.near ?? []), ...(was?.resting ?? [])].some((n) => n.id === id);
+  };
+  return {
+    out: [...has].filter((id) => !had.has(id) && !theirs(id)),
+    back: (now?.notes ?? []).flatMap((n) => (had.has(n.id) && !has.has(n.id) ? [n.id] : [])),
+  };
+}
+
+/**
+ * A person changed an article's notes by hand. With BRAND_NOTES_REST_ENABLED, a note they added
+ * (Use it, Use anyway) or a question they answered is held for the article even when it rests, and
+ * one they took out is let go. With PICKS_KEPT_ENABLED, a note they took out keeps which article it
+ * was. `after` null: the article is gone, and everything it held is let go; that is nobody taking a
+ * note out. Never throws: a save stands even when this fails.
  */
 export async function syncSeenHolds(
   ctx: TenantContext,
   args: { article: NoteArticle; before: BlogBrief | null | undefined; after: BlogBrief | null | undefined },
   deps: NotesDeps = {},
 ): Promise<void> {
+  if (args.after && isPicksKeptEnabled()) {
+    const change = takenOut(args.before, args.after);
+    if (change.out.length || change.back.length) await keepTakenOut(ctx, change, args.article.ref, deps);
+  }
   if (!isBrandNotesRestEnabled()) return;
   const was = new Set(heldBy(args.before));
   const now = new Set(heldBy(args.after));

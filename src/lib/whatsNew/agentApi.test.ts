@@ -136,7 +136,7 @@ describe("draft_whats_new", () => {
   it("drafts as vizzy for an admin, carrying the ticks and kinds from the open draft", async () => {
     const r = await agentDraftWhatsNew(A, {}, { db: seed() });
     expect(r.status).toBe(201);
-    expect(drafted.inputs).toEqual([{ connectionId: "pcn_1", by: "vizzy", ticks: { "acme-example/app#1": "in" }, kinds: {} }]);
+    expect(drafted.inputs).toEqual([{ connectionId: "pcn_1", by: "vizzy", ticks: { "acme-example/app#1": "in" }, kinds: {}, chosenOn: expect.objectContaining({ id: "wnd_1" }) }]);
     expect(r.body).toMatchObject({ product: { productId: "pcn_1" }, draft: { id: "wnd_new" } });
   });
 

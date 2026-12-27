@@ -7,8 +7,9 @@ import type { OriginalBy } from "./aiOriginal";
  * eBook chapter, a laid out workflow, research and a suggested angle. One record per drafted
  * thing, `ai_drafts/ad_<what>_<id>`, in the brand's region. The AI's version is kept as parts, with
  * the stamp its made count used; the first time the thing is final, the team's parts are paired
- * with it and what changed is measured. Nothing learns from it yet: it is what the learners of
- * tasks 2 to 4 will read. src/lib/aiDrafts/keep.ts writes it.
+ * with it and what changed is measured. An angle's chain is read by the angle loop
+ * (src/lib/loops/editLoops/angle.ts, Work task 54); nothing learns from the other kinds yet.
+ * src/lib/aiDrafts/keep.ts writes it.
  */
 
 /** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */
@@ -101,6 +102,18 @@ export interface AiDraftPair {
   declined?: true;
 }
 
+/**
+ * What an angle was suggested for (PICKS_KEPT_ENABLED, Work task 54): its question and subject on the
+ * brand map, by id, when it has them, and the record of the angle it replaced, so three angles and a
+ * Create read as one chain.
+ */
+export interface AngleAsk {
+  questionId: string | null;
+  subjectId: string | null;
+  /** The angle turned down with Suggest another just before this one, by its record's id. */
+  after: string | null;
+}
+
 /** At most this many pairs are kept per record, newest first. */
 export const DRAFT_PAIRS_KEPT = 3;
 
@@ -121,6 +134,10 @@ export interface AiDraftDoc {
   chapterId?: string;
   /** Edits the studio's chat made to the AI's version since it was made (an eBook chapter). */
   chatEdits?: number;
+  /** What an angle was suggested for, and the one it replaced (PICKS_KEPT_ENABLED). */
+  angle?: AngleAsk;
+  /** When Create ended an angle's chain (PICKS_KEPT_ENABLED), with the plan's id from then on: a wizard that was closed has neither. */
+  pairedAt?: string;
   original: AiDraftVersion;
   /** Times the AI made it again since the last pair. */
   regenerations: number;

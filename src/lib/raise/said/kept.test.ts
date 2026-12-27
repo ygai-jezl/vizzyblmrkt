@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-const OFFERED = { channel: "linkedin" as const, subject: "", body: "Hi Jo, we help lenders close loans faster.", privacyLine: "I found your details in a list of investors.", drafted: true };
+const OFFERED = { channel: "linkedin" as const, subject: "", body: "Hi Jo, we help lenders close loans faster.", privacyLine: "I found your details in a list of investors.", drafted: true, warm: null };
 
 async function world() {
   const w = await boardWorld(db);
@@ -47,6 +47,17 @@ describe("keeping the draft", () => {
     expect(r).toEqual({ status: 200, body: { ok: true, at: NOW.toISOString() } });
     const draft = keptOf(await contact()).draft!;
     expect(draft).toMatchObject({ id: DRAFT, rev: 1, body: "Hi Jo, I build Acme.", offered: { subject: "", body: OFFERED.body } });
+  });
+
+  it("remembers who it was written to as the words change and once Route in has", async () => {
+    const { w, jo, contact } = await world();
+    const long = `Sam Rivera, ${"met at a dinner, ".repeat(6)}`;
+    await keepOffered(w.ctx, jo, { ...OFFERED, privacyLine: null, warm: long }, deps());
+    expect((await saveDraftRequest(w.ctx, save(jo, { privacyLine: null }), deps())).status).toBe(200);
+    expect(keptOf(await contact()).draft).toMatchObject({ rev: 1, warm: long.slice(0, RAISE_INTRO_KEEP.warm) });
+    expect((await introContext(w.ctx, jo, { db, granted: async () => true }))!).toMatchObject({ routeIn: null, draft: { warm: long.slice(0, RAISE_INTRO_KEEP.warm) } });
+    await keepOffered(w.ctx, jo, OFFERED, deps());
+    expect(keptOf(await contact()).draft!.warm).toBeNull();
   });
 
   it("ignores a save older than the last one, so late words never cover newer ones", async () => {
@@ -190,18 +201,32 @@ describe("Vizzy's read of a warm intro", () => {
     const { w, jo } = await world();
     const route = w.rf.byPreset["raise.route_in"]!.key;
     expect((await setFieldValues(w.ctx, { object: "person", recordId: jo, changes: { [route]: "Alex Mbeki" }, by: { type: "member", id: "u_admin" }, source: "editor" }, { db })).ok).toBe(true);
-    const id = await keepOffered(w.ctx, jo, { channel: "email", subject: "Jo Okafor at Meadow", body: "Hi Alex, could you introduce me to Jo?", privacyLine: null, drafted: true }, deps());
+    const id = await keepOffered(w.ctx, jo, { channel: "email", subject: "Jo Okafor at Meadow", body: "Hi Alex, could you introduce me to Jo?", privacyLine: null, drafted: true, warm: "Alex Mbeki" }, deps());
     expect(id).toMatch(/^ind_/);
     const body = (await agentPersonFields(w.ctx, jo, db)).body as { intro: { draft: { subject: string; text: string } } };
     expect(body.intro.draft).toMatchObject({ subject: "[name] [name] at Meadow", text: "Hi [name], could you introduce me to [name]?" });
     expect(JSON.stringify(body.intro)).not.toMatch(/Alex|Mbeki|Okafor/);
   });
 
+  it("takes out whoever the draft asks after Route in is emptied or names someone else", async () => {
+    const { w, jo } = await world();
+    const route = w.rf.byPreset["raise.route_in"]!.key;
+    const routeIn = async (who: string | null) =>
+      expect((await setFieldValues(w.ctx, { object: "person", recordId: jo, changes: { [route]: who }, by: { type: "member", id: "u_admin" }, source: "editor" }, { db })).ok).toBe(true);
+    await routeIn("Alex Mbeki");
+    await keepOffered(w.ctx, jo, { channel: "email", subject: "An intro", body: "Hi Alex, Priya Nair said you know Jo.", privacyLine: null, drafted: true, warm: "Alex Mbeki" }, deps());
+    const text = async () => ((await agentPersonFields(w.ctx, jo, db)).body as { intro: { draft: { text: string } } }).intro.draft.text;
+    await routeIn(null);
+    expect(await text()).toBe("Hi [name], Priya Nair said you know [name].");
+    await routeIn("Priya Nair");
+    expect(await text()).toBe("Hi [name], [name] [name] said you know [name].");
+  });
+
   it("takes out only the introducer's name, so the rest of the intro reads as written", async () => {
     const { w, jo } = await world();
     const route = w.rf.byPreset["raise.route_in"]!.key;
     expect((await setFieldValues(w.ctx, { object: "person", recordId: jo, changes: { [route]: "Intro via Sam Lee, our angel investor" }, by: { type: "member", id: "u_admin" }, source: "editor" }, { db })).ok).toBe(true);
-    await keepOffered(w.ctx, jo, { channel: "email", subject: "An intro to Meadow", body: "Hi Sam, would you be happy to introduce me to investors at Meadow?", privacyLine: null, drafted: true }, deps());
+    await keepOffered(w.ctx, jo, { channel: "email", subject: "An intro to Meadow", body: "Hi Sam, would you be happy to introduce me to investors at Meadow?", privacyLine: null, drafted: true, warm: "Intro via Sam Lee, our angel investor" }, deps());
     const body = (await agentPersonFields(w.ctx, jo, db)).body as { intro: { draft: { subject: string; text: string } } };
     expect(body.intro.draft).toMatchObject({ subject: "An intro to Meadow", text: "Hi [name], would you be happy to introduce me to investors at Meadow?" });
   });

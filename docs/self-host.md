@@ -298,6 +298,12 @@ so turn it on by hand once you have read this.
   `CONNECTOR_INVESTORS_ENABLED`) finds venture funds by stage, sector, place and latest close. An
   admin pastes a normal API key from their own Fund Momentum account; a free one gives 300 searches
   a month. An agent key, which charges for every fund, is refused. Searching keeps nothing.
+- ChartMogul (`CONNECTOR_CHARTMOGUL_ENABLED`) reads recurring revenue, annual recurring revenue, paying
+  customers, customer churn and net revenue retention from ChartMogul's own API. An admin pastes an API
+  key with the access level Read-only, from a ChartMogul plan that includes the API. Churn and net
+  revenue retention are one figure a month, so they need `CONNECTOR_MONTHS_ENABLED` too. It reads
+  totals only, never a customer, a subscription or an invoice. Each read is live, and a deck or an
+  investor update keeps only the totals it shows.
 - `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
   a Papermark link. Turn it on only once your privacy notice and data processing terms name that
   data. A person is shown only when they are already one of the brand's people; anyone else is
@@ -872,6 +878,9 @@ it, do these first, then turn it on yourself:
    repository is kept with its task, in that task's region ([Your privacy policy, terms and DPA](#your-privacy-policy-terms-and-dpa)).
    If you turn on the weekly retro, it keeps the numbers of pull requests merged into your branch and
    the names of checks that failed on them, never their titles, descriptions, authors, files or code.
+   If you turn on How you ship (`WORK_SHIP_PATH_ENABLED`), it keeps, for each repository your brands'
+   tasks ship from, the numbers of the pull requests that took them to users, branch and check names,
+   counts and times, never titles, descriptions, commit messages, authors, files or code.
 4. If your pull requests are in a repo other than the one your copy builds from, set
    `LOOPS_SOURCE_REPO` to it, as owner/name ([Building from another repo](#building-from-another-repo)).
 5. Set the switch to `"true"` in your settings file and roll out.

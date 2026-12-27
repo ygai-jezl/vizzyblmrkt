@@ -48,7 +48,7 @@ vi.mock("@/lib/agents/inputs", async (importOriginal) => {
   };
 });
 
-import { generateNode, writingPurposeOf, type GenerateNodeInput } from "./generateNode";
+import { generateNode, POST_THINKING_BUDGET, writingPurposeOf, type GenerateNodeInput } from "./generateNode";
 import { generateText } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
 import { BlogArticleMetaSchema, BlogBriefSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
@@ -190,6 +190,18 @@ describe("generateNode", () => {
     expect(patch.warnings).not.toContain("unfilled_tokens");
   });
 
+  it("caps how long the model thinks about a post, a teaser or a promo, and never a newsletter", async () => {
+    mocked.mockResolvedValue(JSON.stringify({ body: "Written." }));
+    const hub = node({ id: "hub", type: "hub", body: "hub body" });
+    for (const type of ["spoke", "promo_pre", "promo_post"] as const) {
+      const n = node({ id: "n", type, channel: "linkedin" });
+      await generateNode({ ctx, workspaceId: "ws1", plan: plan([hub, n]), node: n }, noRag);
+      expect(mocked.mock.lastCall![1], type).toMatchObject({ thinkingBudget: POST_THINKING_BUDGET });
+    }
+    await generateNode({ ctx, workspaceId: "ws1", plan: plan([hub]), node: hub }, noRag);
+    expect(mocked.mock.lastCall![1]).not.toHaveProperty("thinkingBudget");
+  });
+
   it("blocks a spoke until the hub is written", async () => {
     const hub = node({ id: "hub", type: "hub", body: "" });
     const spoke = node({ id: "sp", type: "spoke", channel: "x", role: "Spoke: x" });
@@ -301,6 +313,30 @@ describe("generateNode", () => {
       const hubBlock = { ...approvedBlock, followed: [{ workspaceId: "ws1", planId: "p0", nodeId: "h0" }] };
       const hubPatch = await generateNode({ ctx, workspaceId: "ws1", plan: plan([hub]), node: hub }, noRag, vi.fn().mockResolvedValue(hubBlock) as never);
       expect(hubPatch.madeBy).toMatchObject({ promptId: "content.hub_draft", examples: [{ nodeId: "h0" }] });
+    });
+
+    it("writes an issue of the brand's newsletter from its clippings, and leaves out a link with no address", async () => {
+      mocked.mockClear();
+      mocked.mockResolvedValue(JSON.stringify({ body: "# Bakers sell out by ten\n\nThree bakers told us. Read it at {{hub_url}}." }));
+      const hub = node({ id: "hub", type: "hub", channel: "newsletter", brief: "" });
+      const p = { ...plan([hub]), scope: { topics: [], spark: "", industryLens: "" } };
+      const issue = { newsletterName: "Acme weekly", clippings: "<clippings>\nTitle: Bakers\n</clippings>", titles: "Bakers sell out" };
+      const rag = vi.fn().mockResolvedValue(null);
+      const patch = await generateNode({ ctx, workspaceId: "ws1", plan: p, node: hub, issue }, rag, vi.fn().mockResolvedValue(null) as never);
+      const prompt = String(mocked.mock.calls.at(-1)?.[0] ?? "");
+      expect(prompt).toContain('"Acme weekly"');
+      expect(prompt).toContain("Title: Bakers");
+      expect(prompt).not.toContain("{{hub_url}}");
+      expect(rag).toHaveBeenCalledWith(expect.objectContaining({ queryText: "Bakers sell out" }));
+      expect(patch).toMatchObject({ body: "# Bakers sell out by ten\n\nThree bakers told us.", status: "generated", warnings: ["link_left_out"], madeBy: { purpose: "content_hub", promptId: "content.newsletter_opening" } });
+
+      // Nothing left once the blank link goes: it says it failed, not that it is written.
+      mocked.mockResolvedValue(JSON.stringify({ body: "Read it at {{hub_url}}." }));
+      expect(await generateNode({ ctx, workspaceId: "ws1", plan: p, node: hub, issue }, noRag, vi.fn().mockResolvedValue(null) as never)).toMatchObject({ body: "", status: "error" });
+      // A template from the newsletter still gets the clippings.
+      mocked.mockResolvedValue(JSON.stringify({ body: "# Hi\n\nText." }));
+      await generateNode({ ctx, workspaceId: "ws1", plan: p, node: hub, issue, skeletonBody: "# {{Title}}" }, noRag, vi.fn().mockResolvedValue(null) as never);
+      expect(String(mocked.mock.calls.at(-1)?.[0] ?? "")).toContain("Title: Bakers");
     });
 
     it("a hub asks for approved hubs; a post or promo asks as before", async () => {
@@ -922,7 +958,7 @@ describe("generateNode: a blog article with what the team's edits taught (BLOG_E
     expect(told.teamStyle).toContain("<team_style>");
     expect(told.teamStyle).toContain(RULE);
     expect(patch.learnedStamp).toMatchObject({ kind: "blog_write", scope: "article", v: 1, arm: "learned", items: ["r1"], by: "autopilot" });
-    expect(patch.learnedStamp).toHaveProperty("prompt", expect.stringMatching(/^content\.blog_draft@5#/));
+    expect(patch.learnedStamp).toHaveProperty("prompt", expect.stringMatching(/^content\.blog_draft@7#/));
   });
 
   it("holds an article back by its id, the same on every rewrite, and says so on the stamp", async () => {

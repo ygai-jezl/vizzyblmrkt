@@ -136,7 +136,11 @@ describe("drafting", () => {
       by: "usr_a",
       ticks: { "acme-example/app#2": "in", "acme-example/app#4": "out" },
       kinds: { "acme-example/app#3": "improvement" },
+      // The draft they chose on goes with their choices, for the defaults they chose over.
+      chosenOn: expect.objectContaining({ id: "wnd_2" }),
     });
+    await postDraft(A, "pcn_1", { ticks: { "acme-example/app#4": "out" } }, { db });
+    expect(drafted.inputs[1]).toEqual({ connectionId: "pcn_1", by: "usr_a", ticks: { "acme-example/app#4": "out" } });
     expect(choicesOf({ pulls: [pull("acme-example/app#1")] })).toEqual({ ticks: {}, kinds: {} });
   });
 });

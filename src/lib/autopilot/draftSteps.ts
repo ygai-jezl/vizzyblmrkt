@@ -4,7 +4,8 @@ import { startReview } from "@/lib/content/blog/refreshReview";
 import { mayStartReview } from "@/lib/content/blog/refreshGate";
 import { autopilotHolds } from "./planLock";
 import { countAction, usageMeter } from "@/lib/plans/meter";
-import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
+import { askOfPlan, loadArticleMap, reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
+import { keepOutline, makeOutline, outlineOn, OUTLINE_MS, type OutlineDeps } from "@/lib/content/blog/articleOutline";
 import { checkPlanBlogFacts, matchPlanSeen, researchPlanBlog } from "@/lib/content/blog/hubActions";
 import { runArchitect } from "@/lib/content/create/architectRun";
 import { keepWorkflow } from "@/lib/aiDrafts/places/workflow";
@@ -31,7 +32,7 @@ import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
 
 /**
  * The run's own steps, past find and sort: picking the question (a scheduled run), then in Draft
- * mode making the workflow and writing it (the article, its teaser, its promo and a post per
+ * mode making the workflow, planning the article and writing it (the article, its teaser, its promo and a post per
  * channel). Each step reads the plan fresh, does its part through the same server functions the
  * canvas uses, saves it, and is safe to run again. Before each, the run stops itself if the plan
  * is gone, a person took over, or its hub was approved. Nothing is ever scheduled or published.
@@ -39,19 +40,22 @@ import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
 
 export interface DraftDeps extends AdvanceDeps {
   loadTenant?: (id: string) => Promise<Tenant | null>;
+  /** Making the article's outline (tests inject stubs). */
+  outline?: Pick<OutlineDeps, "canUse"> & { make?: typeof makeOutline };
 }
 
 /** Next up is chosen again when older than this. */
 const STALE_PICKS_MS = 7 * 24 * 60 * 60_000;
 /** Kept back from the lane's deadline for saving. */
 const SAVE_MS = 8_000;
-/** One teaser, promo or post may take this long. */
-const NODE_MS = 25_000;
+/** One teaser, promo or post may take this long, its saving and the model's thinking included. */
+const NODE_MS = 35_000;
 
 export const DRAFT_STEP_MS: Partial<Record<AutopilotRun["step"], number>> = {
   pick: 45_000,
   create: 65_000,
   seen: 50_000,
+  outline: 50_000,
   write: 70_000,
   check: 60_000,
   nodes: NODE_MS + 5_000,
@@ -253,13 +257,31 @@ export const createStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
 };
 
 /** What we've seen: the brand's notes that fit and aren't resting, and questions for the team. */
-export const seenStep: StepFn = async (ctx, run, _opts, deps) => {
+export const seenStep: StepFn = async (ctx, run, _opts, deps: DraftDeps) => {
   const g = await ours(ctx, run, deps);
   if (stopped(g)) return g;
   const got = await matchPlanSeen(ctx, { workspace: g.workspace, plan: g.plan }).catch(() => null);
   // What we've seen switched off, or no answer: the article is written without notes, as by hand.
   const questions = got && got.ok ? (got.seen.questions ?? []) : [];
-  return { step: "write", askedIds: questions.filter((q) => !q.answer?.trim()).map((q) => q.id) };
+  // Planned before it is written (CREATE_BLOG_OUTLINE_ENABLED, the brand granted); otherwise straight to writing.
+  const step = (await outlineOn(ctx, deps.outline)) ? "outline" : "write";
+  return { step, askedIds: questions.filter((q) => !q.answer?.trim()).map((q) => q.id) };
+};
+
+/**
+ * The article's outline, in a step of its own so the writing keeps its whole turn. Made again when a
+ * run comes round with the team's answers, since the outline from before never read them; a person's
+ * is left alone. One that can't be made never stops the article: it is written as before.
+ */
+export const outlineStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
+  const g = await ours(ctx, run, deps);
+  if (stopped(g)) return g;
+  if (g.plan.blog?.outline?.by === "person" || !(await outlineOn(ctx, deps.outline))) return { step: "write" };
+  const map = await loadArticleMap(ctx, { db: deps.db }, { ask: askOfPlan(g.plan) }).catch(() => null);
+  const timeoutMs = Math.min(OUTLINE_MS, left(opts) - SAVE_MS);
+  const outline = await (deps.outline?.make ?? makeOutline)(ctx, { workspaceId: g.workspace.id, plan: g.plan, map, timeoutMs }, { db: deps.db }).catch(() => null);
+  if (outline) await keepOutline(ctx, { workspaceId: g.workspace.id, planId: g.plan.id, outline }, { db: deps.db });
+  return { step: "write" };
 };
 
 /** The article. */
@@ -303,8 +325,10 @@ export const nodesStep: StepFn = async (ctx, run, opts, deps) => {
   const fresh = await getContentPlan(ctx, g.workspace.id, g.plan.id, deps.db);
   if (fresh?.autopilot?.runId === run.id) {
     await updateContentPlan(ctx, g.workspace.id, g.plan.id, { autopilot: { runId: run.id, state: "done", at: new Date().toISOString() } }, deps.db);
-    // AI credits: the plan, the article and its posts are one autopilot article, counted once as it finishes.
-    await countAction(ctx, "autopilot_article", 1, { db: deps.db });
+    // AI credits: the plan, the article and its posts are one autopilot article, counted once as it
+    // finishes. When a post couldn't be written, it is counted as the article alone.
+    const allWritten = fresh.graph.nodes.every((n) => n.type === "hub" || n.body.trim());
+    await countAction(ctx, allWritten ? "autopilot_article" : "blog_article", 1, { db: deps.db });
     // The agent record: the autopilot's draft, as it finished it (soft, never fails the step).
     await recordPlanDraft(ctx, g.workspace.id, fresh, "autopilot", { db: deps.db });
   }
@@ -324,6 +348,7 @@ export const DRAFT_STEPS: Partial<Record<AutopilotRun["step"], StepFn>> = {
   pick: pickStep,
   create: createStep,
   seen: seenStep,
+  outline: outlineStep,
   write: writeStep,
   check: checkStep,
   nodes: nodesStep,

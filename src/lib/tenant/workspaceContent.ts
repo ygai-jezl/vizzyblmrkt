@@ -9,12 +9,15 @@ import { TemplateSchema, type Template } from "@/lib/types/template";
 import { EmailTemplateSchema, type EmailTemplate } from "@/lib/types/emailTemplate";
 import {
   BlogArticleMetaSchema,
+  BlogBriefSchema,
   ContentPlanSchema,
   ContentNodeSchema,
   EbookDocSchema,
   EbookChapterSchema,
   CONTENT_PLAN_LIMITS,
   type BlogArticleDates,
+  type BlogArticleMeta,
+  type BlogOutline,
   type BlogArticleFreshness,
   type BlogArticleLive,
   type BlogHero,
@@ -99,6 +102,29 @@ export async function listIdeaItems(
     else console.warn(`[workspaceContent] dropped invalid idea_item ${d.id}:`, parsed.error.message);
   }
   rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return rows;
+}
+
+/**
+ * A workspace's newest clippings, newest first, after `since` when given: ordered by when they were
+ * saved before the limit is taken (listIdeaItems takes the limit first), on the one field, so no
+ * composite index. Each row's owner is checked, as in listRecentContentPlans.
+ */
+export async function listRecentIdeaItems(
+  ctx: TenantContext,
+  workspaceId: string,
+  opts: { since?: string | null; limit: number },
+  db?: FirestoreLike,
+): Promise<IdeaItem[]> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const items = database.collection(`workspaces/${workspaceId}/${IDEA_ITEMS}`);
+  const from = opts.since ? items.where("createdAt", ">", opts.since) : items;
+  const snap = await from.orderBy("createdAt", "desc").limit(Math.min(Math.max(opts.limit, 1), 100)).get();
+  const rows: IdeaItem[] = [];
+  for (const d of snap.docs) {
+    const parsed = IdeaItemSchema.safeParse(d.data());
+    if (parsed.success && parsed.data.tenantId === ctx.tenantId && parsed.data.workspaceId === workspaceId) rows.push(parsed.data);
+  }
   return rows;
 }
 
@@ -509,6 +535,7 @@ export async function updateContentPlan(
                   distributionStatus: n.distributionStatus ?? null,
                   scheduledAt: n.scheduledAt ?? null,
                   aiDraft: n.aiDraft ?? null,
+                  ...(n.clippingsReadAt ? { clippingsReadAt: n.clippingsReadAt } : {}),
                   live: n.blog?.live,
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
@@ -516,6 +543,7 @@ export async function updateContentPlan(
                   theirFigures: n.blog?.theirFigures,
                   theirPoints: n.blog?.theirPoints,
                   pressPoints: n.blog?.pressPoints,
+                  fromOutline: n.blog?.fromOutline,
                   status: n.status,
                   body: n.body,
                   made: n.made,
@@ -530,6 +558,7 @@ export async function updateContentPlan(
             distributionStatus: ContentNode["distributionStatus"];
             scheduledAt: ContentNode["scheduledAt"];
             aiDraft: ContentNode["aiDraft"];
+            clippingsReadAt?: string;
             live: BlogArticleLive | null | undefined;
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
@@ -537,6 +566,7 @@ export async function updateContentPlan(
             theirFigures: string[] | undefined;
             theirPoints: BlogTheirPoints | undefined;
             pressPoints: BlogTheirPoints | undefined;
+            fromOutline: BlogArticleMeta["fromOutline"];
             status: ContentNode["status"];
             body: string;
             made: ContentNode["made"];
@@ -550,10 +580,10 @@ export async function updateContentPlan(
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
         if (!keep) return withoutStamps(withoutAiDraft(n));
-        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, aiDraft, status, body, made, imageMade, ...distribution } = keep;
+        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, aiDraft, status, body, made, imageMade, ...distribution } = keep;
         const merged = withoutStamps(withoutAiDraft({ ...n, ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
-        return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints });
+        return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints, fromOutline });
       }),
     };
     tx.update(ref, { ...fields, ...strategy, graph, updatedAt: new Date().toISOString() });
@@ -570,6 +600,23 @@ function keepsLiveApproval(
   stored: { live: BlogArticleLive | null | undefined; status: ContentNode["status"]; body: string },
 ): boolean {
   return Boolean(stored.live?.approvedOnLive) && stored.status === "approved" && incoming.status !== "approved" && incoming.body === stored.body;
+}
+
+/**
+ * Put an outline on a plan's blog brief (CREATE_BLOG_OUTLINE_ENABLED) and touch nothing else: the
+ * stored brief is read in the same transaction, so what a person or research saved while the outline
+ * was being made stays. False when the plan is gone or no longer reads.
+ */
+export async function setBlogOutline(ctx: TenantContext, workspaceId: string, planId: string, outline: BlogOutline, db?: FirestoreLike): Promise<boolean> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const ref = database.collection(`workspaces/${workspaceId}/${CONTENT_PLANS}`).doc(planId);
+  return database.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
+    if (!current?.success || current.data.tenantId !== ctx.tenantId) return false;
+    tx.update(ref, { blog: { ...(current.data.blog ?? BlogBriefSchema.parse({})), outline }, updatedAt: new Date().toISOString() });
+    return true;
+  });
 }
 
 /** The node without its stamps (written only by updateContentPlanNode, never by a Save or a create). */
@@ -638,22 +685,24 @@ function withStoredBlog<N extends Pick<ContentNode, "blog">>(
 /**
  * The competitors' numbers an article's checks read (`blog.theirFigures`, CONTENT_THEIR_FIGURES_ENABLED),
  * which of their points it covers (`blog.theirPoints`, COMPETITOR_COVERAGE_ENABLED) and which of the
- * press's points it covers (`blog.pressPoints`, PUBLISHER_SOURCES_ENABLED) are the writer's: a canvas
- * Save keeps the stored ones, whatever it sends. The writer and the fact check write them with the
- * meta they save.
+ * press's points it covers (`blog.pressPoints`, PUBLISHER_SOURCES_ENABLED) are the writer's, and so is
+ * the outline it was written from (`blog.fromOutline`, CREATE_BLOG_OUTLINE_ENABLED): a canvas Save keeps
+ * the stored ones, whatever it sends. The writer and the fact check write them with the meta they save.
  */
 function withStoredTheirFigures<N extends Pick<ContentNode, "blog">>(
   node: N,
-  stored: { theirFigures: string[] | undefined; theirPoints: BlogTheirPoints | undefined; pressPoints: BlogTheirPoints | undefined },
+  stored: { theirFigures: string[] | undefined; theirPoints: BlogTheirPoints | undefined; pressPoints: BlogTheirPoints | undefined; fromOutline?: BlogArticleMeta["fromOutline"] },
 ): N {
-  const { theirFigures, theirPoints, pressPoints } = stored;
+  const { theirFigures, theirPoints, pressPoints, fromOutline } = stored;
   if (
     theirFigures === undefined &&
     node.blog?.theirFigures === undefined &&
     theirPoints === undefined &&
     node.blog?.theirPoints === undefined &&
     pressPoints === undefined &&
-    node.blog?.pressPoints === undefined
+    node.blog?.pressPoints === undefined &&
+    fromOutline === undefined &&
+    node.blog?.fromOutline === undefined
   )
     return node;
   const blog = { ...(node.blog ?? BlogArticleMetaSchema.parse({})) };
@@ -663,6 +712,8 @@ function withStoredTheirFigures<N extends Pick<ContentNode, "blog">>(
   else blog.theirPoints = theirPoints;
   if (pressPoints === undefined) delete blog.pressPoints;
   else blog.pressPoints = pressPoints;
+  if (fromOutline === undefined) delete blog.fromOutline;
+  else blog.fromOutline = fromOutline;
   return { ...node, blog };
 }
 
@@ -701,6 +752,7 @@ type NodeFieldsPatch = Partial<
       | "imageChart"
       | "blog"
       | "aiDraft"
+      | "clippingsReadAt"
     >
   >;
 

@@ -2,7 +2,7 @@ import { C, Code, Fields, H1, H2, H3, Lead, Note, OL, P, UL } from "@/components
 import { docsOrigin, githubAppPublicUrl } from "@/lib/developers/flags";
 import { isGitRepoSelectionEnabled } from "@/lib/integrations/repos";
 import { isConnectorRevokeEnabled, isGitHubAppLinkEnabled } from "@/lib/integrations/flags";
-import { isWorkDeliveryEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "@/lib/work/flags";
 
 export default function ConnectYourCodeDocs() {
   const app = githubAppPublicUrl();
@@ -17,6 +17,8 @@ export default function ConnectYourCodeDocs() {
   // and commit statuses, and the rows below say what that reads and keeps. With it off, the page is
   // word for word as it was before the line.
   const delivery = isWorkDeliveryEnabled();
+  // How you ship (WORK_SHIP_PATH_ENABLED, Work task 63) reads the repo's other pull requests too.
+  const shipPath = delivery && isWorkShipPathEnabled();
   return (
     <article>
       <H1>Connecting your code</H1>
@@ -39,6 +41,15 @@ export default function ConnectYourCodeDocs() {
                 ],
               ] as Array<[string, string, string]>)
             : []),
+          ...(shipPath
+            ? ([
+                [
+                  "Can",
+                  "",
+                  "Learn how a repository's work reaches your users. Once a day, after a Work task linked to one of its pull requests moves, read when its pull requests opened and merged and from which branch into which, the commit ids in up to 30 of them, to tell what each one carried, and the names of the checks on a few of the newest merges.",
+                ],
+              ] as Array<[string, string, string]>)
+            : []),
           ["Can't", "", "Change anything: no pushing code, no pull requests, issues, comments or settings. GitHub enforces this: the app is only granted read access."],
           ["Can't", "", "See any repository you haven't chosen."],
           [
@@ -48,6 +59,8 @@ export default function ConnectYourCodeDocs() {
               delivery
                 ? " For a pull request linked to a Work task: its number, title, state, branch, commit ids and check counts, never its description, comments, author or code. Its title is cleared 30 days after YouGrow can no longer read it."
                 : ""
+            }${
+              shipPath ? " For how a repository's work reaches your users: pull request numbers, branch and check names, counts and times, never a title, a description, a commit message, an author or code." : ""
             }`,
           ],
           [

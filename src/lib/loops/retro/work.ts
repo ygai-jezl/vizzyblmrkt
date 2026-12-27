@@ -1,4 +1,6 @@
 import { DECLINE_WHY_LABEL } from "@/lib/work/screenWords";
+import type { ShipPath } from "@/lib/work/shipPath/types";
+import { shipTimeWords } from "@/lib/work/shipPath/words";
 import { SET_BY_MEASURE, type WorkLogRow, type WorkLogRowOf, type WorkRead, type WorkTask, type WorkWho } from "@/lib/work/types";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
@@ -22,7 +24,9 @@ import { dayWords, fitLine, listWords, plural, refsWords, regionWords } from "./
  *   due, decisions where the recommended pick was overruled, plans sent back, task suggestions from
  *   Vizzy and coding agents, and coding sessions. With WORK_SIGNALS_ENABLED on, also the tasks
  *   whose fix merged within 3 days of a feature on the same task, from the pull requests their
- *   delivery line keeps, and coding agents' drafted decisions waiting more than 3 days.
+ *   delivery line keeps, and coding agents' drafted decisions waiting more than 3 days. With
+ *   WORK_SHIP_PATH_ENABLED on, also how long this copy's own code takes from a merge to its users
+ *   and how many of its steps people take, from the path Work learned.
  *
  * People are kept as ids (`who`) and named when read.
  */
@@ -79,6 +83,8 @@ export interface WorkWeekInput {
     /** Decisions coding agents drafted that wait now, by task; null when not read. */
     drafts: ReadonlyArray<{ taskId: string; ref: number; at: string }> | null;
   };
+  /** How this copy's own repo ships, as Work learned it (WORK_SHIP_PATH_ENABLED): left out or null, no line is made. */
+  ships?: ShipPath | null;
   /** The closed week, [from, to). */
   window: { from: string; to: string };
   now: Date;
@@ -287,7 +293,17 @@ function waitingLine(input: WorkWeekInput): RetroSignal[] {
   return [{ signal: "decisions_waiting", family: "work", key: "decisions_waiting", words: fitLine(words), refs: tasks.slice(0, RETRO_LIMITS.refs).map((d) => taskRef(d.taskId)), who: [], value: late.length, cells: [], fires: false }];
 }
 
+/** How this copy's own code ships now: the middle time from a merge to its users, and how many of its steps people still take. */
+function shipLine(input: WorkWeekInput): RetroSignal[] {
+  if (!input.ships) return [];
+  const { steps, toEnd } = input.ships;
+  const people = steps.filter((s) => s.who === "person").length;
+  const take = `people take ${people} of ${plural(steps.length, "step", "steps")}`;
+  const words = toEnd ? `From merge to ${toEnd.branch ?? "users"}: median ${shipTimeWords(toEnd.hours)}, ${take}.` : `How this copy's code ships: ${take}.`;
+  return [{ signal: "merge_to_users", family: "work", key: "merge_to_users", words: fitLine(words), refs: [], who: [], value: people, cells: [], fires: false }];
+}
+
 /** The Work signals and lines for the closed week. */
 export function workSignals(input: WorkWeekInput): RetroSignal[] {
-  return [...readSignals(input), ...uncheckedLine(input), ...decisionLines(input), ...waitingLine(input), ...fixLine(input), ...suggestionLine(input), ...sessionLine(input)];
+  return [...readSignals(input), ...uncheckedLine(input), ...decisionLines(input), ...waitingLine(input), ...fixLine(input), ...shipLine(input), ...suggestionLine(input), ...sessionLine(input)];
 }

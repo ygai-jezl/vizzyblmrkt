@@ -12,8 +12,9 @@ import { isRaiseIntroKeepEnabled } from "./flags";
  * (`raiseIntro` on the contact), never anywhere else:
  *
  * - `draft`: the intro an admin is drafting to them. Drafting it keeps the words YouGrow offered
- *   (Vizzy's, or the short plain start) under a new id; the Intro panel then saves the words as the
- *   admin types, naming that id and its own count. A save for a draft since replaced or sent is
+ *   (Vizzy's, or the short plain start) under a new id, with who they are written to (this person, or
+ *   whoever Route in named); the Intro panel then saves the words as the admin types, naming that id
+ *   and its own count. A save for a draft since replaced or sent is
  *   refused (`draft_replaced`), and one older than the last saved is ignored, so a late save never
  *   brings back a sent draft or puts old words over new ones. Saving never makes a draft.
  * - `sent`: each intro recorded with I sent it, oldest first, at most RAISE_INTRO_KEEP.sent, with the
@@ -87,7 +88,7 @@ export function keptOf(contact: Pick<Contact, "raiseIntro"> | null | undefined):
 export async function keepOffered(
   ctx: TenantContext,
   personId: string,
-  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; made?: Made; id?: string },
+  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; warm: string | null; made?: Made; id?: string },
   deps: KeepDeps = {},
 ): Promise<string | null> {
   if (!isRaiseIntroKeepEnabled()) return null;
@@ -100,6 +101,7 @@ export async function keepOffered(
     privacyLine: d.privacyLine ? d.privacyLine.slice(0, RAISE_INTRO_KEEP.privacyLine) : null,
     offered: words,
     drafted: d.drafted,
+    warm: d.warm ? d.warm.slice(0, RAISE_INTRO_KEEP.warm) : null,
     at: (deps.now?.() ?? new Date()).toISOString(),
     by: ctx.userId ?? null,
     // Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED), for I sent it to count against.

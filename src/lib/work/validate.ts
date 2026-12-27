@@ -3,6 +3,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { typeById } from "@/lib/ontology/registry";
 import { isLoopsSourceRepo } from "@/lib/loops/operators";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { EVENT_TTL_MS } from "@/lib/connect/ingest";
 import type { Region } from "@/lib/types/tenant";
 import { proposedByRule } from "./measureKind";
@@ -274,10 +275,13 @@ export async function checkMeasure(scope: WorkScope, input: MeasureInput | null,
       if (problem) return problem;
     }
   }
-  const proposed =
-    ctx.proposed !== undefined
-      ? ctx.proposed
-      : proposedByRule({ title: ctx.title, description: ctx.description, stage: ctx.stage, brandId: ctx.brandId, ideaId: ctx.ideaId, typedLinks: ctx.typedLinks, oneBrand: scope.oneBrand, ideaWords: isIdeaWordsEnabled() });
+  const byRule = () => {
+    const p = proposedByRule({ title: ctx.title, description: ctx.description, stage: ctx.stage, brandId: ctx.brandId, ideaId: ctx.ideaId, typedLinks: ctx.typedLinks, oneBrand: scope.oneBrand, ideaWords: isIdeaWordsEnabled() });
+    // Which rule matched is kept only while picks are kept (Work task 54).
+    if (p && !isPicksKeptEnabled()) delete p.rule;
+    return p;
+  };
+  const proposed = ctx.proposed !== undefined ? ctx.proposed : byRule();
   const fields = input.kind === "done" ? { kind: "done" as const } : { ...partOfInput(input), then: input.then ? partOfInput(input.then) : null };
   const parsed = MeasureSchema.safeParse({ ...fields, setBy: scope.userId, setAt: now.toISOString(), proposed });
   if (!parsed.success) return invalidInput(parsed.error.issues.map((i) => ({ path: ["measure", ...i.path], message: i.message })));

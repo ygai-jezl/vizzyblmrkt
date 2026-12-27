@@ -6,12 +6,12 @@ can monkeypatch it. Auth reuses the signed canvas capability token (`ctxToken` i
 the app takes the brand from that token, never from here.
 
 Reads only. Vizzy sees a brand's connected data (Cloudflare, Google Search Console, Google
-Analytics, Vizzybl, Stripe) only where an admin let Vizzy read it, and reads it for a member only when members may
+Analytics, Vizzybl, Stripe, ChartMogul) only where an admin let Vizzy read it, and reads it for a member only when members may
 read it too. Every number in an answer comes with its meaning in `meanings`.
 
 A read asks for a named period ("last_28_days") and the app works out the days the way the
 provider's own report does, so Vizzy never does date maths; explicit dates are for days the person
-named. A stream read by month (Stripe's, where the copy turns month reads on) is read in whole
+named. A stream read by month (Stripe's and ChartMogul's, where the copy turns month reads on) is read in whole
 months, at most 13: the app moves the days to whole months and says so. The app's answer (`period`
 with its words, `totals`, `more`, `notes`, `connection`) is passed through unchanged.
 

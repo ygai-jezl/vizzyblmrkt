@@ -32,7 +32,7 @@ export interface ConnectorHelp {
    * a list after Check, with the note shown when the token can't list them and the field typed instead.
    */
   token: {
-    /** token: an API token; key: an MCP server's key (ADR-0019), whose account comes from the key. */
+    /** token: an API token with its account typed or picked; key: one that names its own account (an MCP server's key, ADR-0019, or a pasted key with no account field). */
     kind: "token" | "key";
     /** What a key of a kind YouGrow refuses is told (verify.keyKind), for a tool whose keys come in kinds; else null. */
     keyKind: string | null;
@@ -131,9 +131,9 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
               help: token.pick && f.key === token.account ? [`Typed only when Check doesn't list your ${token.pick.label.toLowerCase()}.`, f.help].filter(Boolean).join(" ") : (f.help ?? null),
             })),
             pick: token.pick ? { label: token.pick.label, cantList: token.pick.cantList, typed: token.fields.find((f) => f.key === token.account)?.label ?? "" } : null,
-            kind: "token",
+            kind: token.account ? "token" : "key",
             keyKind: null,
-            namesAccount: false,
+            namesAccount: !token.account,
           }
         : key
           ? { kind: "key", keyKind: key.verify.keyKind?.words ?? null, namesAccount: !!key.verify.account, permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }

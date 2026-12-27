@@ -3,14 +3,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { HOSTING_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { inputSchemaOf } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { docToMarkdown } from "./markdown";
 import { DOC_PAGES, isDocPageShown } from "./docs";
 import { pageMarkdown } from "./agentDocs";
 import { docsOrigin } from "./flags";
-import { PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS } from "./editorToolsDocs";
+import { HOSTING_TOOL_ERRORS, PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, UPLOAD_ERRORS } from "./editorToolsDocs";
 
 // Tools for your editor (website builder slice 4): what /developers/editor-tools says has to be
 // what the Sites server and its tools do.
@@ -117,6 +117,38 @@ describe("Tools for your editor", () => {
       if (e.code === "no_products") expect(read("src/lib/sites/mcp/tools.ts")).toContain(`status: ${e.status}, error: "no_products"`);
       else if (["nothing_proposed", "duplicate_id", "proposals_daily_cap", "analysis_in_progress", "code_map_waiting"].includes(e.code)) expect(connect, e.code).toMatch(new RegExp(`${e.code}: \\{ status: ${e.status},`));
       else expect(connect, e.code).toContain(`sitesRefuse(${e.status}, "${e.code}"`);
+    }
+  });
+
+  it("shows saving a page to YouGrow, its tools, its limits and its errors, only with SITES_HOSTING_ENABLED on (Work task 28)", () => {
+    const off = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    for (const word of ["save_page_draft", "/api/sites/draft", "takes the built page"]) expect(off, word).not.toContain(word);
+    for (const k of ["SITES_LOOKS_ENABLED", "SITES_COMPONENTS_ENABLED", "SITES_PAGE_KEYS_ENABLED", "SITES_PAGES_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_HOSTING_ENABLED"]) vi.stubEnv(k, "true");
+    const text = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    expect(text).toContain("## Save a page to YouGrow");
+    for (const t of HOSTING_TOOLS) {
+      expect(text, t.name).toContain(`### ${t.name}`);
+      expect(text, t.name).toContain(t.description);
+    }
+    for (const e of [...HOSTING_TOOL_ERRORS, ...UPLOAD_ERRORS]) expect(text, e.code).toContain(e.code);
+    expect(new Set(UPLOAD_ERRORS.map((e) => e.code)).size).toBe(UPLOAD_ERRORS.length);
+    for (const line of text.replace(/```[\s\S]*?```/g, " ").split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("gives each hosting error the status the tool and the upload answer with", () => {
+    const hosting = read("src/lib/sites/mcp/hosting.ts");
+    for (const e of HOSTING_TOOL_ERRORS) {
+      if (e.code === "not_allowed") expect(read("src/lib/sites/mcp/tools.ts")).toContain(`status: ${e.status}, error: "not_allowed"`);
+      else expect(hosting, e.code).toContain(`sitesRefuse(${e.status}, "${e.code}"`);
+    }
+    const upload = read("src/lib/sites/built/upload.ts");
+    for (const e of UPLOAD_ERRORS) {
+      if (e.code === "sites_hosting_off") expect(upload).toContain(`json(${e.status}, { error: "sites_hosting_off"`);
+      else if (e.status === 422) expect(upload).toContain("say(422, unpacked.problem");
+      else expect(upload, e.code).toContain(`say(${e.status}, "${e.code}"`);
     }
   });
 

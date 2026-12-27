@@ -135,3 +135,18 @@ export function isWorkDeliveryEnabled(): boolean {
 export function isWorkSignalsEnabled(): boolean {
   return isWorkEnabled() && process.env.WORK_SIGNALS_ENABLED === "true";
 }
+
+/**
+ * How you ship (Work task 63, piece 1 of learning from coding sessions): Work learns each repo's
+ * path from a merge to the people who use it, from the tasks' own delivery, the steps coding agents
+ * log and, once a day, what the repo's promotions carried and its check names. The path shows on the Log's Today,
+ * whoami and get_task tell coding agents the next step and who usually takes it, and the weekly
+ * retro says how long a merge takes to reach people. It informs and never does or blocks a step.
+ * Its GitHub reads also need WORK_DELIVERY_ENABLED; with that off, the path comes from logged steps
+ * alone and the card says so. Needs WORK_ENABLED. Server only. No model call. Off: nothing is
+ * worked out, shown or told, and a Log entry's step is refused. What was kept while it was on stays
+ * until its organisation is erased.
+ */
+export function isWorkShipPathEnabled(): boolean {
+  return isWorkEnabled() && process.env.WORK_SHIP_PATH_ENABLED === "true";
+}

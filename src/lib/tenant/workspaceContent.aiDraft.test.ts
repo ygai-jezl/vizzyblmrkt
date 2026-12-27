@@ -76,6 +76,16 @@ describe("aiDraft through saves", () => {
     expect(n3).not.toHaveProperty("aiDraft");
   });
 
+  it("a Save from a canvas opened before an issue was written keeps when its clippings were read", async () => {
+    const db = new FakeFirestore();
+    seed(db, [{ ...node, clippingsReadAt: T }, { ...node, id: "n2" }]);
+    const older = ContentGraphSchema.parse({ nodes: [{ ...node, body: "My words." }, { ...node, id: "n2" }], edges: [] });
+    await updateContentPlan(ctx, WS, PLAN, { graph: older }, db);
+    const [n1, n2] = nodes(db);
+    expect(n1).toMatchObject({ body: "My words.", clippingsReadAt: T });
+    expect(n2).not.toHaveProperty("clippingsReadAt");
+  });
+
   it("the node writer stores it", async () => {
     const db = new FakeFirestore();
     seed(db, [node]);

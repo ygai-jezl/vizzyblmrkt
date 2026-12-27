@@ -206,6 +206,8 @@ export interface Crumb {
 export interface CrumbNames {
   launches: Record<string, string>;
   workspaces: Record<string, string>;
+  /** The programme that is the brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED): its tabs are This week and Issues. */
+  newsletterId?: string | null;
 }
 
 const LAUNCH_TABS: Record<string, string> = {
@@ -382,6 +384,15 @@ export function breadcrumbsFor(
       const [tab, sub, leaf] = rest;
       if (!tab) return [root, { label: workspace }];
       const ws: Crumb = { label: workspace, href: `/admin/workspace/${id}` };
+      // The brand's one newsletter names its tabs as its own bar does (programmeTabs.ts).
+      if (names.newsletterId === id && (tab === "weekly" || tab === "create")) {
+        if (tab === "weekly") return [root, ws, { label: "This week" }];
+        if (!sub) return [root, ws, { label: "Issues" }];
+        const issues: Crumb = { label: "Issues", href: `/admin/workspace/${id}/create` };
+        return leaf === "ebook"
+          ? [root, ws, issues, { label: "Issue", href: `/admin/workspace/${id}/create/${sub}` }, { label: "eBook" }]
+          : [root, ws, issues, { label: "Issue" }];
+      }
       if (p3) {
         // The pipeline tabs: Scrapbook · Templates · Drafts · Calendar, with Knowledge apart.
         if (tab === "curate") return [root, ws, { label: sub === "grounding" ? "Knowledge" : "Scrapbook" }];

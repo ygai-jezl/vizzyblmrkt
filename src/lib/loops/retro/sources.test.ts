@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendWorkLog, createWorkTask, proposeAgentAction, WORK_LOG, WORK_SESSIONS, type WorkStores } from "@/lib/tenant";
+import { appendWorkLog, createWorkTask, proposeAgentAction, WORK_LOG, WORK_SESSIONS, WORK_SHIP_PATHS, writeWorkShipPath, type WorkStores } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, PERSON, taskId } from "@/lib/work/testing/fixtures";
+import { SHIP_REPO, storedPath } from "@/lib/work/testing/shipPath";
 import { retroEntry } from "./testing/entry";
-import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWaitingDrafts, readWorkWeek } from "./sources";
+import { readChecks, readHomeBrands, readRetroActions, readSessions, readShips, readTasks, readTaskSuggestions, readVizzyHome, readWaitingDrafts, readWorkWeek } from "./sources";
 
 /**
  * The weekly retro's soft readers (learning loops step 6) against fake databases. Made up: Lumen's
@@ -217,6 +218,23 @@ describe("suggestions, the retro's own cards and Vizzy's week", () => {
     expect(await at("2026-11-26T08:00:00.000Z")).toMatchObject({ value: [] });
     vi.stubEnv("WORK_SIGNALS_ENABLED", "");
     expect(await at("2026-11-24T08:00:00.000Z")).toEqual({ state: "off", why: "work_signals_off" });
+  });
+
+  it("reads how this copy's own repo ships only with WORK_SHIP_PATH_ENABLED on, naming a region that didn't answer", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    const kept = storedPath();
+    await writeWorkShipPath("us", ORG, SHIP_REPO, () => kept, stores);
+    expect(await readShips(ORG, SHIP_REPO.repo.toLowerCase(), stores)).toEqual({ state: "read", value: kept.path, unanswered: [] });
+    // Another organisation, another repo, or no repo named: none of it.
+    expect(await readShips("org_hearth", SHIP_REPO.repo.toLowerCase(), stores)).toMatchObject({ state: "read", value: null });
+    expect(await readShips(ORG, "lumen-example/site", stores)).toMatchObject({ state: "read", value: null });
+    expect(await readShips(ORG, null, stores)).toMatchObject({ state: "read", value: null });
+    const down = { ...stores, regionDb: (reg: Region) => (reg === "eu" ? failingFirestore(dbs.eu, { collections: [WORK_SHIP_PATHS] }) : dbs[reg]) };
+    expect(await readShips(ORG, SHIP_REPO.repo.toLowerCase(), down)).toEqual({ state: "partial", value: kept.path, unanswered: ["eu"] });
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "");
+    expect(await readShips(ORG, SHIP_REPO.repo.toLowerCase(), stores)).toEqual({ state: "off", why: "work_ship_path_off" });
   });
 
   it("reads the retro's own cards by id, a card gone as null", async () => {

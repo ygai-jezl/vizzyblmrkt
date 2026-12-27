@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
+import { keepPick, pickHash, readPicks } from "@/lib/loops/picks/keep";
 import { BlogArticleMetaSchema, ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { updateBlogHero, updateContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { cleanAlt, heroFromUpload, heroTitle, makeBlogHero, setHeroAlt, type HeroDeps } from "./hero";
@@ -80,6 +81,98 @@ describe("makeBlogHero", () => {
     );
     expect(learned).toHaveBeenCalledWith("Pastel ground.");
     expect((deps.brief as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toContain("ctx:Pastel ground.");
+  });
+
+  it("keeps a style a person picks for the article, never one Vizzy set or one nobody touched", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const { db, deps, hero, tick } = setup();
+    const brand = tenant({ defaultStyleId: "soft_3d" });
+    const picks = async () => (await readPicks(ctx, "image_style_pick", ["blogHero"], db))[0]!.map((p) => [p.offered, p.picked]);
+    const chosen = () => (deps.record as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1].styleChosen;
+    const make = async (over: Record<string, unknown> = {}) => {
+      tick(200_000);
+      await makeBlogHero(input(brand, over), { ...deps, db });
+    };
+    // The canvas makes it by itself: nobody's choice.
+    await make();
+    expect(chosen()).toEqual({ by: "default", offered: "soft_3d" });
+    // Vizzy sets a style; Make again, and the same pick sent again, leave it Vizzy's.
+    await make({ ctx: { ...ctx, source: "agent" }, styleOverride: "headline_card" });
+    await make();
+    await make({ styleOverride: "headline_card" });
+    expect(hero()).toMatchObject({ styleOverride: "headline_card", styleBy: "vizzy" });
+    expect(chosen()).toEqual({ by: "vizzy", offered: "soft_3d" });
+    expect(await picks()).toEqual([]);
+    // A person puts the brand's back in place of Vizzy's, picks another, then goes back: one article, one choice.
+    await make({ styleOverride: null });
+    expect(await picks()).toEqual([["soft_3d", "soft_3d"]]);
+    await make({ styleOverride: "illustration" });
+    expect(hero()).toMatchObject({ styleBy: "person" });
+    expect(await picks()).toEqual([["soft_3d", "illustration"]]);
+    await make({ styleOverride: null });
+    expect(hero()).toMatchObject({ styleOverride: null, styleBy: null });
+    expect(await picks()).toEqual([["soft_3d", "soft_3d"]]);
+  });
+
+  it("keeps a style picked for a hero that couldn't be saved once Make again, which sends no style, saves one", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const { db, deps, hero, tick } = setup();
+    const brand = tenant({ defaultStyleId: "soft_3d" });
+    const picks = async () => (await readPicks(ctx, "image_style_pick", ["blogHero"], db))[0]!.map((p) => [p.offered, p.picked]);
+    (deps.store as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: false, reason: "store_failed" });
+    await makeBlogHero(input(brand, { styleOverride: "headline_card" }), { ...deps, db });
+    expect(hero()).toMatchObject({ status: "failed", styleOverride: "headline_card", styleBy: "person" });
+    expect(await picks()).toEqual([]);
+    tick(200_000);
+    await makeBlogHero(input(brand), { ...deps, db });
+    expect(await picks()).toEqual([["soft_3d", "headline_card"]]);
+  });
+
+  it("leaves a kept style as it was when the image is made again in it, even once newer ones pushed it out", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const { db, deps, tick } = setup();
+    const brand = tenant({ defaultStyleId: "soft_3d" });
+    const kept = async () => (await readPicks(ctx, "image_style_pick", ["blogHero"], db))[0]!;
+    await makeBlogHero(input(brand, { styleOverride: "illustration" }), { ...deps, db });
+    const first = await kept();
+    expect(first).toEqual([expect.objectContaining({ picked: "illustration", on: "2026-10-19" })]);
+    tick(60 * 86_400_000);
+    await makeBlogHero(input(brand), { ...deps, db });
+    expect(await kept()).toEqual(first);
+    for (let i = 0; i < 10; i++) await keepPick(ctx, "image_style_pick", "blogHero", { offered: "soft_3d", picked: "line_art", piece: pickHash("other", String(i)) }, { db });
+    const others = await kept();
+    expect(others.map((p) => p.piece)).not.toContain(first[0]!.piece);
+    tick(200_000);
+    await makeBlogHero(input(brand), { ...deps, db });
+    expect(await kept()).toEqual(others);
+  });
+
+  it("forgets who picked the style once another takes its place while picks aren't kept", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const { db, deps, hero, tick } = setup();
+    const make = async (over: Record<string, unknown> = {}) => {
+      tick(200_000);
+      await makeBlogHero(input(tenant({ defaultStyleId: "soft_3d" }), over), { ...deps, db });
+    };
+    await make({ styleOverride: "illustration" });
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    await make({ styleOverride: "illustration" });
+    expect(hero()).toMatchObject({ styleBy: "person" });
+    await make({ ctx: { ...ctx, source: "agent" }, styleOverride: "headline_card" });
+    expect(hero()).toMatchObject({ styleOverride: "headline_card", styleBy: null });
+    // Kept again: nobody is said to have picked Vizzy's style.
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    await make();
+    expect((deps.record as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1].styleChosen).toBeNull();
+    expect((await readPicks(ctx, "image_style_pick", ["blogHero"], db))[0]!.map((p) => p.picked)).toEqual(["illustration"]);
+  });
+
+  it("says nothing about who picked a style with picks not kept", async () => {
+    const { db, deps, hero } = setup();
+    await makeBlogHero(input(tenant({ defaultStyleId: "soft_3d" }), { styleOverride: "illustration" }), { ...deps, db });
+    expect(hero()).toMatchObject({ styleOverride: "illustration" });
+    expect(hero()).not.toHaveProperty("styleBy");
+    expect(db.dump("loop_days")).toEqual([]);
   });
 
   it("the article's own pick wins, is kept for next time, and \"brand\" (null) clears it", async () => {

@@ -73,6 +73,9 @@ async function seedFact(ctx: TenantContext, id: string, text: string) {
 }
 
 beforeEach(async () => {
+  // A dismissed step is kept 30 days and any other outcome 90, and these tests read the card back
+  // without saying when, so by the real clock. They read T0's, so they don't age out.
+  vi.useFakeTimers({ now: T0, toFake: ["Date"] });
   db = new FakeFirestore();
   clock = T0;
   vi.stubEnv("ONBOARDING_ENABLED", "true");
@@ -92,7 +95,10 @@ beforeEach(async () => {
   }
   await seedFact(A, "bf_000000000000000a", "Sells at three farmers' markets");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 describe("writing a card", () => {
   it("writes one when there is none, proposes every step as an agent action, and keeps it in the brand's region", async () => {

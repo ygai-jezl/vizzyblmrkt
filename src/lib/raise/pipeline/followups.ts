@@ -3,6 +3,8 @@ import { z } from "zod";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
 import { personHref } from "@/lib/audience/paths";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { countFollowUpPick } from "@/lib/loops/picks/keep";
 import { agentActionReviewItem, getAgentAction, listAgentActionsForPerson, listOpenAgentActions, pageAgentActions } from "@/lib/ontology/agentActions";
 import type { EventActor } from "@/lib/ontology/events";
 import type { ReviewItem } from "@/lib/review/summary";
@@ -10,6 +12,7 @@ import { forTenant, getTenantById, isRateLimited, proposeAgentAction, transition
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId } from "@/lib/types/agentAction";
 import type { ContactPersonId } from "@/lib/ontology/person";
+import type { FollowUpPick } from "@/lib/types/loopPicks";
 import type { Tenant } from "@/lib/types/tenant";
 import { optionLabel, sameFieldValue, type FieldValue, type RecordField } from "@/lib/types/recordField";
 import type { BoardCard } from "./board";
@@ -39,6 +42,8 @@ import { REVIEW_WORDS } from "./words";
  *   field erase blanks it in place, and it is cleared when the follow-up closes. A person's erase
  *   deletes their follow-ups, and their export includes them, as for every agent action.
  * - Review rows carry no name, address or value beyond the brand's own stage name and a day count.
+ * - With PICKS_KEPT_ENABLED, one a person followed up or dismissed adds 1 to a count by stage, due
+ *   reason and days (countFollowUpPick): no person, no date and no id of the follow-up.
  */
 
 export const RAISE_FOLLOWUP_ACTION = "raise_followup.suggest";
@@ -208,6 +213,20 @@ export async function reconcileFollowUps(
 }
 
 /**
+ * Count what a person did with a follow-up (PICKS_KEPT_ENABLED), from the stage and the day it came
+ * from, read before closing it cleared them. One whose day was blanked by a field erase counts
+ * nothing. Never throws.
+ */
+async function countPick(ctx: TenantContext, a: AgentAction, pick: FollowUpPick, deps: { db?: FirestoreLike; loadTenant?: (id: string) => Promise<Tenant | null>; now: Date }): Promise<void> {
+  if (!isPicksKeptEnabled()) return;
+  const { due, stageField, dateField, basis } = followUpParts(a);
+  const stage = stageField ? basis[stageField] : null;
+  const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
+  const days = quietDays(dateField ? basis[dateField] : null, todayFor(tenant?.timeZone, deps.now));
+  if (due && days !== null && typeof stage === "string") await countFollowUpPick(ctx, { stage, due, days, pick }, { db: deps.db, now: deps.now });
+}
+
+/**
  * After a write to a person commits (a card move, or a value set on their page): their open
  * follow-ups cleared at once. A new Stage declines every one as stale; a new Last touch marks the
  * quiet ones acted, a new Next step date the next step ones, by whoever made the change. Only while
@@ -225,15 +244,19 @@ export async function clearFollowUpsAfterWrite(
   try {
     const { actions } = await listAgentActionsForPerson(ctx, personId as ContactPersonId, { state: "proposed", db: opts.db });
     const changed = new Set(changedFieldIds);
-    const at = (opts.now ?? new Date()).toISOString();
+    const now = opts.now ?? new Date();
+    const at = now.toISOString();
     for (const a of actions) {
       if (a.action !== RAISE_FOLLOWUP_ACTION) continue;
       const { stageField, dateField } = followUpParts(a);
       const move = stageField && changed.has(stageField) ? ({ to: "declined", reason: "stale" } as const) : dateField && changed.has(dateField) ? ({ to: "acted" } as const) : null;
       if (!move) continue;
       const r = await transitionAgentAction(ctx, a.id, { ...move, by, at, expectRev: a.rev }, { db: opts.db });
-      if (r.ok && move.to === "acted") out.acted += 1;
-      else if (r.ok) out.cleared += 1;
+      if (r.ok && move.to === "acted") {
+        out.acted += 1;
+        // Only a person's own change is their answer to it.
+        if (by.type === "member") await countPick(ctx, a, "followed_up", { db: opts.db, now });
+      } else if (r.ok) out.cleared += 1;
     }
   } catch (err) {
     console.warn(`[raise] clearing follow-ups for ${ctx.tenantId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "error");
@@ -347,6 +370,7 @@ export async function decideFollowUp(
       return { status: 400, body: { error: "invalid_value" } };
     }
   }
+  await countPick(ctx, a, body.data.op === "dismiss" ? "dismissed" : "followed_up", { db: deps.db, loadTenant: deps.loadTenant, now });
   if (deps.forget) deps.forget(ctx.tenantId);
   else (await import("@/lib/review/summary")).forgetReviewCount(ctx.tenantId);
   return { status: 200, body: { ok: true } };

@@ -3,7 +3,7 @@ import { dropIdFromOpenProposal, forTenant } from "@/lib/tenant";
 import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
 import type { ReviewItem } from "@/lib/review/summary";
 import type { AgentAction } from "@/lib/types/agentAction";
-import { PASTE_REVIEW, reviewDetail } from "./words";
+import { PASTE_REVIEW, PASTE_TOOL_WORDS, reviewDetail } from "./words";
 
 /**
  * A pasted list waiting for an admin (RAISE_PASTE_ENABLED): one agent action of action
@@ -70,6 +70,14 @@ export function isPasteBatch(ctx: TenantContext, a: AgentAction): boolean {
   return a.action === PASTE_ACTION && a.target.type === "brand" && a.target.id === ctx.tenantId;
 }
 
+/** Whether a card's rows are firms a connected tool found, not a list someone pasted. */
+export function fromTool(a: Pick<AgentAction, "basis">): boolean {
+  return (a.basis as { from?: unknown } | null)?.from === "tool";
+}
+
+/** How what a card adds came in, as its records and their history say it. */
+export const cardVia = (a: Pick<AgentAction, "basis">): "paste" | "tool" => (fromTool(a) ? "tool" : "paste");
+
 /** How many people and companies a stored list adds, and where it is from, or null once its rows are gone. */
 export function pasteCounts(a: AgentAction): { people: number; companies: number; source: string } | null {
   const p = a.proposal as { rows?: unknown; source?: unknown } | null;
@@ -82,7 +90,7 @@ export function pasteCounts(a: AgentAction): { people: number; companies: number
 export function pasteBatchItem(a: AgentAction): ReviewItem | null {
   const counts = pasteCounts(a);
   if (!counts) return null;
-  return agentActionReviewItem(a, { title: PASTE_REVIEW.itemTitle, detail: reviewDetail(counts, counts.source), action: PASTE_REVIEW.action });
+  return agentActionReviewItem(a, { title: fromTool(a) ? PASTE_TOOL_WORDS.itemTitle : PASTE_REVIEW.itemTitle, detail: reviewDetail(counts, counts.source), action: PASTE_REVIEW.action });
 }
 
 /** The brand's pasted lists waiting for an admin, newest first (the existing action, state, createdAt index). */

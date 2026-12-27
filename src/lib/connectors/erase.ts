@@ -1,4 +1,5 @@
 import { clearSearchConsoleArticles, clearSearchConsoleDue } from "@/lib/content/blog/freshnessErase";
+import { forgetPicks } from "@/lib/loops/picks/keep";
 import { removeFromIndex } from "@/lib/search/indexer";
 import type { SearchStore } from "@/lib/search/types";
 import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
@@ -10,6 +11,7 @@ import { blankDismissedFrom, declineAs, openSuggestionsOf, withdrawProposedBy } 
 import { eraseSignals, signalsOfConnection } from "./signals/store";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { isAgentActionId } from "@/lib/types/agentAction";
+import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
 import { eraseSnapshots } from "./snapshots";
 
 /**
@@ -28,10 +30,11 @@ import { eraseSnapshots } from "./snapshots";
  * data_signals rows (group 4), after their open suggestions are declined as stale with their
  * values cleared and the brand map questions they proposed that nobody has decided are withdrawn
  * (removed, not dismissed, so their words don't stay; decided ones stay, a person adopted them);
- * for a Search Console connection, the figures article freshness copied from its numbers (the
- * "losing clicks" and "within reach" reasons on the brand's due list and on every article, and
- * Next up picks that weighed Search Console; src/lib/content/blog/freshnessErase.ts); and a Search
- * Console connection's searches in brand search (ADR-0013), removed with indexing forced on, so they
+ * for a Search Console connection, the numbers kept beside what people did with such suggestions
+ * (all of the brand's, as a kept choice doesn't say which site; src/lib/loops/picks/keep.ts), and
+ * the figures article freshness copied from its numbers (the "losing clicks" and "within reach"
+ * reasons on the brand's due list and on every article, and Next up picks that weighed Search
+ * Console; src/lib/content/blog/freshnessErase.ts); and a Search Console connection's searches in brand search (ADR-0013), removed with indexing forced on, so they
  * leave whatever SEARCH_INDEX_ENABLED or CONNECTORS_SEARCH_TEXT_ENABLED says. A failed removal, or
  * an article step that failed or ran out of time, leaves the erase pending for the lane. Each erase
  * records one `erased` activity row, kept in the log only, never on the record's recent list.
@@ -152,6 +155,7 @@ export async function eraseConnectionData(
   const searchConsole = await maybeSearchConsole(ctx, connectionId, opts);
   const snapshots = await eraseSnapshots(ctx, connectionId, gens, { db: opts.db });
   const { signals, declined, withdrawn } = await eraseSuggestions(ctx, connectionId, gens, { db: opts.db, now: opts.now });
+  if (searchConsole) await forgetPicks(ctx, "data_signals", DATA_SIGNAL_RULES, opts.db);
   // The due list and Next up first (two documents), so Review, Next up and Vizzy stop at once.
   // Both steps never throw: a failure is logged there and keeps the erase pending here.
   const due = searchConsole ? await clearSearchConsoleDue(ctx, { db: opts.db, now: opts.now }) : null;

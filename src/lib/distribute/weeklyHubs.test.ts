@@ -48,6 +48,11 @@ describe("isReadyNewsletterHub", () => {
 });
 
 describe("listReadyHubs", () => {
+  it("starts the subject from the headline, not the small label above it", () => {
+    const [hub] = listReadyHubs([plan([node({ body: "AUDIENCE INFRASTRUCTURE\n\n# Automated growth for shops\n\nText." })])]);
+    expect(hub!.subject).toBe("Automated growth for shops");
+  });
+
   it("aggregates ready newsletter hubs with a derived subject + snippet", () => {
     const hubs = listReadyHubs([
       plan([node({ id: "hub1", body: "# Big News\n\nExciting stuff happened this week." })], {

@@ -1,6 +1,6 @@
 import { ideaWord } from "@/lib/nav/terms";
 import type { CompanyStage } from "./stages";
-import type { MeasureKind, ProposedKind, TypedLink } from "./types";
+import type { KindRule, MeasureKind, ProposedKind, TypedLink } from "./types";
 
 /**
  * The suggested kind of win (work_measure_kind in src/lib/loops/registry.ts): whenever a person
@@ -41,22 +41,22 @@ const RUNS = /\b(?:bugs?|crash(?:es|ing)?|errors?|exceptions?|memory|oom|leaks?|
 
 const has = (re: RegExp, input: MeasureKindInput) => re.test(`${input.title}\n${input.description ?? ""}`);
 
-/** The kind to propose for a task, with its reason; null when the rule has none. */
-export function suggestMeasureKind(input: MeasureKindInput): { kind: MeasureKind; reason: string } | null {
-  if (input.stage === "set_up") return { kind: "done", reason: "Set up work is finished once it is done, so there is nothing to look at after." };
-  if (input.stage === "billing_tax") return { kind: "done", reason: "Billing and tax work is finished once it is done, so there is nothing to look at after." };
-  if (has(LEGAL, input)) return { kind: "done", reason: "It reads like legal or compliance work, which is finished once it is done." };
-  if (has(RUNS, input)) return { kind: "runs_better", reason: "It reads like a fix, so the win is that things run better." };
-  if ((input.typedLinks ?? []).some((l) => l.kind === "switch" && l.name)) return { kind: "used", reason: "It names a switch, so the win is people using what the switch turns on." };
+/** The kind to propose for a task, with its reason and which rule matched; null when none did. */
+export function suggestMeasureKind(input: MeasureKindInput): { kind: MeasureKind; reason: string; rule: KindRule } | null {
+  if (input.stage === "set_up") return { rule: "set_up", kind: "done", reason: "Set up work is finished once it is done, so there is nothing to look at after." };
+  if (input.stage === "billing_tax") return { rule: "billing_tax", kind: "done", reason: "Billing and tax work is finished once it is done, so there is nothing to look at after." };
+  if (has(LEGAL, input)) return { rule: "legal", kind: "done", reason: "It reads like legal or compliance work, which is finished once it is done." };
+  if (has(RUNS, input)) return { rule: "runs", kind: "runs_better", reason: "It reads like a fix, so the win is that things run better." };
+  if ((input.typedLinks ?? []).some((l) => l.kind === "switch" && l.name)) return { rule: "switch", kind: "used", reason: "It names a switch, so the win is people using what the switch turns on." };
   if (input.ideaId || (input.typedLinks ?? []).some((l) => l.kind === "idea")) {
-    return { kind: "moves", reason: `It serves ${ideaWord(input.ideaWords === true).a}, so the win is a number that moves for it.` };
+    return { rule: "idea", kind: "moves", reason: `It serves ${ideaWord(input.ideaWords === true).a}, so the win is a number that moves for it.` };
   }
-  if (input.brandId || input.oneBrand) return { kind: "moves", reason: "It is for the brand, so the win is a number that moves for the brand." };
+  if (input.brandId || input.oneBrand) return { rule: "brand", kind: "moves", reason: "It is for the brand, so the win is a number that moves for the brand." };
   return null;
 }
 
 /** The rule's proposal as a measure keeps it, or null. */
 export function proposedByRule(input: MeasureKindInput): ProposedKind | null {
   const s = suggestMeasureKind(input);
-  return s ? { kind: s.kind, reason: s.reason, by: "rule" } : null;
+  return s ? { kind: s.kind, reason: s.reason, by: "rule", rule: s.rule } : null;
 }

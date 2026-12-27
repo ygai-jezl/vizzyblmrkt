@@ -7,7 +7,7 @@ import type { AutopilotRun } from "@/lib/types/autopilot";
 // The pipeline the canvas uses, faked: each saves what it did, as the real ones do.
 const shared = vi.hoisted(() => ({ db: null as unknown as FakeFirestore }));
 const node = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ id, type, role: type, status: "empty", body: "", position: { x: 0, y: 0 }, ...extra });
-vi.mock("@/lib/content/blog/mapActions", () => ({ reconcileWithSavedMap: async (_ctx: unknown, b: unknown) => b }));
+vi.mock("@/lib/content/blog/mapActions", () => ({ reconcileWithSavedMap: async (_ctx: unknown, b: unknown) => b, loadArticleMap: async () => null, askOfPlan: () => ({}) }));
 vi.mock("@/lib/content/create/architectRun", () => ({
   runArchitect: vi.fn(async () => ({ ok: true, graph: { nodes: [node("hub", "hub", { channel: "blog" }), node("pre", "promo_pre", { channel: "linkedin" }), node("li", "spoke", { channel: "linkedin" })], edges: [] } })),
 }));
@@ -37,7 +37,8 @@ const { advanceRun } = await import("./advance");
 const { DRAFT_STEPS, releasePlan } = await import("./draftSteps");
 const { createRun, getRun, heldQuestionIds, readyToWrite, recentRuns } = await import("./runs");
 const { takeOver } = await import("./takeOver");
-const { getContentPlan, listContentPlans, updateContentPlan } = await import("@/lib/tenant/workspaceContent");
+const { getContentPlan, listContentPlans, setBlogOutline, updateContentPlan } = await import("@/lib/tenant/workspaceContent");
+const { BlogOutlineSchema } = await import("@/lib/types/contentPlan");
 const { forTenant } = await import("@/lib/tenant");
 const { nextArticleItems } = await import("@/lib/review/summary");
 const { isoWeek, runAutopilot } = await import("./tick");
@@ -102,6 +103,81 @@ describe("a Draft run", () => {
       ["li", "generated"],
     ]);
     expect(done!.graph.nodes.every((n) => !n.scheduledAt)).toBe(true);
+  });
+
+  describe("with an outline (CREATE_BLOG_OUTLINE_ENABLED)", () => {
+    const PLAN = "ap_aaaaaaaaaaaaaaaaaaaaaaaa";
+    const outline = (answer: string, by: "model" | "person" = "model") =>
+      BlogOutlineSchema.parse({ answer, format: "guide", sections: [{ heading: "One" }, { heading: "Two" }], by, at: "2026-11-18T12:30:00.000Z" });
+    const withOutline = (over: Record<string, unknown> = {}) => {
+      vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+      vi.stubEnv("CREATE_BLOG_OUTLINE_ENABLED", "true");
+      const s = setup();
+      const make = vi.fn(async (): Promise<ReturnType<typeof outline> | null> => outline("Made for the run."));
+      return { ...s, make, deps: { ...s.deps, outline: { canUse: async () => true, make, ...over } } };
+    };
+    const kept = async (db: FakeFirestore) => (await getContentPlan(A, "ws1", PLAN, db))!.blog!.outline;
+
+    it("plans the article in a step of its own, between What we've seen and writing", async () => {
+      const { deps, db, make } = withOutline();
+      const id = await draftRun(deps);
+      await step(id, deps);
+      expect(await step(id, deps)).toMatchObject({ step: "outline", askedIds: ["note_1"] });
+      expect(make).not.toHaveBeenCalled();
+      expect(await step(id, deps)).toMatchObject({ step: "write" });
+      expect(make).toHaveBeenCalledTimes(1);
+      expect((make.mock.calls[0] as unknown as [unknown, { timeoutMs: number }])[1].timeoutMs).toBeLessThanOrEqual(45_000);
+      expect((await kept(db))?.answer).toBe("Made for the run.");
+      expect(await step(id, deps)).toMatchObject({ step: "check" });
+    });
+
+    it("goes on to writing when the outline can't be made, and with nothing left on the brief", async () => {
+      for (const failing of [async () => null, async () => Promise.reject(new Error("down"))]) {
+        const { deps, db } = withOutline({ make: failing });
+        const id = await draftRun(deps);
+        await step(id, deps);
+        await step(id, deps);
+        expect(await step(id, deps)).toMatchObject({ step: "write", error: null });
+        expect(await kept(db)).toBeUndefined();
+      }
+    });
+
+    it("goes straight to writing with the switch off or for a brand not granted, as before", async () => {
+      const off = withOutline({ canUse: async () => false });
+      let id = await draftRun(off.deps);
+      await step(id, off.deps);
+      expect(await step(id, off.deps)).toMatchObject({ step: "write" });
+      const { deps } = withOutline();
+      vi.stubEnv("CREATE_BLOG_OUTLINE_ENABLED", "false");
+      id = await draftRun(deps);
+      await step(id, deps);
+      expect(await step(id, deps)).toMatchObject({ step: "write" });
+    });
+
+    it("makes the model's again when the run comes round with answers, and leaves a person's alone", async () => {
+      const { deps, db, make } = withOutline();
+      const id = await draftRun(deps);
+      await step(id, deps);
+      await setBlogOutline(A, "ws1", PLAN, outline("Before the answers."), db);
+      await forTenant(A, db).autopilotRuns.update(id, { step: "outline" });
+      await step(id, deps);
+      expect((await kept(db))?.answer).toBe("Made for the run.");
+      await setBlogOutline(A, "ws1", PLAN, outline("Ours.", "person"), db);
+      await forTenant(A, db).autopilotRuns.update(id, { step: "outline" });
+      expect(await step(id, deps)).toMatchObject({ step: "write" });
+      expect(make).toHaveBeenCalledTimes(1);
+      expect((await kept(db))?.answer).toBe("Ours.");
+    });
+
+    it("stops when a person took the article over", async () => {
+      const { deps, db, make } = withOutline();
+      const id = await draftRun(deps);
+      await step(id, deps);
+      await step(id, deps);
+      await updateContentPlan(A, "ws1", PLAN, { autopilot: null }, db);
+      expect(await step(id, deps)).toMatchObject({ step: "stopped", error: "taken_over" });
+      expect(make).not.toHaveBeenCalled();
+    });
   });
 
   it("puts competitors' questions in What buyers ask as asked, with their figures and words on the brief, so the figure check refuses them", async () => {
@@ -189,6 +265,45 @@ describe("a Draft run", () => {
     await step(failed, empty.deps);
     expect(await actions(empty.db)).toBeUndefined();
     vi.unstubAllEnvs();
+  });
+
+  it("counts the article alone when a post couldn't be written, and Review says how many weren't", async () => {
+    vi.stubEnv("USAGE_METER_ENABLED", "true");
+    vi.stubEnv("PLANS_ENABLED", "true");
+    vi.stubEnv("AI_CREDITS_ENABLED", "true");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const { meterMonth, usageMeterId } = await import("@/lib/plans/meter");
+    const { fillPlanNode } = await import("@/lib/content/create/fillPlan");
+    const { agentContentPlanItem } = await import("@/lib/review/summary");
+    const { deps } = setup();
+    const id = await draftRun(deps);
+    for (let i = 0; i < 4; i += 1) await step(id, deps);
+    // The teaser fails and says so; the post's call never comes back.
+    vi.mocked(fillPlanNode)
+      .mockImplementationOnce(async (ctx, { workspace, plan, nodeId }) => {
+        const nodes = plan.graph.nodes.map((n) => (n.id === nodeId ? { ...n, status: "error" as const, warnings: ["generation_failed"] } : n));
+        await updateContentPlan(ctx, workspace.id, plan.id, { graph: { ...plan.graph, nodes } }, deps.db);
+        return { ok: true, node: nodes.find((n) => n.id === nodeId)! } as never;
+      })
+      .mockRejectedValueOnce(new Error("down"));
+    expect(await step(id, deps)).toMatchObject({ step: "done" });
+    expect((await forTenant(A, deps.db).usageMeters.getById(usageMeterId("ten_A", meterMonth(new Date()))))?.actions).toEqual({ blog_article: 1 });
+    const plan = (await getContentPlan(A, "ws1", "ap_aaaaaaaaaaaaaaaaaaaaaaaa", deps.db))!;
+    expect(agentContentPlanItem({ id: "ws1", name: "Blog" }, plan)?.detail).toContain("2 posts weren't written: open it and press Generate on each");
+    vi.unstubAllEnvs();
+  });
+
+  it("gives each post its time from when it starts, with room for the model to finish", async () => {
+    const { fillPlanNode } = await import("@/lib/content/create/fillPlan");
+    const { deps } = setup();
+    const id = await draftRun(deps);
+    for (let i = 0; i < 4; i += 1) await step(id, deps);
+    vi.mocked(fillPlanNode).mockClear();
+    const before = Date.now();
+    await step(id, deps);
+    const deadlines = vi.mocked(fillPlanNode).mock.calls.map((c) => (c[2] as { deadlineMs: number }).deadlineMs);
+    expect(deadlines).toHaveLength(2);
+    for (const d of deadlines) expect(d - before).toBeGreaterThanOrEqual(35_000);
   });
 
   it("stops when a person takes over, and when the article was approved meanwhile", async () => {

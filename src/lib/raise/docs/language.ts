@@ -116,9 +116,13 @@ export function moneyInLanguage(n: number, currency: Currency, lang: string): st
   return new Intl.NumberFormat(lang, { style: "currency", currency, maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
 }
 
-/** A whole percent: "+18 %" for a change (signed), "41 %" for a share. */
+/** A share as decks show it, in any language: whole, or with one decimal under 10%, where a rounded one would say something else (3.1% isn't 3%, nor 0.4% nothing). */
+export const shareShown = (v: number): number => (Math.abs(v) < 10 ? Math.round(v * 10) / 10 : Math.round(v));
+
+/** A percent: "+18 %" for a change (signed, always whole), "41 %" or "3,1 %" for a share. */
 export function percentInLanguage(v: number, lang: string, signed: boolean): string {
-  return new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: 0, ...(signed ? { signDisplay: "exceptZero" as const } : {}) }).format(Math.round(v) / 100);
+  const shown = signed ? Math.round(v) : shareShown(v);
+  return new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: signed ? 0 : 1, ...(signed ? { signDisplay: "exceptZero" as const } : {}) }).format(shown / 100);
 }
 
 /** The language's word for a month or a year, after an amount: "14 200 £/mois". */

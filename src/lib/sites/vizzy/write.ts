@@ -4,6 +4,7 @@ import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { NO_DASHES } from "@/lib/content/writingRules";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { learnedFor } from "@/lib/loops/read";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { aiUsage } from "@/lib/plans/meter";
@@ -139,16 +140,19 @@ export async function writeIdeaPage(ctx: TenantContext, input: WriteInput, deps:
   const check = deps.check ?? ((d: PageDraft, c: Campaign, t: Tenant | null) => runPageChecks(ctx, d, c, t, { db: deps.db }));
   const pageDeps = { db: deps.db, tenant: sources.tenant, check, ...(deps.nowMs !== undefined ? { nowMs: deps.nowMs } : {}) };
 
+  // The three looks dealt for the page, beside the one it is written in.
+  const chosen = isPicksKeptEnabled() ? { lookChosen: { offered: plan.looks.map((l) => l.key), used: input.look } } : {};
+
   let saved: SitePage | null;
   let checks: PageCheck[];
   if (!page) {
-    const made = await makeSitePage(ctx, input.campaignId, { ...pageDeps, vizzy: { draft, by: "vizzy" } });
+    const made = await makeSitePage(ctx, input.campaignId, { ...pageDeps, vizzy: { draft, by: "vizzy", ...chosen } });
     // Someone made the page while Vizzy wrote: their draft stays.
     if (!made.ok) return made.error === "page_exists" ? { ok: false, status: 409, error: "draft_changed" } : made;
     saved = made.value;
     checks = made.value.draftChecks;
   } else {
-    const r = await saveSitePageDraft(ctx, input.campaignId, draft, { ...pageDeps, expectUpdatedAt: page.updatedAt, by: "vizzy" });
+    const r = await saveSitePageDraft(ctx, input.campaignId, draft, { ...pageDeps, expectUpdatedAt: page.updatedAt, by: "vizzy", ...chosen });
     if (!r.ok) return r;
     checks = r.value.draftChecks;
     saved = await getSitePage(ctx, input.campaignId, deps);

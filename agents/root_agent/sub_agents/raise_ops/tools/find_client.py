@@ -1,0 +1,65 @@
+"""Pure, ADK-free client logic for Raise Ops' find_investors (ADR-0051).
+
+Lives apart from raise_tools.py (which imports ADK's ToolContext at runtime) so it stays
+unit-testable without ADK. The HTTP call is raise_client's `_request`, so tests monkeypatch that.
+
+Filters go as words and the app matches them to the connected tool's own choices, turning down one
+it doesn't know before any search. A card is made from firms named by domain only: the app takes
+their details from the tool's own answer. Vizzy never adds a firm.
+"""
+
+from __future__ import annotations
+
+from . import raise_client as _raise
+
+FIND_PATH = "/api/agent/raise/investors"
+FIRMS_MAX = 50
+
+OFF = "Finding investors isn't on for this chat: no tool that finds investors is connected, or it isn't switched on here."
+_ERRORS = {
+    "unavailable": "Finding investors isn't switched on here.",
+    "http_404": "Finding investors isn't switched on here.",
+    "canvas_auth_unconfigured": "Finding investors from chat isn't set up in this environment yet.",
+    "unauthorized": "My session to the app expired. Please send your message again.",
+    "invalid_input": "That wasn't quite right",
+}
+_FAILED = "I couldn't search just now. Please try again, or use Find investors on the board."
+
+
+def _payload(stage: str, sector: str, place: str, closed_within_months: int, add: "list | None", tool: str) -> dict:
+    out: dict = {}
+    for key, value in (("stage", stage), ("sector", sector), ("place", place), ("tool", tool)):
+        if (value or "").strip():
+            out[key] = value.strip()
+    if closed_within_months and int(closed_within_months) > 0:
+        out["closedMonths"] = int(closed_within_months)
+    firms = list(dict.fromkeys(str(d).strip() for d in (add or []) if str(d or "").strip()))[:FIRMS_MAX]
+    if firms:
+        out["add"] = firms
+    return out
+
+
+def find(state: "dict | None", stage: str = "", sector: str = "", place: str = "", closed_within_months: int = 0, add: "list | None" = None, tool: str = "") -> dict:
+    """One search, or with `add` one card from the firms named. Never raises."""
+    got = _raise._base_and_token(state)
+    if isinstance(got, dict):
+        return {"status": "unavailable", "message": "Finding investors isn't available in this session yet."}
+    base, token = got
+    status_code, body_text = _raise._request("POST", base + FIND_PATH, token, _payload(stage, sector, place, closed_within_months, add, tool))
+    body = _raise._json(body_text)
+    if 200 <= status_code < 300 and body.get("ok"):
+        out = {k: v for k, v in body.items() if k not in ("ok", "summary", "id")}
+        if body.get("status") == "ready":
+            out["message"] = " ".join(s for s in (body.get("summary"), body.get("gone")) if s)
+        return out
+    # The app's own words, such as why the tool refused; ours for the gate's codes.
+    said = body.get("message")
+    if isinstance(said, str) and said.strip():
+        out = {"status": "error", "code": body.get("error") or f"http_{status_code}", "message": said}
+        if isinstance(body.get("choices"), list) and body["choices"]:
+            out["choices"] = body["choices"]
+        return out
+    result = _raise.error_result(status_code, body, _ERRORS)
+    if result["code"] not in _ERRORS:
+        result["message"] = _FAILED
+    return result

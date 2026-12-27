@@ -9,6 +9,7 @@ import { assembleBrandContext, resolveBrandVoiceText } from "@/lib/content/creat
 import { applyGeneratedImage, draftHasImageRef } from "@/lib/content/create/ebookOps";
 import { DEFAULT_EBOOK_IMAGE_STYLE, EBOOK_IMAGE_STYLE_IDS } from "@/lib/content/create/ebook";
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
+import { keepStylePick, type StyleUsed } from "@/lib/content/imageStyle/picks";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
 import { IMAGE_MODEL_SLUGS } from "@/lib/content/create/imageModels";
@@ -46,6 +47,8 @@ const BodySchema = z.object({
   style: z.enum(EBOOK_IMAGE_STYLE_IDS).optional(),
   /** This image's own style: a style id, an old preset id, or "brand". */
   styleId: z.string().min(1).max(40).optional(),
+  /** A person picked that style in the menu for this image, rather than it opening there. */
+  stylePicked: z.boolean().optional(),
   mode: z.enum(["create", "edit"]).default("create"),
   instruction: z.string().max(1000).optional(),
   /** Brand-style loop override (default true = apply learned style + references). */
@@ -136,8 +139,16 @@ export async function POST(req: Request, { params }: RouteParams) {
   // A report cover: drawn, not painted, at 4:5, in the brand's style (this cover's own pick,
   // else the brand's eBook style, else its default).
   if (target.kind === "cover" && mode === "create" && parsed.data.format === "report_cover") {
-    const own = parsed.data.styleId && imageStyleById(parsed.data.styleId) ? parsed.data.styleId : null;
-    const skin = own ?? tenant?.imageStyle?.channels?.ebook ?? tenant?.imageStyle?.defaultStyleId ?? "headline_card";
+    const own = (parsed.data.styleId && imageStyleById(parsed.data.styleId)?.id) || null;
+    const ofChannel = tenant?.imageStyle?.channels?.ebook;
+    const offered = ofChannel ?? tenant?.imageStyle?.defaultStyleId ?? "headline_card";
+    const skin = own ?? offered;
+    // What is kept (Work task 54) names the style the cover is drawn in. `choice` names a painted
+    // one in place of a drawn one, as every other eBook picture is painted.
+    const drawnIn: StyleUsed = {
+      resolved: { engine: "template", id: skin },
+      chosen: { by: own ? "person" : ofChannel ? "channel" : tenant?.imageStyle?.defaultStyleId ? "default" : "fallback", offered },
+    };
     const fi = parsed.data.formatInputs ?? {};
     const inputs = { ...fi, title: fi.title || ebook.title, subtitle: fi.subtitle || ebook.subtitle || "" };
     const drawn = await renderStyleImage({ ctx, tenant, template: "report_cover", size: "portrait", headline: inputs.title, formatInputs: inputs, skin, eyebrow: "eBook" });
@@ -160,6 +171,7 @@ export async function POST(req: Request, { params }: RouteParams) {
         aspect: "4:5",
         style: `report_cover:${skin}`,
         source: { planId, nodeId: null },
+        styleChosen: drawnIn.chosen,
         parentAssetId: null,
         byteSize: drawn.png.length,
       },
@@ -186,6 +198,7 @@ export async function POST(req: Request, { params }: RouteParams) {
     }
     await countMade(ctx, "ebook_image", made, { type: "image_asset" });
     await recordRemake(ctx, remake, assetId);
+    await keepStylePick(ctx, { surface: "ebook", piece: [planId, "cover"], picked: parsed.data.stylePicked === true }, drawnIn);
     return NextResponse.json({ ebook: savedCover, imageAssetRef: coverRef });
   }
 
@@ -215,6 +228,8 @@ export async function POST(req: Request, { params }: RouteParams) {
     region: ctx.region,
     planId,
     chapterId: target.kind === "cover" ? undefined : target.chapterId,
+    // An edit keeps the image's look: nobody chose a style for it.
+    ...(edit ? {} : { styleChosen: choice.chosen }),
     useBrandStyle,
     imageModel: parsed.data.model ? resolveImageModel(parsed.data.model) : undefined,
     // Best-of-N is reserved for the hero surface (cover) to bound cost on long eBooks.
@@ -279,5 +294,10 @@ export async function POST(req: Request, { params }: RouteParams) {
   }
   await countMade(ctx, "ebook_image", result.made ?? learned.stamp, { type: "image_asset" });
   await recordRemake(ctx, remake, assetId);
+  // The style it was made in beside the brand's own, by its slot (PICKS_KEPT_ENABLED; soft). An edit chose none.
+  if (!edit) {
+    const slot = target.kind === "cover" ? "cover" : target.kind === "slot" ? target.slotId : (saved.chapters.flatMap((c) => c.images).find((i) => i.imageAssetRef === ref)?.id ?? ref);
+    await keepStylePick(ctx, { surface: "ebook", piece: [planId, slot], picked: parsed.data.stylePicked === true }, choice);
+  }
   return NextResponse.json({ ebook: saved, imageAssetRef: ref });
 }

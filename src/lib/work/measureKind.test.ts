@@ -35,7 +35,7 @@ describe("the suggested kind of win", () => {
     expect(kind({ title: "Market stall on Saturdays", oneBrand: true })).toBe("moves");
     // A whole business task in a multi brand organisation that serves an idea under Connected to.
     const served = suggestMeasureKind({ title: "Plan the spring stall", brandId: null, ideaId: null, oneBrand: false, typedLinks: [{ kind: "idea", brandId: "b1", ideaId: "i1" }], ideaWords: true });
-    expect(served).toEqual({ kind: "moves", reason: "It serves an idea, so the win is a number that moves for it." });
+    expect(served).toEqual({ kind: "moves", rule: "idea", reason: "It serves an idea, so the win is a number that moves for it." });
   });
 
   it("takes the first match: Done is the win, then Runs better, then Used, then Moves a number", () => {
@@ -66,5 +66,7 @@ describe("the suggested kind of win", () => {
       expect(ProposedKindSchema.safeParse(p).success).toBe(true);
     }
     expect(proposedByRule({ title: "Saturday stall" })).toBeNull();
+    // Each names the rule that matched (Work task 54): the first two stages, then legal, runs, switch, idea twice and brand.
+    expect(inputs.map((i) => proposedByRule(i)!.rule)).toEqual(["set_up", "billing_tax", "legal", "runs", "switch", "idea", "idea", "brand"]);
   });
 });

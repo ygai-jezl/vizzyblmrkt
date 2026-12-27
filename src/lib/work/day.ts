@@ -1,6 +1,6 @@
 import { addDaysToKey } from "@/lib/lifecycle/sendWindow";
 import { dayIn } from "./schedule";
-import type { EntryState, WorkLink, WorkLogRow, WorkLogRowOf, WorkWho } from "./types";
+import type { EntryShip, EntryState, WorkLink, WorkLogRow, WorkLogRowOf, WorkWho } from "./types";
 
 /**
  * A day of the Log (ADR-0020, plan decision 4): stored entries, derived day. Nothing here is a
@@ -53,6 +53,8 @@ export interface InFlight {
   longer: boolean;
   /** The coding session the newest entry is from (K's Work slice), or null for a typed workstream. */
   sessionId: string | null;
+  /** The step the newest entry took towards the people who use the work, when it says one (WORK_SHIP_PATH_ENABLED). */
+  ship?: EntryShip;
 }
 
 export interface MovedTask {
@@ -125,6 +127,7 @@ export function inFlightOn(rows: readonly WorkLogRow[], day: string, timeZone: s
       dayN: daysBetween(since, day) + 1,
       longer,
       sessionId: newest.sessionId ?? null,
+      ...(newest.ship ? { ship: newest.ship } : {}),
     });
   }
   return out.sort((a, b) => b.at.localeCompare(a.at) || a.workstream.localeCompare(b.workstream));

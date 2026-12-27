@@ -7,6 +7,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isAgentActionId, type AgentAction } from "@/lib/types/agentAction";
 import { logDraftOf, WORK_LOG_DRAFT_ACTION } from "@/lib/work/draft";
 import { isWorkDraftLearningOn } from "@/lib/work/flags";
+import { seenByWholeBrand } from "@/lib/work/scope";
 import { suggestionOf, WORK_SUGGEST_ACTION } from "@/lib/work/suggestion";
 import { LOOP_RULES, WORK_SCOPES, type WorkScope } from "../registry";
 import { articleNames, articleNamesSomeone, changedPassages, shownArticle, type ArticleNames } from "./articleText";
@@ -22,10 +23,13 @@ import type { EditEvidence, EditLoop, EditPair, PreparedPairs } from "./types";
  * person kept: a task's title and description from its suggestion and its result (the task as
  * added), a note's workstream and note from its draft and its result (the note as saved). Only
  * Vizzy's: a coding agent's suggestion or a weekly retro card never teaches it, and a kind of win,
- * a stage or a link a person picked is a pick, not words. Only the passages that changed reach the
- * model, cleaned as an article's are (./articleText.ts): the brand map's names stay, and every other
- * name, contact and figure goes. A current teammate's name goes as [person] however it is written,
- * as the brand's team is read for each learn. Server only.
+ * a stage or a link a person picked is a pick, not words. Only what everyone in the brand sees
+ * teaches it, as every member reads the rules: the draft was for them, and so is the task or the
+ * Log's line it became, as Work has it at each learn. So a task since moved to the whole business in
+ * an organisation with several brands, or deleted, teaches nothing more. Only the passages that
+ * changed reach the model, cleaned as an article's are (./articleText.ts): the brand map's names
+ * stay, and every other name, contact and figure goes. A current teammate's name goes as [person]
+ * however it is written, as the brand's team is read for each learn. Server only.
  */
 
 const ACTION_OF: Record<WorkScope, string> = { work_task: WORK_SUGGEST_ACTION, work_log: WORK_LOG_DRAFT_ACTION };
@@ -39,8 +43,14 @@ export interface WorkPair extends EditPair {
   /** What Vizzy wrote and what the person kept, one part to a paragraph. */
   original: string;
   final: string;
+  /** The brand Vizzy's draft was for; null for the whole business. */
+  draftedFor: string | null;
+  /** The task it became, or the Log's line, by its id. */
+  keptAs: string;
   wordsChanged: number;
 }
+
+type Sides = Pick<WorkPair, "original" | "final" | "draftedFor" | "keptAs">;
 
 /** The parts of a task or a note, one to a paragraph, empty ones left out. Pure. */
 const paragraphs = (...parts: ReadonlyArray<unknown>): string =>
@@ -50,19 +60,20 @@ const paragraphs = (...parts: ReadonlyArray<unknown>): string =>
     .join("\n\n");
 
 /** A suggestion's words as Vizzy wrote them and as the task was added, or null. */
-function taskSides(a: AgentAction): { original: string; final: string } | null {
+function taskSides(a: AgentAction): Sides | null {
   const suggested = suggestionOf(a);
-  const added = (a.result as { task?: { title?: unknown; description?: unknown } } | null)?.task;
-  if (!suggested || !added || typeof added.title !== "string") return null;
-  return { original: paragraphs(suggested.title, suggested.description), final: paragraphs(added.title, added.description) };
+  const added = (a.result as { task?: { id?: unknown; title?: unknown; description?: unknown } } | null)?.task;
+  if (!suggested || typeof added?.id !== "string" || typeof added.title !== "string") return null;
+  return { original: paragraphs(suggested.title, suggested.description), final: paragraphs(added.title, added.description), draftedFor: suggested.brandId, keptAs: added.id };
 }
 
 /** A Log draft's words as Vizzy wrote them and as the note was saved, or null (a note saved before saves kept its words). */
-function noteSides(a: AgentAction): { original: string; final: string } | null {
+function noteSides(a: AgentAction): Sides | null {
   const drafted = logDraftOf(a);
-  const saved = (a.result as { entry?: { workstream?: unknown; note?: unknown } } | null)?.entry;
-  if (!drafted || !saved || typeof saved.workstream !== "string") return null;
-  return { original: paragraphs(drafted.workstream, drafted.note), final: paragraphs(saved.workstream, saved.note) };
+  const result = a.result as { logId?: unknown; entry?: { workstream?: unknown; note?: unknown } } | null;
+  const saved = result?.entry;
+  if (!drafted || typeof result?.logId !== "string" || typeof saved?.workstream !== "string") return null;
+  return { original: paragraphs(drafted.workstream, drafted.note), final: paragraphs(saved.workstream, saved.note), draftedFor: drafted.brandId, keptAs: result.logId };
 }
 
 /** Vizzy's draft of the scope's kind that a person added or saved, as a pair, or null. */
@@ -73,12 +84,27 @@ export function workPairOf(a: AgentAction | null, scope: WorkScope): WorkPair | 
   return { id: a.id, at: a.actedAt, scope, by: a.actedBy?.id ?? null, ...sides, wordsChanged: changedWords(sides.original, sides.final) };
 }
 
-const changed = (p: WorkPair | null): p is WorkPair => p !== null && p.wordsChanged > 0;
+/**
+ * Which pairs teach this brand: the ones a person changed, where everyone in the brand sees what the
+ * draft was for (`may`, read from the draft alone) and the task or the Log's line it became (`teach`,
+ * as Work has it now). A failed read throws, so the learner tries again.
+ */
+async function teachersFor(ctx: TenantContext, db?: FirestoreLike) {
+  const seen = await seenByWholeBrand(ctx, db ? { controlDb: db, regionDb: () => db } : {});
+  const may = (p: WorkPair | null): p is WorkPair => p !== null && p.wordsChanged > 0 && seen.sees(p.draftedFor);
+  const teach = async (pairs: ReadonlyArray<WorkPair | null>): Promise<WorkPair[]> => {
+    const drafted = pairs.filter(may);
+    const became = await Promise.all(drafted.map((p) => (p.scope === "work_task" ? seen.task(p.keptAs) : seen.logRow(p.keptAs))));
+    return drafted.filter((_, i) => became[i] !== null);
+  };
+  return { may, teach };
+}
 
 /** Vizzy's drafts of one scope a person changed, newest first, past the ones others wrote. */
 async function readChanged(ctx: TenantContext, scope: WorkScope, db?: FirestoreLike): Promise<WorkPair[]> {
-  const { rows } = await listRecentAgentActionsKept(ctx, { action: ACTION_OF[scope], state: "acted", limit: PAIRS_READ_MAX, keep: (a) => changed(workPairOf(a, scope)), ...(db ? { db } : {}) });
-  return rows.map((a) => workPairOf(a, scope)).filter(changed);
+  const { may, teach } = await teachersFor(ctx, db);
+  const { rows } = await listRecentAgentActionsKept(ctx, { action: ACTION_OF[scope], state: "acted", limit: PAIRS_READ_MAX, keep: (a) => may(workPairOf(a, scope)), ...(db ? { db } : {}) });
+  return teach(rows.map((a) => workPairOf(a, scope)));
 }
 
 /** The most team members whose names one learn reads, as teamMembersNow reads at most 100; the drafts' own people come first. */
@@ -112,14 +138,14 @@ async function prepare(ctx: TenantContext, pairs: readonly WorkPair[], db?: Fire
   return { kept: [...pairs], shown, namesSomeone: (text) => articleNamesSomeone(text, names) };
 }
 
-/** Each id must be this brand's draft by Vizzy of the scope's kind that a person changed; then no learning may name a name the drafts hold. */
+/** Each id must be this brand's draft by Vizzy of the scope's kind that a person changed, about what everyone in the brand sees; then no learning may name a name the drafts hold. */
 async function readEvidence(ctx: TenantContext, scope: string, ids: readonly string[], db?: FirestoreLike): Promise<EditEvidence | { code: string }> {
   if (!isWorkScope(scope) || ids.some((id) => !isAgentActionId(id))) return { code: "evidence" };
   // getAgentAction reads through forTenant: another brand's id reads as missing. A failed read
   // throws, so the writer counts an error the learner tries again, never a refusal it remembers.
-  const pairs = (await Promise.all(ids.map((id) => getAgentAction(ctx, id as AgentAction["id"], { db })))).map((a) => workPairOf(a, scope));
-  if (!pairs.every(changed)) return { code: "evidence" };
-  const evidence = pairs as WorkPair[];
+  const [{ teach }, rows] = await Promise.all([teachersFor(ctx, db), Promise.all(ids.map((id) => getAgentAction(ctx, id as AgentAction["id"], { db })))]);
+  const evidence = await teach(rows.map((a) => workPairOf(a, scope)));
+  if (evidence.length !== ids.length) return { code: "evidence" };
   const names = await namesFor(ctx, evidence, db);
   const newestAt = evidence.reduce<string | null>((n, e) => (!n || e.at > n ? e.at : n), null);
   return { changed: evidence.length, newestAt, namesSomeone: (text) => articleNamesSomeone(text, names) };

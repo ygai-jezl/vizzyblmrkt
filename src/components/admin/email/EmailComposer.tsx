@@ -33,6 +33,8 @@ export interface EmailComposerProps {
   performanceHint?: string;
   /** Names this email's unsaved Edit mode text in the browser's session (the broadcast or node). */
   draftKey?: string;
+  /** Which of the launch's emails this is: the broadcast, the journey step or the A/B variant. */
+  emailId?: string;
 }
 
 /** A broadcast's body may be this long (the broadcasts API's limit). */
@@ -45,6 +47,7 @@ export function EmailComposer({
   onChange,
   performanceHint,
   draftKey,
+  emailId,
 }: EmailComposerProps) {
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [editMode, setEditMode] = useState(false);
@@ -162,6 +165,7 @@ export function EmailComposer({
 
       <CreativeDirectorPanel
         campaignId={campaignId}
+        emailId={emailId}
         performanceHint={performanceHint}
         onApplyVariant={applyVariant}
         onApplyImage={applyImage}

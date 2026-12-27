@@ -462,6 +462,32 @@ describe("Connect for, for an owner of the brand's organisation (Connectors 3)",
   });
 });
 
+describe("a pasted token that names its own account", () => {
+  /** Cloudflare's Listing with only its secret field, as a key that belongs to one account. */
+  const KEY = {
+    ...CF,
+    connect: CF.connect.map((c) => (c.method === "token_fields" ? { ...c, account: undefined, pick: undefined, fields: c.fields.filter((f) => f.secret) } : c)),
+  };
+
+  it("shows the key form: one field, Connect at once, and the account it will name", () => {
+    const out = html({ listing: KEY });
+    const text = textOf(out);
+    expect(text).toContain(LISTING_COPY.keyTitle);
+    expect(text).toContain(LISTING_COPY.keyCheck);
+    expect(text).not.toContain(LISTING_COPY.tokenTitle);
+    expect(out.match(/<input\b/g)).toHaveLength(1);
+    expect(out).toMatch(/<button type="submit"[^>]*>Connect<\/button>/);
+    expect(youNeedOf(KEY)).toBe("A Cloudflare account that can make API keys, and a key with these permissions: Zone Read, Zone Analytics Read and Account Analytics Read.");
+  });
+
+  it("reconnects in place, as an MCP server's key does", () => {
+    const broken = connectionView({ health: { state: "broken", lastOkAt: null, lastCheckedAt: null, message: "x", pausedUntil: null } });
+    const text = textOf(html({ listing: KEY, connections: [broken], replace: broken }));
+    expect(text).toContain(LISTING_COPY.keyReconnect);
+    expect(text).not.toContain(LISTING_COPY.tokenReconnect);
+  });
+});
+
 describe("the Vizzybl Listing, an MCP server's key (ADR-0019)", () => {
   const VZ = listingFor("vizzybl", ["mcp"]);
 

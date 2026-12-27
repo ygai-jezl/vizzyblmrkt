@@ -22,7 +22,7 @@ import type { PasteDeps } from "./batch";
 import { fillable } from "./columns";
 import { missingOptions, partsOf, storedValue, type PlanItem } from "./keep";
 import { KeepProposalSchema, type KeepStoredRow } from "./keepBatch";
-import { followInPastedLists } from "./review";
+import { cardVia, followInPastedLists } from "./review";
 import { boardFillOf, boardValues } from "./board";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 
@@ -267,6 +267,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   const nowIso = new Date(nowMs).toISOString();
   const actor = actorOf(ctx);
   const by = { type: "member" as const, id: userId };
+  const via = cardVia(a);
 
   // 1 and 2: the fields, one settings change per list, checked before anything is written.
   const lists = { person: await readFieldList(ctx, "person", deps.db), company: await readFieldList(ctx, "company", deps.db) };
@@ -300,7 +301,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     const made = p.fieldsMade ? `${p.fieldsMade} ${p.fieldsMade === 1 ? "field" : "fields"}` : null;
     const opts = p.optionsAdded ? `${p.optionsAdded} ${p.optionsAdded === 1 ? "option" : "options"}` : null;
     const what = [made, opts].filter(Boolean).join(" and ");
-    return [{ subject: FIELD_LIST_SUBJECT[o], baseRev: lists[o].rev, value: { items: p.items }, by: actor, source: "import" as const, message: `${what} from a pasted list (${source})`.slice(0, 200), nowIso }];
+    return [{ subject: FIELD_LIST_SUBJECT[o], baseRev: lists[o].rev, value: { items: p.items }, by: actor, source: "import" as const, message: (via === "tool" ? `${what} from ${source}` : `${what} from a pasted list (${source})`).slice(0, 200), nowIso }];
   });
   if (changes.length) {
     const r = await commitSettingsChanges(ctx, changes, deps.db);
@@ -338,7 +339,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     if ((await repo.contacts.find({ where: [["linkedin", "==", profile.url]], limit: 1 })).length) return;
     await repo.contacts.update(personId, { linkedin: profile.url, searchTokens: buildSearchTokens([...(held.searchTokens ?? []), profile.handle]), updatedAt: nowIso });
   }
-  const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via: "paste", source };
+  const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via, source };
   const counts = { added: { people: 0, companies: 0 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 };
   const filled = { people: 0, companies: 0, values: 0 };
   let joined = 0;
@@ -352,7 +353,15 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     const { values, dropped } = valuesFor(i, "company", fieldOf, items, cells);
     notKept += dropped;
     const existing = await repo.companies.getById(companyId);
-    if (existing && !madeFromPaste(existing, source)) {
+    let mine = !!existing && madeFromPaste(existing, source);
+    if (existing && mine && via === "tool") {
+      // Two cards from one tool on one day share a source, so that alone doesn't say this card made
+      // it. It did only if a stopped add left the company without its row, which is written now, at
+      // the company's own time (the row's key is the first attempt's, so it is never written twice).
+      const wrote = await appendEvents(ctx, [recordCreatedEvent({ subject: { type: "company", id: companyId }, personId: null, via, source, agentActionId: a.id, actor, at: existing.createdAt })], { db: deps.db, nowIso }).catch(() => null);
+      mine = !!wrote?.written.length;
+    }
+    if (existing && !mine) {
       const fill = onlyEmpty(values, existing.fields as Record<string, unknown> | undefined);
       counts.already.companies += 1;
       recordIds.company.add(companyId);
@@ -389,7 +398,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         throw err;
       }
       await twice(() =>
-        appendEvents(ctx, [recordCreatedEvent({ subject: { type: "company", id: companyId }, personId: null, via: "paste", source, agentActionId: a.id, actor, at: nowIso })], { db: deps.db, nowIso }),
+        appendEvents(ctx, [recordCreatedEvent({ subject: { type: "company", id: companyId }, personId: null, via, source, agentActionId: a.id, actor, at: nowIso })], { db: deps.db, nowIso }),
       ).catch((err) => console.warn(`[paste] company row failed tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`));
     }
     counts.added.companies += 1;

@@ -15,6 +15,7 @@ import {
 } from "@/lib/content/create/imageModels";
 import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
+import { useStylePick } from "@/components/admin/imageStyle/useStylePick";
 import { FormatFields } from "@/components/admin/imageStyle/FormatFields";
 import type { FormatInputs } from "@/lib/types/imageStyle";
 
@@ -64,7 +65,7 @@ export function EbookImageComposer({
   const [brief, setBrief] = useState(seedBrief);
   const [aspect, setAspect] = useState<EbookAspect>(seedAspect);
   // This image's own style pick, null = the brand's.
-  const [styleId, setStyleId] = useState<string | null>(seedStyleId);
+  const { styleId, stylePicked, pickStyle } = useStylePick(seedStyleId);
   // Per-generation image model (defaults to this surface's current model — full).
   const [model, setModel] = useState<ImageModelSlug>(DEFAULT_IMAGE_MODEL_SLUG.ebook);
   const [pickKind, setPickKind] = useState<"cover" | "new">(chapters.length ? "new" : "cover");
@@ -95,6 +96,7 @@ export function EbookImageComposer({
           target: effectiveTarget,
           aspect,
           styleId: styleId ?? "brand",
+          ...(stylePicked ? { stylePicked } : {}),
           model: imageModelOverride(model, "ebook"),
           ...payload,
         }),
@@ -217,7 +219,7 @@ export function EbookImageComposer({
           <ImageStylePicker
             surface="ebook"
             value={styleId}
-            onChange={setStyleId}
+            onChange={pickStyle}
             legacy={EBOOK_IMAGE_STYLES.map((s) => ({ id: s.id, label: s.label }))}
             disabled={busy}
             selectClassName="rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"

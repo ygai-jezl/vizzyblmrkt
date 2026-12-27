@@ -1,12 +1,14 @@
-import { numbersIn } from "@/lib/raise/docs/checks";
+import { mixedTools, numbersIn } from "@/lib/raise/docs/checks";
 import { isRaiseMoreCurrenciesEnabled } from "@/lib/raise/docs/flags";
+import { CHECK_WORDS as DECK_CHECK_WORDS } from "@/lib/raise/docs/words";
 import { UPDATE_SECTIONS, type RaiseUpdate } from "./types";
 import { CHECK_WORDS } from "./words";
 
 /**
  * An update's checks, pure and client safe, so the page, the send route and Vizzy agree. A block
  * stops Send: an offer or terms, nothing to say, no subject, no privacy policy, nobody confirmed
- * or no list. A warning only says something to look at: a typed number over 30 days old.
+ * or no list. A warning only says something to look at: a typed number over 30 days old, or
+ * subscription numbers from two tools.
  */
 
 /**
@@ -93,6 +95,8 @@ export function updateChecks(u: RaiseUpdate, send: SendState | null, now: Date =
   if (!said) blocks.push(CHECK_WORDS.empty);
   for (const n of u.numbers) if (n.block.value === null) blocks.push(CHECK_WORDS.noValue(n.block.name));
   if (u.numbers.length && u.numbers.every((n) => n.block.value !== null)) passes.push(CHECK_WORDS.everyNumberLabelled);
+  const tools = mixedTools(u.numbers.map((n) => n.block));
+  if (tools.length) warnings.push(DECK_CHECK_WORDS.two_tools(tools));
   for (const line of figuresIn(u)) warnings.push(CHECK_WORDS.figure(line.length > 120 ? `${line.slice(0, 117)}...` : line));
   for (const n of u.numbers) {
     if (n.block.source.kind !== "typed") continue;

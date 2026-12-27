@@ -5,7 +5,7 @@ import { isOneNewsletterEnabled } from "./flags";
 import { getNewsletter, type ApiResult, type NewsletterApiDeps, type NewsletterView } from "./adminApi";
 import { reachOf } from "./form";
 import { loadThisWeek } from "./thisWeek";
-import { SECTION_WORDS, issueSendError } from "./words";
+import { GENERATE_AGAIN_NOTE, SECTION_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
 
 /**
  * Vizzy's get_newsletter (Work task 57), behind /api/agent/newsletter: the brand's one newsletter,
@@ -20,6 +20,7 @@ export const AGENT_WORDS = {
   none: "This brand has no newsletter yet. A person makes it once on Content, then ticks who gets it in its Settings.",
   copies: "Someone on two lists gets one copy. People who asked to stop never get it.",
   readOnly: "Read only. People write, send and schedule issues on This week; the newsletter's Settings change who gets it and what goes in.",
+  sections: "These are the sections switched on in Settings. One with nothing new to show is left out when an issue is written: what this week's issue holds is in thisWeek.issue.",
 } as const;
 
 /** The switch, the chat's signed token, then the brand's rate limit. The brand comes from the token only. */
@@ -61,6 +62,7 @@ export async function agentNewsletter(ctx: TenantContext, deps: NewsletterApiDep
       note: AGENT_WORDS.copies,
     },
     sections: nl.settings.sections.map((s) => ({ kind: s.kind, label: SECTION_WORDS[s.kind].label, on: s.on })),
+    sectionsNote: AGENT_WORDS.sections,
     whatsNew: {
       heading: nl.settings.whatsNew.heading,
       products: view.products.map((p) => ({ id: p.id, name: p.name, ticked: nl.settings.whatsNew.productIds.includes(p.id), whatsNewOn: p.whatsNewOn })),
@@ -70,7 +72,13 @@ export async function agentNewsletter(ctx: TenantContext, deps: NewsletterApiDep
           week: week.weekLabel,
           planId: week.planId,
           url: week.href,
-          issue: week.issue.kind === "written" ? { state: "written", subject: week.issue.subject, snippet: week.issue.snippet } : { state: week.issue.kind },
+          issue: {
+            state: week.issue.kind,
+            ...(week.issue.kind === "written" ? { subject: week.issue.subject, snippet: week.issue.snippet, holds: week.chips } : {}),
+            leftOut: week.leftOut,
+            ...(week.leftOut.length ? { leftOutNote: GENERATE_AGAIN_NOTE } : {}),
+            ...(week.clippings ? { openingFrom: THIS_WEEK_WORDS.clippings(week.clippings.count, week.clippings.firstIssue, week.clippings.hasBrief) } : {}),
+          },
           send: week.broadcast
             ? {
                 status: week.broadcast.status,

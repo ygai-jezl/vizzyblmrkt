@@ -24,9 +24,9 @@ describe("plan change previews", () => {
     expect(lost).toEqual(expect.arrayContaining(["next_up", "competitors"]));
     // Every metered feature but Talk with Vizzy by voice, which every plan includes, the four
     // checked with AI credits, which no plan takes while those are off, and Publishers and Publisher
-    // articles, listed only while their switches are on (off, a move reads as it did before them).
+    // articles, and hosting pages, listed only while their switches are on (off, a move reads as it did before them).
     const checked = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"];
-    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && f !== "brand_skills" && f !== "publishers" && f !== "publisher_articles" && !checked.includes(f)).sort());
+    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && f !== "brand_skills" && f !== "publishers" && f !== "publisher_articles" && f !== "site_hosting" && !checked.includes(f)).sort());
     // With AI credits on, Free also leaves out company lookups and learning an app again.
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.stubEnv("PLANS_ENABLED", "true");
@@ -58,7 +58,7 @@ describe("plan change previews", () => {
 
   it("lists what Pro to Ultra gains as wider, the autopilot with the Next up it needs", () => {
     const c = accessChanges(brand({ orgPlan: "pro" }), "ultra");
-    expect(c.features.filter((f) => f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "room_chat", "site_build", "translations"]);
+    expect(c.features.filter((f) => f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_outline", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "room_chat", "site_build", "translations"]);
     expect(c.features.every((f) => !f.before && f.hidden === undefined)).toBe(true);
     // Pro caps web searches for research; Ultra sets no caps, so this copy's applies.
     expect(c.caps).toEqual([{ feature: "web_searches", before: 1500, after: DEFAULT_MONTHLY_LIMITS.web_searches, beforeFrom: "plan", afterFrom: "default" }]);
@@ -73,7 +73,7 @@ describe("plan change previews", () => {
 
   it("lists what Ultra to Pro loses, the autopilot with what it keeps, never as a lower cap", () => {
     const c = accessChanges(brand({ orgPlan: "ultra" }), "pro");
-    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "room_chat", "site_build", "translations"]);
+    expect(c.features.filter((f) => f.before && !f.after).map((f) => f.feature).sort()).toEqual(["article_autopilot", "article_outline", "article_refresh", "competitor_articles", "competitor_finder", "competitors", "edit_vizzy_learning", "next_up", "raise_kit", "room_chat", "site_build", "translations"]);
     expect(c.features.find((f) => f.feature === "article_autopilot")?.hidden).toBe(EXCLUDED_EFFECT.article_autopilot);
     // Web searches drop to Pro's cap; no feature's cap is listed.
     expect(c.caps.map((x) => x.feature)).toEqual(["web_searches"]);

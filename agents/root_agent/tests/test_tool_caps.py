@@ -51,6 +51,7 @@ CAPS = {
         ("2026-12-12", 19, "Data room tools (RAISE_ROOM_VIZZY_ENABLED): get_raise_room reads the room without links, room_propose suggests one item's status and note for an admin to confirm."),
         ("2026-12-13", 21, "Application drafts (RAISE_APPLICATIONS_ENABLED): get_raise_application reads an application's questions, answer_raise_application saves answers for the team to check and copy."),
         ("2026-12-24", 23, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
+        ("2026-12-24", 24, "Find investors (ADR-0051, Work task 60): find_investors searches a tool the brand connected by filters, and with add makes one card of the firms picked; investor_fit_read reads only the firms already on the board."),
     ],
 }
 

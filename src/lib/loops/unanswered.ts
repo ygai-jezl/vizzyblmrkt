@@ -23,6 +23,7 @@ export const UNANSWERED: Partial<Record<LoopKind, string>> = {
   content_brief: "A brief only steers the piece written from it, which counts under its own kind.",
   blog_research: "Research goes into the article's brief, and nothing records which facts and sources your team kept or cut.",
   autopilot_research: "Research goes into the article's brief, and nothing records which facts and sources your team kept or cut.",
+  blog_outline: "A person's changes to an outline are kept on the brief, but they aren't counted as an answer to the one YouGrow made.",
   architect: "Nothing records the pieces your team adds or deletes after a workflow is laid out.",
   ebook: "eBook chapters keep no AI original, so nothing counts how your team changed them.",
   onboarding: "The founder keeps, changes or removes each answer on the page, and that choice isn't counted.",

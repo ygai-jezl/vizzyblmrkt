@@ -162,6 +162,15 @@ describe("content plans from Vizzy (nav v2 phase 4)", () => {
       detail: "The Weekly Plate · content plan drafted by Vizzy · approve the hub to continue",
       href: "/admin/workspace/ws1/create/p1",
     });
+    // Posts the AI couldn't write are said on the plan's own row, until they are written.
+    const posts = (...status: string[]) => ({ graph: { nodes: [{ id: "hub", type: "hub", status: "generated", body: "x" }, ...status.map((s, i) => ({ id: `p${i}`, type: "spoke", status: s, body: s === "generated" ? "Written." : "" }))], edges: [] } });
+    const said = (over: Record<string, unknown>) => agentContentPlanItem(ws, plan(over))?.detail;
+    expect(said(posts("error", "generated"))).toBe("The Weekly Plate · content plan drafted by Vizzy · 1 post wasn't written: open it and press Generate · approve the hub to continue");
+    expect(said(posts("error", "error", "generated"))).toContain("2 posts weren't written: open it and press Generate on each");
+    expect(said(posts("generated", "generated"))).toBe("The Weekly Plate · content plan drafted by Vizzy · approve the hub to continue");
+    // Posts still to come are normal in a plan from the chat, and a gap in one the autopilot finished.
+    expect(said(posts("empty"))).not.toContain("written:");
+    expect(said({ ...posts("empty"), autopilot: { runId: "r", state: "done", at: "" } })).toContain("1 post wasn't written");
     expect(agentContentPlanItem(ws, plan({ authoredBy: "human" }))).toBeNull();
     expect(agentContentPlanItem(ws, plan({ graph: { nodes: [{ id: "hub", type: "hub", status: "approved" }], edges: [] } }))).toBeNull();
     expect(agentContentPlanItem(ws, plan({ status: "scheduled" }))).toBeNull();

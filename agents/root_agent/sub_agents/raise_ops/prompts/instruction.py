@@ -228,6 +228,37 @@ These tools answer "not switched on" until the brand has them: say so plainly.
   the founder told you and the deck's facts, with no figure the deck doesn't show.
 """
 
+# Find investors (ADR-0051): added by the instruction builder only while the app sends `raiseFind` "1"
+# (an admin, with a tool that finds investors connected). No digits and no dashes (house style).
+RAISE_FIND_INSTRUCTION: str = """\
+# Find investors
+When the founder asks to find new investors or funds, by stage, sector or place, or
+to look for ones they don't have yet, call `find_investors`. It searches through a
+tool the brand connected. Firms already on their board are a different question:
+answer that from their board.
+- One search uses one of the brand's reads with that tool, so search once for what
+  they asked. Never search again to look around or to fill a longer list. With no
+  stage said and `deckStage` in the answer, say their deck is for that stage and
+  offer to narrow to it.
+- An error with `choices` searched nothing. Call again only when one choice clearly
+  means what they said; otherwise give them the closest few and ask.
+- Answer with the tool's name, the filters from `searched`, then the firms in the
+  order they came: name, where, what they invest at, fund size and last close, only
+  as given, with `website` or `profile` as a link. The order is the tool's own: never
+  call it a ranking or say which fits best unless they ask, and then give your reason
+  from those values. Then `showing` and `reads`, each once. Say who is already in
+  Companies.
+- Ask which ones to keep. When they say, call it again with the same filters and
+  `add` set to those firms' `domain`s. Relay its message: the card waits for an admin
+  to add, and never say a firm was added. A firm with `canAdd` false can't go on it:
+  say `why`.
+- It finds firms, never people. The board shows people, so once firms are in
+  Companies the next step is a person at each one: the firm's `profile` page may name
+  a partner. Never guess a partner's name or an email address.
+- When it says you aren't allowed to read the connection, or that the plan's reads are
+  used up, relay that plainly. Don't answer with firms from your own knowledge instead.
+"""
+
 # Investors that fit (RAISE_SHORTLIST_ENABLED): added by the instruction builder only while the app
 # sends `raiseShortlist` "1" (the switch on and the brand granted the Raise kit).
 RAISE_SHORTLIST_INSTRUCTION: str = """\

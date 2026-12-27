@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { IssueBroadcastView, ThisWeekView } from "@/lib/newsletter/thisWeek";
-import { CARD_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS as W, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { CARD_WORDS, GENERATE_AGAIN_NOTE, SETTINGS_WORDS, THIS_WEEK_WORDS as W, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { WhatsNewCard } from "@/components/admin/whatsNew/WhatsNewCard";
 
 /**
@@ -163,6 +163,16 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
           </div>
         ) : null}
 
+        {view.clippings ? (
+          <div className="space-y-1 text-xs text-neutral-500">
+            <p>{W.clippings(view.clippings.count, view.clippings.firstIssue, view.clippings.hasBrief)}</p>
+            {view.clippings.wordless ? <p>{W.wordless(view.clippings.wordless)}</p> : null}
+            <Link href={`/admin/workspace/${view.newsletter.id}/curate/idea-board`} className="underline">
+              {W.openScrapbook}
+            </Link>
+          </div>
+        ) : null}
+
         {written ? (
           <>
             <div className="space-y-1">
@@ -241,7 +251,7 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
           </Link>
         </section>
         <section aria-label={W.sectionsTitle} className={box}>
-          <h3 className="text-sm font-semibold">{W.sectionsTitle}</h3>
+          <h3 className="text-sm font-semibold">{written ? W.sectionsIn : W.sectionsTitle}</h3>
           <ul className="flex flex-wrap gap-2 text-xs">
             {view.chips.map((c) => (
               <li key={c} className="rounded-md bg-neutral-100 px-2 py-1 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
@@ -249,6 +259,16 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
               </li>
             ))}
           </ul>
+          {view.leftOut.length ? (
+            <div className="space-y-1 text-xs text-amber-800 dark:text-amber-300">
+              <p className="font-medium">{W.sectionsOut}</p>
+              {view.leftOut.map((t) => (
+                <p key={t}>{t}</p>
+              ))}
+              <p>{GENERATE_AGAIN_NOTE}</p>
+            </div>
+          ) : null}
+          {!written ? <p className="text-xs text-neutral-500">{W.sectionsNote}</p> : null}
           <Link href={`/admin/workspace/${view.newsletter.id}/settings`} className="text-xs underline">
             {W.changeInSettings}
           </Link>

@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { isAlreadyExists, isNotFound } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
@@ -8,12 +9,14 @@ import { countAgentDecision } from "@/lib/loops/decisions";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type AgentTransitionOk, type TransitionError } from "./agentActions";
 import { retryOnceOnExists } from "./ontologyEvents";
 import { changeWorkSession, eraseWorkSessionsIn, listWorkSessionsOfTask, repointBrandSessions, unlinkTaskSessions, type DroppedStream } from "./workSessions";
+import { WORK_SHIP_PATHS } from "./workShipPaths";
 import { deleteSessionTranscript, transcriptStoreOf, type TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
 import { isCanonicalInstant, type EventActor } from "@/lib/ontology/events";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
+import { ShipRowSchema, type ShipRow } from "@/lib/work/shipPath/types";
 import {
   DELIVERY_TOOLS,
   DeliverySchema,
@@ -65,7 +68,8 @@ import {
  * Every change to a task writes its log rows in the same transaction: one change row per field
  * changed, with the value before and after, or a check row for a check marked, moved or read. The
  * task keeps its last 20 changes in `recent`. Log rows are append only and have no time to live;
- * the one change ever made to one is its organisation, when its brand moves (repointBrandWork).
+ * the one change ever made to one is when its brand moves (repointBrandWork): its organisation, and
+ * the task numbers a Start's row lists (`shown`) go, as they are the old organisation's.
  * The store works `open` and `hasCheck` out itself, never from the caller.
  *
  * Queries: (organisationId, open, closedAt desc) for the list across brands, (organisationId, at
@@ -156,6 +160,8 @@ export interface WorkChangePlan {
   patch: WorkTaskPatch;
   /** A check marked, moved on or read: written as a check row, so the check field itself writes no change row. */
   checkRow?: WorkCheckRow;
+  /** The tasks Ready to start listed, by number, when this change is its Start: kept on the status row. */
+  shown?: readonly number[];
 }
 
 export type WorkChangeResult =
@@ -235,7 +241,7 @@ function stageRow(txn: TransactionLike, store: FirestoreLike, row: WorkLogRow): 
   txn.create(store.collection(WORK_LOG).doc(id), doc as unknown as Record<string, unknown>);
 }
 
-function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "region">, write: WorkWrite, field: WorkChangeField, before: unknown, after: unknown): WorkLogRow {
+function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "region">, write: WorkWrite, field: WorkChangeField, before: unknown, after: unknown, shown?: readonly number[]): WorkLogRow {
   return parsedRow({
     id: newWorkLogId(),
     organisationId: task.organisationId,
@@ -249,6 +255,7 @@ function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "r
     field,
     before: before ?? null,
     after: after ?? null,
+    ...(shown?.length ? { shown } : {}),
   });
 }
 
@@ -449,7 +456,7 @@ export async function changeWorkTask(
       const before = (current as Record<string, unknown>)[k];
       const after = parsed[k] ?? null;
       // The row follows the task: a change of brand is filed under the brand it names now.
-      if (stable(before) !== stable(after)) rows.push(changeRow({ ...current, brandId: read.data.brandId }, write, k as WorkChangeField, before, after));
+      if (stable(before) !== stable(after)) rows.push(changeRow({ ...current, brandId: read.data.brandId }, write, k as WorkChangeField, before, after, k === "status" ? planned.shown : undefined));
     }
     if (planned.checkRow) {
       rows.push(
@@ -704,7 +711,8 @@ export type DraftedRowResult = { ok: true; row: WorkLogRow; action: AgentAction 
  *
  * A draft decided already answers wrong_state, one that moved since it was read answers changed,
  * and nothing is written twice. Once the draft's move is saved, it counts once against the draft's
- * stamp (learning loops step 5): kept, or edited when the person changed a field of the note.
+ * stamp (learning loops step 5): kept, or edited when the person changed a field of the note or
+ * chose another option than the one a decision recommended.
  */
 export async function saveDraftedWorkLog(ctx: TenantContext, input: NewWorkLogRow & { id: string }, accept: DraftAccept, stores: WorkStores = {}): Promise<DraftedRowResult> {
   if ((input as { kind: string }).kind !== "entry" && (input as { kind: string }).kind !== "decision") invalid("log:a draft saves an entry or a decision");
@@ -811,9 +819,8 @@ async function allPages(build: () => QueryLike, limit: number = WORK_LIMITS.task
   return out;
 }
 
-/** Read every provisioned region, naming the ones that didn't answer and the ones that gave all a read takes. */
-async function acrossRegions<T>(read: (region: Region) => Promise<RegionRead<T>>): Promise<WorkRead<T>> {
-  const regions = provisionedRegions();
+/** Read every provisioned region, or only `regions`, naming the ones that didn't answer and the ones that gave all a read takes. */
+async function acrossRegions<T>(read: (region: Region) => Promise<RegionRead<T>>, regions: readonly Region[] = provisionedRegions()): Promise<WorkRead<T>> {
   const settled = await Promise.allSettled(regions.map((r) => read(r)));
   const out: WorkRead<T> = { rows: [], unanswered: [], unreadable: 0, full: [] };
   settled.forEach((s, i) => {
@@ -827,6 +834,19 @@ async function acrossRegions<T>(read: (region: Region) => Promise<RegionRead<T>>
     }
   });
   return out;
+}
+
+/** Read one row by its id: every region at once, or first `near`, the region it is most likely in, and the others only when it isn't there. */
+async function wherever<T>(read: (region: Region) => Promise<RegionRead<T>>, near?: Region): Promise<WorkRead<T>> {
+  const regions = provisionedRegions();
+  if (!near || !regions.includes(near)) return acrossRegions(read, regions);
+  const here = await acrossRegions(read, [near]);
+  if (here.rows.length) return here;
+  const others = await acrossRegions(
+    read,
+    regions.filter((r) => r !== near),
+  );
+  return { ...others, unanswered: [...here.unanswered, ...others.unanswered] };
 }
 
 function tasksOf(organisationId: string, docs: ReadonlyArray<{ id: string; data: Record<string, unknown> }>): { rows: WorkTask[]; unreadable: number } {
@@ -863,23 +883,33 @@ export async function getWorkTask(organisationId: string, id: string, region: Re
   return snap.exists ? parseStored(organisationId, id, snap.data()) : null;
 }
 
-/** A task by id wherever it is kept, with the regions that couldn't be read. */
-export async function findWorkTask(organisationId: string, id: string, stores: WorkStores = {}): Promise<{ task: WorkTask | null; unanswered: Region[] }> {
-  if (!WORK_TASK_ID.test(id) || !organisationId) return { task: null, unanswered: [] };
-  const found = await acrossRegions(async (region) => {
-    const t = await getWorkTask(organisationId, id, region, stores);
-    return { rows: t ? [t] : [], unreadable: 0 };
-  });
-  return { task: found.rows[0] ?? null, unanswered: found.unanswered };
+/**
+ * A task by id wherever it is kept, with the regions that couldn't be read. One this build can't read
+ * counts as its region not answering, so nobody takes it for gone, and `unreadable` says that is why.
+ * With `near`, that region is read first, and the others only when the task isn't there.
+ */
+export async function findWorkTask(organisationId: string, id: string, stores: WorkStores = {}, near?: Region): Promise<{ task: WorkTask | null; unanswered: Region[]; unreadable: boolean }> {
+  if (!WORK_TASK_ID.test(id) || !organisationId) return { task: null, unanswered: [], unreadable: false };
+  let unreadable = false;
+  const found = await wherever(async (region) => {
+    try {
+      const t = await getWorkTask(organisationId, id, region, stores);
+      return { rows: t ? [t] : [], unreadable: 0 };
+    } catch (err) {
+      if (err instanceof TenantValidationError) unreadable = true;
+      throw err;
+    }
+  }, near);
+  return { task: found.rows[0] ?? null, unanswered: found.unanswered, unreadable };
 }
 
-/** A log row by id wherever it is kept (the evidence Vizzy names on a suggestion); null when missing, another organisation's or unreadable. */
-export async function findWorkLogRow(organisationId: string, id: string, stores: WorkStores = {}): Promise<{ row: WorkLogRow | null; unanswered: Region[] }> {
+/** A log row by id wherever it is kept (the evidence Vizzy names on a suggestion), `near` first as findWorkTask reads it; null when missing, another organisation's or unreadable. */
+export async function findWorkLogRow(organisationId: string, id: string, stores: WorkStores = {}, near?: Region): Promise<{ row: WorkLogRow | null; unanswered: Region[] }> {
   if (!WORK_LOG_ID.test(id) || !organisationId) return { row: null, unanswered: [] };
-  const found = await acrossRegions(async (region) => {
+  const found = await wherever(async (region) => {
     const snap = await regionStore(region, stores).collection(WORK_LOG).doc(id).get();
     return snap.exists ? logRowsOf(organisationId, [{ id, data: snap.data() ?? {} }]) : { rows: [], unreadable: 0 };
-  });
+  }, near);
   return { row: found.rows[0] ?? null, unanswered: found.unanswered };
 }
 
@@ -983,6 +1013,7 @@ export const WORK_LOG_LEAN_FIELDS = [
   "note",
   "links",
   "sessionId",
+  "ship",
   "field",
   "before",
   "after",
@@ -990,6 +1021,7 @@ export const WORK_LOG_LEAN_FIELDS = [
   "decision",
   "moment",
   "detail",
+  "shown",
 ] as const;
 
 /**
@@ -1021,6 +1053,39 @@ export async function listWorkLog(organisationId: string, opts: { from: string; 
   });
   r.rows.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   return r;
+}
+
+/** What pageWorkLogSteps loads of a row: which task moved, how and when, never a note, a link or a person. */
+export const WORK_LOG_STEP_FIELDS = [ORG_FIELD, "taskId", "at", "kind", "ship", "moment", "detail"] as const;
+
+/**
+ * One page of a day's Log rows of one kind in a region, across organisations, in document id order
+ * (How you ship's daily run, WORK_SHIP_PATH_ENABLED): equality alone, so it needs no composite
+ * index. Lean: a row comes back as its task, its time and its step (ShipRowSchema). An entry that
+ * says no step or names no task is left out; a row that should have parsed is counted. `read` is how
+ * many rows the page took, and `last` carries on after it.
+ */
+export async function pageWorkLogSteps(
+  region: Region,
+  opts: { day: string; kind: "entry" | "delivery"; after?: string | null; limit?: number },
+  stores: WorkStores = {},
+): Promise<{ rows: ShipRow[]; unreadable: number; read: number; last: string | null; full: boolean }> {
+  const n = Math.min(Math.max(1, Math.floor(opts.limit ?? PAGE)), PAGE);
+  let q: QueryLike = regionStore(region, stores).collection(WORK_LOG).where("day", "==", opts.day).where("kind", "==", opts.kind).orderBy("__name__", "asc");
+  if (opts.after) q = q.startAfter(opts.after);
+  q = q.limit(n);
+  if (q.select) q = q.select(...WORK_LOG_STEP_FIELDS);
+  const snap = await q.get();
+  const rows: ShipRow[] = [];
+  let unreadable = 0;
+  for (const d of snap.docs) {
+    const data = d.data();
+    if (opts.kind === "entry" && (data.ship === undefined || data.taskId === null || data.taskId === undefined)) continue;
+    const parsed = ShipRowSchema.safeParse({ ...data, id: d.id });
+    if (parsed.success) rows.push(parsed.data);
+    else unreadable += 1;
+  }
+  return { rows, unreadable, read: snap.docs.length, last: snap.docs.length ? snap.docs[snap.docs.length - 1]!.id : null, full: snap.docs.length >= n };
 }
 
 /** One task's log rows in its region, of one kind when given (equality alone), oldest first. */
@@ -1453,6 +1518,8 @@ export interface WorkEraseCounts {
   /** Coding sessions and their notes (K's Work slice). */
   sessions: number;
   sessionNotes: number;
+  /** How its repos ship, as learned (./workShipPaths.ts). */
+  shipPaths: number;
   /** The organisation's task counter was there and is gone. */
   refs: boolean;
 }
@@ -1473,14 +1540,15 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
 
 /**
  * Erase an organisation's Work: every task, log row, kept plan version, coding session, session
- * note and transcript part under its id in every provisioned region, then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
- * up: a new brand, the backfill, move-brand --to new and Move out), so the new owners start with no
- * Work, whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a
- * take up never goes ahead on silence.
+ * note, transcript part and learned ship path under its id in every provisioned region, then its
+ * task counter. Run when an empty organisation id is taken up again (Connectors 3's take up: a new
+ * brand, the backfill, move-brand --to new and Move out), so the new owners start with no Work,
+ * whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a take up
+ * never goes ahead on silence.
  */
 export async function eraseOrganisationWork(organisationId: string, by: string, stores: WorkStores = {}): Promise<WorkEraseCounts> {
   if (!organisationId || !organisationId.startsWith("org_")) invalid("organisationId");
-  const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, refs: false };
+  const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, shipPaths: 0, refs: false };
   const failed: Region[] = [];
   for (const region of provisionedRegions()) {
     try {
@@ -1492,6 +1560,7 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
       const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId));
       out.sessions += sessions.sessions;
       out.sessionNotes += sessions.notes;
+      out.shipPaths += await deleteAllWhere(store, () => store.collection(WORK_SHIP_PATHS), organisationId);
     } catch (err) {
       console.warn(`[work] erasing ${organisationId} in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
       failed.push(region);
@@ -1499,8 +1568,8 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
   }
   if (failed.length) throw new Error(`work_erase_failed:${failed.join(",")}`);
   out.refs = await deleteWorkRefs(organisationId, stores.controlDb);
-  if (out.tasks || out.rows || out.plans || out.sessions || out.sessionNotes) {
-    console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows, ${out.plans} plan versions and ${out.sessions} coding sessions with ${out.sessionNotes} notes of ${organisationId} (by ${by.slice(0, 80)})`);
+  if (out.tasks || out.rows || out.plans || out.sessions || out.sessionNotes || out.shipPaths) {
+    console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows, ${out.plans} plan versions, ${out.sessions} coding sessions with ${out.sessionNotes} notes and ${out.shipPaths} ship paths of ${organisationId} (by ${by.slice(0, 80)})`);
   }
   return out;
 }
@@ -1606,7 +1675,7 @@ export async function repointBrandWork(
   for (let i = 0; i < rows.length; i += PAGE) {
     const page = rows.slice(i, i + PAGE);
     await store.runTransaction(async (txn) => {
-      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId });
+      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId, shown: FieldValue.delete() });
     });
   }
   const plans = [...planIds];

@@ -8,6 +8,7 @@ import { layoutButtonLook } from "@/lib/email/emailRender";
 import { accentFor, type ResolvedEmailStyle } from "@/lib/email/emailStyle";
 import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
+import { useStylePick } from "@/components/admin/imageStyle/useStylePick";
 import {
   buttonColourSource,
   buttonPickerPatch,
@@ -124,13 +125,19 @@ function ColourSourcePicker({
   );
 }
 
+/** The style a picture is asked for in: the block's own (null = the brand's), and whether a person picked it in the menu. */
+export interface AskedStyle {
+  id: string | null;
+  picked: boolean;
+}
+
 /** Brief input + "✨ Generate image" for an image block (keyed per block by the parent). */
 function ImageGenControls({
   onGenerate,
   onApply,
   initialStyleId = null,
 }: {
-  onGenerate: (brief: string, model: ImageModelSlug, styleId?: string | null) => Promise<string | null>;
+  onGenerate: (brief: string, model: ImageModelSlug, style: AskedStyle) => Promise<string | null>;
   onApply: (url: string, styleId: string | null) => void;
   /** The block's own style, saved with it; null = the brand's. */
   initialStyleId?: string | null;
@@ -138,7 +145,7 @@ function ImageGenControls({
   const [brief, setBrief] = useState("");
   // Per-generation image model (defaults to this surface's current model — lite).
   const [model, setModel] = useState<ImageModelSlug>(DEFAULT_IMAGE_MODEL_SLUG.email);
-  const [styleId, setStyleId] = useState<string | null>(initialStyleId);
+  const { styleId, stylePicked, pickStyle } = useStylePick(initialStyleId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
@@ -156,7 +163,7 @@ function ImageGenControls({
         <ImageStylePicker
           surface="email"
           value={styleId}
-          onChange={setStyleId}
+          onChange={pickStyle}
           disabled={busy}
           className="mt-1"
           selectClassName={`${FIELD} text-xs`}
@@ -173,7 +180,7 @@ function ImageGenControls({
           setBusy(true);
           setErr(null);
           try {
-            const url = await onGenerate(brief.trim(), model, styleId);
+            const url = await onGenerate(brief.trim(), model, { id: styleId, picked: stylePicked });
             if (url) onApply(url, styleId);
             else setErr("Couldn't generate — try again.");
           } finally {
@@ -199,7 +206,7 @@ export function BlockSettings({
   /** The tenant's resolved Email style; with its `layouts` bit, buttons get the Colour switch. */
   emailStyle?: ResolvedEmailStyle | null;
   onChange: (patch: Partial<EmailBlock>) => void;
-  onGenerateImage?: (brief: string, model: ImageModelSlug, styleId?: string | null) => Promise<string | null>;
+  onGenerateImage?: (brief: string, model: ImageModelSlug, style: AskedStyle) => Promise<string | null>;
 }) {
   if (!block) {
     return <p className="p-3 text-xs text-neutral-500">Select a block to edit its settings.</p>;

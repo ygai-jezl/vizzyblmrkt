@@ -3,6 +3,7 @@ import { countDraftOutcome } from "@/lib/loops/count";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { MAX_WHATS_NEW_DRAFTS, type WhatsNewDraft, type WhatsNewDraftLine, type WhatsNewDraftPull } from "@/lib/types/whatsNew";
+import { changedTicks } from "./picks";
 import { sectionMarkdown } from "./section";
 
 /**
@@ -25,9 +26,14 @@ export async function listDrafts(ctx: TenantContext, connectionId: string, deps:
   return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1));
 }
 
+/** The newest approved draft: the one the period in hand starts from. */
+export function lastApproved(drafts: readonly WhatsNewDraft[]): WhatsNewDraft | null {
+  return drafts.find((d) => d.status === "approved") ?? null;
+}
+
 /** The end of the newest approved draft's window: where the next read starts. */
 export function lastApprovedEnd(drafts: readonly WhatsNewDraft[]): string | null {
-  return drafts.find((d) => d.status === "approved")?.window.to ?? null;
+  return lastApproved(drafts)?.window.to ?? null;
 }
 
 /** Drafts made in the 24 hours before `nowMs`. */
@@ -73,7 +79,9 @@ export async function updateDraft(ctx: TenantContext, connectionId: string, id: 
  * Approve a draft, once: its section can then go into a newsletter or a journey email. The approval
  * counts the draft's stamp kept or edited (Work task 55), once, as only one approval claims it: the
  * AI's lines under the section's heading as approved, against the section as approved, so a new
- * heading alone, which the AI never wrote, is no edit. A count never fails the approval.
+ * heading alone, which the AI never wrote, is no edit. Its pull requests are counted the same way
+ * by their own stamp (Work task 54): kept when no tick changed which ones it writes about, edited
+ * otherwise, once for each version a period was picked with. A count never fails the approval.
  */
 export async function approveDraft(ctx: TenantContext, connectionId: string, id: string, by: string, deps: StoreDeps = {}): Promise<StoreResult<WhatsNewDraft>> {
   const r = await change(ctx, connectionId, id, deps, (d) => {
@@ -84,7 +92,25 @@ export async function approveDraft(ctx: TenantContext, connectionId: string, id:
   if (r.ok && r.value.stamp && r.value.ai.length) {
     await countDraftOutcome(ctx, r.value.stamp, { draft: sectionMarkdown(r.value.heading, r.value.ai), final: r.value.markdown }, { db: deps.db, now: deps.now?.() }).catch(() => null);
   }
+  // The measure here is ticks, not words: any that changed is an edit.
+  if (r.ok && r.value.pullsStamp && !(await answeredAlready(ctx, r.value, deps))) {
+    await countDraftOutcome(ctx, r.value.pullsStamp, { wordsChanged: changedTicks(r.value) }, { db: deps.db, now: deps.now?.() }).catch(() => null);
+  }
   return r;
+}
+
+/**
+ * Whether a draft of the period this one was made in was approved before it, picked with the same
+ * version on the same side of the holdback: the period's picks were counted made once (pickedAlready
+ * in ./draft.ts), and that approval counted what became of them.
+ */
+async function answeredAlready(ctx: TenantContext, d: WhatsNewDraft, deps: StoreDeps): Promise<boolean> {
+  const drafts = await listDrafts(ctx, d.connectionId, deps).catch(() => [] as WhatsNewDraft[]);
+  const before = drafts.flatMap((o) => (o.id !== d.id && o.status === "approved" && o.approvedAt && o.approvedAt < (d.approvedAt ?? "") ? [{ o, approvedAt: o.approvedAt }] : []));
+  // This one's period began at the last approval before it was made. A draft older than that,
+  // approved late, belongs to the period that closed.
+  const began = before.reduce((last, b) => (b.approvedAt <= d.createdAt && b.approvedAt > last ? b.approvedAt : last), "");
+  return before.some((b) => b.o.pullsStamp?.made === d.pullsStamp?.made && b.approvedAt > d.createdAt && b.o.createdAt > began);
 }
 
 /** Decline a draft, once. */

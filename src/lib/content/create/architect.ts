@@ -160,7 +160,7 @@ function emptyNode(
  * channel + tier/role). Returns its id, or null to compose freely. The operator can
  * always override this in the inspector.
  */
-function pickTemplate(
+export function pickTemplate(
   templates: TemplateRef[],
   type: ContentNodeType,
   channel: string,

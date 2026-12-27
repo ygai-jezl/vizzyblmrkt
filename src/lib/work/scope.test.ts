@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Tenant } from "@/lib/types/tenant";
-import { brandForTask, brandOf, seesTask, workScopeFor, zoneForTask } from "./scope";
+import { brandForTask, brandOf, seenByWholeBrand, seesTask, workScopeFor, zoneForTask } from "./scope";
 import { FERNHILL, HEARTH, makeWorld, PEOPLE } from "./testing/world";
-import { LUMEN_EU, LUMEN_US, ORG, OTHER_ORG } from "./testing/fixtures";
+import { aStoredTask, LUMEN_EU, LUMEN_US, ORG, OTHER_ORG, PERSON, T0, taskId } from "./testing/fixtures";
+import type { WorkLogRowOf } from "./types";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -80,6 +81,99 @@ describe("who sees what in Work", () => {
     vi.stubEnv("LOOPS_OPERATOR_EMAILS", "someone@example.com, NINA@Lumen.Example");
     expect((await w.scope(PEOPLE.nina)).operator).toBe(true);
     expect((await w.scope(PEOPLE.sam)).operator).toBe(false);
+  });
+});
+
+describe("which tasks everyone in a brand sees", () => {
+  const FOR = [LUMEN_US, LUMEN_EU, FERNHILL, HEARTH, null];
+  const seen = async (tenantId: string, w = makeWorld()) => {
+    const { sees } = await seenByWholeBrand({ tenantId }, w.deps);
+    return FOR.filter((b) => sees(b));
+  };
+
+  it("are the brand's own, and whole business ones only where it is the organisation's one brand", async () => {
+    // Lumen has two brands: a whole business task is for its owners.
+    expect(await seen(LUMEN_US)).toEqual([LUMEN_US]);
+    expect(await seen(LUMEN_EU)).toEqual([LUMEN_EU]);
+    // Fernhill's organisation is the one brand, and Hearth has no organisation yet.
+    expect(await seen(FERNHILL)).toEqual([FERNHILL, null]);
+    expect(await seen(HEARTH)).toEqual([HEARTH, null]);
+  });
+
+  it("are never more than each member sees", async () => {
+    const w = makeWorld();
+    for (const person of Object.values(PEOPLE)) {
+      const scope = await w.scope(person);
+      for (const brandId of await seen(person.tenantId, w)) expect(seesTask(scope, { organisationId: scope.organisationId, brandId }), `${person.userId} ${brandId}`).toBe(true);
+    }
+    // Owners see more: what they alone see isn't for everyone.
+    expect(seesTask(await w.scope(PEOPLE.nina), { organisationId: ORG, brandId: null })).toBe(true);
+  });
+
+  it("are the brand's own alone when its organisation is gone, or lists another brand", async () => {
+    const w = makeWorld();
+    const org = { name: "Fernhill", plan: "self_hosted", planSince: "x", ownerIds: [], createdBy: "x", createdAt: "x", updatedAt: "x" };
+    w.control.seed("organisations", OTHER_ORG, { ...org, brandIds: [HEARTH] });
+    expect(await seen(FERNHILL, w)).toEqual([FERNHILL]);
+    w.control.seed("organisations", OTHER_ORG, {});
+    expect(await seen(FERNHILL, w)).toEqual([FERNHILL]);
+    expect(await seen("ten_gone", w)).toEqual([]);
+  });
+
+  it("aren't guessed at when a read fails", async () => {
+    const w = makeWorld();
+    const real = w.control.collection.bind(w.control);
+    vi.spyOn(w.control, "collection").mockImplementation((name: string) => {
+      if (name === "organisations") throw new Error("control plane down");
+      return real(name);
+    });
+    await expect(seenByWholeBrand({ tenantId: LUMEN_US }, w.deps)).rejects.toThrow("control plane down");
+  });
+
+  it("are read by id wherever they are kept, with the Log's lines by the same rule", async () => {
+    const w = makeWorld();
+    let n = 0;
+    const kept = (organisationId: string, brandId: string | null, region: "us" | "eu") => {
+      const id = taskId();
+      w.dbOf(region).seed("work_tasks", id, aStoredTask({ id, organisationId, brandId, region }) as unknown as Record<string, unknown>);
+      const row: WorkLogRowOf<"entry"> = { id: `wl_${String((n += 1)).padStart(24, "0")}`, organisationId, brandId, region, day: "2026-11-20", at: T0, source: PERSON, kind: "entry", taskId: id, workstream: "Page", state: "doing", note: "", links: [] };
+      w.dbOf(region).seed("work_log", row.id, row);
+      return { task: id, row: row.id };
+    };
+    const mine = kept(ORG, LUMEN_US, "us");
+    const whole = kept(ORG, null, "eu");
+    const hidden = [whole, kept(ORG, LUMEN_EU, "eu"), kept(OTHER_ORG, LUMEN_US, "us")];
+    const read = async (tenantId: string, which: { task: string; row: string }) => {
+      const view = await seenByWholeBrand({ tenantId }, w.deps);
+      return [(await view.task(which.task))?.id ?? null, (await view.logRow(which.row))?.id ?? null];
+    };
+    // The brand's own region is read first, so one kept there asks no other.
+    const euReads = () => w.eu.collectionCalls("work_tasks") + w.eu.collectionCalls("work_log");
+    const before = euReads();
+    expect(await read(LUMEN_US, mine)).toEqual([mine.task, mine.row]);
+    expect(euReads()).toBe(before);
+    for (const h of hidden) expect(await read(LUMEN_US, h)).toEqual([null, null]);
+    expect(await read(LUMEN_US, { task: taskId(), row: "wl_000000000000000000000abc" })).toEqual([null, null]);
+    // Fernhill is its organisation's one brand, so its whole business task shows, in whatever region it is kept.
+    const theirs = kept(OTHER_ORG, null, "us");
+    expect(await read(FERNHILL, theirs)).toEqual([theirs.task, theirs.row]);
+
+    // One this build can't read, such as a newer one's: it can't be judged, so it isn't one of them.
+    const odd = kept(ORG, LUMEN_US, "us");
+    w.us.seed("work_tasks", odd.task, { ...w.us.raw("work_tasks", odd.task), status: "a_status_from_a_newer_build" });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await read(LUMEN_US, odd)).toEqual([null, odd.row]);
+
+    // A region that doesn't answer: one found elsewhere is still found, and one that isn't may be there.
+    w.eu.collection = () => {
+      throw new Error("eu down");
+    };
+    expect(await read(LUMEN_US, mine)).toEqual([mine.task, mine.row]);
+    expect(await read(FERNHILL, theirs)).toEqual([theirs.task, theirs.row]);
+    const view = await seenByWholeBrand({ tenantId: LUMEN_US }, w.deps);
+    await expect(view.task(whole.task)).rejects.toThrow("work_unread");
+    await expect(view.logRow(whole.row)).rejects.toThrow("work_unread");
+    vi.restoreAllMocks();
   });
 });
 

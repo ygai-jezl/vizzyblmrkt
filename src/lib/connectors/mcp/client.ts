@@ -35,7 +35,7 @@ const MAX_TOOL_PAGES = 3;
  * Where a session calls: the manifest, the connection and the key, as every connector call needs,
  * and the manifest's sign in methods where the caller has them, for reading a refusing tool's reason.
  */
-export type McpTarget = Pick<ConnectorCall, "connection" | "token"> & { manifest: ConnectorCall["manifest"] & Partial<Pick<ConnectorManifest, "connect">>; url: string };
+export type McpTarget = Pick<ConnectorCall, "connection" | "token"> & { manifest: ConnectorCall["manifest"]; url: string };
 
 type Fail = HookFailure;
 /** A tool's own slow down names no wait, and limits are counted by the minute: calls wait one minute. */

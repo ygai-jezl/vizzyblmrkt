@@ -97,9 +97,10 @@ describe("what the blog hub sends and shows today (no brand map)", () => {
     );
     expect(prompts).toHaveLength(2);
     // content.blog_draft v4 (never a figure from two or more years before today, 26 Nov 2026). v5
-    // reads exactly the same with no team style (Work task 55).
-    expect(digest(prompts[0])).toBe("beda793b81be38f0");
-    expect(digest(prompts[1])).toBe("c32eb1d59a08c8cb");
+    // reads exactly the same with no team style (Work task 55), and v6 with no outline. v7: a
+    // source's "we" is its authors, never the brand (Work task 72).
+    expect(digest(prompts[0])).toBe("2aa68fc2cd5d59b1");
+    expect(digest(prompts[1])).toBe("b0d1c9e45d9f1a72");
   });
 
   it("gives both passes the team's style after the pages when there is one, and lets it ask for another arrangement", async () => {
@@ -134,7 +135,8 @@ describe("what the blog hub sends and shows today (no brand map)", () => {
       { plan, node, brief: SAMPLE_BRIEF, brandName: "Acme", knowledgeContext: KNOWLEDGE, knowledgeUrls: [], proofBlock: "", usage: NO_USAGE },
       { generate: generate as never, now: NOW },
     );
-    expect(digest(String((generate.mock.calls[0] as unknown[])[0]))).toBe("7149d8caf9815dbc");
+    // content.blog_fact_check v2: at most 12 corrections, and a source's finding told as the brand's own (Work task 72).
+    expect(digest(String((generate.mock.calls[0] as unknown[])[0]))).toBe("2d14866f7e98b5be");
   });
 
   it("scores an article the same way", () => {

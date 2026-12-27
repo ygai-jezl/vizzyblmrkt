@@ -80,7 +80,8 @@ export const CompanySchema = z.object({
   fields: FieldValuesSchema.optional(),
   /**
    * Set only on a company an admin added from a pasted list (RAISE_PASTE_ENABLED): who, when, and
-   * where the list is from (`via: "paste"`, `source`).
+   * where the list is from (`via: "paste"`, `source`), or which connected tool found it and the
+   * day (`via: "tool"`).
    */
   addedBy: ContactAddedBySchema.optional(),
   updatedAt: z.string(),

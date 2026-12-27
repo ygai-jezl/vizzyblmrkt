@@ -314,6 +314,7 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     // names, status and transcripts in sessions only keys that write back record.
     const parts: Array<[string, string]> = [
       ["BLOG_REFRESH_CHAT_ENABLED", "article_refresh"],
+      ["CREATE_BLOG_OUTLINE_ENABLED", "article_outline"],
       ["VIZZY_RAISE_ENABLED", "raise_kit"],
       ["NEXT_UP_REPEATS_ENABLED", "next_up"],
       ["NEXT_UP_KEEP_UP_ENABLED", "next_up"],

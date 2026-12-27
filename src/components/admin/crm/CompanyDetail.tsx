@@ -7,7 +7,7 @@ import { isPersonId, personHref } from "@/lib/audience/paths";
 import { FIRM_WORDS } from "@/lib/audience/firmWords";
 import type { Company } from "@/lib/types/company";
 import { Modal } from "@/components/admin/email/Modal";
-import { COMPANY_REMOVE, companyPastedLine } from "@/lib/crm/paste/words";
+import { COMPANY_REMOVE, companyFoundLine, companyPastedLine } from "@/lib/crm/paste/words";
 import { FieldsPanel } from "../audience/FieldsPanel";
 import { InLists } from "../lists/InLists";
 import { Banner } from "../connect/ui";
@@ -50,8 +50,9 @@ function Field({ label, value }: { label: string; value: string | null | undefin
   );
 }
 
-/** Where a company added from a pasted list came from, or null for any other company. */
+/** Where a company added from a pasted list or a connected tool's search came from, or null for any other company. */
 export function pastedLine(company: Pick<Company, "addedBy">): string | null {
+  if (company.addedBy?.via === "tool") return company.addedBy.source ? companyFoundLine(company.addedBy.source) : null;
   return company.addedBy?.via === "paste" ? companyPastedLine(day(company.addedBy.at), company.addedBy.source ?? null) : null;
 }
 

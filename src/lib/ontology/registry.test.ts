@@ -34,6 +34,8 @@ const HELD_NOWHERE: Record<string, string> = {
   search_lookup: "A looked up question's vector is used at once to find what is near it, and never kept.",
   consent_check: "Each answer is worked out from the consent record when it is asked, and none is kept yet: piece F2 records each skipped send with its reason.",
   look_results: "Each look's counts are worked out from Deck sent and the board when asked, and none of them is kept.",
+  find_order: "A search's firms are shown and never kept: only the firms an admin adds are, as companies.",
+  find_suggest: "Whether the line shows is worked out each time the board opens; only an admin's Not for us is kept, on the brand.",
 };
 
 /**

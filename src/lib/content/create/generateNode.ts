@@ -52,7 +52,7 @@ import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { briefWithPress } from "@/lib/publishers/press";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import type { BlogArticleMeta, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import type { BlogArticleMeta, BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { aiOriginalId } from "@/lib/types/aiOriginal";
 import type { AgentName } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
@@ -60,6 +60,8 @@ import { learnedFor } from "@/lib/loops/read";
 import { articlePromptBlock } from "@/lib/loops/editLoops/articleText";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writingLanguage";
+import { withoutBlankLinks } from "@/lib/newsletter/blankLinks";
+import type { IssueGap } from "@/lib/newsletter/gaps";
 
 /**
  * Per-node generation — stage 2 of the Create pillar. Fills ONE node and returns a
@@ -69,7 +71,9 @@ import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writi
  *
  *  - hub   → content.hub_draft → finished long-form copy. A BLOG hub, with
  *            CREATE_BLOG_CITABLE_ENABLED on, is written to the CITABLE structure from the
- *            plan's brief instead (content.blog_draft — see lib/content/blog/draft.ts).
+ *            plan's brief instead (content.blog_draft — see lib/content/blog/draft.ts). An
+ *            issue of the brand's one newsletter (`issue`) is written from its clippings and
+ *            brief (content.newsletter_opening), and never keeps a link with no address.
  *  - promo → content.fill (compose) → channel-native CTA driving to {{hub_url}}.
  *  - spoke → content.fill (compose) atomizing the hub for that channel; the channel-
  *            native FORMAT comes from the Transformation Matrix (transformFor).
@@ -81,6 +85,12 @@ import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writi
 
 const HUB_EXCERPT_CHARS = 6000;
 const MAX_BODY_CHARS = 20000;
+/**
+ * How long the model may think before it writes a post, a teaser or a promo, in tokens. Uncapped,
+ * one took over a minute, longer than the autopilot gives it. A hub of another kind (a newsletter)
+ * is a whole piece and stays uncapped.
+ */
+export const POST_THINKING_BUDGET = 1024;
 
 export interface GenerateNodeInput {
   ctx: TenantContext;
@@ -99,9 +109,17 @@ export interface GenerateNodeInput {
   deadlineMs?: number;
   /** A blog hub's brand map (CREATE_BLOG_BRAND_MAP_ENABLED); null/absent = written as before. */
   brandMap?: ArticleMap | null;
+  /** The outline a blog hub is written from (CREATE_BLOG_OUTLINE_ENABLED); null/absent = written as before. */
+  outline?: BlogOutline | null;
   /** How the person edits Vizzy's LinkedIn and X posts (DISTRIBUTE_LEARN_FROM_EDITS_ENABLED);
    *  empty/absent = written as before. */
   editPreferences?: readonly string[];
+  /**
+   * An issue of the brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): its
+   * clippings, fenced for the writer, and their titles to find knowledge by. Absent = any other hub,
+   * written as before.
+   */
+  issue?: { newsletterName: string; clippings: string; titles: string } | null;
   /** The agent writing it (Vizzy's canvas, the autopilot), for the stamp's `by`; none for a person. */
   by?: AgentName;
   /** Where what was learned is read from (tests inject one). */
@@ -296,7 +314,7 @@ export async function generateNode(
     ownerKind: "workspace",
     ownerId: workspaceId,
     // A long article draws on more of the brand's knowledge, found by the question it answers.
-    queryText: (citableBlog && brief.primaryQuestion.trim()) || node.brief || plan.scope.spark || node.role,
+    queryText: (citableBlog && brief.primaryQuestion.trim()) || node.brief || plan.scope.spark || input.issue?.titles || node.role,
     limit: citableBlog ? 12 : 8,
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
@@ -353,6 +371,7 @@ export async function generateNode(
       // The brief keeps its press only with the switch on and the brand granted (briefWithPress above).
       ...(brief.press ? { press: true } : {}),
       ...(teamStyle ? { teamStyle } : {}),
+      ...(input.outline ? { outline: input.outline } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {
@@ -548,8 +567,25 @@ export async function generateNode(
   const skeleton = input.skeletonBody?.trim() ? input.skeletonBody.trim().slice(0, 8000) : "";
   const useSkeleton = Boolean(skeleton);
 
+  // An issue's clippings, for the writer: its own prompt has a place for them, a template's reads them as evidence.
+  const clippings = input.issue?.clippings ?? "";
   let prompt: string;
-  if (node.type === "hub" && !useSkeleton) {
+  if (input.issue && !useSkeleton) {
+    const task = renderPrompt("content.newsletter_opening", {
+      newsletter_name: input.issue.newsletterName,
+      brief: [plan.scope.spark, node.brief].map((s) => s?.trim()).filter(Boolean).join("\n") || "(none)",
+      clippings: clippings || "(no clippings)",
+      knowledge_context: knowledgeContext,
+      proof_assets: proofBlock,
+      exemplars: exemplarsBlock,
+    });
+    prompt = composePrompt({
+      identity: brandVoiceSection(input.brandVoice),
+      communication: WRITING_RULES,
+      userProfile: audienceSection(input.audience),
+      task,
+    });
+  } else if (node.type === "hub" && !useSkeleton) {
     const task = renderPrompt("content.hub_draft", {
       channel: node.channel,
       channel_blueprint: channelBlueprint(node.channel),
@@ -595,7 +631,7 @@ export async function generateNode(
         : "No skeleton — compose fresh channel-native copy following the brief.",
       skeleton: useSkeleton ? skeleton : "(none)",
       knowledge_context: knowledgeContext,
-      proof_assets: proofBlock,
+      proof_assets: [proofBlock, clippings].filter(Boolean).join("\n\n"),
       // Directive first (abstract rules), then trending (topicality), then instance exemplars,
       // then how this person edits Vizzy's posts (after everything about the brand).
       exemplars: [patternsBlock, trendingBlock, exemplarsBlock, postPreferencesSection(input.editPreferences ?? [])]
@@ -611,16 +647,24 @@ export async function generateNode(
   }
 
   const written = await inBrandLanguage(prompt, usage);
+  const thinking = node.type === "hub" ? {} : { thinkingBudget: POST_THINKING_BUDGET };
   const raw = input.deadlineMs
-    ? await generateTextWithDeadline(written, { timeoutMs: Math.max(1_000, input.deadlineMs - Date.now() - 3_000), usage })
-    : await generateText(written, { usage });
+    ? await generateTextWithDeadline(written, { timeoutMs: Math.max(1_000, input.deadlineMs - Date.now() - 3_000), ...thinking, usage })
+    : await generateText(written, { ...thinking, usage });
   const drafted = coerceBody(raw);
   if (!drafted) {
     return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
   }
 
-  const { body, applied } = bakeDynamic(drafted, dynamic);
-  const warnings = nodeWarnings(node, body, applied);
+  // An issue has no page of its own to link to, so a token or link left without an address takes its
+  // sentence with it instead of printing nothing in people's inboxes.
+  const linked = input.issue ? withoutBlankLinks(drafted, withDynamicTokens({}, dynamic)) : { body: drafted, leftOut: false };
+  if (!linked.body) {
+    return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
+  }
+  const { body, applied } = bakeDynamic(linked.body, dynamic);
+  const warnings: string[] = nodeWarnings(node, body, applied);
+  if (linked.leftOut) warnings.push("link_left_out" satisfies IssueGap);
   const hubDraft = node.type === "hub" && !useSkeleton;
   return {
     body,
@@ -630,7 +674,7 @@ export async function generateNode(
     format,
     madeBy: {
       purpose: writingPurposeOf(node.type, citableBlog),
-      promptId: hubDraft ? "content.hub_draft" : "content.fill",
+      promptId: !hubDraft ? "content.fill" : input.issue ? "content.newsletter_opening" : "content.hub_draft",
       sources: sourcesOf({
         brand_voice: input.brandVoice ?? "",
         audience: input.audience ?? "",

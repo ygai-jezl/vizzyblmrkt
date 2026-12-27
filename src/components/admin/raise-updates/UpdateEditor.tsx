@@ -40,6 +40,8 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Which numbers kept their figure or have none after the last save or refresh, and why, as the server said it.
+  const [numberNotes, setNumberNotes] = useState<string[]>([]);
   const [dialog, setDialog] = useState(false);
   const blankTyped = { name: "", value: "", unit: "count", currency: "USD", from: "", about: "", period: u.month };
   const [typed, setTyped] = useState(blankTyped);
@@ -69,11 +71,13 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
     setText({ title: next.update.title, intro: next.update.intro, wins: next.update.wins, hard: next.update.hard, help: next.update.help });
     setOutdated(null);
     setError(null);
+    setNumberNotes([]);
   }
 
   async function call(path: string, method: string, body?: unknown): Promise<UpdateView | null> {
     setError(null);
     setNotice(null);
+    setNumberNotes([]);
     setServerBlocks([]);
     const res = await fetch(`${UPDATES_API}/${u.id}${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => null);
     if (!res?.ok) {
@@ -87,7 +91,9 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
       }
       return null;
     }
-    return (await res.json()) as UpdateView;
+    const next = (await res.json()) as UpdateView & { warnings?: string[] };
+    setNumberNotes(next.warnings ?? []);
+    return next;
   }
 
   const keepAll = (): Edit[] => u.numbers.map((n) => ({ keep: n.block.id }));
@@ -203,6 +209,13 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
               </li>
             ))}
           </ul>
+          {numberNotes.length ? (
+            <div role="status" className="space-y-1 text-sm text-amber-700 dark:text-amber-300">
+              {numberNotes.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
+          ) : null}
           {!sent ? (
             <div className="flex flex-wrap items-end gap-2">
               <button type="button" className={btn} disabled={busy !== null || !u.numbers.length} onClick={refresh}>

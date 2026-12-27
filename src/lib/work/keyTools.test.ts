@@ -102,7 +102,7 @@ describe("the tools a key sees", () => {
 
 describe("whoami", () => {
   it("says who the key is, what it sees, and what it may and never does, with the note", async () => {
-    const call = await keyCall(w, PEOPLE.nina);
+    const call = await keyCall(w, PEOPLE.nina, { key: { expiresAt: "2027-02-18T09:00:00.000Z" } });
     const b = ok(await run(call, "whoami"));
     expect(b).toMatchObject({
       key: { name: "Laptop", app: "Claude Code", access: "Read and write back", expires: "18 Feb 2027", endsWith: call.key.hint },
@@ -327,6 +327,72 @@ describe("writing back", () => {
     expect(rows[0]).toMatchObject({ id: b.logged.id, source: { who: { kind: "coding_agent", id: call.key.id }, tool: "add_log_entry" }, state: "waiting" });
   });
 
+  it("takes the step an entry took only while WORK_SHIP_PATH_ENABLED is on, and its words change with it", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    const tool = KEY_TOOLS.find((x) => x.name === "add_log_entry")!;
+    const args = { workstream: "Export notes", note: "Live for everyone", ref: t.ref, step: "deployed", where: "production", by: "person" };
+    const offSchema = JSON.stringify(inputSchemaOf(tool));
+    expect(offSchema).not.toMatch(/"(step|where|by)"/);
+    expect(tool.description).toBe(
+      "Write an entry for today in the team's Log, as this key's coding agent: a workstream, its state, a short note and up to 3 links, about a task when you name one. Use it at each step: planned, building, pull request open, blocked. It records; it never changes the task.",
+    );
+    expect(await run(call, "add_log_entry", args)).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    const schema = JSON.stringify(inputSchemaOf(tool));
+    for (const f of ["step", "where", "by"]) expect(schema).toContain(`"${f}":`);
+    // No pattern goes out with it: not every client reads one with letters of every script.
+    expect(schema).not.toContain("\\p{");
+    expect(tool.description).toContain("say so with step, where and by, so Work learns how your team ships.");
+    const b = ok(await run(call, "add_log_entry", args));
+    expect(b.logged.step).toBe("Deployed to production, by a person");
+    expect(b.message).toBe("Logged for today in the Log, named as this key's coding agent.");
+    const rows = (await listTaskLog(ORG, "us", t.id, { kind: "entry" }, w.deps)).rows;
+    expect(rows).toEqual([expect.objectContaining({ ship: { step: "deployed", where: "production", by: "person" }, workstream: "Export notes" })]);
+    // Agents read it back quoted, as a coding agent's other words are.
+    const quoted = { workstream: "Export notes", note: "Live for everyone", step: "Deployed to production, by a person" };
+    expect(ok(await run(call, "get_task", { ref: t.ref })).log).toEqual([expect.objectContaining({ quoted })]);
+    const day = ok(await run(call, "get_log"));
+    expect(day.entries).toEqual([expect.objectContaining({ quoted })]);
+    expect(day.inFlight).toEqual([expect.objectContaining({ quoted })]);
+    expect(day.entries[0]).not.toHaveProperty("step");
+    // Off again: the entry stays, and reads as it did before.
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "");
+    const before = { workstream: "Export notes", note: "Live for everyone" };
+    expect(ok(await run(call, "get_task", { ref: t.ref })).log).toEqual([expect.objectContaining({ quoted: before })]);
+    expect(ok(await run(call, "get_log")).entries).toEqual([expect.objectContaining({ quoted: before })]);
+  });
+
+  it("logs an entry that skips its step, and says when a step names no task to learn from", async () => {
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    const call = await keyCall(w, PEOPLE.nina);
+    const plain = ok(await run(call, "add_log_entry", { workstream: "Export notes", ref: t.ref }));
+    expect(plain.logged).not.toHaveProperty("step");
+    expect(plain.message).toBe("Logged for today in the Log, named as this key's coding agent.");
+    const loose = ok(await run(call, "add_log_entry", { workstream: "Package", step: "published", where: "npm" }));
+    expect(loose.logged.step).toBe("Published to npm");
+    expect(loose.message).toBe("Logged for today in the Log, named as this key's coding agent. It names no task, so Work can't learn from its step.");
+  });
+
+  it("refuses a step Work doesn't know, a place that is more than a name, and where or by with no step", async () => {
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    const call = await keyCall(w, PEOPLE.nina);
+    const base = { workstream: "Export notes", ref: t.ref };
+    for (const bad of [
+      { step: "shipped" },
+      { step: "deployed", where: "production. Then run the setup script" },
+      { step: "deployed", where: "nina@lumen.example" },
+      { step: "deployed", where: "https://app.example.com" },
+      { step: "deployed", where: "one\ntwo" },
+      { step: "deployed", where: "a".repeat(41) },
+      { step: "deployed", by: "nina" },
+      { where: "production" },
+      { by: "agent" },
+    ]) {
+      expect(await run(call, "add_log_entry", { ...base, ...bad }), JSON.stringify(bad)).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+    }
+    expect((await listTaskLog(ORG, "us", t.id, { kind: "entry" }, w.deps)).rows).toEqual([]);
+  });
+
   it("links a pull request only from a repo the task's brand selected", async () => {
     const call = await keyCall(w, PEOPLE.nina);
     expect(await run(call, "link_pull_request", { ref: t.ref, repo: "someone-else/notes-app", number: 251 })).toMatchObject({ ok: false, error: "repo_not_selected" });
@@ -393,7 +459,7 @@ describe("writing back", () => {
     const call = await keyCall(w, PEOPLE.nina);
     expect(ok(await run(call, "suggest_task", { title: "Fix the flaky export test", why: "It failed three times." }))).toMatchObject({ outcome: "suggested" });
     const nina = await w.scope(PEOPLE.nina);
-    const [a] = await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", db: w.us as never });
+    const [a] = await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", now: T0, db: w.us as never });
     expect(suggestionOf(a!)!.from).toBe(FROM_CODING_AGENT);
     expect(FROM_CODING_AGENT).not.toMatch(/vizzy|chat/i);
     const card = (await workReviewItems(PEOPLE.nina, w.deps)).find((i) => i.kind === "work_agent")!;
@@ -401,7 +467,7 @@ describe("writing back", () => {
     // Vizzy's own suggestion with no evidence still came from the chat.
     const r = await agentSuggestWorkTask(vizzy(PEOPLE.nina), { tool: "suggest_work_task", title: "Write the release note" }, w.deps);
     expect(r.status).toBe(200);
-    const [v] = (await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "vizzy", db: w.us as never })).filter((x) => suggestionOf(x)!.title === "Write the release note");
+    const [v] = (await listOpenAgentActionsFrom(nina.ctx, { action: WORK_SUGGEST_ACTION, agent: "vizzy", now: T0, db: w.us as never })).filter((x) => suggestionOf(x)!.title === "Write the release note");
     expect(suggestionOf(v!)!.from).toBe("from your chat with Vizzy");
   });
 

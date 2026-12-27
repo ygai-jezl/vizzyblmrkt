@@ -204,7 +204,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   const r = await reviseDeck(ctx, doc, { ops: ops.ops, baseVersion: req.baseVersion ?? doc.version, note: req.note }, { db: deps.db, now: deps.now, ...deps.revise });
   if (!r.ok) return refused(r.status, r.error, r.issues);
   const next = r.value.doc;
-  if (!r.value.saved) return saved(next, onlyRefresh(ops.ops) ? CHAT_WORDS.upToDate : CHAT_WORDS.unchanged, r.value.warnings, "none");
+  if (!r.value.saved) return saved(next, !onlyRefresh(ops.ops) ? CHAT_WORDS.unchanged : r.value.warnings.length ? CHAT_WORDS.nothingNew : CHAT_WORDS.upToDate, r.value.warnings, "none");
   // Agent record (AGENT_RECORD_DECKS_ENABLED): only a version whose words changed is Vizzy's draft.
   await recordDeckChange(ctx, doc.current, next, { db: deps.db });
   const note = next.changes[0]?.note ?? "";

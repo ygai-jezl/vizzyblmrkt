@@ -81,6 +81,11 @@ const READS_ALLOWED: Record<string, string[]> = {
   // application drafts only, under the planning grant rule (job raise_room), each read run as
   // whoever asked (service's readLiveManyFor). Every file that reaches it is in CAP_READER_REACH.
   "src/lib/raise/capTable/read.ts": ["src/lib/connectors/byUse", "src/lib/connectors/service"],
+  // Find investors: firms a connected tool finds (use investors.find, stream shape firms), and the
+  // country names its search takes. A cap table is numbers, so its connector gives no firms stream.
+  "src/lib/raise/find/find.ts": ["src/lib/connectors/investors", "src/lib/connectors/mcp/find"],
+  // Vizzy's side of it: whether an admin let Vizzy see the connection, and the words when not.
+  "src/lib/raise/find/agentApi.ts": ["src/lib/connectors/agentApi", "src/lib/connectors/service"],
   // The connector list (reached through manifests and catalog): only whether this copy has Google
   // sign in and share access set up (isGoogleSignInConfigured, isShareAccessConfigured), never a read.
   "src/lib/connectors/registry.ts": ["src/lib/connectors/google", "src/lib/connectors/shareAccess"],

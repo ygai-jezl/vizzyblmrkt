@@ -37,7 +37,7 @@ def test_base_instruction_for_english():
 
 def test_cap_table_rule_reaches_every_raise_write_on_every_turn():
     # Every raise write tool is on Raise Ops, so the rule is in its own instruction, whatever is on.
-    states = [{}, {"raiseReasons": "1", "raiseShortlist": "1", "raiseRoomQuestions": "1", "raiseRoom": "1", "raiseApplications": "1", "raiseDocId": "rd_abcdefghijkl"}]
+    states = [{}, {"raiseReasons": "1", "raiseShortlist": "1", "raiseRoomQuestions": "1", "raiseRoom": "1", "raiseApplications": "1", "raiseFind": "1", "raiseDocId": "rd_abcdefghijkl"}]
     for state in states:
         assert RAISE_CAP_TABLE_INSTRUCTION in build_raise_ops_instruction(_ctx(state))
     text = _flat(RAISE_CAP_TABLE_INSTRUCTION)
@@ -54,6 +54,7 @@ NOT_CAP_CHECKED = {
     "investor_fields_propose": "a suggestion to an investor's fields, which a person approves",
     "investor_fit_read": "a read that posts its filter",
     "shortlist_propose": "a suggested list of firms, which a person approves",
+    "find_investors": "a search by filters, and a card of firms named by domain, which a person approves",
     "room_propose": "a suggested data room status, which a person approves",
     "answer_raise_application": "an application's answers, which the cap table check doesn't read",
 }

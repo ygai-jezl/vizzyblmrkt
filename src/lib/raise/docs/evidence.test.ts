@@ -73,7 +73,9 @@ const ACME_SEED: AvailableMeasure[] = [
   notConnected("mrr"),
   notConnected("monthlyRevenue"),
   notConnected("payingCustomers"),
-  ...typedOnly(["arr", "retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
+  // ARR: this copy offers no tool that gives it, so it can only be typed.
+  notConnected("arr", []),
+  ...typedOnly(["retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
 ];
 
 /**
@@ -96,7 +98,9 @@ const FERNHILL_LENDER: AvailableMeasure[] = [
   row("monthlyRevenue", "readable", { coverage: STRIPE_SHARED }),
   row("mrr", "readable", { coverage: { ...STRIPE_SHARED, kind: "mrr", measure: "mrr" } }),
   row("payingCustomers", "readable", { coverage: { ...STRIPE_SHARED, kind: "payingCustomers", measure: "payingCustomers" } }),
-  ...typedOnly(["arr", "retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
+  // ARR: this copy offers no tool that gives it, so it can only be typed.
+  notConnected("arr", []),
+  ...typedOnly(["retainedShare", "grossMargin", "netBurn", "runwayMonths", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"]),
 ];
 
 const states = (rows: EvidenceRow[], section: string) => rows.filter((r) => r.section === section).map((r) => [r.key, r.state, r.priority]);
@@ -325,7 +329,7 @@ describe("a new connector", () => {
 
   it("reaches every deck by declaring revenue: type only, then connect it, then ready once connected and shared", async () => {
     vi.stubEnv("CONNECTORS_ENABLED", "true");
-    expect(DECK_SOURCES.recurring_revenue.sources.map((s) => s.use)).toEqual(["signals.revenue"]);
+    expect(DECK_SOURCES.recurring_revenue.sources.map((s) => [s.use, ...s.measures])).toEqual([["signals.revenue", "mrr"], ["signals.revenue", "arr"]]);
     expect(DECK_SOURCES.burn_runway.sources).toEqual([]);
     const db = new FakeFirestore();
     expect(await revenue(db, [])).toMatchObject({ state: "type_only", measure: "mrr" });
@@ -385,5 +389,57 @@ describe("a lender's 12 months Need, settled only by a number holding them (CONN
     expect(meets({ months: 3 }, true, "not_an_item")).toBe(true);
     expect(meetsMonths("investor_seed", "traction", "monthly_revenue", sales({ months: 3 }), true)).toBe(true);
     expect(meetsMonths(undefined, "sales", "monthly_revenue", sales({ months: 3 }), true)).toBe(true);
+  });
+});
+
+describe("who stays, where this copy has a subscriptions tool (ChartMogul)", () => {
+  const CHARTMOGUL = { connectorId: "chartmogul", name: "ChartMogul", href: "/admin/account/connections/chartmogul", siteOnly: false };
+  const KEYS = ["customerChurn", "netRevenueRetention"] as const;
+  const measured = (key: MeasureKey, connector = "ChartMogul", connectionId = "dcn_chartmogul") =>
+    row(key, "readable", { why: "not_kept", coverage: { kind: key, state: "measured", connectionId, connectorId: connector.toLowerCase(), connector, measure: key, siteOnly: false, alsoConnected: [] } });
+  const retention = (rows: AvailableMeasure[], kind: BusinessKind = "app", typed: MeasureKey[] = []) =>
+    resolveEvidence({ outline: "investor_seed", kind, measures: [...ACME_SEED, ...rows], typed }).rows.find((r) => r.key === "retention")!;
+
+  it("asks for today's share, typed, where no tool here gives it, or months are read nowhere", () => {
+    const today = { label: "Still using it after 3 months", ask: "the share still using it after 3 months", state: "type_only", measure: "retainedShare" };
+    expect(retention([])).toMatchObject(today);
+    expect(retention(KEYS.map((k) => notConnected(k, [])))).toMatchObject(today);
+    // CONNECTOR_MONTHS_ENABLED off: no coverage at all.
+    expect(retention(KEYS.map((k) => row(k, "off", { why: "off" })))).toMatchObject(today);
+    expect(DECK_SOURCES.retention.sources.map((s) => [s.use, s.by, ...s.measures])).toEqual([["signals.revenue", "month", "customerChurn"], ["signals.revenue", "month", "netRevenueRetention"]]);
+  });
+
+  it("asks an app to connect one, saying who stays, and never a shop", () => {
+    const offered = KEYS.map((k) => notConnected(k, [CHARTMOGUL]));
+    const tools = [{ connectorId: "chartmogul", name: "ChartMogul", href: "/admin/account/connections/chartmogul" }];
+    expect(retention(offered)).toMatchObject({ label: "People who stay", ask: "how many people stay", state: "not_connected", measure: "customerChurn", tools });
+    const shop = retention(offered, "shop");
+    expect(shop).toMatchObject({ label: "Customers who came back", ask: "the share of customers who came back", state: "type_only", measure: "retainedShare" });
+    expect(shop).not.toHaveProperty("tools");
+    // A typed share still answers it.
+    expect(retention(offered, "app", ["retainedShare"])).toMatchObject({ state: "typed", measure: "retainedShare" });
+    // Lenders aren't asked for it at all.
+    expect(resolveEvidence({ outline: "lender_loan", kind: "app", measures: offered }).rows.map((r) => r.key)).not.toContain("retention");
+  });
+
+  it("shows both numbers once it is connected and shared, for a shop too, and says so when it isn't shared", () => {
+    for (const [kind, label] of [["app", "People who stay"], ["shop", "Customers who stay"]] as const) {
+      const r = retention(KEYS.map((k) => measured(k)), kind);
+      expect(r, kind).toMatchObject({ label, state: "held", measure: "customerChurn" });
+      expect(r.offered.map((a) => a.key)).toEqual([...KEYS]);
+      expect(retention(KEYS.map((k) => notShared(k, "ChartMogul", "dcn_chartmogul")), kind), kind).toMatchObject({ label, state: "not_shared", connection: { connectionId: "dcn_chartmogul", connector: "ChartMogul" } });
+    }
+  });
+
+  it("gives the model every number of the one tool that leads an item, and none of a second tool's", () => {
+    const others = ACME_SEED.filter((a) => a.key !== "mrr" && a.key !== "arr");
+    const ofLines = (measures: AvailableMeasure[], item: string) => menuOf(resolveEvidence({ outline: "investor_seed", kind: "app", measures })).filter((l) => l.item === item).map((l) => [l.key, l.connectionId]);
+    const one = [...others, measured("mrr"), measured("arr"), ...KEYS.map((k) => measured(k))];
+    expect(ofLines(one, "recurring_revenue")).toEqual([["mrr", "dcn_chartmogul"], ["arr", "dcn_chartmogul"]]);
+    expect(ofLines(one, "retention")).toEqual([["customerChurn", "dcn_chartmogul"], ["netRevenueRetention", "dcn_chartmogul"]]);
+    // Recurring revenue from one tool and ARR from another would count the same customers twice.
+    const two = [...others, measured("mrr", "Stripe", "dcn_stripe"), measured("arr")];
+    expect(ofLines(two, "recurring_revenue")).toEqual([["mrr", "dcn_stripe"]]);
+    expect(resolveEvidence({ outline: "investor_seed", kind: "app", measures: two }).alsoHeld.map((a) => a.key)).not.toContain("arr");
   });
 });

@@ -92,7 +92,7 @@ export interface HelpBodyProps {
   raiseCapTable?: boolean;
   /** The cap table's figures in application answers, with application drafts on (isApplicationsCapTableEnabled()): the data room's page links to them. */
   applicationsCapTable?: boolean;
-  /** Admins find investors through a connected tool (isConnectorInvestorsEnabled()): Connected data lists the tools that do it only then. */
+  /** Admins find investors through a connected tool (isConnectorInvestorsEnabled()): Connected data lists the tools that do it only then, and Investors and funding says how with Paste a list on too. */
   findInvestors?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
@@ -160,12 +160,16 @@ export interface HelpBodyProps {
   workDelivery?: boolean;
   /** Work asks for the signals coding sessions leave (WORK_SIGNALS_ENABLED). */
   workSignals?: boolean;
+  /** Work learns how each repo ships and shows it on the Log (isWorkShipPathEnabled(), a server switch, from the shell too). */
+  workShipPath?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */
   moreEditors?: boolean;
   /** Apps sign in with YouGrow, and Work keys lists them as Connected apps (isMcpSignInEnabled(), website builder 9, a server switch, from the shell too). */
   mcpSignIn?: boolean;
+  /** An editor saves the page it built to YouGrow, and Page from your editor shows it (isSitesHostingEnabled(), website builder 10, a server switch, from the shell too). */
+  sitesHosting?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

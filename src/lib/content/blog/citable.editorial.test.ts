@@ -64,6 +64,9 @@ describe("the checklist for an editorial article", () => {
     const off = EDITORIAL_ARTICLE.replace("## Common mistakes", "## What are the top alternatives to Rivalco?");
     expect(item(off, "v_focus")!.status).toBe("fail");
     expect(item(off, "v_wrong")!.status).toBe("warn");
+    // Measuring competitors is work the article can be about, not choosing one.
+    const measured = EDITORIAL_ARTICLE.replace("## Common mistakes", "## How do you benchmark competitor presence?");
+    expect(item(measured, "v_focus")!.status).toBe("pass");
     const boxed = EDITORIAL_ARTICLE.replace("**Key takeaways**", "> **Key facts**\n> - One.\n\n**Key takeaways**");
     expect(item(boxed, "v_boxes")!.status).toBe("warn");
   });

@@ -23,6 +23,7 @@ import { LaunchFunnel } from "@/components/admin/invites/LaunchFunnel";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { isFindInvestorsEnabled } from "@/lib/raise/find/flags";
 import { NOUNS } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
@@ -155,6 +156,7 @@ export default async function CrmPage({
         views={views}
         investors={investors}
         canPaste={canPasteList}
+        canFind={canPasteList && isFindInvestorsEnabled()}
         pasteKeepAll={canPasteList && isPasteKeepAllActive()}
         pasteBatchId={pasteBatchId}
         lists={oneView && isListsEnabled() ? { raiseOn: isRaisePipelineEnabled(), openNew: ctx.role === "admin" && sp.new === "list", draftId: listDraftId } : null}

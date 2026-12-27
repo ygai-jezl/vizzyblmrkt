@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { handBack, withStampToken } from "@/lib/loops/handBack";
-import { learnedFor } from "@/lib/loops/read";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant, isRateLimited } from "@/lib/tenant";
@@ -33,12 +32,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   // Suggest another: the angle showing is kept as a no once a new one replaces it. A failed try
   // leaves it on screen for Create, so it isn't turned down (AI_DRAFTS_KEPT_ENABLED; soft).
-  await declineAngle(ctx, angleDraftIdOf(parsed.data.draftId));
-  // Handed to the wizard to use: counted made once; no save checks a token for it yet, so none is signed (learning loops step 5, decision 20).
-  const made = (await learnedFor(ctx, "content_angle")).stamp;
-  const stampToken = await handBack(ctx, "content_angle", made);
+  const shown = angleDraftIdOf(parsed.data.draftId);
+  const after = (await declineAngle(ctx, shown)) ? shown : null;
+  // Handed to the wizard to use: counted made once, with the learnings it was written with; no save checks a token for it yet, so none is signed (learning loops step 5, decision 20).
+  const stampToken = await handBack(ctx, "content_angle", r.made);
   // The angle as suggested, kept for the wizard to send back with Suggest another or Create (AI_DRAFTS_KEPT_ENABLED; soft).
-  const draftId = await keepAngle(ctx, { workspaceId: ws.id, spark: r.spark, made });
+  const draftId = await keepAngle(ctx, { workspaceId: ws.id, spark: r.spark, made: r.made, ask: { ...r.about, after } });
   return NextResponse.json(
     withStampToken({ spark: r.spark, basis: r.basis, ...(r.theirFigures ? { theirFigures: r.theirFigures } : {}), ...(draftId ? { draftId } : {}) }, stampToken),
   );

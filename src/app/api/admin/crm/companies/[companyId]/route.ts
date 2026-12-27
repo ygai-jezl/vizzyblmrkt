@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withoutIntros } from "@/lib/admin/crm";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant, isRateLimited } from "@/lib/tenant";
@@ -27,7 +28,7 @@ export async function GET(
     orderBy: [["createdAt", "desc"]],
     limit: 200,
   });
-  return NextResponse.json({ company, contacts });
+  return NextResponse.json({ company, contacts: contacts.map(withoutIntros) });
 }
 
 const REMOVE_LIMIT = { prefix: "company_remove", burstLimit: 20, hourlyLimit: 200 };

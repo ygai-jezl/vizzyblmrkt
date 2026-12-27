@@ -11,9 +11,9 @@ import { releaseNoteOf } from "./releaseNote";
 
 /** Pull requests in one sorting call: a busy week takes more than one call, run side by side. */
 export const SORT_BATCH = 50;
-/** Sorting calls in one draft, at most. */
+/** Sorting calls in one draft, at most, before any a person asks for past MAX_CANDIDATES. */
 export const SORT_BATCHES = 3;
-/** Pull requests the model sorts in one draft, at most; any more are left for a person to sort. */
+/** Pull requests the model sorts in one draft, at most; any more are left for a person to sort, and read once they do. */
 export const MAX_CANDIDATES = SORT_BATCH * SORT_BATCHES;
 /** File paths shown for one pull request, at most. */
 export const PATHS_SHOWN = 30;

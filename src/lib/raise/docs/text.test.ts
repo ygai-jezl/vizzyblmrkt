@@ -86,6 +86,11 @@ describe("formatting", () => {
     expect(formatValue({ value: -5, unit: "percent" })).toBe("-5%");
     // A share is a part of a whole, never a rise: no sign.
     expect(formatValue({ value: 41.2, unit: "share" })).toBe("41%");
+    expect(formatValue({ value: 108.4, unit: "share" })).toBe("108%");
+    // Under 10% a whole one would say something else, so it keeps one decimal.
+    for (const [value, shown] of [[3.1, "3.1%"], [3.0952, "3.1%"], [7.5, "7.5%"], [0.4, "0.4%"], [0, "0%"], [3, "3%"], [9.94, "9.9%"], [9.96, "10%"], [10.2, "10%"]] as const) expect(formatValue({ value, unit: "share" }), String(value)).toBe(shown);
+    // A change stays whole.
+    expect(formatValue({ value: 3.1, unit: "percent" })).toBe("+3%");
     expect(formatValue({ value: null, unit: "count" })).toBe("");
   });
 

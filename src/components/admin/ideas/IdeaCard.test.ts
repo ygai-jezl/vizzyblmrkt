@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { Idea } from "@/lib/types/campaign";
 import type { HandoffChoices } from "@/lib/ideas/handoff";
@@ -14,6 +14,14 @@ const NAMES = { usr_sam: "Sam Rivera" };
 const card = (idea: Idea, canEdit = true) =>
   renderToStaticMarkup(createElement(IdeaCard, { campaignId: "team-spaces", idea, canEdit, archived: false, viewerId: "usr_admin", names: NAMES }));
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ").trim();
+
+// The card shows a date's year when it isn't this one, so the clock stops in these dates' year.
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-11-25T09:00:00.000Z"), toFake: ["Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("the idea card", () => {
   it("lets an admin pick one of six statuses, write the hypothesis and outcome, and mark it Just a list", () => {

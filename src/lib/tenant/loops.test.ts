@@ -33,6 +33,7 @@ describe("loop_days ids", () => {
     expect(loopDayId.version("ten_hearth", "image_style.natural_photo", 2)).toBe("lv:ten_hearth:image_style.natural_photo:2");
     expect([loopDayId.brand("ten_hearth"), loopDayId.lane("ten_hearth"), loopDayId.key("ten_hearth")]).toEqual(["lb:ten_hearth", "ls:ten_hearth", "lk:ten_hearth"]);
     expect(loopDayId.vizzyWeek("ten_hearth", "2026-W49")).toBe("vw:ten_hearth:2026-W49");
+    expect(loopDayId.picks("ten_hearth", "image_style_pick", "blogHero")).toBe("lp:ten_hearth:image_style_pick:blogHero");
   });
 
   it("refuses a week, shard, scope, version or brand id that would blur the parts", () => {
@@ -49,6 +50,9 @@ describe("loop_days ids", () => {
     expect(() => loopDayId.vizzyWeek("ten_hearth", "2026-W49:0")).toThrow(TenantValidationError);
     expect(() => loopDayId.vizzyWeek("ten_a:ten_b", "2026-W49")).toThrow(TenantValidationError);
     expect(() => loopDayId.vizzyWeek("", "2026-W49")).toThrow(TenantValidationError);
+    expect(() => loopDayId.picks("ten_hearth", "image_style_pick", "blog:hero")).toThrow(TenantValidationError);
+    expect(() => loopDayId.picks("ten_hearth", "image style", "x")).toThrow(TenantValidationError);
+    expect(() => loopDayId.picks("ten_a:ten_b", "image_style_pick", "x")).toThrow(TenantValidationError);
   });
 
   it("expires a week's shards 70 days after the week ends, and its folded copy 2 years after", () => {

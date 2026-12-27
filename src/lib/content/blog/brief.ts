@@ -9,6 +9,7 @@ import {
   type BlogQuestion,
   type BlogSource,
   type BlogTheirCoverage,
+  type BlogOutline,
 } from "@/lib/types/contentPlan";
 import { isTheirFiguresEnabled } from "./flags";
 import type { FigureReference } from "./figures";
@@ -288,21 +289,22 @@ export function agentWritten(brief: BlogBrief, spark: string): BlogBrief {
   return suggested.length ? { ...brief, suggested } : brief;
 }
 
-type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[]; theirCoverage?: BlogTheirCoverage; press?: BlogPress };
+type ServerWords = { theirFigures?: string[]; suggested?: string[]; researchQuestions?: string[]; theirCoverage?: BlogTheirCoverage; press?: BlogPress; outline?: BlogOutline };
 
 /**
  * A brief a page saves, with the stored brief's competitor numbers, its marks of suggested text and
- * research's questions, what competitors' articles on its question cover, and what the press says
- * on it, never the ones the page sent (all five are the server's: a page can't add a source the
- * press never led to). Pure.
+ * research's questions, what competitors' articles on its question cover, what the press says on
+ * it and its outline, never the ones the page sent (all six are the server's: a page can't add a
+ * source the press never led to, and only the outline route changes the outline). Pure.
  */
 export function keptTheirFigures<B extends ServerWords>(sent: B, stored: ServerWords | null | undefined): B {
-  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, theirCoverage: _coverage, press: _press, ...rest } = sent;
+  const { theirFigures: _figures, suggested: _suggested, researchQuestions: _research, theirCoverage: _coverage, press: _press, outline: _outline, ...rest } = sent;
   void _figures;
   void _suggested;
   void _research;
   void _coverage;
   void _press;
+  void _outline;
   return {
     ...rest,
     ...(stored?.theirFigures !== undefined ? { theirFigures: stored.theirFigures } : {}),
@@ -310,6 +312,7 @@ export function keptTheirFigures<B extends ServerWords>(sent: B, stored: ServerW
     ...(stored?.researchQuestions !== undefined ? { researchQuestions: stored.researchQuestions } : {}),
     ...(stored?.theirCoverage !== undefined ? { theirCoverage: stored.theirCoverage } : {}),
     ...(stored?.press !== undefined ? { press: stored.press } : {}),
+    ...(stored?.outline !== undefined ? { outline: stored.outline } : {}),
   } as B;
 }
 

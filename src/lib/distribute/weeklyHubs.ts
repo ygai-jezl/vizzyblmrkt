@@ -1,8 +1,6 @@
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
-import {
-  splitBlogTitle,
-  metaSnippet,
-} from "@/components/admin/workspace/create/preview/contentPreviewHelpers";
+import { metaSnippet } from "@/components/admin/workspace/create/preview/contentPreviewHelpers";
+import { issueSubject } from "@/lib/newsletter/head";
 import { isNewsletterMarkdownEmailEnabled } from "@/lib/email/flags";
 import { MAX_BROADCAST_BODY_CHARS, renderNewsletterHtml } from "@/lib/email/newsletterMarkdown";
 
@@ -21,7 +19,7 @@ export interface ReadyHub {
   channel: string;
   /** Set when already scheduled via Distribute (ISO), else null. */
   scheduledAt: string | null;
-  /** Derived subject (hubs have NO `subject` field) — leading H1 / first line. */
+  /** Derived subject (hubs have NO `subject` field): the headline, even under a small label, else the first line. */
   subject: string;
   /** ~160-char preview snippet. */
   snippet: string;
@@ -68,7 +66,7 @@ export function listReadyHubs(
         nodeId: node.id,
         channel: node.channel,
         scheduledAt: node.scheduledAt ?? null,
-        subject: splitBlogTitle(node).title,
+        subject: issueSubject(node),
         snippet: metaSnippet(node.body),
         body: formatted ? emailBody(node.body) : node.body,
       });

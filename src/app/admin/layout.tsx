@@ -57,9 +57,11 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
-import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { workspaceKind } from "@/lib/types/workspace";
+import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesHostingEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -161,6 +163,7 @@ export default async function AdminLayout({
     const crumbNames = {
       launches: Object.fromEntries([...launches, ...archivedLaunches].map((l) => [l.id, l.name])),
       workspaces: Object.fromEntries(workspaces.map((w) => [w.id, w.name])),
+      newsletterId: isOneNewsletterEnabled() ? (workspaces.find((w) => workspaceKind(w) === "newsletter")?.id ?? null) : null,
     };
     const phase2 = isNavV2Phase2Enabled();
     // Audience is called People: the switch (phase 3) plus the one People list, a server
@@ -293,9 +296,11 @@ export default async function AdminLayout({
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
               workSignals={isWorkSignalsEnabled()}
+              workShipPath={isWorkShipPathEnabled()}
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}
+              sitesHosting={isSitesHostingEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

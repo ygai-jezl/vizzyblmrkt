@@ -4,6 +4,7 @@ import { agentActionReviewItem, agentActionReviewItemId, listOpenAgentActions } 
 import type { ReviewItem } from "@/lib/review/summary";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { RETRO_SUGGEST_ACTION } from "@/lib/loops/retro/types";
 import { cardNotice } from "@/lib/loops/retro/words";
 import { LOOPS_SECTION_HREF } from "./retroView";
@@ -51,7 +52,7 @@ import {
   type RetroSuggestion,
   type SuggestedTask,
 } from "./suggestion";
-import { SET_BY_MEASURE, type PlanStep, type WorkPlan, type WorkTask } from "./types";
+import { SET_BY_MEASURE, WORK_LIMITS, type PlanStep, type WorkPlan, type WorkTask } from "./types";
 import { dayOf } from "./words";
 
 /**
@@ -81,7 +82,7 @@ import { dayOf } from "./words";
  */
 
 /** The most rows each Work section shows. */
-export const MAX_WORK_ITEMS = 10;
+export const MAX_WORK_ITEMS = WORK_LIMITS.readyShown;
 /** The most due measure checks one read counts. */
 const COUNT_ON_READ = 10;
 /** Vizzy's open suggestions: read 60 with Work keys on, coding agents' left out, and show at most 50. */
@@ -126,7 +127,7 @@ function todoSince(t: WorkTask): string {
 }
 
 /** A To do task with nothing in its way: Start it, or open it. */
-export function workReadyItem(o: { task: WorkTask; brandName: string | null; multiBrand: boolean; timeZone: string }): ReviewItem {
+export function workReadyItem(o: { task: WorkTask; brandName: string | null; multiBrand: boolean; timeZone: string; shown?: number[] }): ReviewItem {
   const t = o.task;
   const detail = readyDetail({ stage: t.stage ? stageLabel(t.stage) : null, brand: brandWords(o.multiBrand, o.brandName), since: dayOf(todoSince(t), o.timeZone) });
   return {
@@ -136,7 +137,7 @@ export function workReadyItem(o: { task: WorkTask; brandName: string | null; mul
     detail,
     href: `/admin/work/${t.ref}`,
     action: WORK_REVIEW_COPY.open,
-    work: { kind: "ready", ref: t.ref, title: t.title },
+    work: { kind: "ready", ref: t.ref, title: t.title, ...(o.shown ? { shown: o.shown } : {}) },
   };
 }
 
@@ -495,7 +496,9 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
   const eventBrands = dueTasks.flatMap((t) => (countsProductEvent(t) ? [brandForTask(scope, t)].filter((b): b is WorkBrand => !!b) : []));
   const event = eventBrands.length ? await soft("labels", eventLabelsFor(eventBrands, deps), (() => undefined) as EventLabel) : undefined;
   const checkItems = dueTasks.map((t, i) => workCheckItem({ task: t, brandName: dueViews[i]!.brandName, multiBrand, line: checkLineOf(scope, t, event), event }));
-  const readyItems = ready.tasks.slice(0, MAX_WORK_ITEMS).map((v) => workReadyItem({ task: v.task, brandName: v.brandName, multiBrand, timeZone: zoneForTask(scope, v.task) }));
+  const readyViews = ready.tasks.slice(0, MAX_WORK_ITEMS);
+  const shown = isPicksKeptEnabled() ? { shown: readyViews.map((v) => v.task.ref) } : {};
+  const readyItems = readyViews.map((v) => workReadyItem({ task: v.task, brandName: v.brandName, multiBrand, timeZone: zoneForTask(scope, v.task), ...shown }));
 
   // Vizzy's suggestions only: a coding agent's waits in From your coding agents, read on its own.
   const mine = open

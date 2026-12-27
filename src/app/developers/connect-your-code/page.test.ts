@@ -11,9 +11,10 @@ import { pageMarkdown } from "@/lib/developers/agentDocs";
 afterEach(() => vi.unstubAllEnvs());
 
 const ORIGIN = "https://app.example.com";
-const docs = (work: string, delivery: string) => {
+const docs = (work: string, delivery: string, shipPath = "") => {
   vi.stubEnv("WORK_ENABLED", work);
   vi.stubEnv("WORK_DELIVERY_ENABLED", delivery);
+  vi.stubEnv("WORK_SHIP_PATH_ENABLED", shipPath);
   return pageMarkdown("connect-your-code", ORIGIN)!;
 };
 
@@ -47,11 +48,25 @@ describe("/developers/connect-your-code with Work's delivery line", () => {
     expect(docs("", "true")).toBe(docs("true", ""));
   });
 
+  it("says what How you ship reads and keeps too, only while it is on and pull requests are read at all", () => {
+    const [on, off] = [docs("true", "true", "true"), docs("true", "true")];
+    for (const words of [
+      "Once a day, after a Work task linked to one of its pull requests moves, read when its pull requests opened and merged and from which branch into which, the commit ids in up to 30 of them, to tell what each one carried, and the names of the checks on a few of the newest merges.",
+      "For how a repository's work reaches your users: pull request numbers, branch and check names, counts and times, never a title, a description, a commit message, an author or code.",
+    ]) {
+      expect(on, words).toContain(words);
+      expect(off, words).not.toContain(words);
+    }
+    for (const words of [CAN_ROW, KEEPS, TITLE_CLEARED, TOKEN]) expect(on, words).toContain(words);
+    expect(docs("true", "", "true")).toBe(docs("true", ""));
+  });
+
   it.each([
-    ["true", "true"],
-    ["true", ""],
-  ])("keeps house style with Work at %j and delivery at %j", (work, delivery) => {
-    const md = docs(work, delivery);
+    ["true", "true", "true"],
+    ["true", "true", ""],
+    ["true", "", ""],
+  ])("keeps house style with Work at %j, delivery at %j and how you ship at %j", (work, delivery, shipPath) => {
+    const md = docs(work, delivery, shipPath);
     for (const line of md.split("\n")) expect(dashesIn(line), line).toEqual([]);
     expect(aiTellsIn(md)).toEqual([]);
   });

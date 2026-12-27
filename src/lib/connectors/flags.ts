@@ -64,6 +64,16 @@ export function isStripeConnectorEnabled(): boolean {
 }
 
 /**
+ * ChartMogul, a subscription analytics tool, read from its own API with a Read-only key (ADR-0053):
+ * recurring revenue, paying customers, churn and net retention, for the Raise kit's decks and Vizzy.
+ * Needs CONNECTORS_ENABLED; its months, and with them churn and net retention, also need
+ * CONNECTOR_MONTHS_ENABLED.
+ */
+export function isChartMogulConnectorEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_CHARTMOGUL_ENABLED === "true";
+}
+
+/**
  * Personal data from connectors: streams about people (who opened a shared link, matched to people
  * already in the brand by email, the email then dropped), and the shares lines that say so. A
  * deployment turns it on once its own privacy notice and data processing agreement name the data.

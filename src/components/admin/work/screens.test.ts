@@ -508,6 +508,25 @@ describe("the Log's Today before anyone has logged", () => {
     for (const w of ["Christmas gift guide", "Plant health certificate", "Workshop dates"]) expect(html).toContain(w);
   });
 
+  it("shows the step the newest entry took beside its note, or alone when it has none (WORK_SHIP_PATH_ENABLED)", () => {
+    const html = renderToStaticMarkup(
+      createElement(WorkLog, {
+        screen: screenOf({
+          inFlight: [
+            { ...inFlight[0]!, note: "Shop page live", ship: { step: "deployed", where: "production", by: "person" } },
+            { ...inFlight[1]!, ship: { step: "published", where: "npm" } },
+            inFlight[2]!,
+          ],
+        }),
+      }),
+    );
+    expect(html).toContain("Shop page live");
+    expect(html).toContain(">Deployed to production, by a person<");
+    expect(html).toContain(">Published to npm<");
+    const plain = renderToStaticMarkup(createElement(WorkLog, { screen: screenOf({}) }));
+    expect(plain).not.toMatch(/Deployed|Published/);
+  });
+
   it("offers nothing once anyone has logged today, when nothing is open, or on a past day, which stays read only", () => {
     const logged = screenOf({ entries: [entry("Window display", "doing", "2026-11-25T09:00:00.000Z", 4)], carry: 3 });
     expect(carryOffer(logged.day)).toBe(0);

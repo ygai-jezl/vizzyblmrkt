@@ -14,6 +14,7 @@ import {
   createWorkTask,
   deleteWorkTask,
   eraseOrganisationWork,
+  findWorkLogRow,
   findWorkTask,
   findWorkTaskByRef,
   getWorkTask,
@@ -25,10 +26,12 @@ import {
   newWorkImportId,
   newWorkLogId,
   newWorkTaskId,
+  pageWorkLogSteps,
   repointBrandWork,
   brandWorkHome,
   WORK_LOG,
   WORK_LOG_LEAN_FIELDS,
+  WORK_LOG_STEP_FIELDS,
   WORK_TASKS,
   type NewWorkLogRow,
   type WorkStores,
@@ -266,6 +269,33 @@ describe("the log", () => {
     expect(await countWorkLog(ORG, { day: "2026-11-20", kind: "entry" }, stores)).toEqual({ count: 2, unanswered: [] });
   });
 
+  it("reads a day's steps across organisations with equality alone, a page at a time, and never a note, a link or who wrote it", async () => {
+    const task = (await createWorkTask(aTask(), aWrite(), stores)).task;
+    const theirs = (await createWorkTask(aTask({ organisationId: OTHER_ORG }), aWrite(), stores)).task;
+    const step = (over: Partial<NewWorkLogRow>) => entry({ note: "Secret note", taskId: task.id, ship: { step: "deployed", where: "production", by: "agent" }, ...over } as Partial<NewWorkLogRow>);
+    await appendWorkLog([step({}), step({ organisationId: OTHER_ORG, taskId: theirs.id }), step({ ship: undefined }), step({ taskId: null }), step({ day: "2026-11-21" })], stores);
+    us.seed(WORK_LOG, `wl_${"f".repeat(24)}`, { organisationId: ORG, taskId: task.id, day: "2026-11-20", at: "2026-11-20T09:00:00.000Z", kind: "entry", ship: { step: "teleported" } });
+    const ops: string[] = [];
+    const recorded = { regionDb: by(eu, shapeRecordingFirestore(us, ops), asia) };
+    const all = await pageWorkLogSteps("us", { day: "2026-11-20", kind: "entry" }, recorded);
+    // The three kept back: one with no step, one about no task, and one whose step can't be read.
+    expect(all).toMatchObject({ read: 5, unreadable: 1, full: false });
+    expect(all.rows.map((r) => r.organisationId).sort()).toEqual([OTHER_ORG, ORG].sort());
+    expect(Object.keys(all.rows[0]!).sort()).toEqual(["at", "id", "kind", "organisationId", "ship", "taskId"]);
+    expect(ops).toEqual(["where day ==", "where kind ==", "orderBy __name__", `select ${WORK_LOG_STEP_FIELDS.join(",")}`]);
+    expect(JSON.stringify(all)).not.toContain("Secret");
+
+    const seen: string[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 9; page++) {
+      const p = await pageWorkLogSteps("us", { day: "2026-11-20", kind: "entry", after, limit: 2 }, stores);
+      seen.push(...p.rows.map((r) => r.id));
+      after = p.last;
+      if (!p.full) break;
+    }
+    expect(seen).toEqual(all.rows.map((r) => r.id));
+  });
+
   it("reads lean: every row field but the weekly retro's body, which only a read by id loads", async () => {
     // Every field any log row kind has, but its id (the document's) and the retro's body.
     const fields = new Set(WorkLogRowSchema.options.flatMap((o) => Object.keys(o.shape)));
@@ -376,6 +406,37 @@ describe("the list across regions", () => {
     expect(await findWorkTaskByRef(ORG, 2, down)).toEqual({ task: null, unanswered: ["eu"] });
   });
 
+  it("reads the region a row is likely in first, and the others only when it isn't there", async () => {
+    const { b } = await seed();
+    const { rows } = await listTaskLog(ORG, "eu", b.id, {}, stores);
+    const read: Region[] = [];
+    const counted: WorkStores = { regionDb: (r) => (read.push(r), by(eu, us, asia)(r)) };
+    const finds: Array<[string, (near: Region) => Promise<string | undefined>]> = [
+      [b.id, async (near) => (await findWorkTask(ORG, b.id, counted, near)).task?.id],
+      [rows[0]!.id, async (near) => (await findWorkLogRow(ORG, rows[0]!.id, counted, near)).row?.id],
+    ];
+    for (const [id, find] of finds) {
+      read.length = 0;
+      expect(await find("eu")).toBe(id);
+      expect(read).toEqual(["eu"]);
+      expect(await find("us")).toBe(id);
+      expect(read.slice(1)).toEqual(["us", "eu", "asia"]);
+      // One this copy doesn't have is no place to look first.
+      expect(await find("moon" as Region)).toBe(id);
+      expect(read.slice(4)).toEqual(["us", "eu", "asia"]);
+    }
+    // The likely region is down: the others are still read, and it is named when the row isn't there.
+    const down: WorkStores = { regionDb: by(failingFirestore(eu, { collections: [WORK_TASKS] }), us, asia) };
+    expect(await findWorkTask(ORG, b.id, down, "eu")).toEqual({ task: null, unanswered: ["eu"], unreadable: false });
+  });
+
+  it("never takes a task it can't read for one that is gone, and says that is why", async () => {
+    us.seed(WORK_TASKS, "wt_zzzzzzzzzzzzzzzzzzzz", { organisationId: ORG, open: true, closedAt: null, title: 42 });
+    for (const near of [undefined, "us", "eu"] as const) expect(await findWorkTask(ORG, "wt_zzzzzzzzzzzzzzzzzzzz", stores, near), near).toEqual({ task: null, unanswered: ["us"], unreadable: true });
+    // Another organisation's is only not theirs.
+    expect(await findWorkTask(OTHER_ORG, "wt_zzzzzzzzzzzzzzzzzzzz", stores)).toEqual({ task: null, unanswered: [], unreadable: false });
+  });
+
   it("counts the organisation's tasks in every region, for the 5,000 cap", async () => {
     await seed();
     expect(await countWorkTasks(ORG, stores)).toEqual({ count: 4, unanswered: [] });
@@ -459,14 +520,14 @@ describe("erasing an organisation's Work (an empty id taken up again)", () => {
     const other = await createWorkTask(aTask({ organisationId: OTHER_ORG }), aWrite(), stores);
     await allocateWorkRefs(ORG, 2, control);
     await allocateWorkRefs(OTHER_ORG, 1, control);
-    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 2, rows: 2, plans: 0, sessions: 0, sessionNotes: 0, refs: true });
+    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 2, rows: 2, plans: 0, sessions: 0, sessionNotes: 0, shipPaths: 0, refs: true });
     expect(us.dump(WORK_TASKS).map((d) => d.organisationId)).toEqual([OTHER_ORG]);
     expect(eu.dump(WORK_TASKS)).toEqual([]);
     expect(eu.dump(WORK_LOG)).toEqual([]);
     expect(rowsOf(us).map((r) => r.taskId)).toEqual([other.task.id]);
     expect(control.raw(WORK_REFS, ORG)).toBeUndefined();
     expect(control.raw(WORK_REFS, OTHER_ORG)).toBeDefined();
-    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, refs: false });
+    expect(await eraseOrganisationWork(ORG, NINA, stores)).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, shipPaths: 0, refs: false });
   });
 
   it("tries every region and then throws for one that failed, so the id is not taken up", async () => {
@@ -515,6 +576,17 @@ describe("a brand moving to another organisation", () => {
     ]);
     expect(rowsOf(us).find((x) => x.field === "ref" && x.taskId === mine.task.id)).toMatchObject({ source: { who: { kind: "person", id: SAM }, tool: "brand_move" } });
     expect((await findWorkTaskByRef(OTHER_ORG, 3, stores)).task?.id).toBe(mine.task.id);
+  });
+
+  it("drops the task numbers a Start's row listed, which were the old organisation's, and leaves them on a task that stays", async () => {
+    const mine = await createWorkTask(aTask({ ref: 7, title: "Lumen US task" }), aWrite(), stores);
+    const whole = await createWorkTask(aTask({ ref: 8, brandId: null, title: "Whole business" }), aWrite(), stores);
+    for (const t of [mine, whole]) await changeWorkTask(ORG, t.task.id, "us", () => ({ patch: { status: "in_progress" }, shown: [7, 8] }), aWrite(), stores);
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1));
+    const start = (id: string) => rowsOf(us).find((x) => x.taskId === id && x.field === "status");
+    expect(start(mine.task.id)).toMatchObject({ organisationId: OTHER_ORG, after: "in_progress" });
+    expect(start(mine.task.id)).not.toHaveProperty("shown");
+    expect(start(whole.task.id)).toMatchObject({ organisationId: ORG, shown: [7, 8] });
   });
 
   it("leaves behind every row of a task that stays, even those filed under the brand before it was retagged", async () => {

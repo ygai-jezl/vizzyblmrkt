@@ -57,11 +57,13 @@ export interface World {
   dbOf(region: Region): FakeFirestore;
 }
 
-export function makeWorld(now: string = T0): World {
+/** `oneDb`: every region and the control plane in one database, for code a test gives one to, as a learner's loop takes. */
+export function makeWorld(now: string = T0, opts: { oneDb?: boolean } = {}): World {
   const control = new FakeFirestore();
-  const us = new FakeFirestore();
-  const eu = new FakeFirestore();
-  const asia = new FakeFirestore();
+  const own = () => (opts.oneDb ? control : new FakeFirestore());
+  const us = own();
+  const eu = own();
+  const asia = own();
   let clock = new Date(now);
   const dbOf = (r: Region) => (r === "eu" ? eu : r === "asia" ? asia : us);
   const deps: WorkDeps = { controlDb: control, regionDb: dbOf, now: () => clock, lookup: async (uids) => uids.map((uid) => ({ uid, displayName: uid.replace("uid_", "") })) };

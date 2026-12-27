@@ -23,7 +23,7 @@ import { updateChecks, type UpdateChecks } from "./checks";
 import { draftUpdate, type UpdateDraftDeps } from "./draft";
 import { isRaiseUpdatesEnabled } from "./flags";
 import { findList, listPageUrl, listPeople, setUpList } from "./list";
-import { comparisonsCurrent, refreshNumbers, withWas } from "./numbers";
+import { comparisonsCurrent, noFigureNote, refreshNumbers, withWas } from "./numbers";
 import { brandOf, fromLine, sendCopy, sendState, sendTestUpdate, sendUpdate, type SendDeps } from "./send";
 import { deleteUpdate, lastSentOf, listAllUpdates, readUpdate, saveUpdate, summaryOf, type UpdateResult, type UpdateStoreDeps } from "./store";
 import { RAISE_UPDATE_LIMITS as L, type RaiseUpdate, type RaiseUpdateSummary, type UpdateNumber } from "./types";
@@ -259,20 +259,23 @@ const NumberEdit = z.union([
 
 const SaveBody = z.object({ baseVersion: z.number().int().min(1), text: TextBody.optional(), numbers: z.array(NumberEdit).max(L.numbers).optional() }).strict();
 
-/** The numbers a save asks for: stored ones kept as they were, added ones filled now, typed ones stamped. */
-async function numbersOf(ctx: TenantContext, u: RaiseUpdate, edits: z.infer<typeof NumberEdit>[], deps: UpdatesApiDeps): Promise<UpdateNumber[] | null> {
+/** The numbers a save asks for: stored ones kept as they were, added ones filled now (`warnings` says why one has no figure), typed ones stamped. */
+async function numbersOf(ctx: TenantContext, u: RaiseUpdate, edits: z.infer<typeof NumberEdit>[], deps: UpdatesApiDeps): Promise<{ numbers: UpdateNumber[]; warnings: string[] } | null> {
   const stored = new Map(u.numbers.map((n) => [n.block.id, n.block]));
   const now = deps.now?.() ?? new Date();
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
   const blocks: MetricBlock[] = [];
+  const warnings = new Set<string>();
   for (const e of edits) {
     if ("keep" in e) {
       const b = stored.get(e.keep);
       if (!b) return null;
       blocks.push(b);
     } else if ("add" in e) {
-      const { block } = await fillBlock(reader, requestFor({ ref: "", meaning: e.add.key, launchId: e.add.launchId, productId: e.add.productId, connectionId: e.add.connectionId }, {}), { held: currenciesIn(u.numbers.map((n) => n.block)) });
-      blocks.push(block);
+      const f = await fillBlock(reader, requestFor({ ref: "", meaning: e.add.key, launchId: e.add.launchId, productId: e.add.productId, connectionId: e.add.connectionId }, {}), { held: currenciesIn(u.numbers.map((n) => n.block)) });
+      const note = noFigureNote(f);
+      if (note) warnings.add(note);
+      blocks.push(f.block);
     } else {
       const t = e.typed;
       blocks.push(typedBlock({ ...t, about: t.about as never, currency: t.unit === "money" ? (t.currency ?? "GBP") : undefined }, { typedBy: ctx.userId ?? "member" }, now));
@@ -281,8 +284,11 @@ async function numbersOf(ctx: TenantContext, u: RaiseUpdate, edits: z.infer<type
   if (!blocks.every((b) => MetricBlockSchema.safeParse(b).success)) return null;
   const last = lastSentOf(await listAllUpdates(ctx, deps), u.id);
   // Every number is compared with the update sent last as of now, kept ones too.
-  return withWas(blocks, last);
+  return { numbers: withWas(blocks, last), warnings: [...warnings] };
 }
+
+/** What a save or a refresh has to say about its numbers, only when there is something. */
+const withWarnings = (warnings: readonly string[] | undefined) => (warnings?.length ? { warnings } : {});
 
 export async function saveFromRequest(ctx: TenantContext, id: string, body: unknown, deps: UpdatesApiDeps = {}): Promise<Response> {
   const p = SaveBody.safeParse(body);
@@ -302,17 +308,17 @@ export async function saveFromRequest(ctx: TenantContext, id: string, body: unkn
   if (edited === null) return json({ error: "invalid_input" }, 400);
   // A save with no number edits still brings each comparison up to date with the update sent last.
   const last = edited ? null : lastSentOf(await listAllUpdates(ctx, deps), u.id);
-  const numbers = edited ?? (comparisonsCurrent(u.numbers, last) ? undefined : withWas(u.numbers.map((n) => n.block), last));
+  const numbers = edited?.numbers ?? (comparisonsCurrent(u.numbers, last) ? undefined : withWas(u.numbers.map((n) => n.block), last));
   const r = await saveUpdate(ctx, id, { baseVersion: p.data.baseVersion, ...(p.data.text ? { text: p.data.text } : {}), ...(numbers ? { numbers } : {}), by: ctx.userId ?? "member" }, deps);
   if (!r.ok) return failed(r);
-  return json({ ...(await viewOf(ctx, r.value.update, deps)), saved: r.value.saved });
+  return json({ ...(await viewOf(ctx, r.value.update, deps)), saved: r.value.saved, ...withWarnings(edited?.warnings) });
 }
 
 const VersionBody = z.object({ baseVersion: z.number().int().min(1) }).strict();
 /** Send names the version and the hash of the email the page showed (UpdateView.sendHash). */
 const SendBody = z.object({ baseVersion: z.number().int().min(1), hash: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
 
-/** Refresh numbers: every number YouGrow fills, as of now, compared again. */
+/** Refresh numbers: every number YouGrow fills, as of now, compared again; `warnings` says which kept its figure or has none, and why. */
 export async function refreshFromRequest(ctx: TenantContext, id: string, body: unknown, deps: UpdatesApiDeps = {}): Promise<Response> {
   const p = VersionBody.safeParse(body);
   if (!p.success) return invalid(p.error.issues);
@@ -322,10 +328,10 @@ export async function refreshFromRequest(ctx: TenantContext, id: string, body: u
   if (u.status !== "draft") return json({ error: "already_sent" }, 409);
   const now = deps.now?.() ?? new Date();
   const last = lastSentOf(await listAllUpdates(ctx, deps), u.id);
-  const { numbers } = await refreshNumbers(metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now }), u.numbers, last);
+  const { numbers, warnings } = await refreshNumbers(metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now }), u.numbers, last);
   const r = await saveUpdate(ctx, id, { baseVersion: p.data.baseVersion, numbers, by: ctx.userId ?? "member" }, deps);
   if (!r.ok) return failed(r);
-  return json({ ...(await viewOf(ctx, r.value.update, deps)), saved: r.value.saved });
+  return json({ ...(await viewOf(ctx, r.value.update, deps)), saved: r.value.saved, ...withWarnings(warnings) });
 }
 
 /** Send me a test: to the signed-in admin only. */

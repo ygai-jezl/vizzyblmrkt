@@ -1,7 +1,7 @@
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { capFigureReadingsIn } from "@/lib/raise/capFigures";
 import { CLAIMS_SHOWN, claimsIn, onlyRises } from "./claims";
-import { DASH_IS_GRAMMAR, deckLanguage, deckLanguageName, readsNotesNumbers } from "./language";
+import { DASH_IS_GRAMMAR, deckLanguage, deckLanguageName, readsNotesNumbers, shareShown } from "./language";
 import { MAX_WORDS } from "./layouts";
 import { CORE_SECTIONS } from "./outlines";
 import { countWords, renderText, slideTextParts, slideWordsOf, stripTokens } from "./text";
@@ -33,6 +33,7 @@ export const CHECK_CODES = [
   "too_many_in_section",
   "house_style",
   "claim_beyond_number",
+  "two_tools",
 ] as const;
 export type CheckCode = (typeof CHECK_CODES)[number];
 
@@ -121,6 +122,8 @@ function blockFigures(slides: readonly Slide[], lang = "en"): Set<number> {
         out.add(b.value);
         out.add(Math.round(b.value));
         out.add(Math.abs(b.value));
+        // A share under 10% shows one decimal: saying it so is saying the number, in any language's words.
+        if (b.unit === "share") out.add(shareShown(b.value));
       }
       for (const p of b.series ?? []) out.add(p.value);
       if (lang === "en") for (const n of numbersIn(b.display)) out.add(valueOf(n));
@@ -128,6 +131,19 @@ function blockFigures(slides: readonly Slide[], lang = "en"): Set<number> {
     }
   }
   return out;
+}
+
+/** A subscription business's numbers that are read together: each tool counts the same customers and revenue its own way. */
+const SUBSCRIPTION_NUMBERS: ReadonlySet<string> = new Set(["mrr", "arr", "payingCustomers", "customerChurn", "netRevenueRetention"]);
+
+/**
+ * The tools that give the subscription numbers shown, when there are two or more: their figures can
+ * be right and still not agree. Payments taken are another thing, so they never count. Pure.
+ */
+export function mixedTools(blocks: readonly Pick<MetricBlock, "meaning" | "value" | "source">[]): string[] {
+  const tools = blocks.flatMap((b) => (b.value !== null && SUBSCRIPTION_NUMBERS.has(b.meaning) && b.source.kind === "connected" && b.source.connector ? [b.source.connector] : []));
+  const each = [...new Set(tools)];
+  return each.length > 1 ? each : [];
 }
 
 const normal = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
@@ -201,6 +217,8 @@ export function deckChecks(deck: CheckedDeck): Check[] {
   }
 
   const deckCheck = (code: CheckCode, message: string) => out.push({ code, slideId: null, message });
+  const tools = mixedTools(deck.slides.flatMap((s) => s.blocks));
+  if (tools.length) deckCheck("two_tools", CHECK_WORDS.two_tools(tools));
   if (deck.audience === "investor") {
     if (!sections.has("why_now")) deckCheck("missing_why_now", CHECK_WORDS.missing_why_now);
     if (!sections.has("ask")) deckCheck("missing_ask", CHECK_WORDS.missing_ask);

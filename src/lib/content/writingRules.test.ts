@@ -42,6 +42,11 @@ describe("no dashes in our copy", () => {
     expect(article).toContain('("> "…" (Name, role)")');
   });
 
+  it("tells whoever plans or writes an article that a source's \"we\" is its authors, never the brand", () => {
+    for (const id of ["content.blog_outline", "content.blog_draft", "content.blog_draft_editorial"])
+      expect(getPrompt(id).template, id).toContain('A source\'s own "we", "our" or "us" means the people who wrote it, never [[brand_name]].');
+  });
+
   it("the blog hero's picture brief keeps words out of the art", () => {
     const brief = getPrompt("content.blog_hero_brief").template;
     expect(brief).toContain("No text, words, letters, numbers, data charts or logos anywhere in the image");

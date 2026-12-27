@@ -27,9 +27,32 @@ import { NO_PRESS_SOURCES, PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITL
 import { dayMonth } from "@/lib/nextUp/chipText";
 import { BAR_BEAT, BAR_BEAT_NOBODY, BAR_TITLE, barFrom, barLines } from "@/lib/competitors/barView";
 import { hostOf, normalizeUrl } from "@/lib/content/blog/brief";
+import { evidenceItems, isFreshOutline } from "@/lib/content/blog/outlineEvidence";
+import {
+  editOf,
+  MAX_OUTLINE_SECTIONS,
+  MIN_OUTLINE_SECTIONS,
+  OUTLINE_CHANGE,
+  OUTLINE_EMPTY,
+  OUTLINE_FORMAT_OPTIONS,
+  OUTLINE_HELD,
+  OUTLINE_MAKE,
+  OUTLINE_MAKE_AGAIN,
+  OUTLINE_MAKING,
+  OUTLINE_NEEDS,
+  OUTLINE_REPLACES,
+  OUTLINE_STALE,
+  OUTLINE_TITLE,
+  OUTLINE_WRITE,
+  outlineBadge,
+  outlineMissing,
+  outlineQuestion,
+  sectionChips,
+  type OutlineEdit,
+} from "@/lib/content/blog/outlineView";
 import { mapQuestion, withSubject, type ArticleMap } from "@/lib/content/blog/articleMap";
 import { notOnMap } from "@/lib/content/blog/names";
-import type { BlogHubControls } from "./types";
+import type { BlogHubControls, OutlineControls } from "./types";
 import { MapSubjectSearch } from "@/components/admin/brand-kit/MapSubjectSearch";
 import { BRAND_KIT_NOTES_ROUTE } from "@/lib/content/brandKit";
 import { BRAND_NOTE_LIMITS } from "@/lib/types/brandNote";
@@ -1235,6 +1258,210 @@ export function TheirBarBox({ bar, nobody }: { bar: BlogTheirBar; nobody: boolea
   );
 }
 
+const PILL = "rounded-full px-2 py-0.5 text-[11px] font-medium";
+const PILL_PLAIN = `${PILL} bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200`;
+const PILL_MISSING = `${PILL} bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300`;
+
+/** The same rows with the one at `index` moved by one place. */
+function moved<T>(rows: T[], index: number, by: -1 | 1): T[] {
+  const to = index + by;
+  if (to < 0 || to >= rows.length) return rows;
+  const next = [...rows];
+  [next[index], next[to]] = [next[to]!, next[index]!];
+  return next;
+}
+
+/** The outline changed in place: what it argues, its format, and its sections' words and order. */
+function OutlineForm({ start, onSave, onClose }: { start: OutlineEdit; onSave: OutlineControls["onSave"]; onClose: () => void }) {
+  const [edit, setEdit] = useState(start);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (patch: Partial<OutlineEdit>) => setEdit((e) => ({ ...e, ...patch }));
+  const { sections } = edit;
+  const setSection = (i: number, patch: Partial<OutlineEdit["sections"][number]>) => set({ sections: replaceAt(sections, i, { ...sections[i]!, ...patch }) });
+  const ready = sections.length >= MIN_OUTLINE_SECTIONS && sections.every((s) => s.heading.trim());
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    const wrong = await onSave(edit);
+    setSaving(false);
+    if (wrong) setError(wrong);
+    else onClose();
+  };
+  return (
+    <fieldset disabled={saving} aria-label="Change the outline" className="min-w-0 space-y-2.5">
+      <label className={LABEL}>
+        The question it argues
+        <input value={edit.question} onChange={(e) => set({ question: e.target.value })} maxLength={300} className={`mt-1 w-full ${INPUT}`} />
+      </label>
+      <label className={LABEL}>
+        What it argues
+        <textarea value={edit.answer} onChange={(e) => set({ answer: e.target.value })} rows={2} maxLength={240} className={`mt-1 w-full ${INPUT} leading-relaxed`} />
+      </label>
+      <label className={LABEL}>
+        Format
+        <select value={edit.format} onChange={(e) => set({ format: e.target.value as OutlineEdit["format"] })} className={`mt-1 block ${SELECT}`}>
+          {OUTLINE_FORMAT_OPTIONS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ol className="space-y-2">
+        {sections.map((s, i) => (
+          <li key={i} className="space-y-1 rounded-md border border-neutral-200 p-2 dark:border-neutral-800">
+            <div className="flex items-center gap-1">
+              <input
+                aria-label={`Section ${i + 1} heading`}
+                value={s.heading}
+                onChange={(e) => setSection(i, { heading: e.target.value })}
+                maxLength={120}
+                placeholder="Heading"
+                className={`min-w-0 flex-1 ${INPUT}`}
+              />
+              <button type="button" aria-label={`Move section ${i + 1} up`} disabled={i === 0} onClick={() => set({ sections: moved(sections, i, -1) })} className={REMOVE}>
+                ↑
+              </button>
+              <button type="button" aria-label={`Move section ${i + 1} down`} disabled={i === sections.length - 1} onClick={() => set({ sections: moved(sections, i, 1) })} className={REMOVE}>
+                ↓
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove section ${i + 1}`}
+                disabled={sections.length <= MIN_OUTLINE_SECTIONS}
+                onClick={() => set({ sections: removeAt(sections, i) })}
+                className={REMOVE}
+              >
+                ✕
+              </button>
+            </div>
+            <textarea
+              aria-label={`What section ${i + 1} argues`}
+              value={s.claim}
+              onChange={(e) => setSection(i, { claim: e.target.value })}
+              rows={2}
+              maxLength={240}
+              placeholder="What this section argues"
+              className={`w-full ${INPUT} leading-relaxed`}
+            />
+          </li>
+        ))}
+      </ol>
+      {sections.length < MAX_OUTLINE_SECTIONS ? (
+        <button type="button" onClick={() => set({ sections: [...sections, { heading: "", claim: "", evidence: [], missing: "" }] })} className={SMALL_BUTTON}>
+          Add a section
+        </button>
+      ) : (
+        <AtTheCap max={MAX_OUTLINE_SECTIONS} />
+      )}
+      {ready ? null : <p className={HINT}>{OUTLINE_NEEDS}</p>}
+      <Refused why={error} />
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={!ready}
+          className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <button type="button" onClick={onClose} className={SMALL_BUTTON}>
+          Cancel
+        </button>
+      </div>
+    </fieldset>
+  );
+}
+
+/**
+ * The outline (CREATE_BLOG_OUTLINE_ENABLED): what the article will argue, section by section, with
+ * what backs each and which figure is missing, before it is written. A person can change it in
+ * place, make it again or write from it.
+ */
+export function OutlineBox({ brief, controls, press, busy, note }: { brief: BlogBrief; controls: OutlineControls; press: boolean; busy: boolean; note: string | null }) {
+  const [editing, setEditing] = useState(false);
+  const { outline } = brief;
+  const items = evidenceItems(brief, controls.proofAssets, { press });
+  const fresh = isFreshOutline(brief);
+  const question = outlineQuestion(brief);
+  const missing = outline ? outlineMissing(outline) : "";
+  const act = !controls.held && !(editing && outline);
+  return (
+    <section aria-label={OUTLINE_TITLE} className="space-y-2.5 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100">{OUTLINE_TITLE}</span>
+        {outline ? <span className={PILL_PLAIN}>{outlineBadge(brief)}</span> : null}
+      </div>
+      {!outline ? (
+        <p className={HINT}>{OUTLINE_EMPTY}</p>
+      ) : editing && !controls.held ? (
+        <OutlineForm start={editOf(outline)} onSave={controls.onSave} onClose={() => setEditing(false)} />
+      ) : (
+        <>
+          {question ? (
+            <p className="text-xs text-neutral-800 dark:text-neutral-200">
+              <b className="font-medium">Question:</b> {question}
+            </p>
+          ) : null}
+          {outline.answer ? (
+            <p className="text-xs text-neutral-800 dark:text-neutral-200">
+              <b className="font-medium">Argues:</b> {outline.answer}
+            </p>
+          ) : null}
+          <ol className="space-y-2">
+            {outline.sections.map((s, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs text-neutral-800 dark:text-neutral-200">
+                <span className="w-4 shrink-0 text-neutral-500">{i + 1}.</span>
+                <span className="min-w-0 flex-1 space-y-1">
+                  <span className="block font-medium">{s.heading}</span>
+                  {s.claim ? <span className="block text-neutral-600 dark:text-neutral-300">{s.claim}</span> : null}
+                  <span className="flex flex-wrap gap-1">
+                    {sectionChips(s, items).map((c) => (
+                      <span key={c.label} title={c.missing ? s.missing : undefined} className={c.missing ? PILL_MISSING : PILL_PLAIN}>
+                        {c.label}
+                        {c.missing ? <span className="sr-only">: {s.missing}</span> : null}
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          {missing ? (
+            <p className="text-xs text-neutral-800 dark:text-neutral-200">
+              <b className="font-medium">Would make it stronger:</b> {missing}
+            </p>
+          ) : null}
+          {fresh ? null : <p className={HINT}>{OUTLINE_STALE}</p>}
+          {outline.by === "person" && !controls.held ? <p className={HINT}>{OUTLINE_REPLACES}</p> : null}
+        </>
+      )}
+      {controls.held ? <p className={HINT}>{OUTLINE_HELD}</p> : null}
+      {act ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {outline && fresh ? (
+            <button type="button" onClick={controls.onWrite} className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900">
+              {OUTLINE_WRITE}
+            </button>
+          ) : null}
+          {outline ? (
+            <button type="button" onClick={() => setEditing(true)} className={SMALL_BUTTON}>
+              {OUTLINE_CHANGE}
+            </button>
+          ) : null}
+          <button type="button" onClick={controls.onMake} className={SMALL_BUTTON}>
+            {busy ? OUTLINE_MAKING : outline ? OUTLINE_MAKE_AGAIN : OUTLINE_MAKE}
+          </button>
+        </div>
+      ) : null}
+      <p role="status" className={note ? HINT : "sr-only"}>
+        {busy ? null : note}
+      </p>
+    </section>
+  );
+}
+
 /**
  * What they cover (COMPETITOR_COVERAGE_ENABLED): the points competitors' articles on this question
  * make, in our words, with who makes each and, once written, whether this article covers it (✓) or
@@ -1512,6 +1739,10 @@ export function BlogBriefPanel({ controls, disabled }: { controls: BlogHubContro
       ) : null}
 
       {controls.theirCoverage?.bar && brief.theirCoverage?.bar ? <TheirBarBox bar={brief.theirCoverage.bar} nobody={Boolean(brief.theirCoverage.nobody?.length)} /> : null}
+
+      {controls.outline ? (
+        <OutlineBox brief={brief} controls={controls.outline} press={Boolean(controls.press)} busy={busy === "outline"} note={controls.noteFor === "outline" ? controls.note : null} />
+      ) : null}
 
       {controls.theirCoverage && brief.theirCoverage ? <TheirCoverageBox coverage={brief.theirCoverage} checked={controls.theirCoverage.checked} /> : null}
 

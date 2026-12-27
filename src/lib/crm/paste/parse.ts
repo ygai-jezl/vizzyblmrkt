@@ -1,3 +1,5 @@
+import type { FieldType } from "@/lib/types/recordField";
+
 /**
  * Paste a list (RAISE_PASTE_ENABLED): pasted text into a header and rows. Pure, with no AI: the
  * app's own code reads every row the same way for every brand.
@@ -57,6 +59,11 @@ export interface Sheet {
    * the widest row (at most 40 columns), so no cell is dropped without a word.
    */
   wider?: { names: number; cells: number };
+  /**
+   * Set only on a sheet a connected tool filled (readToolFirms in batch.ts), never on a paste: the
+   * type a column's new field takes, where the tool says, instead of one worked out from its values.
+   */
+  kinds?: ReadonlyArray<{ type: FieldType; options?: readonly string[] } | null>;
 }
 
 const BLANK = /^\s*$/;

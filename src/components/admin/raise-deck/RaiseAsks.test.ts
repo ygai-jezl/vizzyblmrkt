@@ -259,6 +259,16 @@ describe("Insert a number keeps its error and buttons in view", () => {
   });
 });
 
+describe("Insert a number's choice of one figure or a chart", () => {
+  it("is never a full width field pushed past the box's edge", () => {
+    const mrr: MenuLine = { ref: "N1", key: "mrr", section: "traction", item: "recurring_revenue", connectionId: "dcn_1", band: null, monthRows: true };
+    const html = renderToStaticMarkup(createElement(InsertNumberMenu, { open: true, menu: [mrr], evidence: null, section: "traction", currency: null, now: NOW, onClose: () => {}, onInsert: () => {} }));
+    const selects = decode(html).match(/<select[^>]*>/g) ?? [];
+    expect(selects).toHaveLength(1);
+    expect(selects[0]).not.toMatch(/(?=.*\bw-full\b).*\bml-\d/);
+  });
+});
+
 describe("currencies in Insert a number", () => {
   const options = (html: string) => [...decode(html).matchAll(/<option value="([A-Z]{3})"/g)].map((m) => m[1]);
   const menu = (currencies?: readonly string[], currency: string | null = null) =>

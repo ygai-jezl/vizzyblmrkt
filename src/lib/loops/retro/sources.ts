@@ -16,7 +16,9 @@ import { readVizzyWeeks } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { AgentAction, AgentActionId, AgentActionState } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
-import { isWorkKeysEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
+import { isWorkKeysEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
+import { repoShipsFor } from "@/lib/work/shipPath/read";
+import type { ShipPath } from "@/lib/work/shipPath/types";
 import { waitingAgentDrafts } from "@/lib/work/waiting";
 import { mapLimit } from "@/lib/work/scope";
 import type { WorkLogRow, WorkTask } from "@/lib/work/types";
@@ -228,6 +230,18 @@ export async function readWaitingDrafts(brands: readonly HomeBrand[], now: Date,
     }
   });
   return read(out, [...unanswered]);
+}
+
+/** How this copy's own repo (LOOPS_SOURCE_REPO) ships, from the home organisation's tasks: null with no repo named or no path yet. Off with WORK_SHIP_PATH_ENABLED. */
+export async function readShips(organisationId: string, ownRepo: string | null, stores: WorkStores = {}): Promise<SoftRead<ShipPath | null>> {
+  if (!isWorkShipPathEnabled()) return { state: "off", why: "work_ship_path_off" };
+  if (!ownRepo) return read(null, []);
+  try {
+    const { ships, unanswered } = await repoShipsFor(organisationId, { provider: "github", repo: ownRepo }, stores);
+    return read(ships?.path ?? null, unanswered);
+  } catch (err) {
+    return failed("ships", err);
+  }
 }
 
 /** The retro's own cards by id, in the home brand: a card gone (erased) maps to null. */

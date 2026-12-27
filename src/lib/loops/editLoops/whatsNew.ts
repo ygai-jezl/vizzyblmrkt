@@ -5,11 +5,11 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { WhatsNewDraft } from "@/lib/types/whatsNew";
 import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
 import { sectionMarkdown } from "@/lib/whatsNew/section";
-import { knownNames, vocabularyOf } from "@/lib/whatsNew/vocabulary";
 import { LOOP_RULES, WHATS_NEW_SCOPES } from "../registry";
 import { articleNames, articleNamesSomeone, changedPassages, shownArticle, type ArticleNames } from "./articleText";
 import { brandMapOf, brandTermsOf } from "./brandTerms";
 import { WHATS_NEW_FACTS } from "./facts";
+import { productNames } from "./productNames";
 import type { EditEvidence, EditLoop, EditPair, PreparedPairs } from "./types";
 
 /**
@@ -17,10 +17,11 @@ import type { EditEvidence, EditLoop, EditPair, PreparedPairs } from "./types";
  * person changed before approving them, read from the brand's drafts (`whats_new_drafts`), newest
  * approval first on the (tenantId, status, approvedAt desc) index. A draft's pair is the AI's lines
  * beside the section as approved, under the same heading, which the AI never wrote. Which pull
- * requests a person ticked in or out never shows here: a tick makes a new draft, and picks are
- * another loop's to learn. Only the lines that changed reach the model, cleaned as an article's are
- * (./articleText.ts): the product's own words (its name, its onboarding steps, its glossary) and the
- * brand map's names stay, and every other name, contact and figure goes. Server only.
+ * requests a person ticked in or out never shows here: a tick makes a new draft, and ticks are
+ * another loop's to learn (./whatsNewPicks.ts). Only the lines that changed reach the model,
+ * cleaned as an article's are (./articleText.ts): the product's own words (its name, its onboarding
+ * steps, its glossary) and the brand map's names stay, and every other name, contact and figure
+ * goes. Server only.
  */
 
 const SCOPE = WHATS_NEW_SCOPES[0];
@@ -64,25 +65,6 @@ function pairOf(d: WhatsNewDraft | null): WhatsNewPair | null {
 async function readChangedDrafts(ctx: TenantContext, db?: FirestoreLike): Promise<WhatsNewPair[]> {
   const docs = await forTenant(ctx, db).whatsNewDrafts.find({ where: [["status", "==", "approved"]], orderBy: [["approvedAt", "desc"]], limit: PAIRS_READ_MAX });
   return docs.map(pairOf).filter((p): p is WhatsNewPair => p !== null && p.wordsChanged > 0);
-}
-
-/**
- * Each product's own words, for the products these drafts are for: its name, onboarding steps and
- * glossary, as its draft was written with them. A product gone since gives none. A failed read
- * throws, so the learner tries again rather than refusing a learning that holds them.
- */
-async function productNames(ctx: TenantContext, pairs: readonly WhatsNewPair[], db?: FirestoreLike): Promise<string[]> {
-  const ids = [...new Set(pairs.map((p) => p.connectionId))];
-  const repo = forTenant(ctx, db).productConnections;
-  const names = await Promise.all(
-    ids.map(async (id) => {
-      const conn = await repo.getById(id);
-      if (!conn) return [];
-      // Only the product's own words: knownNames reads no Learn from repo map.
-      return knownNames(vocabularyOf(conn, null));
-    }),
-  );
-  return names.flat();
 }
 
 /** The names for these pairs: the products' and the brand map's stay, every other name goes. */

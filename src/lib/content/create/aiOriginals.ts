@@ -25,7 +25,7 @@ import { countDraftOutcome } from "@/lib/loops/count";
  * `ai_originals/ao_<planId>_<nodeId>` beside the copy a person edits: pinned when a writer
  * writes the piece (the canvas, the autopilot, Vizzy, Regenerate, a refresh's Apply), and paired
  * with the approved copy when a person approves it or it is marked live. Nothing here changes the
- * plan, and nothing learns from it yet: it is the record the loops' edits learner will read.
+ * plan. It is the record the article loop learns from (src/lib/loops/editLoops/article.ts).
  * /help/write-and-schedule#ai-draft explains it.
  */
 

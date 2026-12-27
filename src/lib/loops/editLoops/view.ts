@@ -104,9 +104,9 @@ async function scopeView(
       const item = row?.items?.find((i) => i.id === r.id);
       return item?.seen ? seenLine(loop, item.seen) : null;
     }),
-    checkLine: has ? introCheckLine(read, loop.unused) : null,
+    checkLine: has ? introCheckLine(read, loop.unused, loop.choice) : null,
     pendingLine,
-    notice: worse && read ? { title: introGoBackTitle(scope, v, read), detail: introGoBackDetail(read, v, v - 1, loop.drafts, loop.unused) } : null,
+    notice: worse && read ? { title: introGoBackTitle(scope, v, read), detail: introGoBackDetail(read, v, v - 1, loop.drafts, loop.unused, loop.choice) } : null,
     canUndo: v > 0 && row?.createdBy !== "forget",
     canForget: has,
     history: versions

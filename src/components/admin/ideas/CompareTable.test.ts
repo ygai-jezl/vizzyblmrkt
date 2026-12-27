@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { ComparedIdea } from "@/lib/ideas/compare";
 import { CompareTable, sinceLine } from "./CompareTable";
@@ -16,15 +16,26 @@ const col = (over: Partial<ComparedIdea>): ComparedIdea => ({
 });
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 
+// The table shows a date's year when it isn't this one, so the clock stops in these dates' year.
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date("2026-11-25T09:00:00.000Z"), toFake: ["Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("the compare table", () => {
-  const html = renderToStaticMarkup(
-    createElement(CompareTable, {
-      columns: [
-        col({ idea: { status: "testing", statusAt: "2026-11-18T10:00:00.000Z", hypothesis: "Teams pay." }, funnel: { waitlisted: 684, verified: 602, invited: 150, signedUp: 61, activated: 38 } }),
-        col({ id: "weekly-digest", name: "Weekly digest email", idea: { status: "launched", statusAt: "2026-11-10T10:00:00.000Z" }, handedOffTo: "Lumen app" }),
-      ],
-    }),
-  );
+  let html = "";
+  beforeEach(() => {
+    html = renderToStaticMarkup(
+      createElement(CompareTable, {
+        columns: [
+          col({ idea: { status: "testing", statusAt: "2026-11-18T10:00:00.000Z", hypothesis: "Teams pay." }, funnel: { waitlisted: 684, verified: 602, invited: 150, signedUp: 61, activated: 38 } }),
+          col({ id: "weekly-digest", name: "Weekly digest email", idea: { status: "launched", statusAt: "2026-11-10T10:00:00.000Z" }, handedOffTo: "Lumen app" }),
+        ],
+      }),
+    );
+  });
 
   it("has a row each for status, hypothesis, outcome and the five numbers, each against its own waitlist", () => {
     const t = text(html);

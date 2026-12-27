@@ -5,7 +5,7 @@ import { api, type PublicConnection } from "@/components/admin/connect/api";
 import { Banner, Button, Field, Section, inputClass } from "@/components/admin/connect/ui";
 import { WHATS_NEW_LIMITS, whatsNewOf, type WhatsNewRepo, type WhatsNewSettings as Setting } from "@/lib/types/whatsNew";
 import { whatsNewError, WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
-import { WhatsNewLearnedCard } from "./WhatsNewLearnedCard";
+import { WhatsNewLearnedCards } from "./WhatsNewLearnedCard";
 import { WhatsNewToggle } from "./WhatsNewToggle";
 import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 import { productNote, whatsNewSaveBody, type ProductNewsletterView } from "@/lib/newsletter/productNote";
@@ -18,8 +18,9 @@ type Preview = { ok: true; merged: number; leftOut: number; cut: boolean } | { o
  * then which of the GitHub App's repositories to read, the branch, labels to leave out and the
  * section's heading. Saved on its own through the product's PATCH route, not by Save settings.
  * See what it finds reads GitHub with fixed rules only, so a missing permission shows here first.
- * Under it, once What's new is on for the product, what Vizzy learned from the team's edits
- * (WhatsNewLearnedCard, WHATS_NEW_LEARNING_ENABLED), the brand's across its products.
+ * Under it, once What's new is on for the product, what Vizzy learned from the lines the team
+ * changed and the pull requests it ticked (WhatsNewLearnedCards, each behind its own switch), the
+ * brand's across its products.
  */
 export function WhatsNewSettings({
   connection,
@@ -83,7 +84,7 @@ export function WhatsNewSettings({
   const savedRepos = setting?.repos.length ?? 0;
 
   return (
-    <div id="whats-new" className="scroll-mt-20">
+    <div id="whats-new" className="scroll-mt-20 space-y-4">
       <Section title={W.title} description={W.description}>
         <WhatsNewToggle connectionId={connection.id} productName={connection.name} setting={setting} canEdit={!disabled} onSaved={(next) => setSetting(next)} />
         {repos && repos.connection !== "app" ? <Banner tone="info">{W.errors[repos.connection === "classic" ? "classic" : "no_app"]}</Banner> : null}
@@ -151,7 +152,7 @@ export function WhatsNewSettings({
         ) : null}
         {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
       </Section>
-      {setting?.enabled ? <WhatsNewLearnedCard /> : null}
+      {setting?.enabled ? <WhatsNewLearnedCards /> : null}
     </div>
   );
 }

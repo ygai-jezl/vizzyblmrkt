@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loopWeekOf } from "@/lib/loops/count";
+import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 
@@ -27,6 +29,7 @@ const { __resetRateLimitState } = await import("@/lib/tenant/rateLimit");
 const admin: TenantContext = { tenantId: "ten_hearth", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const params = { params: Promise.resolve({ workspaceId: "ws_1" }) };
 const ANGLE = "Bread that keeps a week starts with a slow starter.";
+const MADE = { unstamped: "loops_off" };
 const ask = (body: Record<string, unknown> = {}) =>
   suggestRoute(new Request("http://localhost/api/admin/workspace/ws_1/content-plans/suggest-angle", { method: "POST", headers: { "content-type": "application/json", host: "localhost" }, body: JSON.stringify(body) }), params);
 const make = (spark: string, extra: Record<string, unknown> = {}) =>
@@ -47,7 +50,7 @@ beforeEach(async () => {
   vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "true");
   store.db = new FakeFirestore();
   session.getAdminContext.mockResolvedValue(admin);
-  suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "brand" });
+  suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "brand", made: MADE });
   await forTenant(admin, store.db as FakeFirestore).workspaces.create("ws_1", { name: "Hearth Bakery", createdAt: "2026-11-01T00:00:00.000Z" } as never);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -74,7 +77,7 @@ describe("the wizard's suggested angle", () => {
   it("three angles then Create read as one chain, in order, and a wizard that was closed is never paired", async () => {
     vi.stubEnv("PICKS_KEPT_ENABLED", "true");
     const about = { questionId: "q_1", subjectId: "sub_1" };
-    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "map", about });
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "map", about, made: MADE });
     const next = async (draftId: string | null) => (await (await ask({ previous: ANGLE, draftId })).json()) as { draftId: string };
     const one = await next(null);
     // What it was suggested for stays on the server.
@@ -101,9 +104,22 @@ describe("the wizard's suggested angle", () => {
     expect((await read(two.draftId)).pairs).toHaveLength(1);
   });
 
+  it("keeps the learnings an angle was written with on its record, and counts every answer against them", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const made = { made: "m1.content_angle.3.l", kind: "content_angle", scope: "content_angle", v: 3, arm: "learned", items: ["r1"], tokens: { rules: 9, examples: 0 }, prompt: null, at: "2027-01-10T10:00:00.000Z" };
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "brand", about: { questionId: null, subjectId: null }, made });
+    const one = (await (await ask()).json()) as { draftId: string };
+    const two = (await (await ask({ previous: ANGLE, draftId: one.draftId })).json()) as { draftId: string };
+    await make(ANGLE, { angleDraftId: two.draftId });
+    const db = store.db as FakeFirestore;
+    for (const id of [one.draftId, two.draftId]) expect((await readDraft(admin, id, { db }))!.original.made).toEqual(made);
+    expect(sumWeek(db, admin.tenantId, loopWeekOf(new Date()))).toMatchObject({ c: { content_angle: { content_angle: { v3: { learned: { made: 2, declined: 1, kept: 1 } } } } } });
+  });
+
   it("the plan's name and question stay on the plan, where a person can reword them: a search it was opened with is never copied", async () => {
     vi.stubEnv("PICKS_KEPT_ENABLED", "true");
-    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "brand", about: { questionId: null, subjectId: null } });
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "brand", about: { questionId: null, subjectId: null }, made: MADE });
     const search = "nora okafor sourdough class";
     const { draftId } = (await (await ask({ name: search, question: search })).json()) as { draftId: string };
     const article = { name: search, topology: { hubChannel: "blog", spokeChannels: [] }, blog: { primaryQuestion: search, buyerQuestions: "" } };

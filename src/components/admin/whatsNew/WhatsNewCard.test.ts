@@ -102,3 +102,23 @@ describe("Approve on the What's new card", () => {
     expect(button(W.approve).disabled).toBe(true);
   });
 });
+
+describe("why a pull request is in or out on the What's new card", () => {
+  it("says when what was learned from their ticks chose, with what the pull request does", async () => {
+    await press(button(W.draftAgain));
+    const [csv, totals] = DRAFT.pulls;
+    const pulls = [
+      { ...csv!, written: false, reason: "learned_out" },
+      { ...totals!, written: true, reason: "learned_in", why: "Totals add up again." },
+      { ...csv!, key: "acme-example/app#3", number: 3, title: "feat: gift wrapping", reason: "group_off", why: "Wraps gifts.", written: false },
+    ];
+    await act(async () => finish({ ...DRAFT, id: "wnd_2", pulls }));
+    await flush();
+    const row = (title: string) => tick(title).closest("li")!.textContent;
+    expect(row("feat: CSV export")).toContain(`${W.reasons.learned_out}A new download.`);
+    expect(row("fix: totals")).toContain(`${W.reasons.learned_in}Totals add up again.`);
+    // Every other reason stands alone, as before.
+    expect(row("feat: gift wrapping")).toContain(W.reasons.group_off);
+    expect(row("feat: gift wrapping")).not.toContain("Wraps gifts.");
+  });
+});

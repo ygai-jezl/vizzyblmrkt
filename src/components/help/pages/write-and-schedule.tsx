@@ -1,4 +1,4 @@
-import { H1, H2, Lead, P } from "@/components/developers/Doc";
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
@@ -11,7 +11,7 @@ import {
   isEditModeVizzyEnabled,
   isEditModeVizzyLearningEnabled,
 } from "@/lib/content/editor/flags";
-import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isApprovedExamplesEnabled } from "@/lib/content/create/flags";
+import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isAngleLearningOn, isApprovedExamplesEnabled } from "@/lib/content/create/flags";
 import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distribute/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
@@ -29,6 +29,8 @@ import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newe
 import { KEPT_APPLIED_SAID } from "@/lib/content/blog/refreshWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -38,9 +40,14 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 /**
  * The How to drawer passes the server's switches (connectorSignals, ideaWords): it can't read them
  * itself. With ideas in the words a launch is called an idea; "about our launch" is the general
- * sense and stays.
+ * sense and stays. With angle learning on (ANGLE_LEARNING_ENABLED, Work task 54, `angleLearning`) it
+ * says what is learned from the angles a team turns down or changes in the Create wizard.
  */
-export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSignalsEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function WriteAndScheduleHelp({
+  connectorSignals = isConnectorSignalsEnabled(),
+  ideaWords = isIdeaWordsEnabled(),
+  angleLearning = isAngleLearningOn(),
+}: HelpBodyProps & { angleLearning?: boolean } = {}) {
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -323,6 +330,8 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
         You can also ask Vizzy. Press <strong>Ask Vizzy</strong> in the sidebar and say what you want, such as &quot;Draft a
         LinkedIn series about our launch&quot;. Vizzy only drafts. You approve, schedule and publish.
       </P>
+
+      {angleLearning ? <AnglesLearned /> : null}
 
       {isBlogOutlineEnabled() ? (
         <>
@@ -1021,5 +1030,55 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
 
       <NextPage slug="write-and-schedule" ideaWords={ideaWords} />
     </article>
+  );
+}
+
+/** Angle learning (Work task 54): what is learned from the angles a team turns down or changes in the Create wizard, what teaches nothing, and where the card is. */
+function AnglesLearned() {
+  return (
+    <>
+      <H2 id="learned-angles">{ANGLE_CARD_TITLE}</H2>
+      <P>
+        On the wizard&apos;s <strong>Scope</strong> step, <strong>Suggest an angle</strong> writes a <strong>Spark</strong> for you
+        and <strong>Suggest another</strong> writes a different one. When your team turns an angle down or changes it and then
+        builds the workflow, Vizzy learns which angles your team likes, for your brand only. Nobody gives it a list of things to look
+        for: it learns whatever the choices show, and keeps a rule only when at least {LOOP_RULES.learningPairs} workflows show it.
+        The next angle follows the rules.
+      </P>
+      <UL>
+        <li>
+          Angles learn once there are {LOOP_RULES.editsFloor.pairs} workflows whose angle you turned down or changed, from{" "}
+          {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
+          {LOOP_RULES.ruleItems} rules are kept, and only rules: no angle is kept as an example.
+        </li>
+        <li>
+          Using the only angle suggested, as written or with a word or two changed, teaches nothing. Neither does a wizard your team
+          closes without building the workflow, or a workflow deleted before Vizzy learns from it. And if you change what the piece
+          is about before you press <strong>Suggest another</strong>, the angle showing isn&apos;t counted as turned down.
+        </li>
+        <li>
+          Before anything is learned, YouGrow takes out people&apos;s names, links, email addresses, handles, phone numbers and
+          figures. The names on your brand map stay, whole, as your brand&apos;s own. A rule that still holds another name is left
+          out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one carries a detail it
+          shouldn&apos;t.
+        </li>
+        <li>
+          Suggest an angle&apos;s own rules always win over what Vizzy learned: it takes only a position your brand&apos;s own
+          material supports, and never invents a fact, a figure or a customer.
+        </li>
+        <li>
+          About 1 workflow in 20 gets its angles without what Vizzy learned, so YouGrow can check that learning helps. Suggest
+          another keeps the same side while the piece is about the same thing. Rules your team set with Edit or kept with{" "}
+          {ANGLE_KEEP} are always used, and so are all rules when <strong>Help check that learning works</strong> is off in{" "}
+          <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
+          <Open href="/admin/approvals">Review</Open>: Go back, or {ANGLE_KEEP}.
+        </li>
+        <li>
+          The rules show on <Open href="/admin/brand-kit/voice#learned-angles">Brand › Brand voice</Open>, under the voice. Admins can
+          Undo, Edit the rules (set by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those angles
+          again), see History, and Pause angle learning from the card&apos;s menu. Vizzy can read the rules too.
+        </li>
+      </UL>
+    </>
   );
 }

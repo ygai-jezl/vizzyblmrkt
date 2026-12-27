@@ -108,6 +108,15 @@ describe("the index the edits learner reads (Work task 32, piece 2)", () => {
   });
 });
 
+describe("the index the angle loop reads (Work task 54)", () => {
+  it("reads a brand's angles showing at Create newest first: tenant, kind, then paired at descending", () => {
+    const found = FILE.indexes.some(
+      (i) => i.collectionGroup === "ai_drafts" && i.queryScope === "COLLECTION" && i.fields.map((f) => `${f.fieldPath}:${f.order ?? f.arrayConfig}`).join("|") === "tenantId:ASCENDING|kind:ASCENDING|pairedAt:DESCENDING",
+    );
+    expect(found).toBe(true);
+  });
+});
+
 describe("the time to live on loop_days", () => {
   const script = readFileSync(join(ROOT, "infra", "lifecycle", "setup.sh"), "utf8");
   const ttlCase = /^ {2}ttl\)\n([\s\S]*?)^ {4};;$/m.exec(script)?.[1] ?? "";

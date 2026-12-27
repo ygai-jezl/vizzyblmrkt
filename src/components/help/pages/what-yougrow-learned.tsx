@@ -16,8 +16,8 @@ import { VOTE_REASONS } from "@/lib/loops/reasons";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
-import { isArticleLearningOn } from "@/lib/content/create/flags";
-import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
+import { isAngleLearningOn, isArticleLearningOn } from "@/lib/content/create/flags";
+import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import { isWorkDraftLearningOn } from "@/lib/work/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
@@ -55,7 +55,11 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * With article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`), both point
  * to Your brand's section on what is learned from changed articles, and with What's new learning
  * (WHATS_NEW_LEARNING_ENABLED, `whatsNewLearning`) to What's new from pull requests' section, and
- * with Work draft learning (WORK_DRAFT_LEARNING_ENABLED, `workLearning`) to Work's section.
+ * with Work draft learning (WORK_DRAFT_LEARNING_ENABLED, `workLearning`) to Work's section. What is
+ * learned from choices (Work task 54) does the same: from angles (ANGLE_LEARNING_ENABLED,
+ * `angleLearning`) to Write and schedule's section, and from What's new ticks
+ * (WHATS_NEW_PICKS_LEARNING_ENABLED, `whatsNewPicksLearning`) to What's new from pull requests'; the
+ * sections on what is kept then say which of it teaches something.
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -78,9 +82,20 @@ export default function WhatYouGrowLearnedHelp({
   articleLearning = isArticleLearningOn(),
   whatsNewLearning = isWhatsNewLearningOn(),
   workLearning = isWorkDraftLearningOn(),
+  angleLearning = isAngleLearningOn(),
+  whatsNewPicksLearning = isWhatsNewPicksLearningOn(),
   draftsKept = isAiDraftsKeptEnabled(),
   picksKept = isPicksKeptEnabled(),
-}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; whatsNewLearning?: boolean; workLearning?: boolean; draftsKept?: boolean; picksKept?: boolean } = {}) {
+}: HelpBodyProps & {
+  introLearning?: boolean;
+  articleLearning?: boolean;
+  whatsNewLearning?: boolean;
+  workLearning?: boolean;
+  angleLearning?: boolean;
+  whatsNewPicksLearning?: boolean;
+  draftsKept?: boolean;
+  picksKept?: boolean;
+} = {}) {
   if (!imageVersions && loops)
     return (
       <CountsOnly
@@ -91,6 +106,8 @@ export default function WhatYouGrowLearnedHelp({
         articleLearning={articleLearning}
         whatsNewLearning={whatsNewLearning}
         workLearning={workLearning}
+        angleLearning={angleLearning}
+        whatsNewPicksLearning={whatsNewPicksLearning}
         draftsKept={draftsKept}
         picksKept={picksKept}
       />
@@ -242,10 +259,12 @@ export default function WhatYouGrowLearnedHelp({
 
       {introLearning ? <IntrosLearned /> : null}
       {articleLearning ? <ArticlesLearned /> : null}
+      {angleLearning ? <AnglesLearned /> : null}
       {whatsNewLearning ? <WhatsNewLearned /> : null}
+      {whatsNewPicksLearning ? <TicksLearned /> : null}
       {workLearning ? <WorkLearned /> : null}
-      {draftsKept ? <DraftsKept /> : null}
-      {picksKept ? <PicksKept drafts={draftsKept} /> : null}
+      {draftsKept ? <DraftsKept angles={angleLearning} /> : null}
+      {picksKept ? <PicksKept drafts={draftsKept} ticks={whatsNewPicksLearning} angles={angleLearning} /> : null}
 
       <H2 id="where-it-is-kept">Where it is kept</H2>
       <UL>
@@ -393,6 +412,39 @@ function WhatsNewLearned() {
   );
 }
 
+/** Angle learning (Work task 54): a short pointer to its own section on Write and schedule. */
+function AnglesLearned() {
+  return (
+    <>
+      <H2 id="angles">Angles you turn down or change</H2>
+      <P>
+        Vizzy also learns rules for the angles it suggests in the Create wizard from the ones your team turns down with{" "}
+        <strong>Suggest another</strong> or changes before building the workflow, with people&apos;s names, links and figures taken
+        out first. It looks for nothing in particular, and keeps a rule only when at least {LOOP_RULES.learningPairs} workflows show
+        it. The rules show on <Open href="/admin/brand-kit/voice#learned-angles">Brand › Brand voice</Open>, with the same Undo,
+        Forget, Pause and check as image looks. See <Open href="/help/write-and-schedule#learned-angles">Write and schedule</Open>.
+      </P>
+    </>
+  );
+}
+
+/** Learning from What's new ticks (Work task 54): a short pointer to its own section on What's new from pull requests. */
+function TicksLearned() {
+  return (
+    <>
+      <H2 id="whats-new-ticks">Pull requests you tick</H2>
+      <P>
+        Vizzy also learns which merged pull requests What&apos;s new should tell your users about, from the ones your team ticks in or
+        out before approving a draft, with people&apos;s names, links and figures taken out first. It looks for nothing in particular,
+        and keeps a rule only when at least {LOOP_RULES.learningPairs} drafts show it. The rules show under What&apos;s new on each
+        product&apos;s Settings tab in <Open href="/admin/products">Products</Open>, with the same Undo, Forget, Pause and check as
+        image looks. See{" "}
+        <Open href="/help/whats-new-from-pull-requests#learned-whats-new-ticks">What&apos;s new from pull requests</Open>.
+      </P>
+    </>
+  );
+}
+
 /** Work draft learning (Work task 55): a short pointer to its own section on Work. */
 function WorkLearned() {
   return (
@@ -409,8 +461,8 @@ function WorkLearned() {
   );
 }
 
-/** Drafts kept (Work task 56): which AI drafts are kept beside the version the team used, and what is noted. */
-function DraftsKept() {
+/** Drafts kept (Work task 56): which AI drafts are kept beside the version the team used, what is noted, and with `angles` that those teach something. */
+function DraftsKept({ angles }: { angles: boolean }) {
   return (
     <>
       <H2 id="drafts-kept">Drafts your team changes</H2>
@@ -438,15 +490,18 @@ function DraftsKept() {
       </UL>
       <P>
         The last {DRAFT_PAIRS_KEPT} drafts of each are kept with their final version, in your brand&apos;s region. A launch&apos;s go
-        when the launch is deleted, and a content plan&apos;s go with the plan. Vizzy can read the kept and edited counts. Nothing
-        learns from the changes yet.
+        when the launch is deleted, and a content plan&apos;s go with the plan. Vizzy can read the kept and edited counts.{" "}
+        {angles
+          ? "It learns from the angles your team turns down or changes, as above. Nothing learns from the other changes yet."
+          : "Nothing learns from the changes yet."}
       </P>
     </>
   );
 }
 
-/** Picks kept (Work task 54): which suggestions are kept beside what the team chose, for how long, and what never is. An angle's needs drafts kept too. */
-function PicksKept({ drafts }: { drafts: boolean }) {
+/** Picks kept (Work task 54): which suggestions are kept beside what the team chose, for how long, and what never is. An angle's needs drafts kept too. With `ticks` and `angles`, which of them teach something. */
+function PicksKept({ drafts, ticks, angles }: { drafts: boolean; ticks: boolean; angles: boolean }) {
+  const teaches = [ticks ? "the pull requests your team ticks" : null, angles ? "the angles your team turns down or changes" : null].filter((t) => t !== null);
   return (
     <>
       <H2 id="picks-kept">What your team picks</H2>
@@ -501,8 +556,10 @@ function PicksKept({ drafts }: { drafts: boolean }) {
         </li>
       </UL>
       <P>
-        Disconnecting a Search Console site, or changing which site is read, deletes the numbers kept from it. Nothing learns from
-        these choices yet.
+        Disconnecting a Search Console site, or changing which site is read, deletes the numbers kept from it.{" "}
+        {teaches.length
+          ? `Vizzy learns from ${teaches.join(" and ")}, as above. Nothing learns from the other choices yet.`
+          : "Nothing learns from these choices yet."}
       </P>
     </>
   );
@@ -516,6 +573,8 @@ function CountsOnly({
   articleLearning,
   whatsNewLearning,
   workLearning,
+  angleLearning,
+  whatsNewPicksLearning,
   draftsKept,
   picksKept,
 }: {
@@ -526,6 +585,8 @@ function CountsOnly({
   articleLearning: boolean;
   whatsNewLearning: boolean;
   workLearning: boolean;
+  angleLearning: boolean;
+  whatsNewPicksLearning: boolean;
   draftsKept: boolean;
   picksKept: boolean;
 }) {
@@ -540,10 +601,12 @@ function CountsOnly({
       <CountsAcrossBrands holdback={false} loopsRetro={loopsRetro} />
       {introLearning ? <IntrosLearned /> : null}
       {articleLearning ? <ArticlesLearned /> : null}
+      {angleLearning ? <AnglesLearned /> : null}
       {whatsNewLearning ? <WhatsNewLearned /> : null}
+      {whatsNewPicksLearning ? <TicksLearned /> : null}
       {workLearning ? <WorkLearned /> : null}
-      {draftsKept ? <DraftsKept /> : null}
-      {picksKept ? <PicksKept drafts={draftsKept} /> : null}
+      {draftsKept ? <DraftsKept angles={angleLearning} /> : null}
+      {picksKept ? <PicksKept drafts={draftsKept} ticks={whatsNewPicksLearning} angles={angleLearning} /> : null}
       {vizzyTrace || stampInputs ? (
         <>
           <H2 id="where-it-is-kept">Where it is kept</H2>

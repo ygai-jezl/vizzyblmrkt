@@ -101,6 +101,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 **Decision.**
 - An edit loop is one shape for a place where a person changes an AI draft before using it (`src/lib/loops/editLoops/`): its kind, loop key, scopes, switch, limits, how its pairs are read, cleaned and checked for names, and where its rules are read. The learner, the lane, the one writer, the weekly check, Go back, the card, its actions and its route (`/api/admin/loops/learned?loop=`) run over every loop that is on. Intros are the first loop and keep their switch, scopes and route.
 - One open prompt, `loops.edit_learnings`, serves every loop. It names no kind of change to look for and shows no sample learning, since either steers the answer. It asks what the team consistently changes, in whatever words fit, and an empty answer is allowed.
+  - Update (2026-12-25, Work task 54): a loop can read choices instead, what YouGrow offered beside what the team chose. Those have their own prompt, `loops.choice_learnings`, which shares its rules with this one word for word. The learner, the writer and the card are the same. So is the weekly check, except that an offer turned down there is an answer to it, so it counts as a no beside the ones changed.
 - The guard moves from steering to evidence. Each learning names the pairs it came from by number. Code keeps it only when at least `LOOP_RULES.learningPairs` (2) different pairs it sent show it, and stores `seen: {n, of}` on the item, which the card shows. When nothing is grounded, nothing is adopted and the round logs `floor` with `nothing_consistent`.
 - The one thing a learning may never hold is a person's details: a name, a link, an email, a handle or a phone number. That is safety, not a view of what to learn. Code takes people and contacts out of the pairs before the model sees them, and the writer refuses a learning that still names someone.
 - An edit loop's learns and cards count under its own kind (intros: `raise_intro`), not the image pool's `loop_learn`, so intros show as Learning and Checked in the stages for the first time.
@@ -1735,7 +1736,8 @@ this decision's reads and nothing more.
 5. **AI, counted.** Three prompts (`whats_new.analyse`, `whats_new.write`, `whats_new.check`)
    under the `whats_new` purpose; a draft the model answered for costs 5 credits; 10 drafts a
    product a day. The sorter takes up to 150 pull requests a draft, 50 to a call side by side; the
-   rest wait for a person. Only features and improvements are written, and a change whose pull
+   rest wait for a person. Only features and improvements are written (update 2026-12-25, Work task
+   54: or what the team's ticks taught, never one that ships turned off), and a change whose pull
    requests include one that ships turned off waits until a person ticks it in. Learning:
    `whats_new` is a gap (look again 2027-06-15), `whats_new_presort` none.
 

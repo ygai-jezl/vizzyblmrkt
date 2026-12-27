@@ -8,7 +8,7 @@ import { Chip } from "@/components/admin/people/Chip";
 import type { RuleChangeBody } from "@/lib/work/rules/body";
 import type { RuleRow, RulesView } from "@/lib/work/rules/service";
 import { RULE_LIMITS } from "@/lib/work/rules/types";
-import { foldedWords, RULES_COPY } from "@/lib/work/rules/words";
+import { foldedWords, RULES_COPY, typedAgain } from "@/lib/work/rules/words";
 import { workCall, workErrorText } from "./api";
 import { useFocusSwap } from "./useFocusSwap";
 import { WorkDialog } from "./WorkDialog";
@@ -28,11 +28,16 @@ export function heldAfterChange(held: readonly Held[], row: RuleRow): Held[] {
   return held.map((h) => (h.id === row.id ? { ...row, was: row.state === "dropped" ? h.was : row.state } : h));
 }
 
-type Change = (body: RuleChangeBody, said: string) => Promise<boolean>;
+/** What the card says after a change. `take`: the button that was pressed is gone, so focus goes to these words. */
+interface Note {
+  text: string;
+  alert: boolean;
+  take: boolean;
+}
 
-/** Change a rule's words, in place of the rule. */
-function EditForm({ row, busy, onSave, onClose }: { row: RuleRow; busy: boolean; onSave: (words: string) => void; onClose: () => void }) {
-  const [words, setWords] = useState(row.words);
+/** Change a rule's words, in place of the rule. `typed`: the words a save lost to someone else's change, offered back beside the rule as it is now. */
+function EditForm({ row, typed, busy, onSave, onClose }: { row: RuleRow; typed: string | null; busy: boolean; onSave: (words: string) => void; onClose: () => void }) {
+  const [words, setWords] = useState(typed ?? row.words);
   const id = `wk-rule-${row.id}`;
   return (
     <form
@@ -46,7 +51,8 @@ function EditForm({ row, busy, onSave, onClose }: { row: RuleRow; busy: boolean;
         {RULES_COPY.editLabel}
       </label>
       <textarea id={id} rows={2} maxLength={RULE_LIMITS.chars} aria-describedby={`${id}-help`} className={inputClass} value={words} onChange={(e) => setWords(e.target.value.replace(/\s*\n\s*/g, " "))} />
-      <p id={`${id}-help`} className="text-xs text-neutral-500 dark:text-neutral-400">
+      <p id={`${id}-help`} className="break-words text-xs text-neutral-500 dark:text-neutral-400">
+        {typed !== null && typed !== row.words ? `${typedAgain(row.words)} ` : ""}
         {RULES_COPY.editHelp}
       </p>
       <div className="flex flex-wrap gap-2">
@@ -60,38 +66,41 @@ function EditForm({ row, busy, onSave, onClose }: { row: RuleRow; busy: boolean;
 }
 
 /** One rule: its words, where it came from, and for those who may, what they can do with it. */
-function Rule({ row, decides, onSaid }: { row: Held; decides: boolean; onSaid: (row: RuleRow, said: string) => void }) {
-  const router = useRouter();
-  const [editing, setEditing] = useState(false);
+function Rule({ row, decides, typed, onTyped, onSaid, onStale }: { row: Held; decides: boolean; typed: string | null; onTyped: (words: string | null) => void; onSaid: (row: RuleRow, note: Note) => void; onStale: (note: Note) => void }) {
+  // The rule as it was when its form opened, which is what a save is about: a page read again meanwhile never moves it on.
+  const [editing, setEditing] = useState<RuleRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // What the confirm is about, and the change it sends once the person says yes.
   const [asking, setAsking] = useState<{ asks: string; words: string; body: RuleChangeBody } | null>(null);
-  const focus = useFocusSwap(editing);
+  const focus = useFocusSwap(editing !== null);
 
-  const change: Change = async (body, said) => {
+  const change = async (body: RuleChangeBody, said: string): Promise<void> => {
     setBusy(true);
     setError(null);
     const r = await workCall<{ rule: RuleRow }>(`/rules/${encodeURIComponent(row.id)}`, "POST", body);
     setBusy(false);
     if (r.ok) {
       setAsking(null);
-      setEditing(false);
-      onSaid(r.data.rule, said);
-      return true;
+      setEditing(null);
+      // An edit goes back to its own Edit button; every other change takes the pressed button away.
+      onSaid(r.data.rule, { text: said, alert: false, take: body.op !== "edit" });
+      return;
     }
     const refused = r.data as { error?: string };
     if (refused.error === "rule_confirm" && (body.op === "keep" || body.op === "edit") && !body.confirm) {
       setAsking({ asks: workErrorText(r.data), words: body.op === "edit" ? body.words.trim() : row.words, body: { ...body, confirm: true } });
-      return false;
+      return;
     }
-    setError(workErrorText(r.data));
-    // Someone else changed it, or it's gone: read the page again, so the next press is about the rule as it is.
+    // Someone else changed it, or it's gone: said by the card, since this row may leave with the next read.
     if (refused.error === "rule_changed" || refused.error === "rule_missing") {
       setAsking(null);
-      router.refresh();
+      setEditing(null);
+      if (body.op === "edit") onTyped(body.words);
+      onStale({ text: workErrorText(r.data), alert: true, take: true });
+      return;
     }
-    return false;
+    setError(workErrorText(r.data));
   };
   const keep = () => (row.asks ? setAsking({ asks: row.asks, words: row.words, body: { op: "keep", rev: row.rev, confirm: true } }) : void change({ op: "keep", rev: row.rev }, RULES_COPY.saidKept));
 
@@ -111,7 +120,7 @@ function Rule({ row, decides, onSaid }: { row: Held; decides: boolean; onSaid: (
     <li className="space-y-1.5 py-2.5 text-sm">
       {editing ? (
         <div ref={focus.form}>
-          <EditForm row={row} busy={busy} onClose={() => setEditing(false)} onSave={(words) => void change({ op: "edit", rev: row.rev, words }, RULES_COPY.saidSaved)} />
+          <EditForm row={editing} typed={typed} busy={busy} onClose={() => (setEditing(null), onTyped(null))} onSave={(words) => void change({ op: "edit", rev: editing.rev, words }, RULES_COPY.saidSaved)} />
         </div>
       ) : (
         <>
@@ -127,7 +136,7 @@ function Rule({ row, decides, onSaid }: { row: Held; decides: boolean; onSaid: (
                 </Button>
               ) : null}
               <span ref={focus.opener}>
-                <Button disabled={busy} onClick={() => setEditing(true)}>
+                <Button disabled={busy} onClick={() => setEditing(row)}>
                   {RULES_COPY.edit}
                 </Button>
               </span>
@@ -178,21 +187,35 @@ function ErrorLine({ text }: { text: string }) {
 export function RulesCard({ view }: { view: RulesView }) {
   const [held, setHeld] = useState(() => heldFrom(view));
   const [openAtFirst] = useState(view.suggested.length > 0 || view.unread);
-  const [said, setSaid] = useState("");
+  const [note, setNote] = useState<Note | null>(null);
+  // Words a save lost to someone else's change, by rule, until that rule is changed here or its form is cancelled.
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   const line = useRef<HTMLParagraphElement>(null);
+  const router = useRouter();
   useEffect(() => setHeld((h) => heldAfterRead(h, view)), [view]);
-  const done = (row: RuleRow, words: string) => {
+  useEffect(() => {
+    if (!note?.take) return;
+    // After the dialog has let go of the keyboard, which it does a moment after it closes. A problem scrolls into view; a plain "Kept." never moves the page.
+    const t = setTimeout(() => line.current?.focus({ preventScroll: !note.alert }), 0);
+    return () => clearTimeout(t);
+  }, [note]);
+  const keepTyped = (id: string, words: string | null) => setTyped(({ [id]: _was, ...rest }) => (words === null ? rest : { ...rest, [id]: words }));
+  const done = (row: RuleRow, said: Note) => {
     setHeld((h) => heldAfterChange(h, row));
-    setSaid(words);
-    // The button that was pressed is gone, so focus goes to what happened, not to the page's top.
-    line.current?.focus();
+    keepTyped(row.id, null);
+    setNote(said);
+  };
+  // Read the page again, so the next press is about the rule as it is now.
+  const stale = (said: Note) => {
+    setNote(said);
+    router.refresh();
   };
   const of = (was: Held["was"]) => held.filter((h) => h.was === was);
   const live = (was: Held["was"]) => held.filter((h) => h.was === was && h.state === was).length;
   const list = (was: Held["was"]) => (
     <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
       {of(was).map((r) => (
-        <Rule key={r.id} row={r} decides={view.decides} onSaid={done} />
+        <Rule key={r.id} row={r} decides={view.decides} typed={typed[r.id] ?? null} onTyped={(words) => keepTyped(r.id, words)} onSaid={done} onStale={stale} />
       ))}
     </ul>
   );
@@ -212,8 +235,8 @@ export function RulesCard({ view }: { view: RulesView }) {
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
             {RULES_COPY.about} {live("suggested") ? RULES_COPY.optional : ""} {view.decides ? "" : RULES_COPY.member}
           </p>
-          <p ref={line} role="status" tabIndex={-1} className="text-xs text-neutral-700 outline-none empty:hidden dark:text-neutral-300">
-            {said}
+          <p ref={line} role="status" tabIndex={-1} className={note ? `text-xs outline-none ${note.alert ? "text-red-700 dark:text-red-400" : "text-neutral-700 dark:text-neutral-300"}` : "sr-only"}>
+            {note?.text}
           </p>
           {view.unread ? (
             <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">

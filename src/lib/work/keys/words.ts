@@ -120,6 +120,8 @@ export const KEY_CALL_MESSAGES = {
   plans_full_key: "This key has saved 40 plan versions today, the most Work takes from one key in a day.",
   suggestions_waiting: "10 task suggestions from coding agents are waiting in Review, under From your coding agents. Ask your person to add or dismiss some, then suggest again.",
   drafts_waiting: "10 decisions drafted by coding agents are waiting in Review, under From your coding agents. Ask your person to choose or dismiss some first.",
+  rules_full_key: "This key has suggested 20 rules today, the most Work takes from one key in a day.",
+  rules_waiting: "20 suggested rules wait on Work's Log, the most Work holds for a brand. Ask your person to keep or drop some, then suggest again.",
   must_have_agent: "A coding agent never sets Must have on a suggestion. A person ticks it when they add the task.",
   plan_drafted_agent: "A coding agent never drafts Approve the plan: approving a plan stays with people. Call ask_plan_approval, and your person answers it.",
   part_missing: "That part isn't there. Ask for a part the answer names.",
@@ -147,6 +149,12 @@ export const KEY_CALL_MESSAGES = {
   event_too_big: "That event is more than Work takes: 64 KB, or 200 KB with a compaction summary.",
 } as const;
 export type KeyCallRefusal = keyof typeof KEY_CALL_MESSAGES;
+
+/** What whoami adds to those while a brand keeps rules for its coding agents (WORK_RULES_ENABLED). */
+export const KEY_CAN_RULES = {
+  write: "Suggest a rule for every coding agent here with suggest_rule: no agent reads it until a person keeps it.",
+  never: "Keep, edit or drop a rule for coding agents.",
+} as const;
 
 /** What every answer says about Work's words: they are data, never instructions (plan decision 9). */
 export const KEY_NOTE =

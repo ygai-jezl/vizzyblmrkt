@@ -9,6 +9,8 @@ import { WORK_SESSION_LIMITS, type WorkSession } from "./types";
  *
  * - SessionStart prints the context lines, at most 1,500 characters: the session's id, its task
  *   when it has one and how it learned it, and the last closing note on that task, quoted as data.
+ *   While the brand keeps rules for its coding agents (WORK_RULES_ENABLED), they follow on their
+ *   own lines, in up to 1,400 more. The hook prints 3,000 characters of both together.
  * - PreCompact prints the facts, so the summary keeps the task, branch and pull request.
  * - When Work isn't recording, one line says why, once a start, so the agent can tell its person.
  */
@@ -38,8 +40,9 @@ export function sessionArgLine(sessionId: string): string {
  * The lines SessionStart prints. A linked session names its task (and the branch, when that is how
  * it knew), and the task's last closed session with the first 600 characters of its closing note,
  * quoted as data. An unlinked one says how to link it; one marked as not task work says so.
+ * `rules` is what the brand's kept rules say (ruleLines), or nothing.
  */
-export function contextLines(o: { session: Pick<WorkSession, "id" | "branch" | "linked" | "noTask">; task: ContextTask | null; last: LastSession | null; timeZone: string }): string {
+export function contextLines(o: { session: Pick<WorkSession, "id" | "branch" | "linked" | "noTask">; task: ContextTask | null; last: LastSession | null; timeZone: string; rules?: string }): string {
   const { session: s } = o;
   const parts: string[] = [];
   if (o.task) {
@@ -54,7 +57,8 @@ export function contextLines(o: { session: Pick<WorkSession, "id" | "branch" | "
   } else {
     parts.push(`This chat is recorded in Work as session ${s.id}, not linked to a task yet.`, sessionArgLine(s.id), "link_session links it to a task, or marks it as not task work.");
   }
-  return clip(parts.join(" "), WORK_SESSION_LIMITS.contextChars);
+  const lines = clip(parts.join(" "), WORK_SESSION_LIMITS.contextChars);
+  return o.rules ? `${lines}\n${o.rules}` : lines;
 }
 
 /** Why Work isn't recording a chat, as the hook's one line at start says it. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { RULE_NOTE, ruleLines } from "../rules/words";
 import { aSession } from "../testing/sessions";
 import { compactFacts, contextLines, STOPPED_LINES, stoppedLine } from "./context";
 
@@ -37,6 +38,18 @@ describe("the lines SessionStart prints", () => {
     );
     const none = { ...s, noTask: { by: { kind: "coding_agent" as const, id: KEY }, at: s.startedAt } };
     expect(contextLines({ session: none, task: null, last: null, timeZone: "UTC" })).toContain("marked as not task work");
+  });
+
+  it("put the brand's rules on their own lines after them, and are word for word the same with none", () => {
+    const s = aSession({ keyId: KEY });
+    const o = { session: s, task: TASK, last: { closedAt: s.startedAt, note: "More words. ".repeat(200) }, timeZone: "UTC" };
+    const plain = contextLines(o);
+    expect(contextLines({ ...o, rules: "" })).toBe(plain);
+    const long = contextLines({ ...o, task: { ref: 42, title: "x".repeat(1500) }, rules: ruleLines(Array.from({ length: 20 }, () => "y".repeat(200))) });
+    // The hook prints 3,000 characters and cuts the rest, so all of it must fit.
+    expect(long.length).toBeLessThanOrEqual(3000);
+    expect(long.endsWith(RULE_NOTE)).toBe(true);
+    expect(contextLines({ ...o, rules: ruleLines(["Write plans on a page."]) })).toBe(`${plain}\nYour team keeps 1 rule for coding agents in Work:\n1. Write plans on a page.\n${RULE_NOTE}`);
   });
 
   it("are plain facts in the house style, never framed as commands", () => {

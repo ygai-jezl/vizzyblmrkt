@@ -35,7 +35,8 @@ const IN_CHUNK = 30;
 /** Ids looked up at once (Firebase Auth's getUsers limit), and the most one screen asks about. */
 const MAX_IDS = 100;
 
-async function firebaseLookup(uids: string[]): Promise<TeamUser[]> {
+/** Firebase Auth's own answer, for ids the server already knows belong to this business. */
+export async function firebaseLookup(uids: string[]): Promise<TeamUser[]> {
   const { adminAuth } = await import("@/lib/auth/adminAuth");
   const r = await adminAuth().getUsers(uids.map((uid) => ({ uid })));
   return r.users.map((u) => {

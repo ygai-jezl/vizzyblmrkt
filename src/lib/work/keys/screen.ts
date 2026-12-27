@@ -1,4 +1,5 @@
 import { sessionSignedInAt } from "@/lib/auth/session";
+import { isWorkRulesEnabled } from "../flags";
 import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
 import { pluginRepo, pluginSource } from "@/lib/sites/mcp/plugin";
@@ -14,6 +15,7 @@ import {
   everyoneAppsTitle,
   everyoneKeysTitle,
   freshUntilOf,
+  KEY_CAN_RULES_WORDS,
   KEY_CAN_WORDS,
   keyExpiryWords,
   keySessionsWords,
@@ -187,6 +189,7 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
   const brands = scope.view === "organisation" && scope.brands.length > 1;
   const { yours, everyone, apps, ...rest } = page;
   const freshUntil = signed && signed.userId === scope.userId ? freshUntilOf(signed.at) : null;
+  const rules = isWorkRulesEnabled();
   return {
     page: { ...rest, everyone: everyone ? { scope: everyone.scope, leavers: everyone.leavers, otherBrands: everyone.otherBrands } : null },
     apps: apps ? apps.map((k) => appRowOf(k, { now, timeZone, brands })) : null,
@@ -205,8 +208,8 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
       : null,
     freshUntil: freshUntil && Date.parse(freshUntil) > now.getTime() ? freshUntil : null,
     urls: connectUrlsFor(o.origin, page.sites, page.moreEditors),
-    can: page.writeBack ? [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write] : [KEY_CAN_WORDS.read],
-    never: [...KEY_CAN_WORDS.never],
+    can: page.writeBack ? [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write, ...(rules ? [KEY_CAN_RULES_WORDS.write] : [])] : [KEY_CAN_WORDS.read],
+    never: [...KEY_CAN_WORDS.never, ...(rules ? [KEY_CAN_RULES_WORDS.never] : [])],
     transcripts,
   };
 }

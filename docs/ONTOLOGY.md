@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-136 types: 118 built and 18 planned.
+137 types: 119 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1892,6 +1892,22 @@ The path one repo's work takes from a merge to the people who use it, as Work le
 - Numbers: gap. The counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences.
 - Made by: `work_ship_path` (see Learning)
 
+### Rule for coding agents (`work_rule`)
+
+One short rule, a line of up to 200 characters, that a brand's team wants every coding agent on its Work keys to follow (Work task 68, WORK_RULES_ENABLED). A coding agent offers it with suggest_rule; it waits until an admin or owner keeps, edits or drops it, and no agent reads it before it is kept. It holds its words, its state, whether it would let agents act without asking, the Work key it came through, the ids of the coding sessions behind it, and who kept, changed or dropped it and when, never a quote from a chat. A rule with a link, an address, a handle, a phone number or a teammate's name is refused. At most 20 are kept and 20 wait at once. Kept rules reach agents in a recorded chat's first lines, whoami and get_task, for that brand only. A rule adds to Work's steps and a repo's own guide and never lifts a limit in either: it opens no gate. Its id is worked out from the brand and the words it was offered in, so the same rule offered twice is one, and a dropped one is never suggested again. Not a kind of brand skill, which tells Vizzy how the brand does a job.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `work_rules`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document a rule, written by id in src/lib/tenant/workRules.ts and read by id or by equality on the brand and one state, sorted in memory; words a coding agent offered are data until a person keeps them.
+- Links: `work_key` through keyId, the key it was offered through; `work_session` through sessions, the recorded chats behind it, by id (many); `member` through kept.by, edited.by, dropped.by and repo.by, as user ids (many)
+- States: `suggested`, `kept`, `dropped`, `in_repo`
+- Erase: gap. No path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team.
+- Export: gap. Team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log.
+- Search: none. Found on Work's Log, and by coding agents in a chat's first lines, whoami and get_task.
+- Numbers: none. No numbers an agent reads.
+
 ### Legal entity (`legal_entity`)
 
 A company the founders formed, added whenever it exists, under its registered name. Brands point at it.
@@ -2687,6 +2703,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: no path deletes an organisation, so its paths are kept for its life
   - Erase: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
   - Numbers: the counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences
+- Rule for coding agents (`work_rule`):
+  - Erase: no path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team
+  - Export: team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log
 - Email job (`email_job`):
   - Erase: a person's erase leaves their queued jobs; a queued send for a deleted sign-up drops when it runs
   - Export: queued jobs are not in a person's export; what they sent is in email sends

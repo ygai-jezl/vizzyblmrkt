@@ -106,6 +106,45 @@ describe("the blog fact check", () => {
     expect(refused).toEqual({ body: BODY, applied: [] });
   });
 
+  it("takes a table out with its last row, and says so", () => {
+    const del = (old: string) => ({ old, next: "", why: "not in the material" });
+    const table = ["| Baker | Oven | Hours |", "| :--- | :--- | :--- |", "| **Northside** | Stone deck, two shelves | Early |", "| **Southside** | Gas, one shelf | Late |"];
+    const article = (lead: string[], after = ["Ask before you order."]) => ["## Who bakes what", "", ...lead, ...table, "", ...after].join("\n");
+    const both = [del(table[2]!), del(table[3]!)];
+    const gone = { before: table[0], after: "", reason: "No rows were left in this table." };
+
+    // Every row went: the heading row doesn't stand over nothing.
+    const all = applyCorrections(article(["Two bakeries open on Sunday.", ""]), both);
+    expect(all.body).toBe("## Who bakes what\n\nTwo bakeries open on Sunday.\n\nAsk before you order.");
+    expect(all.applied).toHaveLength(3);
+    expect(all.applied[2]).toEqual(gone);
+
+    // The sentence that only led to the table goes with it, and is listed.
+    const led = applyCorrections(article(["Two bakeries open on Sunday. Here is how they compare:", ""]), both);
+    expect(led.body).toBe(all.body);
+    expect(led.applied[2]).toEqual({ ...gone, before: `Here is how they compare:\n${table[0]}` });
+
+    // One row left is still a table, and its lead-in stays. A row quoted without its outer pipes goes whole.
+    const one = applyCorrections(article(["Here is how they compare:", ""]), [del("**Northside** | Stone deck, two shelves | Early")]);
+    expect(one.body).toBe(article(["Here is how they compare:", ""]).replace(`${table[2]}\n`, ""));
+    expect(one.applied).toHaveLength(1);
+
+    // An earlier check's leftover goes on the next one, but never a table shown as code.
+    const bare = `Intro.\n\n${table[0]}\n${table[1]}\n\nOutro.`;
+    expect(applyCorrections(bare, [])).toEqual({ body: "Intro.\n\nOutro.", applied: [gone] });
+    const code = `Intro.\n\n\`\`\`\n${table[0]}\n${table[1]}\n\`\`\`\n\nOutro.`;
+    expect(applyCorrections(code, [])).toEqual({ body: code, applied: [] });
+  });
+
+  it("counts no more changes than the list can show", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => `| Bakery number ${i + 1} | Stone oven |`);
+    const generate = async () => rows.map((r) => `OLD: ${r}\nNEW: DELETE\nWHY: not stated`).join("\n");
+    const r = await checkBlogFacts(input({ node: node(["Intro.", "", "| Bakery | Oven |", "| --- | --- |", ...rows, "", "Outro."].join("\n")) }), { generate, now });
+    expect(r.body).toBe("Intro.\n\nOutro.");
+    expect(r.corrected).toBe(12);
+    expect(r.meta.corrections).toHaveLength(12);
+  });
+
   it("checks the copy against the material, applies what it finds and keeps a record", async () => {
     const generate = vi.fn(async (_prompt: string, _opts: { timeoutMs: number; temperature?: number }) => CHECKER);
     const r = await checkBlogFacts(input(), { generate, now });

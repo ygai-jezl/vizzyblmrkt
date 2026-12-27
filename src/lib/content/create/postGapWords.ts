@@ -6,7 +6,8 @@
 export const POST_GAP_WORDS = {
   post_link_left_out: "The link was left out: the hub had no web address when this was written. Set Article address on the hub, then press Regenerate here, or add the link yourself.",
   post_detail_left_out: "A sentence was left out: it needed a detail this workflow doesn't have, such as how many people subscribe. Add it yourself if you want it.",
-  promo_missing_link: "This has no link: the hub has a web address, but the writer didn't use it. Press Regenerate, or add the link yourself.",
+  // Posts written before post_link_left_out carry this for a hub with no address too: it has to be true of both.
+  promo_missing_link: "This has no link to the hub: set Article address on the hub if it has none, then press Regenerate here, or add the link yourself.",
 } as const;
 
 export type PostGap = keyof typeof POST_GAP_WORDS;

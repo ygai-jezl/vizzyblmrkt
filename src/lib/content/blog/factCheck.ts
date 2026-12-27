@@ -23,6 +23,8 @@ import { unsupportedFigures } from "./figures";
 import { blogCheckerThinkingBudget } from "./flags";
 import { mapMaterial, type ArticleMap } from "./articleMap";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
+import { dropLeadIn } from "@/lib/newsletter/blankLinks";
+import { readTable } from "../markdownTable";
 import { OTHER_DATE_LINE } from "./labels";
 
 /**
@@ -69,7 +71,7 @@ export interface FactCheckDeps {
 export interface FactCheckResult {
   body: string;
   meta: BlogArticleMeta;
-  /** How many corrections were applied on this run. */
+  /** How many corrections were applied on this run, as many as the list can show. */
   corrected: number;
   /** False when the checker could not be reached — the copy is unchanged and unchecked. */
   checked: boolean;
@@ -113,8 +115,8 @@ function removeFrom(body: string, at: number, length: number): string {
   const end = lineEnd === -1 ? body.length : lineEnd;
   const before = body.slice(lineStart, at);
   const after = body.slice(at + length, end);
-  // The text was the whole line (bar a list marker or a box's ">"): drop the line.
-  if (/^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)])?\s*$/.test(before) && after.trim() === "") {
+  // The text was the whole line (bar a list marker, a box's ">" or a row's outer pipes): drop the line.
+  if (/^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)]|\|)?\s*$/.test(before) && /^\s*\|?\s*$/.test(after)) {
     return body.slice(0, lineStart) + body.slice(lineEnd === -1 ? body.length : lineEnd + 1);
   }
   // One sentence of several: take it out and close the gap.
@@ -124,10 +126,32 @@ function removeFrom(body: string, at: number, length: number): string {
   );
 }
 
+const FENCE = /^\s*(?:```|~~~)/;
+
+/**
+ * A table with every row taken out is a heading row over nothing. It goes, with a sentence that only
+ * led to it ("Here is how they compare:"), and so does one an earlier check left behind.
+ */
+function withoutEmptyTables(body: string): { body: string; removed: string[] } {
+  const lines = body.split("\n");
+  const kept: string[] = [];
+  const removed: string[] = [];
+  let inCode = false;
+  for (let i = 0; i < lines.length; ) {
+    if (FENCE.test(lines[i]!)) inCode = !inCode;
+    const table = inCode ? null : readTable(lines, i);
+    if (table && !table.rows.length) removed.push([dropLeadIn(kept), lines[i]!.trim()].filter(Boolean).join("\n"));
+    else kept.push(...lines.slice(i, table?.next ?? i + 1));
+    i = table?.next ?? i + 1;
+  }
+  return { body: kept.join("\n"), removed };
+}
+
 /**
  * Apply the corrections whose OLD text is in the copy exactly once... or at all: the
  * first occurrence is changed. One that isn't found verbatim is skipped (the checker
- * misquoted — nothing is guessed at), as is one that would grow the copy.
+ * misquoted — nothing is guessed at), as is one that would grow the copy. A table left
+ * with no rows is taken out after them, and listed like any other change.
  */
 export function applyCorrections(
   body: string,
@@ -145,7 +169,9 @@ export function applyCorrections(
     out = p.next ? out.slice(0, at) + p.next + out.slice(at + p.old.length) : removeFrom(out, at, p.old.length);
     applied.push({ before: p.old.slice(0, 600), after: p.next.slice(0, 600), reason: p.why });
   }
-  return { body: out.replace(/\n{3,}/g, "\n\n"), applied };
+  const whole = withoutEmptyTables(out);
+  for (const before of whole.removed) applied.push({ before: before.slice(0, 600), after: "", reason: "No rows were left in this table." });
+  return { body: whole.body.replace(/\n{3,}/g, "\n\n"), applied };
 }
 
 /** Everything the writer was given — the only places a claim may come from. */
@@ -225,5 +251,5 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
     // The record of what changed builds up across checks (newest first), capped.
     corrections: [...applied, ...current.corrections].slice(0, MAX_CORRECTIONS),
   });
-  return { body: box ? `${linked.body}\n\n${box}` : linked.body, meta, corrected: applied.length, checked: true };
+  return { body: box ? `${linked.body}\n\n${box}` : linked.body, meta, corrected: Math.min(applied.length, MAX_CORRECTIONS), checked: true };
 }

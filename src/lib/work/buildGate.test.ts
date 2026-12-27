@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { buildGate, GATE_STATES, nextWords, planLinkStates, versionWords, type Gate, type GateInput, type GateState } from "./buildGate";
+import { askBeforePush } from "./rules/words";
 import { NINA, ORG } from "./testing/fixtures";
 import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, type PlanLink, type TypedLink, type WorkLogRowOf } from "./types";
 
@@ -163,6 +164,15 @@ describe("the build gate", () => {
     expect(g.open).toBe(state === "build" || state === "in_review");
     expect(words(g)).toBe(said);
     expect([...dashesIn(said), ...aiTellsIn(said)]).toEqual([]);
+  });
+
+  it("lets a rule the team keeps answer for a push, in that state only, where rules are on", () => {
+    const say = (g: Gate, rules: boolean) => nextWords(g, { name: () => "Nina", timeZone: "Europe/London", rules });
+    for (const [state, input] of cases) {
+      const g = gate(input);
+      expect(say(g, true)).toBe(state === "build" ? say(g, false).replace(askBeforePush(false), askBeforePush(true)) : say(g, false));
+    }
+    expect(askBeforePush(true)).toMatch(/^Ask your person before you push, unless a rule your team keeps says you needn't/);
   });
 
   it("names what usually follows a merge once the pull requests merged, in that state only", () => {

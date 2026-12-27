@@ -121,6 +121,19 @@ const STATUS: Record<WorkRefusal, WorkStatusCode> = {
   delivery_org_busy: 429,
   delivery_slow_down: 429,
   delivery_off: 404,
+  // Rules for a brand's coding agents (Work task 68).
+  rule_missing: 404,
+  rule_admins: 403,
+  rule_changed: 409,
+  rule_confirm: 409,
+  rules_full: 409,
+  rule_same: 409,
+  rule_shape: 400,
+  rule_hidden: 400,
+  rule_contact: 400,
+  rule_secret: 400,
+  rule_name: 400,
+  rule_names_unread: 409,
 };
 
 export function ok<T>(value: T, status: 200 | 201 = 200): WorkResult<T> {

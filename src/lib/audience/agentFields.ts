@@ -99,6 +99,8 @@ export const VIZZY_INTROS_SENT = 5;
  * as far as their record shows) does `firstMessage` say when their first went and how, and does
  * `first` mark it; otherwise `keptSince` says when keeping started and `firstMessage` is null.
  *
+ * A draft written as a follow-up to those messages (RAISE_FOLLOWUP_DRAFTS_ENABLED) says `followUp`.
+ *
  * With RAISE_STALE_INTROS_ENABLED `numbers` is the draft checked against its deck as it is now: the
  * draft then says which of its figures are old (`oldNumbers`), or that they couldn't be checked.
  */
@@ -120,6 +122,7 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
     ? {
         ...view(draft),
         savedAt: draft.at,
+        ...(draft.followUp ? { followUp: true } : {}),
         ...(numbers?.old.length ? { oldNumbers: numbers.old.map((o) => ({ number: scrub(o.name), draftSays: o.was, deckSays: o.now })) } : {}),
         ...(numbers?.unchecked ? { numbersUnchecked: true } : {}),
       }
@@ -176,6 +179,10 @@ const MESSAGES_NOTE =
 const NUMBERS_NOTE =
   " oldNumbers lists each figure the draft still says that its deck has changed since: draftSays, and deckSays now (null: not on the deck any more). Say so, and use the deck's figure in any new words. numbersUnchecked true means the deck couldn't be read, so tell the admin to check the draft's figures themselves.";
 
+/** With follow-ups drafted for you on, for a draft that is one. */
+const FOLLOW_UP_NOTE =
+  " followUp true on the draft means it follows up on the messages in sent, so any new words are a short follow-up too: never repeat the earlier message, and never say or suggest they answered.";
+
 /** The scrubber for one contact: their name and address taken out of anything sent about them. */
 function contactScrubber(c: { firstName?: string | null; lastName?: string | null; email?: string | null }): IdentityScrubber {
   return identityScrubber({ name: [c.firstName, c.lastName].filter(Boolean).join(" "), email: c.email ?? null });
@@ -228,7 +235,7 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
       fields,
       waiting,
       ...(intro ? { intro } : {}),
-      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}${intro && (numbers?.old.length || numbers?.unchecked) ? NUMBERS_NOTE : ""}`,
+      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}${intro && (numbers?.old.length || numbers?.unchecked) ? NUMBERS_NOTE : ""}${intro?.draft && "followUp" in intro.draft ? FOLLOW_UP_NOTE : ""}`,
     },
   };
 }

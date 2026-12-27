@@ -83,7 +83,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - A local run is http, where a browser refuses these names from most hosts, so it keeps the plain ones.
 - No switch. It is a fix, and choosing between two sets of names would be a new way to sign people out.
 
-**The move.** Production still reads a plain name when the `__Host-` one is missing, so nobody is signed out or loses their brand, and every write or clear drops the plain one. The gap stays open while it does. So the plain names must stop counting in production before any brand's page is served on a subdomain, and no sooner than 5 days, the life of a session, after this reached production.
+**The move.** For the first days production also read a plain name when the `__Host-` one was missing, so nobody was signed out or lost their brand. That stopped with Work task 28, more than 5 days (the life of a session) after the new names reached production. A plain name now means nothing there: it signs nobody in and picks no brand.
 
 **Consequences.** Undoing this signs most people out, and puts anyone who switched brand since back in their home brand, even in a tab they have open. A sign in, a sign out or a switch made while it is undone, or by the old version during a rollout, leaves the `__Host-` cookies behind, and they win later. So prefer a fix forward, and give them new names before trying again. A page on a subdomain can still set other cookies: a visitor's theme or language, or so many that the app won't load for them until they clear their cookies. Neither shows anyone anything.
 

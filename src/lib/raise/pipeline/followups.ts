@@ -17,6 +17,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { optionLabel, sameFieldValue, type FieldValue, type RecordField } from "@/lib/types/recordField";
 import type { BoardCard } from "./board";
 import { raiseFieldsOf } from "./fields";
+import { isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
 import { QUIET_AFTER_DAYS, quietDays, todayFor, type DueReason } from "./due";
 import { isRaiseFollowupsEnabled } from "./flags";
 import { REVIEW_WORDS } from "./words";
@@ -270,8 +271,8 @@ export async function openFollowUpPeople(ctx: TenantContext, db?: FirestoreLike,
   return new Set(open.flatMap((a) => (a.personId ? [a.personId] : [])));
 }
 
-/** One open follow-up as a Review row: the stage's name and a day count, never who. Pure. */
-export function followUpReviewItem(a: AgentAction, fields: readonly RecordField[], today: string): ReviewItem | null {
+/** One open follow-up as a Review row: the stage's name and a day count, never who. `toIntro`: a quiet one opens on their Intro panel, where a follow-up is drafted (admins, RAISE_FOLLOWUP_DRAFTS_ENABLED). Pure. */
+export function followUpReviewItem(a: AgentAction, fields: readonly RecordField[], today: string, toIntro = false): ReviewItem | null {
   const { due, stageField, dateField, basis } = followUpParts(a);
   if (!due) return null;
   const field = fields.find((f) => f.key === stageField);
@@ -285,7 +286,7 @@ export function followUpReviewItem(a: AgentAction, fields: readonly RecordField[
     detail: quiet ? REVIEW_WORDS.quietDetail(stage) : REVIEW_WORDS.nextStepDetail(stage),
     action: REVIEW_WORDS.open,
   });
-  return item ? { ...item, followUp: { id: a.id, rev: a.rev, quiet } } : null;
+  return item ? { ...item, ...(quiet && toIntro ? { href: `${item.href.split("#")[0]}#intro` } : {}), followUp: { id: a.id, rev: a.rev, quiet } } : null;
 }
 
 /**
@@ -307,7 +308,8 @@ export async function followUpReviewItems(
   const [list, tenant] = await Promise.all([readFieldList(ctx, "person", db), loadTenant(ctx.tenantId).catch(() => null)]);
   if (!raiseFieldsOf(list.items).setUp) return [];
   const today = todayFor(tenant?.timeZone, now);
-  return open.map((a) => followUpReviewItem(a, list.items, today)).filter((i): i is ReviewItem => !!i);
+  const toIntro = ctx.role === "admin" && isFollowUpDraftsEnabled();
+  return open.map((a) => followUpReviewItem(a, list.items, today, toIntro)).filter((i): i is ReviewItem => !!i);
 }
 
 // --- Deciding one ------------------------------------------------------------------------------

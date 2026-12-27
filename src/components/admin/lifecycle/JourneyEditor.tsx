@@ -60,16 +60,27 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "results", label: "Results" },
 ];
 
-export function JourneyEditor({ journeyId, canEdit }: { journeyId: string; canEdit: boolean }) {
+export function JourneyEditor({
+  journeyId,
+  canEdit,
+  openAt = null,
+}: {
+  journeyId: string;
+  canEdit: boolean;
+  /** The email a link asked for: the editor starts on Content with it open, at its AI line. */
+  openAt?: { poolId: string; itemId: string } | null;
+}) {
   const { ideas } = useWords();
   const w = ideaWord(ideas);
   const [detail, setDetail] = useState<JourneyDetail | null>(null);
   const [draft, setDraft] = useState<LifecycleDraft | null>(null);
   const [issues, setIssues] = useState<GraphIssue[]>([]);
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<Tab>("canvas");
+  const [tab, setTab] = useState<Tab>(openAt ? "content" : "canvas");
   const [canvasKey, setCanvasKey] = useState(0);
-  const [focusPool, setFocusPool] = useState<string | null>(null);
+  const [focusPool, setFocusPool] = useState<string | null>(openAt?.poolId ?? null);
+  // Asked for once: after another tab or pool, the first email is open again as usual.
+  const [askedItem, setAskedItem] = useState<string | null>(openAt?.itemId ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "err" | "info"; text: string } | null>(null);
   // The order guard asked: how many verified people are already on the launch's list.
@@ -454,7 +465,14 @@ export function JourneyEditor({ journeyId, canEdit }: { journeyId: string; canEd
         </Banner>
       ) : null}
 
-      <Tabs tabs={tabs} value={tab} onChange={setTab} />
+      <Tabs
+        tabs={tabs}
+        value={tab}
+        onChange={(next) => {
+          setAskedItem(null);
+          setTab(next);
+        }}
+      />
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="min-w-0 flex-1 space-y-4">
@@ -506,7 +524,11 @@ export function JourneyEditor({ journeyId, canEdit }: { journeyId: string; canEd
           postalAddress={detail.postalAddress}
           readOnly={readOnly}
           focusPoolId={focusPool}
-          onFocusPool={setFocusPool}
+          onFocusPool={(id) => {
+            setAskedItem(null);
+            setFocusPool(id);
+          }}
+          openItemId={askedItem}
           onChange={(pools) => edit({ pools })}
           translations={translations.view ? { journeyId, view: translations.view, canAct: !readOnly, onChanged: translations.reload } : null}
           whatsNewBlock={detail.features.whatsNewBlock === true}

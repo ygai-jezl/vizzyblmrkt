@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
-import { LOOPS_COPY, type Cell, type LoopsData, type LoopsSectionView } from "@/lib/loops/loopsSection";
+import { LOOPS_COPY, type Cell, type LineGroupRow, type LoopsData, type LoopsSectionView } from "@/lib/loops/loopsSection";
 
 /**
  * Settings › Loops (learning loops step 5, screen 6): the counts across every brand in this copy,
@@ -46,6 +46,40 @@ function Chips({ chips }: { chips: Array<{ k: string; v: string; none?: boolean 
         </span>
       ))}
     </span>
+  );
+}
+
+/** Groups of lines, each opening to say why every line in it learns, or doesn't. */
+function LineGroups({ groups }: { groups: LineGroupRow[] }) {
+  return (
+    <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+      {groups.map((g) =>
+        g.lines.length ? (
+          <details key={g.label} open={g.open} className="group">
+            <summary className={`${summaryBase} flex-wrap items-baseline gap-x-3 gap-y-1`}>
+              <Chevron />
+              <span className="font-semibold">{g.label}</span>
+              <span className="min-w-0 flex-1 text-neutral-600 dark:text-neutral-400">{g.note}</span>
+              {g.over ? <span className={`text-xs ${amberText}`}>{g.over}</span> : null}
+            </summary>
+            <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
+              {g.lines.map((l) => (
+                <li key={l.label} className="grid gap-x-3 gap-y-0.5 px-3 py-2 pl-8 text-sm md:grid-cols-[12rem_minmax(0,1fr)_9rem]">
+                  <span>{l.label}</span>
+                  <span className="text-neutral-600 dark:text-neutral-400">{l.why}</span>
+                  <span className={`tabular-nums md:text-right ${l.over ? amberText : "text-neutral-500 dark:text-neutral-400"}`}>{l.when}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : (
+          <p key={g.label} className="flex flex-wrap items-baseline gap-x-3 px-3 py-2 text-sm">
+            <span className="font-semibold">{g.label}</span>
+            <span className="text-neutral-600 dark:text-neutral-400">{g.note}</span>
+          </p>
+        ),
+      )}
+    </div>
   );
 }
 
@@ -344,6 +378,11 @@ function Data({ data }: { data: LoopsData }) {
         ))}
       </section>
 
+      <section aria-labelledby="loops-counting-h" className="space-y-2">
+        <SectionHead id="loops-counting-h" title={LOOPS_COPY.countingTitle} />
+        <LineGroups groups={[data.counting]} />
+      </section>
+
       <section aria-labelledby="loops-not-h" className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h3 id="loops-not-h" className="text-sm font-semibold">
@@ -353,34 +392,7 @@ function Data({ data }: { data: LoopsData }) {
             {LOOPS_COPY.notLearningLink}
           </a>
         </div>
-        <div className="divide-y divide-neutral-200 rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {data.notLearning.map((g) =>
-            g.lines.length ? (
-              <details key={g.label} open={g.open} className="group">
-                <summary className={`${summaryBase} flex-wrap items-baseline gap-x-3 gap-y-1`}>
-                  <Chevron />
-                  <span className="font-semibold">{g.label}</span>
-                  <span className="min-w-0 flex-1 text-neutral-600 dark:text-neutral-400">{g.note}</span>
-                  {g.over ? <span className={`text-xs ${amberText}`}>{g.over}</span> : null}
-                </summary>
-                <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
-                  {g.lines.map((l) => (
-                    <li key={l.label} className="grid gap-x-3 gap-y-0.5 px-3 py-2 pl-8 text-sm md:grid-cols-[12rem_minmax(0,1fr)_9rem]">
-                      <span>{l.label}</span>
-                      <span className="text-neutral-600 dark:text-neutral-400">{l.why}</span>
-                      <span className={`tabular-nums md:text-right ${l.over ? amberText : "text-neutral-500 dark:text-neutral-400"}`}>{l.when}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : (
-              <p key={g.label} className="flex flex-wrap items-baseline gap-x-3 px-3 py-2 text-sm">
-                <span className="font-semibold">{g.label}</span>
-                <span className="text-neutral-600 dark:text-neutral-400">{g.note}</span>
-              </p>
-            ),
-          )}
-        </div>
+        <LineGroups groups={data.notLearning} />
       </section>
 
       <section aria-labelledby="loops-cleanup-h" className="space-y-2">

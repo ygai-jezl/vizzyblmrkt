@@ -14,9 +14,10 @@ import {
   type BrandNoteSource,
   type NoteArticle,
   type NotesRest,
+  type NotesRestRules,
   NOTES_REST_LIMITS,
 } from "@/lib/types/brandNote";
-import { noteRest, restDate, usesOf, type NoteRestState } from "@/lib/brandNotes/rest";
+import { noteRest, restDate, tookItOut, usesOf, type NoteRestState } from "@/lib/brandNotes/rest";
 import { createAnswerQueue, type AnswerSave } from "@/lib/brandNotes/answerQueue";
 import { summariseNotes } from "@/lib/brandNotes/summary";
 import { KIND_QUESTIONS, noteQuestion, suggestKind, suggestSubjects } from "@/lib/brandNotes/prompts";
@@ -104,8 +105,8 @@ export function BrandNotesPage({
   chatOn?: boolean;
   /** Open questions are listed and can be answered (BRAND_NOTES_QUESTIONS_ENABLED). */
   questionsOn?: boolean;
-  /** Notes rest after use (BRAND_NOTES_REST_ENABLED): the brand's setting, and when the page was drawn. */
-  rest?: { settings: NotesRest; now: string } | null;
+  /** Notes rest after use (BRAND_NOTES_REST_ENABLED): the brand's rules, and when the page was drawn. */
+  rest?: { settings: NotesRestRules; now: string } | null;
 }) {
   const shell = useShell();
   const [notes, setNotes] = useState(initialNotes);
@@ -169,7 +170,7 @@ export function BrandNotesPage({
             ) : null}
           </div>
         ) : null}
-        {rest && restSettings ? <RestSetting settings={restSettings} canEdit={canEdit} onSaved={setRestSettings} /> : null}
+        {rest && restSettings ? <RestSetting settings={restSettings} canEdit={canEdit} onSaved={(saved) => setRestSettings((had) => ({ ...had, ...saved }))} /> : null}
         {canEdit ? (
           <section ref={addRef} aria-label="Add a note" className={CARD}>
             <AddNote
@@ -649,7 +650,7 @@ function RestPill({ state, now }: { state: NoteRestState; now: string }) {
       ? ["Used up", "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"]
       : state.reason === "held"
         ? ["In a draft", "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"]
-        : [`Resting until ${restDate(state.until, now)}`, "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"];
+        : [state.reason === "taken_out" ? "Resting" : `Resting until ${restDate(state.until, now)}`, "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200"];
   return <span className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal ${tone}`}>{label}</span>;
 }
 
@@ -660,20 +661,26 @@ function WhereUsed({ note, state, now }: { note: BrandNote; state: NoteRestState
   const dated = new Set(uses.map((u) => u.ref));
   const earlier = (note.usedBy ?? []).filter((ref) => !dated.has(ref)).length;
   const held = state?.reason === "held" && state.by ? state.by : null;
-  if (!uses.length && !earlier) return null;
+  const takenOut = state?.reason === "taken_out" ? (state.takenOut ?? 0) : 0;
+  const used = uses.length > 0 || earlier > 0;
+  if (!used && !takenOut) return null;
   return (
     <div className="space-y-1.5 border-t border-neutral-100 pt-2 text-xs dark:border-neutral-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-neutral-600 dark:text-neutral-300">
           {state?.reason === "used_up"
             ? "Goes in only when someone adds it to an article."
-            : held
-              ? `In the draft “${held.title}”, not written yet. Other articles leave it alone meanwhile.`
-              : ""}
+            : takenOut
+              ? `${tookItOut(takenOut)}, so it rests until someone uses it in one again.`
+              : held
+                ? `In the draft “${held.title}”, not written yet. Other articles leave it alone meanwhile.`
+                : ""}
         </span>
-        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="text-blue-700 hover:underline dark:text-blue-300">
-          Where it was used · {open ? "Hide" : "Show"}
-        </button>
+        {used ? (
+          <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="text-blue-700 hover:underline dark:text-blue-300">
+            Where it was used · {open ? "Hide" : "Show"}
+          </button>
+        ) : null}
       </div>
       {open ? (
         <ul className="space-y-1">
@@ -705,7 +712,7 @@ function WhereUsed({ note, state, now }: { note: BrandNote; state: NoteRestState
 }
 
 /** How often a note goes into articles by itself; admins change it, everyone reads it. */
-function RestSetting({ settings, canEdit, onSaved }: { settings: NotesRest; canEdit: boolean; onSaved: (s: NotesRest) => void }) {
+function RestSetting({ settings, canEdit, onSaved }: { settings: NotesRestRules; canEdit: boolean; onSaved: (s: NotesRest) => void }) {
   const id = useId();
   const [days, setDays] = useState(String(settings.restDays));
   const [uses, setUses] = useState(String(settings.maxUses));
@@ -786,6 +793,9 @@ function RestSetting({ settings, canEdit, onSaved }: { settings: NotesRest; canE
           A note rests for {settings.restDays} days after an article uses it. After {settings.maxUses} articles, it goes in only when someone adds it.
         </p>
       )}
+      {settings.takenOut ? (
+        <p className={HINT}>A note your team takes out of {settings.takenOut} articles rests too, until someone uses it in one again.</p>
+      ) : null}
       <p className={HINT}>Every article also asks your team three new questions, so there is always something new to add.</p>
     </section>
   );

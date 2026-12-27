@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveImageStyle, usableStyle, channelKeyFor } from "./resolve";
+import { laidOverArt, resolveImageStyle, showsHeadline, usableStyle, channelKeyFor } from "./resolve";
 import { IMAGE_STYLES, LEGACY_TO_STYLE, canonicalStyleId, availableImageStyles, imageStyleById, isStyleAvailable } from "./catalogue";
 import { IMAGE_STYLE_IDS, type StoredImageStyle } from "@/lib/types/imageStyle";
 import { SOCIAL_IMAGE_STYLE_IDS } from "@/lib/content/create/socialImage";
@@ -120,6 +120,30 @@ describe("resolveImageStyle", () => {
     expect(channelKeyFor("email")).toBe("newsletter");
     expect(channelKeyFor("social", "instagram")).toBe("instagram");
     expect(channelKeyFor("social", "facebook")).toBeNull();
+  });
+});
+
+describe("what goes over a painted social image", () => {
+  it("is the headline and the logo once the brand has a style, each unless it says not to", () => {
+    expect(laidOverArt(brand({ defaultStyleId: "soft_3d" }))).toEqual({ headline: true, logo: true });
+    expect(laidOverArt(brand({ logoOnSocial: false }))).toEqual({ headline: true, logo: false });
+    expect(laidOverArt(brand({ headlineOnSocial: false }))).toEqual({ headline: false, logo: true });
+  });
+
+  it("is nothing before then, or while all the brand has is a channel's style used from an offer", () => {
+    for (const none of [null, undefined, brand({ bareArt: true, channels: { linkedin: "soft_3d" } })]) expect(laidOverArt(none)).toEqual({ headline: false, logo: false });
+  });
+
+  it("asks a post for its headline where the image will show it: any drawn style, and a painted one it goes over", () => {
+    const asks = (b: StoredImageStyle | null, override: string | null = null) => showsHeadline(resolveImageStyle({ enabled: true, surface: "social", channel: "linkedin", brand: b, override, more: true }), b);
+    const used = brand({ bareArt: true, channels: { linkedin: "soft_3d" } });
+    expect(asks(used)).toBe(false);
+    expect(asks(used, "line_art")).toBe(true);
+    expect(asks(brand({ channels: { linkedin: "soft_3d" } }))).toBe(true);
+    expect(asks(brand({ channels: { linkedin: "soft_3d" }, headlineOnSocial: false }))).toBe(false);
+    // Today's presets never show it.
+    expect(asks(null)).toBe(false);
+    expect(asks(brand({ siteFonts: undefined }))).toBe(false);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CallSites } from "./callSites";
 import { kindLabel, learningCounts, renderLearningSection } from "./learningDoc";
-import { gap, LOOPS, none, own, type Decision, type LoopKind } from "./registry";
+import { counted, gap, LOOPS, none, own, type Decision, type LoopKind } from "./registry";
 
 /** Every kind with no call site, plus a few made in made-up files. */
 const empty = Object.fromEntries(Object.keys(LOOPS).map((k) => [k, []])) as unknown as CallSites;
@@ -39,6 +39,12 @@ describe("the Learning section", () => {
     expect(text).toContain("look again by 2027-01-31. Hearth Bakery's email heroes skip the look its team voted for.\n  - No call site in the code.");
     expect(text).toContain("### Learns\n\nNo line says this yet.");
     expect(text).toContain("### Fleet only\n\nNo line says this yet.");
+  });
+
+  it("says a line that counts picks learns, with its switch and what it counts", () => {
+    const counting = { notes_rest: counted("IMAGE_STYLE_VERSIONS_ENABLED", "Hearth Bakery's team is offered what it keeps picking.") } as unknown as Readonly<Record<LoopKind, Decision>>;
+    expect(learningCounts(sites, counting).kinds).toEqual({ learns: 1, fleet: 0, own: 0, gap: 0, none: 0 });
+    expect(renderLearningSection(sites, counting).join("\n")).toContain("- `notes_rest` (rule, Notes rest), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns by counting what people pick. Hearth Bakery's team is offered what it keeps picking.");
   });
 
   it("names each group of kinds plainly", () => {

@@ -50,12 +50,40 @@ export interface HelpPage {
   onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in";
 }
 
+/** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
+export interface LearningHelpProps {
+  /** Vizzy learns from the investor intros a team changes (isIntroLearningOn()). */
+  introLearning?: boolean;
+  /** Vizzy learns from the article drafts a team changes (isArticleLearningOn()). */
+  articleLearning?: boolean;
+  /** Vizzy learns from the What's new lines a team changes (isWhatsNewLearningOn()). */
+  whatsNewLearning?: boolean;
+  /** Vizzy learns from the Work drafts a team changes (isWorkDraftLearningOn()). */
+  workLearning?: boolean;
+  /** Vizzy learns from the angles a team turns down or changes (isAngleLearningOn()). */
+  angleLearning?: boolean;
+  /** Vizzy learns from the pull requests a team ticks (isWhatsNewPicksLearningOn()). */
+  whatsNewPicksLearning?: boolean;
+  /** Work suggests the kind of win a team keeps setting (isWorkKindLearningOn()). */
+  kindLearning?: boolean;
+  /** Image style offers the style a team keeps picking for a channel (isImagePicksLearningOn()). */
+  imagePicks?: boolean;
+  /** A note a team takes out of 2 articles rests (isNotesRemovedRestOn()). */
+  notesRemovedRest?: boolean;
+  /** Review lists the journey emails whose AI lines a team keeps turning down (isLinesTurnedDownOn()). */
+  linesTurnedDown?: boolean;
+  /** AI drafts are kept beside the version a team used (isAiDraftsKeptEnabled()). */
+  draftsKept?: boolean;
+  /** Suggestions are kept beside what a team chose (isPicksKeptEnabled()). */
+  picksKept?: boolean;
+}
+
 /**
  * What a help page's body is told when it renders. Each body works it out itself on the server
  * (the /help routes, their Markdown copies, llms-full.txt); the in-app How to drawer renders on the
  * client, where server switches read off, so it passes what the admin shell was given.
  */
-export interface HelpBodyProps {
+export interface HelpBodyProps extends LearningHelpProps {
   /** The Audience area is called People (isPeopleNameEnabled()). */
   people?: boolean;
   /** Fields on people and companies are on (isFieldsEnabled()). */

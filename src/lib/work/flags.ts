@@ -1,4 +1,5 @@
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isCountedOn } from "@/lib/loops/picks/flags";
 import { LOOP_SWITCHES } from "@/lib/loops/switches";
 
 /**
@@ -31,6 +32,15 @@ export function isWorkVizzyEnabled(): boolean {
  */
 export function isWorkDraftLearningOn(): boolean {
   return isWorkVizzyEnabled() && isLoopsEnabled() && LOOP_SWITCHES.WORK_DRAFT_LEARNING_ENABLED();
+}
+
+/**
+ * Kind of win learning (WORK_KIND_LEARNING_ENABLED, Work task 54): where Work's rule suggests a kind
+ * of win and the team keeps setting another for tasks like it, that one is suggested, with the count
+ * beside it. Counted from the choices picks keep, with no model. Off: the rule suggests as before.
+ */
+export function isWorkKindLearningOn(): boolean {
+  return isWorkEnabled() && isCountedOn("WORK_KIND_LEARNING_ENABLED");
 }
 
 /**

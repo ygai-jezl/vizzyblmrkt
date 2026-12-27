@@ -1950,7 +1950,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "kept_pick",
     name: "What people pick over a suggestion",
     description:
-      "The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last: never a word, a search, a person, an investor or who chose. Nothing learns from it yet.",
+      "The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -1967,7 +1967,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { none: "ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts)" },
     export: { none: NOT_PERSONAL },
     search: { none: "ids and counts, not text" },
-    numbers: { none: "raw choices for the learner that counts them, planned next; what it learns will show where the suggestion does" },
+    numbers: { none: "raw choices for the counting learner (src/lib/loops/picks/rule.ts); its count shows in words beside the suggestion it moves" },
   },
   {
     id: "loop_lane",

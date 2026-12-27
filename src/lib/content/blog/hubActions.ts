@@ -27,7 +27,8 @@ import { rememberAuthor, withRememberedAuthor } from "./authors";
 import { keepArticleSeen, matchSeen, refreshAnswers, type SeenDeps } from "./seen";
 import { isBlogEditorialEnabled } from "./flags";
 import { isBrandNotesEnabled, isBrandNotesQuestionsEnabled, isBrandNotesRestEnabled } from "@/lib/brandNotes/flags";
-import { NotesRestSchema, type NotesRest } from "@/lib/types/brandNote";
+import { notesRestRules } from "@/lib/brandNotes/store";
+import type { NotesRestRules } from "@/lib/types/brandNote";
 import type { BlogSeen } from "@/lib/types/contentPlan";
 
 /**
@@ -52,12 +53,12 @@ export function isCitableBlogPlan(plan: ContentPlan): boolean {
  * origins it allow-listed and the sending domains it verified. Research uses those to
  * tell the brand's own pages from everyone else's.
  */
-export async function tenantBrand(ctx: TenantContext): Promise<{ name: string | null; sites: string[]; notesRest: NotesRest }> {
+export async function tenantBrand(ctx: TenantContext): Promise<{ name: string | null; sites: string[]; notesRest: NotesRestRules }> {
   try {
     const tenant = await getTenantById(ctx.tenantId);
-    return { name: tenant?.tenantName?.trim() || null, sites: tenantDomains(tenant), notesRest: NotesRestSchema.parse(tenant?.brandNotesRest ?? {}) };
+    return { name: tenant?.tenantName?.trim() || null, sites: tenantDomains(tenant), notesRest: notesRestRules(tenant?.brandNotesRest) };
   } catch {
-    return { name: null, sites: [], notesRest: NotesRestSchema.parse({}) };
+    return { name: null, sites: [], notesRest: notesRestRules() };
   }
 }
 

@@ -7,7 +7,8 @@ import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
 /**
  * What people pick where a fixed rule, or Vizzy, suggests from a short list (PICKS_KEPT_ENABLED,
  * Work task 54): what was offered beside what they chose, kept in `loop_days` as
- * `lp:<tenant>:<place>:<situation>`, one document per situation with its newest choices.
+ * `lp:<tenant>:<place>:<situation>`, one document per situation with its newest choices, and beside
+ * them the day a person said no to what those choices suggest.
  *
  * Each place has one strict shape of ids from fixed lists, numbers, days and a short hash of what was
  * chosen for. There is no field a word, a search, a person or a member's id could go in, and a value
@@ -18,7 +19,7 @@ import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
  */
 
 /** The day of a choice (UTC), never its time: enough to count days, and too little to match it to one decision elsewhere. */
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const PickDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** The thing chosen for, as the first 12 hex of a hash of its id: only so its newest choice replaces its last one. */
 const Piece = z.string().regex(/^[0-9a-f]{12}$/);
 /**
@@ -40,22 +41,22 @@ export const PICK_PLACES = {
   /** The kind of win a person set, beside the one Work's rule suggested, by the rule that suggested it. */
   work_measure_kind: {
     situation: z.enum(KIND_RULES),
-    entry: z.object({ offered: z.enum(MEASURE_KINDS), picked: z.enum(MEASURE_KINDS), piece: Piece, on: Day }).strict(),
+    entry: z.object({ offered: z.enum(MEASURE_KINDS), picked: z.enum(MEASURE_KINDS), piece: Piece, on: PickDay }).strict(),
   },
   /** The style a person picked for an image, beside the one YouGrow would have used, by where the image goes. */
   image_style_pick: {
     situation: z.enum(IMAGE_STYLE_CHANNELS),
-    entry: z.object({ offered: ImageStyleIdSchema.nullable(), picked: ImageStyleIdSchema, piece: Piece, on: Day }).strict(),
+    entry: z.object({ offered: ImageStyleIdSchema.nullable(), picked: ImageStyleIdSchema, piece: Piece, on: PickDay }).strict(),
   },
   /** The styles Vizzy suggested for the brand, and whether a person saved them, changed one first or dismissed them. */
   image_style_suggestion: {
     situation: z.literal("brand"),
-    entry: z.object({ offered: StyleSet, picked: z.enum(["taken", "changed", "dismissed"]), on: Day }).strict(),
+    entry: z.object({ offered: StyleSet, picked: z.enum(["taken", "changed", "dismissed"]), on: PickDay }).strict(),
   },
   /** What a person did with an AI line, by the journey email it is for (a hash of the journey, the email's pool and the email). Never whose. */
   lifecycle_lines: {
     situation: Piece,
-    entry: z.object({ picked: z.enum(LINE_PICKS), on: Day }).strict(),
+    entry: z.object({ picked: z.enum(LINE_PICKS), on: PickDay }).strict(),
   },
   /**
    * What a person did with a suggestion from collected numbers, with the numbers, by the rule: planned
@@ -63,7 +64,7 @@ export const PICK_PLACES = {
    */
   data_signals: {
     situation: z.enum(DATA_SIGNAL_RULES),
-    entry: z.object({ picked: z.enum(["planned", "kept", "dismissed"]), numbers: Numbers, before: Numbers.nullable(), on: Day }).strict(),
+    entry: z.object({ picked: z.enum(["planned", "kept", "dismissed"]), numbers: Numbers, before: Numbers.nullable(), on: PickDay }).strict(),
   },
 } as const;
 

@@ -1,7 +1,7 @@
 /**
  * The switches of the learning loops (src/lib/loops/registry.ts): one per loop that learns for a
- * brand. A `learns(...)` line names one of these keys, so Loop.switch can only be a switch listed
- * here.
+ * brand. A `learns(...)` or `counted(...)` line names one of these keys, so its switch can only be one
+ * listed here.
  *
  * Each entry is one exact `=== "true"` read of its own variable, written out in full in this file
  * so the switch scan (scripts/config/feature-switches.mjs) finds it, and the variable is listed
@@ -28,6 +28,14 @@ export const LOOP_SWITCHES = {
   ANGLE_LEARNING_ENABLED: () => process.env.ANGLE_LEARNING_ENABLED === "true",
   /** Work draft learning (Work task 55): learnings from how a team changes the tasks Vizzy suggests and the Log notes it drafts before adding or saving them, kept as versions. */
   WORK_DRAFT_LEARNING_ENABLED: () => process.env.WORK_DRAFT_LEARNING_ENABLED === "true",
+  /** Kind of win learning (Work task 54): the kind of win a team keeps setting for tasks like this one is suggested, counted from its own choices. */
+  WORK_KIND_LEARNING_ENABLED: () => process.env.WORK_KIND_LEARNING_ENABLED === "true",
+  /** Image style learning (Work task 54): the style a team keeps picking for a channel is offered as that channel's own, counted from its own choices. */
+  IMAGE_PICKS_LEARNING_ENABLED: () => process.env.IMAGE_PICKS_LEARNING_ENABLED === "true",
+  /** Notes taken out (Work task 54): a note a team took out of 2 articles rests until someone uses it again, counted from its own choices. */
+  NOTES_REMOVED_REST_ENABLED: () => process.env.NOTES_REMOVED_REST_ENABLED === "true",
+  /** AI lines turned down (Work task 54): Review asks about a journey email whose AI lines a team keeps swapping or skipping, counted from its own answers. */
+  LIFECYCLE_PICKS_LEARNING_ENABLED: () => process.env.LIFECYCLE_PICKS_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

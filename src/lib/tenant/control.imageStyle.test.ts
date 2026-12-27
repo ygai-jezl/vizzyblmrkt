@@ -3,6 +3,7 @@ import { FakeFirestore } from "./testing/fakeFirestore";
 import {
   clearTenantImageStyle,
   clearTenantImageStyleSuggestion,
+  setTenantImageChannel,
   setTenantImageStyle,
   setTenantImageStyleSuggestion,
   setTenantSiteFonts,
@@ -120,6 +121,53 @@ describe("setTenantImageStyle", () => {
     const raw = db.raw("tenants", "ten_A")!;
     expect(raw).not.toHaveProperty("imageStyle");
     expect(raw.brandKit).toEqual({ summary: "A neighbourhood bakery" });
+  });
+});
+
+describe("setTenantImageChannel, for an offer an admin used (Work task 54)", () => {
+  const styleOf = (db: FakeFirestore) => db.raw("tenants", "ten_A")!.imageStyle as Record<string, unknown>;
+
+  it("changes that channel alone, on the style as it is stored now", async () => {
+    const db = seeded();
+    await setTenantImageStyle("ten_A", INPUT, db, { updatedBy: "usr_admin" });
+    await setTenantStyleLearned("ten_A", "soft_3d", { directive: "Pastel ground, one object.", sampleCount: 4 }, db);
+    await setTenantSiteFonts("ten_A", FONTS, db);
+    const { updatedAt: _a, updatedBy: _b, ...before } = styleOf(db);
+    const stored = await setTenantImageChannel("ten_A", { channel: "x", styleId: "line_art" }, db, { updatedBy: "usr_other" });
+    expect(styleOf(db)).toEqual({ ...before, channels: { linkedin: "natural_photo", x: "line_art" }, updatedAt: expect.any(String), updatedBy: "usr_other" });
+    expect(stored).toEqual(styleOf(db));
+    expect(styleOf(db)).not.toHaveProperty("bareArt");
+    expect(db.raw("tenants", "ten_A")!.brandVoice).toEqual({ summary: "Warm" });
+    // One a channel had already is replaced.
+    await setTenantImageChannel("ten_A", { channel: "linkedin", styleId: "soft_3d" }, db);
+    expect(styleOf(db).channels).toEqual({ linkedin: "soft_3d", x: "line_art" });
+  });
+
+  it("gives a brand with no style that channel and nothing else, until an admin saves the rest", async () => {
+    const db = seeded();
+    await setTenantImageChannel("ten_A", { channel: "linkedin", styleId: "soft_3d" }, db);
+    await setTenantImageChannel("ten_A", { channel: "x", styleId: "line_art" }, db);
+    expect(styleOf(db)).toEqual({ defaultStyleId: null, bareArt: true, channels: { linkedin: "soft_3d", x: "line_art" }, updatedAt: expect.any(String) });
+    expect((await getTenantById("ten_A", db))?.imageStyle?.bareArt).toBe(true);
+    await setTenantSiteFonts("ten_A", FONTS, db);
+    expect(styleOf(db)).toMatchObject({ bareArt: true, siteFonts: FONTS });
+    await setTenantImageStyle("ten_A", INPUT, db);
+    expect(styleOf(db)).toMatchObject({ logoOnSocial: true, headlineOnSocial: false, siteFonts: FONTS });
+    expect(styleOf(db)).not.toHaveProperty("bareArt");
+  });
+
+  it("leaves what a brand's painted images carry as it is when only its fonts or looks were kept", async () => {
+    const db = seeded();
+    await setTenantSiteFonts("ten_A", FONTS, db);
+    await setTenantImageChannel("ten_A", { channel: "linkedin", styleId: "soft_3d" }, db);
+    expect(styleOf(db)).toEqual({ defaultStyleId: null, siteFonts: FONTS, channels: { linkedin: "soft_3d" }, updatedAt: expect.any(String) });
+  });
+
+  it("refuses a channel or a style there isn't", async () => {
+    const db = seeded();
+    await expect(setTenantImageChannel("ten_A", { channel: "threads" as never, styleId: "soft_3d" }, db)).rejects.toThrow();
+    await expect(setTenantImageChannel("ten_A", { channel: "x", styleId: "nope" as never }, db)).rejects.toThrow();
+    expect(db.raw("tenants", "ten_A")).not.toHaveProperty("imageStyle");
   });
 });
 

@@ -316,13 +316,19 @@ export type BlogSeenNote = z.infer<typeof BlogSeenNoteSchema>;
 
 /**
  * A note that fits the article but rests (BRAND_NOTES_REST_ENABLED): used in enough articles
- * already, written into one recently, or held by another article's draft. Shown so a person can
- * still add it; the match never does.
+ * already, written into one recently, held by another article's draft, or taken out of others by a
+ * person. Shown so a person can still add it; the match never does.
  */
 export const BlogSeenRestingSchema = BlogSeenNoteSchema.extend({
   reason: z.enum(["used_up", "recent", "held"]),
   /** When it rests until, for "recent" and "held". */
   until: z.string().max(40).nullable().default(null),
+  /**
+   * The articles a person took it out of, when that is why it rests (NOTES_REMOVED_REST_ENABLED).
+   * Its reason then reads "used_up": it goes in only when a person adds it too, and a copy of the
+   * app from before this one can still read the brief.
+   */
+  takenOut: z.number().int().min(1).max(50).optional(),
   /** The article behind the reason (the last written with it, or the draft holding it), as it was called then, and when. */
   byTitle: z.string().max(200).nullable().default(null),
   byAt: z.string().max(40).nullable().default(null),

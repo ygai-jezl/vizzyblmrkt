@@ -93,6 +93,8 @@ import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { STYLE_OFFER_WORDS } from "@/lib/content/imageStyle/offerWords";
+import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
@@ -2464,6 +2466,129 @@ describe("Choices that teach (Work task 54)", () => {
       expect(angles.picks).toContain("Vizzy learns from the angles your team turns down or changes, as above. Nothing learns from the other choices yet.");
       for (const text of [both.drafts, both.picks, ticks.picks, angles.picks]) plain(text);
     }
+  });
+
+  /** The places that learn by counting, each with the prop that is its switch and what its line starts with. */
+  const COUNTED = {
+    kindLearning: "The kind of win for a task.",
+    imagePicks: "The style of an image.",
+    notesRemovedRest: "Your team's notes.",
+    linesTurnedDown: "AI lines in journey emails.",
+  } as const;
+  const REPEATS = "Choices your team repeats";
+  const only = (...on: Array<keyof typeof COUNTED>) => Object.fromEntries(Object.keys(COUNTED).map((k) => [k, on.includes(k as keyof typeof COUNTED)]));
+  const everywhere = only("kindLearning", "imagePicks", "notesRemovedRest", "linesTurnedDown");
+
+  it("says on What YouGrow learned what is learned by counting, a line for each place that is on, in both layouts", () => {
+    for (const layout of LAYOUTS) {
+      const page = (props: Record<string, boolean>) => section(md("what-yougrow-learned", { ...layout, ...props }), REPEATS);
+      expect(page(only()), JSON.stringify(layout)).toBe("");
+      for (const place of Object.keys(COUNTED) as Array<keyof typeof COUNTED>) {
+        const one = page(only(place));
+        expect(one).toContain("by counting what your team picks, with no AI");
+        expect(one).toContain("Only the newest choices count");
+        for (const [other, line] of Object.entries(COUNTED)) expect(one.includes(`**${line}**`), `${place}: ${line}`).toBe(other === place);
+        // Kinds and notes move by themselves; a setting never does.
+        expect(one.includes("A setting never changes by itself")).toBe(place === "imagePicks" || place === "linesTurnedDown");
+        plain(one);
+      }
+      const all = page(everywhere);
+      const { picks, days, same } = LOOP_RULES.picksFloor;
+      expect(all.split(`${same} of the last ${picks}`).length - 1).toBe(2);
+      expect(all.split(`at least ${days} different days`).length - 1).toBe(2);
+      expect(all).toContain(`takes out of ${LOOP_RULES.noteTakenOut} articles`);
+      expect(all).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of the last ${LOOP_RULES.linesTurnedDown.of} your team decided for an email were swapped`);
+      expect(all).toContain(`**${TURNED_DOWN_WORDS.section}**`);
+    }
+  });
+
+  it("links each of them to the section that says more, and that is there", () => {
+    const hrefs = (props: Record<string, boolean>) => elements(HELP_BODIES["what-yougrow-learned"]!({ loops: true, imageVersions: true, ...props })).map((e) => String(e.props.href ?? ""));
+    const before = new Set(hrefs(only()));
+    const added = hrefs(everywhere).filter((h) => h.startsWith("/") && !before.has(h));
+    expect(added).toEqual(["/help/work#measure", "/help/your-brand#image-style", "/help/your-brand#seen", "/help/review-and-approvals#ai-lines"]);
+    for (const href of added) expectHelpPath(href, "/help/what-yougrow-learned");
+  });
+
+  it("names, under what your team picks, the choices that are counted beside the ones Vizzy learns from", () => {
+    for (const layout of LAYOUTS) {
+      const kept = (props: Record<string, boolean>) => section(md("what-yougrow-learned", { ...layout, picksKept: true, draftsKept: true, angleLearning: false, whatsNewPicksLearning: false, ...only(), ...props }), "What your team picks");
+      expect(kept(only("notesRemovedRest"))).toContain("YouGrow counts the notes your team takes out, as above. Nothing learns from the other choices yet.");
+      const all = kept({ ...everywhere, angleLearning: true, whatsNewPicksLearning: true });
+      expect(all).toContain(
+        "Vizzy learns from the pull requests your team ticks and the angles your team turns down or changes, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
+      );
+      expect(all).not.toContain("Nothing learns from these choices yet.");
+      plain(all);
+    }
+  });
+
+  it("says on Work when it suggests the kind of win a team keeps setting, in the screen's own words, only with the switch on", () => {
+    const measure = (kindLearning: boolean) => section(md("work", { workVizzy: true, kindLearning }), "How we'll know it worked");
+    const on = measure(true);
+    expect(on).toContain('Work suggests that kind instead and says how often, such as "Your team picked it for 4 of the last 5 tasks like this."');
+    expect(on).toContain("with no AI");
+    plain(on);
+    expect(measure(false)).not.toContain("Your team picked it");
+    // The rest of the section reads the same.
+    expect(on.split("\n").filter((line) => !line.includes("Your team picked it"))).toEqual(measure(false).split("\n"));
+  });
+
+  it("says on Your brand when Image style offers a style, what each button does and what counts, only with the switch on", () => {
+    const style = (imagePicks: boolean) => section(md("your-brand", { imagePicks }), "Pick your image style");
+    const on = style(true);
+    expect(on).toContain(`**${STYLE_OFFER_WORDS.title("Line art", "LinkedIn")}**`);
+    expect(on).toContain(`**${STYLE_OFFER_WORDS.take("Line art")}**`);
+    expect(on).toContain(`won't ask about that channel again for ${LOOP_RULES.quietDays} days`);
+    expect(on).toContain("Nothing changes until an admin presses one.");
+    expect(on).toContain("Only a style someone picked for an image counts");
+    plain(on);
+    expect(style(false)).not.toContain("asks if new images there");
+  });
+
+  it("says on Your brand and Write and schedule that a note taken out rests too, only with the switch on", () => {
+    const says = (notesRemovedRest: boolean) => ({
+      brand: section(md("your-brand", { notesRemovedRest }), "Add what your team has seen"),
+      write: md("write-and-schedule", { notesRemovedRest }),
+    });
+    const on = says(true);
+    expect(on.brand).toContain(`A note your team takes out of ${LOOP_RULES.noteTakenOut} articles rests too, until someone uses it in one again. Press **Ready**`);
+    expect(on.write).toContain(`A note another article used lately, or your team took out of ${LOOP_RULES.noteTakenOut}, rests: it is listed apart with the reason, and **Use anyway** adds it.`);
+    plain(on.brand);
+    const off = says(false);
+    expect(off.brand).toContain("**How often a note goes in**. Press **Ready**");
+    expect(off.write).toContain("A note another article used lately rests: it is listed apart with the reason, and **Use anyway** adds it.");
+  });
+
+  it("lists on Review and approvals the emails whose AI lines are turned down, where Review draws them, with what each button does", () => {
+    const review = (linesTurnedDown: boolean) => md("review-and-approvals", { work: true, workVizzy: true, linesTurnedDown });
+    const on = review(true);
+    const what = section(on, "What lands in Review");
+    const at = (title: string) => what.indexOf(`**${title}**`);
+    expect(REVIEW_SECTIONS.lines_turned_down.title).toBe(TURNED_DOWN_WORDS.section);
+    expect(what.split(`**${TURNED_DOWN_WORDS.section}**`).length - 1).toBe(1);
+    expect(REVIEW_ORDER.indexOf("lines_turned_down")).toBeLessThan(REVIEW_ORDER.indexOf("failed_post"));
+    expect(at(REVIEW_SECTIONS.work_ready.title)).toBeLessThan(at(TURNED_DOWN_WORDS.section));
+    expect(at(TURNED_DOWN_WORDS.section)).toBeLessThan(at(REVIEW_SECTIONS.failed_post.title));
+    expect(what).toContain("Only admins see these");
+    const lines = section(on, "Approve AI lines");
+    for (const w of [TURNED_DOWN_WORDS.open, TURNED_DOWN_WORDS.notNow, TURNED_DOWN_WORDS.section]) expect(lines).toContain(`**${w}**`);
+    expect(lines).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of the last ${LOOP_RULES.linesTurnedDown.of} AI lines your team decided for an email`);
+    expect(lines).toContain(`doesn't list it again for ${LOOP_RULES.quietDays} days`);
+    expect(lines).toContain("until an admin publishes the journey with its AI line off");
+    // A person part way through stays on the version they started on, line and all.
+    expect(lines).toContain("People already in the journey stay on their version, so lines for them can still come after that.");
+    plain(on);
+    expect(review(false)).not.toContain(TURNED_DOWN_WORDS.section);
+  });
+
+  it("says on Onboarding journeys where an email's AI line is and that Review lists one nobody uses, only with the switch on", () => {
+    const build = (linesTurnedDown: boolean) => section(md("onboarding-journeys", { linesTurnedDown }), "Build it from the 7-day template");
+    expect(build(true)).toContain("set its **AI line** to **Reviewed**");
+    expect(build(true)).toContain(`**${TURNED_DOWN_WORDS.section}**`);
+    expect(build(true)).toContain("/help/review-and-approvals");
+    plain(build(true));
+    expect(build(false)).not.toContain("AI line");
   });
 });
 

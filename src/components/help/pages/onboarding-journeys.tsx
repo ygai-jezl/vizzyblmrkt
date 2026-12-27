@@ -4,13 +4,20 @@ import { isEditModeEmailsEnabled, isEditModeVizzyEnabled } from "@/lib/content/e
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { WHY_SENTENCE } from "@/lib/consent/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { isWhatsNewBlockEnabled } from "@/lib/lifecycle/flags";
+import { isLinesTurnedDownOn, isWhatsNewBlockEnabled } from "@/lib/lifecycle/flags";
+import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 
 /**
  * With every send asking the consent record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED,
- * F2) it says which of a journey's emails need agreement on the record, and what a skip says.
+ * F2) it says which of a journey's emails need agreement on the record, and what a skip says. While
+ * AI lines a team keeps turning down are counted (LIFECYCLE_PICKS_LEARNING_ENABLED, Work task 54,
+ * `linesTurnedDown`), it says where an email's AI line is and that Review asks about one nobody uses.
  */
-export default function OnboardingJourneysHelp({ consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled() }: HelpBodyProps = {}) {
+export default function OnboardingJourneysHelp({
+  consentRecord = isConsentRecordEnabled(),
+  consentCheck = isConsentCheckEnabled(),
+  linesTurnedDown = isLinesTurnedDownOn(),
+}: HelpBodyProps = {}) {
   const live = consentRecord && consentCheck;
   return (
     <article>
@@ -82,6 +89,14 @@ export default function OnboardingJourneysHelp({ consentRecord = isConsentRecord
           and ask, or ask with nothing selected for edits across the email. Vizzy keeps every merge value and{" "}
           <code>{"{{block}}"}</code> line as it is, and nothing is saved until you press <strong>Done</strong>, then{" "}
           <strong>Save draft</strong> (<Open href="/help/write-and-schedule#write">how Vizzy edits work</Open>).
+        </P>
+      ) : null}
+      {linesTurnedDown ? (
+        <P>
+          An email can also carry one personal line that AI writes and an admin approves: set its <strong>AI line</strong> to{" "}
+          <strong>Reviewed</strong>. If your team keeps swapping or skipping the lines of one email, Review lists it under{" "}
+          <strong>{TURNED_DOWN_WORDS.section}</strong>, so you can turn it off (
+          <Open href="/help/review-and-approvals#ai-lines">Approve AI lines</Open>).
         </P>
       ) : null}
       {isWhatsNewBlockEnabled() ? (

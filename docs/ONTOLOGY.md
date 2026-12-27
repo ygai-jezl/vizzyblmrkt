@@ -2180,7 +2180,7 @@ Which inputs one Vizzy answer or one article draft used, by id only: the keys th
 
 ### What people pick over a suggestion (`kept_pick`)
 
-The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last: never a word, a search, a person, an investor or who chose. Nothing learns from it yet.
+The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).
 
 - Status: built
 - Home: the brand's region
@@ -2191,7 +2191,7 @@ The newest choices a team made where YouGrow suggested one from a short list: th
 - Erase: none. Ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts).
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Ids and counts, not text.
-- Numbers: none. Raw choices for the learner that counts them, planned next; what it learns will show where the suggestion does.
+- Numbers: none. Raw choices for the counting learner (src/lib/loops/picks/rule.ts); its count shows in words beside the suggestion it moves.
 
 ### Learning lane bookkeeping (`loop_lane`)
 
@@ -2777,11 +2777,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-157 kinds: 11 learn, 0 fleet only, 26 own, 47 gap and 73 none.
+157 kinds: 15 learn, 0 fleet only, 26 own, 43 gap and 73 none.
 
-205 call sites: 14 learn, 0 fleet only, 36 own, 57 gap and 98 none.
+205 call sites: 18 learn, 0 fleet only, 36 own, 53 gap and 98 none.
 
-Not learning: 155 of 205 call sites, under gap and none lines.
+Not learning: 151 of 205 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2807,6 +2807,8 @@ Not learning: 155 of 205 call sites, under gap and none lines.
   - `src/lib/content/create/generateNode.ts`
 - `content_angle` (AI purpose, Suggesting angles), behind `ANGLE_LEARNING_ENABLED`: learns from edits in `content_angle`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/content/create/suggestAngle.ts`
+- `lifecycle_lines` (AI purpose, AI lines in emails), behind `LIFECYCLE_PICKS_LEARNING_ENABLED`: learns by counting what people pick. Once your team swapped or skipped 8 of the last 10 AI lines it decided for a journey email, Review asks an admin whether that email should have one, and no line is ever read.
+  - `src/lib/lifecycle/prepare.ts`
 - `vizzy_chat` (AI purpose, Vizzy chat), behind `WORK_DRAFT_LEARNING_ENABLED`: learns from edits in `work_task`, `work_log`, checked by `editShare` and guarded by `unusedShare`.
   - `src/app/api/admin/agent/chat/route.ts`
 - `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
@@ -2826,6 +2828,12 @@ Not learning: 155 of 205 call sites, under gap and none lines.
 - `ebook_image` (AI purpose, eBook images), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns from votes in `image_style.illustration`, `image_style.editorial_photo`, `image_style.soft_3d`, `image_style.paper_collage`, `image_style.natural_photo`, `image_style.product_still_life`, `image_style.brand_character`, `image_style.brand`, checked by `likedShare` and guarded by `remadeShare`.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/images/route.ts`
   - `src/lib/loops/remake.ts`
+- `notes_rest` (rule, Notes rest), behind `NOTES_REMOVED_REST_ENABLED`: learns by counting what people pick. A note your team took out of 2 articles since it was last used rests, and goes into no other article by itself until someone uses it again.
+  - `src/lib/brandNotes/rest.ts`
+- `image_style_pick` (rule, Image style used), behind `IMAGE_PICKS_LEARNING_ENABLED`: learns by counting what people pick. The style your team picked 4 of the last 5 times it chose one for a channel, and on at least 3 different days, is offered on Image style as that channel's own, and an admin decides.
+  - `src/lib/content/imageStyle/resolve.ts`
+- `work_measure_kind` (rule, Suggested kind of win), behind `WORK_KIND_LEARNING_ENABLED`: learns by counting what people pick. The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.
+  - `src/lib/work/measureKind.ts`
 - `whats_new_pulls` (rule, Pull requests What's new writes about), behind `WHATS_NEW_PICKS_LEARNING_ENABLED`: learns from edits in `whats_new.pulls`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/whatsNew/picks.ts`
 
@@ -2902,16 +2910,8 @@ No line says this yet.
 
 - `canvas.image_style` (canvas), look again by 2027-01-31. With picks kept, the styles Vizzy suggested are kept beside whether your team saved, changed or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.
   - `src/lib/canvas/kinds/imageStyle.ts`
-- `image_style_pick` (rule, Image style used), look again by 2027-01-31. With picks kept, the style your team chose for an image is kept beside the one YouGrow would have used, but which style the next image uses is still the brand's pick or a fixed preset for its surface.
-  - `src/lib/content/imageStyle/resolve.ts`
 - `next_action_order` (rule, Your next action order), look again by 2027-02-26. When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.
   - `src/lib/onboarding/homeOrder.ts`
-- `lifecycle_lines` (AI purpose, AI lines in emails), look again by 2027-03-23. Each AI line in a journey is written for one person, so no learner may read its words, and with picks kept each journey email keeps only whether its lines were approved, edited, swapped for the standard version or skipped, which no learner reads yet.
-  - `src/lib/lifecycle/prepare.ts`
-- `notes_rest` (rule, Notes rest), look again by 2027-03-23. With picks kept, a note keeps the articles your team took it out of, but taking it out again and again never makes it rest yet, so it can go straight into the next one.
-  - `src/lib/brandNotes/rest.ts`
-- `work_measure_kind` (rule, Suggested kind of win), look again by 2027-03-23. With picks kept, the kind of win your team set is kept beside the one suggested and the rule that suggested it, but the rule goes on suggesting the same kind.
-  - `src/lib/work/measureKind.ts`
 - `blog_outline` (AI purpose, Planning articles), look again by 2027-03-25. A person's changes to an article's outline are kept on its brief, and the finished article keeps its format, but the next outline learns from neither those changes nor how each format did yet.
   - `src/lib/content/blog/articleOutline.ts`
 - `spintax_variant` (rule, Recurring post variant), look again by 2027-03-31. A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.

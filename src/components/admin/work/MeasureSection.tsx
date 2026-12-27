@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, CheckCircle2, Lightbulb, Sparkles } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
 import { draftOfMeasure, measureInputOf, measureProblems, type MeasureDraft } from "@/lib/work/form";
-import { suggestMeasureKind } from "@/lib/work/measureKind";
+import { suggestMeasureKind, type KindHabits } from "@/lib/work/measureKind";
 import { lookWords, MEASURE_KIND_LABEL, measureHint, measureWhat, proposedLine, WORK_COPY, type LookFrom, type OperatorCounting } from "@/lib/work/screenWords";
 import type { Measure, ThenMeasure, WorkTask } from "@/lib/work/types";
 import type { MeaningKey } from "@/lib/metrics/meanings";
@@ -65,6 +65,7 @@ export function MeasureSection({
   word,
   oneBrand,
   ideaWords,
+  kindHabits,
   from = "done",
 }: {
   task: WorkTask;
@@ -80,6 +81,8 @@ export function MeasureSection({
   oneBrand: boolean;
   /** This copy calls a launch an idea: the rule's reason says so. */
   ideaWords: boolean;
+  /** The kinds of win the task's brand's team keeps setting over the rule. */
+  kindHabits?: KindHabits;
   /** Where a look by days counts from: Done, or with the delivery line on the later of Done and On for users. */
   from?: LookFrom;
 }) {
@@ -102,7 +105,7 @@ export function MeasureSection({
     const e = products?.find((p) => p.id === connectionId)?.events.find((x) => x.name === name);
     return e && e.label !== e.name ? e.label : undefined;
   };
-  const suggestion = suggestMeasureKind({ title: task.title, description: task.description, stage: task.stage, brandId: task.brandId, ideaId: task.ideaId, typedLinks: task.typedLinks, oneBrand, ideaWords });
+  const suggestion = suggestMeasureKind({ title: task.title, description: task.description, stage: task.stage, brandId: task.brandId, ideaId: task.ideaId, typedLinks: task.typedLinks, oneBrand, ideaWords, habits: kindHabits });
   if (editing) {
     return (
       <div ref={focus.form} className="space-y-3">

@@ -8,7 +8,8 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { CARD_SIGNALS } from "./count";
 import { brandWeekReport, creditMark, FleetBuffer } from "./heartbeat";
 import { cardWords, LOOPS_COPY, LOOPS_ROWS_BY_ID_MAX, loopsData, loopsSection, loopsWeeks, planLabel, readLoopsRowsById, readLoopsWeeks, weekLabel, type LoopsData, type LoopsSectionView } from "./loopsSection";
-import { LOOP_RULES } from "./registry";
+import { kindLabel } from "./reasonWords";
+import { LOOP_RULES, LOOPS, type Decision } from "./registry";
 import { ROW_KINDS } from "./stages";
 
 /** Every batched read of fleet_cells, by the ids it asked for. */
@@ -257,16 +258,16 @@ describe("a closed week, every block of screen 6", () => {
     expect(image!.plans.find((p) => p.label === "Free")!.cells.some((c) => c.tone === "amber")).toBe(false);
   });
 
-  it("groups the other lines: Own, Gap, None and Fleet only, each line with its Declared and Stamped", async () => {
+  it("groups the other lines: By counting, Own, Gap, None and Fleet only, each line with its Declared and Stamped", async () => {
     const fake = new FakeFirestore();
     seedWeek(fake, W, copy());
     const d = dataOf(await open(fake));
-    expect(d.groups.map((g) => g.label.replace(/\d+/, "N"))).toEqual(["Own, N more lines", "Gap, N lines", "None, N lines", "Fleet only, N lines"]);
-    expect(d.groups[3]).toMatchObject({ label: "Fleet only, 0 lines", note: "None yet", lines: [] });
-    const sendTime = d.groups[1]!.lines.find((l) => l.label === "Send time")!;
+    expect(d.groups.map((g) => g.label.replace(/\d+/, "N"))).toEqual(["By counting, N lines", "Own, N more lines", "Gap, N lines", "None, N lines", "Fleet only, N lines"]);
+    expect(d.groups[4]).toMatchObject({ label: "Fleet only, 0 lines", note: "None yet", lines: [] });
+    const sendTime = d.groups[2]!.lines.find((l) => l.label === "Send time")!;
     expect(sendTime).toEqual({ label: "Send time", cells: [{ v: "17", tone: "plain" }, { v: "0", tone: "plain" }], span: "Should learn, not yet" });
     // A none line that counts with the image pool says so rather than repeat its numbers.
-    const learner = d.groups[2]!.lines.find((l) => l.label === "Learning and checking it helps")!;
+    const learner = d.groups[3]!.lines.find((l) => l.label === "Learning and checking it helps")!;
     expect(learner.cells[1]).toEqual({ v: "With Image style", tone: "faint" });
   });
 
@@ -502,6 +503,25 @@ describe("a closed week, every block of screen 6", () => {
     // Before a gap's date, it isn't overdue.
     const early = loopsData({ week: W, orgs: { orgs: 1 }, rows: new Map() }, { meterOn: true, today: new Date("2026-12-01T00:00:00.000Z"), docsUrl: "" });
     expect(early.notLearning.find((g) => g.label.startsWith("Gap"))!.over).toBe("");
+  });
+
+  it("lists the lines that learn by counting apart from those that don't learn, each saying when it is switched off", async () => {
+    const counted = Object.entries(LOOPS as Record<string, Decision>).flatMap(([kind, d]) => ("counted" in d ? [{ kind, sw: d.counted.switch, how: d.how }] : []));
+    expect(counted.length).toBeGreaterThan(1);
+    const fake = new FakeFirestore();
+    seedWeek(fake, W, copy());
+    const read = async () => dataOf(await open(fake));
+    const off = await read();
+    expect(off.counting).toMatchObject({ label: `By counting, ${counted.length} lines`, open: false, over: "" });
+    expect(off.counting.lines).toEqual(counted.map((c) => ({ label: kindLabel(c.kind), why: c.how, when: LOOPS_COPY.countingOff, over: false })));
+    expect(off.notLearning.map((g) => g.label.split(",")[0])).toEqual(["Own", "Gap", "None", "Fleet only"]);
+    const others = off.notLearning.flatMap((g) => g.lines.map((l) => l.label));
+    for (const c of counted) expect(others, c.kind).not.toContain(kindLabel(c.kind));
+    // On in this copy: its own switch, and picks being kept.
+    vi.stubEnv(counted[0]!.sw, "true");
+    expect((await read()).counting.lines.map((l) => l.when)).toEqual(counted.map(() => LOOPS_COPY.countingOff));
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    expect((await read()).counting.lines.map((l) => l.when)).toEqual(counted.map((_, i) => (i === 0 ? "" : LOOPS_COPY.countingOff)));
   });
 
   it("keeps the floor below 10 organisations: numbers of things hidden, counts of organisations shown", async () => {

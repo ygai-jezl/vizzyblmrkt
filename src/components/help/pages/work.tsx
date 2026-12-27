@@ -5,7 +5,8 @@ import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkKindLearningOn, isWorkQuickEditEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { teamsKindReason } from "@/lib/work/measureKind";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { planLinkStates } from "@/lib/work/buildGate";
@@ -33,6 +34,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * business named is made up, and the words it quotes are the app's own.
  * With Work draft learning (WORK_DRAFT_LEARNING_ENABLED, Work task 55, `workLearning`) it says what
  * Vizzy learns from the tasks and Log notes a team changes, what is taken out first, and where the card is.
+ * With kind of win learning (WORK_KIND_LEARNING_ENABLED, Work task 54, `kindLearning`) Suggested says
+ * when Work suggests the kind a team keeps setting in place of its own rule's.
  * With quick edit on (WORK_QUICK_EDIT_ENABLED, a server switch passed the same way), Your tasks
  * says how a task opens in place on the list and how each field saves there. While the agent record
  * is on (AGENT_RECORD_ENABLED, passed as `agentRecord`), The Log says what Drafts from Vizzy lists
@@ -133,7 +136,8 @@ export default function WorkHelp({
   workShipPath = isWorkShipPathEnabled(),
   loopsRetro = isLoopsRetroOn(),
   workLearning = isWorkDraftLearningOn(),
-}: HelpBodyProps & { workLearning?: boolean } = {}) {
+  kindLearning = isWorkKindLearningOn(),
+}: HelpBodyProps = {}) {
   const word = ideaWord(ideaWords);
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
   return (
@@ -405,6 +409,14 @@ export default function WorkHelp({
           better; a switch, Used; and a task for a brand or {word.a} (the one it became, or one under Connected to), Moves a number. On a task from Vizzy it says <strong>Vizzy suggests</strong>.
           The suggested kind is kept beside the one you pick.
         </li>
+        {kindLearning ? (
+          <li>
+            When your team sets the same other kind for {LOOP_RULES.picksFloor.same} of the last {LOOP_RULES.picksFloor.picks} tasks
+            like it, and on at least {LOOP_RULES.picksFloor.days} different days, Work suggests that kind instead and says how often,
+            such as &quot;{teamsKindReason({ times: LOOP_RULES.picksFloor.same, of: LOOP_RULES.picksFloor.picks })}&quot; It counts the kinds
+            people set, for each brand, with no AI, and suggests its own again when your team goes back to it.
+          </li>
+        ) : null}
       </UL>
       <H3>Did it work?</H3>
       <P>

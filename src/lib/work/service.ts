@@ -34,6 +34,7 @@ import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { keepPick, pickHash } from "@/lib/loops/picks/keep";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
+import { kindBrandOf } from "./kindHabits";
 import { deliverySummary, type DeliverySummary } from "./delivery/view";
 import type { Region } from "@/lib/types/tenant";
 import { buildGate, decisionOrder, nextWords, planLinkStates, type Gate, type PlanLinkState } from "./buildGate";
@@ -848,7 +849,7 @@ async function keepKindPick(scope: WorkScope, task: WorkTask, before: WorkTask["
   const m = task.measure;
   const p = m?.proposed;
   if (!m || m.kind === before?.kind || p?.by !== "rule" || !p.rule) return;
-  const brand = task.brandId ? brandIn(scope, task.brandId) : scope.session;
+  const brand = kindBrandOf(scope, task.brandId);
   if (!brand) return;
   await keepPick({ tenantId: brand.id, region: brand.region, source: "system" }, "work_measure_kind", p.rule, { offered: p.kind, picked: m.kind, piece: pickHash(task.id) }, { db: deps.regionDb?.(brand.region), now });
 }

@@ -18,6 +18,9 @@ import { CHAT_CHOICE_COPY } from "@/lib/work/draft";
 import { isWorkEnabled, isWorkKeysEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { APPROVE_REASON_LABEL, SIGNAL_COPY } from "@/lib/work/words";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { isLinesTurnedDownOn } from "@/lib/lifecycle/flags";
+import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
@@ -52,6 +55,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * From the weekly retro follows Tasks Vizzy suggests, for the people who run the copy only.
  * While Work's signals are on (WORK_SIGNALS_ENABLED, `workSignals` from the shell too), Answer your
  * coding agents names the optional reasons to approve and Record it, and what skipping each costs.
+ * While AI lines a team keeps turning down are counted (LIFECYCLE_PICKS_LEARNING_ENABLED, Work task
+ * 54, `linesTurnedDown`), admins also see the emails they were for, and Approve AI lines says what
+ * each button does.
  */
 export default function ReviewAndApprovalsHelp({
   vizzyFields = isVizzyFieldsEnabled(),
@@ -73,6 +79,7 @@ export default function ReviewAndApprovalsHelp({
   assetTranslations = isAssetTranslationsEnabled(),
   pageLanguages = isPageLanguagesEnabled(),
   loopsRetro = isLoopsRetroOn(),
+  linesTurnedDown = isLinesTurnedDownOn(),
 }: HelpBodyProps = {}) {
   const numbers = connectorsCollect && connectorSignals;
   const agents = work && workKeys;
@@ -137,6 +144,12 @@ export default function ReviewAndApprovalsHelp({
               <Open href="/help/work#tasks">Your tasks</Open>).
             </li>
           </>
+        ) : null}
+        {linesTurnedDown ? (
+          <li>
+            <strong>{TURNED_DOWN_WORDS.section}</strong>: journey emails whose AI lines your team mostly swaps for the standard version or
+            skips. Only admins see these (<Open href="/help/review-and-approvals#ai-lines">Approve AI lines</Open>).
+          </li>
         ) : null}
         <li>
           <strong>Posts that need you</strong>: scheduled posts that couldn&apos;t publish.
@@ -464,6 +477,16 @@ export default function ReviewAndApprovalsHelp({
         standard version sends. If a line is marked <strong>backfill</strong>, nothing sends to that person unless you approve
         it or choose the standard version.
       </P>
+      {linesTurnedDown ? (
+        <P>
+          When {LOOP_RULES.linesTurnedDown.down} of the last {LOOP_RULES.linesTurnedDown.of} AI lines your team decided for an email were
+          swapped for the standard version or skipped, Review lists that email under <strong>{TURNED_DOWN_WORDS.section}</strong>. Press{" "}
+          <strong>{TURNED_DOWN_WORDS.open}</strong> to reach its <strong>AI line</strong> on the Content tab, turn it off and publish the
+          journey. Or press <strong>{TURNED_DOWN_WORDS.notNow}</strong>, and Review doesn&apos;t list it again for {LOOP_RULES.quietDays}{" "}
+          days. The email keeps asking for lines until an admin publishes the journey with its AI line off. People already in the
+          journey stay on their version, so lines for them can still come after that.
+        </P>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>

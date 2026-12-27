@@ -11,7 +11,7 @@ import { METERED_FEATURES } from "@/lib/plans/brandAccess";
 import { IMAGE_STYLES } from "@/lib/content/imageStyle/catalogue";
 import { learnsFromThumbs } from "@/lib/content/imageStyle/learning";
 import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
-import { ANGLE_SCOPES, ARTICLE_SCOPES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, BY_LEARNER, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
+import { ANGLE_SCOPES, ARTICLE_SCOPES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, BY_LEARNER, counted, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
 import { reasonProblems } from "./reason";
 import { SWITCH_NAMES } from "@/lib/switches/names";
 import { LOOP_SWITCHES } from "./switches";
@@ -47,6 +47,7 @@ const LEGACY_METERED_LEARNING: Record<string, string> = {
 /** The reason a line gives, whatever it decides. */
 function reasonOf(d: Decision): string {
   if ("loop" in d) return "";
+  if ("counted" in d) return d.how;
   if ("fleet" in d) return d.fleet;
   if ("own" in d) return d.why;
   if ("none" in d) return d.none;
@@ -71,6 +72,12 @@ const MAX_SCOPE = 40;
  * meaning with a direction and a family, the guard never shares the check's family, and so on.
  */
 function loopProblems(kind: string, d: Decision, switchesOff: ReadonlySet<string>): string[] {
+  const badSwitch = (sw: string) => [
+    ...(Object.prototype.hasOwnProperty.call(LOOP_SWITCHES, sw) ? [] : [`${kind}: its switch ${sw} is not in src/lib/loops/switches.ts`]),
+    ...(switchesOff.has(sw) ? [] : [`${kind}: its switch ${sw} is not in the switch list`]),
+  ];
+  // A line that counts picks keeps no version, so it has no number to check: only its switch (ADR-0054).
+  if ("counted" in d) return badSwitch(d.counted.switch);
   if (!("loop" in d) && !("fleet" in d)) return [];
   const out: string[] = [];
   const how = "loop" in d ? d.loop : d;
@@ -96,8 +103,7 @@ function loopProblems(kind: string, d: Decision, switchesOff: ReadonlySet<string
     if (!loop.scopes.length) out.push(`${kind}: it learns in no scope`);
     for (const s of loop.scopes) if (!s || s.length > MAX_SCOPE) out.push(`${kind}: the scope "${s}" is empty or longer than ${MAX_SCOPE} characters`);
     if (loop.mode === "suggest_only" && loop.learner === "votes") out.push(`${kind}: a suggest only loop never learns from votes`);
-    if (!Object.prototype.hasOwnProperty.call(LOOP_SWITCHES, loop.switch)) out.push(`${kind}: its switch ${loop.switch} is not in src/lib/loops/switches.ts`);
-    if (!switchesOff.has(loop.switch)) out.push(`${kind}: its switch ${loop.switch} is not in the switch list`);
+    out.push(...badSwitch(loop.switch));
   }
   return out;
 }
@@ -199,7 +205,16 @@ describe("the learning registry", () => {
     // per channel from edits (Work task 32, piece 2), and articles, What's new lines and Vizzy's
     // Work drafts from edits (Work task 55). What's new's sorting and Suggest an angle learn from
     // what a person chose through the same learner (Work task 54). Nothing is fleet only yet.
-    const learning = LINES.filter(([, d]) => decisionKind(d) === "learns").map(([k]) => k);
+    // The ones that count what a team picks keep no version, so they name a switch alone (ADR-0054).
+    const byCounting = LINES.flatMap(([k, d]) => ("counted" in d ? [[k, d.counted]] : []));
+    expect(Object.fromEntries(byCounting)).toEqual({
+      work_measure_kind: { switch: "WORK_KIND_LEARNING_ENABLED", learner: "picks" },
+      image_style_pick: { switch: "IMAGE_PICKS_LEARNING_ENABLED", learner: "picks" },
+      notes_rest: { switch: "NOTES_REMOVED_REST_ENABLED", learner: "picks" },
+      lifecycle_lines: { switch: "LIFECYCLE_PICKS_LEARNING_ENABLED", learner: "picks" },
+    });
+    const learning = LINES.filter(([, d]) => "loop" in d).map(([k]) => k);
+    expect(LINES.filter(([, d]) => decisionKind(d) === "learns")).toHaveLength(learning.length + byCounting.length);
     const fromEdits = ["blog_write", "content_angle", "raise_intro", "vizzy_chat", "whats_new", "whats_new_pulls"];
     expect(learning.sort()).toEqual(["blog_hero", "blog_write", "content_angle", "ebook_image", "email_block_image", "email_hero", "post_image", "raise_intro", "vizzy_chat", "whats_new", "whats_new_pulls"]);
     for (const k of learning.filter((x) => !fromEdits.includes(x))) {
@@ -246,6 +261,11 @@ describe("the learning registry", () => {
     expect(rest(loop({ learner: "votes", mode: "suggest_only" }))).toEqual(["t: a suggest only loop never learns from votes"]);
     expect(rest(loop({ band: 0 }))).toEqual(["t: its band 0 is not between 0 and 1"]);
     expect(loopProblems("t", loop({ switch: "LOOP_OTHER_ENABLED" as never }), off)).toContain("t: its switch LOOP_OTHER_ENABLED is not in the switch list");
+    // A line that counts picks: its switch is held to the same rules.
+    expect(loopProblems("t", counted("LOOP_OTHER_ENABLED" as never, "The option a team keeps picking is suggested."), off)).toEqual([
+      "t: its switch LOOP_OTHER_ENABLED is not in src/lib/loops/switches.ts",
+      "t: its switch LOOP_OTHER_ENABLED is not in the switch list",
+    ]);
     const fleet: Decision = { fleet: "Too short.", check: "openRate", guard: "clickRate", band: 0.02 };
     expect(loopProblems("t", fleet, off)).toEqual([
       "t: its guard clickRate shares the family result with its check openRate",
@@ -260,10 +280,10 @@ describe("the learning registry", () => {
     }
   });
 
-  it("has the image style, intro, article, What's new, What's new picks, angle and Work draft learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
+  it("has the image style, intro, article, What's new, What's new picks, angle, Work draft, kind of win, image style, taken out note and turned down line learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
     // The image style loop (step 4) adds the first switch. LOOPS_ENABLED is the platform's switch,
     // never a loop's own, so it is not here (src/lib/loops/flags.test.ts).
-    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]);
+    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "WORK_KIND_LEARNING_ENABLED", "IMAGE_PICKS_LEARNING_ENABLED", "NOTES_REMOVED_REST_ENABLED", "LIFECYCLE_PICKS_LEARNING_ENABLED"]);
     const files = sourceFiles("src", ROOT);
     // The scan sees the source, in the same repo relative form as SWITCHES_FILE.
     expect(files).toContain(SWITCHES_FILE);

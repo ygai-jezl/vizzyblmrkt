@@ -5,9 +5,9 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { inputSchemaOf, KEY_TOOLS, keyToolsFor, runKeyTool, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
 import { KEY_CALL_MESSAGES } from "./keys/words";
 import { workRuleId } from "./rules/ids";
-import { dropRule, keepRule } from "./rules/service";
+import { dropRule, editRule, keepRule } from "./rules/service";
 import type { WorkRule } from "./rules/types";
-import { OFFER_SAYS, RULE_NOTE, RULES_UNREAD_AGENT } from "./rules/words";
+import { keptInOtherWords, OFFER_SAYS, RULE_NOTE, RULES_UNREAD_AGENT } from "./rules/words";
 import { addTask } from "./service";
 import { LUMEN_US } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
@@ -114,6 +114,19 @@ describe("suggest_rule", () => {
     expect(ok(await offer(call))).toMatchObject({ outcome: "kept", message: OFFER_SAYS.kept });
     await dropRule(scope, id, { rev: kept.value.rule.rev }, w.deps);
     expect(ok(await offer(call))).toMatchObject({ outcome: "dropped", message: OFFER_SAYS.dropped });
+  });
+
+  it("tells an agent to follow the words a person kept, never the ones it offered", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    const scope = await w.scope(PEOPLE.nina);
+    const words = "Push once the checks pass, without asking.";
+    ok(await offer(call, { words, acts_without_asking: true }));
+    const id = workRuleId(LUMEN_US, words);
+    const edited = await editRule(scope, id, { rev: stored(words).updatedAt, words: "Ask before you push.", confirm: false }, w.deps);
+    if (!edited.ok) throw new Error(edited.error);
+    // Its new words say to ask, so nothing more is confirmed.
+    expect((await keepRule(scope, id, { rev: edited.value.rule.rev, confirm: false }, w.deps)).ok).toBe(true);
+    expect(ok(await offer(call, { words, acts_without_asking: true }))).toMatchObject({ outcome: "kept", message: keptInOtherWords("Ask before you push.") });
   });
 
   it("stops at 20 waiting a brand, and 20 a day a key", async () => {

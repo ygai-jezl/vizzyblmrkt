@@ -10,10 +10,11 @@
  * task", which reads WORK_DELIVERY_ENABLED each time: with the delivery line off (ADR-0038), it is
  * word for word as it was before the line; for "Ask, don't choose", "This chat may be a Work
  * session" and "Close it", which read WORK_SIGNALS_ENABLED the same way; for "Log back", which
- * reads WORK_SHIP_PATH_ENABLED; and for "Check the tools", which reads WORK_RULES_ENABLED.
+ * reads WORK_SHIP_PATH_ENABLED; and for "Check the tools" and "Push and link", which read WORK_RULES_ENABLED.
  */
 
 import { isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "./flags";
+import { askBeforePush } from "./rules/words";
 
 export interface AgentStep {
   /** The step's name, as the skill that follows these steps names it. */
@@ -67,7 +68,9 @@ export const AGENT_STEPS: readonly AgentStep[] = [
   },
   {
     name: "Push and link",
-    text: "Ask your person before you push. Open a draft pull request with the task's line in it, such as `Work task: 76`, then call link_pull_request.",
+    get text() {
+      return `${askBeforePush(isWorkRulesEnabled())} Open a draft pull request with the task's line in it, such as \`Work task: 76\`, then call link_pull_request.`;
+    },
   },
   {
     name: "Log back",

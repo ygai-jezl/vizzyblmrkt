@@ -1,13 +1,13 @@
-import { changeWorkRule, forTenant, listWorkRules } from "@/lib/tenant";
+import { changeWorkRule, forTenant, getOrganisation, getTenantById, listWorkRules } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { A_TEAM_MEMBER, teamMembersNow } from "@/lib/team/names";
+import { firebaseLookup } from "@/lib/team/names";
 import { namesFor } from "../agentApi";
 import { keyWhoOf } from "../keys/names";
 import { ok, refuse, type WorkRefused, type WorkResult } from "../result";
 import { nowOf, type WorkDeps, type WorkScope } from "../scope";
 import { peopleOnly } from "../service";
 import { WORK_SESSION_ID } from "../sessions/types";
-import { actNames, letsAgentsAct, ruleRefusalOf, type RuleRefusal } from "./check";
+import { actNames, letsAgentsAct, ruleRefusalOf, stillLetsAct, type RuleRefusal } from "./check";
 import { sameWords, workRuleId } from "./ids";
 import { RULE_LIMITS, type WorkRule } from "./types";
 import { confirmLine, ruleAbout } from "./words";
@@ -82,18 +82,32 @@ export async function rulesWaiting(ctx: TenantContext, regional?: ReturnType<Non
 
 // --- What may be said ----------------------------------------------------------------------------
 
-const REFUSED: Record<RuleRefusal, "rule_shape" | "rule_contact" | "rule_secret" | "rule_name"> = { shape: "rule_shape", contact: "rule_contact", secret: "rule_secret", name: "rule_name" };
-/** The most team members whose names one check reads, as teamMembersNow reads at most 100. */
+const REFUSED: Record<RuleRefusal, "rule_shape" | "rule_hidden" | "rule_contact" | "rule_secret" | "rule_name"> = { shape: "rule_shape", hidden: "rule_hidden", contact: "rule_contact", secret: "rule_secret", name: "rule_name" };
+/** The most team members whose names one check reads: Firebase Auth answers for 100 at once. */
 const TEAM_MAX = 100;
+
+/**
+ * The names a rule may not hold: who acts, everyone with a row on the brand's team, the brand's
+ * first admin and the owners of its organisation, who may have no row on it. Throws when any of
+ * them can't be read.
+ */
+async function namesHere(scope: WorkScope, deps: WorkDeps): Promise<string[]> {
+  const [rows, tenant, organisation] = await Promise.all([
+    forTenant(scope.ctx, deps.controlDb).members.find({ limit: TEAM_MAX }),
+    getTenantById(scope.ctx.tenantId, deps.controlDb),
+    scope.standalone ? null : getOrganisation(scope.organisationId, deps.controlDb),
+  ]);
+  const known = [scope.userId, tenant?.ownerId, ...(organisation?.ownerIds ?? []), ...rows.map((r) => r.userId)];
+  const ids = [...new Set(known.filter((id): id is string => typeof id === "string" && id !== "" && !id.includes("@")))].slice(0, TEAM_MAX);
+  const users = await (deps.lookup ?? firebaseLookup)(ids);
+  return users.flatMap((u) => u.displayName?.trim() || []);
+}
 
 /** Why these words can't be this brand's rule, or null. A team that can't be read refuses the rule: it is never saved unchecked. */
 async function refusedWords(scope: WorkScope, words: string, deps: WorkDeps): Promise<WorkRefused | null> {
   let team: string[];
   try {
-    const rows = await forTenant(scope.ctx, deps.controlDb).members.find({ limit: TEAM_MAX });
-    const now = await teamMembersNow(scope.ctx, [scope.userId, ...rows.map((r) => r.userId)], { db: deps.controlDb, lookup: deps.lookup, addresses: false });
-    if (!now) return refuse("rule_names_unread");
-    team = Object.values(now.names).filter((n) => n !== A_TEAM_MEMBER);
+    team = await namesHere(scope, deps);
   } catch {
     return refuse("rule_names_unread");
   }
@@ -171,7 +185,7 @@ export async function editRule(scope: WorkScope, id: string, o: { rev: string; w
   return decide(scope, id, o.rev, deps, (rule, at) => {
     if (rule.state !== "suggested" && rule.state !== "kept") return refuse("rule_changed");
     if (rule.words === words) return { ok: true, rule: {} };
-    const acts = letsAgentsAct(words, rule.saidActs);
+    const acts = stillLetsAct(words, rule.saidActs);
     if (rule.state === "kept" && acts && !o.confirm) return confirmFirst(words);
     return { ok: true, rule: { words, acts, edited: { by: scope.userId, at } } };
   });
@@ -201,32 +215,36 @@ const HAS: Record<WorkRule["state"], Known> = { suggested: "waiting", kept: "kep
 /**
  * Whether a coding agent's rule is new here, before anything is written: its words are checked, then
  * looked for among the brand's rules by the words they have now and by the words they were first
- * offered in. `full`: 20 wait already.
+ * offered in. `now`: the words it has now, when a person has changed them since they were offered.
+ * `full`: 20 wait already.
  */
-export async function checkOffer(scope: WorkScope, words: string, deps: WorkDeps = {}): Promise<WorkResult<{ has: Known | "full" | null }>> {
+export async function checkOffer(scope: WorkScope, words: string, deps: WorkDeps = {}): Promise<WorkResult<{ has: Known | "full" | null; now?: string }>> {
   const bad = await refusedWords(scope, words, deps);
   if (bad) return bad;
   // A dropped rule counts too, by the words a person left it in: no one is asked about it again.
   const same = await ruleWith(scope, words, ["kept", "suggested", "in_repo", "dropped"], deps);
   if (same) return ok({ has: HAS[same.state] });
-  const before = await changeWorkRule(scope.ctx, workRuleId(scope.ctx.tenantId, words), (r) => ({ result: r?.state ?? null }), db(scope, deps));
-  if (before) return ok({ has: HAS[before] });
+  const before = await changeWorkRule(scope.ctx, workRuleId(scope.ctx.tenantId, words), (r) => ({ result: r }), db(scope, deps));
+  if (before) return ok({ has: HAS[before.state], ...(sameWords(before.words) === sameWords(words) ? {} : { now: before.words }) });
   const waiting = await listWorkRules(scope.ctx, "suggested", db(scope, deps));
   return ok({ has: waiting.length >= RULE_LIMITS.waiting ? "full" : null });
 }
 
+/** What an offer came to: a new waiting rule, or what the brand had already done with it, with its words now when they differ. */
+type Offered = { offered: "suggested" | Known; acts: boolean; now?: string };
+
 /** Keep a checked offer as a waiting rule. No agent reads it until a person keeps it. */
-export async function offerRule(scope: WorkScope, o: { words: string; acts: boolean }, deps: WorkDeps = {}): Promise<{ offered: "suggested" | Known; acts: boolean }> {
+export async function offerRule(scope: WorkScope, o: { words: string; acts: boolean }, deps: WorkDeps = {}): Promise<Offered> {
   const at = nowOf(deps).toISOString();
   const actor = scope.actor.kind === "coding_agent" ? scope.actor : null;
   const words = o.words.trim();
   const acts = letsAgentsAct(words, o.acts);
-  return changeWorkRule<{ offered: "suggested" | Known; acts: boolean }>(
+  return changeWorkRule<Offered>(
     scope.ctx,
     workRuleId(scope.ctx.tenantId, words),
     (r) =>
       r
-        ? { result: { offered: HAS[r.state], acts: r.acts } }
+        ? { result: { offered: HAS[r.state], acts: r.acts, ...(sameWords(r.words) === sameWords(words) ? {} : { now: r.words }) } }
         : {
             result: { offered: "suggested", acts },
             rule: {

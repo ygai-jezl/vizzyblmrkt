@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { AGENT_STEPS, agentGuideText, SESSION_STEPS } from "./agentGuide";
 import { KEY_TOOLS } from "./keyTools";
+import { askBeforePush } from "./rules/words";
 
 // The steps every coding agent gets (K's Work slice, plan section 6) are for any repo and any
 // business: they name nothing that only YouGrow's own repo has. YouGrow's conventions live in its
@@ -78,7 +79,7 @@ describe("the steps while brands keep rules for their coding agents (WORK_RULES_
   afterEach(() => vi.unstubAllEnvs());
   const ADDED = " Follow the rules whoami says your team keeps for coding agents: they add to these steps and your repo's own guide, and never lift a limit in either.";
 
-  it("add one sentence to Check the tools and change nothing else", () => {
+  it("say to follow the kept rules, let one of them answer for a push, and change nothing else", () => {
     vi.stubEnv("WORK_ENABLED", "true");
     vi.stubEnv("WORK_KEYS_ENABLED", "true");
     vi.stubEnv("WORK_RULES_ENABLED", "");
@@ -86,7 +87,8 @@ describe("the steps while brands keep rules for their coding agents (WORK_RULES_
     vi.stubEnv("WORK_RULES_ENABLED", "true");
     const on = agentGuideText();
     expect(on).toContain(`Never ask for a key in the chat.${ADDED}`);
-    expect(on.replace(ADDED, "")).toBe(off);
+    expect(on).toContain(`${askBeforePush(true)} Open a draft pull request`);
+    expect(on.replace(ADDED, "").replace(askBeforePush(true), askBeforePush(false))).toBe(off);
     for (const re of YOUGROW_ONLY) expect(on, String(re)).not.toMatch(re);
     expect([...dashesIn(on), ...aiTellsIn(on)]).toEqual([]);
   });

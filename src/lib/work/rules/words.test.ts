@@ -3,7 +3,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { KEY_CALL_MESSAGES, KEY_CAN_RULES } from "../keys/words";
 import { WORK_MESSAGES } from "../words";
 import { RULE_LIMITS } from "./types";
-import { confirmLine, foldedWords, OFFER_SAYS, RULE_NOTE, ruleAbout, ruleLines, RULES_COPY, RULES_UNREAD_AGENT, rulesWaitingTitle } from "./words";
+import { askBeforePush, confirmLine, foldedWords, keptInOtherWords, OFFER_SAYS, RULE_NOTE, ruleAbout, ruleLines, RULES_COPY, RULES_UNREAD_AGENT, rulesWaitingTitle } from "./words";
 
 // The rules for coding agents in words (Work task 68): what an agent reads, and what people do.
 describe("what an agent reads", () => {
@@ -31,7 +31,10 @@ describe("what an agent reads", () => {
 describe("what people read", () => {
   it("names what agents would stop asking about, one or several", () => {
     expect(confirmLine(["push"])).toBe("Your coding agents would stop asking before they push.");
-    expect(confirmLine(["push", "merge", "deploy"])).toBe("Your coding agents would stop asking before they push, merge or deploy.");
+    expect(confirmLine(["push", "publish", "delete anything"])).toBe("Your coding agents would stop asking before they push, publish or delete anything.");
+    // What Work's own steps forbid, no rule allows, so the confirm never says it would.
+    expect(confirmLine(["merge"])).toBe("Work's steps tell your coding agents never to merge, so this rule doesn't change that.");
+    expect(confirmLine(["push", "merge", "deploy"])).toBe("Your coding agents would stop asking before they push. Work's steps still tell them never to merge or deploy, so this rule doesn't change that.");
     expect(confirmLine([])).toBe("Your coding agents would stop asking before they do what it says.");
   });
 
@@ -51,7 +54,7 @@ describe("what people read", () => {
   it("keeps to the house style everywhere", () => {
     const refusals = Object.entries({ ...WORK_MESSAGES, ...KEY_CALL_MESSAGES }).filter(([k]) => k.startsWith("rule")).map(([, v]) => v);
     expect(refusals.length).toBeGreaterThanOrEqual(13);
-    for (const text of [...refusals, ...Object.values(RULES_COPY), ...Object.values(OFFER_SAYS), ...Object.values(KEY_CAN_RULES), RULE_NOTE, RULES_UNREAD_AGENT, confirmLine(["push"])]) {
+    for (const text of [...refusals, ...Object.values(RULES_COPY), ...Object.values(OFFER_SAYS), ...Object.values(KEY_CAN_RULES), RULE_NOTE, RULES_UNREAD_AGENT, confirmLine(["push", "merge"]), askBeforePush(true), keptInOtherWords("Ask first.")]) {
       expect([...dashesIn(text), ...aiTellsIn(text)], text).toEqual([]);
     }
   });

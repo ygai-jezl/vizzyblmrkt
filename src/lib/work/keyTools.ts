@@ -32,7 +32,7 @@ import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTas
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
 import { checkOffer, keptRules, offerRule, type Known } from "./rules/service";
 import { RULE_LIMITS } from "./rules/types";
-import { numberedRules, OFFER_SAYS, RULE_NOTE, RULES_UNREAD_AGENT } from "./rules/words";
+import { keptInOtherWords, numberedRules, OFFER_SAYS, RULE_NOTE, RULES_UNREAD_AGENT } from "./rules/words";
 import { shipPathsFor } from "./shipPath/read";
 import { SHIP_LIMITS } from "./shipPath/types";
 import { SHIP_AGENT_NOTE, shipMoreLine, shipPathLine } from "./shipPath/words";
@@ -390,7 +390,7 @@ async function listTasksTool(call: KeyToolCall, input: z.output<typeof ListInput
     view: scope.view === "organisation" ? "every task in the organisation" : `${scope.session.name}'s tasks only`,
     tasks: gated.map(({ v, gate }) => ({
       ...splitWords(v.task, taskLine(v, { multiBrand: multiBrand(scope), timeZone: tz, today, description: 200, names: n.names, plans: decisions.has(v.task.id) ? planStatesOf(v.task, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() }), n),
-      next: nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(scope, v.task) }),
+      next: nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(scope, v.task), rules: isWorkRulesEnabled() }),
     })),
     ...(candidates.length > head.length ? { more: "More tasks match than one answer gives. Narrow the filters to see the rest." } : {}),
     ...(regionsDown.length ? { regionsDown } : {}),
@@ -777,7 +777,7 @@ async function nextFor(call: KeyToolCall, task: WorkTask): Promise<string> {
   const decisions = [...(await listTaskDecisions(call.scope.organisationId, task.region, task.id, call.deps))].sort(decisionOrder);
   const gate = gateFor(call.scope, task, decisions);
   const n = await namerFor(call, [], [gate.plan?.decided?.by, gate.buildPlan?.decided?.by]);
-  return nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(call.scope, task) });
+  return nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(call.scope, task), rules: isWorkRulesEnabled() });
 }
 
 async function savePlanTool(call: KeyToolCall, input: z.output<typeof SavePlanInput>): Promise<KeyToolAnswer> {
@@ -1106,7 +1106,7 @@ async function saveNoteTool(call: KeyToolCall, input: z.output<typeof SessionNot
 
 const RuleInput = z
   .object({
-    words: Line(RULE_LIMITS.chars).min(1).describe(`The rule: one line of up to ${RULE_LIMITS.chars} characters that says what every coding agent on this brand's Work keys should do. No links, addresses, phone numbers, keys or names of people.`),
+    words: Line(RULE_LIMITS.chars).min(1).describe(`The rule: one line of up to ${RULE_LIMITS.chars} characters that says what every coding agent on this brand's Work keys should do. No links, addresses, handles, phone numbers, keys or names of people.`),
     acts_without_asking: z
       .boolean()
       .describe("true when the rule would let an agent do something without asking a person first, such as push, merge, publish, delete or send. Say true when you aren't sure: the person who keeps it sees it."),
@@ -1115,16 +1115,17 @@ const RuleInput = z
 
 async function suggestRule(call: KeyToolCall, input: z.output<typeof RuleInput>): Promise<KeyToolAnswer> {
   const { scope, deps } = call;
-  const known = (has: Known) => done({ outcome: has, message: OFFER_SAYS[has] });
+  // Kept in words a person changed: those are the ones to follow, never the ones just offered.
+  const known = (has: Known, now?: string | null) => done({ outcome: has, message: has === "kept" && now ? keptInOtherWords(now) : OFFER_SAYS[has] });
   const found = await checkOffer(scope, input.words, deps);
   if (!found.ok) return refusedBy(found);
   if (found.value.has === "full") return refuse("rules_waiting", 409);
-  if (found.value.has) return known(found.value.has);
+  if (found.value.has) return known(found.value.has, found.value.now);
   const full = await reserve(call, "rules", "rules_full_key");
   if (full) return full;
   const r = await offerRule(scope, { words: input.words, acts: input.acts_without_asking }, deps);
   // Another agent offered the same words a moment before.
-  if (r.offered !== "suggested") return known(r.offered);
+  if (r.offered !== "suggested") return known(r.offered, r.now);
   forgetReviewCount(scope.ctx.tenantId);
   return done({ outcome: "suggested", message: `${OFFER_SAYS.suggested}${r.acts ? ` ${OFFER_SAYS.acts}` : ""}` });
 }

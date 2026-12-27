@@ -129,6 +129,7 @@ const STATUS: Record<WorkRefusal, WorkStatusCode> = {
   rules_full: 409,
   rule_same: 409,
   rule_shape: 400,
+  rule_hidden: 400,
   rule_contact: 400,
   rule_secret: 400,
   rule_name: 400,

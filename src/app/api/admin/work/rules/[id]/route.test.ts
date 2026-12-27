@@ -74,7 +74,7 @@ describe("POST /api/admin/work/rules/[id]", () => {
   });
 
   it("keeps a rule that lets agents act only once the person confirms it", async () => {
-    expect(await post({ op: "keep", rev: T0 })).toMatchObject({ status: 409, body: { error: "rule_confirm", message: "Your coding agents would stop asking before they merge." } });
+    expect(await post({ op: "keep", rev: T0 })).toMatchObject({ status: 409, body: { error: "rule_confirm", message: "Work's steps tell your coding agents never to merge, so this rule doesn't change that." } });
     expect(state()).toBe("suggested");
     expect(await post({ op: "keep", rev: T0, confirm: true })).toMatchObject({ status: 200, body: { rule: { id, state: "kept" } } });
     expect(w.eu.raw("work_rules", id)).toMatchObject({ state: "kept", kept: { by: PRIYA } });

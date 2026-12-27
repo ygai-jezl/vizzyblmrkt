@@ -166,11 +166,12 @@ export const WORK_MESSAGES = {
   // Rules for a brand's coding agents (Work task 68).
   rule_missing: "That rule isn't there any more, or it's another brand's. Refresh to see the rules as they are now.",
   rule_admins: "Only an admin or an owner can keep, edit or drop a rule.",
-  rule_changed: "This rule changed while you were looking at it. Read it again, then decide.",
+  rule_changed: "This rule changed while you were looking at it, so nothing was saved. Read it again, then decide.",
   rule_confirm: "This rule lets your coding agents act without asking you first. Confirm that you want it before you keep it.",
   rules_full: "This brand keeps 20 rules, the most your coding agents read. Drop one first.",
   rule_same: "This brand has a rule with those words already.",
   rule_shape: "A rule is one line of up to 200 characters.",
+  rule_hidden: "This rule can't be saved: it has a character that can't be seen, which an agent would read and you wouldn't. Type it out again and save.",
   rule_contact: "This rule can't be saved: it has a link, email address, handle or phone number. Take it out and save again.",
   rule_secret: "This rule can't be saved: part of it looks like a key or a password. Take it out and save again.",
   rule_name: "This rule can't be saved: it names someone on your team. Say who by their part, such as an owner, and save again.",

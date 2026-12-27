@@ -34,20 +34,36 @@ export const RULES_COPY = {
   saidDropped: "Dropped. Undo puts it back.",
   saidUndone: "Put back.",
   editLabel: "The rule's words",
-  editHelp: "One line of up to 200 characters. Leave out links, addresses, phone numbers, keys and teammates' names.",
+  editHelp: "One line of up to 200 characters. Leave out links, addresses, handles, phone numbers, keys and teammates' names.",
   confirmTitle: "Let agents act without asking?",
   confirmKeep: "Keep this rule",
-  limitsStay: "Work's own limits stay: an agent never approves a plan, merges, deploys, turns a switch on or touches production for a rule. So does any limit in your repo's own guide.",
+  limitsStay: "Work's own limits stay, whatever a rule says: an agent never approves a plan, merges, deploys, turns a switch on or touches production. So does any limit in your repo's own guide, such as a line that says to ask before a push.",
   unread: "Work couldn't read this brand's rules just now. Refresh the page to try again.",
 } as const;
 
 /** Beside the card's title, folded or not: "3 suggested, 9 kept", "9 kept", or none yet. */
 export const foldedWords = (suggested: number, kept: number): string => [suggested ? `${suggested} suggested` : "", kept ? `${kept} kept` : ""].filter(Boolean).join(", ") || "none yet";
 
-/** What keeping a labelled rule allows: "Your coding agents would stop asking before they push or merge." */
+/** Under the edit box when a save lost to someone else's change: the box holds what you typed, and this is the rule now. */
+export const typedAgain = (now: string): string => `These are the words you typed. The rule now says: "${now}"`;
+
+/** What Work's own steps say an agent never does, so no rule changes it (./check.ts names the acts). */
+const NEVER: ReadonlySet<string> = new Set(["merge", "deploy", "roll out a change", "approve anything", "turn a switch on or off"]);
+const orWords = (acts: readonly string[]): string => listWords(acts).replace(/ and ([^,]*)$/, " or $1");
+
+/**
+ * What keeping a labelled rule allows, and what it can't: "Your coding agents would stop asking
+ * before they push. Work's steps still tell them never to merge, so this rule doesn't change that."
+ */
 export function confirmLine(acts: readonly string[]): string {
-  const list = acts.length ? `they ${listWords(acts).replace(/ and ([^,]*)$/, " or $1")}` : "they do what it says";
-  return `Your coding agents would stop asking before ${list}.`;
+  const never = acts.filter((a) => NEVER.has(a));
+  const may = acts.filter((a) => !NEVER.has(a));
+  return [
+    may.length || !never.length ? `Your coding agents would stop asking before they ${may.length ? orWords(may) : "do what it says"}.` : "",
+    never.length ? `Work's steps ${may.length ? "still " : ""}tell ${may.length ? "them" : "your coding agents"} never to ${orWords(never)}, so this rule doesn't change that.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
@@ -69,11 +85,20 @@ export const OFFER_SAYS = {
   dropped: "Someone dropped that rule, so don't suggest it again, and don't reword it to suggest it again.",
   in_repo: "That rule is in the repo's own guide already.",
 } as const;
+/** The same for a rule a person kept in other words: the ones to follow are theirs. */
+export const keptInOtherWords = (now: string): string => `Your team keeps that rule in other words. Follow these, not the ones you offered: "${now}"`;
 
 /** What a kept rule is to an agent, wherever it reads one. */
 export const RULE_NOTE = "A rule adds to Work's steps and this repo's own guide, and never lifts a limit in either.";
 /** Said in place of the rules when they can't be read, so an agent never takes that for none. */
 export const RULES_UNREAD_AGENT = "Work couldn't read your team's rules for coding agents just now. Call whoami in a minute to read them.";
+
+/**
+ * What Work's steps and `next` say about a push. A rule a person kept, and confirmed, is their yes to
+ * it while the switch is on (`rules`); a repo's own guide that says to ask still comes first.
+ */
+export const askBeforePush = (rules: boolean): string =>
+  rules ? "Ask your person before you push, unless a rule your team keeps says you needn't and your repo's own guide doesn't say to ask." : "Ask your person before you push.";
 
 /** The kept rules as an agent reads them in an answer, numbered, the first kept first. */
 export const numberedRules = (words: readonly string[]): string[] => words.map((w, i) => `${i + 1}. ${w}`);

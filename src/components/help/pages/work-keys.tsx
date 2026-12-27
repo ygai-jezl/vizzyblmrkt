@@ -421,7 +421,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         ticks it. Without a connected repo, an agent can still plan a task, log and draft decisions, but it never builds it.
       </P>
       <P>
-        Then the agent builds on a new branch, following your repo&apos;s own contribution guide, and asks you before it pushes.
+        Then the agent builds on a new branch, following your repo&apos;s own contribution guide, and asks you before it pushes
+        {workRules ? ", unless a rule you kept says it needn't and that guide doesn't say to ask" : ""}.
         It opens a draft pull request with a line such as <C>Work task: 76</C> and links it to the task. Approving a build plan
         lowers no other gate: you still review and merge the pull request, and deploys and switches stay with people.
       </P>

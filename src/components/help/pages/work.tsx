@@ -1136,11 +1136,12 @@ export default function WorkHelp({
             ? ([
                 [RULES_COPY.unread, "Refresh the page. Your rules are still there, and coding agents are told the same until Work can read them again."],
                 [WORK_MESSAGES.rule_admins, "Ask an admin of the brand or an owner of your organisation."],
-                [WORK_MESSAGES.rule_changed, "Someone else changed it first. The card shows it as it is now: read it, then press again."],
+                [WORK_MESSAGES.rule_changed, "Someone else changed it first. The card shows it as it is now: read it, then press again. If you were editing, Edit still has the words you typed."],
                 [WORK_MESSAGES.rule_missing, "Refresh the page. If you switched brand in another tab, switch back first."],
                 [WORK_MESSAGES.rules_full, "Drop a rule your agents no longer need, or put two into one with Edit, then keep this one."],
                 [WORK_MESSAGES.rule_same, "Drop one of the two, or change the words."],
                 [WORK_MESSAGES.rule_shape, "Shorten it to one line, or drop it and ask your agent to offer two rules."],
+                [WORK_MESSAGES.rule_hidden, "Type the words again rather than paste them. If your agent offered it, ask it where it got them."],
                 [WORK_MESSAGES.rule_contact, "Say it without the link or address, such as the help page about refunds."],
                 [WORK_MESSAGES.rule_secret, "Take the key out and save again. If it was a real key, make a new one where it came from and turn the old one off."],
                 [WORK_MESSAGES.rule_name, "Say it by their part, such as an owner or whoever is on call."],
@@ -1282,7 +1283,7 @@ function Rules() {
         </li>
         <li>
           A brand keeps up to {RULE_LIMITS.kept} rules, and up to {RULE_LIMITS.waiting} wait. A rule is one line of up to{" "}
-          {RULE_LIMITS.chars} characters, with no link, address, phone number, key or teammate&apos;s name in it.
+          {RULE_LIMITS.chars} characters, with no link, address, handle, phone number, key or teammate&apos;s name in it.
         </li>
         <li>Rules are one brand&apos;s. An agent on another brand&apos;s key never reads them.</li>
         <li>
@@ -1301,7 +1302,7 @@ function Rules() {
         <li>{RULES_COPY.limitsStay}</li>
         <li>
           The label is there when the agent says the rule needs it, or when Work reads it in the words. Work reads those in English
-          only and can miss one, so read each rule yourself before you keep it.
+          only. It can miss one, or label a rule that needs no label, so read each rule yourself before you keep it.
         </li>
       </UL>
 

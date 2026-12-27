@@ -18,6 +18,8 @@ const regionalDb = (ctx: TenantContext, db?: FirestoreLike): FirestoreLike => db
 
 /** Rules read in one state at most: twice the most a brand keeps or has waiting, so two people keeping at once lose none. */
 const READ_MAX = 40;
+/** Dropped rules pile up, and each is one an agent must not offer again in the words a person left it in. By the words first offered it is always found, by id. */
+const DROPPED_READ_MAX = 500;
 
 /** What is stored, or null when it can't be read, which is logged: one odd rule never hides the rest. */
 function parsed(id: string, data: Record<string, unknown>): WorkRule | null {
@@ -29,7 +31,7 @@ function parsed(id: string, data: Record<string, unknown>): WorkRule | null {
 
 /** The brand's rules in one state, oldest offered first. */
 export async function listWorkRules(ctx: TenantContext, state: RuleState, db?: FirestoreLike): Promise<WorkRule[]> {
-  const rows = await forTenant(ctx, db).workRules.find({ where: [["state", "==", state]], limit: READ_MAX });
+  const rows = await forTenant(ctx, db).workRules.find({ where: [["state", "==", state]], limit: state === "dropped" || state === "in_repo" ? DROPPED_READ_MAX : READ_MAX });
   return rows
     .flatMap((r) => parsed(r.id, r as unknown as Record<string, unknown>) ?? [])
     .sort((a, b) => a.offeredAt.localeCompare(b.offeredAt) || a.id.localeCompare(b.id));

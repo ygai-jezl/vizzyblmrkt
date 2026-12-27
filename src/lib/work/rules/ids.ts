@@ -21,6 +21,26 @@ export function sameWords(words: string): string {
     .replace(/^[\s"'`]+|[\s"'`.,;:!]+$/g, "");
 }
 
+/** Words that turn a rule round. */
+const NOT = /^(?:not|no|never|without|avoid|stop|cannot|(?:do|does|must|should|need)n['’]?t|can['’]?t|instead|unless|except)$/u;
+/** Words that say nothing on their own. */
+const SMALL = new Set(["a", "an", "the", "this", "that", "your", "our"]);
+/** The share of the longer rule's words the shorter one holds, to be the same rule. */
+const CLOSE = 0.75;
+
+/**
+ * Whether two rules are the same but for their order and a few words added: a rule a person dropped
+ * is not suggested again that way. One word changed for another makes another rule ("before you
+ * push", "before you merge"), and so does one that turns it round ("never"). Rules that mean the
+ * same in other words are the model's to tell.
+ */
+export function closeWords(a: string, b: string): boolean {
+  const read = (t: string) => new Set((sameWords(t).match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}'’]*/gu) ?? []).filter((w) => !SMALL.has(w)));
+  const [short, long] = [read(a), read(b)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
+  if (!short.size || short.size / long.size < CLOSE || [...short].some((w) => !long.has(w))) return false;
+  return ![...long].some((w) => !short.has(w) && NOT.test(w));
+}
+
 export function workRuleId(tenantId: string, words: string): string {
   const digest = createHash("sha256").update(`rule:${tenantId}:${sameWords(words)}`).digest();
   let out = "wr_";

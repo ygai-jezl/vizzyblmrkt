@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STRIPE_CONNECTION, seedStripe, stripeCatalog } from "@/lib/connectors/testing/stripeMonths";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { getTenantById } from "@/lib/tenant";
+import { setTenantResultPick } from "@/lib/tenant/control";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { ResultNumberSchema, sameNumber, type ResultNumber } from "@/lib/types/brandResult";
+import { isBrandResultEnabled } from "./flags";
+import { optionFor, pickable, resultOptions } from "./options";
+import { BOOKINGS, KILN, NO_EVENTS, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { RESULT_WORDS as W } from "./words";
+
+let db: FakeFirestore;
+const deps = () => ({ db, catalog: stripeCatalog });
+const app = (id: string, over?: Record<string, unknown>) => seedApp(db, id, over);
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  seedKiln(db);
+  vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("LIFECYCLE_ENABLED", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("the switch", () => {
+  it("is off unless it is exactly true", () => {
+    for (const v of [undefined, "", "false", "TRUE", "1"]) {
+      vi.stubEnv("BRAND_RESULT_ENABLED", v as string);
+      expect(isBrandResultEnabled(), String(v)).toBe(false);
+    }
+    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    expect(isBrandResultEnabled()).toBe(true);
+  });
+});
+
+describe("what a brand can pick", () => {
+  it("always has sign-ups, and says what the others need before they can be counted", async () => {
+    const o = await resultOptions(KILN, deps());
+    expect(o).toEqual({
+      signups: { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow" },
+      payments: { state: "not_connected", could: [{ tool: "Stripe", href: "/admin/account/connections/stripe" }] },
+      app: { state: "no_product", href: "/admin/products" },
+    });
+    expect(pickable(o)).toEqual([o.signups]);
+  });
+
+  it("offers payments once a tool that gives them is shared, from that connection by its own name", async () => {
+    await seedStripe(KILN, db);
+    const o = await resultOptions(KILN, deps());
+    const option = { number: { kind: "payments", connectionId: STRIPE_CONNECTION }, name: "Payments taken", source: "Stripe" };
+    expect(o.payments).toEqual({ state: "ready", option });
+    expect(pickable(o)).toEqual([o.signups, option]);
+  });
+
+  it("asks to share a tool the team and Vizzy can't both read, and to check one that turned YouGrow down", async () => {
+    await seedStripe(KILN, db);
+    const href = `/admin/account/connections/connected?c=${STRIPE_CONNECTION}`;
+    const row = db.raw("data_connections", STRIPE_CONNECTION)!;
+    db.seed("data_connections", STRIPE_CONNECTION, { ...row, grants: [{ to: "members", can: "read" }] });
+    expect((await resultOptions(KILN, deps())).payments).toEqual({ state: "not_shared", tool: "Stripe", href });
+    db.seed("data_connections", STRIPE_CONNECTION, { ...row, health: { ...(row.health as object), state: "broken" } });
+    expect((await resultOptions(KILN, deps())).payments).toEqual({ state: "failed", tool: "Stripe", href });
+  });
+
+  it("offers each event the live app's catalog names, once, by its label or else its name", async () => {
+    app("pcn_club");
+    app("pcn_twice", { name: "Kiln Shop", catalog: { ...NO_EVENTS, events: [{ name: "order.placed", label: "Order" }, { name: "order.placed", label: "First orders" }] } });
+    // Never these: a test copy, one that was cut off, a sandbox, another brand's.
+    app("pcn_stage", { environment: "staging" });
+    app("pcn_gone", { status: "revoked" });
+    app("pcn_sandbox", { kind: "sandbox" });
+    app("pcn_theirs", { tenantId: "ten_other" });
+    const o = await resultOptions(KILN, deps());
+    expect(o.app).toEqual({
+      state: "ready",
+      options: [
+        { number: { kind: "event", connectionId: "pcn_club", event: "workshop.booked" }, name: "Workshop bookings", source: "Kiln Club" },
+        { number: { kind: "event", connectionId: "pcn_club", event: "member.joined" }, name: "member.joined", source: "Kiln Club" },
+        { number: { kind: "event", connectionId: "pcn_twice", event: "order.placed" }, name: "First orders", source: "Kiln Shop" },
+      ],
+    });
+    for (const x of pickable(o)) expect(ResultNumberSchema.parse(x.number)).toEqual(x.number);
+  });
+
+  it("points at the app whose catalog names no events yet, also when it was saved before catalogs", async () => {
+    app("pcn_club", { catalog: NO_EVENTS });
+    expect((await resultOptions(KILN, deps())).app).toEqual({ state: "no_events", product: "Kiln Club", href: "/admin/products/pcn_club" });
+    app("pcn_club", { catalog: undefined });
+    expect((await resultOptions(KILN, deps())).app).toMatchObject({ state: "no_events" });
+  });
+
+  it("leaves out what this copy doesn't have", async () => {
+    vi.stubEnv("LIFECYCLE_ENABLED", "");
+    expect(await resultOptions(KILN, { db, catalog: () => [] })).toMatchObject({ payments: null, app: null });
+    vi.stubEnv("CONNECTORS_ENABLED", "");
+    expect((await resultOptions(KILN, deps())).payments).toBeNull();
+  });
+
+  it("says a list couldn't be read, and still offers the rest", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    app("pcn_club");
+    const o = await resultOptions(KILN, { db: failingFirestore(db, { collections: ["data_connections"] }), catalog: stripeCatalog });
+    expect(o.payments).toEqual({ state: "unread" });
+    expect(o.app?.state).toBe("ready");
+    const p = await resultOptions(KILN, { db: failingFirestore(db, { collections: ["product_connections"] }), catalog: stripeCatalog });
+    expect(p.app).toEqual({ state: "unread" });
+    expect(pickable(p)).toEqual([p.signups]);
+  });
+
+  it("takes a number for a pick only while this brand can pick it", async () => {
+    app("pcn_club");
+    await seedStripe(OTHER, db, "dcn_theirsaaaaaaaaaaaaaa");
+    app("pcn_theirs", { tenantId: "ten_other" });
+    const o = await resultOptions(KILN, deps());
+    expect(optionFor(o, { kind: "event", connectionId: "pcn_club", event: "workshop.booked" })?.name).toBe("Workshop bookings");
+    const never: ResultNumber[] = [
+      { kind: "event", connectionId: "pcn_club", event: "made.up" },
+      { kind: "event", connectionId: "pcn_theirs", event: "workshop.booked" },
+      { kind: "payments", connectionId: "dcn_theirsaaaaaaaaaaaaaa" },
+    ];
+    for (const n of never) expect(optionFor(o, n), JSON.stringify(n)).toBeNull();
+  });
+});
+
+describe("the pick, on the brand", () => {
+  const T1 = new Date("2026-12-28T09:00:00.000Z");
+  const T2 = new Date("2027-01-06T09:00:00.000Z");
+  const pickOf = async () => (await getTenantById("ten_kiln", db))?.resultPick;
+
+  it("keeps the number, its words, who picked it and when", async () => {
+    expect(await pickOf()).toBeUndefined();
+    expect(await setTenantResultPick("ten_kiln", { ...BOOKINGS, by: "usr_nia" }, db, T1)).toBe(true);
+    expect(await pickOf()).toEqual({ ...BOOKINGS, by: "usr_nia", at: T1.toISOString() });
+  });
+
+  it("goes on as it was when the same number is picked again, and starts again with another", async () => {
+    await setTenantResultPick("ten_kiln", { ...BOOKINGS, by: "usr_nia" }, db, T1);
+    await setTenantResultPick("ten_kiln", { ...BOOKINGS, name: "Bookings", by: "usr_oz" }, db, T2);
+    expect(await pickOf()).toEqual({ ...BOOKINGS, name: "Bookings", by: "usr_nia", at: T1.toISOString() });
+    await setTenantResultPick("ten_kiln", { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow" }, db, T2);
+    expect(await pickOf()).toEqual({ number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", at: T2.toISOString() });
+  });
+
+  it("says when the brand is gone, and reads a damaged pick as none without losing the brand", async () => {
+    expect(await setTenantResultPick("ten_gone", BOOKINGS, db, T1)).toBe(false);
+    for (const damaged of ["signups", { number: { kind: "typed", value: 9 }, name: "x", source: "y", at: "z" }, { ...BOOKINGS, at: 5 }]) {
+      db.seed("tenants", "ten_kiln", { ...db.raw("tenants", "ten_kiln")!, resultPick: damaged });
+      expect(await pickOf()).toBeUndefined();
+      expect((await getTenantById("ten_kiln", db))?.tenantName).toBe("Harbour Kiln Pottery");
+    }
+    await setTenantResultPick("ten_kiln", { ...BOOKINGS, by: "usr_oz" }, db, T2);
+    expect(await pickOf()).toMatchObject({ by: "usr_oz", at: T2.toISOString() });
+  });
+
+  it("is the same number only with the same connection and event", () => {
+    const a: ResultNumber = BOOKINGS.number;
+    expect(sameNumber(a, { ...a })).toBe(true);
+    for (const b of [{ ...a, event: "member.joined" }, { ...a, connectionId: "pcn_shop" }, { kind: "payments", connectionId: "pcn_club" }, { kind: "signups" }] as ResultNumber[]) {
+      expect(sameNumber(a, b), JSON.stringify(b)).toBe(false);
+    }
+  });
+});
+
+describe("the words", () => {
+  it("keep the house rules", () => {
+    for (const w of Object.values(W)) {
+      const said = typeof w === "function" ? w("Stripe") : w;
+      expect(dashesIn(said), said).toEqual([]);
+      expect(aiTellsIn(said), said).toEqual([]);
+    }
+  });
+});

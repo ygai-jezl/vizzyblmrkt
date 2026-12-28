@@ -1,4 +1,5 @@
 import { getDb } from "./firestore";
+import type { DomainGrantAudit } from "./control";
 import type { FirestoreLike, QueryLike } from "./types";
 import { normalizeHost } from "@/lib/domains/registrableDomain";
 import { TenantSchema, type Tenant } from "@/lib/types/tenant";
@@ -90,23 +91,23 @@ export async function sendingDomainHeldElsewhere(
 }
 
 /**
- * Whether the log of domain grants (`domain_grants`, src/lib/tenant/control.ts) says a brand other
- * than `tenantId` was ever given one of `domains`. The log outlives the domain and the brand, so a
- * domain somebody verified and then took off, or whose brand is gone, still isn't the next brand's
- * for the asking.
+ * What the log of domain grants (`domain_grants`, logDomainGrant in ./control.ts) holds about any of
+ * `domains`, whichever brand it was. The log outlives the domain and the brand, so a domain somebody
+ * verified and then took off, or whose brand is gone, still isn't the next brand's for the asking
+ * (sendingProof in src/lib/domains/ownership.ts).
  */
-export async function domainGrantedElsewhere(
+export async function listDomainGrants(
   domains: readonly string[],
-  tenantId: string,
   db: FirestoreLike = defaultDb(),
-): Promise<boolean> {
+): Promise<DomainGrantAudit[]> {
   const hosts = [...new Set(domains.map(normalizeHost))].filter(Boolean);
+  const log: DomainGrantAudit[] = [];
   // Firestore takes up to 30 values in one "in".
   for (let i = 0; i < hosts.length; i += 30) {
     const snap = await db.collection("domain_grants").where("host", "in", hosts.slice(i, i + 30)).get();
-    if (snap.docs.some((doc) => doc.data().tenantId !== tenantId)) return true;
+    log.push(...snap.docs.map((doc) => doc.data() as unknown as DomainGrantAudit));
   }
-  return false;
+  return log;
 }
 
 /**

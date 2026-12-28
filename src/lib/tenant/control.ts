@@ -1676,7 +1676,7 @@ export async function removeAllowedOrigin(
  * control-plane `domain_grants` collection: web routing (including the email-match
  * fast path), a page address, or, with `use: "sending"`, a domain it may send
  * email from. So a domain claim is always traceable, and a domain one brand had
- * is known after it lets go of it (domainGrantedElsewhere in ./registry.ts).
+ * is known after it lets go of it (listDomainGrants in ./registry.ts).
  */
 export interface DomainGrantAudit {
   tenantId: string;

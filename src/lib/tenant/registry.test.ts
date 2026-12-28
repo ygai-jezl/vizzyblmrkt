@@ -1,12 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import {
-  domainGrantedElsewhere,
   getTenantByOrigin,
   getTenantById,
   getTenantsForUser,
   getTenantMembership,
   listAllTenants,
+  listDomainGrants,
   sendingDomainHeldElsewhere,
 } from "./registry";
 
@@ -298,10 +298,11 @@ describe("a sending domain another brand has, or had", () => {
 
   it("stays on the log after the brand is gone, over more names than one query takes", async () => {
     const db = new FakeFirestore();
-    db.seed("domain_grants", "g1", { tenantId: "ten_gone", host: "fernhill.example", action: "revoke", createdAt: "2026-12-01T00:00:00Z" });
+    const line = { tenantId: "ten_gone", host: "fernhill.example", action: "revoke", createdAt: "2026-12-01T00:00:00Z" };
+    db.seed("domain_grants", "g1", line);
+    db.seed("domain_grants", "g2", { ...line, host: "harbour.example" });
     const deep = Array.from({ length: 40 }, (_, i) => `n${i}.fernhill.example`);
-    expect(await domainGrantedElsewhere([...deep, "fernhill.example"], "ten_me", db)).toBe(true);
-    expect(await domainGrantedElsewhere(["fernhill.example"], "ten_gone", db)).toBe(false);
-    expect(await domainGrantedElsewhere(deep, "ten_me", db)).toBe(false);
+    expect(await listDomainGrants([...deep, "Fernhill.example."], db)).toEqual([line]);
+    expect(await listDomainGrants(deep, db)).toEqual([]);
   });
 });

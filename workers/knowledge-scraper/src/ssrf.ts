@@ -3,9 +3,9 @@ import { lookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
-import { pipeline } from "node:stream";
-import { text } from "node:stream/consumers";
-import { constants, createUnzip } from "node:zlib";
+import { buffer } from "node:stream/consumers";
+import { promisify } from "node:util";
+import { brotliDecompress, constants, gunzip, inflate, inflateRaw, zstdDecompress } from "node:zlib";
 
 /**
  * Keeps this Job out of the network it runs in: the cloud's metadata server, private ranges, this
@@ -159,6 +159,32 @@ function get(url: URL, headers: Record<string, string>, timeoutMs: number): Prom
   });
 }
 
+/** As lenient about how the packing ends as browsers are. */
+const LENIENT = { flush: constants.Z_SYNC_FLUSH, finishFlush: constants.Z_SYNC_FLUSH };
+const gzip = (packed: Buffer) => promisify(gunzip)(packed, LENIENT);
+/** How to open each packing. Only gzip is asked for, but some servers send what they like. */
+const UNPACK: Record<string, (packed: Buffer) => Promise<Buffer>> = {
+  gzip,
+  "x-gzip": gzip,
+  // Some servers leave off the header that comes with it.
+  deflate: (packed) => promisify((packed[0]! & 0x0f) === 8 ? inflate : inflateRaw)(packed, LENIENT),
+  br: (packed) => promisify(brotliDecompress)(packed),
+  zstd: (packed) => promisify(zstdDecompress)(packed),
+};
+
+/**
+ * What was sent, out of whatever it was packed in. Some servers put a word there that is no packing,
+ * such as "utf-8" or "none": then it is read as it came.
+ */
+async function wordsOf(res: IncomingMessage): Promise<string> {
+  const labels = (res.headers["content-encoding"] ?? "").toLowerCase().split(",").map((label) => label.trim());
+  let body: Buffer = await buffer(res);
+  if (body.length > 0 && labels.every((label) => Object.hasOwn(UNPACK, label))) {
+    for (const label of labels.reverse()) body = await UNPACK[label]!(body);
+  }
+  return new TextDecoder().decode(body);
+}
+
 /**
  * A page's HTML, or null when its address answers with anything else. Redirects are followed one at
  * a time and each step is screened like the first, so a public page can't lead to a private host.
@@ -179,10 +205,7 @@ export async function fetchHtml(
         continue;
       }
       if (status < 200 || status >= 300 || !res.headers["content-type"]?.includes("text/html")) return null;
-      if ((res.headers["content-encoding"] ?? "identity") === "identity") return await text(res);
-      // As lenient about how the packing ends as browsers are.
-      const unzip = createUnzip({ flush: constants.Z_SYNC_FLUSH, finishFlush: constants.Z_SYNC_FLUSH });
-      return await text(pipeline(res, unzip, () => {}));
+      return await wordsOf(res);
     } finally {
       res.destroy();
     }

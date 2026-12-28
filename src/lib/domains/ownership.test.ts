@@ -41,6 +41,11 @@ describe("tryEmailFastPath", () => {
       reason: "domain_mismatch",
     });
   });
+
+  it("tells apart two names under a domain that is sold to anyone", () => {
+    expect(tryEmailFastPath("fernhill.uk.com", verified("sam@mail.fernhill.uk.com"))).toEqual({ ok: true, evidence: "fernhill.uk.com" });
+    for (const claimed of ["fernhill.uk.com", "uk.com"]) expect(tryEmailFastPath(claimed, verified("sam@stranger.uk.com")), claimed).toMatchObject({ ok: false, reason: "domain_mismatch" });
+  });
 });
 
 describe("DNS-TXT challenge", () => {
@@ -53,6 +58,12 @@ describe("DNS-TXT challenge", () => {
       host: "_vizzybl-challenge.acme.com",
       value: `vizzybl-site-verification=${token}`,
     });
+  });
+
+  it("asks for the record on the name the brand holds, where it can publish one", () => {
+    expect(dnsChallengeRecord("mail.fernhill.uk.com", "t").host).toBe("_vizzybl-challenge.fernhill.uk.com");
+    expect(dnsChallengeRecord("fernhill.com.de", "t").host).toBe("_vizzybl-challenge.fernhill.com.de");
+    expect(dnsChallengeRecord("uk.com", "t").host).toBe("_vizzybl-challenge.uk.com");
   });
 
   it("verifies only when the published TXT carries the token", async () => {
@@ -133,6 +144,25 @@ describe("sendingProof", () => {
     // A copy that names no main brand hands its own domains to nobody on the provider's word.
     vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "");
     expect((await ask("app.copy.example", "ten_main")).ownRecord).toBe("needed");
+  });
+
+  it("counts a domain above it as having it, but not one that is sold to anyone", async () => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_first", { emailSenderConfig: { domains: [{ domain: "uk.com" }, { domain: "harbour.uk.com" }] } });
+    db.seed("domain_grants", "g1", { tenantId: "ten_first", host: "uk.com", action: "revoke", use: "sending", createdAt: "2026-12-01T00:00:00.000Z" });
+    const asked = async (domain: string) => (await sendingProof({ tenantId: "ten_other", domain, entry: null, says: "pending" }, { db })).ownRecord;
+    expect(await asked("fernhill.uk.com")).toBeUndefined();
+    expect(await asked("mail.fernhill.uk.com")).toBeUndefined();
+    expect(await asked("mail.harbour.uk.com")).toBe("needed");
+    expect(await asked("uk.com")).toBe("needed");
+  });
+
+  it("asks when another brand was once given it, or a domain above it, for anything at all", async () => {
+    const db = new FakeFirestore();
+    db.seed("domain_grants", "g1", { tenantId: "ten_gone", host: "harbour.example", action: "grant", method: "email_match", createdAt: "2026-12-01T00:00:00.000Z" });
+    const asked = async (tenantId: string) => (await sendingProof({ tenantId, domain: "mail.harbour.example", entry: null, says: "pending" }, { db })).ownRecord;
+    expect(await asked("ten_other")).toBe("needed");
+    expect(await asked("ten_gone")).toBeUndefined();
   });
 
   it("gives every ask its own token, and lists one own record at most", async () => {

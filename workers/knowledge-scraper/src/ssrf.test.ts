@@ -1,6 +1,6 @@
 import type { AddressInfo, LookupFunction } from "node:net";
 import http from "node:http";
-import { gzipSync } from "node:zlib";
+import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync, zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // What a brand types, and where its pages point, may name this machine, the network this Job runs in
@@ -10,12 +10,14 @@ vi.mock("node:dns/promises", () => dns);
 
 // https is stood in for by plain http to a small server on this machine, which stands for every site.
 // It still connects the way https does: the host is looked up by the reader's own agent, and
-// `connected` keeps the addresses that gave.
-const site = vi.hoisted(() => ({ port: 0, connected: [] as string[][] }));
+// `connected` keeps the addresses that gave, and `agent` how it was told to connect.
+const site = vi.hoisted(() => ({ port: 0, connected: [] as string[][], agent: null as unknown }));
 vi.mock("node:https", async () => {
   const plain = (await vi.importActual<{ default: typeof http }>("node:http")).default;
   class Agent {
-    constructor(readonly options: { lookup: LookupFunction }) {}
+    constructor(readonly options: { lookup: LookupFunction }) {
+      site.agent = options;
+    }
   }
   const get = (url: URL, { agent, ...options }: { agent: Agent; headers: Record<string, string>; signal: AbortSignal }, answered: (res: http.IncomingMessage) => void) => {
     const lookup: LookupFunction = (host, how, done) =>
@@ -29,7 +31,7 @@ vi.mock("node:https", async () => {
   return { default: { Agent, get } };
 });
 
-const { assertPublicUrl, fetchHtml, isHostPublic, publicAddresses } = await import("./ssrf");
+const { ADDRESS_MS, assertPublicUrl, fetchHtml, isHostPublic, publicAddresses } = await import("./ssrf");
 
 const at = (...addresses: string[]) => addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
 
@@ -101,15 +103,35 @@ describe("reading a page", () => {
       [null, PAGE],
       ["identity", PAGE],
       ["gzip", gzipSync(PAGE)],
+      ["GZIP", gzipSync(PAGE)],
       ["gzip", gzipSync(PAGE).subarray(0, -8)], // cut short of its checksum, which browsers let pass
+      // Only gzip is asked for. These are what servers send all the same.
+      ["x-gzip", gzipSync(PAGE)],
+      ["deflate", deflateSync(PAGE)],
+      ["deflate", deflateRawSync(PAGE)],
+      ["br", brotliCompressSync(PAGE)],
+      ["zstd", zstdCompressSync(PAGE)],
+      ["gzip, br", brotliCompressSync(gzipSync(PAGE))],
+      // And these say nothing about packing: the page comes as it is.
+      ["none", PAGE],
+      ["utf-8", PAGE],
+      ["gzip, none", PAGE],
+      ["", PAGE],
     ] as const) {
       answer = (req, res) => {
         sent.push(req.headers);
-        res.writeHead(200, { ...html, ...(encoding ? { "content-encoding": encoding } : {}) }).end(body);
+        res.writeHead(200, { ...html, ...(encoding === null ? {} : { "content-encoding": encoding }) }).end(body);
       };
-      expect(await read()).toBe(PAGE);
+      expect(await read(), `${encoding}`).toBe(PAGE);
     }
     expect(sent[0]).toMatchObject({ "user-agent": "Reader/1.0", "accept-encoding": "gzip" });
+  });
+
+  it("gives back nothing at all for an empty page, and fails on one that isn't packed as it says", async () => {
+    answer = (_req, res) => void res.writeHead(200, { ...html, "content-encoding": "br" }).end();
+    expect(await read()).toBe("");
+    answer = (_req, res) => void res.writeHead(200, { ...html, "content-encoding": "gzip" }).end(PAGE);
+    await expect(read()).rejects.toThrow();
   });
 
   it("gives back nothing for an address that answers with anything but a page", async () => {
@@ -153,6 +175,8 @@ describe("reading a page", () => {
     dns.lookup.mockResolvedValue(at("93.184.216.34", "2606:2800:220:1::1"));
     await read();
     expect(site.connected).toEqual([["93.184.216.34", "2606:2800:220:1::1"]]);
+    // It tries each of them, and gives a slow one time to answer (see ADDRESS_MS).
+    expect(site.agent).toMatchObject({ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: ADDRESS_MS });
     asked = [];
     dns.lookup.mockResolvedValueOnce(at("93.184.216.34")).mockResolvedValue(at("169.254.169.254"));
     await expect(read()).rejects.toThrow("host_private");

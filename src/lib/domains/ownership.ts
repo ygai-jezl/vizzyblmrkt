@@ -1,23 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { Resolver } from "node:dns/promises";
 import { isMainBrand } from "@/lib/platform/mainBrand";
-import { domainGrantedElsewhere, getTenantByOrigin, sendingDomainHeldElsewhere } from "@/lib/tenant";
+import { getTenantByOrigin, listDomainGrants, sendingDomainHeldElsewhere, type DomainGrantAudit } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { SenderDnsRecord, SenderDomain } from "@/lib/types/tenant";
-import {
-  normalizeHost,
-  registrableDomain,
-  sameRegistrableDomain,
-  isPublicEmailProvider,
-} from "./registrableDomain";
+import { heldDomain, isPublicEmailProvider, normalizeHost, sameHolder } from "./registrableDomain";
 import { isReservedHost } from "./reservedHosts";
 
 /**
  * Domain-ownership proofs that gate the web-routing capability (writing an origin
  * into tenant.allowedOrigins + the reCAPTCHA key). Two tiers, no universal DNS
  * burden:
- *  - email-match FAST PATH: the verified admin's email registrable-domain equals
- *    the claimed domain (and isn't a public provider);
+ *  - email-match FAST PATH: the verified admin's email is on the claimed domain
+ *    (the same holder's, and not a public provider's);
  *  - DNS-TXT fallback: the admin publishes our challenge record.
  * (A domain already email-verified via Mandrill DKIM/SPF is handled by the
  * caller as a third proof — publishing those records also proves DNS control.)
@@ -28,15 +23,15 @@ const DNS_CHALLENGE_VALUE_PREFIX = "vizzybl-site-verification";
 
 export interface FastPathResult {
   ok: boolean;
-  /** The matched email registrable-domain, for the audit trail. */
+  /** The domain the email matched on, for the audit trail. */
   evidence?: string;
   /** Why the fast path didn't apply (for diagnostics, never user-facing trust). */
   reason?: string;
 }
 
 /**
- * The email-match fast path. Requires a VERIFIED email whose registrable domain
- * equals the claimed domain's, excluding public/free providers. Returns ok=false
+ * The email-match fast path. Requires a VERIFIED email on a domain of the same
+ * holder as the claimed one, excluding public/free providers. Returns ok=false
  * (with a reason) when it doesn't apply — the caller then falls back to DNS-TXT.
  */
 export function tryEmailFastPath(
@@ -48,10 +43,10 @@ export function tryEmailFastPath(
   const emailDomain = ctx.email.split("@")[1];
   if (!emailDomain) return { ok: false, reason: "bad_email" };
   if (isPublicEmailProvider(emailDomain)) return { ok: false, reason: "public_provider" };
-  if (!sameRegistrableDomain(emailDomain, claimedHost)) {
+  if (!sameHolder(emailDomain, claimedHost)) {
     return { ok: false, reason: "domain_mismatch" };
   }
-  return { ok: true, evidence: registrableDomain(emailDomain) ?? undefined };
+  return { ok: true, evidence: heldDomain(emailDomain) ?? undefined };
 }
 
 /** A fresh, unguessable DNS-TXT challenge token. */
@@ -59,12 +54,12 @@ export function issueDnsTxtToken(): string {
   return randomBytes(24).toString("hex");
 }
 
-/** The DNS-TXT record the admin must publish to prove ownership of `host`. */
+/** The DNS-TXT record the admin must publish to prove ownership of `host`: on the name they hold, so they can. */
 export function dnsChallengeRecord(
   host: string,
   token: string,
 ): { type: "TXT"; host: string; value: string } {
-  const base = registrableDomain(host) ?? normalizeHost(host);
+  const base = heldDomain(host) ?? normalizeHost(host);
   return {
     type: "TXT",
     host: `${DNS_CHALLENGE_PREFIX}.${base}`,
@@ -139,10 +134,10 @@ export function sendingSettled(entry: Pick<SenderDomain, "status" | "verifiedAt"
   return entry?.status === "verified" || Boolean(entry?.verifiedAt);
 }
 
-/** The domain and every domain above it, up to the registrable one: a.mail.acme.com, mail.acme.com, acme.com. */
+/** The domain and every domain above it, up to the one its holder has: a.mail.acme.com, mail.acme.com, acme.com. */
 function andAbove(domain: string): string[] {
   const names = [normalizeHost(domain)];
-  const top = registrableDomain(domain);
+  const top = heldDomain(domain);
   while (top && names[0] !== top && names[0]!.includes(".")) names.unshift(names[0]!.slice(names[0]!.indexOf(".") + 1));
   return names;
 }
@@ -171,7 +166,11 @@ async function mayBeAnothers({ tenantId, domain, entry, says }: SendingQuestion,
   if (entry && says !== "verified") return false;
   const names = andAbove(domain);
   if (!isMainBrand(tenantId) && isCopysOwn(names)) return true;
-  return (await sendingDomainHeldElsewhere(names, tenantId, db)) || (await domainGrantedElsewhere(names, tenantId, db));
+  if (await sendingDomainHeldElsewhere(names, tenantId, db)) return true;
+  // Another brand had it once. Or this one took this very domain off and added it again: it may have
+  // been waiting for its own record then, and taking a domain off is no way around that.
+  const tookOff = (g: DomainGrantAudit) => g.host === normalizeHost(domain) && g.action === "revoke" && g.use === "sending";
+  return (await listDomainGrants(names, db)).some((g) => g.tenantId !== tenantId || tookOff(g));
 }
 
 /**

@@ -32,7 +32,8 @@ const VerifySchema = z.object({ domain: z.string(), background: z.boolean().opti
  * so each row gets a real tick (the domain's status stays the provider's verdict).
  * The provider's account is shared by every brand, so its first "verified" counts for this brand
  * only when nobody else here could have earned it, or once the brand's own record is found
- * (sendingProof in src/lib/domains/ownership.ts). A domain that has counted once keeps counting.
+ * (sendingProof in src/lib/domains/ownership.ts). From then on the provider's word is enough. It is
+ * still the provider's word: while it says pending, so does the domain.
  * When the provider isn't configured, returns the domain unchanged with a clear
  * reason so the UI can explain why live verification is unavailable.
  */

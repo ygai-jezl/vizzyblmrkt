@@ -206,15 +206,21 @@ describe("one domain, two brands", () => {
     expect(mine("ten_second").ownRecord).toBe("needed");
   });
 
-  it("a verified domain stays verified: another brand adding it, or a hiccup at the provider, never asks the first again", async () => {
+  it("a verified domain stays verified while the provider doesn't answer, and never needs a record of its own", async () => {
     seed("ten_first", savedBefore());
     await add("ten_second");
     world.provider = "timeout";
     await check("ten_first");
     expect(mine("ten_first")).toMatchObject({ status: "verified", dkimValid: true, detail: "timeout" });
-    // The provider sees the records gone for a while, then back.
-    world.provider = "pending";
+    expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
+  });
+
+  it("nor when the provider says pending for a while: it stops counting until the provider says verified again", async () => {
+    seed("ten_first", savedBefore());
+    await add("ten_second");
+    world.provider = "pending"; // the first answer since this rule came
     await check("ten_first");
+    expect(mine("ten_first").status).toBe("pending");
     expect(from("ten_first")).toBeUndefined();
     world.provider = "verified";
     await check("ten_first");
@@ -229,6 +235,31 @@ describe("one domain, two brands", () => {
     await add("ten_first");
     expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
     publishOwn("ten_first");
+    await check("ten_first");
+    expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
+  });
+
+  it("taking a domain off and adding it again is no way around the record, whatever the provider says by then", async () => {
+    world.provider = "verified"; // set up by whoever runs the copy: no other brand has it
+    await add("ten_first");
+    expect(mine("ten_first").ownRecord).toBe("needed");
+    await remove("ten_first");
+    world.provider = "pending";
+    await add("ten_first");
+    expect(mine("ten_first").ownRecord).toBe("needed");
+    world.provider = "verified";
+    await check("ten_first");
+    expect(from("ten_first")).toBeUndefined();
+  });
+
+  it("a brand's own past doesn't ask it for one otherwise: the domain above, its web address, or a check that was never saved", async () => {
+    db.seed("domain_grants", "g1", { tenantId: "ten_first", host: "fernhill.example", action: "grant", use: "sending", createdAt: T0 });
+    db.seed("domain_grants", "g2", { tenantId: "ten_first", host: "fernhill.example", action: "revoke", use: "sending", createdAt: T0 });
+    db.seed("domain_grants", "g3", { tenantId: "ten_first", host: DOMAIN, action: "revoke", createdAt: T0 });
+    db.seed("domain_grants", "g4", { tenantId: "ten_first", host: DOMAIN, action: "grant", use: "sending", createdAt: T0 });
+    await add("ten_first");
+    expect(mine("ten_first").ownRecord).toBeUndefined();
+    world.provider = "verified";
     await check("ten_first");
     expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
   });
@@ -255,6 +286,19 @@ describe("one domain, two brands", () => {
     publishOwn("ten_second");
     await check("ten_second");
     expect(mine("ten_second")).toMatchObject({ status: "verified", ownRecord: "found" });
+  });
+
+  it("the record stays found once it was, even when the provider's own come later and it is gone by then", async () => {
+    seed("ten_first", savedBefore());
+    await add("ten_second");
+    publishOwn("ten_second");
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "pending", ownRecord: "found" });
+    world.txt = [];
+    world.provider = "verified";
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "verified", ownRecord: "found" });
+    expect(from("ten_second")).toBe(`hello@${DOMAIN}`);
   });
 
   it("one record does for both: found for the web address, it is there for sending too", async () => {

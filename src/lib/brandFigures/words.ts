@@ -147,20 +147,21 @@ export function exampleSentence(f: FigureFacts, o: { words: string; brand: strin
 
 const n = (value: number) => numberWords(value, "count");
 
-/** signed_up and active are the counts decks read, so unlike the other kinds they leave nobody out. */
-const COUNTS_ALL = "Staff and test accounts count too.";
+/** signed_up and active are the counts decks read, so unlike the other kinds they count staff too. */
+const COUNTS_ALL = "Staff and test accounts count too, and deleted accounts don't.";
+const NOT_DELETED = "Deleted accounts aren't counted.";
 
 /** How it was counted, in one plain line for the admin's screens and Vizzy. */
 export function countedLine(f: FigureFacts): string {
   const days = daysWords(f.period);
   switch (f.kind) {
     case "who":
-      return `Different ${f.thing ?? "people"} with a ${f.event} event, ${days}.`;
+      return `Different ${f.thing ?? "people"} with a ${f.event} event, ${days}. ${NOT_DELETED}`;
     case "often":
-      return `Times ${f.event} happened, ${days}, across ${n(f.people)} people.`;
+      return `Times ${f.event} happened, ${days}, across ${n(f.people)} people. ${NOT_DELETED}`;
     case "first_week": {
       const did = f.step ? `finished the step “${f.label}”` : `had a ${f.event} event`;
-      return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} ${did} within 7 days. Deleted accounts aren't counted.`;
+      return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} ${did} within 7 days. ${NOT_DELETED}`;
     }
     case "signed_up":
       return `Everyone ${f.productName} has sent YouGrow, read on ${days}. ${COUNTS_ALL} People it never sent are missing.`;

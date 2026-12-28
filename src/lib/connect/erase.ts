@@ -1,5 +1,6 @@
 import { eraseHistory, forgetProductConsents, forTenant, type TenantContext } from "@/lib/tenant";
 import { personIdOf } from "@/lib/audience/personSync";
+import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { tombstoneOf } from "./profile";
 import { previousPersonKey } from "@/lib/audience/personHooks";
@@ -25,9 +26,10 @@ export async function eraseProductUser(
   const personKey = previousPersonKey(user);
   // The people they left behind on a move, read before their moves are erased with their history.
   const leftBehind = await leftBehindPersonKeys(ctx, productUserId, personKey, { db });
-  await repo.productUsers.claim(productUserId, (cur) =>
+  const deleted = await repo.productUsers.claim(productUserId, (cur) =>
     cur.status === "deleted" ? null : tombstoneOf(cur, nowMs),
   );
+  if (deleted) await countDeleted(ctx, user, { db, nowMs });
   await eraseProductUserHistory(ctx, productUserId, db);
   // Their product's consent leaves their person (piece F), whatever any switch says: its events went
   // with their history above; the hashed opt-out rows stay.
@@ -37,6 +39,33 @@ export async function eraseProductUser(
   // even when one throws, as a retry finds a tombstone and can't read either again.
   await forgetProductUserPeople(ctx, personKey, leftBehind, { db, nowMs });
   return true;
+}
+
+/** Months of deleted accounts kept: a first week's share looks back fewer than 4. */
+const DELETED_MONTHS = 12;
+
+/**
+ * Count a deleted account under the month YouGrow first heard of it, and nothing else about it
+ * (BRAND_FIGURES_ENABLED). Its tombstone goes after 30 days, and a share of the people who signed up
+ * 3 months ago has to know how many of them are gone (metrics/productTotals.ts). Never fails an erase.
+ */
+export async function countDeleted(ctx: TenantContext, user: { connectionId: string; createdAt: string }, o: { db?: FirestoreLike; nowMs: number }): Promise<void> {
+  if (!isBrandFiguresEnabled()) return;
+  const month = user.createdAt.slice(0, 7);
+  const updatedAt = new Date(o.nowMs).toISOString();
+  const counted = (was: Record<string, number> = {}) => {
+    const next = { ...was, [month]: (was[month] ?? 0) + 1 };
+    return Object.fromEntries(Object.entries(next).sort(([a], [b]) => b.localeCompare(a)).slice(0, DELETED_MONTHS));
+  };
+  try {
+    await forTenant(ctx, o.db).connectionDiagnostics.upsert(
+      user.connectionId,
+      () => ({ observedEvents: {}, observedTraits: {}, recentRejections: [], deletedByMonth: counted(), updatedAt }),
+      (cur) => ({ deletedByMonth: counted(cur.deletedByMonth), updatedAt }),
+    );
+  } catch (err) {
+    console.warn(`[connect] a deleted account wasn't counted for ${ctx.tenantId}/${user.connectionId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+  }
 }
 
 /**

@@ -13,6 +13,7 @@ const offer: FigureOffer = {
   line: "38% of new people did “Booking made” in their first week",
   counted: "24 of the 64 people who signed up in October and November 2026 had a booking_made event within 7 days. Deleted accounts aren't counted.",
   note: "Acme's own data, 64 sign ups in October and November 2026",
+  last: null,
 };
 const approved: ApprovedRow = {
   id: "bfg_1", kind: "who", value: 140, example: "140 clinics took a booking (Acme's own data, November 2026).", line: "140 clinics took a booking in November 2026", counted: "Different clinics with a booking_made event, 1 to 30 November 2026.", words: "clinics took a booking", period: "November 2026",

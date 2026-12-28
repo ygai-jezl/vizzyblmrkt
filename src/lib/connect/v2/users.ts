@@ -8,7 +8,7 @@ import { isLifecycleConsentAtSendEnabled, isLifecycleEnabled, isLifecycleOptInAf
 import { allowsMarketing } from "@/lib/lifecycle/policy";
 import { isInvitesEnabled } from "@/lib/invites/flags";
 import { inviteCodeFromTraits, recordInviteProgress, type TouchedUser } from "@/lib/invites/attribution";
-import { eraseProductUserHistory, scrubSuppressionEmails } from "../erase";
+import { countDeleted, eraseProductUserHistory, scrubSuppressionEmails } from "../erase";
 import { EVENT_TTL_MS, recordDiagnostics, touchHealth, type IngestSummary } from "../ingest";
 import { RESERVED_EVENTS } from "../protocol";
 import {
@@ -424,7 +424,8 @@ export async function deleteUser(
       if (!(err instanceof TenantIsolationError)) throw err; // created meanwhile: fine
     });
   } else if (user.status === "active") {
-    await repo.productUsers.claim(id, (cur) => (cur.status === "deleted" ? null : tombstoneOf(cur, nowMs)));
+    const deleted = await repo.productUsers.claim(id, (cur) => (cur.status === "deleted" ? null : tombstoneOf(cur, nowMs)));
+    if (deleted) await countDeleted(ctx, user, { db: deps.db, nowMs });
   }
   await eraseProductUserHistory(ctx, id, deps.db);
   if (user?.status === "active" && user.emailNormalized) await scrubSuppressionEmails(ctx, user.emailNormalized, deps.db);

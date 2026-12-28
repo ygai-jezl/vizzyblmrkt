@@ -22,22 +22,25 @@ import type { MeasureKey } from "./measures";
  *   are one person. A share has that many on each side, those who did it and those who didn't, since
  *   its two counts give the rest away, and so do two figures of the same people: who is signed up
  *   and who is active, who did it and how often. Under it the answer is a gap with why, never a
- *   number to publish.
+ *   number to publish. What a total gives away beside one the brand has already said is beside.ts's.
  * - Totals only. No answer holds a name, an email or a user id.
  * - Months are whole calendar months in UTC, offered LATE_DAYS after they end, with what arrives up
  *   to SETTLE_DAYS after. An event or step with nothing from before the period, or nothing since, is
  *   not counted: it may have started or stopped arriving part way through, and the total would be
- *   too low. Only people who count can show it, never staff trying it out.
+ *   too low. Only people who count can show it, never staff trying it out, and one that only
+ *   arrived after the month shows nothing: it has to have happened after it.
  * - who and often read every one of the month's events (kept 90 days), by when each happened. Past
  *   EVENT_ROWS there is no figure: a sample can't tell a busy month from an old batch sent late.
  * - first_week comes from the product's users: those who signed up in the 2 newest whole months in
  *   which everyone has had their 7 days, and when each first did the thing. It is given only when
  *   YouGrow heard of those sign ups as they happened: a product connected later sends the people
  *   who came back, and a share of those says nothing about everyone. Accounts deleted since are
- *   missing from it, so past LATE_SHARE of them there is no share either.
+ *   missing from it, so past LATE_SHARE of them there is no share either. Their records go 30 days
+ *   after they do, so each product keeps how many of a month's accounts are gone (connect/erase.ts).
  * - Someone the product marks as excluded (staff, test accounts, invited teammates) is in none of
- *   the three. signed_up and active are the counts decks read (measureReader.ts), so an article and
- *   a deck never disagree, and they leave nobody out: countedLine says so.
+ *   the three, nor is another account of theirs that is read with it. signed_up and active are the
+ *   counts decks read (measureReader.ts), so an article and a deck never disagree, and they count
+ *   staff too: countedLine says so.
  */
 
 /** The fewest different people, and the smallest count, a figure may have. */
@@ -193,6 +196,12 @@ interface FirstWeeks {
 /** Who an account is: two accounts with one email address are one person. */
 const personOf = (u: Pick<ProductUser, "id" | "emailNormalized">): string => u.emailNormalized || u.id;
 
+interface Someone {
+  person: string;
+  /** The product leaves this account out. */
+  excluded: boolean;
+}
+
 type UserField = "status" | "excluded" | "emailNormalized" | "signedUpAt" | "createdAt" | "milestones" | "steps" | "lastSeenAt" | "entities";
 type Dated = Record<string, { doneAt?: string }> | undefined;
 
@@ -212,8 +221,8 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
   const stepOf = (id: string | null) => (id ? catalog?.onboardingSteps.find((s) => s.id === id) : undefined);
 
   const months = new Map<string, Promise<EventMonth>>();
-  /** Account to the read that says who each of its accounts is: null for one that is excluded. */
-  const known = new Map<string, Promise<Map<string, string | null>>>();
+  /** Account to the read that says who each of its accounts is. */
+  const known = new Map<string, Promise<Map<string, Someone>>>();
   let weeks: Promise<FirstWeeks> | null = null;
   let measures: MeasureReader | null = null;
 
@@ -240,33 +249,37 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     });
     // Fewer than the floor can't have the floor's people behind them: nobody is looked up.
     if (inMonth.length < FIGURE_FLOOR) return none("too_few", inMonth.length);
+    const before = (at: number) => at < first;
+    const after = (at: number) => at > last && at <= now.getTime();
     const [earlier, since] = await Promise.all([
-      bySomeone([...ofEvent, ["receivedAt", "<", from]]),
-      bySomeone([...ofEvent, ["receivedAt", ">", to]]),
+      bySomeone([...ofEvent, ["receivedAt", "<", from]], before),
+      // A product that sends each day's events the next day starts the new month with the old one's: a day later it doesn't.
+      bySomeone([...ofEvent, ["receivedAt", ">", to]], after).then((found) => found || bySomeone([...ofEvent, ["receivedAt", ">", new Date(last + DAY_MS).toISOString()]], after)),
     ]);
     if (!earlier) return none("not_whole");
     if (!since) return none("stopped");
     const who = await peopleOf(inMonth.map((r) => r.productUserId));
-    const mine = inMonth.filter((r) => who.get(r.productUserId) !== null);
+    const staff = new Set([...who.values()].filter((w) => w.excluded).map((w) => w.person));
+    const mine = inMonth.filter((r) => !staff.has(who.get(r.productUserId)!.person));
     return {
       period,
       times: mine.length,
-      people: new Set(mine.map((r) => who.get(r.productUserId))).size,
+      people: new Set(mine.map((r) => who.get(r.productUserId)!.person)).size,
       things: mine.length > 0 && mine.every((r) => !!r.entityId) ? new Set(mine.map((r) => r.entityId)).size : null,
     };
   }
 
-  /** Whether one of these events is by someone who isn't excluded, oldest first. */
-  async function bySomeone(where: WhereClause[]): Promise<boolean> {
+  /** Whether one of these events happened then and is by someone who isn't excluded, the first to arrive first. */
+  async function bySomeone(where: WhereClause[], then: (at: number) => boolean): Promise<boolean> {
     let after: [string, string] | null = null;
     for (let look = 0; look < TOTAL_LIMITS.LOOKS; look++) {
-      const page: Array<Pick<ProductEvent, "id" | "productUserId" | "receivedAt">> = await repo.productEvents.findFields(["productUserId", "receivedAt"], {
+      const page: Array<Pick<ProductEvent, "id" | "productUserId" | "timestamp" | "receivedAt">> = await repo.productEvents.findFields(["productUserId", "timestamp", "receivedAt"], {
         where,
         orderBy: [["receivedAt", "asc"], ["__name__", "asc"]],
         ...(after ? { startAfter: after } : {}),
         limit: TOTAL_LIMITS.IDS,
       });
-      if ([...(await peopleOf(page.map((r) => r.productUserId))).values()].some((who) => who !== null)) return true;
+      if ([...(await peopleOf(page.filter((r) => then(Date.parse(r.timestamp))).map((r) => r.productUserId))).values()].some((who) => !who.excluded)) return true;
       if (page.length < TOTAL_LIMITS.IDS) return false;
       const end = page[page.length - 1]!;
       after = [end.receivedAt, end.id];
@@ -292,20 +305,20 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     }
   }
 
-  /** Who each of these accounts is, or null for one the product marks as excluded. Each is looked up once, whatever is asked. */
-  async function peopleOf(accounts: readonly string[]): Promise<Map<string, string | null>> {
+  /** Who each of these accounts is. Each is looked up once, whatever is asked. */
+  async function peopleOf(accounts: readonly string[]): Promise<Map<string, Someone>> {
     const ids = [...new Set(accounts)];
     const ask = ids.filter((id) => !known.has(id));
     for (let i = 0; i < ask.length; i += TOTAL_LIMITS.IDS) {
       const some = ask.slice(i, i + TOTAL_LIMITS.IDS);
       const found = repo.productUsers
         .findFields(["excluded", "emailNormalized"], { where: [["__name__", "in", some]] })
-        .then((rows) => new Map(rows.map((u) => [u.id, u.excluded ? null : personOf(u)])));
+        .then((rows) => new Map(rows.map((u) => [u.id, { person: personOf(u), excluded: Boolean(u.excluded) }])));
       for (const id of some) known.set(id, found);
     }
     // All at once, so a read that fails is always waited for.
     const found = await Promise.all(ids.map((id) => known.get(id)!));
-    return new Map(ids.map((id, i) => [id, found[i]!.has(id) ? found[i]!.get(id)! : id]));
+    return new Map(ids.map((id, i) => [id, found[i]!.get(id) ?? { person: id, excluded: false }]));
   }
 
   async function readFirstWeeks(): Promise<FirstWeeks> {
@@ -321,19 +334,22 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     let accounts = 0;
     /** Of them, the ones YouGrow heard of long after. */
     let late = 0;
-    /** Accounts first heard of in these months with no sign up date, or deleted since. */
-    let unknown = 0;
+    /** Accounts first heard of in these months with no sign up date. */
+    let undated = 0;
+    /** Accounts first heard of in these months and deleted since, as far as their records are still there. */
+    let deleted = 0;
+    const staff = new Set<string>();
     const count = (u: Pick<ProductUser, UserField | "id">) => {
       const heard = Date.parse(u.createdAt);
       const heardThen = heard >= first && heard <= last;
       if (u.status === "deleted") {
-        if (heardThen) unknown += 1;
+        if (heardThen) deleted += 1;
         return;
       }
-      if (u.excluded) return;
+      if (u.excluded) return void staff.add(personOf(u));
       const signedUp = dateOf(u.signedUpAt ?? u.milestones?.[RESERVED_EVENTS.signedUp]?.firstAt);
       if (Number.isFinite(signedUp)) dated = true;
-      else if (heardThen) unknown += 1;
+      else if (heardThen) undated += 1;
       const inCohort = signedUp >= first && signedUp <= last;
       if (inCohort) {
         accounts += 1;
@@ -391,6 +407,11 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
       since = newest;
     }
     if (!dated) return { ...out, gap: "no_sign_up_date" };
+    for (const who of [out.signedUp, ...[...out.did.values()].map((d) => d.part)]) for (const person of staff) who.delete(person);
+    // Their records go in time, so how many of these months' accounts are gone is kept beside the product.
+    const gone = (await repo.connectionDiagnostics.getById(product.id))?.deletedByMonth ?? {};
+    const kept = Object.entries(gone).reduce((n, [month, count]) => (month >= period.from.slice(0, 7) && month <= period.to.slice(0, 7) ? n + count : n), 0);
+    const unknown = undated + Math.max(deleted, kept);
     return late + unknown > (accounts + unknown) * TOTAL_LIMITS.LATE_SHARE ? { ...out, gap: "sign_ups_late" } : out;
   }
 
@@ -446,15 +467,16 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     if (!month) months.set(event.name, (month = readMonth(event.name)));
     const m = await month;
     const kind = event.kind ? catalog?.entityKinds.find((k) => k.kind === event.kind) : undefined;
-    const thing = ask.kind === "who" && kind && m.things !== null ? kind.plural : null;
+    const things = kind ? m.things : null;
+    const thing = ask.kind === "who" && things !== null ? kind!.plural : null;
     if (m.gap) return none(m.gap.gap, m.gap.seen, m.period, m.gap.seenOf);
     if (m.people < FIGURE_FLOOR) return none("too_few", m.people, m.period);
     if (ask.kind === "often") {
-      // Beside how many people did it, this says how many times it was done again. None at all says nothing of anyone.
-      if (m.times > m.people && m.times - m.people < FIGURE_FLOOR) return none("few_left", null, m.period);
+      // Beside how many people or clinics did it, this says how many times it was done again. None at all says nothing of anyone.
+      if ([m.people, things ?? m.people].some((n) => m.times > n && m.times - n < FIGURE_FLOOR)) return none("few_left", null, m.period);
       return { ok: true, ...named, value: m.times, unit: "count", part: null, base: null, people: m.people, clockDays: null, period: m.period };
     }
-    const value = thing ? m.things! : m.people;
+    const value = thing ? things! : m.people;
     if (value < FIGURE_FLOOR) return none("too_few", value, m.period, thing ? "things" : "people", thing);
     return { ok: true, ...named, thing, thingKind: thing ? kind!.kind : null, value, unit: "count", part: null, base: null, people: m.people, clockDays: null, period: m.period };
   }

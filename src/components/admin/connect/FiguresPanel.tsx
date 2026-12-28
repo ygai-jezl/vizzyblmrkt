@@ -214,10 +214,10 @@ function ApproveForm({ offer: first, connectionId, onCancel, onDone }: { offer: 
   const approve = async () => {
     setBusy(true);
     setError(null);
-    const { kind, event, step, value, part, base, thing, from, to } = offer;
+    const { kind, event, step, value, part, base, thing, from, to, last } = offer;
     const r = await api<{ error?: string; offer?: FigureOffer; why?: string | null }>(URL_OF(connectionId), {
       method: "POST",
-      body: JSON.stringify({ kind, event, step, value, part, base, thing, from, to, words: said }),
+      body: JSON.stringify({ kind, event, step, value, part, base, thing, from, to, words: said, last }),
     });
     setBusy(false);
     if (r.ok) return onDone();

@@ -120,6 +120,7 @@ const MESSAGES: Record<string, string> = {
   brand_figures_disabled: "Your figures aren't switched on in this environment.",
   figure_changed: "The number changed since you opened this. Look at the new one before you approve it.",
   figure_gone: "This figure can't be offered any more.",
+  figure_decided: "Someone approved or withdrew this figure after you opened the tab. Reload the page to see what they decided.",
   figure_unreadable: "YouGrow couldn't count it this time. Try again in a minute.",
   too_many_figures: "You have 20 approved figures, the most a brand can have. Withdraw one first.",
   // Brand map

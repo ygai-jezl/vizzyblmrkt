@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ACME_APP, FIGURES_NOW, acmeApp, monthOf, seedEvents, seedUsers, type SeededUser } from "@/lib/brandFigures/testing/product";
+import { ACME_APP, FIGURES_NOW, acmeApp, monthOf, seedEvents, seedUsers, type SeededEvent, type SeededUser } from "@/lib/brandFigures/testing/product";
 import type { TenantContext } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ProductConnection } from "@/lib/types/productConnection";
@@ -76,7 +76,18 @@ describe("who did it, and how often", () => {
     around("waiting_list.opened");
     seedEvents(db, monthOf("waiting_list.opened", "2026-11", 12).map((e) => ({ ...e, clinic: e.person % 3 })));
     expect(await read({ kind: "who", event: "waiting_list.opened" })).toMatchObject({ ok: false, gap: "too_few", seen: 3, thing: "clinics" });
-    expect(await read({ kind: "often", event: "waiting_list.opened" })).toMatchObject({ ok: true, value: 12, people: 12 });
+    // Beside the 3 clinics it would say 9 were again.
+    expect(await read({ kind: "often", event: "waiting_list.opened" })).toMatchObject({ ok: false, gap: "few_left", seen: null });
+    seedEvents(db, monthOf("waiting_list.opened", "2026-11", 1, { from: 12 }).map((e) => ({ ...e, clinic: 0 })));
+    expect(await read({ kind: "often", event: "waiting_list.opened" })).toMatchObject({ ok: true, value: 13, people: 13 });
+  });
+
+  it("offers how often only when it can't show how few happened again at the same clinic", async () => {
+    around("booking_made");
+    // 40 people, each once, 2 of them at one clinic.
+    seedEvents(db, monthOf("booking_made", "2026-11", 40).map((e) => ({ ...e, clinic: e.person === 39 ? 0 : e.person })));
+    expect(await read({ kind: "who", event: "booking_made" })).toMatchObject({ ok: true, value: 39, thing: "clinics" });
+    expect(await read({ kind: "often", event: "booking_made" })).toMatchObject({ ok: false, gap: "few_left" });
   });
 
   it("counts people when some events name no clinic, and when 1 person has 24 clinics it is too few", async () => {
@@ -102,6 +113,25 @@ describe("who did it, and how often", () => {
     for (const t of await both()) expect(t).toMatchObject({ ok: true, value: 30 });
   });
 
+  it("takes one that only arrived after the month as no sign it was still happening", async () => {
+    seedEvents(db, [{ event: "report_shared", person: 3, at: "2026-10-06T10:00:00.000Z" }, ...monthOf("report_shared", "2026-11", 20, { clinics: false })]);
+    // It stopped on 10 November, and one from the 9th came in December.
+    seedEvents(db, [{ event: "report_shared", person: 1, at: "2026-11-09T10:00:00.000Z", got: "2026-12-03T10:00:00.000Z" }]);
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: false, gap: "stopped" });
+    // One dated next year is a mistake, not proof.
+    seedEvents(db, [{ event: "report_shared", person: 1, at: "2027-11-09T10:00:00.000Z", got: "2026-12-04T10:00:00.000Z" }]);
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: false, gap: "stopped" });
+  });
+
+  it("finds December behind a product's own next day batch of November", async () => {
+    vi.spyOn(TOTAL_LIMITS as { IDS: number }, "IDS", "get").mockReturnValue(5);
+    const nextDay = (e: SeededEvent): SeededEvent => ({ ...e, got: new Date(Date.parse(e.at) + 14 * 60 * 60 * 1000).toISOString() });
+    // More of 30 November's arrive on 1 December than are looked at before giving up.
+    const last = Array.from({ length: 5 * TOTAL_LIMITS.LOOKS + 10 }, (_, i) => ({ event: "report_shared", person: i, at: "2026-11-30T12:00:00.000Z" }));
+    seedEvents(db, [{ event: "report_shared", person: 1, at: "2026-10-06T10:00:00.000Z" }, ...last, { event: "report_shared", person: 1, at: "2026-12-02T12:00:00.000Z" }].map(nextDay));
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: true, value: last.length });
+  });
+
   it("counts what arrives up to 14 days late, and says how many happened in the month, not how many arrived", async () => {
     around("report_shared");
     const late = (n: number, from: number, got: string) => Array.from({ length: n }, (_, i) => ({ event: "report_shared", person: from + i, at: "2026-11-30T20:00:00.000Z", got }));
@@ -120,6 +150,13 @@ describe("who did it, and how often", () => {
     expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: false, gap: "too_few", seen: 9, seenOf: "people" });
     seedEvents(db, monthOf("report_shared", "2026-11", 8, { from: 20, clinics: false }));
     expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: true, value: 17, people: 17 });
+  });
+
+  it("leaves out another account of someone the product leaves out", async () => {
+    around("report_shared");
+    seedUsers(db, [...Array.from({ length: 9 }, (_, i) => ({ person: i })), { person: 50, excluded: "staff" }, { person: 51, sameAs: 50 }]);
+    seedEvents(db, [...monthOf("report_shared", "2026-11", 9, { clinics: false }), ...[50, 51].map((person) => ({ event: "report_shared", person, at: "2026-11-05T10:00:00.000Z" }))]);
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: false, gap: "too_few", seen: 9 });
   });
 
   it("offers how often only when who did it can't show how few did it again", async () => {
@@ -299,6 +336,25 @@ describe("the first week", () => {
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, base: 40 });
     seedUsers(db, gone(5));
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late" });
+  });
+
+  it("still knows how many were deleted once their records are gone", async () => {
+    const kept = (deletedByMonth: Record<string, number>) => db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", deletedByMonth });
+    seedUsers(db, [...others, ...cohort(40, 25)]);
+    kept({ "2026-12": 30, "2026-10": 2, "2026-11": 2, "2026-09": 30 });
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, base: 40 });
+    kept({ "2026-10": 2, "2026-11": 3 });
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late" });
+    // The ones whose records are still there are in the count kept: never both.
+    db = new FakeFirestore();
+    seedUsers(db, [...others, ...cohort(40, 25), ...Array.from({ length: 3 }, (_, i): SeededUser => ({ person: 400 + i, signedUpAt: null, heardAt: "2026-11-12T09:00:00.000Z", status: "deleted" }))]);
+    kept({ "2026-11": 3 });
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, base: 40 });
+  });
+
+  it("leaves out another account of someone the product leaves out", async () => {
+    seedUsers(db, [...others, ...cohort(40, 25), { person: 500, excluded: "staff", signedUpAt: "2026-06-01T09:00:00.000Z" }, { person: 501, sameAs: 500, signedUpAt: "2026-11-10T09:00:00.000Z", first: { booking_made: "2026-11-13T09:00:00.000Z" } }]);
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, part: 25, base: 40 });
   });
 
   it("says when the product sends no sign up date, and reads one sent as an event", async () => {

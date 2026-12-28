@@ -1197,7 +1197,7 @@ export const MEANINGS = {
     grain: "one person, or one thing, in one product and month",
     unit: "count",
     source: "the events the product sent, by when they happened",
-    caveat: "Only from 10 different people, only for a month the event was arriving both before and after, and only up to 15,000 events of that name read for it. Counts what arrived by 14 days after the month. People the product marks as excluded, such as staff, are left out.",
+    caveat: "Only from 10 different people, only for a month the event was arriving both before and after, and only up to 15,000 events of that name read for it. Counts what arrived by 14 days after the month. People the product marks as excluded, such as staff, and deleted accounts are left out.",
   },
   figureTimes: {
     name: "Times an event happened",
@@ -1205,7 +1205,7 @@ export const MEANINGS = {
     grain: "one event",
     unit: "count",
     source: "the events the product sent, by when they happened",
-    caveat: "Only with at least 10 different people behind it, only for a month the event was arriving both before and after, and only up to 15,000 events of that name read for it. Counts what arrived by 14 days after the month. People the product marks as excluded, such as staff, are left out.",
+    caveat: "Only with at least 10 different people behind it, only for a month the event was arriving both before and after, and only up to 15,000 events of that name read for it. Counts what arrived by 14 days after the month. People the product marks as excluded, such as staff, and deleted accounts are left out.",
   },
   figureFirstWeek: {
     name: "Share who did it in their first week",

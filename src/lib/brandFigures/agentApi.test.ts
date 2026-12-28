@@ -49,7 +49,7 @@ describe("what Vizzy reads", () => {
       figure: "1,437 clinics took a booking in November 2026",
       figurePeople: 1437,
       sayItAs: "1,437 clinics took a booking (Acme's own data, November 2026).",
-      counted: "Different clinics with a booking_made event, 1 to 30 November 2026.",
+      counted: "Different clinics with a booking_made event, 1 to 30 November 2026. Deleted accounts aren't counted.",
       approvedOn: "2026-12-20",
       mayBeUsed: true,
       usableUntil: "2027-11-30",
@@ -58,7 +58,7 @@ describe("what Vizzy reads", () => {
     });
     // Too old for a new article, with this month's count waiting for its own yes.
     expect(often).toMatchObject({ mayBeUsed: false, newerWaiting: { figureTimes: 24 } });
-    expect(p!.waitingForAnAdmin.figures).toContainEqual({ figure: "15 people did “Report shared” in November 2026", figurePeople: 15, counted: "Different people with a report_shared event, 1 to 30 November 2026." });
+    expect(p!.waitingForAnAdmin.figures).toContainEqual({ figure: "15 people did “Report shared” in November 2026", figurePeople: 15, counted: "Different people with a report_shared event, 1 to 30 November 2026. Deleted accounts aren't counted." });
     expect(p!.notYet.figures).toContainEqual({ name: "“Waiting list opened”", why: "It happened only 7 times in November 2026. YouGrow offers a figure from 10." });
     expect(r.body.note).toBe(AGENT_WORDS.readOnly);
     expect(r.refs).toEqual(expect.arrayContaining(["fig:bfg_clinics_nov"]));

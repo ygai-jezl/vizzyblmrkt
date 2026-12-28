@@ -62,14 +62,14 @@ describe("the note an article carries", () => {
 
 describe("how it was counted", () => {
   it("says it plainly for every kind", () => {
-    expect(countedLine(clinics)).toBe("Different clinics with a booking_made event, 1 to 30 November 2026.");
-    expect(countedLine({ ...clinics, kind: "often", value: 4310 })).toBe("Times booking_made happened, 1 to 30 November 2026, across 212 people.");
+    expect(countedLine(clinics)).toBe("Different clinics with a booking_made event, 1 to 30 November 2026. Deleted accounts aren't counted.");
+    expect(countedLine({ ...clinics, kind: "often", value: 4310 })).toBe("Times booking_made happened, 1 to 30 November 2026, across 212 people. Deleted accounts aren't counted.");
     expect(countedLine(week)).toBe("24 of the 64 people who signed up in October and November 2026 had a booking_made event within 7 days. Deleted accounts aren't counted.");
     expect(countedLine({ ...week, event: null, step: "add_clinic", label: "Add a clinic" })).toBe(
       "24 of the 64 people who signed up in October and November 2026 finished the step “Add a clinic” within 7 days. Deleted accounts aren't counted.",
     );
-    expect(countedLine({ ...clinics, kind: "signed_up", period: DAY })).toBe("Everyone Acme app has sent YouGrow, read on 28 December 2026. Staff and test accounts count too. People it never sent are missing.");
-    expect(countedLine({ ...clinics, kind: "active", clockDays: 14, period: DAY })).toBe("People active in Acme app in the last 14 days, read on 28 December 2026. Staff and test accounts count too.");
+    expect(countedLine({ ...clinics, kind: "signed_up", period: DAY })).toBe("Everyone Acme app has sent YouGrow, read on 28 December 2026. Staff and test accounts count too, and deleted accounts don't. People it never sent are missing.");
+    expect(countedLine({ ...clinics, kind: "active", clockDays: 14, period: DAY })).toBe("People active in Acme app in the last 14 days, read on 28 December 2026. Staff and test accounts count too, and deleted accounts don't.");
   });
 
   it("gives the figure in one line, with its month", () => {

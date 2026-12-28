@@ -4,6 +4,10 @@ import type { ProductTotal, TotalAsk } from "@/lib/metrics/productTotals";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { BRAND_FIGURE_LIMITS, BrandFigureSchema, type BrandFigure, type FigurePeriod } from "@/lib/types/brandFigure";
+import { heldBy } from "./beside";
+import { figureKey } from "./keys";
+
+export { askKey, figureKey } from "./keys";
 
 /**
  * The figures a brand approved (`brand_figures`, regional, through forTenant). Every number in it
@@ -17,16 +21,6 @@ export interface FigureDeps {
 }
 
 const nowOf = (deps: FigureDeps) => deps.now?.() ?? new Date();
-
-/** What a figure asks of one product, whether it came out as people or as clinics. */
-export const askKey = (f: TotalAsk & { connectionId: string }): string => [f.connectionId, f.kind, f.event ?? "", f.step ?? ""].join("|");
-
-/**
- * The same figure across months: what it counts, in one product. A month counted in people is not a
- * newer month of one counted in clinics, so the brand's words never end up after the wrong number.
- * Clinics the Catalog now calls practices are the same things.
- */
-export const figureKey = (f: TotalAsk & { connectionId: string; thingKind: string | null }): string => `${askKey(f)}|${f.thingKind ?? ""}`;
 
 /** One record per figure and period, so approving the same month twice is one record. */
 export function figureId(f: TotalAsk & { connectionId: string; thingKind: string | null; period: FigurePeriod }): string {
@@ -89,17 +83,25 @@ export async function figuresById(ctx: TenantContext, ids: readonly string[], de
   return readable(rows.filter((r) => r !== null));
 }
 
-export type ApproveResult = { ok: true; figure: BrandFigure } | { ok: false; error: "too_many_figures" };
+export type ApproveResult = { ok: true; figure: BrandFigure } | { ok: false; error: "too_many_figures" | "figure_decided" } | { ok: false; error: "gives_away"; beside: BrandFigure };
+
+/** When anyone last approved or withdrew this figure, any month of it. Null when nobody has. */
+export const lastDecision = (all: readonly BrandFigure[], key: string): string | null =>
+  all.filter((f) => figureKey(f) === key).map((f) => f.withdrawnAt ?? f.approvedAt).sort().at(-1) ?? null;
 
 /**
  * Keep a total the admin saw, in their words. The month they approved before is replaced, not
- * withdrawn: an article that states it is still right about its own month.
+ * withdrawn: an article that states it is still right about its own month. `last` is the figure's
+ * last decision when they saw it: one made since is theirs to look at, never undone by an old page.
  */
-export async function approveFigure(ctx: TenantContext, connectionId: string, total: ProductTotal, words: string, deps: FigureDeps = {}): Promise<ApproveResult> {
+export async function approveFigure(ctx: TenantContext, connectionId: string, total: ProductTotal, o: { words: string; last: string | null }, deps: FigureDeps = {}): Promise<ApproveResult> {
   const repo = forTenant(ctx, deps.db).brandFigures;
   const at = nowOf(deps).toISOString();
   const key = figureKey({ ...total, connectionId });
   const all = await listFigures(ctx, deps);
+  if (lastDecision(all, key) !== o.last) return { ok: false, error: "figure_decided" };
+  const beside = heldBy({ ...total, connectionId }, all);
+  if (beside) return { ok: false, error: "gives_away", beside };
   const others = (await usableOf(ctx, all, deps)).filter((f) => figureKey(f) !== key);
   if (others.length >= BRAND_FIGURE_LIMITS.MAX_APPROVED) return { ok: false, error: "too_many_figures" };
   const id = figureId({ ...total, connectionId });
@@ -107,7 +109,7 @@ export async function approveFigure(ctx: TenantContext, connectionId: string, to
   const fields = {
     ...counted,
     connectionId,
-    words,
+    words: o.words,
     readAt: at,
     status: "approved" as const,
     approvedBy: ctx.userId ?? "",

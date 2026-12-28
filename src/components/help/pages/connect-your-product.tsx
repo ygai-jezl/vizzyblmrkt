@@ -284,8 +284,15 @@ export default function ConnectYourProductHelp({
               started or stopped part way through would give a number that is too low.
             </li>
             <li>
+              Two figures can each be fine and still give away a small group side by side: 100 people signed up, and 97 did
+              something, says 3 didn&apos;t. A figure that would leave fewer than 10 people beside one you have already said waits as{" "}
+              <strong>Not yet</strong>, and the tab names the one you said. So a newer count of the people signed up waits until it
+              has moved by 10 or more, once an article states the old one.
+            </li>
+            <li>
               What people did leaves out anyone your app marks as excluded, such as staff and test accounts. How many people
-              signed up, and how many are active, are read on the day and count everyone your app sent.
+              signed up, and how many are active, are read on the day and count staff and test accounts too. No figure counts accounts
+              deleted since.
             </li>
             <li>
               A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later, or

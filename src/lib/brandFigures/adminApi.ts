@@ -4,6 +4,7 @@ import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { memberLabel, teamMemberNames, type UserLookup } from "@/lib/team/names";
 import { BrandFigureKind, FigureWordsSchema } from "@/lib/types/brandFigure";
+import { heldWhy } from "./beside";
 import { brandWords, figureOffers, forgetTotals, liveProduct, offerOf, whyNot } from "./offers";
 import { approveFigure, withdrawFigure, type FigureDeps } from "./store";
 
@@ -34,6 +35,8 @@ export const ApproveBodySchema = z
     from: Day,
     to: Day,
     words: FigureWordsSchema,
+    /** The figure's last decision when they saw it (FigureOffer.last). */
+    last: z.string().max(40).nullable(),
   })
   .strict();
 
@@ -58,7 +61,7 @@ export async function postFigure(ctx: TenantContext, connectionId: string, body:
   if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
   const product = await liveProduct(ctx, connectionId, deps);
   if (!product) return notFound;
-  const { words, ...seen } = parsed.data;
+  const { words, last, ...seen } = parsed.data;
   // Counted again, never from the totals the tab was drawn from.
   const total = await productTotals(ctx, product, { db: deps.db, now: deps.now }).read({ kind: seen.kind, event: seen.event, step: seen.step });
   if (!total.ok) {
@@ -72,10 +75,11 @@ export async function postFigure(ctx: TenantContext, connectionId: string, body:
     // It moved since they saw it: they look at the new number before anything is approved. One that now
     // counts people, not clinics, doesn't keep words written for clinics.
     forgetTotals(ctx, connectionId);
-    return { status: 409, body: { error: "figure_changed", offer: offerOf(total, await brandWords(ctx, deps), total.thing === seen.thing ? words : undefined) } };
+    return { status: 409, body: { error: "figure_changed", offer: offerOf(total, await brandWords(ctx, deps), { words: total.thing === seen.thing ? words : undefined, last }) } };
   }
-  const r = await approveFigure(ctx, connectionId, total, words, deps);
-  return r.ok ? { status: 200, body: { ok: true, id: r.figure.id } } : { status: 409, body: { error: r.error } };
+  const r = await approveFigure(ctx, connectionId, total, { words, last }, deps);
+  if (r.ok) return { status: 200, body: { ok: true, id: r.figure.id } };
+  return { status: 409, body: r.error === "gives_away" ? { error: "figure_gone", why: heldWhy(r.beside) } : { error: r.error } };
 }
 
 export async function deleteFigure(ctx: TenantContext, connectionId: string, body: unknown, deps: FigureApiDeps = {}): Promise<ApiResult> {

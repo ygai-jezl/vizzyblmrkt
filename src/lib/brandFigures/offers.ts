@@ -8,7 +8,8 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_FIGURE_LIMITS, type BrandFigure, type FigureArticle } from "@/lib/types/brandFigure";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { isBrandFiguresEnabled } from "./flags";
-import { askKey, figureKey, isInDate, listFigures, usableUntil, type FigureDeps } from "./store";
+import { heldBy, heldWhy } from "./beside";
+import { askKey, figureKey, isInDate, lastDecision, listFigures, usableUntil, type FigureDeps } from "./store";
 import { countedLine, defaultWords, exampleSentence, figureLine, figureNumber, ownDataNote, periodWords } from "./words";
 
 /**
@@ -59,6 +60,8 @@ export interface FigureOffer {
   counted: string;
   /** What an article puts in brackets after it, in the brand's language. */
   note: string;
+  /** When this figure was last approved or withdrawn, sent back with a yes so it never undoes a later decision. */
+  last: string | null;
 }
 
 export interface ApprovedRow {
@@ -161,8 +164,8 @@ export async function brandWords(ctx: TenantContext, deps: FigureDeps = {}): Pro
 }
 
 /** A total as an offer, with the brand's own words for this figure when it has approved it before. */
-export function offerOf(t: ProductTotal, brand: { brand: string; language: string }, words?: string): FigureOffer {
-  const say = words ?? defaultWords(t);
+export function offerOf(t: ProductTotal, brand: { brand: string; language: string }, o: { words?: string; last: string | null }): FigureOffer {
+  const say = o.words ?? defaultWords(t);
   return {
     kind: t.kind,
     event: t.event,
@@ -178,6 +181,7 @@ export function offerOf(t: ProductTotal, brand: { brand: string; language: strin
     line: figureLine(t, say),
     counted: countedLine(t),
     note: ownDataNote(t, { ...brand, sayPeriod: true }),
+    last: o.last,
   };
 }
 
@@ -202,9 +206,9 @@ export function whyNot(a: NoTotal): string | null {
       return `Only ${n} ${people} in ${when}. ${FROM_FLOOR}`;
     }
     case "not_whole":
-      return `YouGrow has nothing of it from before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
+      return `YouGrow can't see that it was arriving before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
     case "stopped":
-      return `YouGrow has nothing of it from after ${a.period ? periodWords({ from: startOfMonth(a.period.to), to: a.period.to }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
+      return `YouGrow can't see that it was still arriving after ${a.period ? periodWords({ from: startOfMonth(a.period.to), to: a.period.to }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
     case "few_left":
       // How often is left out beside how many people did it, which says the rest.
       if (a.kind === "often") return null;
@@ -273,7 +277,7 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
       until: usableUntil(f),
       tooOld: !isInDate(f, now),
       articles: articlesOf(mine, f),
-      newer: isNewer ? offerOf(fresh, brand, f.words) : null,
+      newer: isNewer && !heldBy({ ...fresh, connectionId: product.id }, mine) ? offerOf(fresh, brand, { words: f.words, last: lastDecision(mine, figureKey(f)) }) : null,
     };
   });
 
@@ -293,7 +297,9 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
       }
       // Words approved for an earlier month, then withdrawn, are still the brand's own words for it.
       const before = mine.find((f) => figureKey(f) === key);
-      waiting.push(offerOf(a, brand, before?.words));
+      const beside = heldBy({ ...a, connectionId: product.id }, mine);
+      if (beside) notYet.push({ key: askKey({ ...a, connectionId: product.id }), name: nameOf(a), tooFew: false, why: heldWhy(beside), firstWeek: a.kind === "first_week" });
+      else waiting.push(offerOf(a, brand, { words: before?.words, last: lastDecision(mine, key) }));
       continue;
     }
     const why = asked.has(askKey({ ...a, connectionId: product.id })) ? null : whyNot(a);

@@ -182,7 +182,7 @@ export { addPageReport, getPageReport, listPageReports, listPageReportsFor, move
 export type { PageReportDecision, PageReportRecord, PageReportReason, PageReportState } from "./pageReports";
 export { putPageTakedown, getPageTakedown, liftPageTakedown, pageTakedownId } from "./pageTakedowns";
 export type { PageTakedownRecord } from "./pageTakedowns";
-export { putRoomLink, getRoomLink, deleteRoomLink } from "./roomLinks";
+export { putRoomLink, getRoomLink, repointRoomLink, deleteRoomLink, deleteRoomLinksOf } from "./roomLinks";
 export type { RoomLinkRecord } from "./roomLinks";
 export { applyProductMessage } from "./productIngest";
 export type { ApplyOutcome, ApplyMessageArgs } from "./productIngest";

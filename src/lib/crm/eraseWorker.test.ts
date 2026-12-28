@@ -10,6 +10,7 @@ import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { productUserPersonId } from "@/lib/ontology/erase";
 import type { ContactPersonId } from "@/lib/ontology/person";
 import { agentDedupeKey } from "@/lib/types/agentAction";
+import { roomTokenHash } from "@/lib/raise/room/links";
 import { RoomNamesErasedPerson, roomDocId } from "@/lib/raise/room/store";
 
 // The external audience is out of scope here (and reads the tenant registry directly).
@@ -509,6 +510,37 @@ describe("an erase and the data room's Papermark checks, with every switch off",
     ...over,
   });
   const keptIds = (db: FakeFirestore) => JSON.stringify(db.raw("raise_docs", roomDocId("ten_A")));
+
+  it.each([
+    ["on a retry for a person already gone", false],
+    ["again after the contact goes, for a move that ended as it did", true],
+  ])("takes their data room link, its row and their questions %s", async (_when, there) => {
+    const db = new FakeFirestore();
+    const token = `r-${"a".repeat(24)}`;
+    // What a move to their id writes (movePersonRoom): their link, its row and their questions.
+    const land = () => {
+      db.seed("raise_docs", roomDocId("ten_A"), { ...room([ben]), links: { [ada]: { token, at: "x" } }, chat: { on: true, lines: [], off: [ada, ben] } });
+      db.seed("room_links", roomTokenHash(token), { tenantId: "ten_A", region: "us", personId: ada, createdAt: "x" });
+      db.seed("room_questions", "rq_1", { tenantId: "ten_A", personId: ada });
+      db.seed("list_entries", "le_1", { tenantId: "ten_A", personId: ada, recordId: ada, listId: "lst_1", object: "person", values: {} });
+    };
+    if (there) {
+      db.seed("contacts", ada, { tenantId: "ten_A", email: "ada@example.test", companyId: null, campaigns: [] });
+      // Each time the job reads the contact, the last time just before it goes.
+      db.getFails = (col, id) => {
+        if (col === "contacts" && id === ada) land();
+        return false;
+      };
+    } else land();
+    expect(await processContactEraseJob(ctx, adaJob, db)).toBe("done");
+    db.getFails = undefined;
+    expect(db.raw("contacts", ada)).toBeUndefined();
+    expect(db.dump("room_links")).toEqual([]);
+    expect(db.dump("room_questions")).toEqual([]);
+    expect(db.dump("list_entries")).toEqual([]);
+    expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_A")))).not.toContain(ada);
+    expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_A")))).toContain(ben);
+  });
 
   it("a retry for a person already gone still takes their id off the room", async () => {
     const db = new FakeFirestore();

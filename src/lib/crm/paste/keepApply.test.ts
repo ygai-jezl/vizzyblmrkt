@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getRoomLink } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { roomLinkIdOf, saveRoomQuestion } from "@/lib/raise/room/chat/store";
+import { makeRoomLink, readRoomLinks, roomTokenHash } from "@/lib/raise/room/links";
 import { addPerson } from "@/lib/audience/addPerson";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { personIdOf } from "@/lib/audience/personSync";
@@ -247,6 +250,65 @@ describe("Paste keeps everything: adding", () => {
     expect(contact(db, "jo@example.com")).toMatchObject({ linkedin: "https://www.linkedin.com/in/jo-example" });
     const history = db.dump("ontology_events") as Array<{ personId?: string }>;
     expect(history.some((e) => e.personId === personIdOf(TENANT_ID, "li:jo-example"))).toBe(false);
+  });
+
+  /** Jo, kept by LinkedIn only with a room link, and a card whose row brings their email. */
+  const joWithLink = async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await addPerson(
+      ctx,
+      { email: null, phone: null, firstName: "Jo", lastName: "Example", fields: {}, via: "paste", agreed: null, draftId: null, source: "Earlier", agentActionId: deterministicAgentActionId(TENANT_ID, "paste:x"), linkedin: "linkedin.com/in/jo-example" },
+      { db, nowIso: new Date(T0).toISOString() },
+    );
+    const was = personIdOf(TENANT_ID, "li:jo-example");
+    const now = personIdOf(TENANT_ID, "jo@example.com");
+    const made = await makeRoomLink(ctx, was, { fresh: false }, { db });
+    if (!made.ok) throw new Error(made.error);
+    await saveRoomQuestion(ctx, { roomLinkId: roomLinkIdOf(made.link.token), personId: was, question: "How many clinics?", reply: "r", outcome: "handed_off", sources: [], trick: false }, { db });
+    const r = await read("Email,First Name,LinkedIn,Company Name,Website\njo@example.com,Jo,https://www.linkedin.com/in/jo-example,Meadow Seed Fund,meadowseed.test", db);
+    if (r.outcome !== "ready") throw new Error("not ready");
+    const add = () => addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
+    return { db, was, now, link: made.link, add };
+  };
+
+  it("takes their data room link along when a LinkedIn only person is joined, whatever its switches say", async () => {
+    const { db, now, link, add } = await joWithLink();
+    expect(await add()).toMatchObject({ ok: true, keep: { joined: 1 } });
+    expect(await readRoomLinks(ctx, db)).toEqual({ [now]: link });
+    expect(await getRoomLink(roomTokenHash(link.token), db)).toMatchObject({ tenantId: TENANT_ID, personId: now });
+    expect(db.dump("room_questions").map((q) => q.personId)).toEqual([now]);
+  });
+
+  it("does the rest and leaves the card open when their data room link can't follow, and a press again takes it along", async () => {
+    const { db, now, link, add } = await joWithLink();
+    const real = db.collection.bind(db);
+    const spy = vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "room_links") throw new Error("UNAVAILABLE");
+      return real(name);
+    });
+    await expect(add()).rejects.toThrow("UNAVAILABLE");
+    spy.mockRestore();
+    expect(contact(db, "li:jo-example")).toBeUndefined();
+    expect(company(db, "meadowseed.test")).toMatchObject({ contactCount: 1 });
+    expect(await add()).toMatchObject({ ok: true });
+    expect(await readRoomLinks(ctx, db)).toEqual({ [now]: link });
+    expect(await getRoomLink(roomTokenHash(link.token), db)).toMatchObject({ personId: now });
+    expect(db.dump("contacts")).toHaveLength(1);
+  });
+
+  it("keeps nothing of their data room when they are erased as they are joined", async () => {
+    const { db, was, now, add } = await joWithLink();
+    const real = db.collection.bind(db);
+    // The list entries follow first: their record goes just before them.
+    const spy = vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "list_entries" && !db.raw("contacts", was)) db.cols.get("contacts")!.delete(now);
+      return real(name);
+    });
+    await add();
+    spy.mockRestore();
+    const left = JSON.stringify([db.dump("raise_docs"), db.dump("room_links"), db.dump("room_questions")]);
+    for (const id of [was, now]) expect(left).not.toContain(id);
   });
 
   it("another brand's card is gone here, and its records untouched", async () => {

@@ -49,7 +49,7 @@ import {
   turnOnSwitches,
   valueEntry,
 } from "./envfile.mjs";
-import { bringUp, databasesOf, dnsRecords, realIo, sayRecords } from "../../infra/sites-hosting/setup.mjs";
+import { bringUp, databasesOf, dnsRecords, realIo, sayRecords, whatIsUp } from "../../infra/sites-hosting/setup.mjs";
 import { liveBucketName, pagesHostProblem, settingsFor } from "../../infra/sites-hosting/plan.mjs";
 import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, isSelfhostBuildCommit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
 import {
@@ -1685,7 +1685,9 @@ export const ADDONS = [
       if (!r.ok) return fail(r.why);
       const b = backend(ctx);
       try {
-        ctx.input.hosting = settingsFor({ project: ctx.project, region: ctx.region, pagesHost: r.value, appOrigin: app, appAccount: (b && b.serviceAccount) || undefined, databases: databasesOf(realIo(ctx.project)) });
+        const io = realIo(ctx.project);
+        const up = whatIsUp(io);
+        ctx.input.hosting = settingsFor({ project: ctx.project, region: up.region || ctx.region, pagesHost: r.value, appOrigin: app, appAccount: (b && b.serviceAccount) || undefined, oldCookieDomain: up.oldCookieDomain, databases: databasesOf(io) });
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));
       }

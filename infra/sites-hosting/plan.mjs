@@ -145,6 +145,13 @@ export function upSteps(s) {
   const policy = ["compute", "security-policies", "describe", `${NAME}-limit`, "--global"];
   return [
     { what: "The Google services it uses are on", read: ["services", "list", "--enabled"], has: (list) => APIS.every((api) => (list ?? []).some((/** @type {any} */ x) => x?.config?.name === api)), run: [["services", "enable", ...APIS]] },
+    // Before anything a page that is live depends on: another name would take every address down.
+    {
+      what: `The proof that ${s.pagesHost} is yours, as a DNS record to add`,
+      read: ["certificate-manager", "dns-authorizations", "describe", `${NAME}-auth`],
+      has: (a) => !a?.domain || a.domain === s.pagesHost || `Hosting is set up for ${a.domain}, not ${s.pagesHost}. Nothing changed. To move it, take it down first, then set it up again.`,
+      run: [["certificate-manager", "dns-authorizations", "create", `${NAME}-auth`, `--domain=${s.pagesHost}`]],
+    },
     { what: "An identity of its own for the pages server, which may do nothing yet", read: ["iam", "service-accounts", "describe", server], run: [["iam", "service-accounts", "create", NAME, "--display-name=YouGrow pages server"]] },
 
     ...bucketSteps(`gs://${liveBucketName(s.project)}`, s.region, [
@@ -157,17 +164,11 @@ export function upSteps(s) {
     { what: "The pages server's image, built from workers/pages-server", read: ["artifacts", "docker", "images", "describe", image], run: [["builds", "submit", SERVER_FOLDER, `--tag=${image}`]], hint: "If the build's own account isn't allowed to: give it roles/cloudbuild.builds.builder on the project (the account is named in the build's log)." },
     {
       what: `The pages server: only the balancer can reach it, it stops when nobody visits, and at most ${MOST_COPIES} copies run`,
-      run: [["run", "deploy", NAME, `--image=${image}`, `--region=${s.region}`, `--service-account=${server}`, "--ingress=internal-and-cloud-load-balancing", "--no-default-url", "--no-invoker-iam-check", "--min-instances=0", `--max-instances=${MOST_COPIES}`, "--concurrency=40", "--cpu=1", "--memory=512Mi", "--timeout=60", `--set-env-vars=${env}`]],
+      run: [["run", "deploy", NAME, `--image=${image}`, `--region=${s.region}`, `--service-account=${server}`, "--ingress=internal-and-cloud-load-balancing", "--no-default-url", "--no-invoker-iam-check", "--min-instances=0", `--max-instances=${MOST_COPIES}`, "--concurrency=40", "--cpu=1", "--memory=1Gi", "--timeout=60", `--set-env-vars=${env}`]],
       patient: true,
     },
 
     { what: "One internet address", read: ["compute", "addresses", "describe", `${NAME}-ip`, "--global"], run: [["compute", "addresses", "create", `${NAME}-ip`, "--global", "--ip-version=IPV4", "--network-tier=PREMIUM"]] },
-    {
-      what: `The proof that ${s.pagesHost} is yours, as a DNS record to add`,
-      read: ["certificate-manager", "dns-authorizations", "describe", `${NAME}-auth`],
-      has: (a) => !a?.domain || a.domain === s.pagesHost || `Hosting is set up for ${a.domain}, not ${s.pagesHost}. Take it down first, then set it up again.`,
-      run: [["certificate-manager", "dns-authorizations", "create", `${NAME}-auth`, `--domain=${s.pagesHost}`]],
-    },
     {
       what: `One certificate for every address ending in .${s.pagesHost}`,
       read: ["certificate-manager", "certificates", "describe", `${NAME}-cert`],
@@ -212,8 +213,9 @@ export function upSteps(s) {
 }
 
 /**
- * Taking it down, front door first. The buckets stay: they hold brands' files, and cost next to
- * nothing. Every read is a plain describe, and what isn't there is passed over.
+ * Taking it down, front door first. The server goes after everything else in its region, since it is
+ * what says which region that is when this is run again. The buckets stay: they hold brands' files,
+ * and cost next to nothing. Every read is a plain describe, and what isn't there is passed over.
  * @param {{ project: string, region: string }} s
  * @returns {{ what: string, read: string[], run: string[][] }[]}
  */
@@ -232,8 +234,8 @@ export function downSteps(s) {
     each("The limit on repeated requests", ["compute", "security-policies"], `${NAME}-limit`, all),
     each("The way to the pages server", ["compute", "network-endpoint-groups"], `${NAME}-neg`, here),
     each("The rule on old encryption", ["compute", "ssl-policies"], `${NAME}-tls`, all),
+    each("The pages server's images", ["artifacts", "repositories"], NAME, [`--location=${s.region}`]),
     each("The pages server", ["run", "services"], NAME, here),
-    each("Its images", ["artifacts", "repositories"], NAME, [`--location=${s.region}`]),
     each("Its identity", ["iam", "service-accounts"], serverAccount(s.project), []),
     each("The certificate's place in the list", ["certificate-manager", "maps", "entries"], `${NAME}-entry`, [`--map=${NAME}-map`]),
     each("The list of certificates", ["certificate-manager", "maps"], `${NAME}-map`, []),

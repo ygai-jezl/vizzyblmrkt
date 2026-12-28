@@ -15,6 +15,8 @@ app because a published page is code someone else wrote. The root `AGENTS.md` ru
 - Anything that isn't live is the same plain Not found, so an address never says what exists.
 - When it can't read what is live, it says so (503). It never serves from a list a minute old: a page
   that was taken down would show again.
+- Keep Node current: `Dockerfile` names one exact release and its digest. Move it to the newest
+  `24.x` when Node has a security release, then run the set up again. Nothing else rebuilds it.
 - The shapes it reads are written by `src/lib/tenant/livePageStore.ts` in the app. Change both
   together: `src/lib/sites/built/pagesServer.test.ts` reads what the app writes.
 

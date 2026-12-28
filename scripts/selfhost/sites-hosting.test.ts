@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DRAFT_BUCKETS, NAME, downSteps, imageOf, liveBucketName, pagesHostProblem, serverAccount, settingsFor, upSteps } from "../../infra/sites-hosting/plan.mjs";
-import { bringUp, dnsRecords, parse, takeDown, verify } from "../../infra/sites-hosting/setup.mjs";
+import { bringUp, dnsRecords, parse, takeDown, verify, whatIsUp } from "../../infra/sites-hosting/setup.mjs";
 import { hosting } from "./testing/fake-hosting.mjs";
 import { DRAFT_BUCKET_ENV } from "@/lib/tenant/builtPageStore";
 import { readConfig } from "../../workers/pages-server/src/config.mjs";
@@ -181,8 +181,25 @@ describe("up", () => {
 
   it("won't change the pages host under pages that are up", async () => {
     await bringUp(settings(), io());
+    forget();
     const r = await bringUp(settings({ pagesHost: "sites.example.com" }), io());
-    expect(r).toEqual({ ok: false, why: `Hosting is set up for ${HOST}, not sites.example.com. Take it down first, then set it up again.` });
+    expect(r).toEqual({ ok: false, why: `Hosting is set up for ${HOST}, not sites.example.com. Nothing changed. To move it, take it down first, then set it up again.` });
+    // It says so before the running server hears of the new name, which would close every address.
+    expect(changes()).toEqual([]);
+  });
+
+  it("goes on where hosting is, with the setting it had, and never makes a second one in another region", async () => {
+    expect(whatIsUp(io())).toEqual({ region: "", oldCookieDomain: "" });
+    await bringUp(settings({ region: "europe-west1", oldCookieDomain: "example.com" }), io());
+    expect(whatIsUp(io())).toEqual({ region: "europe-west1", oldCookieDomain: "example.com" });
+    expect(whatIsUp(io(), "europe-west1").region).toBe("europe-west1");
+    expect(() => whatIsUp(io(), "us-central1")).toThrow("Hosting is set up in europe-west1, not us-central1.");
+    state.refuse = "run services list";
+    expect(() => whatIsUp(io())).toThrow("Can't tell whether a pages server is running: PERMISSION_DENIED");
+  });
+
+  it("names Node exactly, so its updates are a change to the server's folder, which is what builds it again", () => {
+    expect(readFileSync(join(REPO, "workers/pages-server/Dockerfile"), "utf8")).toMatch(/^FROM node:24\.\d+\.\d+-trixie-slim@sha256:[0-9a-f]{64}$/m);
   });
 });
 
@@ -232,11 +249,39 @@ describe("down", () => {
   it("won't start while the DNS record still points here, or when it can't look", async () => {
     await bringUp(settings(), io());
     forget();
+    // A proxy in front answers with its own address, and still sends visitors here.
+    records = { [`*.${HOST}`]: ["198.51.100.7"] };
+    expect((await takeDown(settings(), io())).why).toContain(`*.${HOST} still leads somewhere (198.51.100.7)`);
     records = { [`*.${HOST}`]: [IP] };
     expect((await takeDown(settings(), io())).why).toContain(`*.${HOST} still points at ${IP}. Delete that DNS record first`);
     records = { [`*.${HOST}`]: Object.assign(new Error("x"), { code: "ETIMEOUT" }) };
     expect((await takeDown(settings(), io())).why).toContain("couldn't look up");
     expect(changes()).toEqual([]);
+    // Someone who has looked themselves can go on.
+    records = { [`*.${HOST}`]: ["198.51.100.7"] };
+    expect((await takeDown(settings(), io(), { recordsAreGone: true })).ok).toBe(true);
+  });
+
+  it("doesn't take the address for gone because a second look at it failed", async () => {
+    await bringUp(settings(), io());
+    forget();
+    records = { [`*.${HOST}`]: [IP] };
+    const real = io();
+    let asked = 0;
+    const flaky = { ...real, read: (args: string[]) => (args[1] === "addresses" && ++asked > 1 ? { ok: false, data: null, why: "timed out" } : real.read(args)) };
+    expect((await takeDown(settings(), flaky)).why).toContain("still points at");
+    expect(changes()).toEqual([]);
+  });
+
+  it("goes on in the same region when it stopped half way", async () => {
+    const there = settings({ region: "europe-west1" });
+    await bringUp(there, io());
+    state.refuse = "artifacts repositories delete";
+    expect((await takeDown(there, io())).ok).toBe(false);
+    expect(whatIsUp(io()).region).toBe("europe-west1");
+    state.refuse = undefined;
+    expect((await takeDown(there, io())).ok).toBe(true);
+    expect(Object.keys(state.things).filter((k) => !k.startsWith("artifacts docker images"))).toEqual([]);
   });
 
   it("won't take away a brand's own domain", async () => {

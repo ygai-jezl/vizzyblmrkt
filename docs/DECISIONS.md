@@ -26,6 +26,8 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **Consequences.** Hosting costs about $25 a month before the first visitor, nearly all of it the balancer and the limit on requests, so a copy turns it on when it wants it. There is one more service to deploy, and its image only changes when its folder does. A page can't call other services or show other sites' content, which some pages people build will want.
 
+One thing the rules can't stop: a page can set so many cookies for the names above it that a visitor's browser sends more than a server takes, and other brands' pages, and the app where it shares the domain (ADR-0052), won't load for that visitor until they clear their cookies. It shows nobody anything, only reaches people who opened that page, and a take down ends it for everyone else. A listing of the pages host in the [Public Suffix List](https://publicsuffix.org/), which browsers follow, ends it for good, so a copy that opens hosting to brands it doesn't know asks for one first.
+
 ---
 
 ## ADR-0055 · Rules for a team's coding agents: a person keeps each one, and none lifts a limit (2026-12-27)

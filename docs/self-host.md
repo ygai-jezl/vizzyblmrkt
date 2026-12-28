@@ -687,7 +687,11 @@ Roll out the app, and Publish is there for admins on an idea's Page & widget tab
 **Good to know.**
 
 - Run the add-on again after you update YouGrow: it builds the pages server again when its code
-  changed, and leaves the rest as it is.
+  changed, and leaves the rest as it is. That is also how the server gets security updates to Node.
+- Before you open hosting to brands you don't know, ask for your pages name to be added to the
+  [Public Suffix List](https://publicsuffix.org/submit/). Browsers then keep each brand's cookies to
+  its own address. Without it a hostile page can set so many that your other pages, and the app where
+  it shares the domain, won't load for that visitor until they clear their cookies.
 - Turning `SITES_HOSTING_ENABLED` off stops new drafts and publishing. Pages that are live stay
   live: take them offline first, or take hosting down.
 - The people on `LOOPS_OPERATOR_EMAILS` can take any page down from Page reports. It is gone within a
@@ -787,6 +791,11 @@ Google data on your own copy above. Run
 `FIRESTORE_DATABASES='(default)' bash infra/lifecycle/setup.sh ttl <id>` once more (with
 `signups-eu signups-asia` added for the regions add-on), for the sign in states' time to live; it
 is safe to run again.
+
+**Upgrading from a version before 25 December 2026.** The admin's cookies have new names
+(ADR-0052), and this version no longer reads the old ones. Everyone signs in once more, and anyone
+who works in several brands picks theirs again. To keep people signed in, roll out the version just
+before this one first, which reads both, and this one 5 days later.
 
 **Upgrading to collected numbers.** `CONNECTORS_COLLECT_ENABLED` collects each connection's numbers
 once a day and keeps them 90 days (ADR-0012); `npm run selfhost` keeps it off. Before you turn it on:

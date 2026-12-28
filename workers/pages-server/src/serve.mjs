@@ -135,7 +135,8 @@ export function makeServe({ config, live, now = Date.now, log = () => {} }) {
       "cache-control": "no-cache",
       etag: tag,
       ...(TEXT.test(type) ? { vary: "accept-encoding" } : {}),
-      ...(host.expiresAt !== null ? { "x-robots-tag": "noindex, nofollow" } : {}),
+      // A preview's address is its only lock, so a link on it never tells another site where it was followed from.
+      ...(host.expiresAt !== null ? { "x-robots-tag": "noindex, nofollow", "referrer-policy": "same-origin" } : {}),
     };
     const old = html ? clearOld(one(asked.headers.cookie)) : [];
     if (old.length) headers["set-cookie"] = old;

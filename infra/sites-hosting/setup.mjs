@@ -15,11 +15,11 @@
  *           your name. Delete the records first.
  *
  *   --dry-run              prints every command up or down would run, and runs none of them
- *   --region               where the pages server runs (default us-central1)
+ *   --region               where the pages server runs (default: where it is now, or us-central1)
  *   --app-account          the app's own identity (default: App Hosting's)
  *   --old-cookie-domain    a domain above the pages host that once had Google Analytics cookies for
- *                          every address under it: the pages server clears them
- *   --records-are-gone     with down, when this computer can't look up DNS: you have checked yourself
+ *                          every address under it: the pages server clears them. Kept once given
+ *   --records-are-gone     with down, when the script can't tell from DNS: you have checked yourself
  *   --yes                  don't ask (coding agents: only after the person agreed)
  *
  * It costs about $25 a month while it is up, plus traffic: the balancer about $18, the limit about $7.
@@ -94,6 +94,28 @@ function look(io, args) {
   if (r.ok) return { there: true, data: r.data };
   if (MISSING.test(r.why)) return { there: false, data: null };
   return { failed: r.why || "gcloud gave no reason" };
+}
+
+/**
+ * The pages server that is running: where it is, and the old cookie domain it was given, so a second
+ * run neither makes another in a new place nor drops a setting. Throws when it can't be read, or when
+ * `asked` is another region than it is in.
+ * @param {Io} io
+ * @param {string} [asked] The region the person named, if they did.
+ * @returns {{ region: string, oldCookieDomain: string }} Both "" when none is running.
+ */
+export function whatIsUp(io, asked = "") {
+  const r = look(io, ["run", "services", "list", `--filter=metadata.name=${NAME}`]);
+  if (r.failed) throw new Error(`Can't tell whether a pages server is running: ${r.failed}`);
+  const found = (Array.isArray(r.data) ? r.data : []).filter((s) => s?.metadata?.name === NAME);
+  const regionOf = (/** @type {any} */ s) => String(s.metadata.labels?.["cloud.googleapis.com/location"] ?? "");
+  if (!found.length) return { region: "", oldCookieDomain: "" };
+  const regions = found.map(regionOf);
+  if (asked && !regions.includes(asked)) throw new Error(`Hosting is set up in ${regions.join(" and ")}, not ${asked}. Leave --region out, or take it down there first.`);
+  if (!asked && found.length > 1) throw new Error(`There are pages servers in ${regions.join(" and ")}. Say which with --region.`);
+  const one = asked ? found.find((s) => regionOf(s) === asked) : found[0];
+  const env = one.spec?.template?.spec?.containers?.[0]?.env ?? [];
+  return { region: regionOf(one), oldCookieDomain: String(env.find((/** @type {any} */ e) => e?.name === "OLD_ANALYTICS_COOKIE_DOMAIN")?.value ?? "") };
 }
 
 /**
@@ -248,12 +270,15 @@ export async function notYet(io, { recordsAreGone = false } = {}) {
 
   const address = look(io, ["compute", "addresses", "describe", `${NAME}-ip`, "--global"]);
   if (address.failed) return `Can't read the internet address: ${address.failed}`;
-  const { host, ip } = dnsRecords(io);
-  if (!ip || recordsAreGone) return "";
+  const ip = String(address.data?.address ?? "");
+  if (!address.there || recordsAreGone) return "";
+  const { host } = dnsRecords(io);
   if (!host) return "Can't tell which name points here, so whether its DNS record is gone. When you have deleted it, run this again with --records-are-gone.";
   try {
     const values = await io.dns.a(`check-${randomBytes(4).toString("hex")}.${host}`);
     if (values.includes(ip)) return `*.${host} still points at ${ip}. Delete that DNS record first: whoever Google gives the address to next could show pages under your name. If you just did, give it the few minutes its TTL says.`;
+    // Something in front of it, such as a proxy, answers with an address of its own and still sends visitors here.
+    if (values.length) return `*.${host} still leads somewhere (${values.join(", ")}). If that is a proxy in front of ${ip}, delete that DNS record first: whoever Google gives the address to next could show pages under your name. When you have checked that it doesn't lead here, run this again with --records-are-gone.`;
   } catch (e) {
     return `This computer couldn't look up *.${host} (${/** @type {any} */ (e)?.code ?? "no answer"}), so it can't tell whether the record is gone. When you have checked, run this again with --records-are-gone.`;
   }
@@ -313,8 +338,7 @@ export function parse(argv) {
   if (out.help) return out;
   if (!["up", "verify", "down"].includes(out.command)) out.errors.push("say up, verify or down");
   if (!PROJECT_ID_RE.test(out.project ?? "")) out.errors.push("--project needs your Google Cloud project id");
-  out.region ??= DEFAULT_REGION;
-  if (!REGION_RE.test(out.region)) out.errors.push(`"${out.region}" isn't a region, such as us-central1`);
+  if (out.region !== undefined && !REGION_RE.test(out.region)) out.errors.push(`"${out.region}" isn't a region, such as us-central1`);
   if (out.command === "up") {
     let app = null;
     try {
@@ -361,7 +385,8 @@ async function main() {
   }
   const io = realIo(a.project);
   const dryRun = Boolean(a["dry-run"]);
-  const where = { project: a.project, region: a.region };
+  const up = whatIsUp(io, a.region);
+  const where = { project: a.project, region: up.region || a.region || DEFAULT_REGION };
   if (a.command === "verify") return (await verify(where, io)).ok ? 0 : 1;
 
   if (a.command === "up") {
@@ -370,7 +395,7 @@ async function main() {
       console.error(`Error: ${a.project} has no Firestore database, so YouGrow isn't set up there. See docs/self-host.md.`);
       return 1;
     }
-    const s = settingsFor({ ...where, pagesHost: a["pages-host"], appOrigin: a["app-url"], appAccount: a["app-account"], oldCookieDomain: a["old-cookie-domain"], databases });
+    const s = settingsFor({ ...where, pagesHost: a["pages-host"], appOrigin: a["app-url"], appAccount: a["app-account"], oldCookieDomain: a["old-cookie-domain"] ?? up.oldCookieDomain, databases });
     console.log(`${dryRun ? "What setting up hosting would do" : "Setting up hosting"} in project ${a.project}, for addresses ending in .${s.pagesHost}`);
     if (!dryRun) {
       console.log("It makes private buckets, a small server, an internet address, a certificate and a load balancer. About $25 a month while it is up, plus traffic.");

@@ -222,10 +222,11 @@ describe("a name the brand no longer uses, and a preview", () => {
     expect(await get("https://old.pages.example.com/spring/about/?ref=a")).toMatchObject({ status: 302, headers: { location: `${FERN}/spring/about/?ref=a`, "cache-control": "no-store" } });
   });
 
-  it("shows a preview until its time, out of search", async () => {
+  it("shows a preview until its time, out of search, and never tells another site its address", async () => {
     await host("preview-abc", "ten_fern", { spring: ids.spring! }, { expiresAt: new Date(T0 + 10_000).toISOString() });
     const url = "https://preview-abc.pages.example.com/spring/";
-    expect(await get(url)).toMatchObject({ status: 200, headers: { "x-robots-tag": "noindex, nofollow" } });
+    expect(await get(url)).toMatchObject({ status: 200, headers: { "x-robots-tag": "noindex, nofollow", "referrer-policy": "same-origin" } });
+    expect((await get(`${FERN}/spring/`)).headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
     now += 10_000;
     expect((await get(url)).status).toBe(404);
     await host("preview-bad", "ten_fern", { spring: ids.spring! }, { expiresAt: "soon" });

@@ -4,8 +4,8 @@ import type { FollowUpFacts } from "./followUp";
 
 /**
  * What a drafted follow-up may not say, checked in code before anyone sees it: that they answered, met
- * the founder or did something with an earlier message, that a file is with it, a wrong day, or the
- * round's size. YouGrow reads no replies, so only the founder's own news can say any of that. Each rule
+ * the founder or did something with an earlier message, that a file is with it, a wrong day, the
+ * round's size, or that there is no news. YouGrow reads no replies, so only the founder's own news can say any of that. Each rule
  * is about a kind of sentence rather than a list of phrases, and a refusal costs little: the short plain
  * start is offered instead. The founder still reads and sends every one. Pure.
  */
@@ -70,6 +70,13 @@ const ROUND_SIZE = new RegExp(`\\b(?:rais(?:e|ed|ing)|round|fundrais\\w*|seeking
 /** Something sent with it: YouGrow attaches nothing, so only the founder knows. "Happy to attach it" is an offer. */
 const ATTACHED = /\battach(?:ed|ing|ments?)\b|(?<!\b(?:shall|should|can|could|may|if) )\bI attach\b|\benclos(?:ed|ing)\b/i;
 
+/** "I have no new updates", "nothing new to report": true, and no reason for an investor to read on. "No need to update a sheet" and "nothing new to install" are about what the brand sells. */
+const NOTHING_NEW = new RegExp(
+  "\\b(?:no|without|(?:don|haven)['\\u2019]t(?: have| got)?|do not have|have not got)(?:\\s+(?:any|an?|new|recent|real|big|major|further|other|fresh|specific|particular|great)){0,2}\\s+(?:updates?|news)\\b" +
+    "|\\b(?:nothing|not much)(?:\\s+\\p{L}+)?\\s+(?:changed|to (?:report|add|share)|new(?!\\s+to\\s+(?!(?:report|add|share|tell|say)\\b)))\\b|\\blittle has changed\\b",
+  "iu",
+);
+
 const MONTH = "January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec";
 /** A time counted back from today. */
 const AGO = /\byesterday\b|\b(?:last|earlier this|the other|the past) (?:day|week|month|year|quarter|night|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b[\p{L}\d]+ (?:hours?|days?|weeks?|fortnights?|months?|years?) (?:ago|back)\b/giu;
@@ -109,6 +116,7 @@ export function followUpProblem(d: { subject: string; body: string }, f: FollowU
   if (each.some((s) => theirSide(s).some((w) => !told.has(stem(w))))) return "answered";
   if (ATTACHED.test(text) && !ATTACHED.test(f.news)) return "attached";
   if (wrongDay(text, f)) return "day";
+  if (NOTHING_NEW.test(text) && !NOTHING_NEW.test(f.news)) return "nothing_new";
   // A brand that helps others raise may say so. Its own round is another thing, whatever its cover says.
   const others = ROUND_SIZE.test(facts.cover);
   return !ROUND_SIZE.test(f.news) && each.some((s) => ROUND_SIZE.test(s) && !(others && !/\b(?:we|our|I)\b/i.test(s))) ? "terms" : null;

@@ -2,6 +2,18 @@ import { AggregateField } from "firebase-admin/firestore";
 import { describe, expect, it } from "vitest";
 import { FakeFirestore } from "./fakeFirestore";
 
+it("the fake database lists a collection's documents, and the deleted ones that still have something under them", async () => {
+  const db = new FakeFirestore();
+  db.seed("ideas", "a", { tenantId: "t" });
+  db.seed("ideas", "b", { tenantId: "t" });
+  db.seed("ideas/b/pages", "p1", { tenantId: "t" });
+  db.seed("ideas/gone/pages", "p1", { tenantId: "t" });
+  db.seed("ideas/empty/pages", "p1", { tenantId: "t" });
+  db.seed("ideas_of_others", "x", { tenantId: "t" });
+  await db.collection("ideas/empty/pages").doc("p1").delete();
+  expect((await db.collection("ideas").listDocuments!()).map((d) => d.id).sort()).toEqual(["a", "b", "gone"]);
+});
+
 // The fake's aggregate() reads the field firebase-admin's AggregateField was given. These use the
 // real class, so a firebase-admin release that keeps the field some other way fails here first.
 describe("the fake database's aggregate()", () => {

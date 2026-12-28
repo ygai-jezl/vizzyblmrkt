@@ -109,6 +109,40 @@ export async function storeWorkspaceImage(
   }
 }
 
+/** One brand's folders in this bucket: its pictures by idea, its programmes' pictures, or its brand kit. */
+const BRAND_FOLDER = /^(?:workspace\/|brand\/)?ten_[\w-]+\/$/;
+
+/**
+ * Everything one brand has in a folder of this bucket, whatever made it, for Delete a brand
+ * (src/lib/brands/delete.ts).
+ */
+export interface BrandFolderStore {
+  /** Whether this copy has somewhere to keep files. */
+  ready(): boolean;
+  count(folder: string): Promise<number>;
+  /** Throws when a file couldn't be deleted. */
+  deleteAll(folder: string): Promise<void>;
+}
+
+export const brandFolderStore: BrandFolderStore = {
+  ready: () => Boolean(process.env.EMAIL_ASSET_BUCKET),
+  async count(folder) {
+    const [files] = await brandFolder(folder).getFiles({ prefix: folder });
+    return files.length;
+  },
+  async deleteAll(folder) {
+    await brandFolder(folder).deleteFiles({ prefix: folder });
+  },
+};
+
+/** The bucket, once the folder is one brand's and nobody else's. */
+function brandFolder(folder: string) {
+  if (!BRAND_FOLDER.test(folder)) throw new Error("[assetStore] not one brand's folder");
+  const bucketName = process.env.EMAIL_ASSET_BUCKET;
+  if (!bucketName) throw new Error("[assetStore] no bucket");
+  return getStorage(adminApp()).bucket(bucketName);
+}
+
 export interface WorkspaceAsset {
   bytes: Buffer;
   contentType: string;

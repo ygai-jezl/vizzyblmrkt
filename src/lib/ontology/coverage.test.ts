@@ -39,6 +39,12 @@ const UNRESOLVED: AllowedUnresolved[] = [
     reason: "one send path serves product journeys and waitlist journeys; the caller passes which enrolments it claims",
   },
   {
+    file: "src/lib/tenant/brandDeletion.ts",
+    expr: "under",
+    names: ["campaigns", "workspaces"],
+    reason: "deleting a brand looks under each of its ideas and programmes (RowsPlace.under)",
+  },
+  {
     file: "workers/knowledge-scraper/src/pipeline.ts",
     expr: "ownerCollection(env.ownerKind)",
     names: ["campaigns", "workspaces"],

@@ -43,7 +43,13 @@ export interface BuiltPageStore {
   remove(owner: BuiltPageOwner, draftId: string): Promise<void>;
   /** Delete everything kept for an idea. Throws when something couldn't be. */
   removeAll(owner: BuiltPageOwner): Promise<void>;
+  /** How many drafts are kept for a brand, in all its ideas. */
+  countForBrand(brand: BuiltPageBrand): Promise<number>;
+  /** Delete everything kept for a brand. Throws when something couldn't be. */
+  removeForBrand(brand: BuiltPageBrand): Promise<void>;
 }
+
+export type BuiltPageBrand = Pick<BuiltPageOwner, "region" | "tenantId">;
 
 export interface BuiltPageStores {
   builtPages?: BuiltPageStore;
@@ -75,6 +81,12 @@ export async function emptyFolder(bucket: ReturnType<ReturnType<typeof getStorag
 export function builtPageFolder(owner: Pick<BuiltPageOwner, "tenantId" | "campaignId">): string {
   if (!PART.test(owner.tenantId) || !PART.test(owner.campaignId)) throw new Error("[builtPageStore] bad folder");
   return `p/${owner.tenantId}/${owner.campaignId}/`;
+}
+
+/** The folder everything kept for a brand sits in. */
+export function builtPageBrandFolder({ tenantId }: Pick<BuiltPageOwner, "tenantId">): string {
+  if (!PART.test(tenantId)) throw new Error("[builtPageStore] bad folder");
+  return `p/${tenantId}/`;
 }
 
 /** A draft's name in storage. */
@@ -128,6 +140,13 @@ export function gcsBuiltPageStore(): BuiltPageStore {
     async removeAll(owner) {
       await emptyFolder(bucket(owner.region), builtPageFolder(owner));
     },
+    async countForBrand(brand) {
+      const [files] = await bucket(brand.region).getFiles({ prefix: builtPageBrandFolder(brand) });
+      return files.length;
+    },
+    async removeForBrand(brand) {
+      await bucket(brand.region).deleteFiles({ prefix: builtPageBrandFolder(brand) });
+    },
   };
 }
 
@@ -154,6 +173,16 @@ export function localBuiltPageStore(root: string): BuiltPageStore {
     },
     async removeAll(owner) {
       await fsp.rm(join(root, owner.region, builtPageFolder(owner)), { recursive: true, force: true });
+    },
+    async countForBrand(brand) {
+      const kept = await fsp.readdir(join(root, brand.region, builtPageBrandFolder(brand)), { recursive: true, withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") return [];
+        throw err;
+      });
+      return kept.filter((entry) => entry.isFile()).length;
+    },
+    async removeForBrand(brand) {
+      await fsp.rm(join(root, brand.region, builtPageBrandFolder(brand)), { recursive: true, force: true });
     },
   };
 }

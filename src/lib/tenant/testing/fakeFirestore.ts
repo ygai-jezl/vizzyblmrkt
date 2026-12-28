@@ -315,6 +315,12 @@ class FakeCollection extends FakeQuery implements CollectionLike {
     super(store);
   }
 
+  /** firebase-admin's listDocuments: the documents here, and the deleted ones that still have something under them. */
+  async listDocuments(): Promise<DocRefLike[]> {
+    const under = [...this.owner.cols].filter(([name, docs]) => name.startsWith(`${this.colName}/`) && docs.size > 0).map(([name]) => name.slice(this.colName.length + 1).split("/")[0]!);
+    return [...new Set([...this.store.keys(), ...under])].map((id) => this.doc(id));
+  }
+
   doc(id?: string): DocRefLike {
     const store = this.store;
     const owner = this.owner;

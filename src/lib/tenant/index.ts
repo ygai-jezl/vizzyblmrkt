@@ -158,6 +158,8 @@ export {
 export type { AuditEntry, FieldEraseAudit, LaunchDeletionAudit, LaunchDeletionCounts } from "./audit";
 export { gcsAuditSink } from "./auditSink";
 export type { AuditObjectSink } from "./auditSink";
+export { wholeBrandRows } from "./brandDeletion";
+export type { BrandRows, RowsPlace } from "./brandDeletion";
 export { deleteLaunch } from "./launchDeletion";
 export type { DeleteLaunchResult } from "./launchDeletion";
 export { setLaunchArchived } from "./launchArchive";
@@ -201,6 +203,7 @@ export {
   blankFieldEvents,
   countFieldEvents,
   eraseHistory,
+  eraseBrandHistory,
   repointHistoryPage,
 } from "./ontologyEvents";
 export type {

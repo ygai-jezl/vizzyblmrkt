@@ -31,7 +31,7 @@ export async function tagThread(
 ): Promise<{ parts: string[]; record: LinkTagRecord }> {
   const { copy, parts } = thread;
   const tagger = await taggerFor(ctx, tenant, post, "x", parts, db);
-  if (!tagger || [copy, ...parts].some(hasRunLongerThanAPost)) return { parts, record: {} };
+  if (!tagger || hasRunLongerThanAPost(copy)) return { parts, record: {} };
   const tagged = parts.map((part) => tagger.text(part));
   return { parts: tagged, record: tagged.some((part, i) => part !== parts[i]) ? { linkTag: tagger.code } : {} };
 }

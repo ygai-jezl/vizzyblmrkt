@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -27,6 +29,7 @@ describe("the link tags help switch", { timeout: 30_000 }, () => {
     const { drawerBodyProps } = await load(false);
     expect(drawerBodyProps(null).linkTags).toBe(false);
     expect(drawerBodyProps({ linkTags: true } as never).linkTags).toBe(true);
+    expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("linkTags={isLinkTagsEnabled()}");
   });
 
   it("both pages have their section, in the screen's own words, and neither says a word of it while off", async () => {
@@ -44,7 +47,7 @@ describe("the link tags help switch", { timeout: 30_000 }, () => {
     for (const m of [W.noMatch, W.unnamed, W.unread]) expect(write).toContain(`"${m}"`);
     expect(write).toContain("Link to the page with your sign-up form");
     // A connected app counts by where it is, never by the services it may link to (addressesOf in load.ts).
-    expect(write).toContain("its sign-up link and its endpoints. Allowed link domains don't count,");
+    expect(write).toContain("its sign-up link and its endpoints, when they are on its Allowed link domains. A domain on that list doesn't count by itself,");
     // The pages it connected count while page addresses are on (tagVerify.ts), and are only named then.
     expect(write).toContain("your website, your YouGrow page and your connected apps.");
     for (const on of ["SITES_PAGE_KEYS_ENABLED", "SITES_TAG_VERIFY_ENABLED"]) vi.stubEnv(on, "true");

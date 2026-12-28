@@ -207,7 +207,8 @@ export default function EmailSendingHelp({
             <li>Links in the footer, and links made for one person, such as their referral link, have no tag.</li>
             <li>
               In a journey for your app&apos;s users, a step&apos;s link gets a tag when it is the one on your app&apos;s{" "}
-              <strong>Catalog</strong> tab. A link your app sends for one person goes out as your app sent it.
+              <strong>Catalog</strong> tab and goes to a page of your own. A link your app sends for one person goes out as your
+              app sent it.
             </li>
           </UL>
         </>

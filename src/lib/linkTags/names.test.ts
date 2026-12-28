@@ -53,8 +53,21 @@ describe("a tag YouGrow made", () => {
   it("tells two posts from one content plan apart by the day they went out", async () => {
     const s = seedIn("ten_kiln");
     s.plan("Spring classes");
-    const first = s.post("li_1", { publishedRef: { platform: "linkedin", publishedAt: "2026-11-02T09:01:00.000Z" } });
-    expect(await label(first, s.post("li_2", { scheduledAt: "2026-11-09T09:00:00.000Z" }))).toEqual(["LinkedIn post “Spring classes”, 2 Nov", "LinkedIn post “Spring classes”, 9 Nov"]);
+    // Planned for the 2nd, and out on the 3rd.
+    const first = s.post("li_1", { publishedRef: { platform: "linkedin", publishedAt: "2026-11-03T09:01:00.000Z" } });
+    expect(await label(first, s.post("li_2", { scheduledAt: "2026-11-09T09:00:00.000Z" }))).toEqual(["LinkedIn post “Spring classes”, 3 Nov", "LinkedIn post “Spring classes”, 9 Nov"]);
+  });
+
+  it("names every one of more tags than one read may ask for", async () => {
+    const s = seedIn("ten_kiln");
+    const names = Array.from({ length: 65 }, (_, i) => `Issue ${i + 1}`);
+    const codes = names.map((name, i) => s.newsletter(`nl_${i}`, name));
+    const find = vi.spyOn(TenantCollection.prototype, "find");
+    expect(await label(...codes)).toEqual(names.map((name) => `Newsletter “${name}”`));
+    // Firestore refuses a question about more than 30 values at once.
+    const asked = find.mock.calls.flatMap(([opts]) => (opts?.where ?? []).filter(([, op]) => op === "in").map(([, , values]) => (values as string[]).length));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(Math.max(...asked)).toBeLessThanOrEqual(30);
   });
 
   it("shows a post's first line when its content plan is gone, and a comment as the post it follows", async () => {

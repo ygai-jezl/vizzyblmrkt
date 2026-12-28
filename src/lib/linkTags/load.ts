@@ -23,6 +23,7 @@ import { makeLinkTagger, ownPages, type LinkTagger, type TaggedSend } from "./ta
 /** The ideas a post or an email can name before the rest are left alone. */
 const IDEAS_MAX = 20;
 const IDEA_PATH_RE = /\/waitlist\/([\w-]{1,128})/gi;
+type IdeaPage = "page" | "private";
 /** A read that takes longer than this has stalled. */
 const READ_LIMIT_MS = 5_000;
 
@@ -75,12 +76,13 @@ export function linkTagging(ctx: TenantContext, tenant: Tenant | null | undefine
       [],
     ));
 
-  // Its ideas, by the ids the links name: another brand's reads as nothing here.
-  const ideas = new Map<string, Promise<"page" | "private" | null>>();
+  // Its ideas, by the ids the links name: another brand's reads as nothing here. One we can't read
+  // could be a private list's, so its page counts as private, on the brand's own domain too.
+  const ideas = new Map<string, Promise<IdeaPage | null>>();
   const ideaPage = (id: string) => {
     const known = ideas.get(id);
     if (known) return known;
-    const read = soft("ideas not read, so links to them go out untagged", repos.campaigns.getById(id).then((c) => (c ? (c.linkOnly ? ("private" as const) : ("page" as const)) : null)), null);
+    const read = soft<IdeaPage | null>("ideas not read, so links to them go out untagged", repos.campaigns.getById(id).then((c) => (c ? (c.linkOnly ? "private" : "page") : null)), "private");
     ideas.set(id, read);
     return read;
   };
@@ -90,14 +92,14 @@ export function linkTagging(ctx: TenantContext, tenant: Tenant | null | undefine
       const all = written.filter((w): w is string => typeof w === "string" && /https:/i.test(w)).join("\n");
       if (!all) return null;
       try {
-        const named = [...new Set([...all.matchAll(IDEA_PATH_RE)].map((m) => m[1]!))].slice(0, IDEAS_MAX);
-        const [addresses, ideaPages] = await Promise.all([appAddresses(), Promise.all(named.map(async (id) => [id, await ideaPage(id)] as const))]);
+        const named = [...new Set([...all.matchAll(IDEA_PATH_RE)].map((m) => m[1]!))];
+        const [addresses, ideaPages] = await Promise.all([appAddresses(), Promise.all(named.map(async (id, i) => [id, i < IDEAS_MAX ? await ideaPage(id) : "private"] as const))]);
         const own = ownPages({
           tenantId: ctx.tenantId,
           tenant,
           pages: brandPageAddresses(tenant),
           apps: addresses,
-          ideas: new Map(ideaPages.filter((p): p is readonly [string, "page" | "private"] => p[1] !== null)),
+          ideas: new Map(ideaPages.filter((p): p is readonly [string, IdeaPage] => p[1] !== null)),
           platforms: copyHosts(),
         });
         return orAsWritten(makeLinkTagger(send, own));

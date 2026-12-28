@@ -147,6 +147,19 @@ describe("a post's links are tagged as it leaves", () => {
     expect(db.raw(COLLECTION, id)).not.toHaveProperty("linkTag");
   });
 
+  it("reads nothing more for a post with no link in it", async () => {
+    const reads = async (nodeId: string) => {
+      const before = [db.collectionCalls(PLANS), db.collectionCalls("product_connections")];
+      await due(nodeId, "linkedin", "Book a team day in clay.");
+      await run();
+      return [db.collectionCalls(PLANS) - before[0]!, db.collectionCalls("product_connections") - before[1]!];
+    };
+    const ticked = await reads("n_ticked");
+    seedBrand(false);
+    expect(ticked).toEqual(await reads("n_not"));
+    expect(toLinkedIn()).toHaveLength(2);
+  });
+
   it("leaves someone else's page and a link with a tag, and keeps no code", async () => {
     const body = `Our glazes: https://glazesupply.example/blue and ${CLASSES}?utm_campaign=spring`;
     const id = await due("n_li", "linkedin", body);
@@ -177,6 +190,10 @@ describe("a post's links are tagged as it leaves", () => {
     const maybe = await due("n_maybe", "x", POST);
     await run();
     expect(db.raw(COLLECTION, maybe)).toMatchObject({ publishedRef: { platform: "x_unconfirmed" }, linkTag: code("n_maybe") });
+    vi.mocked(postToLinkedIn).mockResolvedValueOnce({ ok: false, reason: "timeout" });
+    const maybeOnLinkedIn = await due("n_maybe_li", "linkedin", POST);
+    await run();
+    expect(db.raw(COLLECTION, maybeOnLinkedIn)).toMatchObject({ publishedRef: { platform: "linkedin_unconfirmed" }, linkTag: code("n_maybe_li") });
 
     vi.mocked(postToLinkedIn).mockResolvedValueOnce({ ok: false, reason: "li_api_422" });
     const refused = await due("n_refused", "linkedin", POST);

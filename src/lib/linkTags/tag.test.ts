@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bodyToHtml, escapeHtml } from "@/lib/email/emailRender";
+import { bodyToHtml, escapeHtml, htmlToText } from "@/lib/email/emailRender";
 import { isLinkCode, isShownAddressTagged } from "./code";
 import { campaignSlug, codeOf, linkCode, makeLinkTagger, ownPages, type OwnPages } from "./tag";
 
@@ -103,6 +103,7 @@ describe("whose page it is", () => {
     "https://evilharbourkiln.example/classes",
     "https://harbourkiln.example@elsewhere.example/classes",
     "https://ana:clay@harbourkiln.example/classes",
+    "https://:clay@harbourkiln.example/classes",
     "https://elsewhere.example/?next=https://harbourkiln.example/classes",
     "https://elsewhere.example/share?url=https%3A%2F%2Fharbourkiln.example%2Fclasses",
     "https://www.linkedin.com/company/harbour-kiln",
@@ -122,6 +123,8 @@ describe("whose page it is", () => {
     leavesAlone("https://launch.example/embed/cmp_clay");
     leavesAlone("https://launch.example/");
     leavesAlone("https://otherbrand.launch.example/");
+    // An idea's page is on the copy's own address, never on somebody's sub-domain of it.
+    leavesAlone("https://otherbrand.launch.example/waitlist/cmp_clay");
   });
 
   it("knows another brand's page by the brand it names, whatever the address", () => {
@@ -138,6 +141,7 @@ describe("whose page it is", () => {
       "https://launch.example/room/r-abcdefghijklmnopqrstuvwx",
       "https://launch.example/looks/ten_kiln",
       "https://launch.example/embed/cmp_ours",
+      "https://launch.example/oauth/authorize",
       "https://launch.example/report?page=cmp_clay",
       "https://launch.example/invite/abc123",
       "https://launch.example/api/v2/users",
@@ -247,6 +251,8 @@ describe("links left alone on the brand's own site", () => {
     ["one with any utm at all", "https://harbourkiln.example/classes?day=sat&UTM_Term=clay"],
     ["one tagged after the #", "https://harbourkiln.example/#/classes?utm_campaign=poster"],
     ["one tagged for another tool", "https://harbourkiln.example/classes?mtm_campaign=poster"],
+    ["one tagged for a third", "https://harbourkiln.example/classes?pk_campaign=poster"],
+    ["one tagged with semicolons", "https://harbourkiln.example/classes?day=sat;utm_source=poster"],
     ["unsubscribe", "https://harbourkiln.example/unsubscribe?u=abc"],
     ["unsubscribe, as a file", "https://harbourkiln.example/mail/unsubscribe.php"],
     ["opt out", "https://harbourkiln.example/opt_out"],
@@ -279,6 +285,8 @@ describe("links left alone on the brand's own site", () => {
     ["a picture, in capitals", "https://harbourkiln.example/Kiln.JPG"],
     ["a one-time code", "https://harbourkiln.example/start?code=482913"],
     ["somebody's email address", "https://harbourkiln.example/start?email=ana%40example.com"],
+    ["somebody's email address by any name", "https://harbourkiln.example/start?for=ana%40example.com"],
+    ["the same, as an app keeps it after the #", "https://harbourkiln.example/#/start?for=ana@example.com"],
     ["an API address", "https://harbourkiln.example/api/classes"],
     ["a merge tag", "https://harbourkiln.example/hello?n=*%7CFNAME%7C*"],
     ["a token written in percent codes", "https://harbourkiln.example/hello?n=%7B%7Bfirst_name%7D%7D"],
@@ -290,6 +298,36 @@ describe("links left alone on the brand's own site", () => {
     ["part of this page", "#classes"],
     ["nothing", ""],
   ])("%s", (_what, address) => leavesAlone(address));
+
+  it.each([
+    ...["unsubscribe", "unsub", "newsletter/unsubscribe", "optout", "opt-out-of-emails", "opt-in", "double-opt-in", "stop-emails", "remove-me"],
+    ...["cancel-subscription", "subscription/cancel", "subscriptions/manage", "membership/cancel", "manage-notifications", "account/delete", "close-my-account"],
+    ...["preferences", "my-preferences", "subscription-preferences", "preference-center", "settings/email", "settings/notifications", "newsletter-settings", "communications/settings"],
+    ...["confirm", "confirm/8f2k", "confirmation", "verify-email", "verifyemail", "verification/8f2k"],
+    ...["forgot-password", "password/reset", "password-reset", "set-password", "change-password", "resetpassword", "magiclink", "activation"],
+    ...["sign-in/8f2k", "login/8f2k", "invites/8f2k", "invitation/8f2k", "invitations/8f2k", "ref/ana-12", "referral/ana-12", "referrals/ana-12"],
+  ])("a page that acts for one person, wherever it is: /%s", (path) => {
+    for (const address of [`https://harbourkiln.example/${path}`, `https://harbourkiln.example/en/${path}/`, `https://harbourkiln.example/app#/${path}`]) leavesAlone(address);
+  });
+
+  it.each([
+    ["German", ["abmelden", "newsletter/abmelden", "newsletterabmeldung", "newsletter-abbestellen", "anmeldung/bestaetigen", "anmeldung/bestätigen", "e-mail-einstellungen", "passwort-zurücksetzen"]],
+    ["Spanish", ["darse-de-baja", "baja-newsletter", "newsletter-baja", "boletin/baja", "desuscribirse", "cancelar-suscripcion", "cancelar-suscripción", "preferencias", "confirmar", "confirmación", "recuperar-contraseña"]],
+    ["French", ["desabonnement", "désabonnement-newsletter", "se-desabonner", "desinscription", "se-désinscrire", "gérer-mon-abonnement", "confirmer", "mot-de-passe-oublié"]],
+    ["Japanese", ["配信停止", "メール設定", "購読解除", "登録解除", "退会"]],
+    ["Arabic", ["إلغاء-الاشتراك", "الغاء-الاشتراك", "تفضيلات", "تأكيد"]],
+  ])("the same pages, in %s", (_language, paths) => {
+    for (const path of paths) for (const address of [`https://harbourkiln.example/${encodeURI(path)}`, `https://harbourkiln.example/${encodeURI(path)}.html`]) leavesAlone(address);
+  });
+
+  it.each([
+    ...["ref", "refcode", "via", "aff", "rt", "u", "uid", "user", "user_id", "member", "memberId", "subscriber", "subscriber_id", "customer_id", "contactId", "mc_eid"],
+    ...["code", "key", "auth", "sig", "hash", "sid", "jwt", "pin", "pwd"],
+    ...["yg_anything", "email", "user_email", "prefilled_email", "emailAddress", "access_token", "X-Signature", "hmac", "nonce", "client_secret", "password", "passcode", "credentials"],
+    ...["api_key", "accessKey", "session_id", "PHPSESSID", "otp", "totp", "invite_code", "referrer", "referral", "unsubscribe", "opt_out", "magic", "user[id]", "user%5Bid%5D"],
+  ])("a link that names a person or proves who they are, with %s in it", (name) => {
+    for (const address of [`https://harbourkiln.example/start?${name}=8f2k`, `https://harbourkiln.example/start?day=sat&${name}`, `https://harbourkiln.example/#/start?day=sat&${name}=8f2k`]) leavesAlone(address);
+  });
 
   it.each(["{{user.first_name}}", "{{first_name|there}}", "*|FNAME|*", "<b>x</b>", "a b", 'a"b', "a\\b", "a^b", "[[name]]"])("an address holding %s", (token) => {
     for (const address of [`https://harbourkiln.example/hello?n=${token}`, `https://harbourkiln.example/${token}/classes`]) expect(url(address)).toBe(address);
@@ -311,8 +349,16 @@ describe("links left alone on the brand's own site", () => {
   });
 
   it("but a page about inviting people, or settings and subscriptions of other kinds, is a page like any other", () => {
-    for (const page of ["invite", "refer", "settings/billing", "clay-subscriptions", "manage-your-studio"]) expect(url(`https://harbourkiln.example/${page}`)).toBe(`https://harbourkiln.example/${page}?${TAG}`);
-    expect(url("https://harbourkiln.example/refer?class=wheel")).toBe(`https://harbourkiln.example/refer?class=wheel&${TAG}`);
+    for (const page of [
+      ...["invite", "refer", "sign-in", "login", "settings/billing", "clay-subscriptions", "subscriptions/clay-club", "manage-your-studio", "email-marketing", "account", "cancel-or-move-a-class", "options"],
+      // Signing up in German, a place to travel to, and an address kept in letters an older site wrote.
+      ...["anmeldung", "tours/baja-california", "caf%E9"],
+      // Each holds the name of one of those pages inside a longer word: honey, an okapi, a guide to confirming orders in German, "we will confirm" in French.
+      ...["apiary-honey", "tours/okapi", "blog/auftragsbestaetigung-vorlage", "nous-confirmerons"],
+    ]) expect(url(`https://harbourkiln.example/${page}`), page).toBe(`https://harbourkiln.example/${page}?${TAG}`);
+    for (const asked of ["class=wheel", "session=morning", "customer=business", "options=glaze", "q=how+to+email+us", "mc_cid=1a2b3c"]) {
+      expect(url(`https://harbourkiln.example/refer?${asked}`), asked).toBe(`https://harbourkiln.example/refer?${asked}&${TAG}`);
+    }
   });
 });
 
@@ -328,10 +374,19 @@ describe("where the tag goes in an address", () => {
     ["https://harbourkiln.example/#/book?class=2", `https://harbourkiln.example/?${TAG}#/book?class=2`],
     ["HTTPS://HarbourKiln.example/Classes", `HTTPS://HarbourKiln.example/Classes?${TAG}`],
     ["https://harbourkiln.example/caf%C3%A9?q=a%20b", `https://harbourkiln.example/caf%C3%A9?q=a%20b&${TAG}`],
+    ["https://harbourkiln.example/ask?q=Can+I+bring+my+dog?", `https://harbourkiln.example/ask?q=Can+I+bring+my+dog?&${TAG}`],
+    ["https://harbourkiln.example/ask?q=What%20should%20I%20bring?#answers", `https://harbourkiln.example/ask?q=What%20should%20I%20bring?&${TAG}#answers`],
   ])("%s", (before, after) => {
     expect(url(before)).toBe(after);
     expect(url(after)).toBe(after);
     expect(new URL(after).hash).toBe(new URL(before).hash);
+  });
+
+  it.each(["?a=1", "?a=1&b=2", "?a=1&b=2?", "??", "?a", "?a=", "?a=1;b=2", "?a=1&&", "?&", "?a=b?c=d", "?a=b?&", "?q=clay+%26+tea&page=2"])("keeps every value the page was asked with, as it was: %s", (asked) => {
+    const before = `https://harbourkiln.example/ask${asked}`;
+    const after = url(before);
+    expect(after.startsWith(before)).toBe(true);
+    expect([...new URL(after).searchParams]).toEqual([...new URL(before).searchParams, ...new URLSearchParams(TAG)]);
   });
 });
 
@@ -343,6 +398,8 @@ describe("a post's words", () => {
     ["in a sentence", `Book at ${A} before Friday.`, `Book at ${T} before Friday.`],
     ["at the end of one", `Book at ${A}.`, `Book at ${T}.`],
     ["before a comma, a mark and an ellipsis", `${A}, ${A}! ${A}… ${A}...`, `${T}, ${T}! ${T}… ${T}...`],
+    ["before any other mark that ends one", [..."?;:*~$@'"].map((mark) => `Why not ${A}${mark} Yes`).join("\n"), [..."?;:*~$@'"].map((mark) => `Why not ${T}${mark} Yes`).join("\n")],
+    ["with a number in square brackets", `${A}[2] or [${A}[2]]`, `${A}[2]?${TAG} or [${A}[2]?${TAG}]`],
     ["in brackets and quotes", `(${A}) [${A}] "${A}" '${A}' “${A}” <${A}>`, `(${T}) [${T}] "${T}" '${T}' “${T}” <${T}>`],
     ["with its own brackets", `${A}/(beginners) or (${A}/(beginners))`, `${A}/(beginners)?${TAG} or (${A}/(beginners)?${TAG})`],
     ["on lines of their own", `Two ways in:\n${A}\n${A}#kids\n\n#pottery`, `Two ways in:\n${T}\n${A}?${TAG}#kids\n\n#pottery`],
@@ -360,12 +417,17 @@ describe("a post's words", () => {
     `${A}*|FNAME|*`,
     `${A}é`,
     `${A}をご覧ください`,
+    ...["\u0301", "７", "٣", "{", "}", "|x", "\\x", "^x"].map((next) => `${A}${next}`),
     `xhttps://harbourkiln.example/classes`,
     `elsewhere.example/?to=${A}`,
     `http://elsewhere.example/?to=${A}`,
+    // A copy of it that somebody else keeps, on a site without https.
+    `http://elsewhere.example/saved,${A}`,
     `myapp://open?to=${A}`,
     `${A}),next`,
     `${A}(new times`,
+    `${A}[new times`,
+    `${A}/)beginners(`,
     // X takes a long dash as part of the address. Characters nobody sees can be, too.
     `https://harbourkiln.example/2024\u201325`,
     `${A}\u2014book now`,
@@ -395,6 +457,17 @@ describe("an email's HTML", () => {
     expect(html(`<a href='${A}?a=1&amp;b=2#x'>x</a>`)).toBe(`<a href='${A}?a=1&amp;b=2&amp;${HTML_TAG}#x'>x</a>`);
     expect(html(`<a href="${A}?a=1&b=2">x</a>`)).toBe(`<a href="${A}?a=1&b=2&amp;${HTML_TAG}">x</a>`);
     expect(html(`<A HREF = "${A}">x</A><map><area href="${A}"></map>`)).toBe(`<A HREF = "${T}">x</A><map><area href="${T}"></map>`);
+    for (const and of ["&#38;", "&#x26;", "&#X26;"]) expect(html(`<a href="${A}?a=1${and}b=2#x">x</a>`)).toBe(`<a href="${A}?a=1${and}b=2&amp;${HTML_TAG}#x">x</a>`);
+    // Written twice, the first is the one that opens.
+    expect(html(`<a href="${A}" href="https://elsewhere.example/">x</a><a href="https://elsewhere.example/" href="${A}">x</a>`)).toBe(`<a href="${T}" href="https://elsewhere.example/">x</a><a href="https://elsewhere.example/" href="${A}">x</a>`);
+  });
+
+  it.each(["address", "blockquote", "br", "button", "caption", "center", "div", "dd", "dt", "h1", "h3", "hr", "img", "li", "ol", "p", "section", "table", "td", "th", "tr", "ul"])("an address ends with its line, at a <%s>", (name) => {
+    for (const mark of [`<${name}>`, `</${name}>`, `<${name} class="x" />`]) expect(html(`${A}${mark}next to it`)).toBe(`${W}${mark}next to it`);
+  });
+
+  it("reads on past a link that closes twice", () => {
+    expect(html(`</a><p>${A}</p><a href="${A}">${A}</a></a> ${A}`)).toBe(`</a><p>${W}</p><a href="${T}">${A}</a></a> ${W}`);
   });
 
   it("makes an address in the words a link that shows the same words", () => {
@@ -420,6 +493,8 @@ describe("an email's HTML", () => {
     ["Outlook's own copy", `<!--[if mso]><v:rect href="${A}"><a href="${A}">x</a></v:rect><![endif]-->`],
     ["a style", `<style>@import url(${A}); a > b { color: red }</style>`],
     ["a script", `<script>go("${A}")</script>`],
+    ["the document's title", `<title>${A} <a href="${A}">x</a></title>`],
+    ["a box to type in", `<textarea>${A} <a href="${A}">x</a></textarea>`],
     ["an example of code", `<pre>curl ${A}</pre><code>${A}</code>`],
     ["a link marked not to be tracked", `<a href="${A}" mc:disable-tracking>x</a>`],
     ["an address with no quotes", `<a href=${A}?a=1>x</a>`],
@@ -484,6 +559,13 @@ describe("an email's HTML", () => {
     expect(html(`{{ ${A} *| ${A}`)).toBe(`{{ ${W} *| ${W}`);
   });
 
+  it("one with a brace missing takes no link after it along, and what a token falls back to stays whole", () => {
+    expect(html(`<p>Hi {{first_name}, ${A} <a href="${A}">x</a> {{product.name}}</p>`)).toBe(`<p>Hi {{first_name}, ${W} <a href="${T}">x</a> {{product.name}}</p>`);
+    expect(text(`Hi *|FNAME, ${A} *|LNAME|*`)).toBe(`Hi *|FNAME, ${A}?${TAG} *|LNAME|*`);
+    const odd = `{{trait.class|see ${A} or {{trait.day}}`;
+    expect(html(`${odd} ${A}`)).toBe(`${odd} ${W}`);
+  });
+
   it("reads an address as a reader does, past bold, colours and what nobody sees", () => {
     // Part of it in bold, or cut by a tag with nothing in it: the first part alone is another page.
     for (const before of [
@@ -528,6 +610,14 @@ describe("an email's HTML", () => {
       text(body);
       expect(performance.now() - from, body.slice(38, 60)).toBeLessThan(1_000);
     }
+  });
+
+  it("reads the same without formatting when a token on a line of its own comes out empty", () => {
+    const plain = `Hi\n\n{{voice_chat_link}}\n\nBook at ${A}`;
+    const filled = (s: string) => s.replace("{{voice_chat_link}}", "");
+    // A paragraph with nothing in it takes up no room.
+    expect(filled(body(plain))).toBe(`<p>Hi</p>\n<p></p>\n<p>Book at ${W}</p>`);
+    expect(htmlToText(filled(body(plain)))).toBe(htmlToText(bodyToHtml(filled(plain))).replace(A, `${A} (${A}?${TAG})`));
   });
 
   it("stays plain text when it quotes a person's own answer, which can hold line breaks", () => {

@@ -5,6 +5,10 @@ import { insightsTiles } from "./tiles";
 import { liveProductConnections, loadInsightsOverview, loadSignupSources, loadWeeklySignups } from "./overview";
 import { loadEmailInsights } from "./email";
 import { loadJourneyInsights } from "./journeys";
+import { computeBqSignupSources } from "@/lib/analytics/bigquery";
+import { resetInsightsCache } from "./cache";
+
+vi.mock("@/lib/analytics/bigquery", async (original) => ({ ...(await original<typeof import("@/lib/analytics/bigquery")>()), computeBqSignupSources: vi.fn(async () => null) }));
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const NOW = new Date("2026-09-24T12:00:00.000Z");
@@ -103,6 +107,21 @@ describe("Insights loaders (Firestore fallbacks)", () => {
       expect(on.rows.find((r) => r.key === "newsletter")!.label).toBe("Newsletters and emails");
       expect(off).toEqual({ ...on, rows: on.rows.map((r) => (r.key === "newsletter" ? { ...r, label: "Newsletter" } : r)) });
       expect(off).not.toHaveProperty("links");
+    });
+
+    it("comes from BigQuery where that is on, asked for only while the switch is on", async () => {
+      const links = [{ value: "yg-7k2m9qab", count: 2 }];
+      const contentCampaigns = [{ value: "spring-classes", count: 3 }];
+      vi.mocked(computeBqSignupSources).mockImplementation(async (_ctx, { linkCodes }) => ({ classes: [{ value: "linkedin", count: 3 }], contentCampaigns, ...(linkCodes ? { links } : {}) }));
+      for (const on of [true, false]) {
+        resetInsightsCache();
+        vi.stubEnv("LINK_TAGS_ENABLED", on ? "true" : "");
+        const s = await loadSignupSources(ctx, NOW);
+        expect(s).toMatchObject({ basis: "bigquery", total: 3, contentCampaigns });
+        expect(s.links).toEqual(on ? links : undefined);
+        expect(vi.mocked(computeBqSignupSources).mock.lastCall![1]).toMatchObject({ days: 30, linkCodes: on });
+      }
+      resetInsightsCache();
     });
   });
 

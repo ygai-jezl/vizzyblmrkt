@@ -97,6 +97,12 @@ describe.each(["branded", "letter"] as const)("a %s email with its links tagged"
     expect(sent.missing).toEqual(["next_step.url"]);
   });
 
+  it("tags the address the author gave for when there is no next step", () => {
+    const { sent, plain } = both(item(`<p><a href="{{next_step.url|${SITE}}}">Book</a> or go to {{next_step.url|${SITE}}}.</p>`, { format }), values({ nextStep: null }));
+    expect(sent.html).toBe(plain.html.replace(`<a href="${SITE}">Book</a>`, `<a href="${SITE}?${TAG}">Book</a>`).replace(`go to ${SITE}.`, `go to ${made(SITE, `?${TAG}`)}.`));
+    expect(sent.missing).toEqual([]);
+  });
+
   it("never fills in a token that is written inside the next step's fallback", () => {
     const { sent, plain } = both(item(`<p>Go to {{next_step.url|${SITE}/{{user.first_name}}}}.</p>`, { format }), values({ nextStep: null }));
     expect(plain.html).not.toContain("Ana");

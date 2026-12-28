@@ -6,9 +6,10 @@ import { TenantCollection } from "@/lib/tenant/repository";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { translationIdOf } from "@/lib/types/translation";
 import type { DeliveryMode } from "@/lib/types/lifecycle";
+import { WHATS_NEW_ON, whatsNewDraftRow } from "@/lib/whatsNew/testing/drafts";
 import { enrolUser, enrolmentDocId } from "./enrol";
-import { processEnrolment } from "./runner";
-import { contextStub, productContext, publishOnboarding, seedUser, seedWorld, sendStub, system, T0, TENANT_ID } from "./testing/fixtures";
+import { processEnrolment, RunCache } from "./runner";
+import { CONNECTION_ID, contextStub, productContext, publishOnboarding, seedUser, seedWorld, sendStub, STEPS, system, T0, TENANT_ID } from "./testing/fixtures";
 import { enrolWaitlistSignup } from "./waitlist/enrol";
 import { waitlistEnrolmentId } from "./waitlist/ids";
 import { processWaitlistEnrolment } from "./waitlist/runner";
@@ -22,6 +23,7 @@ import { CAMPAIGN_ID, publishWaitlist, seedLaunch, seedSignup, welcomeDraft } fr
 const CLASSES = "https://harbourkiln.example/classes";
 const PAGE = `https://launch.example/waitlist/${CAMPAIGN_ID}`;
 const SOMEONES = "https://launch.example/waitlist/another_brands";
+const AUDIT = "https://app.example.com/audits?new=1";
 const ISO0 = new Date(T0).toISOString();
 
 const tagFor = (campaign: string, code: string) => `utm_source=email&utm_medium=email&utm_campaign=${campaign}&utm_content=${code}`;
@@ -53,12 +55,12 @@ function kiln(db: FakeFirestore, on: boolean): void {
   });
 }
 
-/** An approved French version of an email, with a link in it. */
-function inFrench(db: FakeFirestore, journeyId: string, poolId: string, itemId: string): void {
+/** An approved French version of an email, with a link in it unless it says something else. */
+function inFrench(db: FakeFirestore, journeyId: string, poolId: string, itemId: string, says: object = {}): void {
   for (const name of ["ASSET_TRANSLATIONS_ENABLED", "LANGUAGE_READERS_ENABLED", "CONTENT_LANGUAGE_ENABLED", "AUDIENCE_PERSON_LINKS_ENABLED"]) vi.stubEnv(name, "true");
   db.seed("translations", translationIdOf(journeyId, poolId, itemId, "fr"), {
     tenantId: TENANT_ID, kind: "journey_email", journeyId, poolId, itemId, lang: "fr", from: "en", state: "approved", rev: 1, sourceHash: "h", draft: null,
-    approved: { fields: { subject: "Bienvenue", previewText: null, body: `Bonjour, voyez ${CLASSES}` }, sourceHash: "h", by: "ai", at: ISO0, from: "en", approvedBy: "usr_1", approvedAt: ISO0 },
+    approved: { fields: { subject: "Bienvenue", previewText: null, body: `Bonjour, voyez ${CLASSES}`, ...says }, sourceHash: "h", by: "ai", at: ISO0, from: "en", approvedBy: "usr_1", approvedAt: ISO0 },
     failReason: null, leaseUntil: null, createdAt: ISO0, updatedAt: ISO0,
   });
 }
@@ -69,16 +71,29 @@ interface Opts {
   french?: boolean;
   /** What the product sends about this person as the email is made. */
   live?: Parameters<typeof productContext>[0];
+  /** What the email says instead, with no address on any of the product's steps, and what its French version says. */
+  says?: object;
+  saysInFrench?: object;
+  /** The product's approved What's new section. */
+  whatsNew?: string;
 }
 
 /** A product journey's first email, which lists the person's next steps in the product. */
-async function productEmail({ on = true, mode = "live", french = false, live }: Opts = {}) {
+async function productEmail({ on = true, mode = "live", french = false, live, says, saysInFrench, whatsNew }: Opts = {}) {
   const db = new FakeFirestore();
   seedWorld(db);
   kiln(db, on);
   const user = seedUser(db, "ana", french ? { locale: "fr" } : {});
   const { journey, version } = await publishOnboarding(db, { mode, testUserIds: ["ana"], shadowInbox: "ops@sandbox.test" });
-  if (french) inFrench(db, journey.id, "welcome", "w");
+  if (french) inFrench(db, journey.id, "welcome", "w", saysInFrench);
+  if (says) {
+    const pools = version.pools.map((pool) => (pool.id === "welcome" ? { ...pool, items: pool.items.map((item) => ({ ...item, ...says })) } : pool));
+    db.seed("lifecycle_versions", version.id, { ...db.raw("lifecycle_versions", version.id)!, pools });
+    const app = db.raw("product_connections", CONNECTION_ID) as { catalog: object };
+    db.seed("product_connections", CONNECTION_ID, { ...app, whatsNew: WHATS_NEW_ON, catalog: { ...app.catalog, onboardingSteps: STEPS.map((step) => ({ ...step, url: null })) } });
+    if (whatsNew) db.seed("whats_new_drafts", "wnd_1", { ...whatsNewDraftRow({ id: "wnd_1", tenantId: TENANT_ID, connectionId: CONNECTION_ID, status: "approved", approvedAt: ISO0, approvedBy: "usr_1", markdown: whatsNew }) });
+    live = { steps: STEPS.map(({ id, label }) => ({ id, label, done: false })) };
+  }
   await enrolUser(system, { journey, version, user, source: "trigger", anchorAt: ISO0 }, { db, nowMs: T0 });
   const sends = sendStub();
   let now = T0;
@@ -90,15 +105,16 @@ async function productEmail({ on = true, mode = "live", french = false, live }: 
 }
 
 /** A launch's welcome email. */
-async function launchEmail({ on = true, mode = "live", french = false }: Opts = {}) {
+async function launchEmail({ on = true, mode = "live", french = false, says, saysInFrench }: Opts = {}) {
   const db = new FakeFirestore();
   seedLaunch(db, { waitlistName: "Studio opening", productName: "Harbour Kiln" });
   kiln(db, on);
   const ana = seedSignup(db, "ana", { referralLink: `${PAGE}?ref=ANA12`, ...(french ? { locale: "fr" } : {}) });
   const draft = welcomeDraft();
   draft.pools[0]!.items[0]!.body = `Hi {{first_name}}, you're #{{current_rank}}.\n\nSee ${CLASSES} and ${PAGE}, not ${SOMEONES}.\n\nBring a friend: {{referral_link}}`;
+  Object.assign(draft.pools[0]!.items[0]!, says);
   const { journey, version } = await publishWaitlist(db, { draft, mode, testEmails: ["ana@example.test"], shadowInbox: "ops@sandbox.test" });
-  if (french) inFrench(db, journey.id, "p_email1", "control");
+  if (french) inFrench(db, journey.id, "p_email1", "control", saysInFrench);
   const campaign = (await forTenant(system, db).campaigns.getById(CAMPAIGN_ID))!;
   await enrolWaitlistSignup(system, { journey, version, campaign, signup: ana, source: "trigger" }, { db, nowMs: T0 });
   const sends = sendStub();
@@ -112,7 +128,7 @@ describe("a product journey's email", () => {
   it("goes to the person with the links into the product tagged, and nothing else changed", async () => {
     const plain = words((await productEmail({ on: false })).m);
     const { m, tag } = await productEmail();
-    const steps = ["https://app.example.com/brand", "https://app.example.com/audits?new=1", "https://app.example.com/prompts"];
+    const steps = ["https://app.example.com/brand", AUDIT, "https://app.example.com/prompts"];
     const join = (address: string) => (address.includes("?") ? "&" : "?");
     for (const step of steps) expect(plain.html).toContain(`href="${step}"`);
     expect(words(m)).toEqual({
@@ -124,16 +140,16 @@ describe("a product journey's email", () => {
   });
 
   it("leaves the address the product sent for this one person exactly as it came", async () => {
-    const hers = "https://app.example.com/sign-in/8f2kQ9abc";
-    const live = { steps: [{ id: "create_brand", label: "Add your brand", done: false, url: hers }, { id: "run_audit", label: "Run an audit", done: false, url: "https://app.example.com/audits?new=1" }] };
+    // Nothing in it says whose it is: only the catalog tells it from a page everyone gets.
+    const hers = "https://app.example.com/start/8f2kQ9abc";
+    const live = { steps: [{ id: "create_brand", label: "Add your brand", done: false, url: hers }, { id: "run_audit", label: "Run an audit", done: false, url: AUDIT }] };
     const plain = words((await productEmail({ on: false, live })).m);
     const { m, tag } = await productEmail({ live });
     expect(plain.html).toContain(`href="${hers}"`);
-    const audit = "https://app.example.com/audits?new=1";
     expect(words(m)).toEqual({
       subject: plain.subject,
-      html: plain.html.replaceAll(`href="${audit}"`, `href="${audit}&amp;${inHtml(tag)}"`),
-      text: plain.text!.replaceAll(`(${audit})`, `(${audit}&${tag})`),
+      html: plain.html.replaceAll(`href="${AUDIT}"`, `href="${AUDIT}&amp;${inHtml(tag)}"`),
+      text: plain.text!.replaceAll(`(${AUDIT})`, `(${AUDIT}&${tag})`),
     });
   });
 
@@ -163,6 +179,54 @@ describe("a launch's welcome email", () => {
     const { m, tag } = await launchEmail({ french: true });
     expect(m.subject).toBe("Bienvenue");
     expect(m.html).toContain(`Bonjour, voyez ${made(CLASSES, tag)}`);
+  });
+});
+
+describe("the only link in a product journey's email is tagged", () => {
+  const none = { body: "<p>Come and see us.</p>" };
+  const layout = { blocks: [{ id: "b1", kind: "button", label: "Book", href: CLASSES }, { id: "f1", kind: "footer" }] };
+  it.each<[string, Opts]>([
+    ["in its words", { says: { body: `<p><a href="${CLASSES}">Book</a></p>` } }],
+    ["in its layout", { says: { body: "", layout } }],
+    ["in the version the reader gets", { says: none, french: true }],
+    ["in the brand's own version, sent because the translation has nothing to put in a token", { says: { body: `<p><a href="${CLASSES}">Book</a></p>` }, french: true, saysInFrench: { body: "Bonjour {{trait.nothing}}" } }],
+  ])("%s", async (_where, opts) => {
+    const { m, tag } = await productEmail(opts);
+    expect(m.html).toContain(`href="${CLASSES}?${inHtml(tag)}"`);
+  });
+
+  it.each<[string, NonNullable<Opts["live"]>]>([
+    ["on a later step of its checklist", { steps: [{ id: "create_brand", label: "Add your brand", done: false }, { id: "run_audit", label: "Run an audit", done: false, url: AUDIT }] }],
+    ["on the next step its app names", { steps: [{ id: "create_brand", label: "Add your brand", done: true }], nextStep: { id: "run_audit", label: "Run an audit", url: AUDIT } }],
+  ])("%s", async (_where, live) => {
+    const { m, tag } = await productEmail({ live });
+    expect(m.html).toContain(`href="${AUDIT}&amp;${inHtml(tag)}"`);
+  });
+
+  it("in What's new", async () => {
+    for (const name of ["NEWSLETTER_WHATS_NEW_ENABLED", "LIFECYCLE_WHATS_NEW_BLOCK_ENABLED"]) vi.stubEnv(name, "true");
+    const { m, tag } = await productEmail({ says: { body: "<p>Hello</p>{{block.whats_new}}" }, whatsNew: `## What's new\n\n- [New classes](${CLASSES})` });
+    expect(m.html).toContain(`href="${CLASSES}?${inHtml(tag)}"`);
+  });
+});
+
+it("what the tags need to know about a brand is read once for a whole run", async () => {
+  const db = new FakeFirestore();
+  seedWorld(db);
+  kiln(db, true);
+  const run = new RunCache(system, db);
+  const first = await run.linkTags();
+  expect(first).not.toBeNull();
+  expect(await run.linkTags()).toBe(first);
+});
+
+describe("the only link in a launch's email is tagged", () => {
+  it.each<[string, Opts]>([
+    ["in the version the reader gets", { says: { body: "Come and see us." }, french: true }],
+    ["in the launch's own version, sent because the translation's subject comes out empty", { french: true, saysInFrench: { subject: "{{last_name}}", body: "Bonjour" } }],
+  ])("%s", async (_where, opts) => {
+    const { m, tag } = await launchEmail(opts);
+    expect(m.html).toContain(made(CLASSES, tag));
   });
 });
 

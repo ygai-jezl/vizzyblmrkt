@@ -105,9 +105,35 @@ describe("linkTagging", () => {
     expect(await tagged("https://launch.example/waitlist/cmp_other")).toBe(false);
   });
 
+  it("knows both of the copy's addresses when its emails link somewhere else, as a test copy's do", async () => {
+    vi.stubEnv("EMAIL_LINK_ORIGIN", "https://test-copy.example");
+    for (const host of ["launch.example", "test-copy.example"]) {
+      expect(await tagged(`https://${host}/waitlist/cmp_clay`), host).toBe(true);
+      expect(await tagged(`https://${host}/waitlist/cmp_other`), host).toBe(false);
+    }
+  });
+
   it("knows its own YouGrow pages by their idea, and not another brand's, a deleted one's or a private list's", async () => {
     expect(await tagged("https://launch.example/waitlist/cmp_clay?t=ten_kiln")).toBe(true);
     for (const other of ["cmp_other", "cmp_other?t=ten_other", "cmp_gone", "ul-updates"]) expect(await tagged(`https://launch.example/waitlist/${other}`), other).toBe(false);
+  });
+
+  it("leaves a page on the brand's own domain alone when it can't tell whether it is a private list's", async () => {
+    const page = "https://harbourkiln.example/waitlist/ul-updates";
+    expect(await tagged(page)).toBe(false);
+    // A page of its own that only happens to be kept there.
+    expect(await tagged("https://harbourkiln.example/waitlist/spring")).toBe(true);
+    // Its idea can't be read.
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    reads.getById.mockRejectedValueOnce(new Error("unavailable"));
+    expect(await tagged(page)).toBe(false);
+    // More ideas are named than are looked up.
+    const many = Array.from({ length: 20 }, (_, i) => `https://harbourkiln.example/waitlist/cmp_${i}`);
+    reads.getById.mockClear();
+    const tagger = (await linkTagging(ctx, kiln(), db)!.tagger(SEND, [...many, page]))!;
+    expect(reads.getById).toHaveBeenCalledTimes(20);
+    expect(tagger.text(page)).toBe(page);
+    expect(tagger.text(many[19]!)).not.toBe(many[19]);
   });
 
   it("reads a brand's apps and ideas once for a run of sends", async () => {

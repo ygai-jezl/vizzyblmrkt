@@ -905,8 +905,9 @@ export default function WriteAndScheduleHelp({
             </li>
             <li>
               A connected app counts by the web addresses on its <strong>Settings</strong> tab, in{" "}
-              <Open href="/admin/products">Products</Open>: its sign-up link and its endpoints. <strong>Allowed link domains</strong>{" "}
-              don&apos;t count, because one can be a service you use, where the other pages are somebody else&apos;s.
+              <Open href="/admin/products">Products</Open>: its sign-up link and its endpoints, when they are on its{" "}
+              <strong>Allowed link domains</strong>. A domain on that list doesn&apos;t count by itself, because it can be a service
+              you use, where the other pages are somebody else&apos;s.
             </li>
             <li>
               A shortened link gets no tag, and nor does a link to a file, such as a PDF. The same goes for your page on a site we

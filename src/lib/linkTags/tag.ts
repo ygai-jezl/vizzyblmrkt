@@ -56,13 +56,7 @@ const SLUG_ENCODED_MAX = 150;
  * merge tags are dropped first: a subject can hold a person's name.
  */
 export function campaignSlug(title: string, fallback: string): string {
-  const words = title
-    .replace(/\{\{[\s\S]*?\}\}|\*\|[\s\S]*?\|\*/g, " ")
-    .replace(/['’‘]/g, "")
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[\u0300-\u036f]/g, "")
-    .normalize("NFC")
+  const words = folded(title.replace(/\{\{[\s\S]*?\}\}|\*\|[\s\S]*?\|\*/g, " ").replace(/['’‘]/g, ""))
     .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean);
   let slug = "";
@@ -79,6 +73,8 @@ export function campaignSlug(title: string, fallback: string): string {
   return slug || fallback;
 }
 const fits = (s: string) => [...s].length <= SLUG_MAX && encodeURIComponent(s).length <= SLUG_ENCODED_MAX;
+/** Lower case, with Latin accents folded. Letters of any script are kept. */
+const folded = (s: string) => s.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").normalize("NFC");
 
 /** The words Insights and the Page card read as LinkedIn, X, a newsletter and an email. X is x.com: a plain x reads as nothing. */
 const WHERE = {
@@ -184,14 +180,49 @@ const BROKEN_PERCENT_RE = /%(?![0-9a-f]{2})/i;
 const TOKEN_RE = /%7b|%7d|(?:\*|%2a)%7c|%7c(?:\*|%2a)|\[\[|\]\]/i;
 const ADDRESS_MAX = 2_000;
 
-/** Pages that act on one person's choice or account, wherever they are on the site. */
-const ACTS_FOR_ONE_RE =
-  /^(?:api|(?:[a-z]+-)?(?:unsub(?:scribe)?|opt-?out)(?:-[a-z-]+)?|(?:[a-z]+-)?preferences|preference-cent(?:er|re)|(?:email|notification|communication)s?-settings|manage-(?:email|notification|subscription)s?|(?:confirm|verify|confirmation|verification)(?:-[a-z-]+)?|(?:confirm|verify)email|(?:reset|set|forgot)-?password|password-reset|magic-?link|activat(?:e|ion))$/;
-/** Followed by who it is for. On its own it is a page about inviting or referring people. */
-const MADE_FOR_ONE_RE = /^(?:invites?|invitations?|ref|refer|referrals?)$/;
+/**
+ * Pages that act on one person's choice or account, wherever they are on the site. Compared with each
+ * part of the path, and with two beside each other, so /subscription/cancel is read as
+ * /cancel-subscription is.
+ */
+const ACTS_FOR_ONE_RE = new RegExp(
+  `^(?:${[
+    "api",
+    "(?:[a-z]+-)?(?:unsub(?:scribe)?|opt-?(?:in|out))(?:-[a-z-]+)?",
+    "(?:stop|cancel|pause|manage)-(?:email|newsletter|notification|subscription|membership)s?",
+    "remove-me|(?:delete|close|cancel)-(?:my-)?account",
+    "(?:[a-z]+-)?preferences|preference-cent(?:er|re)|(?:email|newsletter|notification|communication|subscription)s?-settings",
+    "(?:confirm|verify|confirmation|verification)(?:-[a-z-]+)?|(?:confirm|verify)email",
+    "(?:reset|set|forgot|change)-?password|password-?reset|magic-?link|activat(?:e|ion)",
+  ].join("|")})$`,
+);
+/**
+ * The same pages by the names they have in the other languages our own words come in, accents folded.
+ * No list knows every language. A link one of these misses gets a tag, which such a page passes over.
+ */
+const ACTS_FOR_ONE_ELSEWHERE_RE = new RegExp(
+  `(?:^|-)(?:${[
+    // German. A compound is one word: /newsletterabmeldung.
+    "[a-z]*(?:abmeld|abbestell)(?:en|ung)|bestae?tig(?:en|ung)|(?:e-?mail|newsletter)-?einstellungen|passwort-(?:vergessen|zurue?cksetzen)",
+    // Spanish. Not "baja" on its own, which is also a place people travel to.
+    "dar(?:se|me)?-de-baja|baja-(?:newsletter|boletin|suscripcion)|(?:newsletter|boletin)-baja|desuscribir(?:se|me)?|(?:cancelar|anular)-(?:la-)?suscripcion|preferencias|confirmar|confirmacion|(?:recuperar|restablecer)-contrasena",
+    // French
+    "desabonnement|(?:se-|me-)?desabonner|desinscription|(?:se-|me-)?desinscrire|gerer-(?:mon-)?abonnement|confirmer|mot-de-passe-oublie",
+    // Japanese
+    "配信(?:停止|解除|設定)|購読(?:停止|解除)|登録解除|退会|メール(?:設定|確認)",
+    // Arabic
+    "[اإ]لغاء-الاشتراك|(?:ال)?تفضيلات|ت[اأ]كيد",
+  ].join("|")})(?:-|$)`,
+);
+/** Followed by who it is for. On its own it is a page about inviting or referring people, or where anyone signs in. */
+const MADE_FOR_ONE_RE = /^(?:invites?|invitations?|ref|refer|referrals?|sign-?in|log-?in)$/;
 /** Names a person, or proves who they are, as each one YouGrow adds does (yg_…). Compared in lower case, with no punctuation. */
-const PERSONAL_PARAMS = new Set(["ref", "refcode", "via", "aff", "rt", "u", "uid", "user", "userid", "member", "memberid", "email", "code", "key", "auth", "sig", "hash", "sid", "jwt"]);
-const PERSONAL_PARAM_RE = /^yg|token|signature|hmac|nonce|secret|password|passcode|credential|apikey|accesskey|sessionid|sessid|otp$|invit|referr|referral|unsub|optout|magic/;
+const PERSONAL_PARAMS = new Set(
+  "ref refcode via aff rt u uid user userid member memberid subscriber subscriberid customerid contactid mceid code key auth sig hash sid jwt pin pwd".split(" "),
+);
+const PERSONAL_PARAM_RE = /^yg|email|token|signature|hmac|nonce|secret|password|passcode|credential|apikey|accesskey|sessionid|sessid|otp$|invit|referr|unsub|optout|magic/;
+/** Somebody's email address, whatever its name. */
+const EMAIL_VALUE_RE = /=[^=&#@]+(?:@|%40)[^=&#@]+\.[a-z]{2,}/i;
 /** A signed token, whatever its name. */
 const SIGNED_VALUE_RE = /[=/]eyJ[\w-]+\.[\w-]+\.[\w-]*/;
 /** Files: nothing on one counts a visit, and the servers that keep them are the ones that sign their links. */
@@ -207,14 +238,30 @@ function holdsLongCode(query: string): boolean {
   return (query.match(/[a-z0-9]{16,}/gi) ?? []).some((run) => /\d/.test(run) && /[a-z]/i.test(run));
 }
 
+/** The parts of a path as a person reads them, with hyphens between words and without a file's ending. */
+function pathWords(path: string): string[] {
+  let read = path;
+  try {
+    read = decodeURIComponent(path);
+  } catch {
+    // Bytes that aren't a letter in the way addresses write them: compared as they are.
+  }
+  return folded(read).replace(/[_ ]/g, "-").split("/").map((part) => part.replace(/\.[a-z0-9]+$/, "")).filter(Boolean);
+}
+
 function isForOnePerson(url: URL): boolean {
   // An app can keep its own path and query after the #.
   const route = /^#!?(\/[^?]*)(\?.*)?$/.exec(url.hash);
   for (const path of [url.pathname, route?.[1] ?? ""]) {
-    const parts = path.toLowerCase().replace(/_/g, "-").split("/").filter(Boolean);
-    if (parts.some((p, i) => ACTS_FOR_ONE_RE.test(p.replace(/\.[a-z0-9]+$/, "")) || (MADE_FOR_ONE_RE.test(p) && i < parts.length - 1))) return true;
+    const parts = pathWords(path);
+    for (const [i, part] of parts.entries()) {
+      const next = parts[i + 1];
+      if (next && MADE_FOR_ONE_RE.test(part)) return true;
+      const said = next ? [part, `${part}-${next}`, `${next}-${part}`] : [part];
+      if (said.some((words) => ACTS_FOR_ONE_RE.test(words) || ACTS_FOR_ONE_ELSEWHERE_RE.test(words))) return true;
+    }
   }
-  if (SIGNED_VALUE_RE.test(url.href) || holdsLongCode(url.search)) return true;
+  if (SIGNED_VALUE_RE.test(url.href) || EMAIL_VALUE_RE.test(url.search + url.hash) || holdsLongCode(url.search)) return true;
   // A query's names, and the ones after a # (#access_token=…).
   for (const [query, name] of [[url.search, /[?&;]([^?&;=]*)/g], [url.hash, /[#?&;]([^#?&;=]*)=/g]] as const) {
     for (const m of query.matchAll(name)) {
@@ -272,8 +319,10 @@ export function makeLinkTagger(send: TaggedSend, own: OwnPages): LinkTagger {
     }
     if (url.username || url.password || FILE_RE.test(url.pathname) || isForOnePerson(url) || !isOwnPage(url, own)) return null;
     const head = address.split("#", 1)[0]!;
-    // An address that is only a host gets its slash, which every reader of links understands.
-    const join = head.includes("?") ? (/[?&]$/.test(head) ? "" : "&") : url.pathname === "/" && !head.endsWith("/") ? "/?" : "?";
+    // The first ? starts the query, and any after it is part of a value: ?q=can+I+bring+my+dog? is a
+    // whole question. An address that is only a host gets its slash, which every reader of links understands.
+    const asked = head.indexOf("?");
+    const join = asked >= 0 ? (asked === head.length - 1 || head.endsWith("&") ? "" : "&") : url.pathname === "/" && !head.endsWith("/") ? "/?" : "?";
     return { at: head.length, add: join + query };
   };
 
@@ -363,9 +412,12 @@ function blankTokens(source: string): string {
     for (let at = out.indexOf(open); at >= 0; at = out.indexOf(open, last)) {
       const end = out.indexOf(close, at + open.length);
       if (end < 0) break;
-      read += out.slice(last, at);
+      // One with a brace missing ({{first_name}) is words, and takes nothing after it along. What a
+      // token falls back to can hold braces of its own.
+      const from = /^\{\{[^{}]*\|/.test(out.slice(at, end)) ? at : out.lastIndexOf(open, end - 1);
+      read += out.slice(last, from);
       last = end + close.length;
-      read += "\ufffd".repeat(last - at);
+      read += "\ufffd".repeat(last - from);
     }
     out = read + out.slice(last);
   }

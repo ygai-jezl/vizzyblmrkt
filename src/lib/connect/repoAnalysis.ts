@@ -5,8 +5,8 @@ import { TenantIsolationError } from "@/lib/tenant/errors";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { validateIngestUrl } from "@/lib/knowledge/url";
-import { ConnectionCatalogSchema, type ConnectionCatalog, type ProductConnection } from "@/lib/types/productConnection";
-import type { AnalysisRepo, RepoAnalysis } from "@/lib/types/repoAnalysis";
+import { BUILT_WITH_PLATFORMS, ConnectionCatalogSchema, type ConnectionCatalog, type ProductConnection } from "@/lib/types/productConnection";
+import { isProposal, type AnalysisRepo, type RepoAnalysis } from "@/lib/types/repoAnalysis";
 import { ProductMapSchema, toCatalogId, type ProductMap } from "./productMapSchema";
 import { zodReason } from "./protocol";
 import { recordCatalogRevision } from "./catalogHistory";
@@ -33,7 +33,7 @@ const fail = (status: number, error: string, detail?: unknown): Result<never> =>
 export const MAX_REPOS = 3;
 /** Beta cap per account per UTC day (each run is a few hundred thousand model tokens). */
 export const ANALYSES_PER_DAY = 10;
-/** Maps Base44's AI may propose for a brand in a day, apart from ANALYSES_PER_DAY (Work task 34). */
+/** Maps a builder's AI may propose for a brand in a day, all builders together, apart from ANALYSES_PER_DAY (Work task 34). */
 export const PROPOSALS_PER_DAY = 5;
 /** How long a map learned from code waits for review before a proposal may take its place on the tab. */
 export const CODE_MAP_REVIEW_DAYS = 14;
@@ -41,11 +41,11 @@ export const CODE_MAP_REVIEW_DAYS = 14;
 const TODAY_WINDOW = ANALYSES_PER_DAY + 4 * PROPOSALS_PER_DAY;
 
 /** A run learning from code: queued or running, for a day at most (a Job that died leaves its run "running"). */
-const isLearning = (a: RepoAnalysis, nowMs: number) => a.source !== "base44" && (a.status === "queued" || a.status === "running") && nowMs - Date.parse(a.createdAt) < 86_400_000;
+const isLearning = (a: RepoAnalysis, nowMs: number) => !isProposal(a) && (a.status === "queued" || a.status === "running") && nowMs - Date.parse(a.createdAt) < 86_400_000;
 
-/** A product's newest 10 proposals, read on their own (equality only, so no composite index). */
+/** A product's newest 10 proposals, whichever builder's AI made them, read on their own (equality filters only, so no composite index). */
 const productProposals = (repo: ReturnType<typeof forTenant>, connectionId: string) =>
-  repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["source", "==", "base44"]], limit: 10 });
+  repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["source", "in", [...BUILT_WITH_PLATFORMS]]], limit: 10 });
 
 /**
  * A product's runs: up to 20 by connection, and one more to tell whether that is all of them. Past 20 it is any 21, as
@@ -152,19 +152,19 @@ export async function startRepoAnalysis(
   // only, so no composite index.
   const again =
     isAiCreditsEnabled() &&
-    // A map Base44's AI proposed is no learn from the repo, so it never makes the next one cost. A replaced
+    // A map an AI proposed is no learn from the repo, so it never makes the next one cost. A replaced
     // proposal is no longer done, so only the ones a person accepted stay among these.
-    (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["status", "==", "done"]], limit: 20 })).some((a) => a.source !== "base44");
+    (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["status", "==", "done"]], limit: 20 })).some((a) => !isProposal(a));
   // Learning again, per brand (AI_CREDITS_ENABLED only, decision 34): a product's first learn always runs.
   if (again && !(await brandCanUseCostly(ctx, "repo_rerun", (id) => getTenantById(id, deps.db)))) return fail(403, "repo_learn_not_included");
 
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const dayStart = new Date(Math.floor(nowMs / 86_400_000) * 86_400_000).toISOString();
-  // Today's runs, past the maps Base44's AI proposed (their own cap: at most PROPOSALS_PER_DAY, one id each), so the
+  // Today's runs, past the maps an AI proposed (their own cap: at most PROPOSALS_PER_DAY, one id each), so the
   // window holds them all, with room to spare.
   const today = await repo.repoAnalyses.find({ where: [["createdAt", ">=", dayStart]], limit: TODAY_WINDOW });
-  const recent = today.filter((a) => a.source !== "base44");
+  const recent = today.filter((a) => !isProposal(a));
   if (recent.length >= ANALYSES_PER_DAY) return fail(429, "analysis_daily_cap");
   if (recent.some((a) => a.connectionId === connectionId && (a.status === "queued" || a.status === "running"))) {
     return fail(409, "analysis_in_progress");
@@ -197,12 +197,12 @@ export async function startRepoAnalysis(
     await repo.repoAnalyses.update(id, { status: "failed", error, finishedAt: now });
     return fail(503, error);
   }
-  // A proposal from Base44's AI kept while this was checked would be newer than this run and hide it on the tab:
+  // A proposal kept while this was checked would be newer than this run and hide it on the tab:
   // this run goes first, and that proposal is replaced, unless a person accepted from it. Soft: never fails the start.
   if (isBase44McpEnabled()) {
     try {
       for (const a of await productProposals(repo, connectionId)) {
-        if (a.source !== "base44" || a.createdAt < analysis.createdAt) continue;
+        if (a.createdAt < analysis.createdAt) continue;
         await repo.repoAnalyses.claim(a.id, (cur) => (cur.status === "done" && !cur.acceptedAt ? { status: "failed", error: "superseded", finishedAt: analysis.createdAt } : null));
       }
     } catch (e) {
@@ -219,7 +219,7 @@ export async function startRepoAnalysis(
   return { ok: true, value: { analysis } };
 }
 
-/** A step or a fact as Base44's AI proposes it (src/lib/sites/mcp/connect.ts, propose_catalog). */
+/** A step or a fact as a builder's AI proposes it (src/lib/sites/mcp/connect.ts, propose_catalog). */
 export interface ProposedStep {
   id: string;
   label: string;
@@ -279,7 +279,7 @@ export async function proposeProductMap(
   // that may wait for review.
   const learning = (a: RepoAnalysis) => isLearning(a, nowMs);
   if (rows.some(learning)) return fail(409, "analysis_in_progress");
-  const newestCode = rows.find((a) => a.source !== "base44");
+  const newestCode = rows.find((a) => !isProposal(a));
   if (newestCode) {
     // A map with something to review waits for a person; one that found nothing never holds a proposal back.
     const found = (map: ProductMap | null) => (map ? map.onboardingSteps.length + map.events.length + map.traits.length + map.facts.length + map.glossary.length : 0);
@@ -330,8 +330,8 @@ export async function proposeProductMap(
   // earlier day go, so a product keeps only today's few (they count toward the cap). One a person accepted stays, as
   // the record of what they kept: each is read again where it is written, so one accepted in the meantime is never
   // replaced or deleted. The proposal is already kept, so tidying never turns into a failure the AI would retry.
-  const waits = (a: RepoAnalysis) => a.source === "base44" && a.status === "done" && !a.acceptedAt;
-  const replacedOn = (a: RepoAnalysis) => a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt && (a.finishedAt ?? a.createdAt) < dayStart;
+  const waits = (a: RepoAnalysis) => isProposal(a) && a.status === "done" && !a.acceptedAt;
+  const replacedOn = (a: RepoAnalysis) => isProposal(a) && a.status === "failed" && a.error === "superseded" && !a.acceptedAt && (a.finishedAt ?? a.createdAt) < dayStart;
   let replaced = 0;
   try {
     for (const a of rows.filter(waits)) {
@@ -368,17 +368,17 @@ export async function listRepoAnalyses(
   // Past 20 runs, proposals (and, when there are some, the last day) are read on their own only while
   // BASE44_MCP_ENABLED is on, so nothing more is read otherwise.
   const rows = (await connectionRuns(forTenant(ctx, db), connectionId, nowMs, isBase44McpEnabled() ? "list" : "off"))
-    .filter((a) => !(a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt))
+    .filter((a) => !(isProposal(a) && a.status === "failed" && a.error === "superseded" && !a.acceptedAt))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // The newest learn from the repo, while it still runs, comes before any proposal, whatever its time says, so the
   // tab follows it. Only the newest: an older one never rises above a newer run learned from code.
-  const newestCode = rows.find((a) => a.source !== "base44");
+  const newestCode = rows.find((a) => !isProposal(a));
   if (newestCode && isLearning(newestCode, nowMs)) {
     rows.splice(rows.indexOf(newestCode), 1);
     rows.unshift(newestCode);
   }
   const shown = rows.slice(0, 5);
-  // A day of proposals from Base44's AI never hides the repos the last learn read, which a run again starts from.
+  // A day of proposals never hides the repos the last learn read, which a run again starts from.
   const lastRepoRun = rows.find((a) => a.repos.length > 0);
   if (lastRepoRun && !shown.includes(lastRepoRun)) shown.push(lastRepoRun);
   return shown.map((a) => ({ ...a, map: readMap(a) }));
@@ -386,11 +386,11 @@ export async function listRepoAnalyses(
 
 /**
  * Whether other features may use a run's map (search, strategy, the Raise pack, the integration
- * guide, Vizzy): only one learned from code. A proposal from Base44's AI is only for the person
+ * guide, Vizzy): only one learned from code. A proposal from a builder's AI is only for the person
  * reviewing it on Learn from repo; what they keep reaches the others through the catalog, so text
- * from a Base44 workspace never does.
+ * from a builder's workspace never does.
  */
-export const mapIsUsable = (a: Pick<RepoAnalysis, "source">): boolean => a.source !== "base44";
+export const mapIsUsable = (a: Pick<RepoAnalysis, "source">): boolean => !isProposal(a);
 
 /** The newest finished run whose map other features may use (mapIsUsable), with its map read; null when there is none. */
 export async function latestUsableMap(ctx: TenantContext, connectionId: string, db?: FirestoreLike): Promise<RepoAnalysis | null> {
@@ -540,16 +540,16 @@ export async function acceptProductMap(
   const accepted = { steps: steps.length, events: events.length, traits: traits.length, facts: facts.length, glossary: glossary.length, entityKinds: entityKinds.length };
   // Read again in the write: a replaced proposal a person accepts from is a kept record again, listed on the tab,
   // even one replaced while they pressed Add. One tidied away meanwhile needs nothing: the catalog has what they kept.
-  const base44 = analysis.source === "base44";
+  const proposal = isProposal(analysis);
   await repo.repoAnalyses.claim(analysisId, (cur) => ({
     acceptedAt: nowIso,
     acceptedBy: ctx.email ?? ctx.userId ?? null,
     accepted,
-    ...(cur.source === "base44" && cur.status === "failed" ? { status: "done" as const, error: null } : {}),
+    ...(isProposal(cur) && cur.status === "failed" ? { status: "done" as const, error: null } : {}),
   }));
   // Accepted into the catalog by this person, with how many items (agent record). A proposal from
-  // Base44's AI was never Vizzy's research, so it closes no draft of a run learned from code.
+  // a builder's AI was never Vizzy's research, so it closes no draft of a run learned from code.
   const kept = Object.values(accepted).reduce((n, v) => n + v, 0);
-  if (!base44) await closeDraft(ctx, { kind: "repo_map", ref: connectionId }, { to: "acted", by: memberOf(ctx), result: { kept } }, { db: deps.db, nowMs: deps.nowMs });
+  if (!proposal) await closeDraft(ctx, { kind: "repo_map", ref: connectionId }, { to: "acted", by: memberOf(ctx), result: { kept } }, { db: deps.db, nowMs: deps.nowMs });
   return { ok: true, value: { catalog: saved.catalog, linkDomains: saved.linkDomains, accepted } };
 }

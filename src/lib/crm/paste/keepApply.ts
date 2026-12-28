@@ -552,10 +552,10 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         console.warn(`[paste] messages didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
       );
       // Their data room link keeps opening, and Ask the room, their questions and what they opened go
-      // with it, whatever any switch says; if the person was erased meanwhile, they go too.
-      await twice(() => movePersonRoom(ctx, { from: liId, to: f.personId, eraseIfNobody: true }, { db: deps.db })).catch((err) =>
-        console.warn(`[paste] their data room link didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
-      );
+      // with it, whatever any switch says; if the person was erased meanwhile, they go too. A second
+      // failure stops the add with the card open: nothing else would find what is left under the old
+      // id, and a press again takes it along.
+      await twice(() => movePersonRoom(ctx, { from: liId, to: f.personId, eraseIfNobody: true }, { db: deps.db }));
       await followInPastedLists(ctx, liId, f.personId, { db: deps.db }).catch(() => 0);
       await refileHistory(ctx, liId, f.personId, deps.db);
     }

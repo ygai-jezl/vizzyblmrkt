@@ -67,6 +67,20 @@ export async function repointRoomLink(hash: string, tenantId: string, personId: 
   if (row.personId !== personId) await ref.update({ personId });
 }
 
+/**
+ * Every row of one brand's that names a person, gone: their erase, for a row the room no longer
+ * names (a write that failed, or one made as the erase ran). Equality only, so no composite index.
+ */
+export async function deleteRoomLinksOf(tenantId: string, personId: string, db: FirestoreLike = defaultDb()): Promise<void> {
+  if (!tenantId || !personId) return;
+  const PAGE = 200;
+  for (;;) {
+    const snap = await db.collection(COLLECTION).where("tenantId", "==", tenantId).where("personId", "==", personId).limit(PAGE).get();
+    await Promise.all(snap.docs.map((d) => db.collection(COLLECTION).doc(d.id).delete()));
+    if (snap.docs.length < PAGE) return;
+  }
+}
+
 /** Stop a link routing. Only the owning brand may delete it; an unknown hash is already gone. */
 export async function deleteRoomLink(hash: string, tenantId: string, db: FirestoreLike = defaultDb()): Promise<void> {
   if (!HASH.test(hash)) return;

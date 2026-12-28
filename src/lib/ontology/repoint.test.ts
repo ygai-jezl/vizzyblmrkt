@@ -740,6 +740,34 @@ describe("processPersonRepointJob and an investor's data room link", () => {
     expect(await readRoomLinks(ctx, db)).toEqual({ [NEW]: link });
   });
 
+  it("keeps the old record while it can't move, so erasing the product user before the next try leaves nothing", async () => {
+    const { eraseProductUser } = await import("@/lib/connect/erase");
+    const { db } = await setUp({ memberOf: [], fields: {} });
+    const real = db.collection.bind(db);
+    const spy = vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "room_links") throw new Error("UNAVAILABLE");
+      return real(name);
+    });
+    expect(await run(db)).toBe("again");
+    spy.mockRestore();
+    expect(db.raw("contacts", FORMER)).toBeTruthy();
+    await eraseProductUser(ctx, "pcn_1", "pu_1", db, T);
+    const left = JSON.stringify([db.dump("raise_docs"), db.dump("room_links"), db.dump("contacts")]);
+    for (const id of [FORMER, NEW]) expect(left).not.toContain(id);
+  });
+
+  it("erasing the person before their move has run takes the record it left behind, and its link", async () => {
+    vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
+    const { processContactEraseJob } = await import("@/lib/crm/eraseWorker");
+    const { db } = await setUp({ memberOf: [], fields: {} });
+    await processContactEraseJob(ctx, { id: "erase_ada", payload: { contactId: NEW } } as unknown as EmailJob, db);
+    expect(db.dump("contacts")).toEqual([]);
+    expect(db.dump("room_links")).toEqual([]);
+    expect(await readRoomLinks(ctx, db)).toEqual({});
+    expect(db.dump("person_moves")).toEqual([]);
+  });
+
   it("stays with a record that is still someone in People", async () => {
     const { db, link } = await setUp({ memberOf: ["all", "manual"], addedBy: { kind: "member", via: "manual" } });
     expect(await run(db)).toBe("drop");

@@ -47,17 +47,24 @@ export async function processContactEraseJob(
   if (!contactId) return "done";
 
   const repo = forTenant(ctx, db);
-  // Their event history and agent actions, and moves to or from them (ONTOLOGY_PERSON_IDS_ENABLED:
-  // ids only, but about them), before anything else: a retry for a contact already deleted (step 2
-  // can remove a product-only record) still clears what is left. Kept rows of a product user they
-  // still have go with that user's own erase.
+  // Their event history and agent actions, before anything else: a retry for a contact already deleted
+  // (step 2 can remove a product-only record) still clears what is left. Kept rows of a product user
+  // they still have go with that user's own erase.
   const history = await eraseHistory(ctx, { personId: contactId }, { db });
-  await repo.personMoves.deleteWhere([["personId", "==", contactId]]);
-  await repo.personMoves.deleteWhere([["fromPersonId", "==", contactId]]);
+  // The moves to or from them (ONTOLOGY_PERSON_IDS_ENABLED: ids only, but about them) go at step 2c, or
+  // on a retry that finds the contact gone.
+  const eraseMoves = async () => {
+    await repo.personMoves.deleteWhere([["personId", "==", contactId]]);
+    await repo.personMoves.deleteWhere([["fromPersonId", "==", contactId]]);
+  };
   // Their list entries (piece E) too, whatever any switch says, so a retry finds what is left.
   let listEntries = await eraseListEntries(ctx, { personId: contactId }, { db });
   // The messages the team recorded to them (person_messages), whatever any switch says.
   let personMessages = await eraseMessages(ctx, contactId, { db });
+  // Their data room link and questions too, whatever any switch says: a move to their id
+  // (movePersonRoom) that ended as the contact went can leave them after it, and a retry clears that.
+  await eraseRoomLinks(ctx, contactId, { db });
+  await eraseRoomChatPerson(ctx, contactId, { db });
   // And their id off each Papermark item's last check (RAISE_ROOM_VIEWS_ENABLED): a check that read
   // them before the contact went can write them after it, and a retry clears that. A room that
   // doesn't read and can't be written without them doesn't stop the rest of the erase here: step 4b
@@ -72,6 +79,7 @@ export async function processContactEraseJob(
   }
   const contact = await repo.contacts.getById(contactId);
   if (!contact) {
+    await eraseMoves();
     if (roomViews) throw roomViews;
     return "done"; // already erased: idempotent
   }
@@ -136,6 +144,10 @@ export async function processContactEraseJob(
     listEntries += await eraseListEntries(ctx, { personId: puPerson }, { db });
   }
 
+  // 2c. The moves to or from them, only now: erasing a product user (step 2) reads them to find a
+  //     record an address change left behind that the repoint job hasn't reached yet.
+  await eraseMoves();
+
   // 3. Opt-outs keep holding, without the address (the row id is a hash of it).
   if (email) await scrubSuppressionEmails(ctx, normalizeEmail(email), db);
 
@@ -168,7 +180,8 @@ export async function processContactEraseJob(
   //    already be gone: erasing their last product user removed the record.
   if (await repo.contacts.getById(contactId)) await repo.contacts.delete(contactId);
   // Once more by their id, for rows written while the job ran: messages and history here, and at
-  // step 6b a Papermark check that read the contact before it went and wrote after step 4b.
+  // step 6b their place in the data room, for a move to their id that ended after step 4b, or a
+  // Papermark check that read the contact before it went and wrote after it.
   personMessages += await eraseMessages(ctx, contactId, { db });
   const late = await eraseHistory(ctx, { personId: contactId }, { db });
   history.events += late.events;
@@ -192,9 +205,11 @@ export async function processContactEraseJob(
     }
   }
 
-  // 6b. Their id off the room's Papermark checks once more, after the company step: a retry finds no
-  //     contact and stops at the top, so one that fails here has skipped nothing, and the job runs again
-  //     for it alone.
+  // 6b. Their data room link, their questions and their id on its Papermark checks once more, after the
+  //     company step: a retry finds no contact and stops at the top, so one that fails here has skipped
+  //     nothing, and the job runs again for it alone.
+  await eraseRoomLinks(ctx, contactId, { db });
+  await eraseRoomChatPerson(ctx, contactId, { db });
   await eraseRoomViews(ctx, contactId, db);
 
   // 7. PII-free audit (counts only).

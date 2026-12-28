@@ -273,6 +273,35 @@ describe("Paste keeps everything: adding", () => {
     expect(db.dump("room_questions").map((q) => q.personId)).toEqual([now]);
   });
 
+  it("leaves the card open when their data room link can't follow, and a press again takes it along; erased meanwhile, nothing stays", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await addPerson(
+      ctx,
+      { email: null, phone: null, firstName: "Jo", lastName: "Example", fields: {}, via: "paste", agreed: null, draftId: null, source: "Earlier", agentActionId: deterministicAgentActionId(TENANT_ID, "paste:x"), linkedin: "linkedin.com/in/jo-example" },
+      { db, nowIso: new Date(T0).toISOString() },
+    );
+    const was = personIdOf(TENANT_ID, "li:jo-example");
+    const now = personIdOf(TENANT_ID, "jo@example.com");
+    const made = await makeRoomLink(ctx, was, { fresh: false }, { db });
+    if (!made.ok) throw new Error(made.error);
+    const r = await read("Email,First Name,LinkedIn\njo@example.com,Jo,https://www.linkedin.com/in/jo-example", db);
+    if (r.outcome !== "ready") throw new Error("not ready");
+    const add = () => addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
+    const real = db.collection.bind(db);
+    const spy = vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "room_links") throw new Error("UNAVAILABLE");
+      return real(name);
+    });
+    await expect(add()).rejects.toThrow("UNAVAILABLE");
+    spy.mockRestore();
+    expect(contact(db, "li:jo-example")).toBeUndefined();
+    expect(await add()).toMatchObject({ ok: true });
+    expect(await readRoomLinks(ctx, db)).toEqual({ [now]: made.link });
+    expect(await getRoomLink(roomTokenHash(made.link.token), db)).toMatchObject({ personId: now });
+    expect(db.dump("contacts")).toHaveLength(1);
+  });
+
   it("another brand's card is gone here, and its records untouched", async () => {
     const db = new FakeFirestore();
     seedWorld(db);

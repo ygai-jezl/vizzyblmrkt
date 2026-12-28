@@ -30,9 +30,9 @@ import { personIdForProductUser } from "./personRef";
  * a record that leaves empty is synced again, so one nothing else keeps goes as it would have
  * without values and its history follows in the walk. Their list entries (piece E) follow first,
  * through the entries' one writer (moveListEntries): where they are already in a list as the person
- * they are now, that entry keeps its stage and only its blank values are filled. What the data room
- * keeps by their id (their link, their questions) follows last (movePersonRoom). Running it again
- * moves nothing twice.
+ * they are now, that entry keeps its stage and only its blank values are filled. Before them all goes
+ * what the data room keeps by their id, their link and their questions (movePersonRoom). Running it
+ * again moves nothing twice.
  *
  * A sync a product write couldn't make is made here first: the record left behind still looks
  * like someone in People while it owes one, and the new record may not exist yet. Values that
@@ -192,16 +192,16 @@ export async function processPersonRepointJob(
     const left = new Set<ContactPersonId>();
     for (const from of froms) {
       try {
-        // Their list entries first, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
+        // Their place in the data room first, whatever any switch says: a failure then stops here with
+        // their old record still there, so a product user's erase before the next try still finds it.
+        const roomSettled = await moveRoomFrom(from, to);
+        // Then their list entries, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
         await moveListEntries(ctx, { from, to, nowIso: at }, { db });
         // And the messages the team recorded to them (person_messages), on the same terms.
         const messages = await movePersonMessages(ctx, { from, to }, { db });
         // Their product's consent too (piece F): its entry and one-click stops, whatever any switch says.
         await moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
-        const settled = await moveFieldValuesFrom(from, to, at, messages);
-        // And their place in the data room, once any sync they owed is made: their link, Ask the
-        // room, their questions and what they opened, whatever any switch says.
-        if (!(await moveRoomFrom(from, to)) || !settled) left.add(from);
+        if (!(await moveFieldValuesFrom(from, to, at, messages)) || !roomSettled) left.add(from);
       } catch (err) {
         left.add(from);
         console.warn(`[ontology] moving field values failed tenant=${ctx.tenantId}:`, err instanceof Error ? err.message.slice(0, 120) : "error");
@@ -269,9 +269,10 @@ export async function processPersonRepointJob(
   }
 
   /**
-   * What the data room keeps by one person's id, onto `to`. True once it is settled: moved, nothing
-   * to move, or kept by design (a record that is still someone in People). A sync a product write
-   * couldn't make is made here first, as for their messages; still owed, the next try waits for it.
+   * What the data room keeps by one person's id, onto `to`: their link, Ask the room, their
+   * questions and what they opened. True once it is settled: moved, nothing to move, or kept by
+   * design (a record that is still someone in People). A sync a product write couldn't make is made
+   * here first, as for their messages; still owed, the next try waits for it.
    */
   async function moveRoomFrom(from: ContactPersonId, to: ContactPersonId): Promise<boolean> {
     const { movePersonRoom } = await import("@/lib/raise/room/follow");

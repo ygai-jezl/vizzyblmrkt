@@ -1,4 +1,4 @@
-import { deleteRoomLink, forTenant, type TenantContext } from "@/lib/tenant";
+import { deleteRoomLink, deleteRoomLinksOf, forTenant, type TenantContext } from "@/lib/tenant";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import { eraseRoomChatPerson } from "./chat/store";
 import { ensureRoutingRow, eraseRoomLinks, roomTokenHash, type LinkDeps } from "./links";
@@ -110,8 +110,8 @@ async function eraseRoomPerson(ctx: TenantContext, personId: string, deps: LinkD
 /**
  * Move what the room keeps for `from` to `to`, the same person under the id they have now. The room
  * goes first, in one transaction, since it decides which link opens; then the link's routing row
- * names them, and last their questions, so one asked meanwhile is taken along. Safe to repeat: a run
- * that failed part way is finished by the next. With `eraseIfNobody`, what is left when neither
+ * names them, and last their questions; one still being answered is kept under the id the room gives
+ * their link (questionHolder). Safe to repeat: a run that failed part way is finished by the next. With `eraseIfNobody`, what is left when neither
  * record is there any more (the person was erased meanwhile) is erased.
  */
 export async function movePersonRoom(ctx: TenantContext, input: { from: string; to: string; eraseIfNobody?: boolean }, deps: LinkDeps = {}): Promise<MovePersonRoomResult> {
@@ -140,12 +140,11 @@ export async function movePersonRoom(ctx: TenantContext, input: { from: string; 
   const now = room ?? ((await repo.raiseDocs.getById(roomDocId(ctx.tenantId))) as unknown as Raw | null);
   const link = mapOf(mapOf(now?.links)?.[to]);
   if (typeof link?.token === "string" && ROOM_TOKEN.test(link.token)) await ensureRoutingRow(ctx, to, { ...(link as unknown as RoomLink), at: timeOf(link) }, deps);
-  // The other link already stopped (the room no longer names it); its row goes for tidiness.
-  if (dropped) {
-    await deleteRoomLink(roomTokenHash(dropped), ctx.tenantId, deps.controlDb ?? deps.db).catch((err: unknown) =>
-      console.warn(`[raise] room link old row delete failed tenant=${ctx.tenantId}: ${err instanceof Error ? err.name : "error"}`),
-    );
-  }
+  // The other link already stopped (the room no longer names it), so its row goes, and with it any
+  // row still under the id they had: nothing opens by one, and no erase would look for it there.
+  const control = deps.controlDb ?? deps.db;
+  if (dropped) await deleteRoomLink(roomTokenHash(dropped), ctx.tenantId, control);
+  await deleteRoomLinksOf(ctx.tenantId, from, control);
 
   for (;;) {
     const page = await repo.roomQuestions.updateWhere([["personId", "==", from]], () => ({ personId: to }), { limit: PAGE });

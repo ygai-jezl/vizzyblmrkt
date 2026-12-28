@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
-import { forTenant, getRoomLink } from "@/lib/tenant";
+import { forTenant, getRoomLink, repointRoomLink } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { readPersonQuestions } from "./chat/questions";
-import { readLinkQuestions, roomLinkIdOf, saveRoomQuestion, setPersonChat } from "./chat/store";
+import { eraseRoomChatPerson, readLinkQuestions, roomLinkIdOf, saveRoomQuestion, setPersonChat } from "./chat/store";
 import { movePersonRoom, roomMoved } from "./follow";
-import { ensureRoutingRow, eraseRoomLinks, makeRoomLink, readRoomLinks, roomTokenHash } from "./links";
+import { ensureRoutingRow, eraseRoomLinks, makeRoomLink, readRoomLinks, roomTokenHash, switchOffRoomLink } from "./links";
 import { roomPage } from "./public";
 import { roomDocId } from "./store";
 
@@ -24,15 +24,19 @@ const OTHER: TenantContext = { tenantId: "ten_other", region: "us", source: "idt
 const LINK = "https://papermark.example.test/view/abc";
 
 let db: FakeFirestore;
+/** The control plane, a database of its own as in production: only the routing rows. */
+let control: FakeFirestore;
 let w: BoardWorld;
 let from: string;
 let to: string;
-const at = (iso: string) => ({ db, now: () => new Date(iso) });
+const at = (iso: string) => ({ db, controlDb: control, now: () => new Date(iso) });
 type Kept = { chat: { off: string[] }; items: Record<string, { views: unknown }> };
 const room = (tenantId = "ten_acme") => db.raw("raise_docs", roomDocId(tenantId)) as unknown as Kept;
+const deps = () => ({ db, controlDb: control });
+const everything = () => JSON.stringify([db.dump("raise_docs"), db.dump("room_questions"), control.dump("room_links")]);
 const opens = async (token: string) => {
   __resetRateLimitState();
-  const r = await roomPage(token, { ip: "203.0.113.9" }, { db, granted: async () => true, loadTenant: async (id) => ({ id, tenantName: "Acme" }) as unknown as Tenant, logo: async () => null, rateLimited: async () => false });
+  const r = await roomPage(token, { ip: "203.0.113.9" }, { db, controlDb: control, granted: async () => true, loadTenant: async (id) => ({ id, tenantName: "Acme" }) as unknown as Tenant, logo: async () => null, rateLimited: async () => false });
   return r.status === 200;
 };
 const ask = (ctx: TenantContext, token: string, personId: string, question: string) =>
@@ -48,6 +52,7 @@ async function link(ctx: TenantContext, personId: string, iso = "2026-12-20T10:0
 beforeEach(async () => {
   reasonsOn(["RAISE_ROOM_ENABLED", "RAISE_ROOM_LINKS_ENABLED"]);
   db = new FakeFirestore();
+  control = new FakeFirestore();
   w = await boardWorld(db, { ctx: ACME });
   from = await w.add({ email: "jo.old@meadow.example.test", first: "Jo", last: "Example", stage: "contacted", firm: "Meadow Seed Fund" });
   to = await w.add({ email: "jo@meadow.example.test", first: "Jo", last: "Example", stage: "contacted", firm: "Meadow Seed Fund" });
@@ -67,22 +72,22 @@ describe("movePersonRoom", () => {
 
     vi.stubEnv("RAISE_ROOM_LINKS_ENABLED", "");
     vi.stubEnv("ROOM_CHAT_ENABLED", "");
-    expect(await movePersonRoom(ACME, { from, to }, { db })).toMatchObject({ room: true, questions: 1, skipped: null });
+    expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ room: true, questions: 1, skipped: null });
     vi.stubEnv("RAISE_ROOM_LINKS_ENABLED", "true");
 
     expect(await opens(token)).toBe(true);
     expect(await readRoomLinks(ACME, db)).toEqual({ [to]: expect.objectContaining({ token }) });
-    expect(await getRoomLink(roomTokenHash(token), db)).toMatchObject({ tenantId: "ten_acme", personId: to });
+    expect(await getRoomLink(roomTokenHash(token), control)).toMatchObject({ tenantId: "ten_acme", personId: to });
     expect((await readPersonQuestions(ACME, to, { db })).rows.map((q) => q.question)).toEqual(["How many clinics?"]);
     expect(await readLinkQuestions(ACME, roomLinkIdOf(token), { db })).toHaveLength(1);
     expect(room().chat.off).toEqual([to]);
     expect(room().items.s_key_numbers!.views).toEqual({ ...views, people: [{ person: to, at: NOW.toISOString(), seconds: 40 }] });
     // Nothing is left under the id they had, in the room, the routing table or the questions.
-    for (const c of ["raise_docs", "room_links", "room_questions"]) expect(JSON.stringify(db.dump(c))).not.toContain(from);
+    expect(everything()).not.toContain(from);
     // And nothing changes on a second run.
-    const was = JSON.stringify([room(), db.dump("room_links"), db.dump("room_questions")]);
-    expect(await movePersonRoom(ACME, { from, to }, { db })).toMatchObject({ room: false, questions: 0 });
-    expect(JSON.stringify([room(), db.dump("room_links"), db.dump("room_questions")])).toBe(was);
+    const was = JSON.stringify([room(), control.dump("room_links"), db.dump("room_questions")]);
+    expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ room: false, questions: 0 });
+    expect(JSON.stringify([room(), control.dump("room_links"), db.dump("room_questions")])).toBe(was);
   });
 
   it.each([
@@ -93,11 +98,11 @@ describe("movePersonRoom", () => {
     const theirs = await link(ACME, to, newAt);
     const [kept, stopped] = oldAt > newAt ? [mine, theirs] : [theirs, mine];
     await joined();
-    await movePersonRoom(ACME, { from, to }, { db });
+    await movePersonRoom(ACME, { from, to }, deps());
     expect(await opens(kept)).toBe(true);
     expect(await opens(stopped)).toBe(false);
     expect(Object.keys(await readRoomLinks(ACME, db))).toEqual([to]);
-    expect(await getRoomLink(roomTokenHash(stopped), db)).toBeNull();
+    expect(await getRoomLink(roomTokenHash(stopped), control)).toBeNull();
   });
 
   it("finishes a move whose routing row failed, and opening Send the room puts one right too", async () => {
@@ -105,21 +110,21 @@ describe("movePersonRoom", () => {
     await joined();
     const hash = roomTokenHash(token);
     // The room moved, the row still names the id they had.
-    await movePersonRoom(ACME, { from, to }, { db });
-    db.seed("room_links", hash, { ...(db.raw("room_links", hash) as object), personId: from });
+    await movePersonRoom(ACME, { from, to }, deps());
+    control.seed("room_links", hash, { ...(control.raw("room_links", hash) as object), personId: from });
     expect(await opens(token)).toBe(false);
-    await movePersonRoom(ACME, { from, to }, { db });
+    await movePersonRoom(ACME, { from, to }, deps());
     expect(await opens(token)).toBe(true);
 
-    db.seed("room_links", hash, { ...(db.raw("room_links", hash) as object), personId: from });
-    await ensureRoutingRow(ACME, to, (await readRoomLinks(ACME, db))[to]!, { db });
+    control.seed("room_links", hash, { ...(control.raw("room_links", hash) as object), personId: from });
+    await ensureRoutingRow(ACME, to, (await readRoomLinks(ACME, db))[to]!, deps());
     expect(await opens(token)).toBe(true);
   });
 
   it("leaves a record that is still someone in People with its own link", async () => {
     const token = await link(ACME, from);
     await forTenant(ACME, db).contacts.update(from, { memberOf: ["all"] } as never);
-    expect(await movePersonRoom(ACME, { from, to }, { db })).toMatchObject({ skipped: "still_a_person", owesSync: false, holds: true });
+    expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ skipped: "still_a_person", owesSync: false, holds: true });
     expect(await opens(token)).toBe(true);
     expect(Object.keys(await readRoomLinks(ACME, db))).toEqual([from]);
   });
@@ -129,26 +134,71 @@ describe("movePersonRoom", () => {
     await ask(ACME, token, from, "How many clinics?");
     await forTenant(ACME, db).contacts.delete(to);
     await joined();
-    expect(await movePersonRoom(ACME, { from, to }, { db })).toMatchObject({ noTarget: true, holds: true, room: false });
+    expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ noTarget: true, holds: true, room: false });
     expect(Object.keys(await readRoomLinks(ACME, db))).toEqual([from]);
-    await movePersonRoom(ACME, { from, to, eraseIfNobody: true }, { db });
+    await movePersonRoom(ACME, { from, to, eraseIfNobody: true }, deps());
     expect(await readRoomLinks(ACME, db)).toEqual({});
-    for (const c of ["raise_docs", "room_links", "room_questions"]) expect(JSON.stringify(db.dump(c))).not.toContain(from);
+    expect(everything()).not.toContain(from);
   });
 
-  it("keeps nothing when they are erased while it runs", async () => {
+  it.each([
+    ["before their erase looks", false],
+    ["after their erase took the room's entry", true],
+  ])("keeps nothing when they are erased while it runs, their record gone %s", async (_when, erased) => {
     const token = await link(ACME, from);
     await ask(ACME, token, from, "How many clinics?");
     await joined();
     const real = FakeFirestore.prototype.collection;
-    // Their record goes as the routing row is written: after the room moved, before the questions do.
-    const spy = vi.spyOn(db, "collection").mockImplementation(function (this: FakeFirestore, name: string) {
-      if (name === "room_links") db.cols.get("contacts")!.delete(to);
-      return real.call(db, name);
+    // As the routing row is looked for: after the room moved, before the questions do.
+    let once = false;
+    const spy = vi.spyOn(control, "collection").mockImplementation((name: string) => {
+      if (!once) {
+        once = true;
+        if (erased) {
+          db.seed("raise_docs", roomDocId("ten_acme"), { ...room(), links: {} });
+          control.cols.get("room_links")!.clear();
+        }
+        db.cols.get("contacts")!.delete(to);
+      }
+      return real.call(control, name);
     });
-    await movePersonRoom(ACME, { from, to }, { db });
+    await movePersonRoom(ACME, { from, to }, deps());
     spy.mockRestore();
-    for (const c of ["raise_docs", "room_links", "room_questions"]) for (const id of [from, to]) expect(JSON.stringify(db.dump(c))).not.toContain(id);
+    expect(once).toBe(true);
+    for (const id of [from, to]) expect(everything()).not.toContain(id);
+  });
+
+  it("moves every question, however many", async () => {
+    const token = await link(ACME, from);
+    for (let i = 0; i < 650; i += 1) db.seed("room_questions", `rq_${String(i).padStart(4, "0")}`, { tenantId: "ten_acme", personId: from, roomLinkId: roomLinkIdOf(token) });
+    await joined();
+    expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ questions: 650 });
+    expect(everything()).not.toContain(from);
+  });
+
+  it("is never undone by a panel that read the room before it", async () => {
+    const token = await link(ACME, from);
+    const stale = (await readRoomLinks(ACME, db))[from]!;
+    await joined();
+    await movePersonRoom(ACME, { from, to }, deps());
+    await ensureRoutingRow(ACME, from, stale, deps());
+    expect(await opens(token)).toBe(true);
+  });
+
+  it.each(["off", "new"] as const)("a link switched off or made again as it moves stops all the same: %s", async (op) => {
+    const token = await link(ACME, from);
+    await joined();
+    const real = db.runTransaction.bind(db);
+    // The press read the room; the move lands before its own change.
+    const spy = vi.spyOn(db, "runTransaction").mockImplementationOnce(async (fn) => {
+      await movePersonRoom(ACME, { from, to }, deps());
+      return real(fn);
+    });
+    if (op === "off") expect(await switchOffRoomLink(ACME, from, deps())).toEqual({ ok: true, had: true });
+    else await makeRoomLink(ACME, from, { fresh: true }, deps());
+    spy.mockRestore();
+    expect(await opens(token)).toBe(false);
+    expect(JSON.stringify(room())).not.toContain(token);
   });
 
   it("moves in a room that doesn't read, so an erase finds them, and changes nothing else in it", () => {
@@ -165,22 +215,40 @@ describe("movePersonRoom", () => {
   it("never touches another brand's room, links or questions, even for the same ids", async () => {
     const theirs = await link(OTHER, from);
     await ask(OTHER, theirs, from, "Theirs");
-    const was = JSON.stringify([room("ten_other"), db.dump("room_links"), db.dump("room_questions")]);
+    const was = JSON.stringify([room("ten_other"), control.dump("room_links"), db.dump("room_questions")]);
     await joined();
-    await movePersonRoom(ACME, { from, to }, { db });
-    expect(JSON.stringify([room("ten_other"), db.dump("room_links"), db.dump("room_questions")])).toBe(was);
+    await movePersonRoom(ACME, { from, to }, deps());
+    expect(JSON.stringify([room("ten_other"), control.dump("room_links"), db.dump("room_questions")])).toBe(was);
     // A routing row of another brand's is never taken over.
     const mine = await link(ACME, to);
-    await expect(ensureRoutingRow(OTHER, to, { token: mine, at: "x" }, { db }).then(() => getRoomLink(roomTokenHash(mine), db))).resolves.toMatchObject({ tenantId: "ten_acme", personId: to });
-    await expect(ensureRoutingRow(OTHER, from, { token: mine, at: "x" }, { db })).rejects.toThrow(/another tenant/);
+    for (const id of [from, to]) await ensureRoutingRow(OTHER, id, { token: mine, at: "x" }, deps());
+    expect(await getRoomLink(roomTokenHash(mine), control)).toMatchObject({ tenantId: "ten_acme", personId: to });
+    await expect(repointRoomLink(roomTokenHash(mine), "ten_other", from, control)).rejects.toThrow(/another tenant/);
+    await eraseRoomLinks(OTHER, to, deps());
+    expect(await opens(mine)).toBe(true);
+  });
+
+  it("an erase takes their link and place on the off list from a room that doesn't read, and a row the room no longer names", async () => {
+    const token = await link(ACME, to);
+    const other = await link(ACME, from);
+    await setPersonChat(ACME, to, false, at(NOW.toISOString()));
+    db.seed("raise_docs", roomDocId("ten_acme"), { ...room(), kit: "not a kit" });
+    control.seed("room_links", "a".repeat(64), { tenantId: "ten_acme", region: "us", personId: to, createdAt: "x" });
+    control.seed("room_links", "b".repeat(64), { tenantId: "ten_other", region: "us", personId: to, createdAt: "x" });
+    await eraseRoomLinks(ACME, to, deps());
+    await eraseRoomChatPerson(ACME, to, { db });
+    expect(JSON.stringify(room())).not.toContain(to);
+    expect(JSON.stringify(room())).toContain(other);
+    expect(JSON.stringify(room())).not.toContain(token);
+    expect(control.dump("room_links").map((r) => `${r.tenantId}:${r.personId === to ? "to" : "from"}`).sort()).toEqual(["ten_acme:from", "ten_other:to"]);
   });
 
   it("an erase of the person they are now takes all of it", async () => {
     const token = await link(ACME, from);
     await joined();
-    await movePersonRoom(ACME, { from, to }, { db });
-    await eraseRoomLinks(ACME, to, { db });
+    await movePersonRoom(ACME, { from, to }, deps());
+    await eraseRoomLinks(ACME, to, deps());
     expect(await opens(token)).toBe(false);
-    expect(db.dump("room_links")).toEqual([]);
+    expect(control.dump("room_links")).toEqual([]);
   });
 });

@@ -120,8 +120,8 @@ export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnable
           <strong>{ROOM_SEND_WORDS.newLink}</strong> gives them a fresh link and stops the old one.
         </li>
         <li>
-          It keeps working when their email comes later in a list you paste, or changes in a product you connected. If they were in
-          People twice and each had a link, the newest link stays and the other stops.
+          It keeps working when their email comes later in a list you paste, or changes in a product you connected. When that joins two
+          records of one person and each had a link, the newest link stays and the other stops.
         </li>
         <li>Files stay in your own tool. Each file&apos;s own sharing setting decides who can open it.</li>
         <li>Erasing the person stops their link too.</li>

@@ -56,6 +56,8 @@ export const SETTINGS_WORDS = {
   archived: "Archived",
   noLists: "No sign-up lists yet. A launch's weekly step makes one.",
   countsNoMailchimp: "Connect Mailchimp to see how many people are on each list.",
+  /** Where a brand can't connect its own account (MAILCHIMP_CONNECT_ENABLED off). */
+  countsMailchimpMissing: "Mailchimp isn't set up on this YouGrow, so there are no counts and newsletters can't send. Whoever runs it needs to add it.",
   countsUnreadable: "Mailchimp didn't answer, so the counts are missing. Reload the page to try again.",
   sectionsTitle: "Sections",
   sectionsLine: "In this order in every issue. Use the arrows to change the order.",

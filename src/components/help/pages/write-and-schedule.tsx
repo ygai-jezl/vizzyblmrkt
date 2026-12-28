@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
@@ -35,6 +36,7 @@ import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
+import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 
@@ -50,6 +52,7 @@ export default function WriteAndScheduleHelp({
   ideaWords = isIdeaWordsEnabled(),
   angleLearning = isAngleLearningOn(),
   notesRemovedRest = isNotesRemovedRestOn(),
+  mailchimpConnect = isMailchimpConnectEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -872,7 +875,30 @@ export default function WriteAndScheduleHelp({
                 [newsletterError("unknown_list"), "A launch was deleted while you were choosing. Reload the page and tick the lists again."],
                 [newsletterError("unknown_product"), "Turn What's new back on in that product's Settings, or untick it."],
                 [SETTINGS_WORDS.memberOnly, "Ask an admin of the brand to change them."],
-                [SETTINGS_WORDS.countsNoMailchimp, "Connect Mailchimp in Settings › Connections. Sending the newsletter needs it too."],
+                ...(mailchimpConnect
+                  ? [
+                      [
+                        SETTINGS_WORDS.countsNoMailchimp,
+                        <>
+                          An admin connects it in Settings › Connections (
+                          <Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>). Sending the newsletter needs it too.
+                        </>,
+                      ],
+                      [
+                        broadcastErrorText("mailchimp_config:not_connected"),
+                        <>
+                          Nothing went out. An admin connects it (<Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>), then
+                          someone sends the issue again.
+                        </>,
+                      ],
+                      [broadcastErrorText("stop_catch_up:unreadable"), "Mailchimp was busy or down. Send again in a few minutes. Nothing went out."],
+                      [
+                        broadcastErrorText("send_unconfirmed", "newsletter"),
+                        "This is rare: Mailchimp didn't answer the send, then the brand's account changed. With the earlier account connected, Send now either marks the issue sent or sends it.",
+                      ],
+                    ]
+                  : []),
+                [SETTINGS_WORDS.countsMailchimpMissing, "Ask whoever runs your YouGrow to add its Mailchimp account. Your ticks are kept."],
                 [SETTINGS_WORDS.countsUnreadable, "Mailchimp didn't answer in time. Reload the page. Your ticks are kept either way."],
                 [broadcastErrorText("newsletter_no_lists"), `Open the newsletter's Settings, tick lists under ${SETTINGS_WORDS.whoTitle} and press ${SETTINGS_WORDS.save}.`],
                 [broadcastErrorText("newsletter_nobody"), `Nobody on those lists has reached their ${w.one}'s weekly newsletter step yet. Tick another list, or send once people join.`],
@@ -886,7 +912,7 @@ export default function WriteAndScheduleHelp({
                 [ISSUE_GAP_WORDS.link_left_out, "The writer had no address for a link. Nothing is broken: the sentence isn't in the issue."],
                 [ISSUE_GAP_WORDS.from_blog_none_live, "Mark an article live on your blog, then generate the issue again."],
                 [ISSUE_GAP_WORDS.not_rewritten, "Nothing was lost. Press Regenerate again in a minute."],
-              ] as Array<[string, string]>)
+              ] as Array<[string, ReactNode]>)
             : []),
           ...(isBlogLiveWatchEnabled()
             ? ([

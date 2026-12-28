@@ -12,6 +12,14 @@ export function broadcastErrorText(code: string | null | undefined, audienceMode
   if (c === "newsletter_nobody") return "Nobody is on the sign-up lists ticked in the newsletter's Settings yet, so nothing was sent.";
   if (c === "newsletter_missing") return "This newsletter is gone or archived, so nothing was sent.";
   if (c.startsWith("newsletter_audience:")) return "Mailchimp didn't answer while YouGrow gathered who gets the newsletter, so nothing was sent. Try again in a few minutes.";
+  if (c.startsWith("stop_catch_up:")) return "Mailchimp didn't answer while YouGrow brought unsubscribes up to date there, so nothing was sent. Try again in a few minutes.";
+  if (c === "send_unconfirmed") {
+    const what = "Mailchimp never told YouGrow whether this went out, and the account has changed since, so YouGrow won't send it again. Look for it in the campaigns of the Mailchimp account you used before.";
+    // An issue goes once, so only the account it was in can settle it.
+    return audienceMode === "newsletter"
+      ? `${what} If it didn't go out, connect that account again and send it from there.`
+      : `${what} If it didn't go out, copy the words into a new one and send that.`;
+  }
   if (c === "no_audience_segment_for_launch") {
     if (audienceMode === "weekly") {
       return ideas
@@ -23,6 +31,8 @@ export function broadcastErrorText(code: string | null | undefined, audienceMode
       : "Nobody from this launch is in your Mailchimp audience yet, so nothing was sent. People are added once they verify their email.";
   }
   if (c === "mailchimp_config:byo_required_not_configured") return "This brand needs its own Mailchimp account connected before it can send newsletters.";
+  // Where a brand can connect its own account (mailchimpConfigCode in src/lib/mailchimp/connectable.ts).
+  if (c === "mailchimp_config:not_connected") return "Mailchimp isn't connected, so newsletters can't send. An admin connects it in Settings › Connections.";
   if (c === "mailchimp_config:own_key_unreadable") return "This brand's Mailchimp key is saved but can't be unlocked on this YouGrow, so newsletters can't send. Whoever runs it needs to check the key that unlocks it, or save the Mailchimp key again.";
   if (c.startsWith("mailchimp_config:")) return "Mailchimp isn't set up on this YouGrow, so newsletters can't send. Whoever runs it needs to add it.";
   if (c === "launch_archived") return ideas ? "This idea is archived, so nothing was sent." : "This launch is archived, so nothing was sent.";

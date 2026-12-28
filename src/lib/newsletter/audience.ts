@@ -1,6 +1,7 @@
 import { changeSegmentMembers, ensureTagSegment, lookupTagSegment, segmentMembers, tagSizes } from "@/lib/mailchimp/client";
 import { weeklyTag } from "@/lib/mailchimp/sync";
 import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
+import { mailchimpConfigCode } from "@/lib/mailchimp/connectable";
 import type { ResolvedMailchimpConfig } from "@/lib/mailchimp/types";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -99,7 +100,7 @@ export interface ProblemDeps {
 export async function newsletterAudienceProblem(ctx: TenantContext, ws: Pick<Workspace, "newsletter">, deps: ProblemDeps = {}): Promise<string | null> {
   const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) return `mailchimp_config:${cfg.reason}`;
+  if (!cfg.ok) return mailchimpConfigCode(cfg.reason);
   const lists = await newsletterLaunchIds(ctx, ws, deps.db);
   if (!lists.length) return "newsletter_no_lists";
   const read = await (deps.sizes ?? tagSizes)(cfg.config, lists.map(weeklyTag)).catch(() => null);

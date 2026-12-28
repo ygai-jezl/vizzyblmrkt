@@ -135,6 +135,17 @@ describe("the How to drawer's help bodies", () => {
     expect(renderToStaticMarkup(createElement(Accounts, off))).not.toContain("commit statuses");
   });
 
+  it("passes on the Mailchimp row from the shell, so Connected accounts says how to connect it", async () => {
+    // As in the browser: the server switch reads off.
+    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject({ mailchimpConnect: false });
+    const props = drawerBodyProps({ mailchimpConnect: true } as never);
+    const Accounts = (await import("./pages/connected-accounts")).default as ComponentType<HelpBodyProps>;
+    expect(renderToStaticMarkup(createElement(Accounts, props))).toContain('id="mailchimp"');
+    expect(renderToStaticMarkup(createElement(Accounts, drawerBodyProps(null)))).not.toContain("Mailchimp");
+  });
+
   it("shows the shared connection sections of Connected data and Brands in your organisation with the shell's values on", async () => {
     // As in the browser: the server switches read off.
     vi.stubEnv("CONNECTORS_SHARING_ENABLED", "");

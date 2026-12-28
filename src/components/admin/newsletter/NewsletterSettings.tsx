@@ -149,7 +149,9 @@ export function NewsletterSettings({ workspaceId, canEdit }: { workspaceId: stri
         )}
         {!view.counts.ok ? (
           <p className="text-xs text-neutral-500">
-            {view.counts.why === "no_mailchimp" ? (
+            {view.counts.why === "no_mailchimp" && !view.mailchimpConnect ? (
+              SETTINGS_WORDS.countsMailchimpMissing
+            ) : view.counts.why === "no_mailchimp" ? (
               <>
                 {SETTINGS_WORDS.countsNoMailchimp}{" "}
                 <Link href={connections.href} className="underline">

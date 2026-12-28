@@ -82,6 +82,74 @@ export async function getAudience(
   );
 }
 
+/** An audience as a person picks it: its name and how many active contacts it has. */
+export interface MailchimpAudience {
+  id: string;
+  name: string;
+  people: number;
+}
+
+interface RawAudience {
+  id?: string;
+  name?: string;
+  stats?: { member_count?: number };
+}
+
+const audienceOf = (l: RawAudience): MailchimpAudience => ({
+  id: String(l.id ?? ""),
+  name: l.name?.trim() || String(l.id ?? ""),
+  people: Number.isFinite(l.stats?.member_count) ? Math.max(0, Math.floor(l.stats!.member_count!)) : 0,
+});
+
+/** One audience's name and size. Same answers as getAudience when it can't be read. */
+export async function readAudience(cfg: ResolvedMailchimpConfig): Promise<MailchimpResult<MailchimpAudience>> {
+  const res = await call<RawAudience>(cfg, "GET", `/lists/${encodeURIComponent(cfg.audienceId)}?fields=id,name,stats.member_count`);
+  return res.ok && res.data ? { ok: true, data: audienceOf(res.data) } : { ok: false, reason: res.reason, status: res.status };
+}
+
+/** Every audience a key can see, for a person to pick one (Mailchimp gives at most 1000 a page). */
+export async function listAudiences(cfg: Pick<ResolvedMailchimpConfig, "apiKey" | "serverPrefix">): Promise<MailchimpResult<MailchimpAudience[]>> {
+  const res = await call<{ lists?: RawAudience[] }>(
+    { ...cfg, audienceId: "", source: "tenant" },
+    "GET",
+    `/lists?count=${PAGE}&fields=lists.id,lists.name,lists.stats.member_count`,
+  );
+  if (!res.ok) return { ok: false, reason: res.reason, status: res.status };
+  return { ok: true, data: (res.data?.lists ?? []).map(audienceOf).filter((a) => a.id) };
+}
+
+// ---- Audience webhooks (Mailchimp tells YouGrow about unsubscribes) --------
+
+/** https://mailchimp.com/developer/marketing/api/list-webhooks/ */
+export interface MailchimpWebhook {
+  id: string;
+  url: string;
+  events?: { unsubscribe?: boolean; cleaned?: boolean };
+  sources?: { user?: boolean; admin?: boolean; api?: boolean };
+}
+
+export async function listWebhooks(cfg: ResolvedMailchimpConfig): Promise<MailchimpResult<MailchimpWebhook[]>> {
+  const res = await call<{ webhooks?: MailchimpWebhook[] }>(cfg, "GET", `/lists/${encodeURIComponent(cfg.audienceId)}/webhooks`);
+  return res.ok ? { ok: true, data: res.data?.webhooks ?? [] } : { ok: false, reason: res.reason, status: res.status };
+}
+
+/**
+ * Ask Mailchimp to tell `url` when someone leaves the audience or their address hard bounces, by
+ * their own choice or an admin's in Mailchimp. Changes made over the API stay out: YouGrow makes its own
+ * there (it archives people it removes), and those would come back as someone's unsubscribe.
+ */
+export async function addWebhook(cfg: ResolvedMailchimpConfig, url: string): Promise<MailchimpResult<{ id: string }>> {
+  return call<{ id: string }>(cfg, "POST", `/lists/${encodeURIComponent(cfg.audienceId)}/webhooks`, {
+    url,
+    events: { subscribe: false, unsubscribe: true, profile: false, cleaned: true, upemail: false, campaign: false },
+    sources: { user: true, admin: true, api: false },
+  });
+}
+
+export async function deleteWebhook(cfg: ResolvedMailchimpConfig, id: string): Promise<MailchimpResult> {
+  return call(cfg, "DELETE", `/lists/${encodeURIComponent(cfg.audienceId)}/webhooks/${encodeURIComponent(id)}`);
+}
+
 /** Idempotent member upsert (PUT keyed by the subscriber hash). */
 export async function upsertMember(
   cfg: ResolvedMailchimpConfig,

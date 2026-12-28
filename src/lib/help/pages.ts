@@ -214,6 +214,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workKeys?: boolean;
   /** Work's delivery line: where a task's pull requests are, from Building to On for users (isWorkDeliveryEnabled(), ADR-0038, a server switch, from the shell too). */
   workDelivery?: boolean;
+  /** An admin connects the brand's own Mailchimp account (isMailchimpConnectEnabled(), a server switch, from the shell too). */
+  mailchimpConnect?: boolean;
   /** Work asks for the signals coding sessions leave (WORK_SIGNALS_ENABLED). */
   workSignals?: boolean;
   /** Work learns how each repo ships and shows it on the Log (isWorkShipPathEnabled(), a server switch, from the shell too). */

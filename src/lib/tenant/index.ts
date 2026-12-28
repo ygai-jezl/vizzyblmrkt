@@ -73,6 +73,7 @@ export type { PostPerfVectorRow, PostPerfNeighbor } from "./postVectors";
 export {
   createTenant,
   backfillTenantFavicon,
+  changeMailchimpConfig,
   updateTenantConfig,
   sealTenantMailchimpKey,
   updateTenantSenderConfig,

@@ -85,6 +85,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     workQuickEdit: shell?.workQuickEdit ?? false,
     workKeys: shell?.workKeys ?? false,
     workDelivery: shell?.workDelivery ?? false,
+    mailchimpConnect: shell?.mailchimpConnect ?? false,
     workSignals: shell?.workSignals ?? false,
     workShipPath: shell?.workShipPath ?? false,
     workRules: shell?.workRules ?? false,

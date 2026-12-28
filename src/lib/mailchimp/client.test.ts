@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAudience, tagSizes } from "./client";
+import { addWebhook, deleteWebhook, getAudience, listAudiences, listWebhooks, readAudience, tagSizes } from "./client";
 
 // getAudience is the proof a key can read an audience: one GET on that list, Basic auth.
 const fetchMock = vi.fn();
@@ -74,5 +74,55 @@ describe("tagSizes", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ title: "API Key Invalid" }), { status: 401 }));
     expect(await tagSizes(shared, ["weekly-cmp_1"])).toEqual({ ok: false, reason: "API Key Invalid" });
+  });
+});
+
+describe("the brand's own account on Settings › Connections", () => {
+  const own = { ...cfg, source: "tenant" as const };
+  const answer = (body: unknown, status = 200) => fetchMock.mockResolvedValue(status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body), { status }));
+
+  it("lists a key's audiences by name and size, every one in a call", async () => {
+    answer({ lists: [{ id: "a1", name: "Bike shop news", stats: { member_count: 1204 } }, { id: "a2", name: " " }, { name: "No id" }] });
+    expect(await listAudiences({ apiKey: own.apiKey, serverPrefix: "us21" })).toEqual({
+      ok: true,
+      data: [
+        { id: "a1", name: "Bike shop news", people: 1204 },
+        { id: "a2", name: "a2", people: 0 },
+      ],
+    });
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://us21.api.mailchimp.com/3.0/lists?count=1000&fields=lists.id,lists.name,lists.stats.member_count");
+  });
+
+  it("never sends the key anywhere but a Mailchimp data centre", async () => {
+    expect(await listAudiences({ apiKey: own.apiKey, serverPrefix: "evil.example.com/" })).toMatchObject({ ok: false, reason: "invalid_server_prefix" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads one audience's name and size, or why it can't", async () => {
+    answer({ id: "abc123", name: "Bike shop news", stats: { member_count: 7 } });
+    expect(await readAudience(own)).toEqual({ ok: true, data: { id: "abc123", name: "Bike shop news", people: 7 } });
+    answer({ title: "API Key Invalid" }, 401);
+    expect(await readAudience(own)).toEqual({ ok: false, reason: "API Key Invalid", status: 401 });
+  });
+
+  it("asks for unsubscribes and hard bounces only, by a person or in Mailchimp, never YouGrow's own changes", async () => {
+    answer({ id: "wh1" });
+    expect(await addWebhook(own, "https://app.example.com/hook")).toMatchObject({ ok: true, data: { id: "wh1" } });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect([init.method, url]).toEqual(["POST", "https://us21.api.mailchimp.com/3.0/lists/abc123/webhooks"]);
+    expect(JSON.parse(init.body)).toEqual({
+      url: "https://app.example.com/hook",
+      events: { subscribe: false, unsubscribe: true, profile: false, cleaned: true, upemail: false, campaign: false },
+      sources: { user: true, admin: true, api: false },
+    });
+  });
+
+  it("lists and deletes an audience's webhooks", async () => {
+    answer({ webhooks: [{ id: "wh1", url: "https://app.example.com/hook" }] });
+    expect(await listWebhooks(own)).toEqual({ ok: true, data: [{ id: "wh1", url: "https://app.example.com/hook" }] });
+    answer(null, 204);
+    expect(await deleteWebhook(own, "wh1")).toMatchObject({ ok: true });
+    expect(fetchMock.mock.calls[1]![0]).toBe("https://us21.api.mailchimp.com/3.0/lists/abc123/webhooks/wh1");
+    expect(fetchMock.mock.calls[1]![1].method).toBe("DELETE");
   });
 });

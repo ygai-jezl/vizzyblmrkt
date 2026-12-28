@@ -4,6 +4,7 @@ import { getBrandNewsletter, makeBrandNewsletter, saveNewsletterSettings } from 
 import { listRecentContentPlans } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
+import { isMailchimpConnectable } from "@/lib/mailchimp/connectable";
 import { tagSizes } from "@/lib/mailchimp/client";
 import { weeklyTag } from "@/lib/mailchimp/sync";
 import type { ResolvedMailchimpConfig } from "@/lib/mailchimp/types";
@@ -68,6 +69,8 @@ export interface NewsletterView {
   /** Products with What's new to offer; empty when the brand doesn't have What's new. */
   products: NewsletterProduct[];
   counts: CountsState;
+  /** An admin can connect the brand's own Mailchimp account on Settings › Connections. */
+  mailchimpConnect: boolean;
   /** Only while there is no newsletter: the programmes that already have newsletter hubs. */
   pick: { suggested: string | null; programmes: PickCandidate[] } | null;
   /** The name a new newsletter gets. */
@@ -160,6 +163,7 @@ export async function getNewsletter(ctx: TenantContext, deps: NewsletterApiDeps 
     launches: counted.launches,
     products,
     counts: counted.counts,
+    mailchimpConnect: isMailchimpConnectable(),
     pick,
     defaultName: defaultNewsletterName(tenant.tenantName),
     sendsAs: { name: sender.fromName ?? null, replyTo: sender.replyTo ?? null },

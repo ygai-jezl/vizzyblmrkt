@@ -63,6 +63,7 @@ import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { workspaceKind } from "@/lib/types/workspace";
 import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesHostingEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
@@ -304,6 +305,7 @@ export default async function AdminLayout({
               workQuickEdit={isWorkQuickEditEnabled()}
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
+              mailchimpConnect={isMailchimpConnectEnabled()}
               workSignals={isWorkSignalsEnabled()}
               workShipPath={isWorkShipPathEnabled()}
               workRules={isWorkRulesEnabled()}

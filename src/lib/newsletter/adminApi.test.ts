@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { samplePlan } from "@/lib/content/blog/testing/samplePlan";
+import { MAILCHIMP_CONNECT_ON } from "@/lib/mailchimp/testing/connectOn";
 import type { TenantContext } from "@/lib/tenant/types";
 import { getNewsletter, newsletterGate, postNewsletter, putNewsletterSettings, type NewsletterApiDeps, type NewsletterView } from "./adminApi";
 
@@ -132,6 +133,10 @@ describe("reading the newsletter", () => {
     const none = view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } })));
     expect(none.counts).toEqual({ ok: false, why: "no_mailchimp" });
     expect(none.launches.every((l) => l.count === null)).toBe(true);
+    // Settings offers to connect Mailchimp only where an admin can (its key is kept sealed).
+    expect(none.mailchimpConnect).toBe(false);
+    for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
+    expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } }))).mailchimpConnect).toBe(true);
     const failing = vi.fn(async () => ({ ok: false as const, reason: "API Key Invalid" }));
     expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: CFG, sizes: failing } }))).counts).toEqual({ ok: false, why: "unreadable" });
     const throwing = vi.fn(async () => {

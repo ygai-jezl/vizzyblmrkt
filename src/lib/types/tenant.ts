@@ -48,6 +48,12 @@ export const MailchimpTenantConfigSchema = z.object({
   apiKeyEnc: z.object({ ct: z.string(), iv: z.string(), tag: z.string() }).optional(),
   serverPrefix: z.string().optional(),
   audienceId: z.string().optional(),
+  /**
+   * The account newsletters go out from changed (a key, an audience, a disconnect), so people who
+   * stopped meanwhile may lack the stop tag there: when it changed. The next broadcast brings
+   * Mailchimp in line with the consent record first, then clears it (src/lib/consent/mailchimpCatchUp.ts).
+   */
+  stopsDue: z.string().optional(),
 });
 export type MailchimpTenantConfig = z.infer<typeof MailchimpTenantConfigSchema>;
 

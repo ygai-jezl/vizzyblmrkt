@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { requireAdminContext } from "@/lib/auth/session";
+import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { ConnectionsPanel } from "@/components/admin/ConnectionsPanel";
 
@@ -8,10 +9,11 @@ export const dynamic = "force-dynamic";
 
 export default async function ConnectionsPage() {
   await requireAdminContext();
+  const mailchimp = isMailchimpConnectEnabled();
   if (!isNavV2Phase3Enabled()) {
     return (
       <Suspense>
-        <ConnectionsPanel />
+        <ConnectionsPanel mailchimp={mailchimp} />
       </Suspense>
     );
   }
@@ -27,7 +29,7 @@ export default async function ConnectionsPage() {
         .
       </p>
       <Suspense>
-        <ConnectionsPanel />
+        <ConnectionsPanel mailchimp={mailchimp} />
       </Suspense>
     </div>
   );

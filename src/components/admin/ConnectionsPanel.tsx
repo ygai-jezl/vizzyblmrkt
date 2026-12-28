@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { BRAND_STYLE, BrandMark, type FlatBrandId } from "@/components/site/BrandIcons";
 import { GitRepoPicker } from "./GitRepoPicker";
+import { MailchimpRow } from "./MailchimpRow";
 import { connectErrorMessage } from "./connectErrors";
 import { GitHubAccountChooser, type ChooseResult } from "./connect/GitHubAccountChooser";
 import { HELD_BACK_COPY } from "./connect/GitHubRepoChooser";
 import { GitHubRefreshCard } from "./connect/GitHubRefreshCard";
 import { DELIVERY_WORDS, permissionLine } from "@/lib/work/delivery/words";
+import { MAILCHIMP_WORDS } from "@/lib/mailchimp/connectWords";
 
 interface ProviderStatus {
   label: string;
@@ -91,7 +93,10 @@ export const PROVIDER_MARKS: Record<(typeof PROVIDER_IDS)[number], FlatBrandId> 
  * dark plate in the dark theme, so it turns white.
  */
 export function ProviderMark({ provider }: { provider: (typeof PROVIDER_IDS)[number] }) {
-  const brand = PROVIDER_MARKS[provider];
+  return <MarkPlate brand={PROVIDER_MARKS[provider]} />;
+}
+
+function MarkPlate({ brand }: { brand: FlatBrandId }) {
   const plate = BRAND_STYLE[brand].glyph ? "bg-white dark:border-neutral-700" : "bg-white text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white";
   return (
     <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-neutral-200 ${plate}`}>
@@ -112,8 +117,9 @@ const LABELS: Record<string, string> = {
 /**
  * Manage the brand's GitHub, GitLab, X and LinkedIn connections. Only admins connect,
  * disconnect or choose repositories; members see what's connected, read only.
+ * `mailchimp`: the brand's own Mailchimp account too (MAILCHIMP_CONNECT_ENABLED, from the page).
  */
-export function ConnectionsPanel() {
+export function ConnectionsPanel({ mailchimp = false }: { mailchimp?: boolean }) {
   const sp = useSearchParams();
   const [providers, setProviders] = useState<Record<string, ProviderStatus> | null>(null);
   // From the status API: false until it says this person is an admin.
@@ -221,7 +227,7 @@ export function ConnectionsPanel() {
         <p className="text-sm text-neutral-500">
           Connect GitHub or GitLab so we can read your private repositories, for your knowledge base and to learn
           how your product works. We only ever read your code, never change it. Connect X or
-          LinkedIn so your scheduled posts publish themselves. Any tokens are stored
+          LinkedIn so your scheduled posts publish themselves. {mailchimp ? `${MAILCHIMP_WORDS.intro} ` : null}Any tokens are stored
           encrypted, never in plaintext.
         </p>
       </div>
@@ -376,6 +382,7 @@ export function ConnectionsPanel() {
             </div>
           );
         })}
+        {mailchimp ? <MailchimpRow canEdit={canEdit} mark={<MarkPlate brand="mailchimp" />} /> : null}
       </div>
     </div>
   );

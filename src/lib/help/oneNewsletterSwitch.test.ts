@@ -20,6 +20,7 @@ import {
 import { ISSUE_CLIPPINGS_MAX } from "@/lib/newsletter/clippings";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
+import { MAILCHIMP_CONNECT_ON } from "@/lib/mailchimp/testing/connectOn";
 
 /**
  * Write and schedule says how to make the brand's one newsletter and set it up only while
@@ -48,12 +49,24 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
     expect(text).toContain("Someone on two lists gets one copy");
     expect(text).toContain(`the **Drafts** tab is called **${ISSUES_WORDS.title}**. It lists every issue, and **${ISSUES_WORDS.newDraft}** there starts any other draft`);
     expect(text).toContain(newsletterError("newsletter_exists"));
-    expect(text).toContain(SETTINGS_WORDS.countsNoMailchimp);
+    // Without the Mailchimp row there is nothing to connect, so the page asks whoever runs this YouGrow.
+    expect(text).toContain(SETTINGS_WORDS.countsMailchimpMissing);
+    expect(text).not.toContain(SETTINGS_WORDS.countsNoMailchimp);
+    for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
+    const connectable = md("write-and-schedule");
+    expect(connectable).toContain(SETTINGS_WORDS.countsNoMailchimp);
+    expect(connectable).toContain(broadcastErrorText("mailchimp_config:not_connected"));
+    expect(connectable).toContain(broadcastErrorText("stop_catch_up:unreadable"));
+    expect(connectable).toContain(broadcastErrorText("send_unconfirmed", "newsletter"));
+    for (const line of connectable.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+    expect(connectable).toContain("[Connect Mailchimp](https://app.example.com/help/connected-accounts.md)");
+    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "");
     // The screens show the same words the page quotes.
     expect(CARD).toContain("CARD_WORDS.makeButton");
     expect(CARD).toContain("CARD_WORDS.pickTitle");
     expect(SETTINGS).toContain("SETTINGS_WORDS.whoTitle");
     expect(SETTINGS).toContain("SETTINGS_WORDS.countsNoMailchimp");
+    expect(SETTINGS).toContain("SETTINGS_WORDS.countsMailchimpMissing");
 
     const programmes = md("programmes-and-knowledge");
     expect(programmes).toContain("Your newsletter is a programme too");

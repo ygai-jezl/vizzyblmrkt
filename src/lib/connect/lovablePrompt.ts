@@ -64,9 +64,9 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       "",
       "The person must always come from the server's own check of who is signed in. Never take a user id, an email or a name from the call: anyone can call a function's address.",
       "If this app checks who is signed in another way, as apps with Lovable's new user accounts may, keep the shared file and use the check its other server code uses, with that person's id, email, name and sign up date. **If the server can't tell you who is signed in, or when they really signed up, stop and tell me.** Don't work around it, and never send today's date in its place.",
-      "If this app's people were moved here from another tool, `created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for anyone who has none, so no one gets a late welcome.",
+      "If this app's people were moved here from another tool, `created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for any of them who has none, so no one gets a late welcome. Someone who signs up after the move keeps `created_at`.",
     ],
-    'called with a test account signed in, it answers `{"ok":true}`. Called with no one signed in, it is refused and sends nothing.',
+    'called with a test account signed in, it answers `{"ok":true}`. Give that account a real email address: the made up people a draft starts with, at example.com, are never sent. Called with no one signed in, it is refused and sends nothing.',
   );
   step(
     "New sign ups",
@@ -75,7 +75,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       ...ts(lovableSignInCode()),
       "",
       "If this app has no such event, as with Lovable's new user accounts, call `send()` once from where the app first knows someone is signed in.",
-      "If this project has a mobile app too, its screens never run this component: make the same call there, where it knows someone is signed in. If you can't, tell me, because people who only use the mobile app won't arrive.",
+      "If this project has a mobile app too, its screens never run this component. Give the website an API route that checks who is signed in on the server, as its other ones for the mobile app do, and calls `sendPerson`, and call it from the mobile app where it knows someone is signed in. If you can't, tell me, because people who only use the mobile app won't arrive.",
       "Sending the same person again is harmless, and a call that failed is caught up the next time they open the app.",
     ],
     `a new test account, signed in to the preview, shows in YouGrow → Products → ${p.productName} → **Events** within a minute.`,
@@ -92,7 +92,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
     "Deleting an account",
     [
       `When the app deletes an account, call \`removePerson\` from the shared file (\`DELETE ${user}\`) in the same server code, just before the account is deleted. If it throws, don't delete the account: say it didn't work and to try again, so no one stays in YouGrow by mistake.`,
-      "If people can't delete their own account in this app, build nothing here.",
+      "If nothing in this app deletes accounts, build nothing here.",
     ],
     "a deleted test account is gone from Users → Look up, or you've told me the app has no account deletion.",
   );
@@ -109,17 +109,18 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
   step(
     "People you already have",
     [
-      `**Ask me** before this step, and ask me for my own user id in this app, from More → Users (I sign up in the app first if I'm not there). Do it in the main version of the project, never in a draft: a draft's people are made up. Write \`${LOVABLE_EVERYONE_FUNCTION}\` in a newer app, or the edge function \`${LOVABLE_EVERYONE_EDGE_FUNCTION}\` in an older one${p.docs ? ", as the guide shows" : ""}: on the server it refuses everyone but my user id, reads the app's users a page at a time and passes them to \`sendEveryone\` from the shared file, each with their real sign up date. Give me a button for it that only I see. When I've pressed it, remove the button and the function.`,
+      `**Ask me** before this step, and ask me for my own user id in this app, from More → Users (I sign up in the app first if I'm not there). Do it in the main version of the project, never in a draft: a draft's people are made up. Write \`${LOVABLE_EVERYONE_FUNCTION}\` in a newer app, or the edge function \`${LOVABLE_EVERYONE_EDGE_FUNCTION}\` in an older one${p.docs ? ", as the guide shows" : ""}: on the server it refuses everyone but my user id, reads the app's users a page at a time and passes them to \`sendEveryone\` from the shared file, each with their real sign up date. Give me a button for it that only I see, and show me what it answers. When I've pressed it, remove the button and the function.`,
+      "It leaves out anyone who hasn't confirmed their email, and counts them as `leftOut`: each arrives when they next sign in. After a move from another tool, that can be most people.",
       "If the server can't list the app's users, build nothing here and tell me: each person arrives the next time they open the app.",
       "Sign up journeys only enrol people inside their window, so no one gets a late welcome.",
     ],
-    'it answered `"failed":0`, with `"sent"` close to the number of people in More → Users with a confirmed email, and the button and the function are gone.',
+    'it answered `"failed":0`, its `sent` and `leftOut` come to the number of people in More → Users, and the button and the function are gone.',
   );
 
   step(
     "Hand off",
     [
-      "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a new test account.",
+      "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a new test account. If there is a mobile app, tell me it sends people only once I've put out a new version of it and they've installed it.",
       "Journeys start in **test** mode, where only people on a journey's test list get email. **Ask me** to add our test accounts there.",
     ],
     "all of that is in your reply.",

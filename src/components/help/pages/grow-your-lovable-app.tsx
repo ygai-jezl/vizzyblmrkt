@@ -85,10 +85,10 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
           to use.
         </li>
         <li>
-          <strong>{CW.publish.title}</strong>: publish the app in Lovable, then sign in to it with a test account. Once a sign in
-          arrives, the step says <strong>{CW.publish.connectedTitle}</strong>. It can say so while Lovable&apos;s AI is still working,
-          when it tries the function. Publish all the same: your live app sends people only after that. Then press{" "}
-          <strong>{CW.done}</strong>.
+          <strong>{CW.publish.title}</strong>: publish the app in Lovable, then sign in to it with a test account. Give it a real email
+          address: made up ones at <C>example.com</C> are never sent. Once a sign in arrives, the step says{" "}
+          <strong>{CW.publish.connectedTitle}</strong>. It can say so while Lovable&apos;s AI is still working, when it tries the
+          function. Publish all the same: your live app sends people only after that. Then press <strong>{CW.done}</strong>.
         </li>
       </Steps>
       <Warning>
@@ -98,7 +98,7 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
       <P>
         Lovable has newer apps and older ones, which keep their code in different places. You don&apos;t need to know which yours is:
         the prompt has the code for both, and Lovable&apos;s AI checks first. If it says it can&apos;t tell on the server who is signed
-        in, stop there and tell whoever runs your copy of YouGrow.
+        in, or when they signed up, stop there and tell whoever runs your copy of YouGrow.
       </P>
       <P>
         If your app uses your own Supabase project, its secrets and its users are in Supabase, not under <strong>More</strong> in
@@ -133,8 +133,9 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         on the guide whenever you need it again.
       </P>
       <Warning>
-        <strong>Revoke connection</strong> stays on Settings. Before you press it, ask Lovable&apos;s AI to take YouGrow out of your app, then
-        publish. Your app erases people here before it deletes their account, so without the key no one could delete theirs.
+        <strong>Revoke connection</strong> stays on Settings. Before you press it, ask Lovable&apos;s AI to take out the code that sends
+        your users to YouGrow, then publish. Your app erases people here before it deletes their account, so without the key no one could
+        delete theirs.
       </Warning>
 
       <H2 id="built-with">Already connected your app?</H2>
@@ -144,8 +145,14 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         Lovable one, with the prompt. Its key and secret stay the same.
       </P>
       <P>
-        Moved the app to Lovable from another tool? Its people have new user ids there, so connect it as a new product, then revoke the
-        old one. Otherwise each person is in YouGrow twice.
+        Moved the app to Lovable from another tool? Its people have new user ids there, so connect it as a new product: on the old one,
+        each person would be in YouGrow twice. Journeys belong to one product, so open each of yours, press <strong>Copy to…</strong>,
+        choose the new product and publish the copy. Then press <strong>Pause</strong> on the old product&apos;s Settings tab, so no one
+        gets both.
+      </P>
+      <P>
+        Keep the old product, paused, for now. The people you moved arrive in the new one as they sign in again, and revoking the old one
+        takes away everyone YouGrow knows only from it.
       </P>
 
       <H2 id="when">When your app sends</H2>
@@ -155,8 +162,9 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         their email, they arrive once they have. A send that failed is caught up the next time they open the app.
       </P>
       <P>
-        Does your project have a mobile app too? Lovable&apos;s AI adds the same call there, or tells you if it can&apos;t: people who
-        only use the mobile app then don&apos;t arrive.
+        Does your project have a mobile app too? Lovable&apos;s AI adds a call there, or tells you if it can&apos;t: people who only use
+        the mobile app then don&apos;t arrive. Publishing isn&apos;t enough for that call: it starts once you&apos;ve put out a new
+        version of the mobile app and people have installed it.
       </P>
       <P>
         When someone deletes their account in your app, it erases them in YouGrow too. Someone you delete by hand in Lovable stays in
@@ -168,14 +176,14 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
       <P>
         The prompt asks you before sending them. The AI writes <C>{LOVABLE_EVERYONE_FUNCTION}</C> and gives you a button for it that
         only you see. Press it once, in the main version of your project and not in a draft, whose people are made up. It says how many
-        it sent, which should be close to the number of people in <strong>More → Users</strong> with a confirmed email. Then tell the
-        AI, so it takes both away.
+        it sent and how many it left out. Together they come to the number of people in <strong>More → Users</strong>. Then tell the AI,
+        so it takes both away.
       </P>
       <P>
         It sends each person with their real sign up date, so no one gets a late welcome: sign up journeys only enrol people who signed
         up inside their window. People you moved from another tool go with the date in your old records, or with none. Anyone who
-        hasn&apos;t confirmed their email is left out. If Lovable&apos;s AI says your app can&apos;t
-        list its people, skip this: each person arrives the next time they open your app.
+        hasn&apos;t confirmed their email is left out, which after a move can be most people: they arrive when they next sign in. If
+        Lovable&apos;s AI says your app can&apos;t list its people, skip this: each person arrives the next time they open your app.
       </P>
 
       {waitlist ? (

@@ -74,6 +74,14 @@ describe("Grow your Lovable app", () => {
     for (const label of [P.secret.title, P.secret.body, P.secret.makeNew, P.secret.oldWorks, P.openGuide, BUILT_WORDS.setting.label]) expect(text, label).toContain(label);
   });
 
+  it("tells someone who moved their app here to copy their journeys and keep the old product, paused", () => {
+    const text = md(() => GrowYourLovableAppHelp());
+    const moved = text.slice(text.indexOf("Moved the app to Lovable"), text.indexOf("## When your app sends"));
+    // Revoking it at once would end its journeys and take away everyone known only from it, before they sign in again.
+    for (const part of ["connect it as a new product", "**Copy to…**", "**Pause**", "Keep the old product, paused, for now."]) expect(moved, part).toContain(part);
+    expect(moved.indexOf("Copy to…")).toBeLessThan(moved.indexOf("Pause"));
+  });
+
   it("explains the waitlist only while page components are on, with the script and part the guide gives", () => {
     const text = md(() => GrowYourLovableAppHelp());
     expect(text).toContain("## Put your waitlist in your app");

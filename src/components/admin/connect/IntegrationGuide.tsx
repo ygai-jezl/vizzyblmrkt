@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, Info } from "lucide-react";
-import { builderOf } from "@/lib/connect/builders";
+import { builderOf, builderPromptOf } from "@/lib/connect/builders";
 import type { GuideField, GuideStatus, IntegrationGuide as Guide } from "@/lib/connect/integrationGuide";
 import { api, errorText, type PublicConnection } from "./api";
 import { Badge, Banner, Section } from "./ui";
@@ -86,7 +86,8 @@ export function IntegrationGuide({
   if (err) return <Banner tone="err">{err}</Banner>;
   if (!guide) return <p className="text-sm text-neutral-500">Loading…</p>;
 
-  const { send, builderPrompt } = guide;
+  const { send } = guide;
+  const builderPrompt = builderPromptOf(guide);
   const builder = builderOf(builderPrompt?.builder);
 
   return (

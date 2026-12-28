@@ -86,8 +86,10 @@ describe("Apps built with Lovable", () => {
     const md = guide();
     const section = (title: string) => md.slice(md.indexOf(`\n## ${title}\n`)).split("\n## ")[1]!;
     expect(section("The function")).toMatch(/moved to Lovable from another tool, `created_at` is the day they moved/);
-    expect(section("New sign ups")).toMatch(/mobile app too needs the same call there/);
-    expect(section("Deleting an account")).toMatch(/Before you revoke the product's key, take this code out of the app and publish/);
+    expect(section("The function")).toMatch(/Someone who signs up after the move keeps `created_at`/);
+    expect(section("New sign ups")).toMatch(/mobile app too needs a call of its own there.*an API route that checks who is signed in on the server/);
+    expect(section("Deleting an account")).toMatch(/Before you revoke the product's key, take this code out of the app and publish.*A remix of the app is the same/);
+    expect(section("People you already have")).toMatch(/After a move from another tool most people can be left out/);
   });
 
   it("shows the waitlist only while page components are on, for a newer app and an older one", () => {

@@ -33,4 +33,13 @@ export type BuilderFlags = { [K in BuiltWithPlatform]?: boolean };
  */
 export const newBuildersOn = (on: BuilderFlags): boolean => BUILDER_LIST.some((b) => b.id !== "base44" && on[b.id] === true);
 
+/**
+ * The prompt a product's Integration guide gives for its builder. A server one version behind, as during a
+ * rollout, answers with Base44's alone, under its older name.
+ */
+export const builderPromptOf = (guide: {
+  builderPrompt?: { builder: BuiltWithPlatform; prompt: string } | null;
+  base44Prompt?: string | null;
+}): { builder: BuiltWithPlatform; prompt: string } | null => guide.builderPrompt ?? (guide.base44Prompt ? { builder: "base44", prompt: guide.base44Prompt } : null);
+
 export type { Builder, BuilderPromptInput, BuilderWords } from "./types";

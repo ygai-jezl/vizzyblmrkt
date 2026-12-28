@@ -72,12 +72,17 @@ describe("the Lovable prompt", () => {
     const p = buildLovablePrompt(input);
     const step = (from: string, to: string) => p.slice(p.indexOf(`. ${from}`), p.indexOf(`. ${to}`));
     // Moved accounts are made the day they move: that date would welcome people who joined long ago.
-    expect(step("The function", "New sign ups")).toContain("`created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for anyone who has none");
-    expect(step("New sign ups", "Consent")).toContain("If this project has a mobile app too, its screens never run this component: make the same call there");
+    expect(step("The function", "New sign ups")).toContain("`created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for any of them who has none");
+    // Without its own line, a careful reader could leave the date out for everyone, and no one new would be welcomed.
+    expect(step("The function", "New sign ups")).toContain("Someone who signs up after the move keeps `created_at`.");
+    // A mobile app is a project of its own beside the website: it can't call the website's server function.
+    expect(step("New sign ups", "Consent")).toContain("If this project has a mobile app too, its screens never run this component. Give the website an API route that checks who is signed in on the server");
   });
 
   it("checks the function with an account that is sent, never the made up person of a draft", () => {
-    expect(buildLovablePrompt(input)).toContain('called with a test account signed in, it answers `{"ok":true}`');
+    const p = buildLovablePrompt(input);
+    expect(p).toContain('called with a test account signed in, it answers `{"ok":true}`. Give that account a real email address');
+    expect(p).toContain("the made up people a draft starts with, at example.com, are never sent");
   });
 
   it("asks for nothing that needs the app published before the hand off, which asks for it", () => {
@@ -85,12 +90,15 @@ describe("the Lovable prompt", () => {
     const handOff = p.indexOf("Hand off");
     expect(p.slice(0, handOff)).not.toMatch(/publish/i);
     expect(p.slice(handOff)).toContain("Tell me to publish, since the live app has the secret and the new code only after that");
+    expect(p.slice(handOff)).toContain("If there is a mobile app, tell me it sends people only once I've put out a new version of it and they've installed it.");
     expect(p).toContain("a new test account, signed in to the preview, shows in YouGrow");
   });
 
   it("erases a person in YouGrow before the app deletes them, and keeps the account when that fails", () => {
     const p = buildLovablePrompt(input);
     expect(p).toContain("in the same server code, just before the account is deleted. If it throws, don't delete the account");
+    // An app where only its owner deletes accounts erases people too.
+    expect(p).toContain("If nothing in this app deletes accounts, build nothing here.");
   });
 
   it("asks before sending the people the app already has, lets only its owner, and removes it after", () => {
@@ -102,7 +110,8 @@ describe("the Lovable prompt", () => {
     expect(step).toContain("remove the button and the function");
     // A draft in Lovable has made up accounts but the live secret, and an empty list answers with nothing failed.
     expect(step).toContain("in the main version of the project, never in a draft");
-    expect(step).toContain('it answered `"failed":0`, with `"sent"` close to the number of people in More → Users with a confirmed email');
+    expect(step).toContain('it answered `"failed":0`, its `sent` and `leftOut` come to the number of people in More → Users');
+    expect(step).toContain("After a move from another tool, that can be most people.");
   });
 
   it("lists the catalog's ids, marks proposals, and leaves the step out with no catalog", () => {
@@ -123,7 +132,10 @@ describe("the Lovable prompt", () => {
   });
 
   it("keeps to the house style: no dashes as punctuation, no AI tells", () => {
-    for (const line of buildLovablePrompt(input).split("\n")) {
+    // In its code only the comments are words: a minus there is a sum.
+    const words = buildLovablePrompt(input).replace(/```ts\n([\s\S]*?)```/g, (_, code: string) => [...code.matchAll(/\/\/ .*/g)].join("\n"));
+    expect(words).toContain("// Erases one person.");
+    for (const line of words.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }

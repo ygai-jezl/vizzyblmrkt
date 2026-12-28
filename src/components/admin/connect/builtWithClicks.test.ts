@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUILDERS } from "@/lib/connect/builders";
+import { BUILDERS, type BuilderFlags } from "@/lib/connect/builders";
 import type { BuilderOffer } from "@/lib/connect/builders/offers";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { PublicConnection } from "./api";
@@ -119,9 +119,9 @@ describe("changing how the app is built while Create is running", () => {
   });
 });
 
-/** A product's Settings tab, with both builders on. */
-const showSettings = (builtWith: BuiltWithPlatform | null) =>
-  act(async () => root.render(createElement(ConnectionSettings, { connection: conn(builtWith), canEdit: true, base44: true, lovable: true, onOpenGuide: () => {}, onSaved: () => {} })));
+/** A product's Settings tab, with both builders on, or as given. */
+const showSettings = (builtWith: BuiltWithPlatform | null, on: BuilderFlags = { base44: true, lovable: true }) =>
+  act(async () => root.render(createElement(ConnectionSettings, { connection: conn(builtWith), canEdit: true, ...on, onOpenGuide: () => {}, onSaved: () => {} })));
 
 describe("Revoke connection", () => {
   it.each(["lovable", "base44", null] as const)("asks first, with what an app built with %s needs done before, and leaves the key alone on Cancel", async (builtWith) => {
@@ -134,6 +134,14 @@ describe("Revoke connection", () => {
     expect(Boolean(first)).toBe(builtWith === "lovable");
     expect(confirm.mock.calls).toEqual([[`Revoke “Fernhill Plant Care”? Its key stops working immediately. This can't be undone.${first ? ` ${first}` : ""}`]]);
     expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+
+  it("asks the same of a Lovable product once Lovable's switch is off: its app is still live", async () => {
+    const confirm = vi.fn((_question: string) => false);
+    vi.stubGlobal("confirm", confirm);
+    await showSettings("lovable", { base44: true });
+    await click(button("Revoke connection"));
+    expect(confirm.mock.calls[0]![0]).toContain(BUILDERS.lovable.words.panel.revoke);
   });
 });
 
@@ -149,6 +157,24 @@ describe("Built with in Settings, when it changed somewhere else since", () => {
     await click(button("Save settings"));
     expect(saved()).toHaveLength(1);
     expect(saved()[0]).not.toHaveProperty("builtWith");
+  });
+
+  it("shows what the colleague chose, which can then be changed back", async () => {
+    await show(null);
+    await show("lovable");
+    expect(list().value).toBe("lovable");
+    await fill(list(), "");
+    await click(button("Save settings"));
+    expect(saved()).toMatchObject([{ builtWith: null }]);
+  });
+
+  it("keeps a choice made here that waits for Save", async () => {
+    await show(null);
+    await fill(list(), "base44");
+    await show("lovable");
+    expect(list().value).toBe("base44");
+    await click(button("Save settings"));
+    expect(saved()).toMatchObject([{ builtWith: "base44" }]);
   });
 
   it("is sent once by the person who changed it, and again when they change it back", async () => {

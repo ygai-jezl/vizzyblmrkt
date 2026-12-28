@@ -6,7 +6,7 @@ import { helpPage, isHelpPageShown } from "@/lib/help/pages";
 import { siteOf } from "@/lib/knowledge/site";
 import { PAGE_ADDRESS_WORDS, pageAddressHelp } from "@/lib/sites/words";
 import { BUILT_WITH_PLATFORMS } from "@/lib/types/productConnection";
-import { BUILDER_LIST, builderOf, BUILDERS } from "./index";
+import { BUILDER_LIST, builderOf, builderPromptOf, BUILDERS } from "./index";
 import { appHostsOn, builderFlags, builderFor, buildersOn, isBuilderOn } from "./on";
 import { buildBuilderPrompt } from "./prompt";
 
@@ -109,6 +109,15 @@ describe("Page addresses' help", () => {
     expect(pageAddressHelp(appHostsOn())).toContain("such as an app on base44.app or lovable.app.");
     vi.stubEnv(SWITCHES.base44, "false");
     expect(pageAddressHelp(appHostsOn())).toContain("such as an app on lovable.app.");
+  });
+});
+
+describe("the prompt in a product's guide", () => {
+  it("is its builder's, and Base44's alone from a server a version behind, so a rollout hides no one's panel", () => {
+    const lovable = { builder: "lovable", prompt: "# Connect Fernhill" } as const;
+    expect(builderPromptOf({ builderPrompt: lovable, base44Prompt: null })).toBe(lovable);
+    expect(builderPromptOf({ base44Prompt: "# Connect Fernhill" })).toEqual({ builder: "base44", prompt: "# Connect Fernhill" });
+    expect(builderPromptOf({ builderPrompt: null, base44Prompt: null })).toBeNull();
   });
 });
 

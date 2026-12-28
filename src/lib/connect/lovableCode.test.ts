@@ -33,7 +33,7 @@ interface Person {
 }
 
 const ORIGIN = "https://yougrow.test";
-const SAM: Person = { id: "0b1c-sam", email: "sam@example.com", created_at: "2026-12-06T10:15:00.123456+00:00", user_metadata: { full_name: "Sam Fern" } };
+const SAM: Person = { id: "0b1c-sam", email: "sam@fernhill.test", created_at: "2026-12-06T10:15:00.123456+00:00", user_metadata: { full_name: "Sam Fern" } };
 const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "system" };
 
 type Exports = Record<string, (...args: never[]) => Promise<never>>;
@@ -163,9 +163,9 @@ describe.each(Object.entries(STACKS))("the function in %s", (_name, stack) => {
   it("sends the signed in person, with their real sign up date and only what our API takes", async () => {
     const w = await yougrow();
     expect(await stack(w, SAM)()).toEqual({ ok: true });
-    expect(w.calls).toEqual([{ method: "PATCH", path: SAM.id, body: { signedUpAt: "2026-12-06T10:15:00.123Z", email: "sam@example.com", firstName: "Sam", updatedAt: expect.any(String) } }]);
+    expect(w.calls).toEqual([{ method: "PATCH", path: SAM.id, body: { signedUpAt: "2026-12-06T10:15:00.123Z", email: "sam@fernhill.test", firstName: "Sam", updatedAt: expect.any(String) } }]);
     expect(UserPatchSchema.safeParse(w.calls[0]!.body).success).toBe(true);
-    expect(await w.users()).toMatchObject([{ externalUserId: SAM.id, email: "sam@example.com", firstName: "Sam", signedUpAt: "2026-12-06T10:15:00.123Z" }]);
+    expect(await w.users()).toMatchObject([{ externalUserId: SAM.id, email: "sam@fernhill.test", firstName: "Sam", signedUpAt: "2026-12-06T10:15:00.123Z" }]);
     expect(logged).toEqual([]);
   });
 
@@ -185,7 +185,7 @@ describe.each(Object.entries(STACKS))("the function in %s", (_name, stack) => {
 
   it("never takes a person from the call, only from the app's own sign in", async () => {
     const w = await yougrow();
-    const someoneElse = { id: "someone_else", userId: "someone_else", email: "else@example.com", user: { id: "someone_else" } };
+    const someoneElse = { id: "someone_else", userId: "someone_else", email: "else@fernhill.test", user: { id: "someone_else" } };
     expect(await stack(w, SAM)(someoneElse)).toEqual({ ok: true });
     expect((await w.users()).map((u) => u.externalUserId)).toEqual([SAM.id]);
     expect(await stack(w, null)(someoneElse)).toBe("refused");
@@ -201,18 +201,21 @@ describe.each(Object.entries(STACKS))("the function in %s", (_name, stack) => {
     expect(logged).toHaveLength(3);
     expect(logged[0]).toMatch(/^YouGrow 401 /);
     expect(logged[1]).toBe(`YouGrow ${LOVABLE_SECRET} is not set`);
-    for (const line of logged) for (const theirs of ["sam@example.com", "Sam", "ygs_"]) expect(line).not.toContain(theirs);
+    for (const line of logged) for (const theirs of ["sam@fernhill.test", "Sam", "ygs_"]) expect(line).not.toContain(theirs);
     expect(await w.users()).toEqual([]);
   });
 
-  it("leaves out a guest with no email and the made up person of a draft, and sends a person with no name", async () => {
+  it("leaves out a guest with no email and the made up people of a draft, and sends a person with no name", async () => {
     const w = await yougrow();
     expect(await stack(w, { id: "guest", created_at: SAM.created_at })()).toEqual({ ok: false });
-    // Lovable signs its owner in to a draft as a new Demo User each time, and a draft can hold the live secret.
-    expect(await stack(w, { ...SAM, id: "draft-1", email: "demo@example.com", user_metadata: { full_name: "Demo User" } })()).toEqual({ ok: false });
+    // Lovable signs its owner in to a draft as a new Demo User each time, and a draft can hold the live secret. It has a
+    // second made up account too, and any the owner asked for.
+    for (const email of ["demo@example.com", "admin@example.com", "Member@Example.org"]) {
+      expect(await stack(w, { ...SAM, id: "draft-1", email, user_metadata: { full_name: "Demo User" } })(), email).toEqual({ ok: false });
+    }
     expect(w.fetch).not.toHaveBeenCalled();
     expect(logged).toEqual([]);
-    expect(await stack(w, { ...SAM, user_metadata: null })()).toEqual({ ok: true });
+    expect(await stack(w, { ...SAM, email: "sam@example.company", user_metadata: null })()).toEqual({ ok: true });
     expect(w.calls[0]!.body).toMatchObject({ firstName: null });
   });
 
@@ -249,17 +252,17 @@ describe("an older app's functions, called from the browser", () => {
 
 describe("the people a Lovable app already has", () => {
   const joined = "2026-11-02T08:30:00Z";
-  const OWNER: Person = { id: "owner-1", email: "owner@example.com", email_confirmed_at: joined, created_at: joined };
+  const OWNER: Person = { id: "owner-1", email: "owner@fernhill.test", email_confirmed_at: joined, created_at: joined };
   // 700 people: some guests with no email, some who never confirmed the address they gave.
   const everyone: Person[] = [
     OWNER,
-    ...Array.from({ length: 699 }, (_, i) => ({ id: `usr_${i}`, email: i % 100 === 7 ? null : `p${i}@example.com`, email_confirmed_at: i % 100 === 8 ? null : joined, created_at: joined })),
+    ...Array.from({ length: 699 }, (_, i) => ({ id: `usr_${i}`, email: i % 100 === 7 ? null : `p${i}@fernhill.test`, email_confirmed_at: i % 100 === 8 ? null : joined, created_at: joined })),
   ];
   const mine = (code: string) => {
     expect(code).toContain('const OWNER_ID = "YOUR_USER_ID";');
     return code.replace("YOUR_USER_ID", OWNER.id);
   };
-  type Answer = { sent: number; failed: number } | "refused" | "broke";
+  type Answer = { sent: number; failed: number; leftOut: number } | "refused" | "broke";
 
   const stacks: Record<string, (w: Awaited<ReturnType<typeof yougrow>>, caller: Person | null, list?: ReturnType<typeof listUsersOf>, code?: (c: string) => string) => () => Promise<Answer>> = {
     "a newer app": (w, caller, list = listUsersOf(everyone), code = mine) => {
@@ -280,14 +283,15 @@ describe("the people a Lovable app already has", () => {
     const w = await yougrow();
     const reachable = everyone.filter((p) => p.email && p.email_confirmed_at);
     expect(everyone.length - reachable.length).toBe(14);
-    expect(await stack(w, OWNER)()).toEqual({ sent: reachable.length, failed: 0 });
+    // Its owner can check it: the three come to the number of people in Lovable's own list.
+    expect(await stack(w, OWNER)()).toEqual({ sent: reachable.length, failed: 0, leftOut: 14 });
     for (const c of w.calls) {
       const users = BatchRequestSchema.parse(c.body).users as Array<Record<string, unknown>>;
       for (const { userId, ...patch } of users) expect(UserPatchSchema.safeParse(patch).success, String(userId)).toBe(true);
     }
     const kept = await w.users();
     expect(kept.map((u) => u.externalUserId).sort()).toEqual(reachable.map((p) => p.id).sort());
-    expect(kept.find((u) => u.externalUserId === "usr_0")).toMatchObject({ email: "p0@example.com", signedUpAt: "2026-11-02T08:30:00.000Z" });
+    expect(kept.find((u) => u.externalUserId === "usr_0")).toMatchObject({ email: "p0@fernhill.test", signedUpAt: "2026-11-02T08:30:00.000Z" });
   }, 20_000);
 
   it.each(Object.entries(stacks))("are sent from %s by its owner only, and by no one until the owner's id is in it", async (_name, stack) => {
@@ -308,7 +312,7 @@ describe("the people a Lovable app already has", () => {
     const w = await yougrow();
     const reachable = everyone.filter((p) => p.email && p.email_confirmed_at).length;
     w.fetch.mockRejectedValueOnce(new Error("The operation was aborted due to timeout"));
-    expect(await stack(w, OWNER)()).toEqual({ sent: reachable - 100, failed: 100 });
+    expect(await stack(w, OWNER)()).toEqual({ sent: reachable - 100, failed: 100, leftOut: 14 });
     expect(logged).toEqual(["YouGrow The operation was aborted due to timeout"]);
   }, 20_000);
 
@@ -326,29 +330,35 @@ describe("the people a Lovable app already has", () => {
     const w = await yougrow();
     const people: Person[] = [
       OWNER,
-      { ...OWNER, id: "odd-name", email: "odd@example.com", user_metadata: { full_name: 7 } },
-      { ...OWNER, id: "odd-address", email: "robin at example.com" },
-      { ...OWNER, id: "last", email: "last@example.com" },
+      { ...OWNER, id: "odd-name", email: "odd@fernhill.test", user_metadata: { full_name: 7 } },
+      { ...OWNER, id: "odd-address", email: "robin at fernhill.test" },
+      { ...OWNER, id: "last", email: "last@fernhill.test" },
     ];
-    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 4, failed: 0 });
+    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 4, failed: 0, leftOut: 0 });
     const kept = await w.users();
     expect(kept.map((u) => u.externalUserId).sort()).toEqual(["last", "odd-address", "odd-name", OWNER.id]);
     expect(kept.find((u) => u.externalUserId === "odd-address")?.email ?? null).toBeNull();
   });
 
+  it("are nearly all left out, and counted, in an app just moved here: they confirm their email when they next sign in", async () => {
+    const w = await yougrow();
+    const moved = Array.from({ length: 5 }, (_, i): Person => ({ id: `moved_${i}`, email: `moved${i}@fernhill.test`, email_confirmed_at: null, created_at: joined }));
+    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf([OWNER, ...moved]))()).toEqual({ sent: 1, failed: 0, leftOut: 5 });
+  });
+
   it("say why in the log, with no one's details, when YouGrow refuses someone", async () => {
     // A step id YouGrow doesn't take, as an edited stateOf might send for one person.
     const w = await yougrow((code) => code.replace("updatedAt:", 'steps: person.id === "odd" ? { "Not An Id": "2026-12-06T10:15:00Z" } : {},\n    updatedAt:'));
-    const people: Person[] = [OWNER, { ...OWNER, id: "odd", email: "odd@example.com" }];
-    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 1, failed: 1 });
+    const people: Person[] = [OWNER, { ...OWNER, id: "odd", email: "odd@fernhill.test" }];
+    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 1, failed: 1, leftOut: 0 });
     expect(logged).toEqual([expect.stringMatching(/^YouGrow \[\{"index":1,"userId":"odd","status":"failed"/)]);
-    expect(logged[0]).not.toContain("odd@example.com");
+    expect(logged[0]).not.toContain("odd@fernhill.test");
   });
 
   it("never read for ever: a list that ignores the page stops", async () => {
     const w = await yougrow();
     const same = vi.fn(async () => ({ data: { users: [{ ...OWNER, email: null }] }, error: null as Error | null }));
-    expect(await stacks["a newer app"]!(w, OWNER, same)()).toEqual({ sent: 0, failed: 0 });
+    expect(await stacks["a newer app"]!(w, OWNER, same)()).toEqual({ sent: 0, failed: 0, leftOut: 100 });
     expect(same).toHaveBeenCalledTimes(100);
   });
 });
@@ -362,7 +372,7 @@ describe("a product's own steps and facts, read from the app's database", () => 
     expect(await STACKS["a newer app"](w, SAM)()).toEqual({ ok: true });
     expect(w.calls.at(-1)!.body).toMatchObject({ email: SAM.email, steps });
     const sendEveryone = w.shared.sendEveryone as unknown as (secret: string, list: (page: number) => Promise<Person[]>) => Promise<unknown>;
-    expect(await sendEveryone(w.secret, async (page) => (page === 1 ? [{ ...SAM, email_confirmed_at: SAM.created_at }] : []))).toEqual({ sent: 1, failed: 0 });
+    expect(await sendEveryone(w.secret, async (page) => (page === 1 ? [{ ...SAM, email_confirmed_at: SAM.created_at }] : []))).toEqual({ sent: 1, failed: 0, leftOut: 0 });
     expect(w.calls.at(-1)!.body).toMatchObject({ users: [{ userId: SAM.id, email: SAM.email, steps }] });
   });
 

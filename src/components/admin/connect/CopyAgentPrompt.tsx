@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
-import { BUILDERS } from "@/lib/connect/builders";
+import { builderPromptOf, BUILDERS } from "@/lib/connect/builders";
 import type { IntegrationGuide } from "@/lib/connect/integrationGuide";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
@@ -36,13 +36,13 @@ export function CopyAgentPrompt({
 
   const load = async (): Promise<string | null> => {
     if (prompt) return prompt;
-    const r = await api<{ guide: Pick<IntegrationGuide, "agentPrompt" | "builderPrompt"> }>(`/api/admin/connections/${connectionId}/guide`);
+    const r = await api<{ guide: Pick<IntegrationGuide, "agentPrompt" | "builderPrompt" | "base44Prompt"> }>(`/api/admin/connections/${connectionId}/guide`);
     if (!r.ok) {
       setErr(errorText(r.data));
       return null;
     }
-    const { agentPrompt, builderPrompt } = r.data.guide;
-    const loaded = !words ? agentPrompt : builderPrompt?.builder === which ? builderPrompt.prompt : null;
+    const builderPrompt = builderPromptOf(r.data.guide);
+    const loaded = !words ? r.data.guide.agentPrompt : builderPrompt?.builder === which ? builderPrompt.prompt : null;
     if (!loaded) {
       setErr(words?.noPrompt ?? errorText({}));
       return null;

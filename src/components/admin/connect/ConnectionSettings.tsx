@@ -56,6 +56,13 @@ export function ConnectionSettings({
   const [built, setBuilt] = useState<string>(keptBuilt);
   /** What this form last read or saved, not what the product says now: someone else may have changed it since. */
   const [savedBuilt, setSavedBuilt] = useState<string>(keptBuilt);
+  const [seenBuilt, setSeenBuilt] = useState<string>(keptBuilt);
+  if (seenBuilt !== keptBuilt) {
+    // The product was read again and someone else had changed it: show theirs, unless a choice made here waits for Save.
+    setSeenBuilt(keptBuilt);
+    setSavedBuilt(keptBuilt);
+    if (built === savedBuilt) setBuilt(keptBuilt);
+  }
   const chosen = builderOf(built);
   const [name, setName] = useState(connection.name);
   const [environment, setEnvironment] = useState(connection.environment ?? "");
@@ -161,7 +168,8 @@ export function ConnectionSettings({
   }
 
   async function revoke() {
-    const first = panel?.revoke ? ` ${panel.revoke}` : "";
+    // Whatever its builder's switch says: the app is live either way.
+    const first = known?.words.panel.revoke ? ` ${known.words.panel.revoke}` : "";
     if (!window.confirm(`Revoke “${connection.name}”? Its key stops working immediately. This can't be undone.${first}`)) return;
     const r = await api(`/api/admin/connections/${connection.id}`, { method: "DELETE" });
     if (!r.ok) return setMsg({ tone: "err", text: errorText(r.data) });

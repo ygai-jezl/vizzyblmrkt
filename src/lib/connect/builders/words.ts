@@ -6,7 +6,7 @@ export const BUILT_WORDS = {
   label: "How is your app built?",
   other: "Something else",
   /** With more than one builder to pick from. With one, its own hint (BuilderWords.builtHint) shows. */
-  hint: "Pick the one that handles your sign ups. Each has its own steps, with no code to write.",
+  hint: "Pick the one that handles your sign ups. The ones named here have their own steps, with no code to write.",
   /** In a connected product's settings (Work task 44), for one connected before its builder was known. */
   setting: {
     label: "Built with",

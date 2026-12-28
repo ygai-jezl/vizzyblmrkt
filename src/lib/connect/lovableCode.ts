@@ -73,10 +73,12 @@ async function callYouGrow(secret: string | undefined, method: string, path: str
   return res;
 }
 
+// Someone to write to: not a guest with no email, nor the made up people a draft starts with, at example.com.
+const canWriteTo = (p: Person) => Boolean(p.email) && !/@example\\.(com|net|org)$/i.test(p.email ?? "");
+
 // Sends one person. Never throws, so YouGrow can't break a sign up: the next time they open the app sends them again.
 export async function sendPerson(secret: string | undefined, person: Person): Promise<boolean> {
-  // No one to write to: a guest with no email, or the made up person Lovable signs in to a new draft.
-  if (!person.email || person.email === "demo@example.com") return false;
+  if (!canWriteTo(person)) return false;
   try {
     await callYouGrow(secret, "PATCH", encodeURIComponent(person.id), await stateOf(person));
     return true;
@@ -90,6 +92,7 @@ export async function sendPerson(secret: string | undefined, person: Person): Pr
 export async function sendEveryone(secret: string | undefined, list: (page: number) => Promise<Person[]>) {
   let sent = 0;
   let failed = 0;
+  let leftOut = 0;
   // One call. If it fails, its people count as failed and the rest still go.
   const sendBatch = async (people: Person[]) => {
     try {
@@ -106,14 +109,15 @@ export async function sendEveryone(secret: string | undefined, list: (page: numb
   for (let page = 1; page <= ${EVERYONE_PAGES}; page += 1) {
     const everyone = await list(page);
     if (!everyone.length) break;
-    // Someone who hasn't confirmed their email yet arrives when they first sign in.
-    const people = everyone.filter((p) => p.email && p.email_confirmed_at);
+    // Someone who hasn't confirmed their email yet arrives when they next sign in.
+    const people = everyone.filter((p) => canWriteTo(p) && p.email_confirmed_at);
+    leftOut += everyone.length - people.length;
     const calls: Promise<void>[] = [];
     for (let i = 0; i < people.length; i += ${V2_LIMITS.maxBatch}) calls.push(sendBatch(people.slice(i, i + ${V2_LIMITS.maxBatch})));
     await Promise.all(calls);
     if (failed && !sent) break; // Nothing gets through, such as with a wrong secret: the log says why.
   }
-  return { sent, failed };
+  return { sent, failed, leftOut };
 }
 
 // Erases one person. Call it just before this app deletes their account. If it throws, stop there, so they

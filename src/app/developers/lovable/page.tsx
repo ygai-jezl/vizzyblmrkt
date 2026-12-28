@@ -100,7 +100,8 @@ export default function LovableDocs() {
       </P>
       <P>
         If the app&apos;s people were moved to Lovable from another tool, <C>created_at</C> is the day they moved, not the day they
-        joined. Send the date from their old records in its place, and leave <C>signedUpAt</C> out for anyone who has none.
+        joined. Send the date from their old records in its place, and leave <C>signedUpAt</C> out for any of them who has none. Someone
+        who signs up after the move keeps <C>created_at</C>.
       </P>
 
       <H2 id="signups">New sign ups</H2>
@@ -115,8 +116,10 @@ export default function LovableDocs() {
         accounts may be, calls <C>send()</C> once from where it first knows someone is signed in.
       </P>
       <P>
-        A project with a mobile app too needs the same call there. Its screens are its own and never run this component, so people who
-        only use the mobile app wouldn&apos;t arrive.
+        A project with a mobile app too needs a call of its own there. Its screens never run this component, so people who only use the
+        mobile app wouldn&apos;t arrive. Give the website an API route that checks who is signed in on the server and calls{" "}
+        <C>sendPerson</C>, and call it from the mobile app. It sends people once a new version of the mobile app is out and
+        they&apos;ve installed it.
       </P>
 
       <H2 id="consent">Consent and opt outs</H2>
@@ -139,7 +142,8 @@ export default function LovableDocs() {
       </P>
       <P>
         Before you revoke the product&apos;s key, take this code out of the app and publish. Without the key{" "}
-        <C>removePerson</C> fails, so no one could delete their account.
+        <C>removePerson</C> fails, so no one could delete their account. A remix of the app is the same: it has this code but not the
+        secret&apos;s value, so take the code out there, or connect the remix as a product of its own.
       </P>
 
       <H2 id="everyone">People you already have</H2>
@@ -156,9 +160,11 @@ export default function LovableDocs() {
       <Code title={`A newer app: ${LOVABLE_FILES.everyone.newer}`}>{lovableEveryoneCode("newer")}</Code>
       <Code title={`An older app: ${LOVABLE_FILES.everyone.older}`}>{lovableEveryoneCode("older")}</Code>
       <P>
-        It answers with how many it <C>sent</C>, which should be close to the number of people in <strong>More → Users</strong> with a
-        confirmed email, and how many <C>failed</C>. It starts with the newest, so if an app with many thousands of people runs out of time, the rest arrive the
-        next time they open the app. If the server can&apos;t list the app&apos;s people, leave this out: everyone arrives that way.
+        It answers with how many it <C>sent</C>, how many <C>failed</C> and how many it <C>leftOut</C>. With none failed, the other two
+        come to the number of people in <strong>More → Users</strong>. After a move from another tool most people can be left out, since
+        they haven&apos;t confirmed their email in the new app yet: each arrives when they next sign in. It starts with the newest, so if
+        an app with many thousands of people runs out of time, the rest arrive the next time they open the app. If the server can&apos;t
+        list the app&apos;s people, leave this out: everyone arrives that way.
       </P>
 
       <H2 id="check">Check it works</H2>

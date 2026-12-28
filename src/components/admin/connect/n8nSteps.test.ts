@@ -26,7 +26,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh:
 const N8N = BUILDERS.n8n;
 const C = N8N_WORDS.connect;
 const P = N8N_WORDS.panel;
-const KEY_ID = "ygk_vbf2dacy2a32e7bf2zlcdt75";
+const KEY_ID = "ygk_madeupkeyforthesetests22";
 const SECRET = "ygs_made_up_secret_for_this_test_only";
 const STEPS = { builder: N8N, connectionId: "con_1", keyId: KEY_ID, origin: "https://app.example.test", secret: SECRET, guideUrl: null, onDone: () => {} };
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");

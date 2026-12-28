@@ -25,7 +25,7 @@ const conn = (over: Partial<PublicConnection> = {}): PublicConnection =>
     name: "base44test",
     kind: "custom",
     status: "active",
-    keyId: "ygk_vbf2dacy2a32e7bf2zlcdt75",
+    keyId: "ygk_madeupkeyforthesetests22",
     secretPrefix: "ygs_ab",
     rotating: false,
     linkDomains: [],
@@ -74,7 +74,7 @@ describe("the product's Base44 panel", () => {
 
   it("keeps the key id under Details for developers", () => {
     const html = renderToStaticMarkup(createElement(Base44Connection, { connection: conn(), canEdit: true }));
-    expect(html.indexOf("ygk_vbf2dacy2a32e7bf2zlcdt75")).toBeGreaterThan(html.indexOf("<details"));
+    expect(html.indexOf("ygk_madeupkeyforthesetests22")).toBeGreaterThan(html.indexOf("<details"));
     expect(html.indexOf(BASE44_WORDS.connect.detailsWhy)).toBeGreaterThan(html.indexOf("<details"));
   });
 

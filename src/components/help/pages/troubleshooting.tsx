@@ -11,6 +11,7 @@ import { WHY_SENTENCE } from "@/lib/consent/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { SETTINGS_WORDS } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
+import { AUTH_MESSAGES } from "@/lib/auth/messages";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With chat
@@ -30,6 +31,18 @@ export default function TroubleshootingHelp({
     <article>
       <H1>Why isn&apos;t this working?</H1>
       <Lead>Find what you&apos;re seeing. Each one says why it happens and how to fix it.</Lead>
+
+      <H2 id="brand-stopped">Signing in says my brand is stopped</H2>
+      <P>
+        Whoever runs your YouGrow stopped it. Nobody can open the brand, its pages are closed and nothing goes out for it, but
+        nothing is deleted. Ask them to start it again, then sign in as you always do.
+      </P>
+      <Messages
+        rows={[
+          [AUTH_MESSAGES.brandStopped, "Your sign-in works: it's the brand that is closed. Press Sign out to sign in with another account."],
+          [AUTH_MESSAGES.brandUnreadable, "YouGrow couldn't tell whether your brand is open, so it let nobody in. Wait a minute, then sign in again."],
+        ]}
+      />
 
       <H2 id="default-address">My emails come from an address that isn&apos;t mine</H2>
       <P>

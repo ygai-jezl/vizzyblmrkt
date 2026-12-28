@@ -35,8 +35,16 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 // The self-serve seam is unreachable with the real switch; tests open it here.
 const flags = vi.hoisted(() => ({ isSelfServeSignupOpen: vi.fn(() => false) }));
 vi.mock("./flags", () => flags);
+// The registry, for an account whose own brand isn't the main one.
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: () => store.db,
+}));
 
 import { cookies } from "next/headers";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { seedBrand, setStopped } from "@/lib/tenant/testing/brand";
 import { createSession, destroySession, ensureAdminAccess, revokeAllSessions } from "./session";
 
 const CREATED = Date.parse("2026-11-24T10:00:00Z");
@@ -92,8 +100,11 @@ function signIn(t: DecodedIdToken, u: UserRecord) {
 }
 
 let warn: ReturnType<typeof vi.spyOn>;
+let db: FakeFirestore;
 beforeEach(() => {
   vi.clearAllMocks();
+  db = new FakeFirestore();
+  store.db = db;
   // clearAllMocks keeps implementations: reset them so a rejection set in one test never leaks.
   for (const spy of [verifyIdToken, getUser, setCustomUserClaims, createSessionCookie, deleteUser, revokeRefreshTokens, updateUser]) {
     spy.mockReset();
@@ -297,6 +308,7 @@ describe("ensureAdminAccess: authorization + bootstrap", () => {
 
   it("still lets an admin who already has a tenant in when no bootstrap tenant is configured", async () => {
     vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "");
+    seedBrand(db, "ten_demo");
     signIn(tok({ tenant_id: "ten_demo", region: "us" }), user({ customClaims: CLAIMS }));
     await expect(ensureAdminAccess("t", NOW)).resolves.toBe("ready");
   });
@@ -325,6 +337,93 @@ describe("ensureAdminAccess: authorization + bootstrap", () => {
     signIn(tok({ email: "stranger@example.net" }), user({ email: "stranger@example.net", providerData: [{ providerId: "google.com", email: "stranger@example.net" }] }));
     await expect(ensureAdminAccess("t", NOW)).resolves.toBe("forbidden");
     expect(setCustomUserClaims).not.toHaveBeenCalled();
+  });
+});
+
+describe("ensureAdminAccess: the account's own brand", () => {
+  // Made up: a repair shop with its own brand here, beside the copy's main one (ten_demo).
+  const OWN = { tenant_id: "ten_tidewell", region: "eu", role: "admin" };
+  const STOPPED = { stoppedBrand: "Tidewell Bike Repairs" };
+  const revoked = () => Object.assign(new Error("revoked"), { code: "auth/id-token-revoked" });
+  /** An ID token as Firebase writes one, for the claims a revoked one still carries. */
+  const jwt = (claims: unknown) => ["e30", Buffer.from(typeof claims === "string" ? claims : JSON.stringify(claims)).toString("base64url"), "sig"].join(".");
+  beforeEach(() => {
+    seedBrand(db, "ten_tidewell", { tenantName: "Tidewell Bike Repairs" });
+    signIn(gTok(OWN), user({ customClaims: OWN, providerData: [linkedGoogle()] }));
+  });
+
+  it("lets its people in while it runs, with one read", async () => {
+    await expect(ensureAdminAccess("t", NOW)).resolves.toBe("ready");
+    expect(db.collectionCalls("tenants")).toBe(1);
+    expect(setCustomUserClaims).toHaveBeenCalledWith("u1", { ...OWN, google_id: GID });
+  });
+
+  it("names a stopped one, and grants and records nothing", async () => {
+    setStopped(db, "ten_tidewell", true);
+    await expect(ensureAdminAccess("t", NOW)).resolves.toEqual(STOPPED);
+    expect(createSessionCookie).not.toHaveBeenCalled();
+    expect(setCustomUserClaims).not.toHaveBeenCalled();
+    setStopped(db, "ten_tidewell", false);
+    await expect(ensureAdminAccess("t", NOW)).resolves.toBe("ready");
+  });
+
+  it("refuses the account of a deleted one", async () => {
+    signIn(gTok({ ...OWN, tenant_id: "ten_gone" }), user({ customClaims: { ...OWN, tenant_id: "ten_gone" }, providerData: [linkedGoogle()] }));
+    await expect(ensureAdminAccess("t", NOW)).resolves.toBe("forbidden");
+    expect(setCustomUserClaims).not.toHaveBeenCalled();
+  });
+
+  it("lets nobody in on a guess when it can't be read, and logs why without the address", async () => {
+    db.getFails = (collection, id) => collection === "tenants" && id === "ten_tidewell";
+    await expect(ensureAdminAccess("t", NOW)).resolves.toBe("brand_unreadable");
+    expect(setCustomUserClaims).not.toHaveBeenCalled();
+    expect(logged()).toEqual([expect.objectContaining({ event: "auth_brand_unreadable", reason: "registry_read_failed", emailDomain: "example.com" })]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("founder@");
+  });
+
+  it("never reads the main brand, so a copy's own admins sign in as before", async () => {
+    signIn(gTok(CLAIMS), user({ customClaims: { ...CLAIMS, google_id: GID }, providerData: [linkedGoogle()] }));
+    setStopped(db, "ten_demo", true);
+    await expect(ensureAdminAccess("t", NOW)).resolves.toBe("ready");
+    expect(db.collectionCalls("tenants")).toBe(0);
+  });
+
+  it("says nothing about the brand to an account the admin lists don't let in", async () => {
+    setStopped(db, "ten_tidewell", true);
+    vi.stubEnv("ADMIN_ALLOWED_DOMAINS", "");
+    await expect(ensureAdminAccess("t", NOW)).resolves.toBe("forbidden");
+    expect(db.collectionCalls("tenants")).toBe(0);
+  });
+
+  it("tells a page left open that its brand was stopped, though Stop revoked its sign-in", async () => {
+    setStopped(db, "ten_tidewell", true);
+    verifyIdToken.mockRejectedValue(revoked());
+    await expect(ensureAdminAccess(jwt(OWN), NOW)).resolves.toEqual(STOPPED);
+    expect(createSessionCookie).not.toHaveBeenCalled();
+    expect(getUser).not.toHaveBeenCalled();
+  });
+
+  it("keeps refusing any other revoked sign-in, and a token that isn't good for another reason", async () => {
+    verifyIdToken.mockRejectedValue(revoked());
+    // Its brand runs, it is gone, it can't be read, it is the main one, or the token names none.
+    await expect(ensureAdminAccess(jwt(OWN), NOW)).rejects.toThrow("revoked");
+    await expect(ensureAdminAccess(jwt({ ...OWN, tenant_id: "ten_gone" }), NOW)).rejects.toThrow("revoked");
+    setStopped(db, "ten_tidewell", true);
+    db.getFails = (collection, id) => collection === "tenants" && id === "ten_tidewell";
+    await expect(ensureAdminAccess(jwt(OWN), NOW)).rejects.toThrow("revoked");
+    db.getFails = undefined;
+    setStopped(db, "ten_demo", true);
+    for (const claims of [CLAIMS, {}, { tenant_id: 7 }, "null", "not json"]) {
+      await expect(ensureAdminAccess(jwt(claims), NOW), JSON.stringify(claims)).rejects.toThrow("revoked");
+    }
+    await expect(ensureAdminAccess("not a token", NOW)).rejects.toThrow("revoked");
+    // Expired or made up: Firebase didn't vouch for it, so its brand is never looked at.
+    const before = db.collectionCalls("tenants");
+    for (const code of ["auth/id-token-expired", "auth/argument-error"]) {
+      verifyIdToken.mockRejectedValue(Object.assign(new Error(code), { code }));
+      await expect(ensureAdminAccess(jwt(OWN), NOW)).rejects.toThrow(code);
+    }
+    expect(db.collectionCalls("tenants")).toBe(before);
   });
 });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage, resendInMessage, sendLinkInMessage } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle, codeSentMessage, resendInMessage, sendLinkInMessage } from "@/lib/auth/messages";
 import {
   AuthCard,
   CodeField,
@@ -268,5 +268,22 @@ export function SignInAgainView({ onContinue }: { onContinue: () => void }) {
         {AUTH_LABELS.signIn}
       </button>
     </AuthCard>
+  );
+}
+
+/**
+ * The account's own brand is stopped. The door made no session, so there is nothing here but why, who
+ * can open it again, and a way out to sign in as someone else. The button takes the focus and reads
+ * the heading and the line, since the screen before it is gone.
+ */
+export function BrandStoppedView({ brand, onSignOut }: { brand: string; onSignOut: () => void }) {
+  return (
+    <div className="break-words">
+      <AuthCard title={brandStoppedTitle(brand)} lead={AUTH_MESSAGES.brandStopped} headId="brand-stopped">
+        <button type="button" onClick={onSignOut} className={PRIMARY_BUTTON_CLASS} aria-describedby="brand-stopped" autoFocus>
+          {AUTH_LABELS.signOut}
+        </button>
+      </AuthCard>
+    </div>
   );
 }

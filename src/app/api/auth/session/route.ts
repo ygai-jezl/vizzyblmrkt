@@ -30,6 +30,9 @@ export const dynamic = "force-dynamic";
  *  - 409 { error: "address_updated" } if the door moved a renamed Google admin to their new
  *    address, which revokes this sign-in; the client must sign out of Firebase, and the admin
  *    signs in with Google again
+ *  - 403 { error: "brand_stopped", brand } if the account's own brand is stopped, with its name for
+ *    the page that says so. Any session this browser still holds is cleared too
+ *  - 503 { error: "brand_unreadable" } if that brand couldn't be read: no session, try again
  *  - 200 { needsRefresh: true } on first sign-in: claims were just minted; the
  *    client must force-refresh its ID token and POST again
  *  - 200 { ok: true } + Set-Cookie once the token carries the tenant/role claims
@@ -43,6 +46,10 @@ export async function POST(req: Request) {
   }
   try {
     const access = await ensureAdminAccess(body.idToken);
+    if (typeof access === "object") {
+      await destroySession();
+      return NextResponse.json({ error: "brand_stopped", brand: access.stoppedBrand }, { status: 403 });
+    }
     switch (access) {
       case "forbidden":
         return NextResponse.json({ error: "access_denied" }, { status: 403 });
@@ -56,6 +63,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "sign_in_again" }, { status: 409 });
       case "address_updated":
         return NextResponse.json({ error: "address_updated" }, { status: 409 });
+      case "brand_unreadable":
+        return NextResponse.json({ error: "brand_unreadable" }, { status: 503 });
       case "needs_refresh":
         return NextResponse.json({ needsRefresh: true });
       case "ready":

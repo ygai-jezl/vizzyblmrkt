@@ -62,9 +62,16 @@ export const AUTH_MESSAGES = {
   linkReopen: "Open the link from your email again to finish confirming your email.",
   googleAddressChanged:
     "Your Google address changed, so we moved your YouGrow account to the new one. Sign in with Google again to get in.",
+  brandStopped: "Its pages are closed and nothing is being sent. Your work is kept. To open it again, ask whoever runs your YouGrow.",
+  brandUnreadable: "We couldn't check your brand just now. Try again in a minute.",
 } as const;
 
 export type AuthMessageKey = keyof typeof AUTH_MESSAGES;
+
+/** The stopped page's heading: "Tidewell Bike Repairs is stopped", over AUTH_MESSAGES.brandStopped. */
+export function brandStoppedTitle(brand: string): string {
+  return `${brand.trim() || "Your brand"} is stopped`;
+}
 
 /** "Enter the 6-digit code we sent to …" on the code screen. */
 export function codeSentMessage(email: string): string {
@@ -129,6 +136,7 @@ export const AUTH_LABELS = {
   createLink: "Create your account",
   haveAccount: "Already have an account?",
   backToSignIn: "Back to sign in",
+  signOut: "Sign out",
   confirmEmail: "Confirm email",
   confirming: "Confirming…",
   resendCode: "Resend code",

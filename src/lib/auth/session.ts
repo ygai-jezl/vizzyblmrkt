@@ -1,10 +1,14 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import type { DecodedIdToken } from "firebase-admin/auth";
 import {
   tenantContextFromClaims,
   resolveActiveTenant,
+  getTenantById,
+  isStoppedBrand,
   type VerifiedClaims,
 } from "@/lib/tenant";
+import { isMainBrand } from "@/lib/platform/mainBrand";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
@@ -27,10 +31,11 @@ import {
  *
  * Brand switching layers an active brand cookie on top: getAdminContext()
  * re-authorizes that candidate against `tenant_users` membership and overrides
- * the context. The ONLY Firestore read in this layer happens there, and ONLY
- * when that cookie is present and differs from the home tenant — an unswitched
- * session stays fully claim-based / Firestore-decoupled. The candidate is never
- * trusted: a stale/forged/non-member cookie falls back to the home tenant.
+ * the context. Per request, the ONLY Firestore read in this layer happens there,
+ * and ONLY when that cookie is present and differs from the home tenant — an
+ * unswitched session stays fully claim-based / Firestore-decoupled. The candidate
+ * is never trusted: a stale/forged/non-member cookie falls back to the home tenant.
+ * The door reads one record more, at sign in only (ownBrand below).
  *
  * This is the one door (ADR-0014, rule 1): only ensureAdminAccess gives an account its
  * tenant and role claims, and only this file makes session cookies or revokes them. The
@@ -66,7 +71,14 @@ export type AdminAccess =
   | "email_not_verified"
   | "google_only"
   | "sign_in_again"
-  | "address_updated";
+  | "address_updated"
+  | "brand_unreadable"
+  | StoppedBrand;
+
+/** The account's own brand is stopped: its name, for the page that says so. */
+export interface StoppedBrand {
+  stoppedBrand: string;
+}
 
 /**
  * The door. Verify the ID token (refusing revoked ones), read the account as Auth holds
@@ -91,6 +103,11 @@ export type AdminAccess =
  *  - "not_set_up"         → an allowed account with no tenant yet, and no
  *                           ADMIN_BOOTSTRAP_TENANT_ID to put it in (the deployment
  *                           hasn't named its first workspace)
+ *  - { stoppedBrand }     → the account's own brand is stopped (its name, for the stopped page)
+ *  - "brand_unreadable"   → that brand couldn't be read, so nobody gets in on a guess: try again
+ *
+ * The account's own brand is read only when it isn't the main one, which can't be stopped or
+ * deleted: one read, and only when someone signs in. A deleted brand's account is "forbidden".
  *
  * The door also remembers each account's Google account id (the `google_id` claim): the
  * bootstrap records it, and a Google sign-in on an account set up before that merges it in. It
@@ -101,7 +118,14 @@ export type AdminAccess =
  */
 export async function ensureAdminAccess(idToken: string, now: number = Date.now()): Promise<AdminAccess> {
   const auth = adminAuth();
-  const decoded = await auth.verifyIdToken(idToken, true);
+  let decoded: DecodedIdToken;
+  try {
+    decoded = await auth.verifyIdToken(idToken, true);
+  } catch (err) {
+    const stopped = await stoppedSinceSignIn(idToken, err);
+    if (stopped) return stopped;
+    throw err;
+  }
   const account = await auth.getUser(decoded.uid);
   // AUTHENTICATION: which sign-ins the door trusts at all (rules 2 and 4).
   const verdict = judgeSignIn({ token: decoded, account, now });
@@ -150,8 +174,42 @@ export async function ensureAdminAccess(idToken: string, now: number = Date.now(
     });
     return "needs_refresh";
   }
+  const brand = await ownBrand(decoded.tenant_id as string).catch((err: unknown) => {
+    logAuthEvent("auth_brand_unreadable", "registry_read_failed", verdict.provider, account.email, {
+      errorCode: String((err as { code?: unknown } | null)?.code ?? "unknown"),
+    });
+    return "brand_unreadable" as const;
+  });
+  if (brand === "gone") return "forbidden";
+  if (brand !== "open") return brand;
   await backfillGoogleId(decoded.uid, account, googleIdToBackfill(decoded, account, verdict));
   return "ready";
+}
+
+/** How an account's own brand stands. The main brand is always open, unread. Throws when the registry can't be read. */
+async function ownBrand(tenantId: string): Promise<"open" | "gone" | StoppedBrand> {
+  if (isMainBrand(tenantId)) return "open";
+  const brand = await getTenantById(tenantId);
+  if (!brand) return "gone";
+  return isStoppedBrand(brand) ? { stoppedBrand: brand.tenantName } : "open";
+}
+
+/**
+ * Stopping a brand signs its people out, so a page one of them left open comes back here with a
+ * sign-in revoked a moment ago. Tell them their brand is stopped rather than that their session ran
+ * out. Firebase answers "revoked" only for a token it signed that hasn't expired, so its claims can
+ * be read. Never a session: anything else keeps the refusal it already had.
+ */
+async function stoppedSinceSignIn(idToken: string, err: unknown): Promise<StoppedBrand | null> {
+  if ((err as { code?: unknown } | null)?.code !== "auth/id-token-revoked") return null;
+  try {
+    const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8")) as { tenant_id?: unknown };
+    if (typeof claims.tenant_id !== "string") return null;
+    const brand = await ownBrand(claims.tenant_id);
+    return typeof brand === "object" ? brand : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

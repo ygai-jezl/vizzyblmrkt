@@ -48,6 +48,7 @@ describe("POST /api/auth/session", () => {
     ["google_only", 403, { error: "google_only" }],
     ["sign_in_again", 409, { error: "sign_in_again" }],
     ["address_updated", 409, { error: "address_updated" }],
+    ["brand_unreadable", 503, { error: "brand_unreadable" }],
     ["needs_refresh", 200, { needsRefresh: true }],
   ])("answers %s with %i and no cookie", async (access, status, body) => {
     session.ensureAdminAccess.mockResolvedValue(access);
@@ -55,6 +56,16 @@ describe("POST /api/auth/session", () => {
     expect(res.status).toBe(status);
     expect(await res.json()).toEqual(body);
     expect(session.createSession).not.toHaveBeenCalled();
+  });
+
+  it("names a stopped brand, and leaves this browser with no session", async () => {
+    session.ensureAdminAccess.mockResolvedValue({ stoppedBrand: "Tidewell Bike Repairs" });
+    const res = await POST(post({ idToken: "t" }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "brand_stopped", brand: "Tidewell Bike Repairs" });
+    expect(session.createSession).not.toHaveBeenCalled();
+    expect(session.destroySession).toHaveBeenCalledTimes(1);
+    expect(session.destroySession).toHaveBeenCalledWith();
   });
 
   it("makes the session once the account is ready", async () => {

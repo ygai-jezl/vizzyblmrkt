@@ -192,6 +192,8 @@ export default function SignInAndPasswordsHelp() {
           [AUTH_MESSAGES.passwordUnavailable, <>Sign in with Google for now, or try again in a few minutes.</>],
           [AUTH_MESSAGES.passwordSigninOff, <>Whoever runs your copy hasn&apos;t turned password sign-in on. Use {AUTH_LABELS.google}.</>],
           [AUTH_MESSAGES.signInAgainTitle, <>See <Open href="/help/sign-in-and-passwords#sign-in-again">Please sign in again</Open>.</>],
+          [AUTH_MESSAGES.brandStopped, <>Whoever runs your copy stopped your brand. Ask them to start it again. See <Open href="/help/troubleshooting#brand-stopped">Signing in says my brand is stopped</Open>.</>],
+          [AUTH_MESSAGES.brandUnreadable, <>Wait a minute, then sign in again.</>],
           [AUTH_MESSAGES.googleAddressChanged, <>Your team renamed your Google address. Moving your account to it signs you out on every device, so press {AUTH_LABELS.google} once more. Your brands and settings stay as they were.</>],
         ]}
       />

@@ -137,13 +137,14 @@ describe("BuiltPageCard", () => {
     expect(buttons(out)[W.tryAgain]).toBe(true);
   });
 
-  it("never calls a page live once it's taken down, and turns the rest off", () => {
+  it("never calls a page live once it's taken down, and leaves only Take offline to press", () => {
     const out = withHosting({ ...live, takenDown: true });
     expect(out).toContain(esc(BUILT_ERRORS.taken_down));
     expect(out).not.toContain("Live version");
     expect(out).not.toContain('href="https://fernhill.pages.example.com/spring/"');
     expect(buttons(out)).toMatchObject({ [W.publish]: false, [W.preview]: false });
-    expect(buttons(out)).not.toHaveProperty(W.offline);
+    expect(buttons(out)[W.offline]).toBe(true);
+    expect(buttons(withHosting({ takenDown: true }))).not.toHaveProperty(W.offline);
   });
 
   it("leaves a brand that may no longer publish only Take offline", () => {

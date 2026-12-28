@@ -128,8 +128,8 @@ export default function PublishABuiltPageHelp({ ideaWords = isIdeaWordsEnabled()
 
       <H2 id="offline">Take it offline</H2>
       <P>
-        Press <strong>{W.offline}</strong>. Within a minute the address shows that there&apos;s no page there, and nobody can join from it. An
-        open preview closes too. Nothing is deleted: publish the draft or restore a version to bring the page back. People who already joined
+        Press <strong>{W.offline}</strong>. Within a minute the address shows that there&apos;s no page there. Someone who has the page open
+        already can still join until they close it. An open preview closes too. Nothing is deleted: publish the draft or restore a version to bring the page back. People who already joined
         stay on the waitlist.
       </P>
       <P>
@@ -140,7 +140,7 @@ export default function PublishABuiltPageHelp({ ideaWords = isIdeaWordsEnabled()
       <H2 id="limits">What a published page can do</H2>
       <P>A page here runs on its own server, apart from YouGrow itself, with the same rules for every brand:</P>
       <UL>
-        <li>Its own scripts, styles, fonts, pictures and videos work. Ones from other sites don&apos;t load, so keep them in the page&apos;s folder.</li>
+        <li>Its own scripts, styles, fonts and pictures work. Ones from other sites don&apos;t load, so keep them in the page&apos;s folder.</li>
         <li>Sign ups go through YouGrow&apos;s waitlist only. A form that sends anywhere else does nothing.</li>
         <li>It can&apos;t show other sites inside it, and other sites can&apos;t show it inside theirs.</li>
         <li>It can&apos;t ask for the visitor&apos;s camera, microphone, place or payment details.</li>

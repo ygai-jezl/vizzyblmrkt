@@ -72,6 +72,7 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
     if (fresh) setLists(fresh);
     // A page put back leaves this list, so what is left to do is said here. One taken down keeps its line.
     if (action === "restore" && out?.report?.behind) setProblem(PAGE_REPORT_WORDS.restoreBehind);
+    else if (!fresh && out?.report?.behind) setProblem(PAGE_REPORT_WORDS.behind);
   }
 
   const confirm = (row: PageReportRow) =>

@@ -62,8 +62,9 @@ export function BuiltPageCard({ campaignId, one, name, card: first, canEdit, hel
     const fresh = await read();
     // The checks that stopped it ran just now, so they're newer than the ones kept with the draft.
     if (fresh) setCard(answer?.checks && fresh.draft && fresh.draft.id === draft?.id ? { ...fresh, draft: { ...fresh.draft, checks: answer.checks } } : fresh);
-    if (answer?.error) return say(answer.error);
-    return fresh ? BUILT_ERRORS.failed : BUILT_ERRORS.unsure;
+    const said = answer?.error ? say(answer.error) : BUILT_ERRORS.failed;
+    // `failed` says the card shows how it is now, which it doesn't when it couldn't be read.
+    return !fresh && said === BUILT_ERRORS.failed ? BUILT_ERRORS.unsure : said;
   }
 
   async function act(what: Doing, path: string, body: unknown, say: (a: Answer) => string | null, no: (a: Answer | null) => Promise<string>) {
@@ -148,7 +149,7 @@ export function BuiltPageCard({ campaignId, one, name, card: first, canEdit, hel
         {problem ? <Banner tone="err">{problem}</Banner> : null}
         {draft ? <Checks checks={draft.checks} stopped={stopped} /> : problem ? null : <p className="text-sm text-neutral-500">{W.none}</p>}
         {ask ? <CopyField label={W.askLabel} value={builtLine(ask, { one, name })} /> : null}
-        {hosting && canEdit && (draft || out) ? (
+        {hosting && canEdit && (draft || hosting.live) ? (
           <div className="flex flex-wrap items-center gap-2">
             {hosting.open && draft ? (
               <>
@@ -162,7 +163,7 @@ export function BuiltPageCard({ campaignId, one, name, card: first, canEdit, hel
                 )}
               </>
             ) : null}
-            {out ? (
+            {hosting.live ? (
               <Button tone="danger" disabled={busy} onClick={() => setAsking({ what: "offline" })}>
                 {W.offline}
               </Button>
@@ -183,7 +184,7 @@ export function BuiltPageCard({ campaignId, one, name, card: first, canEdit, hel
             onNo={() => setAsking(null)}
           />
         ) : null}
-        {asking?.what === "offline" ? <Ask title={W.offlineTitle} lines={[W.offlineLine]} yes={W.offline} tone="danger" busy={busy} onYes={() => act("offline", "offline", {}, () => W.offlineDone, why)} onNo={() => setAsking(null)} /> : null}
+        {asking?.what === "offline" ? <Ask title={W.offlineTitle} lines={[out ? W.offlineLine : W.offlineDownLine]} yes={W.offline} tone="danger" busy={busy} onYes={() => act("offline", "offline", {}, () => W.offlineDone, why)} onNo={() => setAsking(null)} /> : null}
         <div role="status" className="space-y-2 empty:hidden">
           {wrong ? <Banner tone="err">{wrong}</Banner> : null}
           {done ? <Banner tone="ok">{done}</Banner> : null}

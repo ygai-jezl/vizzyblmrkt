@@ -181,7 +181,9 @@ export const BUILT_CARD_WORDS = {
   previewClosed: "The preview is closed.",
   offline: "Take offline",
   offlineTitle: "Take the page offline?",
-  offlineLine: "Within a minute visitors can't open it any more, and nobody can join from it. An open preview closes too. Every version stays here, so you can restore one.",
+  offlineLine: "Within a minute visitors can't open it any more. Someone who has it open already can still join until they close it. An open preview closes too. Every version stays here, so you can restore one.",
+  /** The same for a page that was taken down after a report. */
+  offlineDownLine: "Visitors can't open it now, since it was taken down. Taken offline, it also stays off once it's restored, until you publish it again. Every version stays here.",
   offlineDone: "The page is offline.",
   versions: "Versions ({n})",
   version: "Version {n}",

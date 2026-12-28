@@ -6,6 +6,8 @@ import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "@/lib/work/flags";
 import { DELIVERY_WORDS, permissionLine } from "@/lib/work/delivery/words";
+import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
+import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS, mailchimpConnectError } from "@/lib/mailchimp/connectWords";
 
 /** The GitHub row's line while an install hasn't accepted the delivery reads, for a made-up account. */
 const PERMISSION_EXAMPLE = permissionLine("acme");
@@ -16,8 +18,14 @@ const PERMISSION_EXAMPLE = permissionLine("acme");
  * requests, checks and commit statuses for Work, how an owner accepts them on GitHub, and what the
  * GitHub row on Settings › Connections then says, quoting its lines. While Work learns how each repo
  * ships too (WORK_SHIP_PATH_ENABLED, `workShipPath`), it says those reads are also for that.
+ * While an admin can connect the brand's own Mailchimp account (MAILCHIMP_CONNECT_ENABLED,
+ * `mailchimpConnect`), #mailchimp says how, in the row's words and Mailchimp's own.
  */
-export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEnabled(), workShipPath = isWorkShipPathEnabled() }: HelpBodyProps = {}) {
+export default function ConnectedAccountsHelp({
+  workDelivery = isWorkDeliveryEnabled(),
+  workShipPath = isWorkShipPathEnabled(),
+  mailchimpConnect = isMailchimpConnectEnabled(),
+}: HelpBodyProps = {}) {
   // Connecting GitHub authorises first and offers Which GitHub account? (GITHUB_APP_LINK_ENABLED).
   const linking = isGitHubAppLinkEnabled();
   const linkMessages: Array<[string, ReactNode]> = linking
@@ -211,8 +219,15 @@ export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEna
         </>
       ) : null}
 
+      {mailchimpConnect ? <ConnectMailchimp /> : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
+        {mailchimpConnect ? (
+          <li>
+            Mailchimp says <strong>Connected to</strong> and your audience&apos;s name.
+          </li>
+        ) : null}
         <li>
           Each account you connected says <strong>Connected as</strong> and your account name. GitHub and GitLab also show{" "}
           <strong>Read-only</strong>.
@@ -241,6 +256,13 @@ export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEna
           in that service&apos;s settings. That stops it for every brand connected with the same account.
         </P>
       )}
+
+      {mailchimpConnect ? (
+        <P>
+          Disconnecting Mailchimp makes YouGrow forget the key and the audience. Nobody is removed from your audience, and
+          nothing else in Mailchimp changes. To cancel the key as well, delete it in Mailchimp under Extras, then API keys.
+        </P>
+      ) : null}
 
       <H2 id="messages">If you see this</H2>
       <Messages
@@ -308,6 +330,7 @@ export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEna
             "Ask an admin to reconnect it.",
             "A connection needs reconnecting and you're a member, so you can't do it yourself. An admin presses Reconnect in Settings › Connections.",
           ],
+          ...(mailchimpConnect ? MAILCHIMP_MESSAGES : []),
         ]}
       />
 
@@ -315,3 +338,56 @@ export default function ConnectedAccountsHelp({ workDelivery = isWorkDeliveryEna
     </article>
   );
 }
+
+function ConnectMailchimp() {
+  return (
+    <>
+      <H2 id="mailchimp">Connect Mailchimp</H2>
+      <P>
+        YouGrow writes your newsletters, and Mailchimp sends them. Connect your own Mailchimp account so they go out from it,
+        to an audience you pick. You need an account with at least one audience, and to be a Manager, Admin or Owner in it.
+      </P>
+      <Steps>
+        <li>
+          Open <Open href="/admin/account/connections">Settings › Connections</Open>. Next to <strong>Mailchimp</strong>, press{" "}
+          <strong>{MAILCHIMP_WORDS.connect}</strong>.
+        </li>
+        {MAILCHIMP_WORDS.keySteps.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+        <li>
+          Press <strong>{MAILCHIMP_WORDS.find}</strong>, pick your audience, then press <strong>{MAILCHIMP_WORDS.save}</strong>.
+        </li>
+        <li>
+          Your newsletters use your brand&apos;s Reply-to address. Set one if you haven&apos;t (
+          <Open href="/help/email-sending#sender">Add your sender details</Open>), then verify the same address in Mailchimp.
+          Mailchimp won&apos;t send from an address it hasn&apos;t verified, and it can&apos;t authenticate free ones such as Gmail.
+        </li>
+      </Steps>
+      <P>
+        Paste the key only into that box, never into a chat, an email or Ask Vizzy. YouGrow stores it encrypted and never shows
+        it again. Mailchimp stops a key a year after you make it. When that happens the row says so, and an admin presses{" "}
+        <strong>{MAILCHIMP_WORDS.change}</strong> and pastes a new one.
+      </P>
+      <P>{MAILCHIMP_WORDS.whoJoins}</P>
+      <P>
+        When you connect, YouGrow asks Mailchimp to tell it about unsubscribes in that audience, so someone who unsubscribes
+        from a newsletter stops getting your other marketing emails too. The row says &quot;{MAILCHIMP_WORDS.hears}&quot; when
+        that works.
+      </P>
+    </>
+  );
+}
+
+const MAILCHIMP_MESSAGES: Array<[string, ReactNode]> = [
+  [MAILCHIMP_WORDS.notSetUp, "Whoever runs your YouGrow turns on MAILCHIMP_KEY_SEALED_ENABLED and sets MAILCHIMP_KEY_ENC_KEY. Until then it doesn't ask for a key."],
+  [MAILCHIMP_WORDS.shared, "Your newsletters already send. Connect your own account if you want them to come from it instead."],
+  [MAILCHIMP_CHECK_WORDS.key_refused, "Make a new key in Mailchimp, press Change next to Mailchimp and paste it. Your audience stays picked if the new key can see it."],
+  [MAILCHIMP_CHECK_WORDS.audience_gone, "Someone deleted the audience in Mailchimp. Press Change, then Find audiences, and pick another."],
+  [MAILCHIMP_CHECK_WORDS.key_locked, "Whoever runs your YouGrow changed the key that protects saved keys. Press Change and paste your Mailchimp key again."],
+  [MAILCHIMP_UNSUBSCRIBE_WORDS.off, "An admin presses Try again. If it stays, check that your Mailchimp plan and role let you add webhooks to the audience."],
+  [MAILCHIMP_UNSUBSCRIBE_WORDS.not_set_up, "Whoever runs your YouGrow sets MAILCHIMP_WEBHOOK_KEY. Then an admin presses Try again on the Mailchimp row."],
+  [mailchimpConnectError("key_refused"), "Copy the key again. Mailchimp shows it only when you make it, so make a new one if you no longer have it."],
+  [mailchimpConnectError("audience_in_use"), "Each brand needs its own audience, so an unsubscribe reaches the right one."],
+  [MAILCHIMP_WORDS.noAudiences, "Every Mailchimp account can have at least one audience. Make it under Audience in Mailchimp."],
+];

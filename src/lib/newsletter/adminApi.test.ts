@@ -152,6 +152,35 @@ describe("reading the newsletter", () => {
     expect(view(await getNewsletter(ctxA, deps(db))).sendsAs).toEqual({ name: "Example Co", replyTo: "hello@example.com" });
   });
 
+  it("says which lists get nobody new, and where to put it right", async () => {
+    const db = seeded();
+    const exit = (target: Record<string, unknown>) => ({ nodes: [{ id: "end", type: "exit", data: target }], edges: [] });
+    db.seed("journeys", "journey_cmp_a1", { tenantId: "ten_A", campaignId: "cmp_a1", status: "active", graph: exit({ exitTargetKind: "weekly" }) });
+    const feeds = async () => Object.fromEntries(view(await getNewsletter(ctxA, deps(db))).launches.map((l) => [l.id, l.feed]));
+    // Nothing to tick a list for yet, so nothing is asked.
+    expect(await feeds()).toEqual({ cmp_a1: null, cmp_a2: null, cmp_a_old: null });
+
+    await postNewsletter(ctxA, { kind: "new" }, deps(db));
+    expect(await feeds()).toEqual({
+      cmp_a1: { state: "ok", href: "/admin/launches/cmp_a1/journey" },
+      cmp_a2: { state: "neither", href: "/admin/launches/cmp_a2/journey" },
+      cmp_a_old: null,
+    });
+    db.seed("journeys", "journey_cmp_a1", { ...db.raw("journeys", "journey_cmp_a1"), status: "paused" });
+    db.seed("journeys", "journey_cmp_a2", { tenantId: "ten_A", campaignId: "cmp_a2", status: "active", graph: exit({}) });
+    expect(await feeds()).toMatchObject({ cmp_a1: { state: "not_running" }, cmp_a2: { state: "no_step" } });
+  });
+
+  it("says so when a list's journey can't be read, and still shows the rest", async () => {
+    const db = seeded();
+    await postNewsletter(ctxA, { kind: "new" }, deps(db));
+    // A journey with nothing in it to read.
+    db.seed("journeys", "journey_cmp_a1", { tenantId: "ten_A", campaignId: "cmp_a1", status: "active", graph: null });
+    const launches = view(await getNewsletter(ctxA, deps(db))).launches;
+    expect(launches).toHaveLength(3);
+    expect(launches.find((l) => l.id === "cmp_a1")!.feed).toEqual({ state: "unreadable", href: "/admin/launches/cmp_a1/journey" });
+  });
+
   it("shows no products to a brand without What's new", async () => {
     vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
     expect(view(await getNewsletter(ctxA, deps(seeded()))).products).toEqual([]);

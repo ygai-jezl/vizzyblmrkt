@@ -5,7 +5,7 @@ import { isOneNewsletterEnabled } from "./flags";
 import { getNewsletter, type ApiResult, type NewsletterApiDeps, type NewsletterView } from "./adminApi";
 import { reachOf } from "./form";
 import { loadThisWeek } from "./thisWeek";
-import { GENERATE_AGAIN_NOTE, SECTION_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
+import { GENERATE_AGAIN_NOTE, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
 
 /**
  * Vizzy's get_newsletter (Work task 57), behind /api/agent/newsletter: the brand's one newsletter,
@@ -57,7 +57,7 @@ export async function agentNewsletter(ctx: TenantContext, deps: NewsletterApiDep
       // In the order Settings keep them; a list whose launch is gone is left out.
       lists: lists
         .flatMap((id) => view.launches.filter((l) => l.id === id))
-        .map((l) => ({ launchId: l.id, name: l.name, archived: l.archived, siteSignups: l.siteSignups, listPeople: counted ? l.count : null })),
+        .map((l) => ({ launchId: l.id, name: l.name, archived: l.archived, siteSignups: l.siteSignups, listPeople: counted ? l.count : null, ...(l.feed && l.feed.state !== "ok" ? { problem: SETTINGS_WORDS.notFilling[l.feed.state], journeyUrl: l.feed.href } : {}) })),
       notTicked: view.launches.filter((l) => !lists.includes(l.id) && !l.archived).map((l) => ({ launchId: l.id, name: l.name })),
       newsletterReach: counted ? reach.people : null,
       /** yes, or why the counts are missing: no_mailchimp or unreadable. */

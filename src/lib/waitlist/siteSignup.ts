@@ -18,10 +18,7 @@ import { isConsentCheckEnabled, isConsentWordingEnabled } from "@/lib/consent/fl
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import { resolveVisitorLocale } from "@/lib/i18n/locale";
 import { syncSignupToAudience, syncSignupToWeekly } from "@/lib/mailchimp";
-import { journeyIdFor } from "@/lib/journey/service";
-import { launchEngine } from "@/lib/journey/launchJourney";
-import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
-import { versionDocId } from "@/lib/lifecycle/enrol";
+import { weeklyStepOf } from "@/lib/journey/weeklyStep";
 import { isClosed } from "./closed";
 import { generateVerificationToken, normalizeEmail } from "./identifiers";
 import { createSignup } from "./signupService";
@@ -263,16 +260,8 @@ export async function peekSiteConfirm(
  * straight back on the weekly list: a journey takes a person only once.
  */
 export async function launchHasWeeklyStep(ctx: TenantContext, campaign: Campaign, db?: FirestoreLike): Promise<boolean> {
-  const repo = forTenant(ctx, db);
-  if (launchEngine(campaign) === "lifecycle") {
-    const journey = await repo.lifecycleJourneys.getById(waitlistJourneyId(campaign.id));
-    if (!journey?.publishedVersion || journey.status !== "active") return false;
-    const version = await repo.lifecycleVersions.getById(versionDocId(journey.id, journey.publishedVersion));
-    return Boolean(version?.graph.nodes.some((n) => n.type === "exit" && n.data.exitTarget === "weekly"));
-  }
-  const journey = await repo.journeys.getById(journeyIdFor(campaign.id));
-  if (!journey || journey.status !== "active") return false;
-  return journey.graph.nodes.some((n) => n.type === "exit" && n.data.exitTargetKind === "weekly");
+  const weekly = await weeklyStepOf(ctx, campaign, db);
+  return weekly.running && weekly.step;
 }
 
 export type SiteConfirmResult =

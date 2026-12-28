@@ -208,10 +208,24 @@ describe("up", () => {
     expect(() => whatIsUp(io(), "us-central1")).toThrow("Hosting is set up in europe-west1, not us-central1.");
     // Told another region all the same, it stops rather than leaving visitors on the old server.
     expect((await bringUp(settings({ region: "us-central1" }), io())).why).toContain("Visitors go to a pages server in europe-west1, not us-central1.");
+    // Two servers now, and visitors still go to the first.
+    expect(whatIsUp(io())).toEqual({ region: "europe-west1", oldCookieDomain: "example.com" });
+    delete state.things["compute backend-services yougrow-pages"];
     expect(() => whatIsUp(io())).toThrow("There are pages servers in europe-west1 and us-central1. Say which with --region.");
     expect(whatIsUp(io(), "us-central1").region).toBe("us-central1");
     state.refuse = "run services list";
     expect(() => whatIsUp(io())).toThrow("Can't tell whether a pages server is running: PERMISSION_DENIED");
+  });
+
+  it("puts a server that was deleted by hand back where visitors are sent", async () => {
+    await bringUp(settings({ region: "europe-west1" }), io());
+    delete state.things["run services yougrow-pages"];
+    expect(whatIsUp(io())).toEqual({ region: "europe-west1", oldCookieDomain: "" });
+    expect(() => whatIsUp(io(), "us-central1")).toThrow("Hosting is set up in europe-west1, not us-central1.");
+    expect(await bringUp(settings({ region: whatIsUp(io()).region }), io())).toEqual({ ok: true, why: "" });
+    expect(state.things["run services yougrow-pages"]).toMatchObject({ where: "europe-west1" });
+    state.refuse = "compute backend-services describe";
+    expect(() => whatIsUp(io())).toThrow("Can't tell where hosting is set up: PERMISSION_DENIED");
   });
 
   it("names Node exactly, so its updates are a change to the server's folder, which is what builds it again", () => {
@@ -356,7 +370,7 @@ describe("the command", () => {
   });
 
   it("doesn't take a region that didn't answer for one with nothing running", () => {
-    writeFileSync(join(dir, "gcloud"), `#!/bin/sh\necho '[]'\necho 'WARNING: The following Cloud Run regions did not respond: europe-west1. List results may be incomplete.' >&2\n`);
+    writeFileSync(join(dir, "gcloud"), `#!/bin/sh\ncase "$*" in *backend-services*) echo 'NOT_FOUND: it was not found' >&2; exit 1;; esac\necho '[]'\necho 'WARNING: The following Cloud Run regions did not respond: europe-west1. List results may be incomplete.' >&2\n`);
     const r = run("down", "--project", PROJECT, "--yes");
     expect(r).toMatchObject({ code: 1, out: expect.stringContaining("Can't tell whether a pages server is running: a Google region didn't answer") });
   }, 60_000);

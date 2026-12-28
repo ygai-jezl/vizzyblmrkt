@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 import { capture, gcloudJson, reason } from "../../scripts/selfhost/cloud.mjs";
 import { createPrompter } from "../../scripts/selfhost/prompt.mjs";
 import { DEFAULT_REGION, PROJECT_ID_RE, REGION_RE } from "../../scripts/selfhost/spec.mjs";
-import { DRAFT_BUCKETS, NAME, downSteps, draftBucketName, liveBucketName, pagesHostProblem, settingsFor, upSteps } from "./plan.mjs";
+import { DRAFT_BUCKETS, NAME, backendRegion, downSteps, draftBucketName, liveBucketName, pagesHostProblem, settingsFor, upSteps } from "./plan.mjs";
 
 /** gcloud's words for "it isn't there", or for a service that isn't on yet, so nothing of it is. */
 const MISSING = /not.?found|does not exist|cannot find|unknown service account|\b404\b|has not been used|not enabled|service_disabled/i;
@@ -103,25 +103,29 @@ function look(io, args) {
 }
 
 /**
- * The pages server that is running: where it is, and the old cookie domain it was given, so a second
- * run neither makes another in a new place nor drops a setting. Throws when it can't be read, or when
- * `asked` is another region than it is in.
+ * What is set up: the region the pages server is in, and the old cookie domain it was given, so a
+ * second run neither makes another in a new place nor drops a setting. Where visitors are sent says
+ * the region first, since that stays when the server itself was deleted by hand. Throws when it
+ * can't be read, or when `asked` is another region.
  * @param {Io} io
  * @param {string} [asked] The region the person named, if they did.
- * @returns {{ region: string, oldCookieDomain: string }} Both "" when none is running.
+ * @returns {{ region: string, oldCookieDomain: string }} Both "" when nothing is set up.
  */
 export function whatIsUp(io, asked = "") {
+  const b = look(io, ["compute", "backend-services", "describe", NAME, "--global"]);
+  if (b.failed) throw new Error(`Can't tell where hosting is set up: ${b.failed}`);
+  const sent = backendRegion(b.data);
   const r = look(io, ["run", "services", "list", `--filter=metadata.name=${NAME}`]);
   if (r.failed) throw new Error(`Can't tell whether a pages server is running: ${r.failed}`);
   const found = (Array.isArray(r.data) ? r.data : []).filter((s) => s?.metadata?.name === NAME);
   const regionOf = (/** @type {any} */ s) => String(s.metadata.labels?.["cloud.googleapis.com/location"] ?? "");
-  if (!found.length) return { region: "", oldCookieDomain: "" };
-  const regions = found.map(regionOf);
+  const regions = sent ? [sent] : found.map(regionOf);
+  if (!regions.length) return { region: "", oldCookieDomain: "" };
   if (asked && !regions.includes(asked)) throw new Error(`Hosting is set up in ${regions.join(" and ")}, not ${asked}. Leave --region out, or take it down there first.`);
-  if (!asked && found.length > 1) throw new Error(`There are pages servers in ${regions.join(" and ")}. Say which with --region.`);
-  const one = asked ? found.find((s) => regionOf(s) === asked) : found[0];
-  const env = one.spec?.template?.spec?.containers?.[0]?.env ?? [];
-  return { region: regionOf(one), oldCookieDomain: String(env.find((/** @type {any} */ e) => e?.name === "OLD_ANALYTICS_COOKIE_DOMAIN")?.value ?? "") };
+  if (!asked && regions.length > 1) throw new Error(`There are pages servers in ${regions.join(" and ")}. Say which with --region.`);
+  const region = asked || regions[0];
+  const env = found.find((s) => regionOf(s) === region)?.spec?.template?.spec?.containers?.[0]?.env ?? [];
+  return { region, oldCookieDomain: String(env.find((/** @type {any} */ e) => e?.name === "OLD_ANALYTICS_COOKIE_DOMAIN")?.value ?? "") };
 }
 
 /**

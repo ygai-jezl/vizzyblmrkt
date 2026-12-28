@@ -129,6 +129,12 @@ function bucketSteps(uri, location, who, what) {
   ];
 }
 
+/** The region of the pages server visitors are sent to, or "" while there is none behind the balancer. */
+export function backendRegion(/** @type {any} */ backend) {
+  const way = (backend?.backends ?? []).find((/** @type {any} */ x) => last(x.group) === `${NAME}-neg`);
+  return /\/regions\/([^/]+)\//.exec(way?.group ?? "")?.[1] ?? "";
+}
+
 /**
  * Everything, in the order it has to be made. The address starts answering with the last two steps,
  * when the request limit and the certificate are already in front of the server.
@@ -197,9 +203,8 @@ export function upSteps(s) {
       what: "The pages server is behind it",
       read: ["compute", "backend-services", "describe", NAME, "--global"],
       has: (b) => {
-        const way = (b?.backends ?? []).find((/** @type {any} */ x) => last(x.group) === `${NAME}-neg`);
-        const there = /\/regions\/([^/]+)\//.exec(way?.group ?? "")?.[1];
-        return Boolean(way) && (!there || there === s.region || `Visitors go to a pages server in ${there}, not ${s.region}. Run this again with --region ${there}.`);
+        const there = backendRegion(b);
+        return Boolean(there) && (there === s.region || `Visitors go to a pages server in ${there}, not ${s.region}. Run this again with --region ${there}.`);
       },
       run: [["compute", "backend-services", "add-backend", NAME, "--global", `--network-endpoint-group=${NAME}-neg`, `--network-endpoint-group-region=${s.region}`]],
     },

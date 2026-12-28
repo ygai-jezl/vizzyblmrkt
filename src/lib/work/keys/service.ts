@@ -165,7 +165,7 @@ export interface WorkKeyView {
   sessions: number | null;
   /** It was made to keep full transcripts of its sessions (they're kept only while the organisation keeps them). */
   transcripts: boolean;
-  /** What it opens: Work, Sites or both. A key made before slice 4 opens Work only. */
+  /** What it opens: Work, Sites or both, and Products for an app builder's AI. A key made before slice 4 opens Work only. */
   opens: readonly WorkKeyPermission[];
   /** "Work and Sites", for the list. */
   opensLabel: string;
@@ -250,6 +250,12 @@ function shown(key: WorkKey, now: Date): boolean {
   return key.revokedAt === null || now.getTime() - Date.parse(key.revokedAt) <= WORK_KEY_LIMITS.revokedShownMs;
 }
 
+/** What a key opens, in words: "Work", "Work and Sites", or "Work, Sites and Products". */
+function opensLabelOf(opens: readonly WorkKeyPermission[]): string {
+  const names = opens.map((p) => WORK_KEY_PERMISSION_LABEL[p]);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "");
+}
+
 async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: readonly string[], deps: WorkKeyDeps): Promise<WorkKeyView[]> {
   if (!keys.length) return [];
   const now = nowOf(deps);
@@ -308,7 +314,7 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       sessions: isSessionApp(k.app) ? (counts.get(k.id) ?? 0) : null,
       transcripts: k.transcripts === true,
       opens: keyPermissions(k),
-      opensLabel: keyPermissions(k).map((p) => WORK_KEY_PERMISSION_LABEL[p]).join(" and "),
+      opensLabel: opensLabelOf(keyPermissions(k)),
       signIn: k.signIn ? { host: k.signIn.host, path: pagePathOf(k.signIn), back: k.signIn.back } : null,
     };
   });

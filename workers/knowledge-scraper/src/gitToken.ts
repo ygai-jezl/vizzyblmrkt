@@ -4,7 +4,8 @@ import { getDb } from "./firestore";
 /**
  * Resolve a git clone token for a private repo. Prefers the tenant's OAuth
  * connection (encrypted on the control-plane tenant doc), decrypted with
- * GIT_TOKEN_ENC_KEY; falls back to a static job secret (GIT_TOKEN_GITHUB/GITLAB).
+ * GIT_TOKEN_ENC_KEY; falls back to a static job secret (GIT_TOKEN_GITHUB/GITLAB)
+ * for the copy's main brand only.
  *
  * The decrypt MUST stay in sync with src/lib/integrations/crypto.ts (the worker
  * is an isolated package and can't import @/lib).
@@ -223,10 +224,21 @@ export async function githubAppTokenFor(
  * through the app, and the Job's static GIT_TOKEN_GITHUB is never handed out: not when the tenant document
  * can't be read, not when a mint fails, and not for a brand with no connection, since that token could
  * reach repositories no brand's admin checked (ADR-0030, addendum of 2026-11-30). A Job without the app
- * (a self-hosted copy that clones with one token) keeps the static fallback.
+ * (a self-hosted copy that clones with one token) keeps the static fallback, for its main brand.
  */
 export function githubAppOnJob(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.GITHUB_APP_ID?.trim() && env.GITHUB_APP_PRIVATE_KEY?.trim());
+}
+
+/**
+ * Whether this run may use the Job's static tokens (GIT_TOKEN_GITHUB, GIT_TOKEN_GITLAB). They open
+ * whatever the person who set the copy up can open, so they are for its main brand and no other. This
+ * Job can't tell which brand that is: the app sends USE_COPY_GIT_TOKEN with each of that brand's runs
+ * (src/lib/knowledge/runJob.ts). A run without it, from another brand or an app older than this
+ * reader, gets none: public repos still read, and a private one needs the brand's own connection.
+ */
+export function mayUseCopyToken(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.USE_COPY_GIT_TOKEN === "true";
 }
 
 export async function fetchGitToken(
@@ -275,18 +287,16 @@ export async function fetchGitToken(
       console.warn(
         `[gitToken] tenant=${tenantId} has a ${provider} connection but the token ` +
           `could not be decrypted — verify GIT_TOKEN_ENC_KEY is set on this Job ` +
-          `and matches the app. Falling back to the static secret only on a Job without the GitHub App.`,
+          `and matches the app. Falling back to the static secret only for the copy's main brand, on a Job without the GitHub App.`,
       );
     }
   } catch (e) {
-    if (appOnly) {
-      console.warn(`[gitToken] tenant=${tenantId} github_connection_read_failed: ${e instanceof Error ? e.name : "error"}. Cloning without a token.`);
-      return undefined;
-    }
-    /* fall through to static secret */
+    // The brand's own connection couldn't be read, so what it may open isn't known: nothing, then.
+    console.warn(`[gitToken] tenant=${tenantId} ${provider}_connection_read_failed: ${e instanceof Error ? e.name : "error"}. Cloning without a token.`);
+    return undefined;
   }
-  // 2. Legacy fallback: a static job-level secret, only for a Job without the GitHub App.
-  if (appOnly) return undefined;
+  // 2. Legacy fallback: a static job-level secret, for the copy's main brand on a Job without the GitHub App.
+  if (appOnly || !mayUseCopyToken()) return undefined;
   if (provider === "github") return process.env.GIT_TOKEN_GITHUB || undefined;
   if (provider === "gitlab") return process.env.GIT_TOKEN_GITLAB || undefined;
   return undefined;

@@ -16,7 +16,7 @@ vi.mock("./firestore", () => ({
   }),
 }));
 
-const { fetchGitToken, githubAppOnJob, githubAppTokenFor, isRepoSelected, mintGitHubAppToken, repoPathFromUrl, seenReposOf } = await import("./gitToken");
+const { fetchGitToken, githubAppOnJob, githubAppTokenFor, isRepoSelected, mayUseCopyToken, mintGitHubAppToken, repoPathFromUrl, seenReposOf } = await import("./gitToken");
 
 const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
 
@@ -182,14 +182,18 @@ describe("GitHub App tokens limited to the repositories a brand may read (ADR-00
   });
 
   describe("the Job's static token", () => {
-    // With the GitHub App set up on the Job, GitHub access is per brand through the app: GIT_TOKEN_GITHUB is
-    // never handed out. A Job without the app keeps it, as a self-hosted copy that clones with one token does.
+    // It opens whatever the person who set the copy up can open. With the GitHub App set up on the Job,
+    // GitHub access is per brand through the app: GIT_TOKEN_GITHUB is never handed out. A Job without the app
+    // keeps it, as a self-hosted copy that clones with one token does, and only for the copy's main brand: the
+    // app sends USE_COPY_GIT_TOKEN with that brand's runs, and nothing with any other's.
     const throwing = (async () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
     beforeEach(() => {
       stored.fail = false;
       vi.stubEnv("GIT_TOKEN_GITHUB", "static-job-token");
+      vi.stubEnv("GIT_TOKEN_GITLAB", "static-gitlab-token");
+      vi.stubEnv("USE_COPY_GIT_TOKEN", "true");
     });
     afterEach(() => {
       stored.fail = false;
@@ -220,15 +224,43 @@ describe("GitHub App tokens limited to the repositories a brand may read (ADR-00
       expect(await githubAppTokenFor("ten_fern", { installationId: 77 }, "https://github.com/fernhill-web/shop", ENV, throwing)).toBeUndefined();
     });
 
-    it("is kept for a Job without the app, as before", async () => {
-      vi.stubEnv("GITHUB_APP_ID", "");
-      vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "");
-      expect(githubAppOnJob()).toBe(false);
-      stored.fail = true;
-      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBe("static-job-token");
-      stored.fail = false;
-      stored.doc = { gitConnections: {} };
-      expect(await fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop")).toBe("static-job-token");
+    describe("on a Job without the app", () => {
+      beforeEach(() => {
+        vi.stubEnv("GITHUB_APP_ID", "");
+        vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "");
+        stored.doc = { gitConnections: {} };
+      });
+      const github = () => fetchGitToken("ten_fern", "github", "https://github.com/fernhill-web/shop");
+      const gitlab = () => fetchGitToken("ten_fern", "gitlab", "https://gitlab.com/fernhill-web/shop");
+
+      it("is kept for the main brand's runs, as before", async () => {
+        expect(githubAppOnJob()).toBe(false);
+        expect(await github()).toBe("static-job-token");
+        expect(await gitlab()).toBe("static-gitlab-token");
+      });
+
+      it("is never given to a run the app didn't mark: another brand, or an app older than this reader", async () => {
+        for (const value of [undefined, "", "false", "1", "TRUE"]) {
+          vi.stubEnv("USE_COPY_GIT_TOKEN", value);
+          expect(mayUseCopyToken(), String(value)).toBe(false);
+          expect(await github(), String(value)).toBeUndefined();
+          expect(await gitlab(), String(value)).toBeUndefined();
+          // Nor in place of a brand's own token that won't open.
+          stored.doc = { gitConnections: { gitlab: { kind: "oauth", enc: { ct: "x", iv: "y", tag: "z" } } } };
+          expect(await gitlab(), String(value)).toBeUndefined();
+          stored.doc = { gitConnections: {} };
+        }
+      });
+
+      it("is never given when the brand can't be read, whoever it is", async () => {
+        stored.fail = true;
+        expect(await github()).toBeUndefined();
+        expect(await gitlab()).toBeUndefined();
+        const logged = warn.mock.calls.map((c) => String(c[0])).join("\n");
+        expect(logged).toContain("github_connection_read_failed");
+        expect(logged).toContain("gitlab_connection_read_failed");
+        expect(logged).not.toContain("static-");
+      });
     });
   });
 });

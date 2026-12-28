@@ -14,6 +14,10 @@ with per-execution env overrides), it:
 2. **Collects** content:
    - `github`/`gitlab` → `git clone --depth 1` (token-auth for private repos), then
      reads text/code files (skips lockfiles, binaries, `node_modules`, big files).
+     The token is the brand's own connection's. The Job's own (`GIT_TOKEN_GITHUB`,
+     `GIT_TOKEN_GITLAB`) is for the copy's main brand alone: the app sends
+     `USE_COPY_GIT_TOKEN=true` with that brand's runs, and without it, or when the
+     brand can't be read, there is no token and only public repos read.
    - `docs_url`/`website` → SSRF-safe same-origin shallow crawl (manual-redirect
      re-validation), HTML → markdown.
 3. **Chunks** semantically (`src/chunk.ts`): markdown splits at `#`/`##`/`###` and
@@ -89,6 +93,9 @@ versionManager triple:
 firebase apphosting:secrets:set git-token-github --project <project>
 firebase apphosting:secrets:set git-token-gitlab --project <project>
 ```
+These two open whatever the account they came from can open, so the Job uses them only for the
+brand named in the app's `ADMIN_BOOTSTRAP_TENANT_ID`. Every other brand connects its own GitHub or
+GitLab in Settings › Connections.
 
 After deploy, set in each `apphosting.<env>.yaml`:
 `KNOWLEDGE_JOB_NAME=knowledge-scraper`, `KNOWLEDGE_JOB_LOCATION=<region>`, and flip

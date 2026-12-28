@@ -17,6 +17,7 @@ import { isBrandMapPagesEnabled, isBrandMapSituationsEnabled } from "@/lib/brand
 import { isSuggestAngleEnabled } from "@/lib/content/create/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import type { NumbersPrefill } from "@/components/admin/workspace/create/CreateWizard";
+import { figuresHref } from "@/lib/brandFigures/offers";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { getBrandNewsletter } from "@/lib/tenant/newsletter";
 import type { CreateNewsletterView } from "@/lib/newsletter/createHub";
@@ -43,7 +44,7 @@ export default async function CreatePage({
   const ws = await forTenant(ctx).workspaces.getById(workspaceId);
   if (!ws) notFound();
 
-  const [plans, sources, map, newsletter] = await Promise.all([
+  const [plans, sources, map, newsletter, figures] = await Promise.all([
     listContentPlans(ctx, workspaceId),
     forTenant(ctx).ingestionTickets.find({
       where: [
@@ -63,6 +64,8 @@ export default async function CreatePage({
       : null,
     // One newsletter per brand (Work task 57): Create points other programmes to it.
     isOneNewsletterEnabled() ? newsletterView(ctx, workspaceId) : null,
+    // Your figures: the Proof box points to where a product's own numbers are approved.
+    figuresHref(ctx).catch(() => null),
   ]);
   sources.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   // "Write this next": the wizard starts from the map question, while it is still on the map.
@@ -96,6 +99,7 @@ export default async function CreatePage({
       prefillNumbers={prefill ? null : numbersPrefill(numbers, text, hub)}
       suggestAngle={isSuggestAngleEnabled()}
       newsletter={newsletter}
+      figuresHref={figures}
     />
   );
 }

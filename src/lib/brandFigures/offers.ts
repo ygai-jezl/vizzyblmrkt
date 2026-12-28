@@ -7,6 +7,7 @@ import { forTenant, getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_FIGURE_LIMITS, type BrandFigure, type FigureArticle } from "@/lib/types/brandFigure";
 import type { ProductConnection } from "@/lib/types/productConnection";
+import { isBrandFiguresEnabled } from "./flags";
 import { figureKey, isInDate, listFigures, usableUntil, type FigureDeps } from "./store";
 import { countedLine, defaultWords, figureLine, figureNumber, ownDataNote, periodWords } from "./words";
 
@@ -103,6 +104,14 @@ export function asksFor(product: Pick<ProductConnection, "catalog">, observed: R
 export async function liveProduct(ctx: TenantContext, connectionId: string, deps: FigureDeps = {}): Promise<ProductConnection | null> {
   const conn = await forTenant(ctx, deps.db).productConnections.getById(connectionId);
   return conn && liveProductConnections([conn]).length ? conn : null;
+}
+
+/** Where the brand's figures are approved: its one live product's tab, or Products when it has several. Null with the switch off or no live product. */
+export async function figuresHref(ctx: TenantContext, deps: FigureDeps = {}): Promise<string | null> {
+  if (!isBrandFiguresEnabled()) return null;
+  const live = liveProductConnections(await forTenant(ctx, deps.db).productConnections.find({ limit: 100 }));
+  if (!live.length) return null;
+  return live.length === 1 ? `/admin/products/${encodeURIComponent(live[0]!.id)}?tab=figures` : "/admin/products";
 }
 
 async function answersFor(ctx: TenantContext, product: ProductConnection, deps: FigureDeps): Promise<TotalAnswer[]> {

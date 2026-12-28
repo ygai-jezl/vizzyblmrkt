@@ -60,7 +60,7 @@ export async function postFigure(ctx: TenantContext, connectionId: string, body:
   // Counted again, never from the totals the tab was drawn from.
   const total = await productTotals(ctx, product, { db: deps.db, now: deps.now }).read({ kind: seen.kind, event: seen.event, step: seen.step });
   if (!total.ok) {
-    if (total.gap === "unreadable") return { status: 503, body: { error: "unreadable" } };
+    if (total.gap === "unreadable") return { status: 503, body: { error: "figure_unreadable" } };
     forgetTotals(ctx, connectionId);
     return { status: 409, body: { error: "figure_gone", why: whyNot(total) } };
   }

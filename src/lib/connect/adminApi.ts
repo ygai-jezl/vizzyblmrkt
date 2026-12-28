@@ -43,6 +43,8 @@ import { ENTITY_ID_RE } from "./v2/contract";
 import { isOwnOrVerifiedAddress } from "@/lib/lifecycle/policy";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { personAfterProductRevoked } from "@/lib/audience/personHooks";
+import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
+import { liveProductConnections } from "@/lib/insights/overview";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { productNewsletterOf } from "@/lib/newsletter/product";
 import { resolveWhatsNewSave } from "@/lib/whatsNew/settings";
@@ -172,6 +174,8 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
       ...builderFlags(),
       whatsNew,
       ...(newsletter ? { newsletter } : {}),
+      // What we can say: never for a sandbox or a staging copy, whose people aren't real use.
+      ...(isBrandFiguresEnabled() && liveProductConnections([conn]).length ? { figures: true } : {}),
     },
   });
 }

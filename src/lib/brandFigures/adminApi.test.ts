@@ -5,7 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { BRAND_FIGURE_LIMITS, type BrandFigure } from "@/lib/types/brandFigure";
 import { deleteFigure, getFigures, postFigure } from "./adminApi";
 import type { NoTotal } from "@/lib/metrics/productTotals";
-import { forgetTotals, whyNot, type FigureOffer, type FigureOffers } from "./offers";
+import { figuresHref, forgetTotals, whyNot, type FigureOffer, type FigureOffers } from "./offers";
 import { figureId, listFigures, usableFigures, usableUntil } from "./store";
 import { ACME_APP, FIGURES_NOW, acmeApp, madeUpBrand, monthOf, seedEvents, seedUsers } from "./testing/product";
 
@@ -259,5 +259,18 @@ describe("leaving new articles", () => {
     expect((await deleteFigure(ADMIN, ACME_APP, { id: "bfg_nope" }, deps())).status).toBe(400);
     expect(await usableFigures(OTHER, deps())).toEqual([]);
     expect((await listFigures(ADMIN, deps()))[0]!.status).toBe("approved");
+  });
+});
+
+describe("the line under the Proof box", () => {
+  it("points to the one live product, to Products when there are several, and is left out otherwise", async () => {
+    vi.stubEnv("BRAND_FIGURES_ENABLED", "false");
+    expect(await figuresHref(ADMIN, deps())).toBeNull();
+    vi.stubEnv("BRAND_FIGURES_ENABLED", "true");
+    expect(await figuresHref(ADMIN, deps())).toBe(`/admin/products/${ACME_APP}?tab=figures`);
+    db.seed("product_connections", "pcn_two", acmeApp({ name: "Acme desk" }) as unknown as Record<string, unknown>);
+    expect(await figuresHref(ADMIN, deps())).toBe("/admin/products");
+    expect(await figuresHref(OTHER, deps())).toBeNull();
+    vi.unstubAllEnvs();
   });
 });

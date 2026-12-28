@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { LanguagesBox, defaultArticleLanguages, useBrandLanguages } from "./LanguagesBox";
 import { programmeWord } from "@/lib/nav/terms";
 import { CHANNELS, channelLabel } from "@/lib/content/channels";
@@ -91,6 +92,7 @@ export function CreateWizard({
   suggestAngle = false,
   pageLanguages = false,
   newsletter = null,
+  figuresHref = null,
   onCreated,
   onCancel,
 }: {
@@ -121,6 +123,8 @@ export function CreateWizard({
   pageLanguages?: boolean;
   /** Where the brand's one newsletter is (NEWSLETTER_ONE_PER_BRAND_ENABLED); null with the switch off. */
   newsletter?: CreateNewsletterView | null;
+  /** Where the brand's product figures are approved (BRAND_FIGURES_ENABLED); null with none to point to. */
+  figuresHref?: string | null;
   onCreated: (plan: ContentPlan) => void;
   onCancel: () => void;
 }) {
@@ -624,6 +628,7 @@ export function CreateWizard({
                 className={INPUT}
               />
             </Field>
+            {figuresHref ? <FiguresHint href={figuresHref} /> : null}
           </div>
         ) : null}
 
@@ -894,5 +899,18 @@ function Radio({
       <div className="font-medium">{label}</div>
       {hint ? <div className="text-xs text-neutral-500">{hint}</div> : null}
     </button>
+  );
+}
+
+/** Under the Proof box: a product's own numbers are counted and approved on its page, so nobody types one here. */
+export function FiguresHint({ href }: { href: string }) {
+  return (
+    <p className="text-xs text-neutral-500">
+      Numbers from your own product don&apos;t go here. Approve them on{" "}
+      <Link href={href} className="underline">
+        What we can say
+      </Link>
+      , and a blog article can use them with the right number and month.
+    </p>
   );
 }

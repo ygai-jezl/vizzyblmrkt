@@ -262,11 +262,6 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
   };
 
   const close = () => onClose(step.kind === "shown");
-  const err = error ? (
-    <p role="alert" className="text-xs text-red-700 dark:text-red-400">
-      {error}
-    </p>
-  ) : null;
 
   if (step.kind === "sign_in") {
     return (
@@ -312,6 +307,8 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
       onClose={close}
       title={KEYS_PAGE_COPY.make}
       about={KEYS_PAGE_COPY.makeAbout}
+      error={error}
+      onDismissError={() => setError(null)}
       footer={
         <>
           <Button onClick={close}>{KEYS_PAGE_COPY.cancel}</Button>
@@ -322,7 +319,6 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
       }
     >
       <MakeKeyFields facts={facts} form={form} onChange={setForm} onTurnOn={() => void turnOn()} turning={turning} />
-      {err}
     </WorkDialog>
   );
 }

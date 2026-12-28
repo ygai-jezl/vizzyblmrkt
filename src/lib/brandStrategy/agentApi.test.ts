@@ -12,6 +12,7 @@ import { freshCheck } from "./checkRules";
 import { approveStrategy, saveFound, saveProposal, saveStrategyDraft } from "./store";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { BOOKINGS } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { Tenant } from "@/lib/types/tenant";
 
@@ -86,7 +87,7 @@ describe("Vizzy's get_brand_strategy with one number (BRAND_RESULT_ENABLED)", ()
     const goal = async () => ((await agentBrandStrategy(A, { db, ...at(T0 + 3000), loadTenant: async () => ({ tenantId: "ten_A", resultPick }) as unknown as Tenant })).body as { goal: unknown }).goal;
     const typed = { text: "200 sign-ups by March", measure: "sign-ups", setAt: "2026-11-25T10:00:00.000Z" };
     expect(await goal()).toEqual(typed);
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    oneNumberOn();
     expect(await goal()).toEqual({ ...typed, measure: "Workshop bookings" });
     resultPick = undefined;
     expect(await goal()).toEqual(typed);
@@ -97,7 +98,7 @@ describe("Vizzy's get_brand_strategy with one number (BRAND_RESULT_ENABLED)", ()
     await approved(db);
     const note = async () => ((await agentBrandStrategy(A, { db, ...at(T0 + 3000) })).body as { note: string }).note;
     expect(await note()).toMatch(/ask once what this quarter's goal is and how they'll know, then say they set it on the Strategy tab\.$/);
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    oneNumberOn();
     expect(await note()).toContain("ask once what this quarter's goal is, then say they set it on the Strategy tab. How they'll know is the brand's one number");
   });
 });

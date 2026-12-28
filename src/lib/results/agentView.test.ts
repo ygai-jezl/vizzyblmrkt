@@ -10,6 +10,7 @@ import type { ResultPick } from "@/lib/types/brandResult";
 import { agentNumber, NOT_PICKED_NOTE, NUMBER_NOTE, NUMBER_UNREAD_NOTE } from "./agentView";
 import type { WeekItem } from "./cameFrom";
 import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { oneNumberOn } from "./testing/on";
 import { codeFor, seedArticle, seedNewsletter, seedPost, seedSignup } from "./testing/week";
 import { runResultWeeks } from "./tick";
 import { readResultView } from "./view";
@@ -32,7 +33,7 @@ const NOW = new Date("2026-11-18T00:24:00.000Z");
 let db: FakeFirestore;
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
-  vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+  oneNumberOn();
   db = new FakeFirestore();
 });
 afterEach(() => {

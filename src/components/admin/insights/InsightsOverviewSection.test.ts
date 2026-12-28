@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_TAGS_WORDS as W } from "@/lib/linkTags/words";
+import { oneNumberOn } from "@/lib/results/testing/on";
 
 /** Insights › Overview, "Content that brings signups": asked for by hand today, a tick with LINK_TAGS_ENABLED on. */
 
@@ -124,7 +125,7 @@ describe("the brand's one number, with BRAND_RESULT_ENABLED", () => {
   });
 
   it("is over everything else with it on, and says when an admin is changing it", async () => {
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    oneNumberOn();
     expect(await page()).toMatch(new RegExp(`^<div class="space-y-6">${ONE}`));
     expect(await page({ changingNumber: true })).toContain("<i>one number for ten_A, ten_A, changing</i>");
     h.getTenantById.mockRejectedValue(new Error("unavailable"));
@@ -132,7 +133,7 @@ describe("the brand's one number, with BRAND_RESULT_ENABLED", () => {
   });
 
   it("takes the tick up there with it, so there is one box and not two", async () => {
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    oneNumberOn();
     vi.stubEnv("LINK_TAGS_ENABLED", "true");
     h.links = [{ value: "spring-classes", count: 12 }];
     const html = await page();

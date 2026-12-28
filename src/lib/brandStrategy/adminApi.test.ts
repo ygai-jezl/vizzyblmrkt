@@ -12,6 +12,7 @@ import { agentBrandStrategy } from "./agentApi";
 import { approveFromRequest, isNotFromRequest, notCompetitorFromRequest, saveFromRequest, sameStrategy, strategyView } from "./adminApi";
 import { noteMonitored, readBrandStrategyDoc, saveFound, saveProposal, type ProposedStrategy } from "./store";
 import { BOOKINGS } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
 import { forTenant } from "@/lib/tenant";
 import { brandStrategyDocId, type StrategySuggestion } from "@/lib/types/brandStrategy";
 
@@ -69,7 +70,7 @@ describe("the Strategy tab's view", () => {
     const picked = { resultPick: { ...BOOKINGS, at: "2026-11-25T09:00:00.000Z" } };
     // Off, the tab is told nothing of it: the goal says what somebody typed.
     expect(JSON.parse(JSON.stringify(await strategyView(A, as(picked))))).not.toHaveProperty("goalNumber");
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    oneNumberOn();
     for (const who of [A, MEMBER]) expect((await strategyView(who, as(picked))).goalNumber).toEqual({ name: "Workshop bookings", source: "From Kiln Club" });
     expect((await strategyView(A, as({}))).goalNumber).toBeNull();
   });

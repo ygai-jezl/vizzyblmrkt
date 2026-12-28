@@ -5,6 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { numberTile, RESULT_HREF } from "./homeTile";
 import { BOOKINGS, CLUB, KILN, OTHER, seedApp } from "./testing/kiln";
+import { oneNumberOn } from "./testing/on";
 import { weekOf } from "./week";
 import { RESULT_WORDS as W } from "./words";
 
@@ -17,7 +18,7 @@ const MEMBER: TenantContext = { ...KILN, userId: "usr_sam", role: "member" };
 
 let db: FakeFirestore;
 beforeEach(() => {
-  vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+  oneNumberOn();
   db = new FakeFirestore();
 });
 afterEach(() => {

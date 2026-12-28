@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "@/lib/tenant";
 import { BOOKINGS, seedKiln } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
 import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
@@ -113,7 +114,7 @@ describe("the brand strategy's record", () => {
     const reads = db.collectionCalls("tenants");
     expect(await goal()).toEqual(typed);
     expect(db.collectionCalls("tenants")).toBe(reads);
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    oneNumberOn();
     expect(await goal()).toEqual({ ...typed, measure: "Workshop bookings", measureKey: null });
     // What was typed stays on the record, for the switch to be turned off again.
     expect((await readBrandStrategyDoc(A, { db }))?.approved?.goal).toEqual(typed);

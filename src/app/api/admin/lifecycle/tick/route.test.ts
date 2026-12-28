@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { oneNumberOn } from "@/lib/results/testing/on";
 
 // The scheduler's tick: journeys, then Competitors' checks with what is left of the request's time.
 // Each job's code loads only when its branch runs (await import()); `loaded` records which loaded.
@@ -606,7 +607,7 @@ describe("each job's code loads only when its switch is on", () => {
     let post = await freshRoute();
     expect(await (await post(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
     expect([...loaded]).toEqual([]);
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    oneNumberOn();
     post = await freshRoute();
     const before = Date.now();
     const res = await post(machine());

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOOKINGS, CLUB, seedApp, seedKiln } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
@@ -23,7 +24,7 @@ const picked = (id = "ten_kiln") => db.raw("tenants", id)?.resultPick;
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ now: new Date("2026-11-18T09:00:00.000Z"), toFake: ["Date"] });
-  vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+  oneNumberOn();
   vi.stubEnv("LIFECYCLE_ENABLED", "true");
   vi.stubEnv("CONNECTORS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);

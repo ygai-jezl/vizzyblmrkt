@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
 import { runResultWeeks } from "@/lib/results/tick";
 import { KILN, seedKiln } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
 import { seedPost, seedSignup, codeFor } from "@/lib/results/testing/week";
 import { RESULT_WORDS as W } from "@/lib/results/words";
 import { getTenantById } from "@/lib/tenant";
@@ -33,7 +34,7 @@ const box = (html: string) => html.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
-  vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+  oneNumberOn();
   db = new FakeFirestore();
   store.db = db;
   seedKiln(db);

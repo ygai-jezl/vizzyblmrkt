@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { goalBy, goalNumber } from "./goal";
 import { BOOKINGS } from "./testing/kiln";
+import { oneNumberOn } from "./testing/on";
 
 const at = "2026-10-05T09:00:00.000Z";
 const BOOKED: ResultPick = { ...BOOKINGS, at };
 const SIGNUPS: ResultPick = { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", at };
 const GOAL = { text: "Fill the February classes", measure: "enquiries", measureKey: "waitlistSignups", setAt: at };
 
-beforeEach(() => vi.stubEnv("BRAND_RESULT_ENABLED", "true"));
+beforeEach(oneNumberOn);
 afterEach(() => vi.unstubAllEnvs());
 
 describe("how they'll know, on the quarter's goal", () => {

@@ -8,6 +8,7 @@ import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingF
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { oneNumberOn } from "./testing/on";
 import { seedBooking, seedPost, seedSignup } from "./testing/week";
 import { isResultTick, runResultWeeks, type ResultTickDeps } from "./tick";
 
@@ -37,7 +38,7 @@ const row = async (pick: ResultPick = SIGNUPS, week = W46, ctx: TenantContext = 
 
 beforeEach(() => {
   db = new FakeFirestore();
-  vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+  oneNumberOn();
   vi.stubEnv("CONNECTORS_ENABLED", "true");
   vi.stubEnv("LIFECYCLE_ENABLED", "true");
   vi.spyOn(console, "warn").mockImplementation(() => {});

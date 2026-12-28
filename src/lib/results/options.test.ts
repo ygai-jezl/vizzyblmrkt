@@ -9,6 +9,7 @@ import { numberKey, ResultNumberSchema, sameNumber, type ResultNumber } from "@/
 import { isBrandResultEnabled } from "./flags";
 import { optionFor, pickable, resultOptions } from "./options";
 import { BOOKINGS, KILN, NO_EVENTS, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { oneNumberOn } from "./testing/on";
 import { RESULT_WORDS as W } from "./words";
 
 let db: FakeFirestore;
@@ -28,12 +29,18 @@ afterEach(() => {
 
 describe("the switch", () => {
   it("is off unless it is exactly true", () => {
+    oneNumberOn();
+    expect(isBrandResultEnabled()).toBe(true);
     for (const v of [undefined, "", "false", "TRUE", "1"]) {
       vi.stubEnv("BRAND_RESULT_ENABLED", v as string);
       expect(isBrandResultEnabled(), String(v)).toBe(false);
     }
-    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
-    expect(isBrandResultEnabled()).toBe(true);
+  });
+
+  it("is off without the Insights page it is picked on, so nothing leads to a question that isn't there", () => {
+    oneNumberOn();
+    vi.stubEnv("NEXT_PUBLIC_INSIGHTS_HUB_ENABLED", "false");
+    expect(isBrandResultEnabled()).toBe(false);
   });
 });
 

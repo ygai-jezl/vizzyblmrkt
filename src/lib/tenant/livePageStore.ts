@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { getStorage } from "firebase-admin/storage";
 import { z } from "zod";
 import { PREVIEW_NAME_PREFIX } from "@/lib/types/siteAddress";
-import { adminStorageApp } from "./builtPageStore";
+import { adminStorageApp, emptyFolder } from "./builtPageStore";
 
 /**
  * What the pages server reads (Work task 28, SITES_HOSTING_ENABLED, workers/pages-server): the files
@@ -151,7 +151,7 @@ export function gcsLivePageStore(): LivePageStore {
       await each([...files], 10, ([path, f]) => save(`${filesFolder(liveId)}${filePath(path)}`, Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength), f.type));
     },
     async removeFiles(liveId) {
-      await bucket().deleteFiles({ prefix: filesFolder(liveId) });
+      await emptyFolder(bucket(), filesFolder(liveId));
       await bucket().file(listName(liveId)).delete({ ignoreNotFound: true });
     },
     async readHost(name) {

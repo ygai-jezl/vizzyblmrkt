@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getPageReport, getPageTakedown, liftPageTakedown, listPageReports, putPageTakedown } from "@/lib/tenant";
-import { dismissPageReport, OPEN_REPORTS_PER_PAGE, restoreTakenDownPage, sendPageReport, takeDownPage } from "./service";
+import { dismissPageReport, finishTakeDown, OPEN_REPORTS_PER_PAGE, restoreTakenDownPage, sendPageReport, takeDownPage } from "./service";
 import { __resetTakedowns, isTakenDown, TAKEDOWN_TTL_MS } from "./takedowns";
 
 // Report this page, and what the people who run the copy do with a report.
@@ -90,12 +90,11 @@ describe("taking a page down, dismissing and restoring", () => {
     expect((await getPageReport("prp_other", db))?.state).toBe("open");
   });
 
-  it("finishes a take down that stopped half way, and refuses a decision on a report already decided", async () => {
+  it("has a report on a page that is down already join it, and refuses a decision on a report already decided", async () => {
     const { db, deps } = world();
     const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
     const id = (one.ok && one.value.id) || "";
     await putPageTakedown({ tenantId: "ten_A", campaignId: "spring", reason: "spam", reportId: null, takenDownAt: "x", takenDownBy: "u" }, db);
-    // The take down went in and its answer was lost, so its report still waits.
     expect(await takeDownPage(OP, id, deps)).toMatchObject({ ok: true, value: { state: "taken_down" } });
     expect((await getPageReport(id, db))?.state).toBe("taken_down");
     expect(await dismissPageReport(OP, id, deps)).toMatchObject({ ok: false, status: 409, error: "not_open" });
@@ -112,6 +111,18 @@ describe("taking a page down, dismissing and restoring", () => {
     expect((await getPageReport(id, db))?.state).toBe("restored");
     expect(await isTakenDown("ten_A", "spring", { db })).toBe(false);
     expect(await restoreTakenDownPage(OP, id, deps)).toMatchObject({ ok: false, status: 409, error: "not_taken_down" });
+  });
+});
+
+describe("Try again", () => {
+  it("clears a report left under Taken down whose page was put back", async () => {
+    const { db, deps } = world();
+    const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
+    const id = (one.ok && one.value.id) || "";
+    await takeDownPage(OP, id, deps);
+    await liftPageTakedown("ten_A", "spring", db);
+    expect(await finishTakeDown(OP, id, deps)).toMatchObject({ ok: false, status: 409, error: "not_taken_down" });
+    expect((await getPageReport(id, db))?.state).toBe("restored");
   });
 });
 

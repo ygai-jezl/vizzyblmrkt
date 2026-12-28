@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPageReport, forTenant, newLiveId, newPreviewId, previewName, takeSiteAddress } from "@/lib/tenant";
+import { addPageReport, forTenant, getPageReport, getPageTakedown, keepAddress, newLiveId, newPreviewId, previewName, takeSiteAddress } from "@/lib/tenant";
 import { openPreview } from "../built/preview";
 import { FERN, LUMEN, ORIGIN, T0, World } from "../built/testing/world";
 import { pageReportLists } from "./admin";
@@ -99,6 +99,25 @@ describe("a hosted page taken down", () => {
     expect(await finishTakeDown(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: false } });
     expect(text()).toBeNull();
     expect(await finishTakeDown(OP, "nope", deps())).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("says so when someone put it back while it was taken down for another report", async () => {
+    expect(await takeDownPage(OP, reportId, deps())).toMatchObject({ ok: true });
+    const late = (await addPageReport({ tenantId: "ten_fernhill", region: "eu", campaignId: "spring", reason: "spam", details: "", createdAt: "2026-06-01T10:01:00.000Z" }, w.db)).id;
+    w.livePages.beforeWrite = async () => void (await restoreTakenDownPage(OP, reportId, deps()));
+    expect(await takeDownPage(OP, late, deps())).toMatchObject({ ok: false, status: 409, error: "not_taken_down" });
+    expect(text()).toContain("<h1>Spring</h1>");
+    expect([await getPageTakedown("ten_fernhill", "spring", w.db), (await getPageReport(reportId, w.db))?.state, (await getPageReport(late, w.db))?.state]).toEqual([null, "restored", "restored"]);
+  });
+
+  it("has the daily pass close a preview that couldn't be closed then", async () => {
+    await w.save(FERN, "spring", "Newer");
+    expect(await openPreview(FERN, "spring", { draft: (await w.page(FERN, "spring")).draft!.id, origin: ORIGIN }, w.deps)).toMatchObject({ ok: true });
+    w.livePages.failing.add("removeHost");
+    expect(await takeDownPage(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: true } });
+    w.livePages.failing.clear();
+    await keepAddress(FERN, T0 + 1, w.deps);
+    expect([...w.livePages.hosts.keys()].filter((name) => name.startsWith("preview-"))).toEqual([]);
   });
 
   it("is taken down with the hosting switch off too: what was published is still out there", async () => {

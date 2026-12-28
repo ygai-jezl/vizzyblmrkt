@@ -127,6 +127,21 @@ describe("a preview opened while something else goes on", () => {
     nothing();
   });
 
+  it("closes the one it was to take the place of when the record's own answer was lost for good", async () => {
+    await w.save(FERN, "spring", "Draft");
+    await opened();
+    await w.save(FERN, "spring", "Newer");
+    const run = w.db.runTransaction.bind(w.db);
+    w.db.runTransaction = (async (fn: Parameters<typeof run>[0]) => {
+      w.db.runTransaction = run;
+      await run(fn);
+      throw new Error("unavailable");
+    }) as typeof run;
+    await expect(open()).rejects.toThrow("unavailable");
+    expect((await w.page(FERN, "spring")).preview).toBeNull();
+    nothing();
+  });
+
   it("closes again when it was closed, or another was opened, before its address was there", async () => {
     await w.live(FERN, "spring", "Live");
     w.livePages.beforeWrite = () => takeBuiltPageOffline(FERN, "spring", w.deps);

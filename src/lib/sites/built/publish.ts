@@ -235,8 +235,9 @@ async function goLive(
   }
   const behind = !(await catchUp(ctx, campaign.id, change, deps));
   for (const zip of dropped) await dropZip(deps, ownerOf(ctx, campaign.id), zip);
-  // Taken offline, or published over, before this heard that it went in.
-  if (!kept.isLive || kept.live?.liveId !== liveId) return fail(409, "publish_conflict");
+  // Taken offline, or published over, before the address followed.
+  const shown = await getBuiltPage(ctx, campaign.id, deps);
+  if (!shown?.isLive || shown.live?.liveId !== liveId) return fail(409, "publish_conflict");
   // Taken down while it went live: it isn't there for anyone, and is once it's restored.
   if (await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb)) return fail(409, "taken_down");
 
@@ -248,8 +249,8 @@ async function goLive(
     });
     movedToTesting = Boolean(moved?.ok && moved.changed);
   }
-  indexBuiltPage(ctx, campaign.id, kept.live.number, checked.title, files);
-  return ok({ page: { ...kept, behind: behind ? change : null }, number: kept.live.number, behind, movedToTesting });
+  indexBuiltPage(ctx, campaign.id, shown.live.number, checked.title, files);
+  return ok({ page: shown, number: shown.live.number, behind, movedToTesting });
 }
 
 /** Build the brand's address from its records, and say on the page's record that it caught up. False when it couldn't. */

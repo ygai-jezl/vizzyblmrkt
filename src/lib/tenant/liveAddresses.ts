@@ -168,7 +168,7 @@ export interface AddressUpkeep {
 
 /**
  * What the daily pass does for one brand: finish what a failed publish or take down left, close
- * previews past their day, build the address from the records again, and clear what nothing names.
+ * previews past their day and of a page taken down, build the address from the records again, and clear what nothing names.
  * Everything is found by the brand's own records and ids, so another brand's is never touched.
  */
 export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}): Promise<AddressUpkeep> {
@@ -182,7 +182,8 @@ export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}):
   const gone = new Set<string>();
   for (const p of await all()) {
     const unfinished = !p.isLive && Boolean(p.live || p.behind);
-    const over = p.preview && Date.parse(p.preview.expiresAt) <= nowMs ? p.preview : null;
+    // Past its day, or its page was taken down and it couldn't be closed then.
+    const over = p.preview && (Date.parse(p.preview.expiresAt) <= nowMs || (await getPageTakedown(who.tenantId, p.id, deps.controlDb))) ? p.preview : null;
     if (!(unfinished ? await clearLivePage(who, p.id, deps, { unfinished: true }) : over && (await clearPreview(who, p.id, over.id, deps)))) continue;
     done.finished += 1;
     for (const x of [p.preview?.liveId, p.preview && previewName(p.preview.id), unfinished ? p.live?.liveId : null]) if (x) gone.add(x);

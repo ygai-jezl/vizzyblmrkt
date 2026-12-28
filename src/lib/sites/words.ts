@@ -727,7 +727,7 @@ export const PAGE_REPORT_WORDS = {
   view: "View the page",
   /** A page built in an editor, at its brand's own address. */
   viewHosted: "View it at the brand's address",
-  behind: "Visitors may still see this page at the brand's own address: it couldn't be taken off, or YouGrow couldn't tell. Try again. YouGrow also tries once a day.",
+  behind: "Visitors may still see this page at the brand's own address, or a preview of it: YouGrow couldn't take it off everywhere, or couldn't tell. Try again. YouGrow also tries once a day.",
   restoreBehind: "Restored, but the page isn't back at the brand's own address yet. YouGrow tries again once a day.",
   tryAgain: "Try again",
   takeDown: "Take the page down",

@@ -2,6 +2,7 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyFolder } from "./builtPageStore";
 import { gcsLivePageStore, listOf, liveIdsOf, localLivePageStore, newLiveId, newPreviewId, previewNamesOf, readLiveHost, type LiveFile, type LiveHost } from "./livePageStore";
 
 // Where the pages server reads from: names that can't leave their folder, and host files two writers never undo.
@@ -26,6 +27,21 @@ describe("ids", () => {
     expect(`preview-${newPreviewId("ten_a")}`.startsWith(previewNamesOf("ten_a"))).toBe(true);
     // A name in front of a host is at most 63 characters.
     expect(`preview-${newPreviewId("ten_a")}`.length).toBeLessThanOrEqual(63);
+  });
+});
+
+describe("emptying a folder", () => {
+  it("deletes what is in it, and goes on past a file someone else deleted a moment ago", async () => {
+    const there = new Set(Array.from({ length: 45 }, (_, i) => `f/one/${i}.js`).concat("f/two/index.html"));
+    const listed = [...there];
+    for (const name of ["f/one/3.js", "f/one/40.js"]) there.delete(name);
+    const bucket = {
+      getFiles: async (o: { prefix: string }) => [listed.filter((name) => name.startsWith(o.prefix)).map((name) => ({ name }))],
+      // As the library does: 404 is an error unless it's told otherwise.
+      file: (name: string) => ({ delete: async (o?: { ignoreNotFound?: boolean }) => { if (!there.delete(name) && !o?.ignoreNotFound) throw Object.assign(new Error("No such object"), { code: 404 }); } }),
+    };
+    await emptyFolder(bucket as unknown as Parameters<typeof emptyFolder>[0], "f/one/");
+    expect([...there]).toEqual(["f/two/index.html"]);
   });
 });
 

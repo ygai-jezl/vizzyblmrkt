@@ -68,13 +68,15 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
       return { preview };
     })
     .catch(async (err: unknown) => {
-      await undo();
+      // Gone in after all: then nothing names the one before it either.
+      if (await undo()) await forget(before, deps);
       throw err;
     });
-  /** Take away what was put for it. What can't be is closed by its time, and cleared by the daily pass. */
-  async function undo(): Promise<void> {
-    await clearPreview(ctx, campaignId, preview.id, deps).catch(() => false);
+  /** Take away what was put for it. What can't be is closed by its time, and cleared by the daily pass. True when the record had it. */
+  async function undo(): Promise<boolean> {
+    const named = await clearPreview(ctx, campaignId, preview.id, deps).catch(() => false);
     await dropLive(liveId, deps);
+    return named;
   }
   if (!kept) {
     await undo();

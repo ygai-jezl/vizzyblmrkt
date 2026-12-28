@@ -171,6 +171,15 @@ describe("publishing a draft", () => {
     expect((await w.page(FERN, "spring")).versions).toHaveLength(1);
   });
 
+  it("doesn't say it's live when it was taken offline as it went", async () => {
+    await w.live(FERN, "spring", "One");
+    await w.save(FERN, "spring", "Two");
+    w.livePages.beforeWrite = async () => void (await takeBuiltPageOffline(FERN, "spring", w.deps));
+    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: false, error: "publish_conflict" });
+    expect(at("fernhill", "spring")).toBeNull();
+    expect(await w.page(FERN, "spring")).toMatchObject({ isLive: false, behind: null });
+  });
+
   it("doesn't say it's live when it was taken down as it went", async () => {
     await w.save(FERN, "spring", "One");
     w.livePages.beforeWrite = () => putPageTakedown({ tenantId: "ten_fernhill", campaignId: "spring", reason: "scam", reportId: "r1", takenDownAt: "x", takenDownBy: "u" }, w.db);

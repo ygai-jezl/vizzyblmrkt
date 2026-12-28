@@ -28,6 +28,16 @@ describe("the second lock on the admin", () => {
     }
   });
 
+  it("won't let another address start connecting an account, which one visit is enough for", () => {
+    for (const path of ["/api/admin/integrations/linkedin/start", "/api/admin/integrations/github/start/", "/api/admin/integrations/x/start"]) {
+      for (const site of ["same-site", "cross-site"]) expect(ask("GET", path, from(site, "navigate", "document")), path).not.toBeNull();
+      expect(ask("GET", path, from("same-origin", "navigate", "document"))).toBeNull();
+      expect(ask("GET", path, from("none", "navigate", "document"))).toBeNull();
+    }
+    // The way back from the other service still is one.
+    expect(ask("GET", "/api/admin/integrations/linkedin/callback", from("cross-site", "navigate", "document"))).toBeNull();
+  });
+
   it("names a read, a change or a frame asked for from another address, one under the same domain included", () => {
     for (const site of ["same-site", "cross-site"]) {
       expect(ask("GET", "/api/admin/signups", from(site, "cors", "empty"))).toMatchObject({ site, mode: "cors" });

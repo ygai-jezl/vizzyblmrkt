@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { deleteRoomLink, forTenant, getRoomLink, putRoomLink, type TenantContext } from "@/lib/tenant";
+import { deleteRoomLink, forTenant, getRoomLink, putRoomLink, repointRoomLink, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import { roomDocId } from "./store";
@@ -18,7 +18,8 @@ import { ROOM_LIMITS as L, ROOM_PERSON_ID, ROOM_TOKEN, RoomDocSchema, type RoomL
  * routing row is written or deleted after. A failure in between leaves either a routing row the room
  * no longer names (harmless: the page says the room isn't available) or a link in the room with no
  * routing row, which making the link again, or opening Send the room, puts back. A link a person
- * switched off is never brought back that way.
+ * switched off is never brought back that way. When a person's id changes (their email came, or
+ * changed), their link follows them the same way round: the room, then the row (./follow.ts).
  */
 
 export function newRoomToken(): string {
@@ -97,11 +98,16 @@ const warn = (what: string, ctx: TenantContext, err: unknown) =>
 
 /**
  * The routing row for a link the room names, put back when it is missing (a write that failed after
- * the room's). Idempotent: a row made meanwhile is left as it is.
+ * the room's), and put right when it names the id this person had before (./follow.ts moved their
+ * link, and the row's write failed). Idempotent: a row that is right is left as it is.
  */
 export async function ensureRoutingRow(ctx: TenantContext, personId: string, link: RoomLink, deps: LinkDeps = {}): Promise<void> {
   const hash = roomTokenHash(link.token);
-  if (await getRoomLink(hash, controlOf(deps))) return;
+  const row = await getRoomLink(hash, controlOf(deps));
+  if (row) {
+    if (row.personId !== personId) await repointRoomLink(hash, ctx.tenantId, personId, controlOf(deps));
+    return;
+  }
   try {
     await putRoomLink({ hash, tenantId: ctx.tenantId, region: ctx.region, personId, createdAt: link.at }, controlOf(deps));
   } catch (err) {

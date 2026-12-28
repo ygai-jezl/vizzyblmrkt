@@ -9,6 +9,8 @@ import { recordSignupContact } from "@/lib/crm/contactService";
 import { personIdOf, syncPerson } from "@/lib/audience/personSync";
 import { CONNECTION_ID, T0, TENANT_ID, ctx, seedWorld } from "@/lib/lifecycle/testing/fixtures";
 import { agentDedupeKey } from "@/lib/types/agentAction";
+import { roomLinkIdOf, saveRoomQuestion, setPersonChat } from "@/lib/raise/room/chat/store";
+import { makeRoomLink, readRoomLinks } from "@/lib/raise/room/links";
 import { RoomNamesErasedPerson, roomDocId } from "@/lib/raise/room/store";
 import type { Campaign } from "@/lib/types/campaign";
 import type { ProductConnection } from "@/lib/types/productConnection";
@@ -154,6 +156,26 @@ describe("forgetGonePersonHistory", () => {
     expect(after).not.toContain(gone);
     expect(after).toContain(kept);
     expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_other")))).toContain(gone);
+  });
+
+  it("takes the gone person's data room link, questions and place on the off list, whatever any switch says, and leaves another's and another brand's", async () => {
+    const db = new FakeFirestore();
+    const gone = person("gone@customer.test");
+    const kept = person("kept@customer.test");
+    db.seed("contacts", kept, { tenantId: TENANT_ID, email: "kept@customer.test" });
+    for (const [c, id] of [[ctx, gone], [ctx, kept], [OTHER, gone]] as const) {
+      const made = await makeRoomLink(c, id, { fresh: false }, { db });
+      if (!made.ok) throw new Error(made.error);
+      await setPersonChat(c, id, false, { db });
+      await saveRoomQuestion(c, { roomLinkId: roomLinkIdOf(made.link.token), personId: id, question: "q", reply: "r", outcome: "handed_off", sources: [], trick: false }, { db });
+    }
+    await forgetGonePersonHistory(ctx, "gone@customer.test", { db });
+    await forgetGonePersonHistory(ctx, "kept@customer.test", { db });
+    const left = JSON.stringify([db.raw("raise_docs", roomDocId(TENANT_ID)), db.dump("room_links").filter((r) => r.tenantId === TENANT_ID), db.dump("room_questions").filter((r) => r.tenantId === TENANT_ID)]);
+    expect(left).not.toContain(gone);
+    expect(Object.keys(await readRoomLinks(ctx, db))).toEqual([kept]);
+    expect(Object.keys(await readRoomLinks(OTHER, db))).toEqual([gone]);
+    expect(db.dump("room_questions").map((q) => `${q.tenantId}:${q.personId === gone ? "gone" : "kept"}`).sort()).toEqual([`${TENANT_ID}:kept`, "ten_other:gone"].sort());
   });
 
   it("runs every step when one throws, then throws the first error: the room's checks after a history step fails, the history after the list entries fail", async () => {

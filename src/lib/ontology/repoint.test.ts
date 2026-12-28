@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appendEvents, forTenant, proposeAgentAction, recordConsent } from "@/lib/tenant";
+import { appendEvents, forTenant, getRoomLink, proposeAgentAction, recordConsent } from "@/lib/tenant";
 import { MESSAGES_MOVED_AT_ONCE } from "@/lib/tenant/personMessages";
 import { readRecord } from "./consent";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -14,6 +14,7 @@ import { agentDedupeKey } from "@/lib/types/agentAction";
 import { saveFieldListChange, type FieldListChange } from "@/lib/audience/fieldList";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
+import { makeRoomLink, readRoomLinks, roomTokenHash } from "@/lib/raise/room/links";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
 
 // The external audience is out of scope for the erase checks below.
@@ -687,5 +688,61 @@ describe("processPersonRepointJob and an investor's message history on a raising
     expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
     expect(db.dump("list_entries").map((e) => e.personId)).toEqual([NEW]);
     expect(db.raw("contacts", FORMER)).toBeUndefined();
+  });
+});
+
+describe("processPersonRepointJob and an investor's data room link", () => {
+  const FORMER = personIdForAddress("ten_demo", "ada@old.example.com")!;
+  const AT = "2026-11-20T09:00:00.000Z";
+  const setUp = async (record: Record<string, unknown> | null, newExists = true) => {
+    const db = new FakeFirestore();
+    db.seed("product_connections", "pcn_1", { tenantId: "ten_demo", kind: "custom", status: "active", catalog: { onboardingSteps: [], events: [], facts: [], entityKinds: [] }, consentPolicy: { marketingBases: ["consent"] } });
+    db.seed("product_users", "pu_1", { tenantId: "ten_demo", connectionId: "pcn_1", status: "active", emailNormalized: "ada@new.example.com", email: "ada@new.example.com", firstSeenAt: AT });
+    db.seed("person_moves", "mv_1", { tenantId: "ten_demo", productUserId: "pu_1", personId: NEW, fromPersonId: FORMER as ContactPersonId, repoint: "pending", kind: "record.repointed", createdAt: new Date(T).toISOString() });
+    db.seed("email_jobs", "pr_1", { tenantId: "ten_demo", type: "person_repoint", status: "processing", payload: { productUserId: "pu_1" } });
+    if (newExists) db.seed("contacts", NEW, { tenantId: "ten_demo", contactKey: "ada@new.example.com", email: "ada@new.example.com", consentStatus: "none", campaigns: [], memberOf: ["all", "product:any", "product:pcn_1"], fields: {} });
+    if (record) db.seed("contacts", FORMER, { tenantId: "ten_demo", contactKey: "ada@old.example.com", consentStatus: "none", campaigns: [], ...record });
+    const made = await makeRoomLink(ctx, FORMER, { fresh: false }, { db });
+    if (!made.ok) throw new Error(made.error);
+    return { db, link: made.link };
+  };
+  const run = async (db: FakeFirestore) => processPersonRepointJob(ctx, (await forTenant(ctx, db).emailJobs.getById("pr_1")) as EmailJob, db, { now: () => T });
+  const owing = { memberOf: ["all", "product:any", "product:pcn_1"], needsSync: true };
+
+  beforeEach(() => reasonsOn());
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["a record left behind", { memberOf: [] }, true],
+    ["a record already gone", null, true],
+    ["a record that owes its sync", owing, true],
+    ["the person they are now with no record yet", { memberOf: [] }, false],
+    ["both at once", owing, false],
+  ])("follows them on an address change: %s", async (_how, record, newExists) => {
+    const { db, link } = await setUp(record, newExists);
+    expect(await run(db)).toBe("drop");
+    expect(db.raw("contacts", NEW)).toBeTruthy();
+    expect(await readRoomLinks(ctx, db)).toEqual({ [NEW]: link });
+    expect(await getRoomLink(roomTokenHash(link.token), db)).toMatchObject({ personId: NEW });
+    expect(db.raw("person_moves", "mv_1")).toMatchObject({ repoint: "done" });
+  });
+
+  it("waits when the sync it owed fails, then moves on the next try", async () => {
+    const { db, link } = await setUp(owing);
+    failingSync.key = "ada@old.example.com";
+    try {
+      expect(await run(db)).toBe("again");
+      expect(await readRoomLinks(ctx, db)).toEqual({ [FORMER]: link });
+    } finally {
+      failingSync.key = null;
+    }
+    expect(await run(db)).toBe("drop");
+    expect(await readRoomLinks(ctx, db)).toEqual({ [NEW]: link });
+  });
+
+  it("stays with a record that is still someone in People", async () => {
+    const { db, link } = await setUp({ memberOf: ["all", "manual"], addedBy: { kind: "member", via: "manual" } });
+    expect(await run(db)).toBe("drop");
+    expect(await readRoomLinks(ctx, db)).toEqual({ [FORMER]: link });
   });
 });

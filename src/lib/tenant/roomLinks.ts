@@ -32,7 +32,7 @@ function defaultDb(): FirestoreLike {
   return getDb() as unknown as FirestoreLike;
 }
 
-/** Register a new link. Atomic create: a hash is never re-pointed. */
+/** Register a new link. Atomic create: a hash never moves to another brand. */
 export async function putRoomLink(rec: RoomLinkRecord, db: FirestoreLike = defaultDb()): Promise<void> {
   if (!HASH.test(rec.hash)) throw new TenantIsolationError(`${COLLECTION}: not a hash`);
   try {
@@ -51,6 +51,20 @@ export async function getRoomLink(hash: string, db: FirestoreLike = defaultDb())
   const d = snap.data() ?? {};
   if (typeof d.tenantId !== "string" || typeof d.region !== "string" || typeof d.personId !== "string") return null;
   return { hash, tenantId: d.tenantId, region: d.region as Region, personId: d.personId, createdAt: typeof d.createdAt === "string" ? d.createdAt : "" };
+}
+
+/**
+ * The person behind a link has a new id (their email came, or changed): its row names them as they
+ * are now. Only the owning brand may, and nothing else in the row changes. An unknown hash stays unknown.
+ */
+export async function repointRoomLink(hash: string, tenantId: string, personId: string, db: FirestoreLike = defaultDb()): Promise<void> {
+  if (!HASH.test(hash)) return;
+  const ref = db.collection(COLLECTION).doc(hash);
+  const snap = await ref.get();
+  if (!snap.exists) return;
+  const row = snap.data() ?? {};
+  if (row.tenantId !== tenantId) throw new TenantIsolationError(`${COLLECTION}/${hash.slice(0, 8)} belongs to another tenant`);
+  if (row.personId !== personId) await ref.update({ personId });
 }
 
 /** Stop a link routing. Only the owning brand may delete it; an unknown hash is already gone. */

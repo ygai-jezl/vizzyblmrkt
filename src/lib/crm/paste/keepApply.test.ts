@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getRoomLink } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { roomLinkIdOf, saveRoomQuestion } from "@/lib/raise/room/chat/store";
+import { makeRoomLink, readRoomLinks, roomTokenHash } from "@/lib/raise/room/links";
 import { addPerson } from "@/lib/audience/addPerson";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { personIdOf } from "@/lib/audience/personSync";
@@ -247,6 +250,27 @@ describe("Paste keeps everything: adding", () => {
     expect(contact(db, "jo@example.com")).toMatchObject({ linkedin: "https://www.linkedin.com/in/jo-example" });
     const history = db.dump("ontology_events") as Array<{ personId?: string }>;
     expect(history.some((e) => e.personId === personIdOf(TENANT_ID, "li:jo-example"))).toBe(false);
+  });
+
+  it("takes their data room link along when a LinkedIn only person is joined, whatever its switches say", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await addPerson(
+      ctx,
+      { email: null, phone: null, firstName: "Jo", lastName: "Example", fields: {}, via: "paste", agreed: null, draftId: null, source: "Earlier", agentActionId: deterministicAgentActionId(TENANT_ID, "paste:x"), linkedin: "linkedin.com/in/jo-example" },
+      { db, nowIso: new Date(T0).toISOString() },
+    );
+    const was = personIdOf(TENANT_ID, "li:jo-example");
+    const now = personIdOf(TENANT_ID, "jo@example.com");
+    const made = await makeRoomLink(ctx, was, { fresh: false }, { db });
+    if (!made.ok) throw new Error(made.error);
+    await saveRoomQuestion(ctx, { roomLinkId: roomLinkIdOf(made.link.token), personId: was, question: "How many clinics?", reply: "r", outcome: "handed_off", sources: [], trick: false }, { db });
+    const r = await read("Email,First Name,LinkedIn\njo@example.com,Jo,https://www.linkedin.com/in/jo-example", db);
+    if (r.outcome !== "ready") throw new Error("not ready");
+    expect(await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true })).toMatchObject({ ok: true, keep: { joined: 1 } });
+    expect(await readRoomLinks(ctx, db)).toEqual({ [now]: made.link });
+    expect(await getRoomLink(roomTokenHash(made.link.token), db)).toMatchObject({ tenantId: TENANT_ID, personId: now });
+    expect(db.dump("room_questions").map((q) => q.personId)).toEqual([now]);
   });
 
   it("another brand's card is gone here, and its records untouched", async () => {

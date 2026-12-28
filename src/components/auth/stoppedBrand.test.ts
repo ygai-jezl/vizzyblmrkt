@@ -115,6 +115,26 @@ for (const [page, passwordSignin] of [["the Google only page", false], ["the pag
       expect(text()).not.toContain(NAME);
     });
 
+    it("shows it when the server finds the session ended with the brand, and Sign out ends that session too", async () => {
+      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, stoppedBrand: NAME }));
+      expectStoppedPage();
+      expect(fetch).not.toHaveBeenCalled();
+      await click(AUTH_LABELS.signOut);
+      // Or a reload would find it again.
+      expect(vi.mocked(fetch).mock.calls).toEqual([["/api/auth/session", { method: "DELETE" }]]);
+      expect(fb.signOut).toHaveBeenCalledTimes(1);
+      expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
+      expect(text()).not.toContain(NAME);
+    });
+
+    it("goes back to signing in though neither half could be signed out", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
+      fb.signOut.mockRejectedValueOnce(new Error("offline"));
+      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, stoppedBrand: NAME }));
+      await click(AUTH_LABELS.signOut);
+      expect(button(AUTH_LABELS.google)).toBeTruthy();
+    });
+
     it("says to try again when the brand can't be checked, and lets them", async () => {
       door = UNREADABLE;
       await login();

@@ -194,16 +194,19 @@ async function ownBrand(tenantId: string): Promise<"open" | "gone" | StoppedBran
   return isStoppedBrand(brand) ? { stoppedBrand: brand.tenantName } : "open";
 }
 
+/** Firebase's answer for a sign-in, or a session cookie, that was revoked. */
+const REVOKED: ReadonlySet<unknown> = new Set(["auth/id-token-revoked", "auth/session-cookie-revoked"]);
+
 /**
  * Stopping a brand signs its people out, so a page one of them left open comes back here with a
  * sign-in revoked a moment ago. Tell them their brand is stopped rather than that their session ran
  * out. Firebase answers "revoked" only for a token it signed that hasn't expired, so its claims can
  * be read. Never a session: anything else keeps the refusal it already had.
  */
-async function stoppedSinceSignIn(idToken: string, err: unknown): Promise<StoppedBrand | null> {
-  if ((err as { code?: unknown } | null)?.code !== "auth/id-token-revoked") return null;
+async function stoppedSinceSignIn(token: string, err: unknown): Promise<StoppedBrand | null> {
+  if (!REVOKED.has((err as { code?: unknown } | null)?.code)) return null;
   try {
-    const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8")) as { tenant_id?: unknown };
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { tenant_id?: unknown };
     if (typeof claims.tenant_id !== "string") return null;
     const brand = await ownBrand(claims.tenant_id);
     return typeof brand === "object" ? brand : null;
@@ -434,6 +437,24 @@ export async function getHomeAdminContext(): Promise<TenantContext | null> {
     return tenantContextFromClaims(claims);
   } catch {
     return null; // expired/invalid/revoked, or missing tenant_id/region claims
+  }
+}
+
+/**
+ * The stopped brand this browser was signed in to, by name, for /login. A link on a page left open,
+ * a reload or a bookmark comes there with the session Stop revoked, so they are told their brand is
+ * stopped instead of signing in again to find out. Null for everything else, and then it is the
+ * sign-in page: no session, one that still works or ran out, a brand that is open or deleted, or one
+ * that can't be read. Never a way in.
+ */
+export async function stoppedBrandHere(): Promise<string | null> {
+  const session = readCookie(await cookies(), SESSION_COOKIE);
+  if (!session) return null;
+  try {
+    await adminAuth().verifySessionCookie(session, true);
+    return null;
+  } catch (err) {
+    return (await stoppedSinceSignIn(session, err))?.stoppedBrand ?? null;
   }
 }
 

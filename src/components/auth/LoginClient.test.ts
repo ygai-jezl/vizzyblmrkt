@@ -1,9 +1,12 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage, linkSentMessage, resendInMessage, resetSentMessage, sendLinkInMessage } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle, codeSentMessage, linkSentMessage, resendInMessage, resetSentMessage, sendLinkInMessage } from "@/lib/auth/messages";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+// What the server knows of the session this browser had (src/lib/auth/session.stoppedHere.test.ts).
+const session = vi.hoisted(() => ({ stoppedBrandHere: vi.fn(async (): Promise<string | null> => null) }));
+vi.mock("@/lib/auth/session", () => session);
 const { LoginClient } = await import("./LoginClient");
 const { CodeView, CreateView, ForgotView, SignInAgainView, SignInView } = await import("./views");
 const { liveMessage } = await import("./parts");
@@ -261,23 +264,36 @@ describe("the password screens", () => {
 });
 
 describe("the /login page reads the switches on the server", () => {
-  it("renders today's page with the switch off", () => {
-    expect(renderToStaticMarkup(LoginPage())).toBe(TODAY);
+  it("renders today's page with the switch off", async () => {
+    expect(renderToStaticMarkup(await LoginPage())).toBe(TODAY);
   });
 
-  it("stays on today's page with the switch on but no way to deliver a code", () => {
+  it("stays on today's page with the switch on but no way to deliver a code", async () => {
     vi.stubEnv("PASSWORD_SIGNIN_ENABLED", "true");
     vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "");
     vi.stubEnv("MANDRILL_API_KEY", "");
     vi.stubEnv("RESEND_API_KEY", "");
-    expect(renderToStaticMarkup(LoginPage())).toBe(TODAY);
+    expect(renderToStaticMarkup(await LoginPage())).toBe(TODAY);
   });
 
-  it("offers the email form once the switch is on and a code can be delivered", () => {
+  it("offers the email form once the switch is on and a code can be delivered", async () => {
     vi.stubEnv("PASSWORD_SIGNIN_ENABLED", "true");
     vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099");
-    const page = renderToStaticMarkup(LoginPage());
+    const page = renderToStaticMarkup(await LoginPage());
     expect(page).toContain('autoComplete="current-password"');
     expect(page).toContain(AUTH_LABELS.google);
+  });
+
+  it("says the brand is stopped to someone signed in when it was, whichever page it would be, and asks for nothing", async () => {
+    for (const on of ["", "true"]) {
+      vi.stubEnv("PASSWORD_SIGNIN_ENABLED", on);
+      vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099");
+      session.stoppedBrandHere.mockResolvedValueOnce("Tidewell Bike Repairs");
+      const page = html(await LoginPage());
+      expect(page).toContain(brandStoppedTitle("Tidewell Bike Repairs"));
+      expect(page).toContain(AUTH_MESSAGES.brandStopped);
+      expect(page).not.toContain("<input");
+      expect(page).not.toContain(AUTH_LABELS.google);
+    }
   });
 });

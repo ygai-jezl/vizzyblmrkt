@@ -9,7 +9,7 @@ import { allowsMarketing } from "@/lib/lifecycle/policy";
 import { isInvitesEnabled } from "@/lib/invites/flags";
 import { inviteCodeFromTraits, recordInviteProgress, type TouchedUser } from "@/lib/invites/attribution";
 import { countDeleted, eraseProductUserHistory, scrubSuppressionEmails } from "../erase";
-import { eventKey, recordArrivals, stepKey, stepsSent } from "../arrivals";
+import { eventKey, newSteps, recordArrivals, stepKey } from "../arrivals";
 import { EVENT_TTL_MS, recordDiagnostics, touchHealth, type IngestSummary } from "../ingest";
 import { RESERVED_EVENTS } from "../protocol";
 import {
@@ -67,6 +67,7 @@ type WriteOutcome =
    * `consentGranted`: someone YouGrow already knew moved to a basis the connection accepts for marketing.
    * `quiet`: the write changed nothing and left no Events row.
    * `newEntities`: entities this write added (they fire `entity.created`).
+   * `newSteps`: steps they hadn't done before it, theirs or an entity's.
    * `previousKey`: the person they belonged to before the write (their address may have changed).
    * `messageId`: the write's own id, which names its person move when there is one.
    */
@@ -78,6 +79,7 @@ type WriteOutcome =
       consentChange: ProductConsentChange | null;
       quiet: boolean;
       newEntities: Array<{ id: string; kind: string }>;
+      newSteps: string[];
       previousKey: string | null;
       messageId: string;
     }
@@ -190,7 +192,8 @@ async function writeUser(
     .filter(([id]) => !had[id])
     .map(([id, e]) => ({ id, kind: e.kind }));
   const consentChange = productConsentChange(before, applied.user);
-  return { kind: "applied", user: applied.user, consentGranted, consentChange, quiet, newEntities, previousKey: previousPersonKey(before), messageId };
+  const stepsNow = newSteps(before?.status === "active" ? before : null, applied.user);
+  return { kind: "applied", user: applied.user, consentGranted, consentChange, quiet, newEntities, newSteps: stepsNow, previousKey: previousPersonKey(before), messageId };
 }
 
 /** Enrolment, invites, diagnostics and health for the writes that applied. Never throws. */
@@ -204,6 +207,7 @@ async function afterWrites(
     consentChange?: ProductConsentChange | null;
     quiet?: boolean;
     newEntities?: Array<{ id: string; kind: string }>;
+    newSteps?: string[];
     previousKey?: string | null;
     messageId?: string;
   }>,
@@ -270,7 +274,7 @@ async function afterWrites(
   const summary: IngestSummary = { accepted: writes.length, duplicates: 0, rejected, ...(unchanged ? { unchanged } : {}) };
   const now = new Date(nowMs).toISOString();
   await recordDiagnostics(ctx, connection, { observedEvents: new Map(), observedTraits, summary, now }, db);
-  await recordArrivals(ctx, connection, writes.map((w) => ({ user: w.user, keys: stepsSent(w.patch).map(stepKey) })), { db, now });
+  await recordArrivals(ctx, connection, writes.map((w) => ({ user: w.user, keys: (w.newSteps ?? []).map(stepKey) })), { db, now });
   await touchHealth(ctx, connection, summary, nowMs, db);
 }
 
@@ -299,7 +303,7 @@ export async function patchUser(
   await afterWrites(
     ctx,
     connection,
-    [{ user: w.user, patch, consentGranted: w.consentGranted, consentChange: w.consentChange, quiet: w.quiet, newEntities: w.newEntities, previousKey: w.previousKey, messageId: w.messageId }],
+    [{ user: w.user, patch, consentGranted: w.consentGranted, consentChange: w.consentChange, quiet: w.quiet, newEntities: w.newEntities, newSteps: w.newSteps, previousKey: w.previousKey, messageId: w.messageId }],
     [],
     nowMs,
     deps.db,
@@ -323,6 +327,7 @@ export async function patchBatch(
     consentChange: ProductConsentChange | null;
     quiet: boolean;
     newEntities: Array<{ id: string; kind: string }>;
+    newSteps: string[];
     previousKey: string | null;
     messageId: string;
   }> = [];
@@ -357,6 +362,7 @@ export async function patchBatch(
           consentChange: w.consentChange,
           quiet: w.quiet,
           newEntities: w.newEntities,
+          newSteps: w.newSteps,
           previousKey: w.previousKey,
           messageId: w.messageId,
         });
@@ -536,7 +542,8 @@ export async function recordUserEvent(
   }
   const summary: IngestSummary = { accepted: 1, duplicates: 0, rejected: [] };
   await recordDiagnostics(ctx, connection, { observedEvents: new Map([[body.event, 1]]), observedTraits: new Map(), summary, now }, deps.db);
-  await recordArrivals(ctx, connection, [{ user: result.user, keys: [eventKey(body.event)] }], { db: deps.db, now });
+  // Their first of it. The rest say nothing of how many people it comes from.
+  if (result.user?.milestones[body.event]?.count === 1) await recordArrivals(ctx, connection, [{ user: result.user, keys: [eventKey(body.event)] }], { db: deps.db, now });
   await touchHealth(ctx, connection, summary, nowMs, deps.db);
   return { recorded: true, duplicate: false };
 }

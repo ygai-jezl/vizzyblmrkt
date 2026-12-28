@@ -95,13 +95,13 @@ function aboutIn(text: string, said: string) {
   const round = [1, 2].map((kept) => 10 ** Math.max(0, String(own).length - kept));
   return numbersIn(text).find(({ means }) => means.some((n) => Math.abs(n - own) <= own * 0.1 || round.some((r) => n === Math.floor(own / r) * r || n === Math.ceil(own / r) * r)));
 }
-/** The first number of a text that is this one rounded and nothing else: 1,500, 1,550 or 1,560 near 1,562, never 1,520. A slip of the keys is not a rounding. */
+/** The first number of a text that is this one rounded down, or to the nearest: 1,500, 1,550, 1,560 or 1,600 for 1,562, never 1,520 or 1,570. A slip of the keys is not a rounding. */
 function roundedIn(text: string, said: string) {
   const own = Number(digits(said));
   // To its first digit, its second, half of that, and its third.
   const near = [[1, 0.1], [2, 0.05], [2.5, 0.05], [3, 0.01]].flatMap(([kept, off]) => {
     const r = 10 ** Math.max(0, String(own).length - Math.floor(kept!)) / (kept! % 1 ? 2 : 1);
-    return [Math.floor(own / r) * r, Math.ceil(own / r) * r].filter((n) => r > 1 && Math.abs(n - own) <= own * off!);
+    return [Math.floor(own / r) * r, Math.round(own / r) * r].filter((n) => r > 1 && Math.abs(n - own) <= own * off!);
   });
   return numbersIn(text).find(({ means }) => means.some((n) => near.includes(n)));
 }

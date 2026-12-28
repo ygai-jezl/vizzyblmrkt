@@ -3,7 +3,7 @@ import { ACME_APP, acmeApp } from "@/lib/brandFigures/testing/product";
 import type { TenantContext } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ProductUser } from "@/lib/types/productUser";
-import { recordArrivals, stepsSent } from "./arrivals";
+import { keepArrival, recordArrivals, stepsSent } from "./arrivals";
 import { patchBatch, patchUser, recordUserEvent } from "./v2/users";
 
 const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "api_key", userId: "usr_admin", role: "admin" };
@@ -13,7 +13,7 @@ const iso = (n: number) => new Date(day(n)).toISOString();
 
 let db: FakeFirestore;
 const raw = () => db.raw("connection_diagnostics", ACME_APP) as Record<string, unknown> | undefined;
-const kept = () => raw()?.arrivedBy;
+const kept = () => raw()?.arrivals as Record<string, { accounts: number; day?: string }>;
 
 beforeEach(() => {
   vi.stubEnv("BRAND_FIGURES_ENABLED", "true");
@@ -24,41 +24,59 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the day a step or an event first arrived", () => {
-  it("is kept once for each, from a write about somebody, a batch or an event", async () => {
-    await patchUser(ACME, product, "user-1", { signedUpAt: iso(1), email: "robin@example.com" }, { db, nowMs: day(1) });
+describe("since when a step or an event has been arriving", () => {
+  const step = (id: string, n: number) => ({ steps: { [id]: iso(n) } });
+
+  it("is the day it had come from 10 different accounts, by a write about somebody, a batch or an event", async () => {
+    await patchUser(ACME, product, "user-0", { signedUpAt: iso(1), email: "robin@example.com" }, { db, nowMs: day(1) });
     expect(kept()).toBeUndefined();
-    await patchUser(ACME, product, "user-1", { steps: { invite_team: iso(1) } }, { db, nowMs: day(2) });
-    await patchBatch(ACME, product, [{ userId: "user-2", steps: { invite_team: iso(3) }, traits: { plan: "free" } }, { userId: "user-3", steps: { add_clinic: iso(3) } }], { db, nowMs: day(3) });
-    await recordUserEvent(ACME, product, "user-1", { event: "booking_made" }, { db, nowMs: day(4) });
-    await recordUserEvent(ACME, product, "user-2", { event: "booking_made" }, { db, nowMs: day(5) });
-    expect(kept()).toEqual({ "s:invite_team": iso(2), "s:add_clinic": iso(3), "e:booking_made": iso(4) });
+    // The same person again, with another step, or with the step put back at a clinic of theirs, is still one.
+    await patchUser(ACME, product, "user-0", step("invite_team", 1), { db, nowMs: day(1) });
+    await patchUser(ACME, product, "user-0", { steps: { invite_team: iso(1), add_clinic: iso(2) } }, { db, nowMs: day(2) });
+    await patchUser(ACME, product, "user-0", { traits: { plan: "free" } }, { db, nowMs: day(2) });
+    expect(kept()).toEqual({ "s:invite_team": { accounts: 1 }, "s:add_clinic": { accounts: 1 } });
+    await patchBatch(ACME, product, Array.from({ length: 8 }, (_, i) => ({ userId: `user-${i + 1}`, ...step("invite_team", 3) })), { db, nowMs: day(3) });
+    expect(kept()).toMatchObject({ "s:invite_team": { accounts: 9 } });
+    expect(kept()["s:invite_team"]).not.toHaveProperty("day");
+    await patchUser(ACME, product, "user-9", step("invite_team", 4), { db, nowMs: day(4) });
+    await patchUser(ACME, product, "user-10", step("invite_team", 5), { db, nowMs: day(5) });
+    for (let i = 0; i < 11; i++) for (const again of [0, 1]) await recordUserEvent(ACME, product, `user-${i}`, { event: "booking_made" }, { db, nowMs: day(6 + i) + again });
+    expect(kept()).toEqual({ "s:invite_team": { accounts: 10, day: "2026-10-04" }, "s:add_clinic": { accounts: 1 }, "e:booking_made": { accounts: 10, day: "2026-10-15" } });
     // Nothing about anyone, and the rest of the product's record as before.
     expect(JSON.stringify(raw())).not.toMatch(/user-\d|pu_|robin/i);
-    expect(raw()).toMatchObject({ observedEvents: { booking_made: { count: 2 } }, observedTraits: { plan: { type: "string" } } });
+    expect(raw()).toMatchObject({ observedEvents: { booking_made: { count: 22 } }, observedTraits: { plan: { type: "string" } } });
   });
 
-  it("is never staff's, nor one YouGrow doesn't hold", async () => {
-    await patchUser(ACME, product, "staff-1", { signedUpAt: iso(1), excluded: { reason: "staff" }, steps: { invite_team: iso(1) } }, { db, nowMs: day(1) });
+  it("leaves out staff, and anyone YouGrow doesn't hold", async () => {
+    await patchUser(ACME, product, "staff-1", { signedUpAt: iso(1), excluded: { reason: "staff" }, ...step("invite_team", 1) }, { db, nowMs: day(1) });
     await recordUserEvent(ACME, product, "staff-1", { event: "booking_made" }, { db, nowMs: day(1) });
     await recordUserEvent(ACME, product, "nobody", { event: "booking_made" }, { db, nowMs: day(1) });
     expect(kept()).toBeUndefined();
   });
 
-  it("stops at 200, beside the ones the Catalog names", async () => {
+  it("stops at 200 names, beside the ones the Catalog has", async () => {
     const somebody = { excluded: null } as Pick<ProductUser, "excluded">;
     await recordArrivals(ACME, product, [{ user: somebody, keys: [...Array.from({ length: 230 }, (_, i) => `e:made_up_${i}`), "e:booking_made", "s:add_clinic"] }], { db, now: iso(1) });
-    expect(Object.keys(kept() as object)).toHaveLength(202);
-    expect(kept()).toMatchObject({ "e:booking_made": iso(1), "s:add_clinic": iso(1) });
+    expect(Object.keys(kept())).toHaveLength(202);
+    expect(kept()).toMatchObject({ "e:booking_made": { accounts: 1 }, "s:add_clinic": { accounts: 1 } });
   });
 
-  it("writes nothing when nothing is new, or with the switch off, and never fails a write", async () => {
-    await patchUser(ACME, product, "user-1", { steps: { invite_team: iso(1) } }, { db, nowMs: day(1) });
+  it("keeps the earlier day of two", async () => {
+    await keepArrival(ACME, ACME_APP, "s:add_clinic", "2026-09-30", { db, now: iso(1) });
+    await keepArrival(ACME, ACME_APP, "s:add_clinic", "2026-10-31", { db, now: iso(2) });
+    expect(kept()).toEqual({ "s:add_clinic": { accounts: 10, day: "2026-09-30" } });
+    await keepArrival(ACME, ACME_APP, "s:add_clinic", "2026-08-31", { db, now: iso(3) });
+    expect(kept()).toEqual({ "s:add_clinic": { accounts: 10, day: "2026-08-31" } });
+  });
+
+  it("writes nothing once it has its day, or with the switch off, and never fails a write", async () => {
+    await keepArrival(ACME, ACME_APP, "s:invite_team", "2026-09-30", { db, now: iso(1) });
     const was = raw();
-    await patchUser(ACME, product, "user-2", { steps: { invite_team: iso(2) } }, { db, nowMs: day(2) });
+    await patchUser(ACME, product, "user-2", step("invite_team", 2), { db, nowMs: day(2) });
     expect(raw()).toEqual(was);
     vi.stubEnv("BRAND_FIGURES_ENABLED", "false");
-    await patchUser(ACME, product, "user-2", { steps: { add_clinic: iso(3) } }, { db, nowMs: day(3) });
+    await patchUser(ACME, product, "user-2", step("add_clinic", 3), { db, nowMs: day(3) });
+    await keepArrival(ACME, ACME_APP, "s:add_clinic", "2026-09-30", { db, now: iso(3) });
     expect(raw()).toEqual(was);
     vi.stubEnv("BRAND_FIGURES_ENABLED", "true");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -67,7 +85,8 @@ describe("the day a step or an event first arrived", () => {
       if (name === "connection_diagnostics") throw new Error("no answer");
       return real(name);
     });
-    expect(await patchUser(ACME, product, "user-3", { steps: { add_clinic: iso(4) } }, { db, nowMs: day(4) })).toMatchObject({ applied: true });
+    expect(await patchUser(ACME, product, "user-3", step("add_clinic", 4), { db, nowMs: day(4) })).toMatchObject({ applied: true });
+    await keepArrival(ACME, ACME_APP, "s:add_clinic", "2026-09-30", { db, now: iso(4) });
     expect(warn).toHaveBeenCalled();
   });
 

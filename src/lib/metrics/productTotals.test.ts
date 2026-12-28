@@ -14,6 +14,10 @@ const NOV = { from: "2026-11-01", to: "2026-11-30" };
 /** One event before the month and one since, so it is known to be whole. */
 const around = (event: string) => seedEvents(db, ["2026-10-05T10:00:00.000Z", "2026-12-05T10:00:00.000Z"].map((at) => ({ event, person: 900, clinic: 900, at })));
 
+/** What is kept beside the product, as this says it. */
+const kept = (over: Record<string, unknown>) => db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", ...over });
+const SINCE_JUNE = Object.fromEntries(["e:booking_made", "s:add_clinic"].map((key) => [key, { accounts: 10, day: "2026-06-12" }]));
+
 beforeEach(() => {
   db = new FakeFirestore();
 });
@@ -218,8 +222,16 @@ describe("the first week", () => {
   /** `n` people who signed up in the cohort (October and November), `did` of them booking on day 3. */
   const cohort = (n: number, did: number, event = "booking_made"): SeededUser[] =>
     Array.from({ length: n }, (_, i) => ({ person: i, signedUpAt: "2026-11-10T09:00:00.000Z", ...(i < did ? { first: { [event]: "2026-11-13T09:00:00.000Z" } } : {}) }));
-  /** Came until September and had done both, so both were arriving before the cohort's months. */
-  const veteran: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-09-10T09:00:00.000Z", first: { booking_made: "2026-06-02T09:00:00.000Z" }, steps: { add_clinic: "2026-06-02T09:00:00.000Z" } };
+  /** A store that knows both have been arriving since June. */
+  const arriving = () => {
+    db = new FakeFirestore();
+    kept({ arrivals: SINCE_JUNE });
+    return db;
+  };
+  beforeEach(() => {
+    arriving();
+  });
+  const veteran: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", first: { booking_made: "2026-06-02T09:00:00.000Z" }, steps: { add_clinic: "2026-06-02T09:00:00.000Z" } };
   /** Joined since the cohort and did both, so neither has stopped. */
   const newcomer: SeededUser = { person: 9001, signedUpAt: "2026-12-05T09:00:00.000Z", first: { booking_made: "2026-12-06T09:00:00.000Z" }, steps: { add_clinic: "2026-12-06T09:00:00.000Z" } };
   const others = [veteran, newcomer];
@@ -233,7 +245,7 @@ describe("the first week", () => {
 
   it("holds both sides of the share to the floor, so nobody can be worked out from its two counts", async () => {
     const of = async (n: number, did: number) => {
-      db = new FakeFirestore();
+      db = arriving();
       seedUsers(db, [...others, ...cohort(n, did)]);
       return read({ kind: "first_week", event: "booking_made" });
     };
@@ -266,10 +278,10 @@ describe("the first week", () => {
     // Connected on 25 November: only people who came back were ever sent.
     seedUsers(db, [...others, ...cohort(40, 25).map((u) => ({ ...u, heardAt: "2026-11-25T09:00:00.000Z" }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late", seen: null, period: { from: "2026-10-01", to: "2026-11-30" } });
-    db = new FakeFirestore();
+    db = arriving();
     seedUsers(db, [...others, ...cohort(40, 25), ...Array.from({ length: 5 }, (_, i) => ({ person: 300 + i, signedUpAt: null, heardAt: "2026-10-20T09:00:00.000Z" }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late" });
-    db = new FakeFirestore();
+    db = arriving();
     seedUsers(db, [...others, ...cohort(40, 25).map((u, i) => ({ ...u, ...(i < 4 ? { heardAt: "2026-11-25T09:00:00.000Z" } : {}) }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, part: 25, base: 40 });
   });
@@ -292,53 +304,78 @@ describe("the first week", () => {
     const old: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-09-10T09:00:00.000Z" };
     const now: SeededUser = { person: 9001, signedUpAt: "2026-12-05T09:00:00.000Z", lastSeenAt: "2026-12-06T09:00:00.000Z", steps: { invite_team: "2026-12-06T09:00:00.000Z" } };
     // A step done in June, sent in November: its date says nothing of when it began to arrive.
-    const back: SeededUser = { person: 9002, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-11-20T09:00:00.000Z", steps: { invite_team: "2026-06-02T09:00:00.000Z" } };
+    const back = Array.from({ length: 12 }, (_, i): SeededUser => ({ person: 9100 + i, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-11-20T09:00:00.000Z", steps: { invite_team: "2026-06-02T09:00:00.000Z" } }));
     // 60 people signed up on 10 October and 36 finished it the next day. The app sent steps from 20 November, when somebody came back: 12 did.
     const joined = (over: (i: number) => Partial<SeededUser>) =>
       Array.from({ length: 60 }, (_, i): SeededUser => ({ person: i, signedUpAt: "2026-10-10T09:00:00.000Z", lastSeenAt: "2026-10-11T09:00:00.000Z", ...over(i) }));
-    const arrived = (at: string) => db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", arrivedBy: { "s:invite_team": at } });
-    seedUsers(db, [old, now, back, ...joined((i) => (i < 12 ? { ...did, lastSeenAt: "2026-11-25T09:00:00.000Z" } : {}))]);
-    arrived("2026-11-20T09:00:00.000Z");
+    db = new FakeFirestore();
+    seedUsers(db, [old, now, ...back, ...joined((i) => (i < 12 ? { ...did, lastSeenAt: "2026-11-25T09:00:00.000Z" } : {}))]);
+    kept({ arrivals: { "s:invite_team": { accounts: 10, day: "2026-11-21" } } });
     expect(await share()).toMatchObject({ ok: false, gap: "not_whole", period: { from: "2026-10-01", to: "2026-11-30" } });
     // A nightly job then sends something else about everyone, which makes every record look new.
     seedUsers(db, [{ ...old, lastSeenAt: "2026-12-27T01:00:00.000Z" }, ...joined((i) => ({ ...(i < 12 ? did : {}), lastSeenAt: "2026-12-27T01:00:00.000Z" }))]);
     expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
+    // Two of the team tried it in September.
+    kept({ arrivals: { "s:invite_team": { accounts: 2 } } });
+    seedUsers(db, [1, 2].map((n) => ({ ...old, person: 9200 + n, steps: { invite_team: "2026-09-10T09:00:00.000Z" } })));
+    expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
     // One it sent from the first day is whole, though only those who did it are ever seen again.
-    arrived("2026-06-02T09:00:00.000Z");
+    kept({ arrivals: { "s:invite_team": { accounts: 10, day: "2026-09-30" } } });
     seedUsers(db, [old, ...joined((i) => (i < 36 ? { ...did, lastSeenAt: "2026-12-20T09:00:00.000Z" } : {}))]);
     expect(await share()).toMatchObject({ ok: true, value: 60, part: 36, base: 60 });
+    kept({ arrivals: { "s:invite_team": { accounts: 10, day: "2026-10-01" } } });
+    expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
   });
 
-  it("finds a step or an event that was arriving before its first day was kept", async () => {
+  it("finds what was arriving before its day was kept, from 10 people, and keeps it for when that is gone", async () => {
+    vi.stubEnv("BRAND_FIGURES_ENABLED", "true");
     const step = () => read({ kind: "first_week", step: "invite_team" });
     const event = () => read({ kind: "first_week", event: "report_shared" });
-    const old: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z" };
-    const joined = cohort(40, 24, "report_shared").map((u, i) => ({ ...u, ...(i < 24 ? { steps: { invite_team: "2026-11-11T09:00:00.000Z" } } : {}) }));
     const both = { first: { report_shared: "2026-06-02T09:00:00.000Z" }, steps: { invite_team: "2026-06-02T09:00:00.000Z" } };
+    const joined = cohort(40, 24, "report_shared").map((u, i) => ({ ...u, ...(i < 24 ? { steps: { invite_team: "2026-11-11T09:00:00.000Z" } } : {}) }));
+    const old = Array.from({ length: 12 }, (_, i): SeededUser => ({ person: 9100 + i, signedUpAt: "2026-06-01T09:00:00.000Z", ...both }));
     const none = { ok: false, gap: "not_whole" };
-    seedUsers(db, [{ ...newcomer, first: { report_shared: "2026-12-06T09:00:00.000Z" }, steps: { invite_team: "2026-12-06T09:00:00.000Z" } }, { ...old, ...both }, ...joined]);
+    db = new FakeFirestore();
+    seedUsers(db, [{ ...newcomer, first: { report_shared: "2026-12-06T09:00:00.000Z" }, steps: { invite_team: "2026-12-06T09:00:00.000Z" } }, ...old, { person: 9005, excluded: "staff" }, ...joined]);
     // What the product sent since holds both, and the days they were done say June.
     for (const ask of [step, event]) expect(await ask()).toMatchObject(none);
-    // Two weeks before the months began: from staff, then with something else in it, then from a customer.
-    const sent = (id: string, person: number, payload: Record<string, unknown>, at = "2026-09-17T09:00:00.000Z") =>
-      db.seed("product_events", id, { tenantId: "ten_acme", connectionId: ACME_APP, productUserId: person ? `pu_ten_acme_${person}` : "", type: "identify", event: null, payload, timestamp: at, receivedAt: at, applied: true });
-    seedUsers(db, [{ person: 9005, excluded: "staff" }]);
-    sent("w1", 9005, { steps: { invite_team: "2026-09-17T09:00:00.000Z" } });
-    sent("w2", 9000, { firstName: "Robin", steps: { add_clinic: "2026-09-17T09:00:00.000Z", invite_team: null } });
-    sent("w3", 9000, { truncated: true, fields: ["steps"] });
-    sent("w4", 0, {});
-    sent("w5", 9000, { steps: { invite_team: "2026-06-02T09:00:00.000Z" } }, "2026-10-01T00:00:00.000Z");
-    seedEvents(db, [{ event: "report_shared", person: 9005, at: "2026-09-17T09:00:00.000Z" }]);
+    let n = 0;
+    const sent = (person: number | null, payload: Record<string, unknown>, at = "2026-09-17T09:00:00.000Z") =>
+      db.seed("product_events", `w${n++}`, { tenantId: "ten_acme", connectionId: ACME_APP, productUserId: person === null ? "" : `pu_ten_acme_${person}`, type: "identify", event: null, payload, timestamp: at, receivedAt: at, applied: true });
+    const finished = { steps: { invite_team: "2026-06-02T09:00:00.000Z" } };
+    // Two last heard of in September had both. In what it sent before October 7 more did, one of them twice, and staff.
+    seedUsers(db, old.slice(0, 2).map((u) => ({ ...u, lastSeenAt: "2026-09-10T09:00:00.000Z" })));
+    for (const p of [9100, 9102, 9103, 9104, 9105, 9106, 9107, 9108, 9108, 9005]) {
+      sent(p, finished);
+      seedEvents(db, [{ event: "report_shared", person: p, at: "2026-09-17T09:00:00.000Z" }]);
+    }
+    // Nothing of it in these, or not by then.
+    sent(9109, { firstName: "Robin", steps: { add_clinic: "2026-09-17T09:00:00.000Z", invite_team: null } });
+    sent(9109, { truncated: true, fields: ["steps"] });
+    sent(null, {});
+    sent(9109, finished, "2026-10-01T00:00:00.000Z");
+    seedEvents(db, [{ event: "report_shared", person: 9109, at: "2026-10-01T00:00:00.000Z" }]);
     for (const ask of [step, event]) expect(await ask()).toMatchObject(none);
-    sent("w6", 9000, { entities: { clinic_1: { kind: "clinic", steps: { invite_team: "2026-06-02T09:00:00.000Z" } } } });
+    expect(db.raw("connection_diagnostics", ACME_APP)).toBeUndefined();
+    // The tenth.
+    sent(9110, { entities: { clinic_1: { kind: "clinic", ...finished } } });
     expect(await step()).toMatchObject({ ok: true, part: 24, base: 40 });
     expect(await event()).toMatchObject(none);
-    seedEvents(db, [{ event: "report_shared", person: 9000, at: "2026-09-02T09:00:00.000Z" }]);
+    seedEvents(db, [{ event: "report_shared", person: 9110, at: "2026-09-02T09:00:00.000Z" }]);
     expect(await event()).toMatchObject({ ok: true, part: 24, base: 40 });
+    const day = { accounts: 10, day: "2026-09-30" };
+    expect(db.raw("connection_diagnostics", ACME_APP)).toMatchObject({ arrivals: { "s:invite_team": day, "e:report_shared": day } });
+    // Then what was sent is held no more, and nobody's record is that old.
+    db = new FakeFirestore();
+    seedUsers(db, [{ ...newcomer, first: { report_shared: "2026-12-06T09:00:00.000Z" }, steps: { invite_team: "2026-12-06T09:00:00.000Z" } }, ...old, ...joined]);
+    expect(await step()).toMatchObject(none);
+    kept({ arrivals: { "s:invite_team": day } });
+    expect(await step()).toMatchObject({ ok: true, part: 24, base: 40 });
   });
 
   it("offers a share when customers come once, and nobody from before those months was seen again", async () => {
     const visit = (person: number, day: string, did: boolean): SeededUser => ({ person, signedUpAt: `${day}T09:00:00.000Z`, lastSeenAt: `${day}T15:00:00.000Z`, ...(did ? { first: { report_shared: `${day}T15:00:00.000Z` } } : {}) });
+    db = new FakeFirestore();
     seedUsers(db, [
       ...Array.from({ length: 20 }, (_, i) => visit(100 + i, "2026-09-10", i < 12)),
       ...Array.from({ length: 40 }, (_, i) => visit(200 + i, "2026-11-10", i < 24)),
@@ -355,7 +392,6 @@ describe("the first week", () => {
     vi.spyOn(TOTAL_LIMITS as { USER_PAGE: number }, "USER_PAGE", "get").mockReturnValue(20);
     const everyone = [...others, ...cohort(60, 30)];
     seedUsers(db, everyone);
-    db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", arrivedBy: { "e:booking_made": "2026-06-02T09:00:00.000Z" } });
     const real = db.collection.bind(db);
     let reads = 0;
     vi.spyOn(db, "collection").mockImplementation((name: string) => {
@@ -401,20 +437,25 @@ describe("the first week", () => {
     expect(await read({ kind: "first_week", step: "add_clinic" })).toMatchObject({ ok: true, value: 40, part: 12, base: 30, label: "Add a clinic", event: null });
   });
 
-  it("leaves out something nobody was seen doing before those months, or since", async () => {
+  it("leaves out something too few were seen doing before those months, or nobody since", async () => {
     const of = async (...more: SeededUser[]) => {
-      db = new FakeFirestore();
+      db = arriving();
       seedUsers(db, [...cohort(40, 20), ...more]);
       return read({ kind: "first_week", event: "booking_made" });
     };
-    const { first: _first, ...early } = veteran;
-    expect(await of(newcomer, early)).toMatchObject({ ok: false, gap: "not_whole" });
     expect(await of(veteran)).toMatchObject({ ok: false, gap: "stopped" });
     expect(await of(veteran, { ...newcomer, excluded: "staff" })).toMatchObject({ ok: false, gap: "stopped" });
     expect(await of({ ...veteran, last: { booking_made: "2026-12-03T09:00:00.000Z" } })).toMatchObject({ ok: true, part: 20 });
-    // An empty date read as 1970, one ahead of now, and one from before they joined are mistakes, not proof.
-    for (const at of ["1970-01-01T00:00:00.000Z", "2026-01-02T09:00:00.000Z"]) expect(await of(newcomer, { person: 9002, signedUpAt: "2026-06-01T09:00:00.000Z", first: { booking_made: at } })).toMatchObject({ gap: "not_whole" });
     expect(await of(veteran, { ...newcomer, first: { booking_made: "2036-12-06T09:00:00.000Z" } })).toMatchObject({ gap: "stopped" });
+    // 10 who came until September. An empty date read as 1970 and one from before they joined are mistakes, not proof.
+    const until = async (at: string, n = 10) => {
+      db = new FakeFirestore();
+      seedUsers(db, [...cohort(40, 20), newcomer, ...Array.from({ length: n }, (_, i): SeededUser => ({ person: 9100 + i, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-09-10T09:00:00.000Z", first: { booking_made: at } }))]);
+      return read({ kind: "first_week", event: "booking_made" });
+    };
+    expect(await until("2026-06-02T09:00:00.000Z")).toMatchObject({ ok: true, part: 20, base: 40 });
+    expect(await until("2026-06-02T09:00:00.000Z", 9)).toMatchObject({ ok: false, gap: "not_whole" });
+    for (const at of ["1970-01-01T00:00:00.000Z", "2026-01-02T09:00:00.000Z"]) expect(await until(at)).toMatchObject({ gap: "not_whole" });
   });
 
   it("counts one person for one email address, on both sides", async () => {
@@ -434,16 +475,16 @@ describe("the first week", () => {
   });
 
   it("still knows how many were deleted once their records are gone", async () => {
-    const kept = (deletedByMonth: Record<string, number>) => db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", deletedByMonth });
+    const deleted = (deletedByMonth: Record<string, number>) => kept({ arrivals: SINCE_JUNE, deletedByMonth });
     seedUsers(db, [...others, ...cohort(40, 25)]);
-    kept({ "2026-12": 30, "2026-10": 2, "2026-11": 2, "2026-09": 30 });
+    deleted({ "2026-12": 30, "2026-10": 2, "2026-11": 2, "2026-09": 30 });
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, base: 40 });
-    kept({ "2026-10": 2, "2026-11": 3 });
+    deleted({ "2026-10": 2, "2026-11": 3 });
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late" });
     // The ones whose records are still there are in the count kept: never both.
-    db = new FakeFirestore();
+    db = arriving();
     seedUsers(db, [...others, ...cohort(40, 25), ...Array.from({ length: 3 }, (_, i): SeededUser => ({ person: 400 + i, signedUpAt: null, heardAt: "2026-11-12T09:00:00.000Z", status: "deleted" }))]);
-    kept({ "2026-11": 3 });
+    deleted({ "2026-11": 3 });
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, base: 40 });
   });
 
@@ -455,7 +496,7 @@ describe("the first week", () => {
   it("says when the product sends no sign up date, and reads one sent as an event", async () => {
     seedUsers(db, cohort(20, 12).map((u) => ({ ...u, signedUpAt: null })));
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "no_sign_up_date" });
-    db = new FakeFirestore();
+    db = arriving();
     seedUsers(db, [...others, ...cohort(24, 12).map((u) => ({ ...u, signedUpAt: null, first: { ...u.first, "user.signed_up": "2026-11-10T09:00:00.000Z" } }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, part: 12, base: 24 });
   });

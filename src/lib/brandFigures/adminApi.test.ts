@@ -30,7 +30,7 @@ beforeEach(() => {
   db.seed("tenants", "ten_acme", madeUpBrand("Acme"));
   db.seed("tenants", "ten_other", madeUpBrand("Other"));
   db.seed("product_connections", ACME_APP, acmeApp() as unknown as Record<string, unknown>);
-  db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: { booking_made: { count: 90, lastAt: "x" }, "waiting_list.opened": { count: 7, lastAt: "x" }, report_shared: { count: 30, lastAt: "x" } }, arrivedBy: { "e:booking_made": "2026-06-02T09:00:00.000Z" } });
+  db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: { booking_made: { count: 90, lastAt: "x" }, "waiting_list.opened": { count: 7, lastAt: "x" }, report_shared: { count: 30, lastAt: "x" } }, arrivals: { "e:booking_made": { accounts: 10, day: "2026-06-12" } } });
   seedEvents(db, [
     { event: "booking_made", person: 900, clinic: 900, at: "2026-10-05T10:00:00.000Z" },
     { event: "report_shared", person: 900, at: "2026-10-05T10:00:00.000Z" },
@@ -140,7 +140,7 @@ describe("why a figure waits", () => {
       [{ kind: "first_week", period: cohort, seen: 9 }, "Only 9 of the people who signed up in October and November 2026 did it in their first week. YouGrow offers a figure from 10."],
       [{ kind: "active", seen: 0 }, "Nobody yet. YouGrow offers a figure from 10."],
       [{ gap: "not_whole", seen: null }, "YouGrow can't see that it was arriving before November 2026, so the month may not be whole."],
-      [{ kind: "first_week", gap: "not_whole", period: cohort, seen: null }, "YouGrow can't see that it was arriving before October 2026, so the months may not be whole."],
+      [{ kind: "first_week", gap: "not_whole", period: cohort, seen: null }, "YouGrow can't see that it was arriving from 10 people before October 2026, so the months may not be whole."],
       [{ gap: "too_many", seen: null }, "More than 15,000 arrived in and just after November 2026, the most YouGrow counts."],
       [{ gap: "stopped", seen: null }, "YouGrow can't see that it was still arriving after November 2026, so the month may not be whole."],
       [{ kind: "first_week", gap: "stopped", period: cohort, seen: null }, "YouGrow can't see that it was still arriving after November 2026, so the months may not be whole."],

@@ -507,7 +507,10 @@ describe("a figure a person moved to another month themselves", () => {
     for (const [value, typed] of [[1960, "nearly 2,000"], [12347, "over 12,300"], [12347, "about 12,000"], [151870, "nearly 152,000"], [1562, "over 1,560"], [1562, "over 1,550"], [128, "over 125"]] as const) {
       expect([typed, from(typed, approvedFigure({ id: "bfg_clinics_dec", value, period: DEC }))]).toEqual([typed, "bfg_clinics_dec"]);
     }
-    expect(from("12,740", approvedFigure({ id: "bfg_clinics_dec", value: 12347, period: DEC }))).toBe("bfg_clinics_nov");
+    // Rounded up past the nearest says more than was counted.
+    for (const [value, typed] of [[12347, "12,740"], [1502, "1,550"], [1502, "1,510"], [1003, "1,050"], [10040, "10,500"], [1204, "1,250"], [101, "105"]] as const) {
+      expect([typed, from(typed, approvedFigure({ id: "bfg_clinics_dec", value, period: DEC }))]).toEqual([typed, "bfg_clinics_nov"]);
+    }
   });
 
   it("is known by its number beside its dates or its note, in whatever words", () => {

@@ -118,6 +118,9 @@ function noteIn(text: string, u: { from: number; to: number }, note: string): { 
   return { at: u.from + (STOP_END.exec(body)?.index ?? body.length), length: 0, put: note };
 }
 
+/** The rest of a word a number starts, "{{F1}}-clinic", in a script that puts spaces between them, and the marks that close after it. */
+const WORD_END = /^(?:[-\u2010\u2011/'’]?[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Hangul}\p{Script=Arabic}\p{Script=Devanagari}\p{M}\p{N}]+)*(?:[*_]{1,3}(?![*_\p{L}\p{N}]))?/u;
+
 const splice = (text: string, edits: { at: number; length: number; put: string }[]): string => {
   let out = text;
   // From the end back, so nothing already placed moves. What goes in at the same place keeps its order.
@@ -184,9 +187,9 @@ function placed(markdown: string, own: OwnFigures): { source: string; used: Writ
           if (sign) edits.push({ at: u.from + sign.index, length: sign[0].length, put: "" });
         }
         for (const list of [stated, used]) if (!list.includes(f)) list.push(f);
-        // Past the bold it closes and a percent sign that goes.
+        // Past a percent sign that goes, the word it is part of and the bold it closes.
         if (!noted.has(f.ref)) number = end + (after?.[0].length ?? 0);
-        if (!noted.has(f.ref)) number += /^[*_]{0,3}(?![\p{L}\p{N}])/u.exec(text.slice(number, u.to))?.[0].length ?? 0;
+        if (!noted.has(f.ref)) number += WORD_END.exec(text.slice(number, u.to))![0].length;
       }
       const fresh = stated.filter((f) => !noted.has(f.ref));
       if (!fresh.length) continue;

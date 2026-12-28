@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ARRIVED_FROM } from "@/lib/connect/arrivals";
 import { productNameOf } from "@/lib/connect/environments";
 import { writingLanguageOf } from "@/lib/i18n/writingLanguage";
 import { liveProductConnections } from "@/lib/insights/overview";
@@ -206,7 +207,7 @@ export function whyNot(a: NoTotal): string | null {
       return `Only ${n} ${people} in ${when}. ${FROM_FLOOR}`;
     }
     case "not_whole":
-      return `YouGrow can't see that it was arriving before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
+      return `YouGrow can't see that it was arriving ${a.kind === "first_week" ? `from ${ARRIVED_FROM} people ` : ""}before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
     case "stopped":
       return `YouGrow can't see that it was still arriving after ${a.period ? periodWords({ from: startOfMonth(a.period.to), to: a.period.to }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
     case "few_left":

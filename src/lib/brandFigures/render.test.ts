@@ -115,6 +115,13 @@ describe("the number and its note", () => {
     expect(render("{{F2}} % of clinics in the U.S. Midwest did.")).toBe("38% (Acme's own data, 64 sign ups in October and November 2026) of clinics in the U.S. Midwest did.");
     expect(render("{{F1}} Praxen buchten bis 12. Wenige riefen an.", { language: "de" })).toMatch(/^140 Praxen buchten bis 12 \([^()]+\)\. Wenige riefen an\.$/);
     expect(render("{{F1}} klinik 2. Haftada randevu aldı.", { language: "tr" })).toMatch(/^140 \([^()]+\) klinik 2\. Haftada randevu aldı\.$/);
+    // A word the number starts stays whole, and so does bold that opens after it.
+    for (const [md, language, start] of [
+      ["A {{F1}}-clinic study in the U.S. Midwest found it.", "en", `A 140-clinic ${note} study in the U.S. Midwest`],
+      ["{{F2}}-Quote, meist binnen 24 Std. Vorher war es weniger.", "de", /^38\s%-Quote \([^()]+\), meist binnen 24 Std\. Vorher/],
+      ["{{F1}}개 클리닉이 U.S. Midwest 예약을 받았습니다.", "ko", /^140개 \([^()]+\) 클리닉이 U\.S\. Midwest/],
+      ["{{F1}}**家诊所**在 U.S. Midwest 接受了预约。", "zh", /^140 \([^()]+\)\*\*家诊所\*\*在 U\.S\. Midwest/],
+    ] as const) expect(render(md, { language })).toMatch(typeof start === "string" ? new RegExp(`^${start.replace(/[().]/g, "\\$&")}`) : start);
     // Bold that closes on the short form is still its end.
     expect(render("**{{F1}} clinics booked in the U.S.** Few called.")).toBe(`**140 clinics booked in the U.S. ${note}.** Few called.`);
   });

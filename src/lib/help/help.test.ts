@@ -116,6 +116,7 @@ import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOU
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
 import { KIND_SAID, NOTHING_FITS_SAID } from "@/lib/content/blog/refreshWords";
 import { figureLine, ownDataNote } from "@/lib/brandFigures/words";
+import { ARRIVED_FROM } from "@/lib/connect/arrivals";
 import { FIGURE_FLOOR, TOTAL_LIMITS } from "@/lib/metrics/productTotals";
 import { BRAND_FIGURE_LIMITS } from "@/lib/types/brandFigure";
 import { watchByPlanText } from "@/lib/plans/catalog";
@@ -1664,6 +1665,7 @@ describe("Search", () => {
     // The limits the server keeps.
     expect(tab).toContain(`at least ${FIGURE_FLOOR} different people behind it, and no count in it is under ${FIGURE_FLOOR}`);
     expect(tab).toContain(`A share has ${FIGURE_FLOOR} or more on each side`);
+    expect(tab.replace(/\s+/g, " ")).toContain(`begin once it has come from ${ARRIVED_FROM} different people`);
     expect(tab).toContain(`reads up to ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} of one event for a month`);
     expect(tab).toContain(`${TOTAL_LIMITS.LATE_DAYS} days after it ends, and what people do in their first week ${TOTAL_LIMITS.LATE_DAYS + TOTAL_LIMITS.FIRST_DAYS} days after`);
     expect(tab).toContain(`the ${TOTAL_LIMITS.EVENTS} events that happen most`);

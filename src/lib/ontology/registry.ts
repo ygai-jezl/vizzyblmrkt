@@ -851,7 +851,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional("product_connections"),
       control("connection_keys", "src/lib/tenant/connectionKeys.ts", "the lookup from key id to brand, no secret"),
-      regional("connection_diagnostics", "event names, trait keys, recent rejections, how many of each month's accounts are deleted, and the day each step and event first arrived"),
+      regional("connection_diagnostics", "event names, trait keys, recent rejections, how many of each month's accounts are deleted, and since when each step and event has been arriving"),
     ],
     links: [
       { to: "product_user", via: "connectionId", many: true },

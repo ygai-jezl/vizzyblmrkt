@@ -4,6 +4,29 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0055 · Rules for a team's coding agents: a person keeps each one, and none lifts a limit (2026-12-27)
+
+**Context.** People tell a coding agent how their team works in one chat, and the next chat starts without it. Some of it belongs in the repo's own guide, but much is said by people who never open a repo, and a team with several tools or repos has no one place for it. Work already reaches every coding agent on its keys. Work task 68.
+
+**Decision.**
+- A rule is one line of up to 200 characters, kept for one brand in its region (`work_rules`). A coding agent offers one with `suggest_rule`, and only an admin of the brand or an owner of its organisation keeps, edits or drops it, on Work's Log. No agent reads a rule until then.
+- A dropped rule stays, so the same words are never offered again. A rule's id is worked out from its brand and the words it was offered in, so two agents offering the same one at once make one rule. Offered again after a person changed it, the agent is told the words they kept.
+- A brand keeps 20 at most and 20 wait at most: an agent reads all of them in every chat, and a longer list is one nobody follows or tidies.
+- Agents read the kept ones in a recorded chat's first lines (as many as fit in 1,400 characters, then how many more there are), in `whoami` and in `get_task`. When they can't be read, all three say so. Left out in silence, an agent would take it that there are none.
+- A rule adds to Work's steps and the repo's own guide, and never lifts a limit in either. Work's gates are code: whatever a rule says, the tools can't approve, merge, deploy or turn a switch on, and Agent can build stays a person's tick. Asking before a push is the one step a kept rule can answer for, since that is a person's yes and they gave it; a repo's guide that says to ask still wins.
+- A rule that would let agents act without asking, such as to push or merge, carries a label, and keeping it asks once more with what they would stop asking about. The agent says so when it offers one, and code reads the words too: either puts the label on, and only a person's own edit takes the agent's word off. A yes to something else ("once the plan is approved, push") is not asking. The confirm names what Work's own steps forbid as unchanged, so it never promises a merge. The code leans towards yes, because a label put on by mistake costs one tap and one left off hides what is being allowed. It reads English only, so the help tells people to read each rule themselves.
+- Words are refused, never cleaned: a link, an address, a handle, a phone number, a key or a teammate's name stops the save and says which. So does a character that can't be seen: an agent would read it and the person deciding wouldn't. A person then always decides on the words as they were offered. When the team's names can't be read nothing is saved, since a rule can't be checked without them.
+- Every change carries the rule as the person saw it, so nobody keeps words that changed under them.
+- One switch, `WORK_RULES_ENABLED`, which needs Work keys.
+
+**Why not write them into the repo's guide.** An agent could open a pull request that adds a line to AGENTS.md. That needs a repo, works for one repo at a time and puts the decision in front of whoever merges, who may not be the person whose way of working it is. A rule that belongs in the repo can still go there, and has a state for it (`in_repo`).
+
+**Why no choice of ours is involved yet.** The card shows words an outside agent offered through a person's key, so its section in Review names no line in the learning registry. Finding rules in recorded chats is YouGrow's own choice: it comes behind its own switch, with its line.
+
+**Consequences.** Any key in the brand can put words in front of an admin, 20 a day at most, and each waits until someone answers. Rules are words an agent is asked to follow, not something Work can enforce, so what must never happen stays in the gates.
+
+---
+
 ## ADR-0054 · A suggestion from a short list learns by counting what a team picks, with no model (2026-12-25)
 
 **Context.** The loops learn from edits and from votes: a model reads what people did, keeps a version and is checked against a number. Much of what YouGrow suggests needs neither. A fixed rule picks from a short list: the kind of win a task aims for, the style an image starts in, whether a note is offered to the next article, whether a journey email gets AI lines. Since `PICKS_KEPT_ENABLED` (Work task 54) what a team picks there is kept beside what was suggested, and nothing read it back.

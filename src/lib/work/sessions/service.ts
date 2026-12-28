@@ -23,7 +23,7 @@ import {
   type WorkWrite,
 } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "../flags";
+import { isWorkRulesEnabled, isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "../flags";
 import { reserveKeyDay } from "../keys/service";
 import { isSessionApp, recordsSessions, WORK_KEY_LIMITS, type SessionApp, type WorkKey } from "../keys/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "../keys/words";
@@ -32,6 +32,8 @@ import { dayIn } from "../schedule";
 import { mapLimit, nowOf, seesTask, type CodingAgentActor, type WorkDeps, type WorkScope } from "../scope";
 import { entriesToday, peopleOnly, writeOf } from "../service";
 import { WORK_LIMITS, type EntryState, type WorkTask, type WorkWho } from "../types";
+import { keptRules } from "../rules/service";
+import { ruleLines, RULES_UNREAD_AGENT } from "../rules/words";
 import { compactFacts, contextLines, type ContextTask, type LastSession } from "./context";
 import { workSessionId } from "./ids";
 import { scanNoteText } from "./lines";
@@ -425,7 +427,11 @@ async function lastSessionOn(scope: WorkScope, task: WorkTask, notThis: string, 
 async function answerFor(call: SessionCall, scope: WorkScope, s: WorkSession, deps: WorkDeps, o: { context: boolean }): Promise<SessionEventAnswer> {
   const task = await firstTaskOf(scope, s, deps);
   const ctxTask: ContextTask | null = task ? { ref: task.ref, title: task.title } : null;
-  const last = o.context && task ? await lastSessionOn(scope, task, s.id, deps).catch(() => null) : null;
+  const [last, rules] = await Promise.all([
+    o.context && task ? lastSessionOn(scope, task, s.id, deps).catch(() => null) : null,
+    // The rules the brand keeps for its coding agents (WORK_RULES_ENABLED): read as the chat starts, and again after each compaction.
+    o.context && isWorkRulesEnabled() ? keptRules(scope, deps).then((r) => ruleLines(r.map((x) => x.words))).catch(() => RULES_UNREAD_AGENT) : "",
+  ]);
   const tasks: ContextTask[] = [];
   for (const x of s.streams.slice(0, 3)) {
     const t = x.taskId === task?.id ? task : await getWorkTask(scope.organisationId, x.taskId, x.region, deps).catch(() => null);
@@ -434,7 +440,7 @@ async function answerFor(call: SessionCall, scope: WorkScope, s: WorkSession, de
   return {
     session: s.id,
     task: ctxTask,
-    context: o.context ? contextLines({ session: s, task: ctxTask, last, timeZone: scope.session.timeZone }) : "",
+    context: o.context ? contextLines({ session: s, task: ctxTask, last, timeZone: scope.session.timeZone, rules }) : "",
     facts: compactFacts({ session: s, tasks }),
     transcript: await transcriptAnswer(call, s),
     ...(isWorkSignalsEnabled() ? { addSession: true as const } : {}),

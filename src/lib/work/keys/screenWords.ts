@@ -76,6 +76,12 @@ export const KEY_CAN_WORDS = {
   ],
 } as const;
 
+/** The two lines those lists gain while a brand keeps rules for its coding agents (WORK_RULES_ENABLED). */
+export const KEY_CAN_RULES_WORDS = {
+  write: "Suggest a rule for your coding agents, which waits on Work's Log for an admin or an owner.",
+  never: "Keep, edit or drop a rule for your coding agents.",
+} as const;
+
 /** The day a moment falls on in a zone, as YYYY-MM-DD. */
 function dayKey(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));

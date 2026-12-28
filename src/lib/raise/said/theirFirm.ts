@@ -48,3 +48,9 @@ export function canBeTheirFirm(firm: string | null | undefined, company: { name?
   if (!theirs.length || theirs.some((w) => oneFirm(named, w))) return true;
   return theirs.every((w) => otherScript(named) !== otherScript(w));
 }
+
+/** The fund someone is at, as an intro names it: the company they're linked to, unless their Firm names another. Pure. */
+export function fundNameOf(firm: string | null, linked: { name?: string | null; domain?: string | null } | null): string | null {
+  const name = linked && canBeTheirFirm(firm, linked) ? (linked.name ?? "").trim() : "";
+  return name || firm;
+}

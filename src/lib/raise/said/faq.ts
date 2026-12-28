@@ -105,6 +105,14 @@ export async function readFaq(ctx: TenantContext, db?: FirestoreLike): Promise<F
   return p.success ? sortedQuestions(p.data.questions) : [];
 }
 
+/** The same, or null when an FAQ is kept and doesn't read, so nobody is told it is empty. */
+export async function readFaqChecked(ctx: TenantContext, db?: FirestoreLike): Promise<FaqQuestion[] | null> {
+  const raw = await repoOf(ctx, db).getById(faqDocId(ctx.tenantId));
+  if (!raw) return [];
+  const p = FaqDocSchema.safeParse(raw);
+  return p.success ? sortedQuestions(p.data.questions) : null;
+}
+
 type Change = (questions: FaqQuestion[]) => FaqQuestion[] | null;
 
 /** One change to the FAQ in a transaction, making it the first time. Null from `change`: nothing written. */

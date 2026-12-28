@@ -30,9 +30,9 @@ import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
-import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
+import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
-import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled, isSendCheckEnabled } from "@/lib/raise/room/flags";
 import { isApplicationsCapTableEnabled, isRaiseCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
@@ -59,7 +59,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { workspaceKind } from "@/lib/types/workspace";
@@ -272,11 +272,14 @@ export default async function AdminLayout({
               roomDrive={isRoomDriveEnabled()}
               roomViews={isRoomViewsEnabled()}
               roomStory={isRoomStoryEnabled()}
+              roomPath={isRoomPathEnabled()}
+              sendCheck={isSendCheckEnabled()}
               roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}
               raiseCapTable={isRaiseCapTableEnabled()}
               applicationsCapTable={isApplicationsCapTableEnabled()}
               findInvestors={isConnectorInvestorsEnabled()}
               foundFirms={isFoundFirmsEnabled()}
+              staleIntros={isStaleIntrosEnabled()}
               knowledgeDrive={isKnowledgeDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}
@@ -301,6 +304,7 @@ export default async function AdminLayout({
               workDelivery={isWorkDeliveryEnabled()}
               workSignals={isWorkSignalsEnabled()}
               workShipPath={isWorkShipPathEnabled()}
+              workRules={isWorkRulesEnabled()}
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}

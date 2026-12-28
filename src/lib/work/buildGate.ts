@@ -1,4 +1,5 @@
 import { isClosedStatus, type ApproveReason, type PlanStep, type TypedLink, type WorkLogRowOf, type WorkStatus, type WorkWho } from "./types";
+import { askBeforePush } from "./rules/words";
 import { dayOf, type PlanState } from "./words";
 
 /**
@@ -15,8 +16,8 @@ import { dayOf, type PlanState } from "./words";
  *   Approve, the newest Build plan's latest decision is Approve, and that Build plan was saved
  *   after the Plan's approval.
  *
- * It opens no other gate: the agent still asks its person before it pushes, and merges, deploys
- * and switch flips stay with people.
+ * It opens no other gate: the agent still asks its person before it pushes, unless a rule its team
+ * keeps says it needn't (WORK_RULES_ENABLED), and merges, deploys and switch flips stay with people.
  */
 
 /** Decisions oldest first: by time, and a row that replaces another always after it. */
@@ -202,7 +203,7 @@ export function versionWords(v: string | null): string {
  * merged and what usually comes next, as Work learned how the team ships (WORK_SHIP_PATH_ENABLED,
  * src/lib/work/shipPath/read.ts): it names a step, and never opens the gate to one.
  */
-export function nextWords(g: Gate, o: { name: (userId: string) => string; timeZone: string; merged?: { pullRequest: number | null; words: string | null } | null }): string {
+export function nextWords(g: Gate, o: { name: (userId: string) => string; timeZone: string; merged?: { pullRequest: number | null; words: string | null } | null; rules?: boolean }): string {
   const which = g.state.endsWith("build_plan") || (g.state === "stop" && g.plan?.decided?.option === "a") ? g.buildPlan : g.plan;
   const v = versionWords(which?.version ?? null);
   const label = which === g.buildPlan ? "build plan" : "plan";
@@ -234,7 +235,7 @@ export function nextWords(g: Gate, o: { name: (userId: string) => string; timeZo
     case "needs_tick":
       return "Both plans are approved, but no one has ticked Agent can build. Ask your person to tick it on the task.";
     case "build":
-      return "You may build. Start a new branch from your repo's default branch and follow its own contribution guide (AGENTS.md, CONTRIBUTING.md) if it has one. Ask your person before you push.";
+      return `You may build. Start a new branch from your repo's default branch and follow its own contribution guide (AGENTS.md, CONTRIBUTING.md) if it has one. ${askBeforePush(o.rules ?? false)}`;
     case "in_review":
       if (o.merged) return `${o.merged.pullRequest === null ? "The Log says this task's pull request merged." : `Pull request ${o.merged.pullRequest} is merged.`}${o.merged.words ? ` ${o.merged.words}` : ""} Log what's left.`;
       return `Pull request ${g.pullRequest} is linked. A person reviews and merges it. Log what's left.`;

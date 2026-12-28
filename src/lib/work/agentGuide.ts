@@ -9,11 +9,12 @@
  * session, link it once, read what came before, and close it with a note. Pure, but for "Read the
  * task", which reads WORK_DELIVERY_ENABLED each time: with the delivery line off (ADR-0038), it is
  * word for word as it was before the line; for "Ask, don't choose", "This chat may be a Work
- * session" and "Close it", which read WORK_SIGNALS_ENABLED the same way; and for "Log back", which
- * reads WORK_SHIP_PATH_ENABLED.
+ * session" and "Close it", which read WORK_SIGNALS_ENABLED the same way; for "Log back", which
+ * reads WORK_SHIP_PATH_ENABLED; and for "Check the tools" and "Push and link", which read WORK_RULES_ENABLED.
  */
 
-import { isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "./flags";
+import { askBeforePush } from "./rules/words";
 
 export interface AgentStep {
   /** The step's name, as the skill that follows these steps names it. */
@@ -37,7 +38,10 @@ const signals = (text: string, more: string): string => (isWorkSignalsEnabled() 
 export const AGENT_STEPS: readonly AgentStep[] = [
   {
     name: "Check the tools",
-    text: "Call whoami. With no Work tools, tell your person to make a key on Work keys and connect it in their own terminal. Never ask for a key in the chat.",
+    get text() {
+      const text = "Call whoami. With no Work tools, tell your person to make a key on Work keys and connect it in their own terminal. Never ask for a key in the chat.";
+      return isWorkRulesEnabled() ? `${text} Follow the rules whoami says your team keeps for coding agents: they add to these steps and your repo's own guide, and never lift a limit in either.` : text;
+    },
   },
   {
     name: "Read the task",
@@ -64,7 +68,9 @@ export const AGENT_STEPS: readonly AgentStep[] = [
   },
   {
     name: "Push and link",
-    text: "Ask your person before you push. Open a draft pull request with the task's line in it, such as `Work task: 76`, then call link_pull_request.",
+    get text() {
+      return `${askBeforePush(isWorkRulesEnabled())} Open a draft pull request with the task's line in it, such as \`Work task: 76\`, then call link_pull_request.`;
+    },
   },
   {
     name: "Log back",

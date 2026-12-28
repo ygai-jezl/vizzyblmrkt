@@ -26,6 +26,8 @@ export const REVIEW_IDS = {
   notes: "brand_notes:suggested",
   /** One row for every skill a member saved that waits for an admin. */
   skills: "brand_skills:waiting",
+  /** One row for every rule for the brand's coding agents that waits (WORK_RULES_ENABLED). */
+  workRules: "work_rules:waiting",
   /** One row for every suggestion on the brand map. */
   brandMap: "brand_map",
   /** A journey email whose AI lines the team keeps turning down, by the hash its answers are kept under: one row an email. */

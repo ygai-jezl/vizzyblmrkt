@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { HOLDS, LIST_MESSAGES, LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
+import { INVESTORS_TAB_HREF, RAISE_SETUP_HREF } from "@/lib/raise/pipeline/paths";
 import { HowToLink } from "@/components/help/HowToLink";
 import { Banner, Button } from "../connect/ui";
 import { errorWords, listHref, loadDraft, loadIndex, saveList, type IndexAnswer, type IndexList, type ListDraft } from "./listsApi";
@@ -50,10 +51,6 @@ function ListCard({ list }: { list: IndexList }) {
     </Link>
   );
 }
-
-/** Where Investors on New list goes: the board's tab once set up, else Set up for raising on Settings › Data model. */
-export const INVESTORS_TAB_HREF = "/admin/crm?tab=investors";
-export const RAISE_SETUP_HREF = "/admin/account/data-model";
 
 export function ListsIndex({
   investors = null,

@@ -270,10 +270,11 @@ export async function exportWholePerson(
   const unread = roomOpened.complete ? [] : ["roomOpened"];
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0 && unread.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
-  // The intro draft's loop stamp is YouGrow's own working mark, as on the messages.
+  // The intro draft's loop stamp is YouGrow's own working mark, as on the messages, and so are the
+  // deck's numbers it was written from: the brand's figures, nothing about this person.
   const intro = person.raiseIntro as { draft?: Record<string, unknown> | null } | undefined;
-  if (intro?.draft && "made" in intro.draft) {
-    const { made: _made, ...draft } = intro.draft;
+  if (intro?.draft && ("made" in intro.draft || "numbersFrom" in intro.draft)) {
+    const { made: _made, numbersFrom: _numbersFrom, ...draft } = intro.draft;
     person.raiseIntro = { ...intro, draft };
   }
   return {

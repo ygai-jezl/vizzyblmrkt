@@ -973,7 +973,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "contacts",
-        "with who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them",
+        "with who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, the deck's numbers it was written from, RAISE_STALE_INTROS_ENABLED, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them",
       ),
     ],
     links: [
@@ -2809,6 +2809,33 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { gap: "the counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences" },
   },
   {
+    id: "work_rule",
+    name: "Rule for coding agents",
+    description:
+      "One short rule, a line of up to 200 characters, that a brand's team wants every coding agent on its Work keys to follow (Work task 68, WORK_RULES_ENABLED). A coding agent offers it with suggest_rule; it waits until an admin or owner keeps, edits or drops it, and no agent reads it before it is kept. It holds its words, its state, whether it would let agents act without asking, the Work key it came through, the ids of the coding sessions behind it, and who kept, changed or dropped it and when, never a quote from a chat. A rule with a link, an address, a handle, a phone number or a teammate's name is refused. At most 20 are kept and 20 wait at once. Kept rules reach agents in a recorded chat's first lines, whoami and get_task, for that brand only. A rule adds to Work's steps and a repo's own guide and never lifts a limit in either: it opens no gate. Its id is worked out from the brand and the words it was offered in, so the same rule offered twice is one, and a dropped one is never suggested again. Not a kind of brand skill, which tells Vizzy how the brand does a job.",
+    place: "company",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "team",
+    stores: [
+      regional("work_rules", "one document a rule, written by id in src/lib/tenant/workRules.ts and read by id or by equality on the brand and one state, sorted in memory; words a coding agent offered are data until a person keeps them"),
+    ],
+    links: [
+      { to: "work_key", via: "keyId, the key it was offered through", many: false },
+      { to: "work_session", via: "sessions, the recorded chats behind it, by id", many: true },
+      { to: "member", via: "kept.by, edited.by, dropped.by and repo.by, as user ids", many: true },
+    ],
+    events: [],
+    states: ["suggested", "kept", "dropped", "in_repo"],
+    erase: {
+      gap: "no path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team",
+    },
+    export: { gap: "team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log" },
+    search: { none: "found on Work's Log, and by coding agents in a chat's first lines, whoami and get_task" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
     id: "social_connection",
     name: "Social account link",
     description: "Which brand a connected social account's engagement goes to: one brand per account.",
@@ -3125,7 +3152,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     // A value belongs to one record; the investor and funding board (RAISE_PIPELINE_ENABLED) counts the
     // board's ready-made fields across People, by stage and pass reason, for Vizzy.
     numbers: {
-      meanings: ["pipelinePeople", "stagePeople", "passedPeople", "reasonPasses", "noReasonPasses", "quietPeople", "nextStepPastPeople", "overduePeople", "openFollowUps", "quietAfterDays"],
+      meanings: ["pipelinePeople", "stagePeople", "passedPeople", "reasonPasses", "noReasonPasses", "quietPeople", "nextStepPastPeople", "overduePeople", "openFollowUps", "oldNumberDrafts", "quietAfterDays"],
       tool: "get_raise_pipeline",
     },
   },

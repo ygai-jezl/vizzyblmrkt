@@ -33,6 +33,7 @@ const JO: IntroContext = {
   history: false,
   complete: false,
   draft: null,
+  deckNow: null,
   sent: [],
 };
 const MOVED: IntroContext = { ...JO, firm: "Northlight Partners", company: null, otherCompany: { shown: "Teal Ventures", named: "Teal Ventures" } };
@@ -280,5 +281,80 @@ describe("the deck I sent it records", () => {
     await press(INTRO_WORDS.sentIt);
     await press(INTRO_WORDS.redraft);
     expect(named()).toEqual([["intro", OTHER.id], ["sent", THEIRS.id], ["intro", THEIRS.id]]);
+  });
+});
+
+describe("a draft written before the deck's numbers changed", () => {
+  const OTHER = { id: "rd_angels000001", title: "Acme angels deck", version: 2, fund: null };
+  const WAITLIST = { id: "mb_waitlist", name: "People on the waitlist", display: "1,100" };
+  const from = { docId: MAIN.id, n: 1, numbers: [WAITLIST] };
+  const old = INTRO_WORDS.oldNumber("People on the waitlist", "1,100", "1,240");
+  const STALE: IntroContext = { ...JO, keep: true, draft: { ...kept("Hi Jo, 1,100 people are waiting."), numbersFrom: from }, deckNow: { from: [{ ...WAITLIST, display: "1,240" }], beside: null } };
+  const type = (value: string) =>
+    act(async () => {
+      const box = host.querySelector("textarea")!;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+  it("says which number is old and what the deck says now, until the words change", async () => {
+    await open(STALE);
+    expect(host.textContent).toContain(old);
+    expect(host.textContent).toContain(INTRO_WORDS.oldNumbersFix);
+    await type("Hi Jo, 1,240 people are waiting.");
+    expect(host.textContent).not.toContain(old);
+    expect(host.textContent).not.toContain(INTRO_WORDS.oldNumbersFix);
+    await type("Hi Jo, 1,100 people are waiting.");
+    expect(host.textContent).toContain(old);
+  });
+
+  it("goes once it is drafted again, before the page is read again", async () => {
+    await open(STALE);
+    await press(INTRO_WORDS.redraft);
+    expect(host.querySelector("textarea")!.value).toBe("Hi Jo, 188 clinics use Acme.");
+    expect(host.textContent).not.toContain(old);
+  });
+
+  it("says nothing while the deck is as it was, and that the numbers weren't checked when it can't be read", async () => {
+    await open({ ...STALE, deckNow: { from: [WAITLIST], beside: null } });
+    expect(host.textContent).not.toContain(INTRO_WORDS.oldNumbersFix);
+    expect(host.textContent).not.toContain(INTRO_WORDS.numbersUnchecked);
+    await open({ ...STALE, deckNow: { from: null, beside: null } });
+    expect(host.textContent).toContain(INTRO_WORDS.numbersUnchecked);
+    // One kept before its numbers were has nothing to check.
+    await open({ ...STALE, draft: kept("Hi Jo, 1,100 people are waiting."), deckNow: null });
+    expect(host.textContent).not.toContain(INTRO_WORDS.numbersUnchecked);
+  });
+
+  it("opens beside the deck it was written from, and I sent it records that one", async () => {
+    await open({ ...STALE, decks: [OTHER, MAIN] });
+    expect(host.querySelector("select")!.value).toBe(MAIN.id);
+    await press(INTRO_WORDS.sentIt);
+    expect(sent.at(-1)).toMatchObject({ to: "sent", body: { docId: MAIN.id } });
+  });
+
+  it("opens beside their fund's own copy once there is one, checked on that copy", async () => {
+    const both = { ...STALE, decks: [THEIRS, MAIN], deckNow: { from: [WAITLIST], beside: { id: THEIRS.id, numbers: [{ ...WAITLIST, display: "1,240" }] } } };
+    await open(both);
+    expect(host.querySelector("select")!.value).toBe(THEIRS.id);
+    expect(host.textContent).toContain(old);
+    await press(INTRO_WORDS.sentIt);
+    expect(sent.at(-1)).toMatchObject({ to: "sent", body: { docId: THEIRS.id } });
+  });
+
+  it("says the numbers weren't checked when that copy can't be read", async () => {
+    await open({ ...STALE, decks: [THEIRS, MAIN], deckNow: { from: [WAITLIST], beside: { id: THEIRS.id, numbers: null } } });
+    expect(host.textContent).toContain(INTRO_WORDS.numbersUnchecked);
+    expect(host.textContent).not.toContain(INTRO_WORDS.oldNumbersFix);
+  });
+
+  it("names the deck when it isn't the one on screen", async () => {
+    await open({ ...STALE, decks: [MAIN, OTHER] });
+    await act(async () => {
+      const box = host.querySelector("select")!;
+      box.value = OTHER.id;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(host.textContent).toContain(INTRO_WORDS.oldNumber("People on the waitlist", "1,100", "1,240", MAIN.title));
   });
 });

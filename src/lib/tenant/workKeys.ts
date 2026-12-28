@@ -193,7 +193,7 @@ export async function reserveWorkKeyDay(id: string, counter: WorkKeyDayCounter, 
     if (!key || key.revokedAt !== null || key.hash === "") return { ok: false, why: "missing" };
     const today: WorkKeyDay =
       key.today && key.today.day === day ? key.today : { day, logs: 0, suggestions: 0, drafts: 0, plans: 0, sessions: 0, notes: 0 };
-    const used = today[counter];
+    const used = today[counter] ?? 0;
     if (used >= cap) return { ok: false, why: "full", used };
     txn.update(ref, { today: { ...today, [counter]: used + 1 } });
     return { ok: true, used: used + 1 };

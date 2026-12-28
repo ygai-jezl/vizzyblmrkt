@@ -10,6 +10,8 @@ import { OPTION_ID, optionLabel, type RecordField } from "@/lib/types/recordFiel
 import { dueReasons, dueTallies, quietDays, QUIET_AFTER_DAYS, todayFor, type DueReason } from "./due";
 import { boardKind, raiseFieldsOf, type RaiseFields, type StageOption } from "./fields";
 import { isRaiseFollowupsEnabled } from "./flags";
+import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { DRAFT_PATHS, draftsFromRows, oldNumberPeople, type PersonDraft } from "@/lib/raise/said/oldNumbersRead";
 import { clearFollowUpsAfterWrite, openFollowUpPeople } from "./followups";
 import type { FieldPresetKey, RaiseKit, StageRole } from "./presets";
 import { BOARD_CAP, BOARD_WORDS, NOUNS } from "./words";
@@ -241,12 +243,23 @@ const memberKey = (ctx: TenantContext) => `user:${ctx.tenantId}:${ctx.userId ?? 
 const LIMITED: ApiResult = { status: 429, body: { error: "rate_limited" } };
 const labelled = (f: RecordField | undefined) => (f ? { id: f.key, label: f.label } : undefined);
 
-/** GET the board. Anyone on the team; only admins move people. */
+/**
+ * GET the board. Anyone on the team; only admins move people. For an admin with
+ * RAISE_STALE_INTROS_ENABLED, `oldNumbers` names the people (by id) whose kept intro says a number its
+ * deck has changed since, from the same read of people. A member's read never touches a kept intro.
+ */
 export async function boardRequest(ctx: TenantContext, deps: BoardDeps = {}): Promise<ApiResult> {
   if (await isRateLimited(memberKey(ctx), BOARD_LIMITS.board, { db: deps.db })) return LIMITED;
   const followUps = isRaiseFollowupsEnabled();
-  const board = await readPipeline(ctx, { cap: BOARD_CAP }, withFollowUps(deps, followUps));
+  const checksDrafts = ctx.role === "admin" && isStaleIntrosEnabled();
+  const drafts: PersonDraft[] = [];
+  const board = await readPipeline(
+    ctx,
+    { cap: BOARD_CAP, ...(checksDrafts ? { extraPaths: () => DRAFT_PATHS, onRows: (o, rows, rf) => drafts.push(...draftsFromRows(o, rows, rf)) } : {}) },
+    withFollowUps(deps, followUps),
+  );
   if (!board.setUp) return { status: 200, body: { setUp: false } };
+  const oldNumbers = checksDrafts ? await oldNumberPeople(ctx, drafts, { db: deps.db }) : null;
   const rf = board.fields;
   const by = rf.byPreset;
   return {
@@ -272,6 +285,7 @@ export async function boardRequest(ctx: TenantContext, deps: BoardDeps = {}): Pr
       reasonOptions: (rf.passReason?.options ?? []).filter((o) => !o.archived).map((o) => ({ optionId: o.optionId, label: o.label, key: o.key, area: o.area })),
       columns: board.columns,
       totals: { people: board.totals.people, quiet: board.totals.quiet, nextStepPast: board.totals.nextStepPast, capped: board.totals.capped },
+      ...(oldNumbers ? { oldNumbers } : {}),
     },
   };
 }

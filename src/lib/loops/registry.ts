@@ -75,6 +75,7 @@ export const RULE_DECISIONS = {
   look_results: { label: "Which deck look does better", file: "src/lib/raise/said/lookResults.ts" },
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
   room_story_fill: { label: "What a data room's story starts from", file: "src/lib/raise/room/story/fill.ts" },
+  send_check: { label: "What to look at before the data room is sent", file: "src/lib/raise/ready/check.ts" },
   room_decline: { label: "Investor questions Ask the room turns down", file: "src/lib/raise/room/chat/declines.ts" },
   room_asked_three: { label: "The same question from three investors", file: "src/lib/raise/room/chat/questions.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
@@ -550,6 +551,10 @@ export const LOOPS = {
   room_gap: gap("A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.", LATER),
   room_story_fill: gap(
     "A story starts from the deck's own headlines and its traction or sales numbers, picked the same way for every brand, and what an admin then changes in the words, or which numbers they untick, never changes how the next one starts.",
+    LATER,
+  ),
+  send_check: gap(
+    "The deck's Needs come first, then the slides it is missing, then its other checks, in one order for every brand; which of them a team fixes before it sends, and whether that leads to meetings, is not counted yet.",
     LATER,
   ),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),

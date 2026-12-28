@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-136 types: 118 built and 18 planned.
+137 types: 119 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -763,7 +763,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, the deck's numbers it was written from, RAISE_STALE_INTROS_ENABLED, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
 - Links: `signup` through campaigns[].signupId (many); `product_user` through products[].productUserId (many); `company` through companyId
 - Events: `record.merged`, `record.repointed`, `record.created`, `consent.recorded`, `record.field_changed`
 - Erase:
@@ -1017,7 +1017,7 @@ A field the brand adds to people or companies, of one of twelve types, managed i
   - Gap: an erased value can still sit in piece C's view rows until C extends the erase, and in Vizzy's chat sessions and the per person Memory Bank where Vizzy read it before
 - Export: gap. Team member ids stay as ids, with no export by team member; a person's export names each field of theirs with its label.
 - Search: none. A field's values are found with its person.
-- Numbers: `pipelinePeople`, `stagePeople`, `passedPeople`, `reasonPasses`, `noReasonPasses`, `quietPeople`, `nextStepPastPeople`, `overduePeople`, `openFollowUps`, `quietAfterDays`, through `get_raise_pipeline`
+- Numbers: `pipelinePeople`, `stagePeople`, `passedPeople`, `reasonPasses`, `noReasonPasses`, `quietPeople`, `nextStepPastPeople`, `overduePeople`, `openFollowUps`, `oldNumberDrafts`, `quietAfterDays`, through `get_raise_pipeline`
 
 ### Consent purpose (`consent_purpose`)
 
@@ -1892,6 +1892,22 @@ The path one repo's work takes from a merge to the people who use it, as Work le
 - Numbers: gap. The counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences.
 - Made by: `work_ship_path` (see Learning)
 
+### Rule for coding agents (`work_rule`)
+
+One short rule, a line of up to 200 characters, that a brand's team wants every coding agent on its Work keys to follow (Work task 68, WORK_RULES_ENABLED). A coding agent offers it with suggest_rule; it waits until an admin or owner keeps, edits or drops it, and no agent reads it before it is kept. It holds its words, its state, whether it would let agents act without asking, the Work key it came through, the ids of the coding sessions behind it, and who kept, changed or dropped it and when, never a quote from a chat. A rule with a link, an address, a handle, a phone number or a teammate's name is refused. At most 20 are kept and 20 wait at once. Kept rules reach agents in a recorded chat's first lines, whoami and get_task, for that brand only. A rule adds to Work's steps and a repo's own guide and never lifts a limit in either: it opens no gate. Its id is worked out from the brand and the words it was offered in, so the same rule offered twice is one, and a dropped one is never suggested again. Not a kind of brand skill, which tells Vizzy how the brand does a job.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `work_rules`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document a rule, written by id in src/lib/tenant/workRules.ts and read by id or by equality on the brand and one state, sorted in memory; words a coding agent offered are data until a person keeps them.
+- Links: `work_key` through keyId, the key it was offered through; `work_session` through sessions, the recorded chats behind it, by id (many); `member` through kept.by, edited.by, dropped.by and repo.by, as user ids (many)
+- States: `suggested`, `kept`, `dropped`, `in_repo`
+- Erase: gap. No path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team.
+- Export: gap. Team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log.
+- Search: none. Found on Work's Log, and by coding agents in a chat's first lines, whoami and get_task.
+- Numbers: none. No numbers an agent reads.
+
 ### Legal entity (`legal_entity`)
 
 A company the founders formed, added whenever it exists, under its registered name. Brands point at it.
@@ -2687,6 +2703,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: no path deletes an organisation, so its paths are kept for its life
   - Erase: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
   - Numbers: the counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences
+- Rule for coding agents (`work_rule`):
+  - Erase: no path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team
+  - Export: team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log
 - Email job (`email_job`):
   - Erase: a person's erase leaves their queued jobs; a queued send for a deleted sign-up drops when it runs
   - Export: queued jobs are not in a person's export; what they sent is in email sends
@@ -2777,11 +2796,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-157 kinds: 16 learn, 0 fleet only, 26 own, 42 gap and 73 none.
+158 kinds: 16 learn, 0 fleet only, 26 own, 43 gap and 73 none.
 
-205 call sites: 19 learn, 0 fleet only, 36 own, 52 gap and 98 none.
+206 call sites: 19 learn, 0 fleet only, 36 own, 53 gap and 98 none.
 
-Not learning: 150 of 205 call sites, under gap and none lines.
+Not learning: 151 of 206 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2969,6 +2988,8 @@ No line says this yet.
   - `src/lib/raise/room/review.ts`
 - `room_story_fill` (rule, What a data room's story starts from), look again by 2027-05-01. A story starts from the deck's own headlines and its traction or sales numbers, picked the same way for every brand, and what an admin then changes in the words, or which numbers they untick, never changes how the next one starts.
   - `src/lib/raise/room/story/fill.ts`
+- `send_check` (rule, What to look at before the data room is sent), look again by 2027-05-01. The deck's Needs come first, then the slides it is missing, then its other checks, in one order for every brand; which of them a team fixes before it sends, and whether that leads to meetings, is not counted yet.
+  - `src/lib/raise/ready/check.ts`
 - `deck_outline` (rule, Deck sections by kind and stage), look again by 2027-05-01. Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.
   - `src/lib/raise/docs/outlines.ts`
 - `canvas.site_page` (canvas), look again by 2027-06-16. With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.

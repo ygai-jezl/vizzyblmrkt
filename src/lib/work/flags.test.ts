@@ -6,6 +6,7 @@ import {
   isWorkEnabled,
   isWorkKeysEnabled,
   isWorkQuickEditEnabled,
+  isWorkRulesEnabled,
   isWorkSessionStatusEnabled,
   isWorkSessionTitlesEnabled,
   isWorkShipPathEnabled,
@@ -209,5 +210,24 @@ describe("How you ship's switch", () => {
     vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
     expect(isWorkShipPathEnabled()).toBe(true);
     expect(isWorkDeliveryEnabled()).toBe(false);
+  });
+});
+
+describe("the rules for coding agents' switch", () => {
+  it("is on only with WORK_RULES_ENABLED and Work keys on, each exactly true", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_RULES_ENABLED", "true");
+    expect(isWorkRulesEnabled()).toBe(true);
+    for (const v of ["", "false", "TRUE", "1", "yes", " true"]) {
+      vi.stubEnv("WORK_RULES_ENABLED", v);
+      expect(isWorkRulesEnabled(), v).toBe(false);
+    }
+    vi.stubEnv("WORK_RULES_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "");
+    expect(isWorkRulesEnabled()).toBe(false);
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "");
+    expect(isWorkRulesEnabled()).toBe(false);
   });
 });

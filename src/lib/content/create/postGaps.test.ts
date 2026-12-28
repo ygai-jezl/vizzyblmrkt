@@ -36,6 +36,8 @@ describe("a post written before its hub has an address", () => {
     const node = { body: "Bake it.", warnings: ["post_link_left_out", "exceeds_x_length"] };
     expect(warningTexts(node)).toEqual([POST_GAP_WORDS.post_link_left_out, "exceeds_x_length"]);
     expect(shortWarnings(node)).toBe("The link was left out, exceeds_x_length");
+    // Older posts carry this for a hub with no address too, so it never says the hub has one.
+    expect(POST_GAP_WORDS.promo_missing_link).toContain("if it has none");
     for (const words of Object.values(POST_GAP_WORDS)) expect([...dashesIn(words), ...aiTellsIn(words)], words).toEqual([]);
   });
 });

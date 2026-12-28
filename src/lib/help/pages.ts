@@ -118,6 +118,10 @@ export interface HelpBodyProps extends LearningHelpProps {
   roomViews?: boolean;
   /** The brand's own story above the files on every investor's room page (isRoomStoryEnabled()). */
   roomStory?: boolean;
+  /** Get your room ready on Raise kit, up to the first private room link (isRoomPathEnabled()). */
+  roomPath?: boolean;
+  /** Before you send on Raise kit, once a private room link exists (isSendCheckEnabled()). */
+  sendCheck?: boolean;
   /** A person's page names the Papermark items they opened: room links and names from connected tools on too (isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()). */
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled()): its lines under the data room's items and its figures in application answers. */
@@ -128,6 +132,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   findInvestors?: boolean;
   /** The investor board adds a person at each firm found through a tool (isFoundFirmsEnabled()): Investors and funding says how. */
   foundFirms?: boolean;
+  /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled()): Investor intros and Investors and funding say where. */
+  staleIntros?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
@@ -196,6 +202,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workSignals?: boolean;
   /** Work learns how each repo ships and shows it on the Log (isWorkShipPathEnabled(), a server switch, from the shell too). */
   workShipPath?: boolean;
+  /** Rules a brand keeps for its coding agents, on Work's Log (isWorkRulesEnabled(), a server switch, from the shell too). */
+  workRules?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */

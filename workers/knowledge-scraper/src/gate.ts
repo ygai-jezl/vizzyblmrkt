@@ -1,6 +1,6 @@
 import http from "node:http";
 import net from "node:net";
-import { publicAddresses } from "./ssrf";
+import { ADDRESS_MS, publicAddresses } from "./ssrf";
 
 /**
  * The headless browser's one way out. A page we render runs its own scripts, and Playwright's route
@@ -20,12 +20,12 @@ export interface Gate {
 /** A tunnel that carries nothing for this long is dropped. Longer than a page is given to load. */
 const IDLE_MS = 60_000;
 
-export async function openGate(resolve: typeof publicAddresses = publicAddresses): Promise<Gate> {
+export async function openGate(resolve: typeof publicAddresses = publicAddresses, idleMs = IDLE_MS): Promise<Gate> {
   const sockets = new Set<net.Socket>();
   const track = (socket: net.Socket) => {
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
-    socket.setTimeout(IDLE_MS, () => socket.destroy());
+    socket.setTimeout(idleMs, () => socket.destroy());
   };
 
   // Every plain http request the browser makes, whatever its address, arrives here as a request to us.
@@ -49,11 +49,18 @@ export async function openGate(resolve: typeof publicAddresses = publicAddresses
     } catch {
       return refuse("403 Forbidden");
     }
+    // The gate closed while the name was being looked up.
     if (browser.destroyed) return;
 
     // The addresses that passed, and no second look at the name. All of them, since this machine may
     // have no way to an IPv6 one.
-    const site = net.connect({ host, port, autoSelectFamily: true, lookup: (_host, _options, done) => done(null, addresses) });
+    const site = net.connect({
+      host,
+      port,
+      autoSelectFamily: true,
+      autoSelectFamilyAttemptTimeout: ADDRESS_MS,
+      lookup: (_host, _options, done) => done(null, addresses),
+    });
     track(site);
     let open = false;
     site.once("connect", () => {

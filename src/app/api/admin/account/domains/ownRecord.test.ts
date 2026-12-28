@@ -15,14 +15,18 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
   getDb: () => store.db,
 }));
-/** What the provider's one account says, for whichever brand asks, and what DNS holds. */
-const world = vi.hoisted(() => ({ provider: "pending" as "pending" | "verified" | "timeout", txt: [] as string[], dnsDown: false }));
+/** What the provider's one account says, for whichever brand asks, and what DNS holds. `during` runs once, while it is being asked. */
+const world = vi.hoisted(() => ({ provider: "pending" as "pending" | "verified" | "timeout", txt: [] as string[], dnsDown: false, during: null as null | (() => Promise<unknown>) }));
 vi.mock("@/lib/email/senderDomains", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/email/senderDomains")>();
-  const answer = async () =>
-    world.provider === "timeout"
+  const answer = async () => {
+    const meanwhile = world.during;
+    world.during = null;
+    await meanwhile?.();
+    return world.provider === "timeout"
       ? { ok: false, dkimValid: false, spfValid: false, ownershipValid: false, status: "pending" as const, detail: "timeout" }
       : { ok: true, dkimValid: world.provider === "verified", spfValid: world.provider === "verified", ownershipValid: world.provider === "verified", verifyTxtKey: "KEY", status: world.provider };
+  };
   return { ...real, mandrillConfigured: () => true, addSendingDomain: answer, checkSendingDomain: answer };
 });
 vi.mock("node:dns/promises", () => ({
@@ -78,7 +82,7 @@ beforeEach(() => {
   vi.unstubAllEnvs();
   db = new FakeFirestore();
   store.db = db;
-  Object.assign(world, { provider: "pending", txt: [], dnsDown: false });
+  Object.assign(world, { provider: "pending", txt: [], dnsDown: false, during: null });
   seed("ten_first");
   seed("ten_second");
 });
@@ -165,6 +169,37 @@ describe("one domain, two brands", () => {
     expect(from("ten_first")).toBeUndefined();
   });
 
+  it("nor once the owner has taken it off again before it ever counted", async () => {
+    await add("ten_first"); // lists somebody else's domain, and waits
+    await add("ten_second"); // the owner, asked for a record of its own because of that
+    expect(mine("ten_second")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    await remove("ten_second"); // who thinks better of it, with the provider's records still in place
+    expect(grants()).toEqual([["ten_second", "revoke", "sending", undefined]]);
+    world.provider = "verified";
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    expect(from("ten_first")).toBeUndefined();
+  });
+
+  it("taking off a domain that isn't on the list says nothing about anyone", async () => {
+    await remove("ten_second");
+    expect(grants()).toEqual([]);
+  });
+
+  it("a brand asked for its own record is asked until it is found, even once nobody else has the domain", async () => {
+    seed("ten_first", savedBefore());
+    world.provider = "verified";
+    await add("ten_second");
+    const left = brand("ten_second");
+    store.db = db = new FakeFirestore(); // the first brand removed by hand, so with nothing on the log
+    db.seed("tenants", "ten_second", left);
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    publishOwn("ten_second");
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "verified", ownRecord: "found" });
+  });
+
   it("a domain above it counts as having it: the brand on fernhill.example is asked about mail.fernhill.example", async () => {
     seed("ten_first", { emailSenderConfig: { domains: [{ ...savedBefore().emailSenderConfig.domains[0], domain: "fernhill.example" }] } });
     await add("ten_second");
@@ -245,6 +280,35 @@ describe("one domain, two brands", () => {
     expect(ownRow("ten_second").map((r) => r.value)).toEqual([value]);
   });
 
+  it("a check that began before the domain was taken off and added again says nothing about the new one", async () => {
+    await add("ten_first");
+    world.provider = "verified";
+    const before = mine("ten_first").addedAt;
+    world.during = async () => {
+      await remove("ten_first");
+      await vi.waitFor(() => expect(new Date().toISOString() > before).toBe(true));
+      await add("ten_first");
+    };
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    expect(mine("ten_first").addedAt > before).toBe(true);
+    expect(from("ten_first")).toBeUndefined();
+  });
+
+  it("a check that didn't find the record never undoes one that found it in the same moment", async () => {
+    seed("ten_first", savedBefore());
+    world.provider = "verified";
+    await add("ten_second");
+    world.during = async () => {
+      publishOwn("ten_second");
+      await check("ten_second");
+      world.txt = [];
+    };
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "verified", ownRecord: "found" });
+    expect(from("ten_second")).toBe(`hello@${DOMAIN}`);
+  });
+
   it("nothing counts when the other brands can't be read", async () => {
     await add("ten_first");
     world.provider = "verified";
@@ -256,5 +320,33 @@ describe("one domain, two brands", () => {
     await expect(check("ten_first")).rejects.toThrow("unavailable");
     vi.restoreAllMocks();
     expect(mine("ten_first").status).toBe("pending");
+  });
+});
+
+describe("saving the sender's details", () => {
+  const save = async (tenantId: string, body: unknown) => (as(tenantId), call(domains.PUT, "PUT", body));
+  const PRIVACY = "https://fernhill.example/privacy";
+
+  it("never undoes a domain that was verified in the same moment", async () => {
+    await add("ten_first");
+    world.provider = "verified";
+    const real = db.runTransaction.bind(db);
+    vi.spyOn(db, "runTransaction").mockImplementationOnce(async (fn) => {
+      await check("ten_first"); // after the save read what it had, and before it wrote
+      return real(fn);
+    });
+    const saved = await (await save("ten_first", { senderName: "Fernhill", privacyPolicyUrl: PRIVACY })).json();
+    vi.restoreAllMocks();
+    expect(saved).toMatchObject({ senderName: "Fernhill", privacyPolicyUrl: PRIVACY, domains: [{ domain: DOMAIN, status: "verified" }] });
+    expect(mine("ten_first").status).toBe("verified");
+  });
+
+  it("keeps what it isn't given, clears what is empty, and needs a privacy policy", async () => {
+    seed("ten_first", savedBefore());
+    expect(await (await save("ten_first", { senderName: "Fernhill" })).json()).toEqual({ error: "privacy_policy_required" });
+    await save("ten_first", { senderName: "Fernhill", replyTo: "hello@fernhill.example", privacyPolicyUrl: PRIVACY });
+    await save("ten_first", { senderName: "", postalAddress: "1 High Street\nLondon" });
+    expect(brand("ten_first").emailSenderConfig).toEqual({ ...savedBefore().emailSenderConfig, replyTo: "hello@fernhill.example", privacyPolicyUrl: PRIVACY, postalAddress: "1 High Street, London" });
+    expect(await (await save("ten_first", { privacyPolicyUrl: "" })).json()).toEqual({ error: "privacy_policy_required" });
   });
 });

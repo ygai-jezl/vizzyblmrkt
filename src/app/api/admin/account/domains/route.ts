@@ -4,7 +4,6 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import {
   getSenderConfig,
-  saveSenderConfig,
   mutateSenderConfig,
   normalizeDomain,
   isValidDomain,
@@ -19,7 +18,7 @@ import {
   type PublishedRecords,
 } from "@/lib/email/senderDomains";
 import { isDomainRecordChecksEnabled } from "@/lib/email/flags";
-import { sendingProof, sendingSettled, withOwnRecord } from "@/lib/domains/ownership";
+import { sendingProof, withOwnRecord } from "@/lib/domains/ownership";
 import { getTenantById, logDomainGrant } from "@/lib/tenant";
 import { updateTenantConfig } from "@/lib/tenant/control";
 import { deriveFaviconUrl } from "@/lib/tenant/favicon";
@@ -134,27 +133,25 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
 
-  const existing = await getSenderConfig(ctx.tenantId);
   // Omitted → keep existing; empty string → clear.
   const keep = (next: string | undefined, prev: string | undefined) =>
     next === undefined ? prev : next || undefined;
-  const privacyPolicyUrl = keep(parsed.data.privacyPolicyUrl, existing.privacyPolicyUrl);
   // Privacy Policy URL is mandatory: reject a save that would leave it unset
   // (either newly provided or already stored). The footer always renders it.
-  if (!privacyPolicyUrl) {
+  if (!keep(parsed.data.privacyPolicyUrl, (await getSenderConfig(ctx.tenantId)).privacyPolicyUrl)) {
     return NextResponse.json({ error: "privacy_policy_required" }, { status: 400 });
   }
-  const config: EmailSenderConfig = {
-    ...existing,
-    senderName: keep(parsed.data.senderName, existing.senderName),
-    fromLocalPart: keep(parsed.data.fromLocalPart, existing.fromLocalPart),
-    fromDomain: keep(parsed.data.fromDomain, existing.fromDomain),
-    replyTo: keep(parsed.data.replyTo, existing.replyTo),
-    privacyPolicyUrl,
-    postalAddress: keep(parsed.data.postalAddress?.replace(/\s*\n\s*/g, ", "), existing.postalAddress),
-  };
-  await saveSenderConfig(ctx.tenantId, config);
-  return NextResponse.json(present(config));
+  // Into the FRESH config: a domain verified, added or removed in the same moment stays that way.
+  const next = await mutateSenderConfig(ctx.tenantId, (cur) => ({
+    ...cur,
+    senderName: keep(parsed.data.senderName, cur.senderName),
+    fromLocalPart: keep(parsed.data.fromLocalPart, cur.fromLocalPart),
+    fromDomain: keep(parsed.data.fromDomain, cur.fromDomain),
+    replyTo: keep(parsed.data.replyTo, cur.replyTo),
+    privacyPolicyUrl: keep(parsed.data.privacyPolicyUrl, cur.privacyPolicyUrl),
+    postalAddress: keep(parsed.data.postalAddress?.replace(/\s*\n\s*/g, ", "), cur.postalAddress),
+  }));
+  return NextResponse.json(present(next));
 }
 
 const AddDomainSchema = z.object({ domain: z.string() });
@@ -255,10 +252,9 @@ export async function DELETE(req: Request) {
   }
   const domain = normalizeDomain(parsed.data.domain);
 
-  // A domain this brand could send from stays on the log as once its own, so that a brand which
-  // listed it meanwhile still has to show a record of its own (sendingProof).
-  const gone = (await getSenderConfig(ctx.tenantId)).domains.find((d) => d.domain === domain);
-  if (gone && sendingSettled(gone)) {
+  // On the log as one this brand had, whether it ever counted or not: the brand that took it off may
+  // be its owner, so whoever listed it meanwhile still has to show a record of its own (sendingProof).
+  if ((await getSenderConfig(ctx.tenantId)).domains.some((d) => d.domain === domain)) {
     await logDomainGrant({ tenantId: ctx.tenantId, host: domain, action: "revoke", use: "sending", actorUid: ctx.userId, createdAt: new Date().toISOString() });
   }
   const next = await mutateSenderConfig(ctx.tenantId, (cur) => ({ ...cur, domains: cur.domains.filter((d) => d.domain !== domain) }));

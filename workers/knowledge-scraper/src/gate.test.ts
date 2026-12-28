@@ -2,6 +2,7 @@ import http from "node:http";
 import net from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openGate, type Gate } from "./gate";
+import { ADDRESS_MS } from "./ssrf";
 
 // The headless browser's proxy, spoken to as a browser speaks to one. A small server on this machine
 // stands for the inside: it is what a page must never reach. For the one test of a tunnel that opens,
@@ -76,6 +77,55 @@ describe("the browser's one way out", () => {
     expect(reached).toEqual(["/page"]);
     // Looked up once: a second answer could have been another address.
     expect(resolve.mock.calls).toEqual([["fernhill.example"]]);
+  });
+
+  it("passes on what came with the request for the tunnel, before it was open", async () => {
+    gate = await openGate(async () => [{ address: "127.0.0.1", family: 4 }]);
+    const early = "GET /early HTTP/1.1\r\nHost: fernhill.example\r\nConnection: close\r\n\r\n";
+    expect(await ask(gate, connect(`fernhill.example:${port}`) + early)).toContain("a page from inside");
+    expect(reached).toEqual(["/early"]);
+  });
+
+  it("tries every address of a host, and gives a slow one time to answer", async () => {
+    const dial = vi.spyOn(net, "connect");
+    // Nothing listens on the first one here, as on a machine with no way to an IPv6 address.
+    gate = await openGate(async () => [{ address: "::1", family: 6 }, { address: "127.0.0.1", family: 4 }]);
+    expect(await ask(gate, connect(`fernhill.example:${port}`), "GET /second HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")).toContain("a page from inside");
+    // Node's own quarter of a second is too short for a slow site beside a dead address.
+    expect(dial.mock.calls.flat()).toContainEqual(expect.objectContaining({ host: "fernhill.example", autoSelectFamily: true, autoSelectFamilyAttemptTimeout: ADDRESS_MS }));
+    dial.mockRestore();
+  });
+
+  it("goes nowhere once it has closed, not even for a name it was still looking up", async () => {
+    let found: (addresses: { address: string; family: number }[]) => void;
+    let lookedUp: () => void;
+    const looking = new Promise<void>((r) => (lookedUp = r));
+    const mine = await openGate(() => {
+      lookedUp();
+      return new Promise((r) => (found = r));
+    });
+    const dial = vi.spyOn(net, "connect");
+    const answer = ask(mine, connect(`fernhill.example:${port}`)).catch(() => "");
+    await looking;
+    await mine.close();
+    found!([{ address: "127.0.0.1", family: 4 }]);
+    expect(await answer).toBe("");
+    await new Promise((later) => setImmediate(later));
+    // Only the browser's own connection to the gate.
+    expect(dial).toHaveBeenCalledTimes(1);
+    dial.mockRestore();
+  });
+
+  it("drops a tunnel that carries nothing for a while, on both sides", async () => {
+    let gone: () => void;
+    const siteLeft = new Promise<void>((r) => (gone = r));
+    const quiet = net.createServer((s) => void s.on("close", () => gone()).on("error", () => {}));
+    await new Promise<void>((up) => quiet.listen(0, "127.0.0.1", up));
+    gate = await openGate(async () => [{ address: "127.0.0.1", family: 4 }], 60);
+    // ask() resolves once the gate hangs up on the browser.
+    expect(await ask(gate, connect(`fernhill.example:${(quiet.address() as net.AddressInfo).port}`))).toBe("HTTP/1.1 200 Connection Established\r\n\r\n");
+    await siteLeft;
+    await new Promise((down) => quiet.close(down));
   });
 
   it("loses nothing of a page when the site hangs up right after it, however slowly the browser reads", async () => {

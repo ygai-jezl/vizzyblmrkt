@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Browser } from "playwright";
 import { openGate, type Gate } from "./gate";
 import { isHostPublic } from "./ssrf";
@@ -24,6 +25,8 @@ const BLOCKED_TYPES = new Set(["image", "media", "font", "stylesheet"]);
 const NAV_TIMEOUT_MS = 20_000;
 const IDLE_TIMEOUT_MS = 8_000;
 const HYDRATE_SETTLE_MS = 600;
+/** Reading the page back waits for its scripts, and one that never stops would hold it for good. */
+const READ_TIMEOUT_MS = 10_000;
 
 interface Launched {
   browser: Browser;
@@ -54,7 +57,11 @@ async function launch(): Promise<Launched> {
 }
 
 function getBrowser(): Promise<Launched> {
-  launched ??= launch();
+  launched ??= launch().catch((err: unknown) => {
+    // Once a crawl, not once a page: every page its scripts write is missing from here on.
+    console.warn("[knowledge-scraper] no headless browser, so pages written by scripts are skipped:", err instanceof Error ? err.message.slice(0, 300) : err);
+    throw err;
+  });
   return launched;
 }
 
@@ -102,7 +109,7 @@ export async function renderPage(url: string): Promise<string | null> {
     await page.waitForTimeout(HYDRATE_SETTLE_MS);
     // Its scripts may have led it somewhere the gate refused: that is no page, not an empty one.
     if (!page.url().startsWith("https:")) return null;
-    return await page.content();
+    return await Promise.race([page.content(), sleep(READ_TIMEOUT_MS, null, { ref: false })]);
   } catch {
     return null;
   } finally {

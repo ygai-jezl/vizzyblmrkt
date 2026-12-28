@@ -1,6 +1,11 @@
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
+import type { IncomingMessage } from "node:http";
+import https from "node:https";
 import { isIP } from "node:net";
+import { pipeline } from "node:stream";
+import { text } from "node:stream/consumers";
+import { constants, createUnzip } from "node:zlib";
 
 /**
  * Keeps this Job out of the network it runs in: the cloud's metadata server, private ranges, this
@@ -128,30 +133,59 @@ export async function assertPublicUrl(raw: string): Promise<URL> {
 }
 
 /**
- * Fetch with MANUAL redirect handling so every hop is re-validated against the
- * SSRF screen — `redirect: "follow"` would let a public URL 30x-redirect to a
- * private/metadata host undetected. Returns the final Response, or throws.
+ * How long one of a host's addresses gets to answer before the next is tried. Node's own quarter of
+ * a second gives up on a slow site as soon as it has a second address, even a dead one.
  */
-export async function safeFetch(
+export const ADDRESS_MS = 3_000;
+
+/** Looks a name up as it connects and refuses a private answer, so it can't change after it was screened. */
+const agent = new https.Agent({
+  keepAlive: true,
+  autoSelectFamily: true,
+  autoSelectFamilyAttemptTimeout: ADDRESS_MS,
+  lookup: (host, _options, done) => {
+    publicAddresses(host).then(
+      (addresses) => done(null, addresses),
+      (err: Error) => done(err, []),
+    );
+  },
+});
+
+function get(url: URL, headers: Record<string, string>, timeoutMs: number): Promise<IncomingMessage> {
+  return new Promise((answered, failed) => {
+    https
+      .get(url, { agent, headers: { accept: "*/*", "accept-encoding": "gzip", ...headers }, signal: AbortSignal.timeout(timeoutMs) }, answered)
+      .on("error", failed);
+  });
+}
+
+/**
+ * A page's HTML, or null when its address answers with anything else. Redirects are followed one at
+ * a time and each step is screened like the first, so a public page can't lead to a private host.
+ */
+export async function fetchHtml(
   raw: string,
-  init: RequestInit = {},
-  maxRedirects = 4,
-): Promise<Response> {
+  headers: Record<string, string>,
+  { maxRedirects = 4, timeoutMs = 20_000 }: { maxRedirects?: number; timeoutMs?: number } = {},
+): Promise<string | null> {
   let current = raw;
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
     const url = await assertPublicUrl(current);
-    const res = await fetch(url, {
-      ...init,
-      redirect: "manual",
-      signal: init.signal ?? AbortSignal.timeout(20_000),
-    });
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get("location");
-      if (!loc) return res;
-      current = new URL(loc, url).toString();
-      continue;
+    const res = await get(url, headers, timeoutMs);
+    try {
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        current = new URL(res.headers.location, url).toString();
+        continue;
+      }
+      if (status < 200 || status >= 300 || !res.headers["content-type"]?.includes("text/html")) return null;
+      if ((res.headers["content-encoding"] ?? "identity") === "identity") return await text(res);
+      // As lenient about how the packing ends as browsers are.
+      const unzip = createUnzip({ flush: constants.Z_SYNC_FLUSH, finishFlush: constants.Z_SYNC_FLUSH });
+      return await text(pipeline(res, unzip, () => {}));
+    } finally {
+      res.destroy();
     }
-    return res;
   }
   throw new Error("too_many_redirects");
 }

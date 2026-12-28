@@ -13,8 +13,17 @@ const browser = vi.hoisted(() => ({
   close: vi.fn(async () => {}),
   handler: null as null | ((route: unknown) => Promise<unknown>),
   url: "https://fernhill.example/",
+  /** A script on the page never stops, so nothing can be read from it, and the wait for it runs out. */
+  stuck: false,
 }));
 vi.mock("playwright", () => ({ chromium: { launch: browser.launch } }));
+const waits = vi.hoisted(() => [] as number[]);
+vi.mock("node:timers/promises", () => ({
+  setTimeout: (ms: number, value: unknown) => {
+    waits.push(ms);
+    return new Promise((r) => browser.stuck && r(value));
+  },
+}));
 
 const { closeBrowser, renderPage } = await import("./render");
 
@@ -23,20 +32,21 @@ const page = {
   waitForLoadState: async () => {},
   waitForTimeout: async () => {},
   url: () => browser.url,
-  content: async () => "<main>written by a script</main>",
+  content: () => new Promise((r) => !browser.stuck && r("<main>written by a script</main>")),
 };
 const context = {
   route: async (_pattern: string, handler: (route: unknown) => Promise<unknown>) => {
     browser.handler = handler;
   },
   newPage: async () => page,
-  close: async () => {},
+  close: vi.fn(async () => {}),
 };
 
 beforeEach(async () => {
   await closeBrowser();
   vi.clearAllMocks();
   browser.url = "https://fernhill.example/";
+  browser.stuck = false;
   openGate.mockResolvedValue(gate);
   isHostPublic.mockImplementation(async (host: string) => host.endsWith("fernhill.example"));
   browser.launch.mockResolvedValue({ newContext: async () => context, close: browser.close });
@@ -57,15 +67,27 @@ describe("the headless browser", () => {
     expect(gate.close).toHaveBeenCalledTimes(1);
   });
 
-  it("never starts without the gate, and leaves none behind when it can't start", async () => {
+  it("never starts without the gate, leaves none behind when it can't start, and says so once a crawl", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     openGate.mockRejectedValue(new Error("no port"));
     expect(await renderPage("https://fernhill.example/")).toBeNull();
+    expect(await renderPage("https://fernhill.example/two")).toBeNull();
     expect(browser.launch).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([[expect.stringContaining("pages written by scripts are skipped"), "no port"]]);
     await closeBrowser();
     openGate.mockResolvedValue(gate);
     browser.launch.mockRejectedValue(new Error("no chromium"));
     expect(await renderPage("https://fernhill.example/")).toBeNull();
     expect(gate.close).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it("gives up on a page whose scripts never stop, and closes it", async () => {
+    browser.stuck = true;
+    expect(await renderPage("https://fernhill.example/")).toBeNull();
+    expect(waits.at(-1)).toBe(10_000);
+    expect(context.close).toHaveBeenCalledTimes(1);
   });
 
   it("lets a page ask for https from public hosts, and nothing else", async () => {

@@ -1,4 +1,4 @@
-import { getTenantById, updateTenantConfig, updateTenantSenderConfig } from "@/lib/tenant";
+import { getTenantById, updateTenantSenderConfig } from "@/lib/tenant";
 import type { EmailSenderConfig } from "@/lib/types/tenant";
 
 /**
@@ -13,13 +13,6 @@ const EMPTY: EmailSenderConfig = { domains: [] };
 export async function getSenderConfig(tenantId: string): Promise<EmailSenderConfig> {
   const tenant = await getTenantById(tenantId);
   return tenant?.emailSenderConfig ?? EMPTY;
-}
-
-export async function saveSenderConfig(
-  tenantId: string,
-  config: EmailSenderConfig,
-): Promise<void> {
-  await updateTenantConfig(tenantId, { emailSenderConfig: config });
 }
 
 /**

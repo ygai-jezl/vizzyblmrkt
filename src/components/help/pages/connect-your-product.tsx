@@ -274,8 +274,9 @@ export default function ConnectYourProductHelp({
               YouGrow can&apos;t offer yet, with why.
             </li>
             <li>
-              It counts the events and steps your <strong>Catalog</strong> tab names, by whole calendar months: the 12 events
-              that happen most, and any you have approved a figure of. A month is ready 2 days after it ends, and what people do
+              It counts the events and steps your <strong>Catalog</strong> tab names, by whole calendar months in UTC: the 12
+              events that happen most, and any you have approved a figure of. In Los Angeles or
+              Auckland, say, what happens in a month&apos;s first or last hours can count in the month beside it. A month is ready 2 days after it ends, and what people do
               in their first week 9 days after. What reaches YouGrow late still counts for 14 days, so a new month&apos;s number
               can grow a little. YouGrow reads up to 15,000 of one event for a month, and offers no figure past that.
             </li>
@@ -296,11 +297,12 @@ export default function ConnectYourProductHelp({
             </li>
             <li>
               A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later, or
-              deleted many of those accounts since? Those months aren&apos;t offered, and the tab says so.
+              deleted many of those accounts since? Those months aren&apos;t offered, and the tab says so. The first ones offered
+              begin after you connected it.
             </li>
             <li>
               A yes covers that number for that month. When a newer month is ready the tab offers it, and articles keep using the
-              one you approved until you approve the new one. After 12 months a figure is{" "}
+              one you approved until you approve the new one. When it can&apos;t offer one, the tab says why. After 12 months a figure is{" "}
               <strong>Too old for new articles</strong>.
             </li>
             <li>A brand can have up to 20 approved figures.</li>

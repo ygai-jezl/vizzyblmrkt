@@ -111,7 +111,7 @@ export function namesMonth(text: string, language?: string | null, period?: Figu
   return monthWords(language).some((m, i) => (!only || only.includes(i)) && m.test(text));
 }
 
-/** The period's days for the admin's screens: "1 to 30 November 2026". */
+/** The period's days for the admin's screens: "1 to 30 November 2026". Whose clock they are by is said beside them. */
 function daysWords(p: FigurePeriod): string {
   const long = (day: string) => dateWords(day, "en-GB", { day: "numeric", month: "long", year: "numeric" });
   if (p.from === p.to) return long(p.to);
@@ -170,12 +170,12 @@ export function countedLine(f: FigureFacts): string {
   const days = daysWords(f.period);
   switch (f.kind) {
     case "who":
-      return `Different ${f.thing ?? "people"} with a ${f.event} event, ${days}. ${NOT_DELETED}`;
+      return `Different ${f.thing ?? "people"} with a ${f.event} event, ${days} (UTC). ${NOT_DELETED}`;
     case "often":
-      return `Times ${f.event} happened, ${days}, across ${n(f.people)} people. ${NOT_DELETED}`;
+      return `Times ${f.event} happened, ${days} (UTC), across ${n(f.people)} people. ${NOT_DELETED}`;
     case "first_week": {
       const did = f.step ? `finished the step “${f.label}”` : `had a ${f.event} event`;
-      return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} ${did} within 7 days. ${NOT_DELETED}`;
+      return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} (UTC) ${did} within 7 days. ${NOT_DELETED}`;
     }
     case "signed_up":
       return `Everyone ${f.productName} has sent YouGrow, read on ${days}. ${COUNTS_ALL} People it never sent are missing.`;

@@ -69,6 +69,7 @@ const approvedView = (f: ApprovedRow) => ({
   statedIn: f.articles.slice(0, MAX.ARTICLES).map(articleView),
   /** A newer month of it, which needs its own yes. */
   newerWaiting: f.newer ? offerView(f.newer) : null,
+  ...(f.noNewer ? { noNewerYet: f.noNewer } : {}),
 });
 
 const more = (n: number, max: number) => (n > max ? { more: AGENT_WORDS.more(n - max) } : {});

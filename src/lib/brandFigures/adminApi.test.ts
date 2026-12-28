@@ -4,9 +4,9 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { BRAND_FIGURE_LIMITS, type BrandFigure } from "@/lib/types/brandFigure";
 import { deleteFigure, getFigures, postFigure } from "./adminApi";
-import type { NoTotal } from "@/lib/metrics/productTotals";
+import type { NoTotal, ProductTotal } from "@/lib/metrics/productTotals";
 import { figuresHref, forgetTotals, whyNot, type FigureOffer, type FigureOffers } from "./offers";
-import { figureId, holdsFigures, listFigures, usableFigures, usableUntil } from "./store";
+import { approveFigure, figureId, holdsFigures, listFigures, usableFigures, usableUntil, withdrawFigure } from "./store";
 import { ACME_APP, FIGURES_NOW, acmeApp, madeUpBrand, monthOf, seedEvents, seedFigure, seedUsers } from "./testing/product";
 
 const ADMIN: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -64,7 +64,7 @@ describe("what the tab lists", () => {
     ]);
     expect(t.waiting[0]).toMatchObject({
       line: "24 clinics did “Booking made” in November 2026",
-      counted: "Different clinics with a booking_made event, 1 to 30 November 2026. Deleted accounts aren't counted.",
+      counted: "Different clinics with a booking_made event, 1 to 30 November 2026 (UTC). Deleted accounts aren't counted.",
       note: "Acme's own data, November 2026",
       thing: "clinics",
     });
@@ -184,7 +184,7 @@ describe("approving", () => {
   it("starts the words again when it counts people now, not clinics", async () => {
     const seen = offered(await tab(), "who", "booking_made")!;
     seedEvents(db, [{ event: "booking_made", person: 300, clinic: null, at: "2026-11-09T09:00:00.000Z" }]);
-    expect((await approve(seen, "clinics took a booking")).body).toMatchObject({ error: "figure_changed", offer: { value: 25, thing: null, words: "people did “Booking made”", counted: "Different people with a booking_made event, 1 to 30 November 2026. Deleted accounts aren't counted." } });
+    expect((await approve(seen, "clinics took a booking")).body).toMatchObject({ error: "figure_changed", offer: { value: 25, thing: null, words: "people did “Booking made”", counted: "Different people with a booking_made event, 1 to 30 November 2026 (UTC). Deleted accounts aren't counted." } });
   });
 
   it("never takes a number the browser made up, a figure under the floor, or bad input", async () => {
@@ -233,7 +233,7 @@ describe("approving", () => {
     expect(seen.value).toBe(15);
     // 18 people signed up, said already: 3 of them didn't share a report.
     const all = seedFigure(db, { id: `bfg_${"a".repeat(32)}`, kind: "signed_up", event: null, label: "", thing: null, thingKind: null, words: "people signed up", value: 18, people: 18, period: { from: "2026-12-20", to: "2026-12-20" } });
-    const why = "You have already said “18 people signed up, 20 December 2026”. Beside that, this one would give away a group of fewer than 10 people.";
+    const why = "You have already said “18 people signed up, 20 December 2026”. Beside that, this one could give away a group of fewer than 10 people.";
     expect(await approve(seen)).toEqual({ status: 409, body: { error: "figure_gone", why } });
     const t = await tab();
     expect(offered(t, "who", "report_shared")).toBeUndefined();
@@ -243,6 +243,50 @@ describe("approving", () => {
     // Withdrawn, and in no article: nobody reads it any more.
     expect((await deleteFigure(ADMIN, ACME_APP, { id: all.id }, deps())).status).toBe(200);
     expect((await approve(offered(await tab(), "who", "report_shared")!)).status).toBe(200);
+  });
+
+  it("never leaves both standing when two people decide in the same moment", async () => {
+    const setUp = async () => {
+      db = new FakeFirestore();
+      db.seed("tenants", "ten_acme", madeUpBrand("Acme"));
+      const count = (o: Partial<ProductTotal>): ProductTotal => ({ ok: true, kind: "who", event: "report_shared", step: null, label: "Report shared", thing: null, thingKind: null, productName: "Acme app", value: 97, unit: "count", part: null, base: null, people: 97, clockDays: null, period: { from: "2026-11-01", to: "2026-11-30" }, ...o });
+      return { did: count({}), everyone: count({ kind: "signed_up", event: null, label: "", value: 100, people: 100, period: { from: "2026-12-28", to: "2026-12-28" } }), newer: count({ value: 120, people: 120, period: { from: "2026-12-01", to: "2026-12-31" } }) };
+    };
+    const after = async <T,>(ticks: number, run: () => Promise<T>) => {
+      for (let i = 0; i < ticks; i++) await Promise.resolve();
+      return run();
+    };
+    const say = (total: ProductTotal, last: string | null, userId = "usr_admin") => approveFigure({ ...ADMIN, userId }, ACME_APP, total, { words: "people did it", last }, deps());
+    let stopped = 0;
+    for (let ticks = 0; ticks < 60; ticks++) {
+      const { did, everyone, newer } = await setUp();
+      const two = await Promise.all([say(did, null), after(ticks, () => say(everyone, null, "usr_two"))]);
+      const kept = (await listFigures(ADMIN, deps())).filter((f) => f.status === "approved");
+      expect([ticks, kept.length <= 1, kept.length]).toEqual([ticks, true, two.filter((r) => r.ok).length]);
+      stopped += two.filter((r) => !r.ok).length;
+
+      // One withdraws the figure as another approves its newer month: it stays withdrawn, or the yes came after.
+      const { did: first } = await setUp().then((s) => s);
+      const nov = await say(first, null);
+      if (!nov.ok) throw new Error("not approved");
+      const [yes] = await Promise.all([say(newer, nov.figure.approvedAt, "usr_two"), after(ticks, () => withdrawFigure(ADMIN, ACME_APP, nov.figure.id, deps()))]);
+      const all = await listFigures(ADMIN, deps());
+      expect([ticks, all.filter((f) => f.status !== "withdrawn").length]).toEqual([ticks, 0]);
+      if (!yes.ok) stopped += 1;
+    }
+    expect(stopped).toBeGreaterThan(60);
+  });
+
+  it("says why no newer month is offered: one held back, or one that can't be counted", async () => {
+    await approve(offered(await tab(), "who", "report_shared")!, "people shared a report");
+    now = new Date("2027-01-04T10:00:00.000Z");
+    // Nobody shared one in December but one.
+    expect((await tab()).approved[0]).toMatchObject({ value: 15, newer: null, noNewer: "It happened only once in December 2026. YouGrow offers a figure from 10." });
+    forgetTotals();
+    seedEvents(db, [...monthOf("report_shared", "2026-12", 16, { clinics: false }), { event: "report_shared", person: 0, at: "2027-01-02T09:00:00.000Z" }]);
+    expect((await tab()).approved[0]).toMatchObject({ newer: { value: 16 }, noNewer: null });
+    seedFigure(db, { id: `bfg_${"a".repeat(32)}`, kind: "signed_up", event: null, label: "", thing: null, thingKind: null, words: "people signed up", value: 18, people: 18, period: { from: "2026-12-20", to: "2026-12-20" } });
+    expect((await tab()).approved.find((f) => f.kind === "who")).toMatchObject({ newer: null, noNewer: expect.stringContaining("You have already said “18 people signed up, 20 December 2026”.") });
   });
 
   it("offers a newer month beside the approved one, keeps the old until it is approved, then replaces it", async () => {

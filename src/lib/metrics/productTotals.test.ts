@@ -132,6 +132,22 @@ describe("who did it, and how often", () => {
     expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: true, value: last.length });
   });
 
+  it("sees it before and since behind a weekly batch, or a launch's many tests", async () => {
+    vi.spyOn(TOTAL_LIMITS as { IDS: number }, "IDS", "get").mockReturnValue(5);
+    const many = 5 * TOTAL_LIMITS.LOOKS + 10;
+    const some = (at: string, got: string, from = 0) => Array.from({ length: many }, (_, i) => ({ event: "report_shared", person: from + i, at, got }));
+    // Staff tried it out in September and early October, before clinics did. November's last days came with December's first, weeks later.
+    seedUsers(db, Array.from({ length: many }, (_, i) => ({ person: 700 + i, excluded: "staff" })));
+    seedEvents(db, [
+      ...some("2026-09-05T10:00:00.000Z", "2026-09-05T10:00:00.000Z", 700),
+      ...some("2026-10-02T10:00:00.000Z", "2026-10-02T10:00:00.000Z", 700),
+      ...some("2026-10-28T10:00:00.000Z", "2026-10-28T10:00:00.000Z"),
+      ...some("2026-11-28T10:00:00.000Z", "2026-12-07T10:00:00.000Z"),
+      ...some("2026-12-03T10:00:00.000Z", "2026-12-07T11:00:00.000Z"),
+    ]);
+    expect(await read({ kind: "who", event: "report_shared" }, { now: new Date("2026-12-08T10:00:00Z") })).toMatchObject({ ok: true, value: many });
+  });
+
   it("counts what arrives up to 14 days late, and says how many happened in the month, not how many arrived", async () => {
     around("report_shared");
     const late = (n: number, from: number, got: string) => Array.from({ length: n }, (_, i) => ({ event: "report_shared", person: from + i, at: "2026-11-30T20:00:00.000Z", got }));
@@ -258,6 +274,18 @@ describe("the first week", () => {
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, part: 25, base: 40 });
   });
 
+  it("offers no share of months that began before it was connected, however few came back", async () => {
+    // Connected on 15 November. 54 more signed up before it, and only 6 of them came back since.
+    const back = cohort(6, 0).map((u) => ({ ...u, signedUpAt: "2026-10-20T09:00:00.000Z", heardAt: "2026-11-16T09:00:00.000Z" }));
+    const live = cohort(60, 30).map((u) => ({ ...u, person: u.person + 100, signedUpAt: "2026-11-18T09:00:00.000Z", ...(u.first ? { first: { booking_made: "2026-11-19T09:00:00.000Z" } } : {}) }));
+    const heard = { ...veteran, heardAt: "2026-11-15T09:00:00.000Z" };
+    seedUsers(db, [heard, newcomer, ...back, ...live]);
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "heard_since" });
+    // Somebody on the team who tried it out in September says nothing.
+    seedUsers(db, [{ person: 9003, signedUpAt: "2026-09-02T09:00:00.000Z", excluded: "staff" }]);
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "heard_since" });
+  });
+
   it("reads someone the product wrote while the others were being read", async () => {
     vi.spyOn(TOTAL_LIMITS as { USER_PAGE: number }, "USER_PAGE", "get").mockReturnValue(20);
     const everyone = [...others, ...cohort(60, 30)];
@@ -313,7 +341,8 @@ describe("the first week", () => {
       seedUsers(db, [...cohort(40, 20), ...more]);
       return read({ kind: "first_week", event: "booking_made" });
     };
-    expect(await of(newcomer)).toMatchObject({ ok: false, gap: "not_whole" });
+    const { first: _first, ...early } = veteran;
+    expect(await of(newcomer, early)).toMatchObject({ ok: false, gap: "not_whole" });
     expect(await of(veteran)).toMatchObject({ ok: false, gap: "stopped" });
     expect(await of(veteran, { ...newcomer, excluded: "staff" })).toMatchObject({ ok: false, gap: "stopped" });
     expect(await of({ ...veteran, last: { booking_made: "2026-12-03T09:00:00.000Z" } })).toMatchObject({ ok: true, part: 20 });

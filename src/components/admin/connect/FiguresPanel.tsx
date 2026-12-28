@@ -185,6 +185,8 @@ function Approved({ row, view, connectionId, open, onOpen, onDone }: { row: Appr
           <p className="mb-1 text-xs text-neutral-500">{row.tooOld ? "A newer one is ready." : "A newer one is ready. Articles keep using the approved one until you approve it."}</p>
           <Waiting offer={row.newer} view={view} connectionId={connectionId} open={open} onOpen={onOpen} onDone={onDone} />
         </div>
+      ) : row.noNewer ? (
+        <p className="text-xs text-neutral-500">No newer one yet. {row.noNewer}</p>
       ) : null}
     </div>
   );

@@ -106,13 +106,14 @@ export async function approveFigure(ctx: TenantContext, connectionId: string, to
   if (others.length >= BRAND_FIGURE_LIMITS.MAX_APPROVED) return { ok: false, error: "too_many_figures" };
   const id = figureId({ ...total, connectionId });
   const { ok: _ok, ...counted } = total;
+  const mine = ctx.userId ?? "";
   const fields = {
     ...counted,
     connectionId,
     words: o.words,
     readAt: at,
     status: "approved" as const,
-    approvedBy: ctx.userId ?? "",
+    approvedBy: mine,
     approvedAt: at,
     withdrawnBy: null,
     withdrawnAt: null,
@@ -120,6 +121,16 @@ export async function approveFigure(ctx: TenantContext, connectionId: string, to
     updatedAt: at,
   };
   const { doc } = await repo.upsert(id, () => ({ ...fields, articles: [] }), () => fields);
+  // Someone else may have decided in the same moment. Everyone looks again once theirs is kept, so one of
+  // two that can't both stand always sees the other, and takes its own back.
+  const rest = (rows: readonly BrandFigure[]) => rows.filter((f) => f.id !== id);
+  const after = await listFigures(ctx, deps);
+  const undone = after.find((f) => f.id === id)?.status !== "approved" || lastDecision(rest(after), key) !== lastDecision(rest(all), key);
+  const since = heldBy({ ...total, connectionId }, rest(after));
+  if (undone || since) {
+    await repo.claim(id, (f) => (f.status === "approved" ? { status: "withdrawn", withdrawnBy: mine, withdrawnAt: at, updatedAt: at } : null));
+    return undone || !since ? { ok: false, error: "figure_decided" } : { ok: false, error: "gives_away", beside: since };
+  }
   for (const old of all) {
     if (old.id !== id && old.status === "approved" && figureKey(old) === key) {
       await repo.claim(old.id, (f) => (f.status === "approved" ? { status: "replaced", replacedBy: id, updatedAt: at } : null));
@@ -136,14 +147,20 @@ export async function approveFigure(ctx: TenantContext, connectionId: string, to
 export async function withdrawFigure(ctx: TenantContext, connectionId: string, id: string, deps: FigureDeps = {}): Promise<BrandFigure | null> {
   const repo = forTenant(ctx, deps.db).brandFigures;
   const at = nowOf(deps).toISOString();
-  const all = await listFigures(ctx, deps);
+  let all = await listFigures(ctx, deps);
   const named = all.find((f) => f.id === id && f.connectionId === connectionId);
   if (!named) return null;
   const key = figureKey(named);
   let out: BrandFigure = named;
-  for (const f of all.filter((x) => figureKey(x) === key && x.status !== "withdrawn")) {
-    const done = await repo.claim(f.id, (cur) => (cur.status === "withdrawn" ? null : { status: "withdrawn", withdrawnBy: ctx.userId ?? "", withdrawnAt: at, updatedAt: at }));
-    if (done && f.id === id) out = BrandFigureSchema.parse(done);
+  // Read again after: a newer month approved in the same moment goes too, or its approval sees this one.
+  for (let again = 0; again < 3; again++) {
+    const left = all.filter((x) => figureKey(x) === key && x.status !== "withdrawn");
+    if (!left.length) break;
+    for (const f of left) {
+      const done = await repo.claim(f.id, (cur) => (cur.status === "withdrawn" ? null : { status: "withdrawn", withdrawnBy: ctx.userId ?? "", withdrawnAt: at, updatedAt: at }));
+      if (done && f.id === id) out = BrandFigureSchema.parse(done);
+    }
+    all = await listFigures(ctx, deps);
   }
   return out;
 }

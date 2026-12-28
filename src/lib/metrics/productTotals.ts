@@ -28,13 +28,15 @@ import type { MeasureKey } from "./measures";
  *   to SETTLE_DAYS after. An event or step with nothing from before the period, or nothing since, is
  *   not counted: it may have started or stopped arriving part way through, and the total would be
  *   too low. Only people who count can show it, never staff trying it out, and one that only
- *   arrived after the month shows nothing: it has to have happened after it.
+ *   arrived after the month shows nothing: it has to have happened after it. UTC because nothing
+ *   says where a business is: a product's own time zone setting is for its emails, and starts as one
+ *   for everybody. countedLine says UTC.
  * - who and often read every one of the month's events (kept 90 days), by when each happened. Past
  *   EVENT_ROWS there is no figure: a sample can't tell a busy month from an old batch sent late.
  * - first_week comes from the product's users: those who signed up in the 2 newest whole months in
  *   which everyone has had their 7 days, and when each first did the thing. It is given only when
- *   YouGrow heard of those sign ups as they happened: a product connected later sends the people
- *   who came back, and a share of those says nothing about everyone. Accounts deleted since are
+ *   YouGrow heard of those sign ups as they happened, and of somebody before those months: a product
+ *   connected later sends the people who came back, and a share of those says nothing about everyone. Accounts deleted since are
  *   missing from it, so past LATE_SHARE of them there is no share either. Their records go 30 days
  *   after they do, so each product keeps how many of a month's accounts are gone (connect/erase.ts).
  * - Someone the product marks as excluded (staff, test accounts, invited teammates) is in none of
@@ -65,8 +67,10 @@ export const TOTAL_LIMITS = {
   IDS: 30,
   /** Reads again for people seen while everyone was being read, before it gives up. */
   CATCH_UPS: 5,
-  /** Reads of IDS events for one by someone who counts, before or after a month. */
+  /** Reads of IDS events for one by someone who counts, in each stretch before or after a month. */
   LOOKS: 5,
+  /** How many days before a month each look for one begins, before it starts from the first ever: a launch's tests aren't all it sees. */
+  BEFORE_DAYS: [7, 31],
   /** The events offered, most frequent first, beside any with an approved figure. */
   EVENTS: 12,
 } as const;
@@ -90,6 +94,8 @@ export type TotalGap =
   | "few_left"
   /** A share that rounds to nothing. */
   | "under_1"
+  /** YouGrow heard of nobody before the months began, so it can't tell who signed up before it did. */
+  | "heard_since"
   /** Too many of the months' sign ups reached YouGrow long after they happened, with no date, or are deleted. */
   | "sign_ups_late"
   /** More events or people than are read. */
@@ -243,7 +249,8 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     const n = await repo.productEvents.count(arrived);
     if (n > TOTAL_LIMITS.EVENT_ROWS) return none("too_many");
     const [first, last] = [Date.parse(from), Date.parse(to)];
-    const inMonth = (n ? await allEvents(arrived) : []).filter((r) => {
+    const rows = n ? await allEvents(arrived) : [];
+    const inMonth = rows.filter((r) => {
       const at = Date.parse(r.timestamp);
       return at >= first && at <= last;
     });
@@ -251,10 +258,16 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     if (inMonth.length < FIGURE_FLOOR) return none("too_few", inMonth.length);
     const before = (at: number) => at < first;
     const after = (at: number) => at > last && at <= now.getTime();
+    const seenBefore = async () => {
+      for (const days of TOTAL_LIMITS.BEFORE_DAYS) {
+        if (await bySomeone([...ofEvent, ["receivedAt", ">=", new Date(first - days * DAY_MS).toISOString()], ["receivedAt", "<", from]], before)) return true;
+      }
+      return bySomeone([...ofEvent, ["receivedAt", "<", from]], before);
+    };
     const [earlier, since] = await Promise.all([
-      bySomeone([...ofEvent, ["receivedAt", "<", from]], before),
-      // A product that sends each day's events the next day starts the new month with the old one's: a day later it doesn't.
-      bySomeone([...ofEvent, ["receivedAt", ">", to]], after).then((found) => found || bySomeone([...ofEvent, ["receivedAt", ">", new Date(last + DAY_MS).toISOString()]], after)),
+      seenBefore(),
+      // Most of what shows it still happens was read with the month, however the product batches what it sends.
+      someoneCounts(rows.filter((r) => after(Date.parse(r.timestamp))).map((r) => r.productUserId)).then((found) => found || bySomeone([...ofEvent, ["receivedAt", ">", settled]], after)),
     ]);
     if (!earlier) return none("not_whole");
     if (!since) return none("stopped");
@@ -269,6 +282,15 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     };
   }
 
+  /** Whether any of these accounts is someone who isn't excluded. It stops at the first. */
+  async function someoneCounts(accounts: readonly string[]): Promise<boolean> {
+    const ids = [...new Set(accounts)];
+    for (let i = 0; i < ids.length; i += TOTAL_LIMITS.IDS) {
+      if ([...(await peopleOf(ids.slice(i, i + TOTAL_LIMITS.IDS))).values()].some((who) => !who.excluded)) return true;
+    }
+    return false;
+  }
+
   /** Whether one of these events happened then and is by someone who isn't excluded, the first to arrive first. */
   async function bySomeone(where: WhereClause[], then: (at: number) => boolean): Promise<boolean> {
     let after: [string, string] | null = null;
@@ -279,7 +301,7 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
         ...(after ? { startAfter: after } : {}),
         limit: TOTAL_LIMITS.IDS,
       });
-      if ([...(await peopleOf(page.filter((r) => then(Date.parse(r.timestamp))).map((r) => r.productUserId))).values()].some((who) => !who.excluded)) return true;
+      if (await someoneCounts(page.filter((r) => then(Date.parse(r.timestamp))).map((r) => r.productUserId))) return true;
       if (page.length < TOTAL_LIMITS.IDS) return false;
       const end = page[page.length - 1]!;
       after = [end.receivedAt, end.id];
@@ -330,6 +352,8 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     const steps = catalog?.onboardingSteps ?? [];
     const fields: UserField[] = ["status", "excluded", "emailNormalized", "signedUpAt", "createdAt", "milestones", "steps", "lastSeenAt", ...(steps.some((s) => s.kind) ? (["entities"] as const) : [])];
     let dated = false;
+    /** Somebody who counts was heard of before these months, so it was listening when they began. */
+    let listening = false;
     /** The accounts that signed up in these months. */
     let accounts = 0;
     /** Of them, the ones YouGrow heard of long after. */
@@ -347,6 +371,7 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
         return;
       }
       if (u.excluded) return void staff.add(personOf(u));
+      if (heard < first) listening = true;
       const signedUp = dateOf(u.signedUpAt ?? u.milestones?.[RESERVED_EVENTS.signedUp]?.firstAt);
       if (Number.isFinite(signedUp)) dated = true;
       else if (heardThen) undated += 1;
@@ -407,6 +432,7 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
       since = newest;
     }
     if (!dated) return { ...out, gap: "no_sign_up_date" };
+    if (!listening) return { ...out, gap: "heard_since" };
     for (const who of [out.signedUp, ...[...out.did.values()].map((d) => d.part)]) for (const person of staff) who.delete(person);
     // Their records go in time, so how many of these months' accounts are gone is kept beside the product.
     const gone = (await repo.connectionDiagnostics.getById(product.id))?.deletedByMonth ?? {};

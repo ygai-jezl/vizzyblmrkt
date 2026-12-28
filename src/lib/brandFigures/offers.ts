@@ -83,6 +83,8 @@ export interface ApprovedRow {
   articles: FigureArticle[];
   /** A newer month of it, waiting for its own yes. */
   newer: FigureOffer | null;
+  /** Why a newer month of it can't be offered yet, when one has ended. */
+  noNewer: string | null;
 }
 
 export interface NotYetRow {
@@ -235,8 +237,12 @@ const startOfMonth = (day: string): string => `${day.slice(0, 7)}-01`;
 function notesOf({ answers, more }: Pick<Counted, "answers" | "more">, product: string): string[] {
   const has = (test: (a: NoTotal) => boolean) => answers.some((a) => !a.ok && test(a));
   const late = answers.find((a) => !a.ok && a.gap === "sign_ups_late");
+  const since = answers.find((a) => !a.ok && a.gap === "heard_since");
   return [
     ...(has((a) => a.gap === "no_sign_up_date") ? [`${product} sends no sign up date, so YouGrow can't count what people do in their first week.`] : []),
+    ...(since?.period
+      ? [`YouGrow heard of nobody in ${product} before ${periodWords({ from: since.period.from, to: endOfMonth(since.period.from) })}, so it can't tell how many people signed up before it was connected. It offers what people do in their first week once it has been connected for two whole months.`]
+      : []),
     ...(late?.period
       ? [`YouGrow heard of many of the people who signed up to ${product} in ${periodWords(late.period)} long after, or with no sign up date, or their accounts are deleted now. A share of them could be wrong, so none is offered for those months.`]
       : []),
@@ -262,7 +268,9 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
   const rows = approved.map((f): ApprovedRow => {
     const fresh = totals.get(figureKey(f));
     // As of a day (signed up, active) it moves daily, so a newer one is offered from the next month.
-    const isNewer = fresh && (f.kind === "signed_up" || f.kind === "active" ? fresh.period.to.slice(0, 7) > f.period.to.slice(0, 7) : fresh.period.to > f.period.to);
+    const isNewer = (p: { to: string } | null) => !!p && (f.kind === "signed_up" || f.kind === "active" ? p.to.slice(0, 7) > f.period.to.slice(0, 7) : p.to > f.period.to);
+    const beside = fresh && isNewer(fresh.period) ? heldBy({ ...fresh, connectionId: product.id }, all) : null;
+    const gap = fresh ? undefined : answers.find((a) => !a.ok && isNewer(a.period) && askKey({ ...a, connectionId: product.id }) === askKey(f));
     return {
       id: f.id,
       kind: f.kind,
@@ -277,7 +285,8 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
       until: usableUntil(f),
       tooOld: !isInDate(f, now),
       articles: articlesOf(mine, f),
-      newer: isNewer && !heldBy({ ...fresh, connectionId: product.id }, mine) ? offerOf(fresh, brand, { words: f.words, last: lastDecision(mine, figureKey(f)) }) : null,
+      newer: fresh && isNewer(fresh.period) && !beside ? offerOf(fresh, brand, { words: f.words, last: lastDecision(mine, figureKey(f)) }) : null,
+      noNewer: beside ? heldWhy(beside) : gap && !gap.ok ? whyNot(gap) : null,
     };
   });
 
@@ -297,7 +306,7 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
       }
       // Words approved for an earlier month, then withdrawn, are still the brand's own words for it.
       const before = mine.find((f) => figureKey(f) === key);
-      const beside = heldBy({ ...a, connectionId: product.id }, mine);
+      const beside = heldBy({ ...a, connectionId: product.id }, all);
       if (beside) notYet.push({ key: askKey({ ...a, connectionId: product.id }), name: nameOf(a), tooFew: false, why: heldWhy(beside), firstWeek: a.kind === "first_week" });
       else waiting.push(offerOf(a, brand, { words: before?.words, last: lastDecision(mine, key) }));
       continue;

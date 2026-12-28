@@ -197,6 +197,25 @@ describe("waitlist journeys on the lifecycle engine", () => {
     expect(await w.enrolment()).toMatchObject({ status: "exited", stopReason: "hold_expired" });
   });
 
+  it("counts someone as held since their email came due, so one due months before a stopped brand opened never goes", async () => {
+    const w = await world({ people: ["ada", "bo"] });
+    await setLifecycleJourneyStatus(system, w.journey.id, "paused", { db: w.db, nowMs: T0 });
+    // Nothing ran for 100 days: the brand was stopped. Bo's next email came due yesterday.
+    const now = T0 + 100 * DAY;
+    w.setNow(now);
+    const id = (who: string) => waitlistEnrolmentId(w.journey.id, who);
+    const enrolments = forTenant(system, w.db).waitlistEnrolments;
+    await enrolments.update(id("bo"), { nextRunAt: iso(now - DAY) });
+    const due = (await enrolments.getById(id("ada")))!.nextRunAt;
+    expect((await drainWaitlistTenant(system, w.deps)).outcomes).toEqual({ held: 2 });
+    expect(await enrolments.getById(id("ada"))).toMatchObject({ heldReason: "journey_paused", heldAt: due });
+    expect(await enrolments.getById(id("bo"))).toMatchObject({ heldReason: "journey_paused", heldAt: iso(now - DAY) });
+    const resumed = await setLifecycleJourneyStatus(system, w.journey.id, "active", { db: w.db, nowMs: now });
+    expect(resumed.ok && resumed.value.released).toEqual({ released: 1, expired: 1 });
+    await drainWaitlistTenant(system, w.deps);
+    expect(w.sent.map((m) => m.to)).toEqual(["bo@example.test"]);
+  });
+
   it("parks people while the launch is archived, and won't resume or publish it until it's restored", async () => {
     const w = await world();
     await forTenant(system, w.db).campaigns.update(CAMPAIGN_ID, { archivedAt: iso(T0) });

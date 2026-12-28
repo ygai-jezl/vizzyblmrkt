@@ -1,5 +1,7 @@
+import { LEASE_MS } from "@/lib/email/delivery";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { EmailJob } from "@/lib/types/emailJob";
 import type { Journey } from "@/lib/types/journey";
 
 /**
@@ -22,6 +24,8 @@ export const HOLD_MAX_AGE_DAYS = 90;
 export const RELEASE_PER_TICK = 100;
 const TICK_MS = 2 * 60_000;
 const DAY = 86_400_000;
+/** Steps held at a time as a running journey is paused. */
+const HOLD_AT_ONCE = 25;
 
 export interface ReleaseSummary {
   /** Back in the queue; each gets their next email. */
@@ -83,6 +87,50 @@ export async function releaseHeldJourneySteps(
     summary.released += 1;
   }
   return summary;
+}
+
+/**
+ * Pause a running journey with everyone's next step held, due or not (a stopped brand that is
+ * started again, src/lib/brands/startAgain.ts). The status alone isn't enough: without
+ * WAITLIST_JOURNEY_HOLD_ON_PAUSE the worker ends people's sequences as their steps come due. The
+ * steps go first, so a run that fails part way finds the journey still running and carries on. A
+ * step a worker is on is left to it. Each counts as held since it came due, as the worker would have
+ * held it, so nobody gets an email months late. Returns how many people wait.
+ */
+export async function pauseAndHoldEveryone(
+  ctx: TenantContext,
+  journey: Pick<Journey, "id" | "campaignId">,
+  opts: { now?: number; db?: FirestoreLike } = {},
+): Promise<number> {
+  const now = opts.now ?? Date.now();
+  const at = new Date(now).toISOString();
+  const staleBefore = new Date(now - LEASE_MS).toISOString();
+  const repo = forTenant(ctx, opts.db);
+  const waits = (j: Pick<EmailJob, "status" | "claimedAt">) =>
+    j.status === "pending" || (j.status === "processing" && typeof j.claimedAt === "string" && j.claimedAt <= staleBefore);
+  let held = 0;
+  for (const status of ["pending", "processing"] as const) {
+    const steps = (
+      await repo.emailJobs.findFields(["type", "status", "claimedAt", "payload"], {
+        where: [
+          ["campaignId", "==", journey.campaignId],
+          ["status", "==", status],
+        ],
+      })
+    ).filter((j) => j.type === "journey_step" && String(j.payload?.journeyId ?? "") === journey.id && waits(j));
+    for (let i = 0; i < steps.length; i += HOLD_AT_ONCE) {
+      const done = await Promise.all(
+        steps.slice(i, i + HOLD_AT_ONCE).map((j) =>
+          repo.emailJobs.claim(j.id, (cur) =>
+            waits(cur) ? { status: "held" as const, heldReason: "journey_paused" as const, heldAt: cur.scheduledAt, claimedAt: null } : null,
+          ),
+        ),
+      );
+      held += done.filter(Boolean).length;
+    }
+  }
+  await repo.journeys.claim(journey.id, (cur) => (cur.status === "active" ? { status: "paused" as const, updatedAt: at } : null));
+  return held;
 }
 
 /** How many people are waiting in a launch's paused journey (equality-only count). */

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Send } from "lucide-react";
 import type { Funnel } from "@/lib/invites/funnel";
 import type { InviteWave } from "@/lib/types/invite";
-import { inviteLockText, type InviteLockReason } from "@/lib/invites/lockText";
+import { inviteLockText, invitesStoppedText, type InviteLockReason } from "@/lib/invites/lockText";
 import { useWords } from "../nav/WordsProvider";
 import { api, errorText, timeAgo } from "../connect/api";
 import { Badge, Banner, Button, Field, Section, inputClass } from "../connect/ui";
@@ -27,6 +27,8 @@ export interface WaveProgress {
   signedUp: number;
   activated: number;
   skipped: number;
+  /** Of the skipped, those due while the brand was stopped. */
+  stopped: number;
   failed: number;
 }
 
@@ -313,13 +315,14 @@ export function InvitesClient({
                             `${w.progress.signedUp} signed up`,
                             `${w.progress.activated} activated`,
                             w.progress.queued ? `${w.progress.queued} sending` : null,
-                            w.progress.skipped ? `${w.progress.skipped} skipped` : null,
+                            w.progress.skipped > w.progress.stopped ? `${w.progress.skipped - w.progress.stopped} skipped` : null,
                             w.progress.failed ? `${w.progress.failed} failed` : null,
                           ]
                             .filter(Boolean)
                             .join(" · ") + ` · sent ${timeAgo(w.sentAt)}`
                         : ""}
                   </p>
+                  {w.progress?.stopped ? <p className="text-xs text-amber-800 dark:text-amber-300">{invitesStoppedText(w.progress.stopped)}</p> : null}
                 </div>
                 {canSend ? (
                   <div className="flex gap-2">

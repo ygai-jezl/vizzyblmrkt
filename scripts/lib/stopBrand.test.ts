@@ -96,11 +96,32 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
     const look = await run(...TENANT, "--start");
     expect(look.said).toContain("is stopped, since ");
+    expect(look.said).toContain("Nothing came due while it was stopped.");
     expect(look.said).toContain("Dry run: nothing was changed.");
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
     expect((await run(...TENANT, "--start", ...APPLY)).said).toContain("Started again.");
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("active");
     expect(Object.values(db.dump("organisation_changes")).map((r) => [r.kind, r.actor])).toEqual([["brand.stopped", "script:sam"], ["brand.started", "script:sam"]]);
+  });
+
+  it("starting again says what it holds back, before and after, and that it's still stopped when that fails", async () => {
+    await run(...TENANT, ...APPLY);
+    const due = "2026-01-10T09:00:00.000Z";
+    db.seed("campaign_scheduled_posts", "p_due", { tenantId: "ten_tidewell", workspaceId: "ws_1", contentPlanId: "plan_1", nodeId: "n1", channel: "linkedin", jobKind: "publish", status: "pending", scheduledAt: due, attempts: 0, claimedAt: null, publishedRef: null, body: "x", createdAt: due });
+    const words = "Due while it was stopped, so marked not sent: 1 post.";
+    const look = await run(...TENANT, "--start");
+    expect(look.said).toContain(words);
+    expect(db.raw("campaign_scheduled_posts", "p_due")?.status).toBe("pending");
+    db.onBeforeCommit = () => {
+      throw new Error("the database went away");
+    };
+    const cut = await run(...TENANT, "--start", ...APPLY);
+    expect(cut).toMatchObject({ failed: true, said: expect.stringContaining("the database went away. It is still stopped and nothing went out. Run this again to carry on.") });
+    expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
+    const done = await run(...TENANT, "--start", ...APPLY);
+    expect(done).toMatchObject({ failed: false, said: expect.stringContaining(words) });
+    expect(done.said).toContain("Started again.");
+    expect(db.raw("campaign_scheduled_posts", "p_due")).toMatchObject({ status: "failed", lastError: "brand_stopped" });
   });
 
   it("fails, and says to run it again, when people are still signed in", async () => {

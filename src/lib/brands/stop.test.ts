@@ -159,15 +159,15 @@ describe("Start again", () => {
   it("opens the brand and logs it once", async () => {
     await stop();
     vi.setSystemTime(Date.parse("2026-12-30T08:00:00Z"));
-    await expect(startBrand("ten_tidewell", { actor: "u_main" })).resolves.toBe("changed");
+    await expect(startBrand("ten_tidewell", { actor: "u_main" })).resolves.toMatchObject({ ok: true, brand: { id: "ten_tidewell" }, held: { posts: 0, journeys: 0 } });
     expect(brand().status).toBe("active");
     expect(brand()).not.toHaveProperty("stoppedAt");
-    await expect(startBrand("ten_tidewell", { actor: "u_main" })).resolves.toBe("already");
+    await expect(startBrand("ten_tidewell", { actor: "u_main" })).resolves.toEqual({ ok: false, why: "open" });
     expect(log().map((r) => [r.kind, r.actor, r.at])).toEqual([
       ["brand.stopped", "script:sam", "2026-12-28T10:00:00.000Z"],
       ["brand.started", "u_main", "2026-12-30T08:00:00.000Z"],
     ]);
-    await expect(startBrand("ten_nobody", BY)).resolves.toBe("missing");
+    await expect(startBrand("ten_nobody", BY)).resolves.toEqual({ ok: false, why: "no_brand" });
   });
 
   it("is the only way back: saving a brand's settings never opens or stops it", async () => {

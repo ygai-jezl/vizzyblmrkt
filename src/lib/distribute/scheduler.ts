@@ -77,7 +77,7 @@ import type { PpsResult } from "./pps";
 
 const MAX_ATTEMPTS = 3;
 /** Visibility timeout: a "processing" claim older than this is reclaimable. */
-const LEASE_MS = 5 * 60_000;
+export const LEASE_MS = 5 * 60_000;
 
 /**
  * Reflect a distribution transition onto the source Create canvas node so its badge follows
@@ -87,7 +87,7 @@ const LEASE_MS = 5 * 60_000;
  * caught + logged. Only the primary `publish` job maps to a node badge; auto-plug / performance
  * follow-up jobs (which reuse the same link-back triple) no-op here.
  */
-async function reflectNodeDistribution(
+export async function reflectNodeDistribution(
   ctx: TenantContext,
   post: ScheduledPost,
   distributionStatus: ContentDistributionStatus,

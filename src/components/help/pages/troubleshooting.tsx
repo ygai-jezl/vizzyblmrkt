@@ -12,6 +12,8 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { SETTINGS_WORDS } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
+import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
+import { postFailureText } from "@/lib/distribute/uiModel";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With chat
@@ -41,6 +43,36 @@ export default function TroubleshootingHelp({
         rows={[
           [AUTH_MESSAGES.brandStopped, "Your sign-in works: it's the brand that is closed. Press Sign out to sign in with another account."],
           [AUTH_MESSAGES.brandUnreadable, "YouGrow couldn't tell whether your brand is open, so it let nobody in. Wait a minute, then sign in again."],
+        ]}
+      />
+
+      <H2 id="brand-started">My brand was started again, and some things didn&apos;t go out</H2>
+      <P>
+        Nothing goes out late. What came due while the brand was stopped is marked not sent, so you choose what still makes
+        sense. Anything due later goes at its time.
+      </P>
+      <UL>
+        <li>
+          <strong>Journeys</strong> come back paused, with everyone&apos;s place kept. Turn each one on again in{" "}
+          <Open href="/admin/lifecycle">Journeys</Open>, or on {w.a}&apos;s journey page for its welcome emails.
+        </li>
+        <li>
+          <strong>Posts</strong> show as failed on the Calendar tab and in <Open href="/admin/approvals">Review</Open>. Press{" "}
+          <strong>Reschedule</strong> on the ones you still want.
+        </li>
+        <li>
+          <strong>Newsletters and emails</strong> show as failed. Send or schedule them again.
+        </li>
+        <li>
+          <strong>Invites</strong>: start a new wave. It can pick the people who missed theirs.
+        </li>
+      </UL>
+      <Messages
+        rows={[
+          [postFailureText(STOPPED_WHEN_DUE), "It never went out, so rescheduling it can't post it twice."],
+          [postFailureText(STOPPED_AS_IT_WENT), "Look for it on the account. If it's there, leave it as it is."],
+          [broadcastErrorText(STOPPED_WHEN_DUE), "Nobody got it. Check it still reads right, then send it."],
+          [broadcastErrorText(STOPPED_AS_IT_WENT), "Press Send again. If Mailchimp has sent it already, YouGrow only marks it sent."],
         ]}
       />
 

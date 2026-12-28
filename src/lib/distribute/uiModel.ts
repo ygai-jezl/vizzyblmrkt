@@ -1,6 +1,7 @@
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { ScheduledPostChannel, type ScheduledPost } from "@/lib/types/scheduledPost";
 import type { Broadcast } from "@/lib/types/broadcast";
+import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
 
 /**
  * Pure view-model helpers for the Distribute tab (schedulable-node selection +
@@ -190,6 +191,8 @@ export function postFailureText(code: string | null | undefined): string {
   if (c === "linkedin_page_not_connected")
     return "The LinkedIn Page wasn't connected when it was due. Connect LinkedIn Pages in Settings › Connections, then reschedule.";
   if (c === "social_disabled") return "Posting to social accounts isn't switched on for this YouGrow, so nothing was posted.";
+  if (c === STOPPED_WHEN_DUE) return "This brand was stopped when it was due, so it wasn't posted. Reschedule it if you still want it to go out.";
+  if (c === STOPPED_AS_IT_WENT) return "This brand was stopped as it was being posted, so it may have gone out. Check the account before you reschedule, so it doesn't go out twice.";
   const m = /^(x|li)_publish:(.*)$/.exec(c);
   if (m) {
     const who = PLATFORM[m[1]!]!;

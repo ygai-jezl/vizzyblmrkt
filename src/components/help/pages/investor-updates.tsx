@@ -205,6 +205,7 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
           [UPDATE_ERRORS.stale_version!, "Reload the page, then make your change again."],
           [UPDATE_ERRORS.already_sent!, "Draft next month's update instead."],
           [UPDATE_ERRORS.sent_kept!, "A sent update stays as what investors were told."],
+          [UPDATE_WORDS.notSentStopped(1), `An admin chooses ${UPDATE_WORDS.finishSending} on the update's page. Nobody who already had it gets it again.`],
           [UPDATE_ERRORS.comparisons_changed!, "Read the numbers again on the page, then choose Send again."],
           [UPDATE_ERRORS.draft_limit!, "Send or delete a draft you no longer need, then draft again."],
           [UPDATE_ERRORS.updates_list_locked!, "Change the list's name or colours as you like; these settings stay as they are."],

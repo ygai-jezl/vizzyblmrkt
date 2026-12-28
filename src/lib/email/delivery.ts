@@ -69,7 +69,7 @@ import { processPersonRepointJob } from "@/lib/ontology/repoint";
 
 const MAX_ATTEMPTS = 3;
 /** Visibility timeout: a "processing" claim older than this is reclaimable. */
-const LEASE_MS = 5 * 60_000;
+export const LEASE_MS = 5 * 60_000;
 /**
  * Wall-clock budget for one scheduled all-tenant drain. Cloud Scheduler's attempt
  * deadline is 120s (infra/email-worker/setup.sh), so new claims stop well before

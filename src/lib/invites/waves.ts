@@ -12,6 +12,7 @@ import { enqueueEmailJob } from "@/lib/email/jobs";
 import { processEmailJobs } from "@/lib/email/delivery";
 import { emailLinkOrigin } from "@/lib/email/footer";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
+import { STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
 import { inviteDocId, inviteEmailHash, newInviteCode, newWaveId } from "./ids";
 import { inviteConnections, inviteLock, type InviteLockReason } from "./eligibility";
 import { defaultInviteCopy, ensureInviteLink } from "./render";
@@ -190,6 +191,12 @@ export interface Selection {
 }
 
 /**
+ * An invite that was due while the brand was stopped, so it never went (src/lib/brands/startAgain.ts):
+ * the one kind a later wave sends again. Any other skipped or failed invite stays as it is.
+ */
+export const neverSentWhileStopped = (i: Pick<Invite, "status" | "skipReason">): boolean => i.status === "skipped" && i.skipReason === STOPPED_WHEN_DUE;
+
+/**
  * Who a wave would invite: verified people from the top of the ranking, skipping
  * anyone already invited from this launch, anyone without an email and (by
  * default) anyone who already uses the product.
@@ -204,7 +211,7 @@ export async function selectInvitees(
     rankedSignups(ctx, wave.campaignId, db),
     repos.invites.find({ where: [["campaignId", "==", wave.campaignId]] }),
   ]);
-  const invited = new Set(invites.map((i) => i.signupId));
+  const invited = new Set(invites.filter((i) => !neverSentWhileStopped(i)).map((i) => i.signupId));
   const out: Selection = { selected: [], alreadyInvited: 0, noEmail: 0, existingUsers: 0 };
   const candidates: Signup[] = [];
   for (const s of ranked) {
@@ -331,8 +338,10 @@ async function createInvite(
   try {
     await forTenant(ctx, db).invites.create(id, doc);
   } catch (err) {
-    if (err instanceof TenantIsolationError) return false;
-    throw err;
+    if (!(err instanceof TenantIsolationError)) throw err;
+    // Theirs is there, but it never went out: this wave sends it instead.
+    const again = await forTenant(ctx, db).invites.claim(id, (cur) => (neverSentWhileStopped(cur) ? doc : null));
+    if (!again) return false;
   }
   await enqueueEmailJob(
     ctx,

@@ -80,6 +80,8 @@ export const SentSchema = z.object({
   recipients: z.number().int().min(0),
   /** How many of them were queued; less than recipients only while a send is being finished. */
   queued: z.number().int().min(0),
+  /** The rest weren't sent it, as the brand was stopped when it was due (src/lib/brands/startAgain.ts). Gone once the send is finished. */
+  stopped: z.literal(true).optional(),
   /** The sign-up ids it was for, fixed at Send: exactly these are queued, and nobody who confirmed later. Read whole only. */
   to: z.array(Text(128)).max(L.recipients).optional(),
   subject: Text(L.subject + 20),
@@ -96,6 +98,9 @@ export const SentSchema = z.object({
   privacyUrl: Text(600).optional(),
 });
 export type Sent = z.infer<typeof SentSchema>;
+
+/** How many people a sent update has gone to: everyone it was for, less any it couldn't go to while the brand was stopped. */
+export const wentTo = (sent: Pick<Sent, "recipients" | "queued" | "stopped">): number => (sent.stopped ? sent.queued : sent.recipients);
 
 export const RaiseUpdateSchema = z.object({
   id: z.string().regex(RAISE_UPDATE_ID),

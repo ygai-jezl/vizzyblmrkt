@@ -8,7 +8,7 @@ import { isVizzyRaiseUpdatesEnabled } from "./flags";
 import { changeWords } from "./numberText";
 import { updateHref } from "./paths";
 import { listAllUpdates, readUpdate, summaryOf, type UpdateStoreDeps } from "./store";
-import { isRaiseUpdateId, type RaiseUpdate } from "./types";
+import { isRaiseUpdateId, wentTo, type RaiseUpdate } from "./types";
 
 /**
  * For Vizzy's get_raise_update (/api/agent/raise/updates, VIZZY_RAISE_ENABLED with
@@ -50,7 +50,7 @@ export function updateOut(u: RaiseUpdate, now: Date = new Date()) {
     help: u.help,
     numbers: u.numbers.map((n) => ({ name: n.block.name, figure: n.block.display || "none", change: changeWords(n), source: labelWords(n.block, now) })),
     checks: [...checks.blocks, ...checks.warnings],
-    ...(u.sent ? { sent: { at: u.sent.at, recipients: u.sent.recipients } } : {}),
+    ...(u.sent ? { sent: { at: u.sent.at, recipients: wentTo(u.sent), ...(u.sent.stopped ? { not_sent_brand_stopped: u.sent.recipients - u.sent.queued } : {}) } } : {}),
   };
 }
 

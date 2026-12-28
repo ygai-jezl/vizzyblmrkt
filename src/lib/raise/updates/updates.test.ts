@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { suppressionDocId } from "@/lib/email/suppression";
-import { recordConsent } from "@/lib/tenant";
+import { forTenant, recordConsent } from "@/lib/tenant";
 import { personIdForAddress } from "@/lib/ontology/personRef";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { EmailJob } from "@/lib/types/emailJob";
@@ -21,9 +21,10 @@ import { changeWords, emailLabel, withWas } from "./numberText";
 import { draftNumbers, noFigureNote, refreshNumbers } from "./numbers";
 import { renderUpdateEmail, updateBodyHtml } from "./render";
 import { previewHash, processRaiseUpdateJob, sendTestUpdate, sendUpdate } from "./send";
-import { createUpdate, deleteUpdate, lastSentOf, listAllUpdates, markSent, readUpdate, saveUpdate, type NewUpdate } from "./store";
+import { updateOut } from "./agentApi";
+import { createUpdate, deleteUpdate, lastSentOf, listAllUpdates, markSent, readUpdate, saveUpdate, setUnsent, summaryOf, type NewUpdate } from "./store";
 import type { RaiseUpdate, Sent } from "./types";
-import { NUMBER_NOTES } from "./words";
+import { NUMBER_NOTES, UPDATE_WORDS } from "./words";
 
 // Investor updates (RAISE_UPDATES_ENABLED): the store beside the decks, the checks that stop Send,
 // the frozen copy, who it goes to, the email jobs and the list's launch. Made up people only.
@@ -379,6 +380,43 @@ describe("sending", () => {
     expect(await saveUpdate(ACME, u.id, { baseVersion: 1, numbers: [{ block: mrr(9999) }], by: "x" }, { db })).toMatchObject({ ok: false, error: "already_sent" });
     expect(await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps())).toEqual({ ok: false, status: 409, error: "already_sent" });
     expect(db.dump("email_jobs")).toHaveLength(2);
+  });
+
+  it("one that couldn't go to somebody while the brand was stopped says so, and Finish sending queues just them", async () => {
+    await listWithPeople();
+    const u = await made();
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
+    const key = (who: string) => `raise_update:${u.id}:${who}`;
+    // Ann had it. Bo's email was still waiting when the brand was started again, so Start again took it out.
+    db.seed("email_jobs", key("su_ann"), { ...db.raw("email_jobs", key("su_ann")), status: "done", emailSentAt: NOW.toISOString() });
+    await forTenant(ACME, db).emailJobs.delete(key("su_bo"));
+    expect(await setUnsent(ACME, u.id, 1, { db })).toBe(true);
+    const now = async () => (await readUpdate(ACME, u.id, { db }))!;
+    expect((await now()).sent).toMatchObject({ recipients: 2, queued: 1, stopped: true });
+    // It counts who had it, in the list and for Vizzy.
+    expect(summaryOf(await now()).recipients).toBe(1);
+    expect(updateOut(await now(), NOW).sent).toMatchObject({ recipients: 1, not_sent_brand_stopped: 1 });
+    // Told again, it says the same.
+    await setUnsent(ACME, u.id, 1, { db });
+    expect((await now()).sent).toMatchObject({ queued: 1, stopped: true });
+
+    const finished = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, sendDeps());
+    expect(finished.ok).toBe(true);
+    expect((await now()).sent).toMatchObject({ recipients: 2, queued: 2 });
+    expect((await now()).sent).not.toHaveProperty("stopped");
+    expect(db.raw("email_jobs", key("su_bo"))).toMatchObject({ status: "pending" });
+    expect(db.raw("email_jobs", key("su_ann"))).toMatchObject({ status: "done" });
+    expect(updateOut(await now(), NOW).sent).toEqual({ at: expect.any(String), recipients: 2 });
+    // One that isn't there, or was never sent, has nobody left out.
+    expect(await setUnsent(ACME, "ru_zzzzzzzzzzzz", 1, { db })).toBe(false);
+    const draft = await made({ month: "2026-12" });
+    expect(await setUnsent(ACME, draft.id, 1, { db })).toBe(false);
+    expect(await setUnsent(FERNHILL, u.id, 1, { db })).toBe(false);
+    expect((await now()).sent).not.toHaveProperty("stopped");
+    for (const n of [1, 3]) {
+      expect(dashesIn(UPDATE_WORDS.notSentStopped(n))).toEqual([]);
+      expect(aiTellsIn(UPDATE_WORDS.notSentStopped(n))).toEqual([]);
+    }
   });
 
   it("sends each job to its person only while they're still confirmed, and holds while updates are off", async () => {

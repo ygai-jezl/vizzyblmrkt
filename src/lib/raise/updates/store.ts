@@ -5,6 +5,7 @@ import {
   isRaiseUpdateId,
   newUpdateId,
   parseRaiseUpdate,
+  wentTo,
   type RaiseUpdate,
   type RaiseUpdateSummary,
   type Sent,
@@ -34,7 +35,7 @@ const DRAFTS_ONLY: WhereClause[] = [...UPDATES_ONLY, ["status", "==", "draft"]];
 export const LIST_FIELDS = [
   "tenantId", "kind", "status", "month", "title", "intro", "numbers", "wins", "hard", "help", "version", "made", "deleting",
   "createdAt", "createdBy", "updatedAt", "updatedBy",
-  "sent.at", "sent.by", "sent.recipients", "sent.queued", "sent.subject", "sent.from", "sent.fromName", "sent.fromEmail", "sent.replyTo", "sent.privacyUrl",
+  "sent.at", "sent.by", "sent.recipients", "sent.queued", "sent.stopped", "sent.subject", "sent.from", "sent.fromName", "sent.fromEmail", "sent.replyTo", "sent.privacyUrl",
 ];
 // The store's typed view is the deck's: an update is the other kind in the same collection.
 const repoOf = (ctx: TenantContext, deps: UpdateStoreDeps) => forTenant(ctx, deps.db).raiseDocs as unknown as TenantCollection<RaiseUpdate>;
@@ -70,7 +71,7 @@ export const summaryOf = (u: RaiseUpdate): RaiseUpdateSummary => ({
   status: u.status,
   version: u.version,
   updatedAt: u.updatedAt,
-  ...(u.sent ? { sentAt: u.sent.at, recipients: u.sent.recipients } : {}),
+  ...(u.sent ? { sentAt: u.sent.at, recipients: wentTo(u.sent) } : {}),
 });
 
 /** The newest update that went out, other than `except`. */
@@ -233,8 +234,25 @@ export async function setQueued(ctx: TenantContext, id: string, queued: number, 
   await repoOf(ctx, deps).claim(id, (raw) => {
     const u = parseRaiseUpdate(raw);
     if (!u?.sent || u.sent.queued >= queued) return null;
-    return { sent: { ...u.sent, queued: Math.min(queued, u.sent.recipients) } };
+    const { stopped: _finished, ...sent } = u.sent;
+    return { sent: { ...sent, queued: Math.min(queued, sent.recipients) } };
   });
+}
+
+/**
+ * `left` of a sent update's people weren't sent it, as the brand was stopped when it was due
+ * (src/lib/brands/startAgain.ts). The page says so, and Finish sending queues them. Asked twice, it
+ * changes nothing. False when there is no such update.
+ */
+export async function setUnsent(ctx: TenantContext, id: string, left: number, deps: UpdateStoreDeps = {}): Promise<boolean> {
+  let found = false;
+  await repoOf(ctx, deps).claim(id, (raw) => {
+    const u = parseRaiseUpdate(raw);
+    found = Boolean(u?.sent);
+    if (!u?.sent) return null;
+    return { sent: { ...u.sent, queued: Math.max(0, Math.min(u.sent.queued, u.sent.recipients - left)), stopped: true as const } };
+  });
+  return found;
 }
 
 /**

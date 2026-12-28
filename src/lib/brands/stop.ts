@@ -1,12 +1,15 @@
 import { accountsOfBrand, signOutAccounts } from "@/lib/auth/brandAccounts";
 import { isMainBrand, mainBrandId } from "@/lib/platform/mainBrand";
-import { getTenantById, setBrandStopped } from "@/lib/tenant";
+import { getTenantById, isStoppedBrand, setBrandStopped } from "@/lib/tenant";
+import type { TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
+import { holdBackOverdue, whatIsOverdue, type HeldBack } from "./startAgain";
 
 /**
  * Stop a brand, and start it again (Work task 81). Stopped, nobody can open it, its pages and forms
  * are closed, its app's keys are refused and no job runs for it, except what it still owes people
- * (docs/self-host.md, "Stop or delete a brand"). Its work is kept, and Start again opens it.
+ * (docs/self-host.md, "Stop or delete a brand"). Its work is kept, and Start again opens it, with
+ * nothing overdue sent and its journeys paused.
  *
  * Stop closes the brand first, then signs its people out, so nobody can sign back in between the two.
  * The main brand can't be stopped: the copy's own admins are in it, and so is whoever would start it
@@ -76,7 +79,30 @@ export async function stopBrand(
   return { ...done, signedOut: out.signedOut, left: out.failed, ...(out.code ? { code: out.code } : {}) };
 }
 
-/** Start a stopped brand again. Its people sign in as before. */
-export async function startBrand(tenantId: string, opts: { actor: string }): Promise<"changed" | "already" | "missing"> {
-  return setBrandStopped(tenantId, { stopped: false, actor: opts.actor });
+/** The brand's own data, for work no person's session asks for. */
+const contextOf = (brand: Tenant): TenantContext => ({ tenantId: brand.id, region: brand.region, source: "system" });
+
+export type StartCheck = { ok: false; why: "no_brand" | "open" } | { ok: true; brand: Tenant; held: HeldBack };
+
+/** Whether a brand can be started again, and what that would hold back. Reads only. */
+export async function checkStart(tenantId: string): Promise<StartCheck> {
+  const brand = await getTenantById(tenantId);
+  if (!brand) return { ok: false, why: "no_brand" };
+  if (!isStoppedBrand(brand)) return { ok: false, why: "open" };
+  return { ok: true, brand, held: await whatIsOverdue(contextOf(brand)) };
+}
+
+/**
+ * Start a stopped brand again. What came due while it was stopped is held back first
+ * (src/lib/brands/startAgain.ts), then it opens and its people sign in as before. When holding back
+ * fails this throws with the brand still stopped, and asking again carries on from there.
+ */
+export async function startBrand(tenantId: string, opts: { actor: string }): Promise<StartCheck> {
+  const brand = await getTenantById(tenantId);
+  if (!brand) return { ok: false, why: "no_brand" };
+  if (!isStoppedBrand(brand)) return { ok: false, why: "open" };
+  const held = await holdBackOverdue(contextOf(brand));
+  const opened = await setBrandStopped(tenantId, { stopped: false, actor: opts.actor });
+  if (opened === "missing") return { ok: false, why: "no_brand" };
+  return { ok: true, brand, held };
 }

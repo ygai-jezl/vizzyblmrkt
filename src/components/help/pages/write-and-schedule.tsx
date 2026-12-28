@@ -678,6 +678,10 @@ export default function WriteAndScheduleHelp({
             counts the issues sent to its list.
           </P>
           <P>
+            A ticked list only gets new people while its {w.one}&apos;s welcome journey is running and ends that way. When it
+            doesn&apos;t, Settings says so under the list, with a link to the journey.
+          </P>
+          <P>
             Ask Vizzy &quot;Who gets our newsletter?&quot; or &quot;What&apos;s in this week&apos;s issue?&quot; It reads your newsletter,
             with counts only. A newsletter Vizzy drafts goes into your newsletter. Writing, sending and Settings stay with you.
           </P>
@@ -694,7 +698,7 @@ export default function WriteAndScheduleHelp({
               week opens the same issue.
             </li>
             <li>
-              Generate the issue and read it. {SECTION_WORDS.opening.label} is written from the clippings in your newsletter&apos;s{" "}
+              Press <strong>{ISSUES_WORDS.generate}</strong> and read it. {SECTION_WORDS.opening.label} is written from the clippings in your newsletter&apos;s{" "}
               <Open href="/help/write-and-schedule#scrapbook">Scrapbook</Open> saved since your last issue
               {isWhatsNewEnabled() ? (
                 <>
@@ -900,6 +904,15 @@ export default function WriteAndScheduleHelp({
                   : []),
                 [SETTINGS_WORDS.countsMailchimpMissing, "Ask whoever runs your YouGrow to add its Mailchimp account. Your ticks are kept."],
                 [SETTINGS_WORDS.countsUnreadable, "Mailchimp didn't answer in time. Reload the page. Your ticks are kept either way."],
+                [
+                  SETTINGS_WORDS.notFilling.not_running,
+                  "Follow the link under the list and turn them on. Check who is waiting there first: they carry on too.",
+                ],
+                [
+                  SETTINGS_WORDS.notFilling.no_step,
+                  `Follow the link under the list, click the End step, choose "${LAUNCH_WORDS.subscribeTo("Acme weekly")}" and press Publish. People who already finished the journey aren't added.`,
+                ],
+                [SETTINGS_WORDS.notFilling.neither, "Do both: change the End step and press Publish, then turn the welcome emails on."],
                 [broadcastErrorText("newsletter_no_lists"), `Open the newsletter's Settings, tick lists under ${SETTINGS_WORDS.whoTitle} and press ${SETTINGS_WORDS.save}.`],
                 [broadcastErrorText("newsletter_nobody"), `Nobody on those lists has reached their ${w.one}'s weekly newsletter step yet. Tick another list, or send once people join.`],
                 [broadcastErrorText("newsletter_missing"), "Someone archived the newsletter. Make it again or pick a programme on Content, then write the issue there."],

@@ -1776,7 +1776,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A total YouGrow counted from what the brand's own product sends, such as how many clinics took a booking in a month, that an admin approved for the brand's articles. Every figure has at least 10 different people behind it and names none of them.",
     place: "content",
     status: "built",
-    madeBy: [],
+    madeBy: ["figures_offered"],
     home: "brand",
     personal: "team",
     stores: [

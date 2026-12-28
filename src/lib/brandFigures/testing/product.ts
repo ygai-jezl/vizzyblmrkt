@@ -9,6 +9,19 @@ import type { ProductConnection } from "@/lib/types/productConnection";
 export const FIGURES_NOW = new Date("2026-12-28T10:00:00.000Z");
 export const ACME_APP = "pcn_acme_app";
 
+/** A brand's own record, with only what it must have. */
+export const madeUpBrand = (tenantName: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  tenantName,
+  rootDomain: "example.com",
+  region: "us",
+  status: "active",
+  allowedOrigins: [],
+  ownerId: "usr_admin",
+  createdAt: "2026-06-01T00:00:00.000Z",
+  updatedAt: "2026-06-01T00:00:00.000Z",
+  ...over,
+});
+
 export function acmeApp(over: Partial<ProductConnection> & Record<string, unknown> = {}): ProductConnection {
   return {
     id: ACME_APP,

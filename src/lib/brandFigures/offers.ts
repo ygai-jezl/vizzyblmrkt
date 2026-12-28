@@ -1,0 +1,279 @@
+import { createHash } from "node:crypto";
+import { productNameOf } from "@/lib/connect/environments";
+import { writingLanguageOf } from "@/lib/i18n/writingLanguage";
+import { liveProductConnections } from "@/lib/insights/overview";
+import { FIGURE_FLOOR, countableEvents, productTotals, type NoTotal, type ProductTotal, type TotalAnswer, type TotalAsk } from "@/lib/metrics/productTotals";
+import { forTenant, getTenantById } from "@/lib/tenant";
+import type { TenantContext } from "@/lib/tenant/types";
+import { BRAND_FIGURE_LIMITS, type BrandFigure, type FigureArticle } from "@/lib/types/brandFigure";
+import type { ProductConnection } from "@/lib/types/productConnection";
+import { figureKey, isInDate, listFigures, usableUntil, type FigureDeps } from "./store";
+import { countedLine, defaultWords, figureLine, figureNumber, ownDataNote, periodWords } from "./words";
+
+/**
+ * What a product's What we can say tab lists: the figures the brand approved, then the ones waiting
+ * for an admin, then what can't be offered yet and why. Totals only (productTotals.ts holds the
+ * floor), and a figure waiting is only ever offered: nothing here approves one.
+ *
+ * The order is how often each thing happened, most frequent first, and never changes from what
+ * people approve (figures_offered in src/lib/loops/registry.ts).
+ */
+
+/** A product's totals are kept this long, per server, so opening the tab again reads nothing. */
+const MEMO_MS = 10 * 60 * 1000;
+const MEMO_MAX = 100;
+const memo = new Map<string, { at: number; answers: TotalAnswer[] }>();
+
+/** Forget the totals kept (tests, and a number that changed since it was kept). */
+export function forgetTotals(ctx?: Pick<TenantContext, "tenantId">, connectionId?: string): void {
+  if (!ctx) return memo.clear();
+  for (const k of memo.keys()) if (k.startsWith(`${ctx.tenantId}|${connectionId ?? ""}`)) memo.delete(k);
+}
+
+/** A total as the tab shows it before anyone approves it, and as it comes back to be approved. */
+export interface FigureOffer {
+  kind: TotalAsk["kind"];
+  event: string | null;
+  step: string | null;
+  value: number;
+  part: number | null;
+  base: number | null;
+  thing: string | null;
+  from: string;
+  to: string;
+  /** The number, and the words an admin starts from. */
+  number: string;
+  words: string;
+  /** "140 clinics did “Booking made” in November 2026". */
+  line: string;
+  /** How it was counted, in one plain line. */
+  counted: string;
+  /** What an article puts in brackets after it, in the brand's language. */
+  note: string;
+}
+
+export interface ApprovedRow {
+  id: string;
+  line: string;
+  counted: string;
+  words: string;
+  period: string;
+  approvedBy: string;
+  approvedAt: string;
+  /** The last day a new article may use it, and whether that has passed. */
+  until: string;
+  tooOld: boolean;
+  /** The articles that state this figure, older months of it too. */
+  articles: FigureArticle[];
+  /** A newer month of it, waiting for its own yes. */
+  newer: FigureOffer | null;
+}
+
+export interface NotYetRow {
+  name: string;
+  tooFew: boolean;
+  why: string;
+}
+
+export interface FigureOffers {
+  product: string;
+  approved: ApprovedRow[];
+  waiting: FigureOffer[];
+  notYet: NotYetRow[];
+  /** What the product doesn't send, said once. */
+  notes: string[];
+  /** Something couldn't be read this time, so the lists may be short. */
+  failed: boolean;
+  /** How many the whole brand has approved, of the most it may. */
+  approvedCount: number;
+  max: number;
+}
+
+/** Everything the tab asks about, in the order it lists them. */
+export function asksFor(product: Pick<ProductConnection, "catalog">, observed: Record<string, { count: number }>): TotalAsk[] {
+  return [
+    ...countableEvents(product, observed).flatMap((event) => (["who", "often", "first_week"] as const).map((kind) => ({ kind, event, step: null }))),
+    ...(product.catalog?.onboardingSteps ?? []).map((s) => ({ kind: "first_week" as const, event: null, step: s.id })),
+    { kind: "signed_up", event: null, step: null },
+    { kind: "active", event: null, step: null },
+  ];
+}
+
+/** The product, when this brand has it live; null for a sandbox, a staging or a revoked one. */
+export async function liveProduct(ctx: TenantContext, connectionId: string, deps: FigureDeps = {}): Promise<ProductConnection | null> {
+  const conn = await forTenant(ctx, deps.db).productConnections.getById(connectionId);
+  return conn && liveProductConnections([conn]).length ? conn : null;
+}
+
+async function answersFor(ctx: TenantContext, product: ProductConnection, deps: FigureDeps): Promise<TotalAnswer[]> {
+  const now = deps.now?.() ?? new Date();
+  // What the Catalog names decides what is counted, so a saved Catalog counts again at once.
+  const named = createHash("sha256").update(JSON.stringify([product.name, product.catalog])).digest("hex").slice(0, 16);
+  const key = `${ctx.tenantId}|${product.id}|${named}`;
+  const kept = memo.get(key);
+  if (kept && now.getTime() - kept.at < MEMO_MS && now.getTime() >= kept.at) return kept.answers;
+  const diagnostics = await forTenant(ctx, deps.db).connectionDiagnostics.getById(product.id);
+  const totals = productTotals(ctx, product, { db: deps.db, now: () => now });
+  const answers: TotalAnswer[] = [];
+  const asks = asksFor(product, diagnostics?.observedEvents ?? {});
+  // A few at a time: the reads behind one event are shared by its three asks.
+  for (let i = 0; i < asks.length; i += 12) answers.push(...(await Promise.all(asks.slice(i, i + 12).map((a) => totals.read(a)))));
+  if (!answers.some((a) => !a.ok && a.gap === "unreadable")) {
+    if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value!);
+    memo.set(key, { at: now.getTime(), answers });
+  }
+  return answers;
+}
+
+/** The brand as an article names it, and the language its articles are written in. */
+export async function brandWords(ctx: TenantContext, deps: FigureDeps = {}): Promise<{ brand: string; language: string }> {
+  const tenant = await getTenantById(ctx.tenantId, deps.db);
+  return { brand: tenant?.tenantName?.trim() || "Our", language: writingLanguageOf(tenant) };
+}
+
+/** A total as an offer, with the brand's own words for this figure when it has approved it before. */
+export function offerOf(t: ProductTotal, brand: { brand: string; language: string }, words?: string): FigureOffer {
+  const say = words ?? defaultWords(t);
+  return {
+    kind: t.kind,
+    event: t.event,
+    step: t.step,
+    value: t.value,
+    part: t.part,
+    base: t.base,
+    thing: t.thing,
+    from: t.period.from,
+    to: t.period.to,
+    number: figureNumber(t, brand.language),
+    words: say,
+    line: figureLine(t, say),
+    counted: countedLine(t),
+    note: ownDataNote(t, { ...brand, sayPeriod: true }),
+  };
+}
+
+const nameOf = (a: Pick<NoTotal, "kind" | "label" | "event" | "step" | "productName">): string =>
+  a.kind === "signed_up" ? `People signed up to ${a.productName}` : a.kind === "active" ? `People using ${a.productName}` : a.kind === "first_week" ? `“${a.label}” in the first week` : `“${a.label}”`;
+
+const FROM_FLOOR = `YouGrow offers a figure from ${FIGURE_FLOOR}.`;
+
+/** Why a figure can't be offered yet, in plain words. Null for a reason a note says once, or that isn't the brand's to fix. */
+export function whyNot(a: NoTotal): string | null {
+  const when = a.period ? periodWords(a.period) : "";
+  switch (a.gap) {
+    case "too_few": {
+      const n = a.seen ?? 0;
+      const people = n === 1 ? "person" : "people";
+      if (a.kind === "signed_up" || a.kind === "active") return `${n ? `Only ${n} ${people} so far` : "Nobody yet"}. ${FROM_FLOOR}`;
+      if (a.seenOf === "sign_ups") return `${n ? `Only ${n} ${people} signed up` : "Nobody signed up"} in ${when}. ${FROM_FLOOR}`;
+      if (a.kind === "first_week") return `${n ? `Only ${n}` : "None"} of the people who signed up in ${when} did it in their first week. ${FROM_FLOOR}`;
+      if (a.seenOf === "events") return `${n ? `It happened only ${n === 1 ? "once" : `${n} times`}` : "It didn't happen"} in ${when}. ${FROM_FLOOR}`;
+      // The Catalog gives a plural for its own things, so one of them is said without it.
+      if (a.seenOf === "things" && a.thing) return `${n === 1 ? `Only 1 of your ${a.thing}` : `Only ${n} ${a.thing}`} in ${when}. ${FROM_FLOOR}`;
+      return `Only ${n} ${people} in ${when}. ${FROM_FLOOR}`;
+    }
+    case "not_whole":
+      return `YouGrow has nothing of it from before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
+    case "sent_late":
+      return `Most of the ones that arrived in ${when} happened in another month.`;
+    case "too_many":
+      return a.kind === "first_week" ? null : `Too many in ${when} to count the people behind them.`;
+    default:
+      return null;
+  }
+}
+
+function endOfMonth(day: string): string {
+  const d = new Date(`${day}T12:00:00Z`);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+}
+
+/** What the product doesn't send, said once however many figures wait on it. */
+function notesOf(answers: readonly TotalAnswer[], product: string): string[] {
+  const has = (test: (a: NoTotal) => boolean) => answers.some((a) => !a.ok && test(a));
+  return [
+    ...(has((a) => a.gap === "no_sign_up_date") ? [`${product} sends no sign up date, so YouGrow can't count what people do in their first week.`] : []),
+    ...(has((a) => a.gap === "no_activity_date") ? [`${product} sends no last active date, so YouGrow can't count how many people use it now.`] : []),
+    ...(has((a) => a.gap === "too_many" && a.kind === "first_week") ? [`${product} has too many people for YouGrow to count what they do in their first week.`] : []),
+  ];
+}
+
+/** The tab's lists for one live product. `nameOfMember` turns a user id into a name for the screen. */
+export async function figureOffers(ctx: TenantContext, product: ProductConnection, o: { nameOfMember: (ids: string[]) => Promise<(id: string) => string> }, deps: FigureDeps = {}): Promise<FigureOffers> {
+  const now = deps.now?.() ?? new Date();
+  const [answers, all, brand] = await Promise.all([answersFor(ctx, product, deps), listFigures(ctx, deps), brandWords(ctx, deps)]);
+  const mine = all.filter((f) => f.connectionId === product.id);
+  const approved = mine.filter((f) => f.status === "approved");
+  const nameOfUser = await o.nameOfMember(approved.map((f) => f.approvedBy));
+  const totals = new Map(answers.flatMap((a) => (a.ok ? [[figureKey({ ...a, connectionId: product.id }), a] as const] : [])));
+
+  const rows = approved.map((f): ApprovedRow => {
+    const fresh = totals.get(figureKey(f));
+    // As of a day (signed up, active) it moves daily, so a newer one is offered from the next month.
+    const isNewer = fresh && (f.kind === "signed_up" || f.kind === "active" ? fresh.period.to.slice(0, 7) > f.period.to.slice(0, 7) : fresh.period.to > f.period.to);
+    return {
+      id: f.id,
+      line: figureLine(f, f.words),
+      counted: countedLine(f),
+      words: f.words,
+      period: periodWords(f.period),
+      approvedBy: nameOfUser(f.approvedBy),
+      approvedAt: f.approvedAt,
+      until: usableUntil(f),
+      tooOld: !isInDate(f, now),
+      articles: articlesOf(mine, f),
+      newer: isNewer ? offerOf(fresh, brand, f.words) : null,
+    };
+  });
+
+  const taken = new Set(approved.map(figureKey));
+  const waiting: FigureOffer[] = [];
+  const notYet: Array<NotYetRow & { firstWeek: boolean }> = [];
+  const shortEvents = new Set<string>();
+  for (const a of answers) {
+    const key = figureKey({ ...a, connectionId: product.id });
+    if (taken.has(key)) continue;
+    if (a.ok) {
+      // Everyone did it once: how often says nothing who did it doesn't.
+      if (a.kind === "often") {
+        const who = totals.get(figureKey({ ...a, kind: "who", connectionId: product.id }));
+        if (who && who.value === a.value) continue;
+      }
+      // Words approved for an earlier month, then withdrawn, are still the brand's own words for it.
+      const before = mine.find((f) => figureKey(f) === key);
+      waiting.push(offerOf(a, brand, before?.words));
+      continue;
+    }
+    const why = whyNot(a);
+    if (!why) continue;
+    // One line an event: too few people is why each of its figures waits.
+    if (a.event && a.kind !== "first_week") {
+      if (shortEvents.has(a.event)) continue;
+      shortEvents.add(a.event);
+    }
+    notYet.push({ name: nameOf(a), tooFew: a.gap === "too_few", why, firstWeek: a.kind === "first_week" });
+  }
+
+  return {
+    product: productNameOf(product),
+    approved: rows,
+    waiting,
+    // What happened, then what people do in their first week, each most frequent first.
+    notYet: [...notYet.filter((r) => !r.firstWeek), ...notYet.filter((r) => r.firstWeek)].map(({ firstWeek: _f, ...r }) => r),
+    notes: notesOf(answers, productNameOf(product)),
+    failed: answers.some((a) => !a.ok && a.gap === "unreadable"),
+    approvedCount: all.filter((f) => isInDate(f, now)).length,
+    max: BRAND_FIGURE_LIMITS.MAX_APPROVED,
+  };
+}
+
+/** The articles that state any month of this figure, newest first, each once. */
+function articlesOf(all: readonly BrandFigure[], f: BrandFigure): FigureArticle[] {
+  const key = figureKey(f);
+  const byRef = new Map<string, FigureArticle>();
+  for (const a of all.filter((x) => figureKey(x) === key).flatMap((x) => x.articles)) {
+    const kept = byRef.get(a.ref);
+    if (!kept || a.at > kept.at) byRef.set(a.ref, a);
+  }
+  return [...byRef.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, BRAND_FIGURE_LIMITS.MAX_ARTICLES);
+}

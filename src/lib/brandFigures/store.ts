@@ -1,0 +1,128 @@
+import { createHash } from "node:crypto";
+import { liveProductConnections } from "@/lib/insights/overview";
+import type { ProductTotal, TotalAsk } from "@/lib/metrics/productTotals";
+import { forTenant } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { BRAND_FIGURE_LIMITS, BrandFigureSchema, type BrandFigure, type FigurePeriod } from "@/lib/types/brandFigure";
+
+/**
+ * The figures a brand approved (`brand_figures`, regional, through forTenant). Every number in it
+ * was counted by YouGrow (productTotals.ts) and seen by the admin who approved it. The brand comes
+ * only from ctx, and who approved or withdrew one is kept as a user id.
+ */
+
+export interface FigureDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+}
+
+const nowOf = (deps: FigureDeps) => deps.now?.() ?? new Date();
+
+/** The same figure across months: what it counts, in one product. */
+export const figureKey = (f: TotalAsk & { connectionId: string }): string => [f.connectionId, f.kind, f.event ?? "", f.step ?? ""].join("|");
+
+/** One record per figure and period, so approving the same month twice is one record. */
+export function figureId(f: TotalAsk & { connectionId: string; period: FigurePeriod }): string {
+  return `bfg_${createHash("sha256").update(`${figureKey(f)}|${f.period.from}|${f.period.to}`).digest("hex").slice(0, 32)}`;
+}
+
+/** The last day new articles may use it: 12 months after its period ended. */
+export function usableUntil(f: Pick<BrandFigure, "period">): string {
+  const d = new Date(`${f.period.to}T12:00:00Z`);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + BRAND_FIGURE_LIMITS.MONTHS_USABLE);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.toISOString().slice(0, 10);
+}
+
+/** Approved, and not too old for a new article. Whether its product is still connected is usableFigures' to check. */
+export const isInDate = (f: Pick<BrandFigure, "status" | "period">, now: Date): boolean => f.status === "approved" && now.toISOString().slice(0, 10) <= usableUntil(f);
+
+/** A stored record as figures are read; one that doesn't parse is left out, never guessed at. */
+function readable(rows: readonly unknown[]): BrandFigure[] {
+  return rows.flatMap((row) => {
+    const p = BrandFigureSchema.safeParse(row);
+    if (!p.success) console.warn("[brand-figures] a record couldn't be read", p.error.issues[0]?.path.join("."));
+    return p.success ? [p.data] : [];
+  });
+}
+
+/** Every figure the brand has approved, replaced or withdrawn ones too, newest approval first. */
+export async function listFigures(ctx: TenantContext, deps: FigureDeps = {}): Promise<BrandFigure[]> {
+  const rows = await forTenant(ctx, deps.db).brandFigures.find({ limit: BRAND_FIGURE_LIMITS.MAX_STORED });
+  return readable(rows).sort((a, b) => b.approvedAt.localeCompare(a.approvedAt) || a.id.localeCompare(b.id));
+}
+
+/** Of these, the ones a new article may state: approved, in date, and from a product still connected. */
+async function usableOf(ctx: TenantContext, figures: readonly BrandFigure[], deps: FigureDeps): Promise<BrandFigure[]> {
+  const inDate = figures.filter((f) => isInDate(f, nowOf(deps)));
+  if (!inDate.length) return [];
+  const live = new Set(liveProductConnections(await forTenant(ctx, deps.db).productConnections.find({ limit: 100 })).map((c) => c.id));
+  return inDate.filter((f) => live.has(f.connectionId));
+}
+
+/** The figures a new article may state, oldest approval first so their references stay put, at most MAX_APPROVED. */
+export async function usableFigures(ctx: TenantContext, deps: FigureDeps = {}): Promise<BrandFigure[]> {
+  const rows = await forTenant(ctx, deps.db).brandFigures.find({ where: [["status", "==", "approved"]], limit: BRAND_FIGURE_LIMITS.MAX_STORED });
+  const usable = await usableOf(ctx, readable(rows), deps);
+  return usable.sort((a, b) => a.approvedAt.localeCompare(b.approvedAt) || a.id.localeCompare(b.id)).slice(0, BRAND_FIGURE_LIMITS.MAX_APPROVED);
+}
+
+export type ApproveResult = { ok: true; figure: BrandFigure } | { ok: false; error: "too_many_figures" };
+
+/**
+ * Keep a total the admin saw, in their words. The month they approved before is replaced, not
+ * withdrawn: an article that states it is still right about its own month.
+ */
+export async function approveFigure(ctx: TenantContext, connectionId: string, total: ProductTotal, words: string, deps: FigureDeps = {}): Promise<ApproveResult> {
+  const repo = forTenant(ctx, deps.db).brandFigures;
+  const at = nowOf(deps).toISOString();
+  const key = figureKey({ ...total, connectionId });
+  const all = await listFigures(ctx, deps);
+  const others = (await usableOf(ctx, all, deps)).filter((f) => figureKey(f) !== key);
+  if (others.length >= BRAND_FIGURE_LIMITS.MAX_APPROVED) return { ok: false, error: "too_many_figures" };
+  const id = figureId({ ...total, connectionId });
+  const { ok: _ok, ...counted } = total;
+  const fields = {
+    ...counted,
+    connectionId,
+    words,
+    readAt: at,
+    status: "approved" as const,
+    approvedBy: ctx.userId ?? "",
+    approvedAt: at,
+    withdrawnBy: null,
+    withdrawnAt: null,
+    replacedBy: null,
+    updatedAt: at,
+  };
+  const { doc } = await repo.upsert(id, () => ({ ...fields, articles: [] }), () => fields);
+  for (const old of all) {
+    if (old.id !== id && old.status === "approved" && figureKey(old) === key) {
+      await repo.claim(old.id, (f) => (f.status === "approved" ? { status: "replaced", replacedBy: id, updatedAt: at } : null));
+    }
+  }
+  return { ok: true, figure: BrandFigureSchema.parse(doc) };
+}
+
+/**
+ * Take a figure back: every month of it, since the brand no longer wants to say it. New articles
+ * stop using it at once, and the ones that state it are listed on it and flagged when checked.
+ * Null when there is no such figure in this brand and product.
+ */
+export async function withdrawFigure(ctx: TenantContext, connectionId: string, id: string, deps: FigureDeps = {}): Promise<BrandFigure | null> {
+  const repo = forTenant(ctx, deps.db).brandFigures;
+  const at = nowOf(deps).toISOString();
+  const all = await listFigures(ctx, deps);
+  const named = all.find((f) => f.id === id && f.connectionId === connectionId);
+  if (!named) return null;
+  const key = figureKey(named);
+  let out: BrandFigure = named;
+  for (const f of all.filter((x) => figureKey(x) === key && x.status !== "withdrawn")) {
+    const done = await repo.claim(f.id, (cur) => (cur.status === "withdrawn" ? null : { status: "withdrawn", withdrawnBy: ctx.userId ?? "", withdrawnAt: at, updatedAt: at }));
+    if (done && f.id === id) out = BrandFigureSchema.parse(done);
+  }
+  return out;
+}

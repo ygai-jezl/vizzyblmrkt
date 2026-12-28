@@ -110,8 +110,10 @@ export interface BuilderWords {
       oldWorks: string;
       shownOnce: string;
     };
-    /** Its AI's own way in, for a builder that has one. */
+    /** Its AI's own way in, for a builder whose AI calls with a key. */
     ai?: Titled & { where: string; note: string; setUp: string; hide: string };
+    /** Its AI's own way in, for a builder whose AI signs in (Builder.signInReturn): one address to add there, and no key. */
+    signIn?: Titled & { address: string; where: string; /** In place of `where` on a copy only this computer reaches. */ local: string; steps: string };
     /** The product's Settings tab, pointing here in place of Rotate secret. */
     settings: string;
     /** Added to the question Revoke connection asks, for a builder whose apps need something done first. */

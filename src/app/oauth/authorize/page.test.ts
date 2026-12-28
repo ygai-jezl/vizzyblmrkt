@@ -103,6 +103,19 @@ describe("/oauth/authorize", () => {
     expect(((await page()) as { props: Record<string, unknown> }).props.products).toBeNull();
   });
 
+  it("names the server's address as a product's Integration guide gives it to add (Work task 85)", async () => {
+    for (const k of ["LOVABLE_CONNECT_ENABLED", "LOVABLE_MCP_ENABLED", "API_V2_ENABLED", "LIFECYCLE_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(k, "true");
+    const { builderSignIn } = await import("@/lib/connect/builders/signIn");
+    const { headers } = await import("next/headers");
+    // Where the request came to, then the address of its own that a copy sets.
+    for (const own of ["", "https://grow.example.test"]) {
+      vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", own);
+      const { address } = ((await page()) as { props: Record<string, unknown> }).props;
+      expect(address).toBe(`${own || "https://app.example.test"}/api/mcp/sites`);
+      expect(builderSignIn(await headers()).lovable).toBe(address);
+    }
+  });
+
   it("limits how often the page opens from one address, and from everyone", async () => {
     isRateLimited.mockResolvedValueOnce(true);
     const el = (await page()) as { type: unknown; props: { why: string } };

@@ -8,6 +8,7 @@ import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
+import GrowYourLovableAppHelp from "@/components/help/pages/grow-your-lovable-app";
 import type { PublicConnection } from "./api";
 import { BuilderConnection } from "./BuilderConnection";
 import { BuilderStatus } from "./BuilderStatus";
@@ -140,7 +141,7 @@ describe("Connect your Lovable app", () => {
     expect(wrong).toContain(`${C.publish.copyAgain} ${C.secret.makeNew}`);
   });
 
-  it("offers no second way in yet: Lovable's AI comes with its own switch", () => {
+  it("offers no second way in here: Lovable's AI signs in from the product's own panel", () => {
     expect(renderToStaticMarkup(createElement(BuilderWhatsNext, { builder: LOVABLE, connectionId: "con_1" }))).toBe("");
   });
 });
@@ -153,6 +154,43 @@ describe("a connected Lovable product", () => {
     expect(text(html)).toContain(P.secret.makeNew);
     expect(logos(html)).toEqual([LOVABLE.icon.light]);
     expect(text(renderToStaticMarkup(createElement(BuilderConnection, { builder: LOVABLE, connection: conn("lovable"), canEdit: false })))).not.toContain(P.secret.makeNew);
+  });
+
+  it("gives the one address Lovable's AI signs in at, only when it has one, and never for a revoked product", () => {
+    const at = "https://app.example.test/api/mcp/sites";
+    const panel = (over: { status?: PublicConnection["status"]; signInAt?: string | null; canEdit?: boolean } = {}) =>
+      renderToStaticMarkup(
+        createElement(BuilderConnection, {
+          builder: LOVABLE,
+          connection: conn("lovable", over.status ? { status: over.status } : {}),
+          canEdit: over.canEdit ?? true,
+          signInAt: over.signInAt === undefined ? at : over.signInAt,
+        }),
+      );
+    // A member may add it too: what it may do there follows their own role.
+    for (const canEdit of [true, false]) {
+      expect(text(panel({ canEdit }))).toContain(`${P.signIn.title} ${P.signIn.body} ${P.signIn.address} ${at} Copy ${P.signIn.where} ${P.signIn.steps}`);
+    }
+    // Who it can propose for, and that a person decides.
+    expect(P.signIn.body).toMatch(/If you're an admin on a plan that lets apps make changes, it can also propose .+, for you to review\.$/);
+    // Its steps, and what to ask Lovable's AI, are one press away, at a section the help page has.
+    expect(panel()).toContain('href="/help/grow-your-lovable-app#lovable-ai"');
+    const help = renderToStaticMarkup(GrowYourLovableAppHelp({ builders: { lovableAi: true } }));
+    expect(help).toContain('id="lovable-ai"');
+    // A copy that runs only on this computer is out of Lovable's reach, and says so.
+    const local = text(panel({ signInAt: "http://localhost:3002/api/mcp/sites" }));
+    expect(local).toContain(`http://localhost:3002/api/mcp/sites Copy ${P.signIn.local}`);
+    expect(local).not.toContain(P.signIn.where);
+    // Paused, the connection can still be checked and its steps proposed.
+    expect(panel({ status: "paused" })).toContain(at);
+    for (const without of [panel({ signInAt: null }), panel({ status: "revoked" })]) {
+      expect(without).not.toContain(at);
+      expect(text(without)).not.toContain(P.signIn.title);
+      expect(text(without)).toContain(P.secret.title);
+    }
+    // An address given for a builder whose AI calls with a key shows nothing.
+    const base44 = renderToStaticMarkup(createElement(BuilderConnection, { builder: BUILDERS.base44, connection: conn("base44"), canEdit: true, signInAt: at }));
+    expect(base44).not.toContain(at);
   });
 
   it("shows its logo beside its panel only when told to, so Base44's panel is as it was with only Base44 on", () => {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, H1, H2, Lead, Note, OL, P, UL } from "@/components/developers/Doc";
 import { docsOrigin } from "@/lib/developers/flags";
-import { isLovableConnectEnabled } from "@/lib/connect/flags";
+import { isLovableConnectEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
 import {
   lovableDeleteCode,
   lovableEveryoneCode,
@@ -16,7 +16,10 @@ import { LOVABLE_FILES, LOVABLE_MOVED_TITLE, LOVABLE_NEWER_PACKAGE, LOVABLE_SECR
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { SIGN_IN_RESOURCES } from "@/lib/oauth/resources";
+import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { kitFiles } from "@/lib/sites/mcp/pageKit";
+import { LOVABLE_PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { TAG_NAME } from "@/lib/types/pageTag";
 
@@ -24,7 +27,7 @@ import { TAG_NAME } from "@/lib/types/pageTag";
  * /developers/lovable (LOVABLE_CONNECT_ENABLED, Work task 85): how a Lovable app sends its users to
  * YouGrow from its own server code, on either of Lovable's stacks. The code comes from lovableCode.ts,
  * the same code the prompt for Lovable's AI gives, so the two never drift. Served and listed in llms.txt
- * only while the switch is on.
+ * only while the switch is on. With LOVABLE_MCP_ENABLED, how Lovable's AI signs in to YouGrow too.
  */
 export default function LovableDocs() {
   if (!isLovableConnectEnabled()) notFound();
@@ -265,6 +268,46 @@ export default function LovableDocs() {
               <Link href="/developers/page-components">Page components</Link>.
             </P>
           )}
+        </>
+      ) : null}
+
+      {isLovableMcpEnabled() ? (
+        <>
+          <H2 id="lovable-ai">Let Lovable&apos;s AI call YouGrow</H2>
+          <P>
+            Once the app is connected, Lovable&apos;s AI can call YouGrow itself. It signs in as you, so there&apos;s no key to copy, and it
+            never gets the app&apos;s secret. In Lovable, open <strong>Connectors</strong>, press <strong>Add custom</strong>, then choose{" "}
+            <strong>MCP server</strong>. Give it this address, keep <strong>OAuth</strong>, then press <strong>Add &amp; authorize</strong>:
+          </P>
+          <Code title="Server URL">{`${origin}${SIGN_IN_RESOURCES.sites.path}`}</Code>
+          <P>
+            YouGrow opens for you to sign in. Pick the brand, make sure <strong>{ALLOW_WORDS.products}</strong> is ticked and press{" "}
+            <strong>{ALLOW_WORDS.allow}</strong>. The AI then has these, among others:
+          </P>
+          <UL>
+            <li>
+              <C>get_connect_kit</C>: the product&apos;s key id, the name of the secret, the server code to write and the whole prompt.{" "}
+              {LOVABLE_PRODUCTS_WORDS.secret}
+            </li>
+            <li>
+              <C>check_connection</C>: whether a sign up has reached YouGrow or the latest call used a different secret, and how many people
+              the app has sent, counted to 100.
+            </li>
+            <li>
+              <C>propose_catalog</C>: the app&apos;s getting started steps and facts, for a person to review on the product&apos;s{" "}
+              <strong>Learn from repo</strong> tab. Nothing changes until they add what they keep. Then <C>get_connect_kit</C>&apos;s prompt
+              has them, for the app to send. It takes an admin who picked <strong>{ALLOW_WORDS.readWrite}</strong>.
+            </li>
+            {waitlist ? (
+              <li>
+                <C>get_page_kit</C> with <C>stack</C> set to <C>lovable</C>: the waitlist files above, with the launch&apos;s page key. It
+                takes <strong>{ALLOW_WORDS.readWrite}</strong> too.
+              </li>
+            ) : null}
+          </UL>
+          <P>
+            Every tool, its arguments and its errors are in <Link href="/developers/editor-tools#products">Tools for your editor</Link>.
+          </P>
         </>
       ) : null}
     </article>

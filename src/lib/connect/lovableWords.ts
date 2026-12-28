@@ -63,6 +63,15 @@ export const LOVABLE_WORDS = {
       oldWorks: "The old one keeps working for 24 hours.",
       shownOnce: `Copy it now: YouGrow shows it once. Replace ${LOVABLE_SECRET} in Lovable's Secrets with it, then publish.`,
     },
+    /** Lovable's AI (LOVABLE_MCP_ENABLED), which signs in to YouGrow. */
+    signIn: {
+      title: "Lovable's AI",
+      body: "It can check that your app's sign ups arrive. If you're an admin on a plan that lets apps make changes, it can also propose your app's getting started steps, for you to review.",
+      address: "Address",
+      where: "Add it in Lovable's Connectors. There's no key to copy: Lovable sends you here to sign in and press Allow.",
+      local: "Lovable reaches YouGrow over the internet, so it can't use this copy, which runs only on your computer.",
+      steps: "The steps, and what to ask it",
+    },
     settings: "This product's app secret is on its Integration guide.",
     revoke: "First ask Lovable's AI to take out the code that sends your users to YouGrow and erases them there, then publish. Without the key, no one can delete their account in your app.",
     openGuide: "Open the Integration guide",

@@ -515,6 +515,14 @@ describe("the head of every page", () => {
     expect(new Function(`return ({ ${lovableHeadCode("newer", { script: o.script })} }).head();`)()).toEqual({ scripts: [{ src: `${ORIGIN}/sites.js`, defer: true }] });
   });
 
+  it("links the brand's look, once one is picked, in either app's head", () => {
+    const css = `${ORIGIN}/looks/ten_fernhill/look.css`;
+    const newer = new Function(`return ({ ${lovableHeadCode("newer", { script: o.script, css })} }).head();`)() as unknown;
+    expect(newer).toEqual({ links: [{ rel: "stylesheet", href: css }], scripts: [{ src: o.script, defer: true }] });
+    expect(lovableHeadCode("older", { script: o.script, css })).toBe(`<link rel="stylesheet" href="${css}">\n<script src="${o.script}" defer></script>`);
+    for (const stack of ["newer", "older"] as const) expect(lovableHeadCode(stack, { script: o.script, css: null })).not.toContain("stylesheet");
+  });
+
   it("puts the tag where our check looks: in the head of the page as each stack sends it", () => {
     // What @tanstack/react-router 1.170 sends for a root route with that head().
     const newer = `<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><title>Fernhill Plants</title><meta name="${TAG_NAME}" content="${TOKEN}"/><script src="${ORIGIN}/sites.js" defer=""></script></head><body><!--$--><main><yg-waitlist page-key="ygp_fernhill"></yg-waitlist></main><!--/$--></body></html>`;

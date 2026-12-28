@@ -78,7 +78,7 @@ export function realIo(project, say = (line) => console.log(line)) {
     read(args) {
       const r = gcloudJson([...args, `--project=${project}`]);
       // A list over every region leaves out one that is down, with a warning and no failure.
-      if (r.ok && /did not respond/i.test(r.result.stderr)) return { ok: false, data: null, why: "a Google region didn't answer, so the list may not be whole. Try again later." };
+      if (r.ok && /did not respond|failed to list/i.test(r.result.stderr)) return { ok: false, data: null, why: "a Google region didn't answer, so the list may not be whole. Try again later." };
       return { ok: r.ok, data: Array.isArray(r.data) && args.includes("describe") ? r.data[0] : r.data, why: r.ok ? "" : because(r.result) };
     },
     run(args) {

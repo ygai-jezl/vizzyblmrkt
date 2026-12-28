@@ -134,6 +134,7 @@ describe("Try again", () => {
     const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
     fake.getFails = (collection, id) => collection === "page_takedowns" && fake.raw(collection, id) !== undefined;
     expect(await takeDownPage(OP, (one.ok && one.value.id) || "", deps)).toMatchObject({ ok: true, value: { state: "taken_down" } });
+    expect((await pageReportLists("https://app.example", deps)).down).toHaveLength(1);
   });
 });
 

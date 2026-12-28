@@ -75,7 +75,8 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
     };
   };
   // One that couldn't follow when its page was put back isn't down any more, whatever it says itself.
-  const still = await Promise.all(down.map((r) => getPageTakedown(r.tenantId, r.campaignId, deps.controlDb)));
+  // While that can't be read the row stays, so one failed read never hides the list.
+  const still = await Promise.all(down.map((r) => getPageTakedown(r.tenantId, r.campaignId, deps.controlDb).catch(() => true)));
   return { open: await Promise.all(open.map(row)), down: await Promise.all(down.filter((_, i) => still[i]).map(row)) };
 }
 

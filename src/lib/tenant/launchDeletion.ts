@@ -15,7 +15,7 @@ import { livePageStoreOf, type LivePageStores } from "./livePageStore";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
 import { deletePageReportsFor } from "./pageReports";
-import { liftPageTakedown } from "./pageTakedowns";
+import { getPageTakedown, liftPageTakedown } from "./pageTakedowns";
 import { eraseHistory } from "./ontologyEvents";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
@@ -184,14 +184,19 @@ export async function deleteLaunch(
     const history = await eraseHistory(ctx, { recordKey: `idea:${campaignId}` }, { db });
     if (history.events) deleted.events = history.events;
     if (history.agentActions) deleted.agentActions = history.agentActions;
-    // A take down and what visitors reported about its page (control plane), last: a deletion that
-    // fails before this leaves the page down. The take down first, since a page that is down with
-    // no report left has nothing to restore it from.
-    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
-    const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
-    if (pageReports) deleted.pageReports = pageReports;
+    // What visitors reported about its page, and a take down (control plane). A page that is down
+    // stays down, with its reports to restore it from, until its idea is gone: a deletion that fails
+    // on the way never puts it back.
+    const down = await getPageTakedown(ctx.tenantId, campaignId, db);
+    const eraseReports = async () => {
+      const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
+      if (pageReports) deleted.pageReports = pageReports;
+    };
+    if (!down) await eraseReports();
     await repo.campaigns.delete(campaignId);
     deleted.campaigns = 1;
+    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
+    if (down) await eraseReports();
     // Once more, for a page an editor saved while the rest was being deleted. A save that ends after
     // this finds the idea gone and takes itself away (src/lib/sites/built/drafts.ts).
     if (await clearLateBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;

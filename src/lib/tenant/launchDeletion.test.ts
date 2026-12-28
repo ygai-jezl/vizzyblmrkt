@@ -157,10 +157,9 @@ describe("deleteLaunch", () => {
     seedLaunch(db, "ten_A", "camp1");
     db.seed("page_reports", "prp_1", { tenantId: "ten_A", region: "us", campaignId: "camp1", reason: "scam", state: "taken_down", createdAt: "2026-12-14T01:00:00Z" });
     db.seed("page_takedowns", "ten_A~camp1", { tenantId: "ten_A", campaignId: "camp1", reason: "scam", reportId: "prp_1", takenDownAt: "2026-12-14T02:00:00Z", takenDownBy: "u1" });
-    db.getFails = (collection) => collection === "voice_themes";
-    await expect(deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink())).rejects.toThrow();
+    // Even at the last step before the idea is gone.
+    await expect(deleteLaunch(ctxAdmin, "camp1", {}, dbThatFailsDeletingFrom(db, "campaigns"), new FakeAuditSink())).rejects.toThrow(/forced delete failure/);
     expect([db.raw("campaigns", "camp1"), db.raw("page_takedowns", "ten_A~camp1"), db.raw("page_reports", "prp_1")]).toEqual([expect.anything(), expect.anything(), expect.anything()]);
-    db.getFails = undefined;
     expect((await deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink())).deleted).toMatchObject({ pageReports: 1, pageTakedowns: 1 });
   });
 

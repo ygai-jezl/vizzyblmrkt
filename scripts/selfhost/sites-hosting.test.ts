@@ -382,9 +382,12 @@ describe("the command", () => {
   });
 
   it("doesn't take a region that didn't answer for one with nothing running", () => {
-    writeFileSync(join(dir, "gcloud"), `#!/bin/sh\ncase "$*" in *backend-services*) echo 'NOT_FOUND: it was not found' >&2; exit 1;; esac\necho '[]'\necho 'WARNING: The following Cloud Run regions did not respond: europe-west1. List results may be incomplete.' >&2\n`);
-    const r = run("down", "--project", PROJECT, "--yes");
-    expect(r).toMatchObject({ code: 1, out: expect.stringContaining("Can't tell whether a pages server is running: a Google region didn't answer") });
+    const missing = `*backend-services*) echo 'NOT_FOUND: it was not found' >&2; exit 1;;`;
+    const answers = (warns: string, words: string) => writeFileSync(join(dir, "gcloud"), `#!/bin/sh\ncase "$*" in ${missing} ${warns}) echo 'WARNING: ${words}' >&2;; esac\necho '[]'\n`);
+    answers("*'run services'*", "The following Cloud Run regions did not respond: europe-west1. List results may be incomplete.");
+    expect(run("down", "--project", PROJECT, "--yes")).toMatchObject({ code: 1, out: expect.stringContaining("Can't tell whether a pages server is running: a Google region didn't answer") });
+    answers("*'artifacts repositories'*", `Failed to list repositories for project projects/${PROJECT}/locations/europe-west1`);
+    expect(run("down", "--project", PROJECT, "--yes")).toMatchObject({ code: 1, out: expect.stringContaining("Can't tell where hosting is set up: a Google region didn't answer") });
   }, 60_000);
 
   it("changes nothing until the project id is typed", () => {

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAlreadyExists, isNotFound } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
-import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
+import { ifRegionIsHere, provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
 import { allocateWorkRefs, deleteWorkRefs } from "./workRefs";
 import { organisationIdFor, organisationMembership } from "./organisations";
 import { countAgentDecision } from "@/lib/loops/decisions";
@@ -1544,7 +1544,7 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
  * task counter. Run when an empty organisation id is taken up again (Connectors 3's take up: a new
  * brand, the backfill, move-brand --to new and Move out), so the new owners start with no Work,
  * whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a take up
- * never goes ahead on silence.
+ * never goes ahead on silence. One this copy has no database in keeps nothing (ifRegionIsHere).
  */
 export async function eraseOrganisationWork(organisationId: string, by: string, stores: WorkStores = {}): Promise<WorkEraseCounts> {
   if (!organisationId || !organisationId.startsWith("org_")) invalid("organisationId");
@@ -1552,15 +1552,17 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
   const failed: Region[] = [];
   for (const region of provisionedRegions()) {
     try {
-      const store = regionStore(region, stores);
-      out.tasks += await deleteAllWhere(store, () => store.collection(WORK_TASKS), organisationId);
-      out.rows += await deleteAllWhere(store, () => store.collection(WORK_LOG), organisationId);
-      out.plans += await deleteAllWhere(store, () => store.collection(WORK_PLANS), organisationId);
-      const parts = transcriptStoreOf(stores);
-      const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId));
-      out.sessions += sessions.sessions;
-      out.sessionNotes += sessions.notes;
-      out.shipPaths += await deleteAllWhere(store, () => store.collection(WORK_SHIP_PATHS), organisationId);
+      await ifRegionIsHere(undefined, async () => {
+        const store = regionStore(region, stores);
+        out.tasks += await deleteAllWhere(store, () => store.collection(WORK_TASKS), organisationId);
+        out.rows += await deleteAllWhere(store, () => store.collection(WORK_LOG), organisationId);
+        out.plans += await deleteAllWhere(store, () => store.collection(WORK_PLANS), organisationId);
+        const parts = transcriptStoreOf(stores);
+        const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId));
+        out.sessions += sessions.sessions;
+        out.sessionNotes += sessions.notes;
+        out.shipPaths += await deleteAllWhere(store, () => store.collection(WORK_SHIP_PATHS), organisationId);
+      });
     } catch (err) {
       console.warn(`[work] erasing ${organisationId} in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
       failed.push(region);

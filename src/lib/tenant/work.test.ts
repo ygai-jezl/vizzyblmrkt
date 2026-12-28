@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
-import { failingFirestore } from "./testing/failingFirestore";
+import { failingFirestore, missingFirestore } from "./testing/failingFirestore";
 import { shapeRecordingFirestore } from "./testing/queryShape";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import {
@@ -540,6 +540,14 @@ describe("erasing an organisation's Work (an empty id taken up again)", () => {
     expect(eu.dump(WORK_TASKS)).toHaveLength(1);
     // The counter stays until every region is clear.
     expect(control.raw(WORK_REFS, ORG)).toBeDefined();
+  });
+
+  it("has nothing to erase in a region this copy never made a database in", async () => {
+    await createWorkTask(aTask(), aWrite(), stores);
+    await allocateWorkRefs(ORG, 1, control);
+    const here = { regionDb: by(missingFirestore(), us, missingFirestore()), controlDb: control };
+    expect(await eraseOrganisationWork(ORG, NINA, here)).toMatchObject({ tasks: 1, refs: true });
+    expect(us.dump(WORK_TASKS)).toEqual([]);
   });
 });
 

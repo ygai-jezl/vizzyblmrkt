@@ -56,6 +56,9 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
     const connectable = md("write-and-schedule");
     expect(connectable).toContain(SETTINGS_WORDS.countsNoMailchimp);
     expect(connectable).toContain(broadcastErrorText("mailchimp_config:not_connected"));
+    expect(connectable).toContain(broadcastErrorText("stop_catch_up:unreadable"));
+    expect(connectable).toContain(broadcastErrorText("send_unconfirmed", "newsletter"));
+    for (const line of connectable.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
     expect(connectable).toContain("[Connect Mailchimp](https://app.example.com/help/connected-accounts.md)");
     vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "");
     // The screens show the same words the page quotes.

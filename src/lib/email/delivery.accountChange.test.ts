@@ -142,7 +142,7 @@ describe("the first send after a change of account", () => {
     expect(due(db)).toBe(DUE);
   });
 
-  it("stays due when the account changes again while it runs", async () => {
+  it("waits for the next try when the account changes again, or another stop is missed, while it runs", async () => {
     const db = seeded();
     mc.fns.changeSegmentMembers.mockImplementationOnce(async () => {
       const t = db.raw("tenants", "ten_A") as Record<string, unknown>;
@@ -151,6 +151,10 @@ describe("the first send after a change of account", () => {
     });
     await processEmailJobs(ctx, 25, db);
     expect(due(db)).toBe("2026-12-28T11:00:00.000Z");
+    expect(mc.fns.sendCampaign).not.toHaveBeenCalled();
+    await processEmailJobs(ctx, 25, db);
+    expect(due(db)).toBeUndefined();
+    expect(mc.fns.sendCampaign).toHaveBeenCalledTimes(1);
   });
 
   it("sends on a fresh claim when catching up used most of this one, so two workers never send it", async () => {

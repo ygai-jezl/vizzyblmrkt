@@ -25,8 +25,9 @@ export async function catchUpStops(
   if (!due || !isConsentCheckEnabled()) return;
   const counts = await (deps.retag ?? retagBrand)(ctx, { apply: true, config, db: deps.db });
   if (counts.failed) throw new Error("stop_catch_up:unreadable");
-  // Still due when the account changed again meanwhile.
-  await changeMailchimpConfig(
+  // Still due, and nothing goes yet, when the account changed again or another stop missed Mailchimp
+  // meanwhile.
+  const done = await changeMailchimpConfig(
     ctx.tenantId,
     (now) => {
       if (now?.stopsDue !== due) return null;
@@ -35,4 +36,5 @@ export async function catchUpStops(
     },
     ...(deps.db ? [deps.db] : []),
   );
+  if (!done) throw new Error("stop_catch_up:due_again");
 }

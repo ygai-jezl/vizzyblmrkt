@@ -891,6 +891,11 @@ export default function WriteAndScheduleHelp({
                           someone sends the issue again.
                         </>,
                       ],
+                      [broadcastErrorText("stop_catch_up:unreadable"), "Mailchimp was busy or down. Send again in a few minutes. Nothing went out."],
+                      [
+                        broadcastErrorText("send_unconfirmed", "newsletter"),
+                        "This is rare: Mailchimp didn't answer the send, then the brand's account changed. With the earlier account connected, Send now either marks the issue sent or sends it.",
+                      ],
                     ]
                   : []),
                 [SETTINGS_WORDS.countsMailchimpMissing, "Ask whoever runs your YouGrow to add its Mailchimp account. Your ticks are kept."],

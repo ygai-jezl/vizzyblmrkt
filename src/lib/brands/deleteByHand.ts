@@ -1,5 +1,6 @@
 import { registrableDomain } from "@/lib/domains/registrableDomain";
 import { knownConnector } from "@/lib/connectors/registry";
+import { hasOwnMailchimpKey } from "@/lib/mailchimp/keyBox";
 import { campaignTag, weeklyTag } from "@/lib/mailchimp/sync";
 import { newsletterTag } from "@/lib/newsletter/audience";
 import { forTenant, sendingDomainHeldElsewhere, type TenantContext } from "@/lib/tenant";
@@ -28,8 +29,10 @@ export async function byHandWords(ctx: TenantContext, brand: Tenant, people: Peo
   if (sites.length) words.push(`On your reCAPTCHA key, if you have one: ${and.format(sites)}, unless another brand's site is on it.`);
 
   // With a key of its own, its people are in its own Mailchimp account, which isn't ours to touch.
-  const mailchimp = brand.mailchimpConfig;
-  if (!mailchimp?.apiKey && !mailchimp?.apiKeyEnc && !mailchimp?.requiresOwnApiKey) {
+  const ownMailchimp = hasOwnMailchimpKey(brand.mailchimpConfig);
+  if (ownMailchimp) {
+    words.push("In its own Mailchimp account, a webhook may still tell YouGrow who unsubscribes. Somebody there can delete it, in its audience's webhook settings.");
+  } else if (!brand.mailchimpConfig?.requiresOwnApiKey) {
     const ideas = (await repo.campaigns.findFields([], {})).map((idea) => idea.id).sort();
     if (ideas.length) words.push(`In the shared Mailchimp audience, if you have one: the people who are there only for this brand, and its tags. They are ${and.format([...ideas.flatMap((id) => [campaignTag(id), weeklyTag(id)]), newsletterTag(brand.id)])}.`);
   }
@@ -37,7 +40,7 @@ export async function byHandWords(ctx: TenantContext, brand: Tenant, people: Peo
   const github = brand.gitConnections?.github;
   if (github?.kind === "app") words.push(`On GitHub, the YouGrow app is still installed${github.accountLogin ? ` for ${github.accountLogin}` : ""}. Somebody there can uninstall it.`);
 
-  const connected = new Set<string>();
+  const connected = new Set<string>(ownMailchimp ? ["Mailchimp"] : []);
   for (const [provider, conn] of Object.entries(brand.gitConnections ?? {})) if (conn.kind !== "app") connected.add(SIGN_INS[provider] ?? provider);
   for (const platform of Object.keys(brand.socialConnections ?? {})) connected.add(SIGN_INS[platform] ?? platform);
   for (const conn of await repo.dataConnections.find()) if (!conn.source && conn.status === "connected") connected.add(knownConnector(conn.connectorId)?.name ?? conn.connectorId);

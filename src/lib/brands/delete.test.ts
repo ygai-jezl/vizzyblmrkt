@@ -658,11 +658,19 @@ describe("what is left to do by hand", () => {
     expect((await look()).byHand.join("\n")).not.toContain("Cloudflare");
   });
 
-  it("leaves its own Mailchimp account alone", async () => {
-    for (const own of [{ apiKeyEnc: enc }, { apiKey: "made-up" }, { requiresOwnApiKey: true }]) {
+  it("leaves the people in its own Mailchimp account alone, and says what YouGrow has there", async () => {
+    for (const own of [{ apiKeyEnc: enc }, { apiKey: "made-up", requiresOwnApiKey: true }]) {
       Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { mailchimpConfig: own });
-      expect((await look()).byHand.filter((line) => line.includes("Mailchimp"))).toEqual([]);
+      const { byHand } = await look();
+      expect(byHand.filter((line) => line.includes("Mailchimp"))).toEqual([
+        "In its own Mailchimp account, a webhook may still tell YouGrow who unsubscribes. Somebody there can delete it, in its audience's webhook settings.",
+        expect.stringMatching(/^YouGrow deletes its sign-ins and keys for [^.]*Mailchimp[^.]*, so it can't use them again\./),
+      ]);
+      words(...byHand);
     }
+    // One that must bring its own and hasn't yet has never been in the shared account.
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { mailchimpConfig: { requiresOwnApiKey: true } });
+    expect((await look()).byHand.filter((line) => line.includes("Mailchimp"))).toEqual([]);
   });
 });
 

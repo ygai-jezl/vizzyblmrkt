@@ -109,6 +109,8 @@ describe("Apps built with Lovable", () => {
     ].entries()) expect(items[i], start).toContain(start);
     expect(items).toHaveLength(6);
     expect(items[2]).toContain("If you can't tell whose old id is whose, stop there and send no one. Someone who signs up after the move has only the new id, so use that.");
+    // Their old id decides whose record is written and erased: never one the person can set.
+    expect(items[2]).toContain("Read it on the server, from a place only the server writes: a person can change their own `user_metadata`");
     // The rest of the page is for every app, and says none of it.
     expect(section("The function")).not.toMatch(/old user id|old records|another tool/);
   });

@@ -192,8 +192,9 @@ export default function LovableDocs() {
         <li>
           <strong>Their old user ids.</strong> YouGrow knows each person who moved by their old user id. Use it as their <C>id</C> in every
           call on this page, whether it sends one person, sends everyone or removes someone, or each of them would be in YouGrow twice.
-          Lovable&apos;s own import links each new account to the old id. If you can&apos;t tell whose old id is whose, stop there and send
-          no one. Someone who signs up after the move has only the new id, so use that.
+          Lovable&apos;s own import links each new account to the old id. Read it on the server, from a place only the server writes: a
+          person can change their own <C>user_metadata</C>, and could take someone else&apos;s id. If you can&apos;t tell whose old id is
+          whose, stop there and send no one. Someone who signs up after the move has only the new id, so use that.
         </li>
         <li>
           <strong>The old YouGrow code.</strong> Take out any that came with the app: this replaces it. First tell the app&apos;s owner what

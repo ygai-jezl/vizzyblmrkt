@@ -14,6 +14,8 @@ import { HOW_IT_WENT_WORDS, STRATEGY_ERRORS } from "@/components/admin/brand-kit
 import { REST_TEXT } from "@/lib/brandStrategy/monthRules";
 import { OUTCOME_WORDS } from "@/lib/metrics/outcomes";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
+import { isBrandResultEnabled } from "@/lib/results/flags";
+import { RESULT_WORDS } from "@/lib/results/words";
 import { NOT_NOW_LABEL, NOT_NOW_REASONS } from "@/lib/types/brandStrategy";
 import { isContentPlanActionsEnabled, isContentStrategyUiEnabled } from "@/lib/contentStrategy/flags";
 import {
@@ -48,7 +50,7 @@ const SHARE_LINE = OUTCOME_WORDS.missing({ kind: "search", state: "not_shared", 
 /** Not now's reasons, as the picker says them: "Not a priority, Already doing it, The numbers are wrong or Other". */
 const NOT_NOW_WORDS = `${NOT_NOW_REASONS.slice(0, -1).map((r) => NOT_NOW_LABEL[r]).join(", ")} or ${NOT_NOW_LABEL[NOT_NOW_REASONS.at(-1)!]}`;
 
-export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled(), refreshReasons = isRefreshReasonLearningEnabled() }: HelpBodyProps = {}) {
+export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled(), refreshReasons = isRefreshReasonLearningEnabled(), brandResult = isBrandResultEnabled() }: HelpBodyProps = {}) {
   // Linked from Review and Connected data whenever signals are on; at any size the questions wait here.
   // The How to drawer passes the server's switches: it can't read them itself.
   const fromSearches = connectorSignals;
@@ -252,8 +254,15 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
               or <strong>No</strong> so it isn&apos;t proposed again.
             </li>
             <li>
-              Under <strong>The quarter&apos;s goal</strong>, press <strong>Edit</strong> to say the goal and how you&apos;ll
-              know. It starts from what you told Vizzy you want first.
+              Under <strong>The quarter&apos;s goal</strong>, press <strong>Edit</strong> to say the goal
+              {brandResult ? "" : " and how you'll know"}. It starts from what you told Vizzy you want first.
+              {brandResult ? (
+                <>
+                  {" "}
+                  <strong>{RESULT_WORDS.goalKnow}</strong> is the one number you pick on Insights (
+                  <Open href="/help/see-what-moved">See what moved</Open>).
+                </>
+              ) : null}
             </li>
             <li>
               Press <strong>Approve strategy</strong>. Your focus situations get their star on Buying situations, and Next up

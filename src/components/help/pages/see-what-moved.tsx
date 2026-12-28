@@ -1,0 +1,170 @@
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isBrandStrategyUiEnabled } from "@/lib/brandStrategy/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
+import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
+import { TOO_FEW } from "@/lib/results/say";
+import { WEEKS_SHOWN } from "@/lib/results/week";
+import { RESULT_WORDS as W } from "@/lib/results/words";
+
+/**
+ * See what moved (Work task 82, BRAND_RESULT_ENABLED, src/lib/help/pages.ts): pick the one number, read
+ * its week on Insights, what counts as coming from something, a week with no number, and where else the
+ * number shows. The screens' own words come from src/lib/results/words.ts. With link tags on (`linkTags`,
+ * LINK_TAGS_ENABLED) it says to tick them, since a post is matched to a sign-up by its tag.
+ */
+export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+  // The quarter's goal is on the Strategy tab, where this copy has one.
+  const strategy = isBrandStrategyUiEnabled();
+  return (
+    <article>
+      <H1>See what moved</H1>
+      <Lead>
+        Pick the one number you want more of. Each week you see how it moved, what you sent and what came from it, so you know what to do
+        again.
+      </Lead>
+      <Meta items={["About 3 minutes", "Admins pick the number, everyone sees it", "A new week every Wednesday"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>For waitlist sign-ups, nothing: YouGrow counts them itself</li>
+            <li>
+              For payments, the tool that takes them connected on <Open href="/admin/account/connections">Settings › Connections</Open>, and
+              shared with your team and Vizzy
+            </li>
+            <li>
+              For something in your app, your app connected with its actions (
+              <Open href="/help/connect-your-product">Connect your product</Open>)
+            </li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>Your number first on Home</li>
+            <li>What brought people in, week by week</li>
+            <li>Vizzy&apos;s answer to &quot;{W.askVizzy}&quot;</li>
+          </>
+        }
+      />
+
+      <H2 id="pick">Pick your number</H2>
+      <Steps>
+        <li>
+          Open <Open href="/admin/analytics">Insights › Overview</Open>. At the top it asks <strong>{W.pickTitle}</strong>
+        </li>
+        <li>
+          Choose <strong>{W.signups}</strong>, <strong>{W.payments}</strong> or <strong>{W.app}</strong>. For your app, say which action
+          counts, such as a booking or a first order.
+        </li>
+        <li>Look at what it came to last week, beside it. If you see a number there, YouGrow can count it.</li>
+        {linkTags ? (
+          <li>
+            Tick <strong>{LINK_TAGS_WORDS.toggle}</strong>. The tag on a link is how YouGrow matches a sign-up to a post (
+            <Open href="/help/write-and-schedule#link-tags">which links get one</Open>).
+          </li>
+        ) : null}
+        <li>
+          Press <strong>{W.use}</strong>.
+        </li>
+      </Steps>
+      <P>
+        A choice that can&apos;t be counted yet has a link that says what to do: <strong>{W.connect}</strong>, <strong>{W.share}</strong>,{" "}
+        <strong>{W.fix}</strong> or <strong>{W.setUp}</strong>. One you don&apos;t see isn&apos;t offered on your copy of YouGrow.
+      </P>
+      <P>
+        To pick another, an admin presses <strong>{W.change}</strong>. YouGrow counts the newest week it can for it, usually within the hour.
+        The number you had keeps its weeks, so they are there if you go back to it.
+      </P>
+
+      <H2 id="week">Read the week</H2>
+      <P>
+        A week runs from Monday to Sunday in your brand&apos;s time zone, or UTC while it has none. It shows from the Wednesday after, once
+        your tools have finished counting Sunday.
+      </P>
+      <UL>
+        <li>
+          <strong>Your number</strong>, and how far it is from the week before. People you removed from your waitlist aren&apos;t in it.
+        </li>
+        <li>
+          <strong>The last {WEEKS_SHOWN} weeks</strong>, a bar for each. Point at a bar to see its number, or press{" "}
+          <strong>{W.showTable}</strong>.
+        </li>
+        <li>
+          <strong>{W.wentOut}</strong>: LinkedIn and X posts, newsletters, broadcasts, articles that went live and journey emails, with how
+          many came from each. Something you sent earlier is there too if it brought someone that week.
+        </li>
+        <li>
+          <strong>{W.rest}</strong>: everyone else. {W.restWhy}.
+        </li>
+      </UL>
+      <P>A post you put up by hand isn&apos;t listed, because YouGrow can&apos;t see that it went out.</P>
+
+      <H2 id="traced">What counts as coming from it</H2>
+      <UL>
+        <li>
+          <strong>{W.signups}</strong>: someone opened a tagged link in it, or read the article, and signed up on that visit.
+        </li>
+        <li>
+          <strong>{W.app}</strong>: someone clicked a link in a journey email and did it within a day. Your app can&apos;t say which post or
+          newsletter brought them, so those have no count.
+        </li>
+        <li>
+          <strong>{W.payments}</strong>: none can be matched. A payments tool doesn&apos;t say what brought a payment.
+        </li>
+      </UL>
+      <P>
+        The real figure is often higher. Someone who comes back on their own a week later isn&apos;t in it, and for each email YouGrow keeps
+        only a person&apos;s first click. Newsletters usually show no count for sign-ups, because the people who read them have already
+        joined.
+      </P>
+      <P>
+        When fewer than {TOO_FEW} came from everything together, the card says <strong>{W.tooFew}</strong> Two people more or less can be
+        luck.
+      </P>
+
+      <H2 id="no-number">When a week has no number</H2>
+      <P>
+        If a tool can&apos;t be read, the week waits a day and is tried again, twice at most. Then it is kept as{" "}
+        <strong>{W.noNumber}</strong>, with the tool, the reason and <strong>{W.checkTool}</strong> to go and look. It is never shown as 0.
+        Put the tool right and the next week is counted. The one that was missed stays empty.
+      </P>
+      <P>
+        If you disconnect a payments tool, the weeks counted from it are deleted with everything else YouGrow kept from it.
+      </P>
+
+      <H2 id="elsewhere">Where else you see it</H2>
+      <UL>
+        <li>
+          <Open href="/admin">Home</Open> shows it first, with how it changed. Press it to open the week.
+        </li>
+        {strategy ? (
+          <li>
+            The quarter&apos;s goal, on the Strategy tab of <Open href="/admin/brand-kit/map">Brand › Brand map</Open>, shows it as{" "}
+            <strong>{W.goalKnow}</strong>, so there is one number and not two.
+          </li>
+        ) : null}
+        <li>
+          Vizzy reads the same weeks. Ask &quot;{W.askVizzy}&quot; or press <strong>{W.ask}</strong> under the week. The weeks hold counts
+          and titles, never who anyone is.
+        </li>
+      </UL>
+
+      <H2 id="messages">If you see a message</H2>
+      <Messages
+        rows={[
+          [W.notCounted, <>You can still pick it. The week is counted again on its own.</>],
+          [W.notChecked, <>Reload the page. The other choices still work.</>],
+          [W.notOffered, <>The tool or the action was changed while you were choosing. Reload the page and pick again.</>],
+          [W.member, <>Ask an admin of your brand to pick or change it.</>],
+          [W.capped, <>Your number is right. Some of what went out, or what came from it, may not be listed.</>],
+          [W.unread, <>If it keeps happening, whoever runs your YouGrow can look at the logs.</>],
+        ]}
+      />
+
+      <NextPage slug="see-what-moved" ideaWords={ideaWords} />
+    </article>
+  );
+}

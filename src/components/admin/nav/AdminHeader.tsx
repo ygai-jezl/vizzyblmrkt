@@ -16,7 +16,8 @@ import { ThemeSwitch } from "./ThemeSwitch";
  * `people` (isPeopleNameEnabled(), from the server) names the Audience area People in the crumbs
  * and opens its How to on /help/your-audience. `ideas` (isIdeaWordsEnabled(), from the server)
  * calls launches ideas in the crumbs. `organisation: "brands"` (from the server: the join on,
- * sharing off) opens Settings › Organisation's How to on Brands in your organisation.
+ * sharing off) opens Settings › Organisation's How to on Brands in your organisation. `brandResult`
+ * (isBrandResultEnabled(), from the server) opens Insights › Overview's on See what moved.
  */
 export function AdminHeader({
   names,
@@ -24,6 +25,7 @@ export function AdminHeader({
   ideas = false,
   watch = false,
   organisation,
+  brandResult = false,
 }: {
   names: CrumbNames;
   people?: boolean;
@@ -31,6 +33,7 @@ export function AdminHeader({
   /** Publishers are on (isPublishersEnabled(), from the server): Brand › Who we watch. */
   watch?: boolean;
   organisation?: "brands";
+  brandResult?: boolean;
 }) {
   const pathname = usePathname() ?? "/admin";
   const crumbs = breadcrumbsFor(pathname, names, {
@@ -41,7 +44,7 @@ export function AdminHeader({
     ideas,
     watch,
   });
-  const howTo = helpFor(pathname, { people, organisation });
+  const howTo = helpFor(pathname, { people, organisation, brandResult });
   return (
     <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-4 border-b border-shell-line bg-shell-side px-6">
       <nav aria-label="Breadcrumb" className="min-w-0 flex-1">

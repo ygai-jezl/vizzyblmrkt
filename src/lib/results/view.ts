@@ -5,7 +5,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import type { WeekMissing } from "./count";
-import { readyOn, readyWeek, weekOf, weeksTo, zoneOf } from "./week";
+import { readyOn, readyWeek, weekOf, WEEKS_SHOWN, weeksTo, zoneOf } from "./week";
 
 /**
  * A brand's weeks as they are shown (BRAND_RESULT_ENABLED): read here once for the card on Insights,
@@ -30,9 +30,6 @@ export type NextWeek =
   | { state: "counting"; from: string; to: string }
   /** Its tool couldn't be read, and is looked at again on a day. */
   | { state: "waiting"; from: string; to: string; missing: WeekMissing; again: string };
-
-/** How many weeks a card looks back over. Older ones are kept. */
-export const WEEKS_SHOWN = 12;
 
 type Brand = { createdAt: string; timeZone?: string | null; resultPick?: ResultPick };
 

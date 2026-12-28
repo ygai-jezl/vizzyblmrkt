@@ -46,6 +46,9 @@ export function lastWeek(now: Date, timeZone: string): ResultWeek {
   return weekOf(isoWeekOf(addDays(todayIn(now, timeZone), -7)), timeZone);
 }
 
+/** How many weeks a card looks back over. Older ones are kept. */
+export const WEEKS_SHOWN = 12;
+
 /** This many weeks up to one, oldest first, as ISO weeks. */
 export function weeksTo(week: string, count: number): string[] {
   const monday = mondayOfWeek(week);

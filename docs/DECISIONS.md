@@ -4,6 +4,31 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0062 · One number, one week: a brand picks one number, and each week keeps how it moved beside what went out (2026-12-28)
+
+**Context.** A founder with little time can't tell which of the things they do brings people in. Insights shows many counts and none of them says what was sent that week. The quarter's goal takes any words for how they'll know, and nothing ever counts them. Work task 82.
+
+**Decision.**
+- A brand picks one number, on Insights, and it is kept on the brand (`resultPick`). Only what YouGrow can count can be picked: waitlist sign-ups, payments from a connected tool, or something the brand's own app reports. Nobody types a figure in, so there is nothing to keep up to date.
+- A week runs from Monday to Sunday in the brand's time zone and is counted from the Wednesday after, when a tool that needs a day to finish Sunday has had it. A job that already runs does the counting, for 3 brands at a time.
+- Each week is counted once and kept, with what went out and what came from each (`result_weeks`, written only by `src/lib/tenant/resultWeeks.ts`). A kept week never changes, so what somebody read on Wednesday is what they read in June. A new pick starts weeks of its own and leaves the old ones as they were.
+- A number that can't be read is never a 0. When a tool doesn't answer, the week waits a day, twice at most, then is kept with no number and names the tool. When it is YouGrow's own records that couldn't be read, the week isn't kept yet, it looks again in an hour and no tool is blamed.
+- Only what can be seen to come from something is counted for it. A sign-up counts for the post or email whose tag its link carried, or the article it was made on, on that visit. Something in an app counts for a journey email when the same person clicked in it within the day before. A payment is never put down to anything, because the tool doesn't say how the person got there. What can't be traced is shown as a number too, so the parts always add up.
+- That makes it a low count, on purpose. Everybody in a journey gets its emails, so a wider window would credit an email with what they would have done anyway.
+- With fewer than 5 traced, the card says it is too few to judge by. It is a fixed rule and never learns (`result_too_few`).
+- No model is called. The card, Home and Vizzy read the kept weeks through one function (`src/lib/results/view.ts`), so all three say the same, and Vizzy gets what each number means with it.
+- Once a brand has a number it is also how they'll know on the quarter's goal, for everything that reads the goal. What somebody had typed there stays on the record.
+- Disconnect deletes the weeks counted from that tool, as it promises for everything else it gave.
+- One switch, `BRAND_RESULT_ENABLED`, which includes the Insights page the number is picked on.
+
+**Why not several numbers.** Insights has them. One is what makes the week readable, and it asks a founder to say what matters this quarter.
+
+**Why not have a model say what worked.** In most small brands fewer than 5 things a week can be traced. No model can tell more from that than a person can, and nobody could check its answer. Vizzy suggests what to do next, from the same counts and with the same warning.
+
+**Consequences.** A week the job missed altogether, because the copy was down from one Wednesday to the next, is not filled in later. The first week a brand sees is the last one that is ready, and older ones only fill up from there. Something in an app is counted each time it happens and traced once for each person, so the two can differ for people who do it often. A shop or a studio that takes orders on another site can't pick those yet: the next kind is an action by name from Google Analytics. A new kind needs a way to count a week and a way to trace it, and changes nothing on the card.
+
+---
+
 ## ADR-0060 · What came of a fixed rule is kept before it is lost, and only an admin moves one (2026-12-30)
 
 **Context.** YouGrow has fixed numbers all through it: a search is rising at 50 impressions, an old figure makes an article due at once, an investor is quiet after 14 days. Work task 53 asked for results to move them. Most of those rules have none to learn from. Search Console's daily rows go after 90 days and nothing added them up, a review said what a person did and not why the article had come up, and an email's record didn't say which insight it carried. Four faults also taught the wrong thing: an article marked checked came up again the next day for the same reason, a failed read was stored as a result, a refresh was judged beside articles that had only just gone live, and its 28 days began when someone pressed Apply and not when the live page changed.

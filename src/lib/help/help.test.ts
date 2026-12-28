@@ -580,6 +580,8 @@ describe("the help pages", () => {
       // SITES_MORE_EDITORS_ENABLED is on, so the two are never listed together:
       // build-in-your-editor.test.ts checks its listing with the switch on.
       if (p.slug === "build-in-your-editor") continue;
+      // See what moved needs the Insights page, whose nav switches stay off here: brandResultSwitch.test.ts checks its listing.
+      if (p.slug === "see-what-moved") continue;
       expect(index).toContain(`https://app.example.com${p.path}.md`);
     }
   });

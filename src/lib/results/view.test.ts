@@ -4,8 +4,8 @@ import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { BOOKINGS, CLUB, KILN, OTHER, seedApp } from "./testing/kiln";
-import { readResultView, WEEKS_SHOWN } from "./view";
-import { weekOf, weeksTo } from "./week";
+import { readResultView } from "./view";
+import { weekOf, WEEKS_SHOWN, weeksTo } from "./week";
 
 const at = "2026-10-05T09:00:00.000Z";
 const SIGNUPS: ResultPick = { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", at };

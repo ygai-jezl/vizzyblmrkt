@@ -37,6 +37,7 @@ const HELD_NOWHERE: Record<string, string> = {
   find_order: "A search's firms are shown and never kept: only the firms an admin adds are, as companies.",
   find_suggest: "Whether the line shows is worked out each time the board opens; only an admin's Not for us is kept, on the brand.",
   idea_audience: "It is read from the brand map each time something is written for an idea, and never kept on the idea.",
+  result_too_few: "The card and Vizzy's answer work it out each time from the count the week keeps, and keep none of it.",
 };
 
 /**

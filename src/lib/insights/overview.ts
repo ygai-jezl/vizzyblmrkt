@@ -11,7 +11,7 @@ import { loadFunnel, type Funnel } from "@/lib/invites/funnel";
 import { isLinkCode } from "@/lib/linkTags/code";
 import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import { memo } from "./cache";
-import { bqSourceCaseSql, classifySignupSource, CONTENT_SOURCES, SOURCE_LABEL, type SourceClass } from "./sources";
+import { bqSourceCaseSql, classifySignupSource, CONTENT_SOURCES, SOURCE_LABEL, sourceLabel, type SourceClass } from "./sources";
 import { insightsTiles } from "./tiles";
 import { emailNames } from "./names";
 
@@ -127,7 +127,7 @@ function sourceRows(counts: Map<string, number>): SourceRow[] {
     .filter(([key]) => key in SOURCE_LABEL)
     .map(([key, count]) => ({
       key: key as SourceClass,
-      label: SOURCE_LABEL[key as SourceClass],
+      label: sourceLabel(key as SourceClass, isLinkTagsEnabled()),
       count,
       content: CONTENT_SOURCES.has(key as SourceClass),
     }))

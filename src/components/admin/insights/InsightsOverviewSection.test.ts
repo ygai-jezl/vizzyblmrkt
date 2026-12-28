@@ -73,7 +73,7 @@ describe("Content that brings signups, with LINK_TAGS_ENABLED on", () => {
     expect(html).toContain(W.toggle);
     expect(html).toContain(W.what);
     expect(html).not.toContain("utm_campaign");
-    expect(html).toContain("no signups from a tagged link in the last 30 days.");
+    expect(html).toContain("no signups from a tagged post or email in the last 30 days.");
     expect(box(html)).not.toContain("checked");
     expect(box(html)).not.toContain("disabled");
     expect(h.getTenantById).toHaveBeenCalledWith("ten_A");

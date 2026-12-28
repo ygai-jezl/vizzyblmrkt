@@ -235,7 +235,15 @@ interface RenderState {
 }
 
 /** What puts the tags on (src/lib/linkTags/tag.ts, server only, so just its type is read here). */
-type LinkTags = Pick<LinkTagger, "html">;
+export interface LinkTags extends Pick<LinkTagger, "html"> {
+  /** A step's address: tagged when it is the same for everyone, as it is when the app sent it for this person. */
+  step(address: string): string;
+}
+
+/** A step with its address as it goes out. */
+function stepOut<T extends { url: string | null }>(step: T, links: LinkTags | null): T {
+  return links && step.url ? { ...step, url: links.step(step.url) } : step;
+}
 
 function renderTokens(
   template: string,
@@ -245,14 +253,16 @@ function renderTokens(
   st: RenderState,
 ): string {
   const missing = st.missing;
-  const tagged = (html: string) => st.links?.html(html) ?? html;
   return template.replace(TOKEN_RE, (_m, key: string, fallback?: string) => {
     if (key.startsWith("block.")) {
       if (mode === "text") return "";
-      if (key === "block.checklist") return tagged(checklistBlock(v.checklist, st.emailStyle));
-      if (key === "block.next_step") return tagged(nextStepBlock(v.nextStep, letter, st.emailStyle));
+      if (key === "block.checklist") return checklistBlock(v.checklist.map((s) => stepOut(s, st.links)), st.emailStyle);
+      if (key === "block.next_step") return nextStepBlock(v.nextStep && stepOut(v.nextStep, st.links), letter, st.emailStyle);
       if (key === "block.entities") return entitiesBlock(v.entities, letter, st.emailStyle, st.language);
-      if (key === "block.whats_new") return tagged(whatsNewBlock(v.whatsNew, letter, st.emailStyle));
+      if (key === "block.whats_new") {
+        const section = whatsNewBlock(v.whatsNew, letter, st.emailStyle);
+        return st.links?.html(section) ?? section;
+      }
       if (key === "block.insight") {
         if (v.insight) st.insightUsed = true;
         return insightBlock(v.insight, letter, st.emailStyle);
@@ -272,11 +282,16 @@ function renderTokens(
 /** Written against one of these, a token is part of a longer address: one that holds a token isn't tagged. */
 const IN_AN_ADDRESS_RE = /[\w\-+/=?&%#@~$]/;
 
-/** `{{next_step.url}}` filled in ahead of the rest, so the tags read it in its place as the address it is. */
-function fillNextStepUrl(template: string, v: RenderValues): string {
+/**
+ * `{{next_step.url}}` filled in ahead of the rest, so the tags read it in its place as the address it
+ * is. One the app sent for this person waits for the pass that fills in their values, after the tags.
+ */
+function fillNextStepUrl(template: string, v: RenderValues, links: LinkTags): string {
   return template.replace(TOKEN_RE, (token, key: string, fallback: string | undefined, at: number) => {
     if (key !== "next_step.url" || [template[at - 1], template[at + token.length]].some((c) => c && IN_AN_ADDRESS_RE.test(c))) return token;
-    const value = valueFor(key, v) ?? fallback?.trim();
+    const url = valueFor(key, v);
+    if (url !== undefined && links.step(url) === url) return token;
+    const value = url ?? fallback?.trim();
     // None is left for the pass that reports it, and one that holds a token is never filled in twice.
     return value === undefined || value.includes("{{") ? token : escapeHtml(value);
   });
@@ -334,7 +349,7 @@ export function renderLifecycleEmail(input: {
   let inner = looksHtml(source) ? source : paragraphize(escapeHtml(source));
   inner = inner.replace(/<p>\s*(\{\{\s*block\.[a-z_]+\s*\}\})\s*<\/p>/g, "$1");
   // Before the footer goes in and before a person's own values do, so neither is ever tagged.
-  if (links) inner = links.html(fillNextStepUrl(inner, values));
+  if (links) inner = links.html(fillNextStepUrl(inner, values, links));
   if (!hasFooter(inner)) inner += renderFooter(null, { withAddress: Boolean(values.footer.postalAddress), style, words: language?.footer });
 
   const body =

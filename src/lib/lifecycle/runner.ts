@@ -657,6 +657,10 @@ async function deliver(
     nextStep?.url,
     whatsNew?.markdown,
   ]);
+  // A step's address in the product's catalog is the same for everyone. One only its app sent could
+  // be made for this person (a link that signs them in), so it goes out exactly as it came.
+  const everyones = new Set(connection.catalog.onboardingSteps.map((step) => step.url));
+  const linkTags = tagger ? { html: tagger.html, step: (url: string) => (everyones.has(url) ? tagger.address(url) : url) } : null;
   const renderWith = (
     insight: ProductContext["insights"][number] | null,
     aiLine: string | null,
@@ -669,7 +673,7 @@ async function deliver(
       shadowFor: mode === "shadow" ? user.email : null,
       style,
       language: v.language,
-      links: tagger,
+      links: linkTags,
     });
 
   const standardInsight = pickInsight(context, usedInsightIds, nextStep?.id ?? null);

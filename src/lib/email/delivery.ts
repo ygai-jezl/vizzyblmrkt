@@ -508,12 +508,13 @@ async function processBroadcastJob(
     // tag is made (empty) when nobody carries it yet, and a lookup that fails throws so the job
     // retries: a broadcast never goes without the exclusion while the check is on.
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
-    const tag = await tagNewsletter(ctx, tenant, b, db);
+    const tags = await newsletterTags(ctx, tenant, b, db);
     const compiled = compileBroadcast(
-      { subject: b.subject, body: tag.body, heroImageUrl: b.heroImageUrl ?? null },
+      { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,
       broadcastFooterValues(tenant, campaign),
       resolveEmailStyle(tenant),
+      tags.put,
     );
     // Tenant/campaign sender identity overrides the env defaults. NOTE: a
     // MailChimp Marketing campaign can only override the display name + reply-to;
@@ -534,7 +535,7 @@ async function processBroadcastJob(
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     }
     mcId = created.data.id;
-    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, ...tag.record }, tag.drop);
+    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, ...tags.record() }, tags.drop());
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -581,17 +582,30 @@ async function stopExclusion(ctx: TenantContext, cfg: ResolvedMailchimpConfig): 
 }
 
 /**
- * A newsletter's body with the links to the brand's own pages tagged (LINK_TAGS_ENABLED and the
- * brand's tick), and the code to keep when one was. Off = its body as it is. Tagged before the merge
- * tags and the footer go in, so Mailchimp's unsubscribe, preferences and view in browser links are
- * never touched. `drop`: one made again with no link tagged (the box unticked since the last try)
- * loses the old code, which isn't in it.
+ * What tags the links to the brand's own pages in a newsletter (LINK_TAGS_ENABLED and the brand's
+ * tick), and the code to keep once it has tagged one. Off = nothing to put on. The compiler uses it
+ * before the footer goes in, so Mailchimp's unsubscribe, preferences and view in browser links are
+ * never touched. `drop`: a newsletter made again with no link tagged (the box unticked since the last
+ * try) loses the old code, which isn't in it.
  */
-async function tagNewsletter(ctx: TenantContext, tenant: Tenant | null, b: Broadcast, db?: FirestoreLike): Promise<{ body: string; record: Pick<Broadcast, "linkTag">; drop: { remove?: Array<"linkTag"> } }> {
+async function newsletterTags(
+  ctx: TenantContext,
+  tenant: Tenant | null,
+  b: Broadcast,
+  db?: FirestoreLike,
+): Promise<{ put?: (html: string) => string; record: () => Pick<Broadcast, "linkTag">; drop: () => { remove?: Array<"linkTag"> } }> {
   const tagger = await linkTagging(ctx, tenant, db)?.tagger({ kind: "newsletter", id: b.id, title: b.subject }, [b.body]);
-  const body = tagger?.body(b.body) ?? b.body;
-  const tagged = tagger && body !== b.body;
-  return { body, record: tagged ? { linkTag: tagger.code } : {}, drop: b.linkTag && !tagged ? { remove: ["linkTag"] } : {} };
+  let used = false;
+  const put = (html: string) => {
+    const tagged = tagger!.html(html);
+    used ||= tagged !== html;
+    return tagged;
+  };
+  return {
+    ...(tagger ? { put } : {}),
+    record: () => (tagger && used ? { linkTag: tagger.code } : {}),
+    drop: () => (b.linkTag && !used ? { remove: ["linkTag"] } : {}),
+  };
 }
 
 /** Send a broadcast's Mailchimp campaign once, and mark it sent. */
@@ -648,12 +662,13 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
     const audience = await syncNewsletterTag(cfg.config, ctx.tenantId, lists);
     if (!audience.ok) throw new Error(audience.reason === "unreadable" ? "newsletter_audience:unreadable" : `newsletter_${audience.reason}`);
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
-    const tag = await tagNewsletter(ctx, tenant, b, db);
+    const tags = await newsletterTags(ctx, tenant, b, db);
     const compiled = compileBroadcast(
-      { subject: b.subject, body: tag.body, heroImageUrl: b.heroImageUrl ?? null },
+      { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       { waitlistName: ws.name, productName: ws.name },
       broadcastFooterValues(tenant, null),
       resolveEmailStyle(tenant),
+      tags.put,
     );
     const sender = resolveSender(tenant, null);
     const created = await createCampaign(cfg.config, {
@@ -666,7 +681,7 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
     });
     if (!created.ok || !created.data?.id) throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     mcId = created.data.id;
-    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists, ...tag.record }, tag.drop);
+    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists, ...tags.record() }, tags.drop());
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }

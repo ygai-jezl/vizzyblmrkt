@@ -20,6 +20,7 @@ import {
   testContext,
   testWebhook,
 } from "./adminApi";
+import { isAllowedLink } from "./links";
 
 const ctxA: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", email: "jez@yougrow.test", userId: "usr_1" };
 const ctxB: TenantContext = { tenantId: "ten_B", region: "us", source: "idtoken", role: "admin", email: "b@other.test" };
@@ -156,6 +157,17 @@ describe("connections admin API", () => {
       connection: { contextEndpoint: { timeoutMs: 5000 }, linkDomains: ["acme.co.uk"] },
     });
     expect((await patchConnection(ctxA, connection.id, { secretEnc: null }, db)).status).toBe(400);
+  });
+
+  it("keeps an app's own part of a builder's domain, and allows the same links as before", async () => {
+    const db = new FakeFirestore();
+    const { connection } = await create(db, "custom");
+    const saved = await patchConnection(ctxA, connection.id, { linkDomains: ["https://www.kiln-app.base44.app/book", "Kiln.Teachable.com", "base44.app"] }, db);
+    const { linkDomains } = (saved.body as { connection: { linkDomains: string[] } }).connection;
+    expect(linkDomains).toEqual(["kiln-app.base44.app", "kiln.teachable.com", "base44.app"]);
+    // As when only base44.app was kept: what a link may point at is read from the site of either.
+    for (const url of ["https://kiln-app.base44.app/x", "https://eu.kiln-app.base44.app/x", "https://school.teachable.com/x"]) expect(isAllowedLink(url, linkDomains), url).toBe(true);
+    expect(isAllowedLink("https://elsewhere.example/x", linkDomains)).toBe(false);
   });
 
   it("keeps a sandbox's endpoints fixed", async () => {

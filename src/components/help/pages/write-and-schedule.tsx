@@ -17,6 +17,7 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { LINKEDIN_MAX_CHARS } from "@/lib/distribute/preview/linkedin";
 import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
+import { isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -898,13 +899,22 @@ export default function WriteAndScheduleHelp({
               {isSiteSignupsEnabled() ? " A form you built yourself with a site key can't send the tag yet, so its sign-ups have no name either." : ""}
             </li>
             <li>
-              Only links to your own pages get a tag: your website, your YouGrow page and the apps you connected. Your website is
-              the <strong>Primary domain</strong> in <Open href="/admin/account">Settings › Sending</Open>. A shortened link gets
-              none, and nor does your page on a site that many businesses share, such as Etsy.
+              Only links to your own pages get a tag: your website, your YouGrow page
+              {isSitesTagVerifyEnabled() ? ", the page addresses you connected" : ""} and your connected apps. Your website is the{" "}
+              <strong>Primary domain</strong> in <Open href="/admin/account">Settings › Sending</Open>.
+            </li>
+            <li>
+              A connected app counts by the <strong>Allowed link domains</strong> on its <strong>Settings</strong> tab, in{" "}
+              <Open href="/admin/products">Products</Open>. If it lives on a builder&apos;s address, give the whole of it, such as
+              yourapp.base44.app.
+            </li>
+            <li>
+              A shortened link gets no tag, and nor does a link to a file, such as a PDF. The same goes for your page on a site we
+              know many businesses share, such as Etsy.
             </li>
             <li>
               A link that already has a tag keeps it. Unsubscribe links, invites and other links made for one person are left
-              alone.
+              alone. So is a link with a long code after its question mark, because changing it could stop it opening.
             </li>
             <li>
               A tag holds the name of the draft a post came from, an email&apos;s subject or a journey&apos;s name. Anyone who
@@ -968,7 +978,10 @@ export default function WriteAndScheduleHelp({
           ["Give this workflow a name.", "Type a Workflow name on the Strategy step."],
           ...(linkTags
             ? ([
-                [LINK_TAGS_WORDS.gone, "People signed up from something that was deleted in YouGrow after it went out. Their sign-ups still count."],
+                [
+                  LINK_TAGS_WORDS.noMatch,
+                  "The post or email was probably deleted here after it went out, or somebody typed the tag themselves. The sign-ups still count.",
+                ],
                 [LINK_TAGS_WORDS.unnamed, "The number is right. Reload the page to see the name."],
                 [LINK_TAGS_WORDS.unread, "Nothing changed. The box to tag your links is back once the page can read it."],
               ] as Array<[string, string]>)

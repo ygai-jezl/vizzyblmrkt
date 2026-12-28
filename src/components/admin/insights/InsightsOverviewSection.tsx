@@ -72,7 +72,7 @@ export async function InsightsOverviewSection() {
               ))
             ) : tagging ? (
               <span className="text-neutral-500">
-                {o.sources.basis === "none" ? "not available right now." : "no signups from a tagged link in the last 30 days."}
+                {o.sources.basis === "none" ? "not available right now." : "no signups from a tagged post or email in the last 30 days."}
               </span>
             ) : (
               <span className="text-neutral-500">

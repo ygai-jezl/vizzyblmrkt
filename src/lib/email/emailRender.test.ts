@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   renderEmailLayout,
   sanitizeEmailHtml,
@@ -66,6 +66,7 @@ describe("isSafeHref", () => {
 });
 
 describe("htmlToText", () => {
+  afterEach(() => vi.unstubAllEnvs());
   const page = "https://harbourkiln.example/classes";
   const tag = "?utm_source=email&utm_medium=email&utm_campaign=first-visit&utm_content=yg-0123abcd";
   const link = (href: string, words: string) => htmlToText(`<p>Book at <a href="${href.replaceAll("&", "&amp;")}" target="_blank">${words}</a>.</p>`);
@@ -76,9 +77,12 @@ describe("htmlToText", () => {
     expect(link(`${page}?utm_source=poster`, page)).toBe(`Book at ${page} (${page}?utm_source=poster).`);
   });
 
-  it("prints an address once when all that was added to it is YouGrow's tag (LINK_TAGS_ENABLED)", () => {
+  it("prints an address once when all that was added to it is YouGrow's tag, with LINK_TAGS_ENABLED on", () => {
+    vi.stubEnv("LINK_TAGS_ENABLED", "true");
     expect(link(`${page}${tag}`, page)).toBe(`Book at ${page}${tag}.`);
     expect(link(`${page}${tag}`, "our site")).toBe(`Book at our site (${page}${tag}).`);
+    vi.stubEnv("LINK_TAGS_ENABLED", "");
+    expect(link(`${page}${tag}`, page)).toBe(`Book at ${page} (${page}${tag}).`);
   });
 });
 

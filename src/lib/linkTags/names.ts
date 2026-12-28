@@ -17,8 +17,9 @@ import { LINK_TAGS_WORDS as W } from "./words";
  * journey's email keeps its code (`linkTag`). A journey's email keeps none, so its code is made
  * again from the journey and the step, which is all there is in it. Nothing is stored for this.
  *
- * A tag somebody else made is shown as it is. One of ours that names nothing here any more says it
- * was deleted, but only when everything could be read.
+ * A tag somebody else made is shown as it is. One that reads as ours and names nothing here says so,
+ * but only when everything could be read: what it named was deleted, or was another brand's on a site
+ * two brands share, or somebody typed it.
  */
 
 /** Most values in one Firestore `in`. */
@@ -42,7 +43,7 @@ export async function nameLinkCodes(ctx: TenantContext, rows: CountRow[], db?: F
   } catch (err) {
     console.warn("[link-tags] some tags are shown without a name:", err instanceof Error ? err.message.slice(0, 200) : "error");
   }
-  return rows.map((r) => (isLinkCode(r.value) ? { ...r, label: names.get(r.value) ?? (readAll ? W.gone : W.unnamed) } : r));
+  return rows.map((r) => (isLinkCode(r.value) ? { ...r, label: names.get(r.value) ?? (readAll ? W.noMatch : W.unnamed) } : r));
 }
 
 async function namePostsAndBroadcasts(ctx: TenantContext, codes: string[], names: Map<string, string>, db?: FirestoreLike): Promise<void> {

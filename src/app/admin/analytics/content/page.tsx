@@ -39,7 +39,7 @@ export default async function InsightsContentPage() {
         <Card title={tagging ? "Content that brings signups" : "Content campaigns that bring signups"} note={tagging ? "by the tag on the link" : "by utm_campaign"}>
           {content.length === 0 && tagging ? (
             <p className="text-sm text-neutral-500">
-              {sources.basis === "none" ? "Not available right now." : "No signups from a tagged link in the last 30 days."} YouGrow tags
+              {sources.basis === "none" ? "Not available right now." : "No signups from a tagged post or email in the last 30 days."} YouGrow tags
               the links in what you send when the box on{" "}
               <Link href="/admin/analytics" className="text-blue-700 hover:underline dark:text-blue-300">
                 Overview

@@ -47,10 +47,10 @@ const came = () => {
 describe("with LINK_TAGS_ENABLED on", () => {
   beforeEach(() => vi.stubEnv("LINK_TAGS_ENABLED", "true"));
 
-  it("lists each post and email by name, one since deleted in plain words, and other links by campaign", async () => {
+  it("lists each post and email by name, one that matches nothing here in plain words, and other links by campaign", async () => {
     came();
     const html = await card();
-    expect([...html.matchAll(/<li[^>]*><span[^>]*>(.*?)<\/span><span[^>]*>(\d+)<\/span><\/li>/g)].map((m) => `${m[1]}: ${m[2]}`)).toEqual(["Newsletter “New glazes”: 2", `${W.gone}: 1`, "autumn-fair: 1"]);
+    expect([...html.matchAll(/<li[^>]*><span[^>]*>(.*?)<\/span><span[^>]*>(\d+)<\/span><\/li>/g)].map((m) => `${m[1]}: ${m[2]}`)).toEqual(["Newsletter “New glazes”: 2", `${W.noMatch}: 1`, "autumn-fair: 1"]);
     expect(html).toContain("Content that brings signups");
     expect(html).not.toContain("utm_");
     expect(html).not.toContain("yg-");
@@ -58,7 +58,7 @@ describe("with LINK_TAGS_ENABLED on", () => {
 
   it("says where to turn the tags on when there is nothing to list, not to add them by hand", async () => {
     const html = (await card()).replace(/<[^>]+>/g, "");
-    expect(html).toContain("No signups from a tagged link in the last 30 days. YouGrow tags the links in what you send when the box on Overview is ticked.");
+    expect(html).toContain("No signups from a tagged post or email in the last 30 days. YouGrow tags the links in what you send when the box on Overview is ticked.");
     expect(html).not.toContain("utm_");
   });
 });

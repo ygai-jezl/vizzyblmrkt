@@ -65,10 +65,12 @@ interface Opts {
   on?: boolean;
   mode?: DeliveryMode;
   french?: boolean;
+  /** What the product sends about this person as the email is made. */
+  live?: Parameters<typeof productContext>[0];
 }
 
 /** A product journey's first email, which lists the person's next steps in the product. */
-async function productEmail({ on = true, mode = "live", french = false }: Opts = {}) {
+async function productEmail({ on = true, mode = "live", french = false, live }: Opts = {}) {
   const db = new FakeFirestore();
   seedWorld(db);
   kiln(db, on);
@@ -78,7 +80,7 @@ async function productEmail({ on = true, mode = "live", french = false }: Opts =
   await enrolUser(system, { journey, version, user, source: "trigger", anchorAt: ISO0 }, { db, nowMs: T0 });
   const sends = sendStub();
   let now = T0;
-  const run = () => processEnrolment(system, enrolmentDocId(journey.id, user.id), { db, now: () => now, send: sends.send, fetchContext: contextStub(() => productContext()).fetchContext });
+  const run = () => processEnrolment(system, enrolmentDocId(journey.id, user.id), { db, now: () => now, send: sends.send, fetchContext: contextStub(() => productContext(live)).fetchContext });
   await run();
   now += 15 * 60_000;
   expect(await run()).toBe("sent");
@@ -117,6 +119,20 @@ describe("a product journey's email", () => {
       text: steps.reduce((text, step) => text!.replaceAll(`(${step})`, `(${step}${join(step)}${tag})`), plain.text),
     });
     expect(m.html).toContain('href="https://harbourkiln.example/privacy"');
+  });
+
+  it("leaves the address the product sent for this one person exactly as it came", async () => {
+    const hers = "https://app.example.com/sign-in/8f2kQ9abc";
+    const live = { steps: [{ id: "create_brand", label: "Add your brand", done: false, url: hers }, { id: "run_audit", label: "Run an audit", done: false, url: "https://app.example.com/audits?new=1" }] };
+    const plain = words((await productEmail({ on: false, live })).m);
+    const { m, tag } = await productEmail({ live });
+    expect(plain.html).toContain(`href="${hers}"`);
+    const audit = "https://app.example.com/audits?new=1";
+    expect(words(m)).toEqual({
+      subject: plain.subject,
+      html: plain.html.replaceAll(`href="${audit}"`, `href="${audit}&amp;${inHtml(tag)}"`),
+      text: plain.text!.replaceAll(`(${audit})`, `(${audit}&${tag})`),
+    });
   });
 
   it("is tagged the same in the reader's language", async () => {

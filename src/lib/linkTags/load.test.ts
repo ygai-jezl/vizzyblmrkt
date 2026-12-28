@@ -11,6 +11,12 @@ const SEND = { kind: "newsletter", id: "nl_1", title: "Spring glazes" } as const
 const kiln = (over: Partial<Tenant> = {}) =>
   ({ id: "ten_kiln", tenantName: "Harbour Kiln", rootDomain: "harbourkiln.example", allowedOrigins: [], linkTags: { on: true }, ...over }) as unknown as Tenant;
 
+/** A page's address, proven by the tag the brand put on it. */
+const provenClaim = (origin: string) => {
+  const at = new Date().toISOString();
+  return { origin, token: "a".repeat(32), state: "proven", addedAt: at, provenAt: at, lastFoundAt: at };
+};
+
 let db: FakeFirestore;
 /** Every read of the brand's data, as the repository makes them. */
 const watchReads = () => ({ find: vi.spyOn(TenantCollection.prototype, "find"), getById: vi.spyOn(TenantCollection.prototype, "getById") });
@@ -65,6 +71,32 @@ describe("linkTagging", () => {
     for (const other of ["https://oldapp.example/", "https://sandbox.example/", "https://otherapp.example/"]) expect(await tagged(other), other).toBe(false);
   });
 
+  it("knows an app on a builder's domain by the addresses it was given, and a page it connected", async () => {
+    db.seed("product_connections", "con_6", {
+      tenantId: "ten_kiln", kind: "custom", status: "active", linkDomains: ["base44.app"], signupUrl: "https://kiln-app.base44.app/sign-up",
+      contextEndpoint: { url: "https://kiln-functions.base44.app/context", enabled: true, timeoutMs: 2000 },
+      // Somebody else's service that hears about sign-ups: not on its link domains, so not its page.
+      webhookEndpoint: { url: "https://hooks.automation.example/kiln", enabled: true },
+    });
+    for (const own of ["https://kiln-app.base44.app/classes", "https://kiln-functions.base44.app/"]) expect(await tagged(own), own).toBe(true);
+    for (const other of ["https://someone-else.base44.app/", "https://hooks.automation.example/kiln"]) expect(await tagged(other), other).toBe(false);
+
+    const origin = "https://spring.lovable.app";
+    const connected = kiln({ pageTagOrigins: [origin], pageTagClaims: [provenClaim(origin)] });
+    expect(await tagged(`${origin}/visit`, connected)).toBe(false);
+    for (const on of ["SITES_PAGE_KEYS_ENABLED", "SITES_TAG_VERIFY_ENABLED"]) vi.stubEnv(on, "true");
+    expect(await tagged(`${origin}/visit`, connected)).toBe(true);
+    expect(await tagged("https://summer.lovable.app/visit", connected)).toBe(false);
+  });
+
+  it("knows the copy's address from where its emails link, when nothing else says it", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "");
+    expect(await tagged("https://launch.example/waitlist/cmp_clay")).toBe(false);
+    vi.stubEnv("EMAIL_LINK_ORIGIN", "https://launch.example/");
+    expect(await tagged("https://launch.example/waitlist/cmp_clay")).toBe(true);
+    expect(await tagged("https://launch.example/waitlist/cmp_other")).toBe(false);
+  });
+
   it("knows its own YouGrow pages by their idea, and not another brand's, a deleted one's or a private list's", async () => {
     expect(await tagged("https://launch.example/waitlist/cmp_clay?t=ten_kiln")).toBe(true);
     for (const other of ["cmp_other", "cmp_other?t=ten_other", "cmp_gone", "ul-updates"]) expect(await tagged(`https://launch.example/waitlist/${other}`), other).toBe(false);
@@ -91,13 +123,34 @@ describe("linkTagging", () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain("harbourkiln");
   });
 
+  it("holds nothing up when a read never answers: after five seconds those links go out as written", async () => {
+    vi.useFakeTimers();
+    try {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      reads.find.mockReturnValue(new Promise(() => undefined));
+      let app: boolean | undefined;
+      void tagged("https://bookings.example/kiln").then((t) => (app = t));
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(app).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(app).toBe(false);
+      expect(warn).toHaveBeenCalledOnce();
+      // One that answers leaves no timer behind to keep the job waiting.
+      reads.find.mockResolvedValue([]);
+      await tagged("https://harbourkiln.example/classes");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("holds nothing up when it goes wrong itself: the words go out as written, and the log says so", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     // A record and words it can't read stand in for any fault of its own.
     expect(await linkTagging(ctx, kiln({ allowedOrigins: {} as never }), db)!.tagger(SEND, ["https://harbourkiln.example"])).toBeNull();
     const tagger = (await linkTagging(ctx, kiln(), db)!.tagger(SEND, ["https://harbourkiln.example"]))!;
     const words = { not: "words" } as never;
-    for (const put of [tagger.text, tagger.html, tagger.body]) expect(put(words)).toBe(words);
+    for (const put of [tagger.address, tagger.text, tagger.html, tagger.body]) expect(put(words)).toBe(words);
     expect(warn).toHaveBeenCalledTimes(4);
   });
 });

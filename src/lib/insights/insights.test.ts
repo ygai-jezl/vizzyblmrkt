@@ -93,13 +93,15 @@ describe("Insights loaders (Firestore fallbacks)", () => {
       expect(s.contentCampaigns).toEqual([{ value: "spring-classes", count: 3 }, { value: "autumn-fair", count: 1 }]);
     });
 
-    it("is absent with the switch off, and nothing else differs", async () => {
+    it("is absent with the switch off, and nothing else differs but the name of the newsletter row", async () => {
       vi.stubEnv("LINK_TAGS_ENABLED", "true");
       const { links, ...on } = await loadSignupSources(ctx, NOW, tagged());
       vi.stubEnv("LINK_TAGS_ENABLED", "");
       const off = await loadSignupSources(ctx, NOW, tagged());
       expect(links).toHaveLength(3);
-      expect(off).toEqual(on);
+      expect(off.rows.find((r) => r.key === "newsletter")!.label).toBe("Newsletter");
+      expect(on.rows.find((r) => r.key === "newsletter")!.label).toBe("Newsletters and emails");
+      expect(off).toEqual({ ...on, rows: on.rows.map((r) => (r.key === "newsletter" ? { ...r, label: "Newsletter" } : r)) });
       expect(off).not.toHaveProperty("links");
     });
   });

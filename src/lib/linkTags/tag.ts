@@ -1,20 +1,19 @@
 import { createHash } from "node:crypto";
-import { isAllowedLink } from "@/lib/connect/links";
-import { NOT_A_FIRM_SITE, SHARED_HOST } from "@/lib/crm/paste/rows";
+import { isSharedSite, ownSiteOf } from "@/lib/domains/sharedSites";
 import { escapeHtml, FOOTER_MARKER, hasFooter, looksHtml, paragraphize } from "@/lib/email/emailRender";
-import { siteOf, sitesOf, tenantDomains } from "@/lib/knowledge/site";
-import { isPlatform } from "@/lib/publishers/platforms";
+import { siteOf, tenantDomains } from "@/lib/knowledge/site";
 import { CODE_ALPHABET, CODE_LENGTH } from "./code";
 
 /**
  * Tag the links in what I send (LINK_TAGS_ENABLED, Work task 82): what a tag says, which links get
  * one, and how it is put on. Pure: load.ts reads what it needs about the brand.
  *
- * Which links: https links to the brand's own site, its own YouGrow pages and its connected apps.
- * Left alone: everyone else's pages; a link that already has a tag; an unsubscribe, preferences or
- * confirm link; a link made for one person (a referral, an invite, a sign-in or signed link); one
- * that holds a merge tag or token; and any address that isn't quite right. A wrong tag can't be
- * taken back once something is sent, so when in doubt a link goes out as it was written.
+ * Which links: https links to the brand's own site, the pages and apps it connected, and its own
+ * YouGrow pages. Left alone: everyone else's pages; a link that already has a tag; an unsubscribe,
+ * preferences or confirm link; a link made for one person (a referral, an invite, a sign-in link); a
+ * signed link, which stops opening when it is changed; a file, which no visit is counted on; one that
+ * holds a merge tag or token; and any address that isn't quite right. A wrong tag can't be taken back
+ * once something is sent, so when in doubt a link goes out as it was written.
  *
  * How: the tag is only ever INSERTED, after the address's own query and before its `#part`. No
  * other character is touched, so nothing else in a post or an email can change, and an address that
@@ -102,27 +101,13 @@ export interface OwnPages {
   tenantId: string;
   /** The hosts its record names (tenantDomains). */
   hosts: ReadonlySet<string>;
-  /** The ones that are its own, each with the site it is on: its pages are there, and on sub-domains of it. */
+  /** Its own hosts, each with the site it is on: its pages are there, and on sub-domains of it. */
   homes: ReadonlyMap<string, string>;
-  /** Its connected apps' domains, as people wrote them, and the sites they are on. */
-  linkDomains: string[];
-  appSites: ReadonlySet<string>;
   /** The ideas named in what is being sent: "page" is this brand's own, "private" a list whose page stays private. */
   ideas: ReadonlyMap<string, "page" | "private">;
-  /** The copy's own host, which serves every brand's pages (platformHost()). */
-  platform: string | null;
+  /** The copy's own hosts, which serve every brand's pages. None when nothing on the copy says what they are. */
+  platforms: readonly string[];
 }
-
-/** Profile pages, link pages, shorteners and site builders, by their own address. */
-const SHARED_HOSTS = new Set<string>([...NOT_A_FIRM_SITE, ...SHARED_HOST]);
-
-/**
- * A host many businesses share, so a brand that gave it as its website owns none of it: only the
- * host is kept (etsy.com, from etsy.com/shop/…), and the next shop is one path along. A big platform
- * is shared all over (sites.google.com); a site builder only at its own address, because there each
- * sub-domain is one business's.
- */
-const isShared = (host: string) => SHARED_HOSTS.has(host) || isPlatform(siteOf(host));
 
 /** A host as compared here: lower case, without www. or a closing full stop. */
 const plainHost = (host: string) => host.toLowerCase().replace(/\.+(?=:|$)/, "").replace(/^www\./, "");
@@ -138,22 +123,25 @@ function hostOf(address: string): string {
 export function ownPages(input: {
   tenantId: string;
   tenant: Parameters<typeof tenantDomains>[0];
-  linkDomains: string[];
+  /** Pages it connected, each proven by the tag it put on it (brandPageAddresses). */
+  pages?: readonly string[];
+  /** Its connected apps' domains and addresses. */
+  apps: readonly string[];
   ideas: ReadonlyMap<string, "page" | "private">;
-  platform: string | null;
+  platforms: readonly string[];
 }): OwnPages {
   const named = tenantDomains(input.tenant).map(hostOf);
   // DNS records prove a sending domain, so the whole site is the brand's. Any other host is only
   // what it says: a website typed as harbourkiln.teachable.com tells nothing about teachable.com.
   const proven = tenantDomains({ emailSenderConfig: input.tenant?.emailSenderConfig }).map(siteOf);
+  const homes = [...named, ...(input.pages ?? []).map(hostOf), ...proven, ...input.apps.map(hostOf).map(ownSiteOf)];
   return {
     tenantId: input.tenantId,
     hosts: new Set(named.filter(Boolean)),
-    homes: new Map([...named, ...proven].filter((host) => host && !isShared(host)).map((host) => [host, siteOf(host)])),
-    linkDomains: input.linkDomains,
-    appSites: new Set([...sitesOf(input.linkDomains)].filter((site) => !isShared(site))),
+    // A host many businesses share is nobody's: etsy.com/shop/… is kept as etsy.com, and the next shop is one path along.
+    homes: new Map(homes.filter((host) => host && !isSharedSite(host)).map((host) => [host, siteOf(host)])),
     ideas: input.ideas,
-    platform: input.platform ? plainHost(input.platform) : null,
+    platforms: input.platforms.map(plainHost),
   };
 }
 
@@ -170,15 +158,16 @@ function isOwnPage(url: URL, own: OwnPages): boolean {
     const brand = url.searchParams.get("t");
     if ((brand && brand !== own.tenantId) || own.ideas.get(idea) === "private") return false;
   }
-  if (own.platform && (host === own.platform || host.endsWith(`.${own.platform}`))) {
+  if (own.platforms.some((platform) => host === platform || host.endsWith(`.${platform}`))) {
     // Every brand shares this address, so a hosted page is ours only when its idea is. The rest is
     // the copy's own site: only a brand whose record names this very host has pages here.
-    if (idea && host === own.platform) return own.ideas.get(idea) === "page";
+    if (idea && own.platforms.includes(host)) return own.ideas.get(idea) === "page";
     return own.hosts.has(plainHost(url.hostname)) && !SOMEONES_ROUTE_RE.test(url.pathname);
   }
+  // Nothing says which address is the copy's own, so a page like these could be another brand's.
+  if (own.platforms.length === 0 && SOMEONES_ROUTE_RE.test(url.pathname)) return false;
+  // The site too: a website given as only amazonaws.com makes no customer's bucket there the brand's.
   const site = siteOf(url.hostname);
-  if (own.appSites.has(site) && isAllowedLink(url.href, own.linkDomains)) return true;
-  // The site too: a website given as only vercel.app makes no one's app there the brand's.
   const at = `.${plainHost(url.hostname)}`;
   return [...own.homes].some(([home, on]) => on === site && at.endsWith(`.${home}`));
 }
@@ -205,6 +194,18 @@ const PERSONAL_PARAMS = new Set(["ref", "refcode", "via", "aff", "rt", "u", "uid
 const PERSONAL_PARAM_RE = /^yg|token|signature|hmac|nonce|secret|password|passcode|credential|apikey|accesskey|sessionid|sessid|otp$|invit|referr|referral|unsub|optout|magic/;
 /** A signed token, whatever its name. */
 const SIGNED_VALUE_RE = /[=/]eyJ[\w-]+\.[\w-]+\.[\w-]*/;
+/** Files: nothing on one counts a visit, and the servers that keep them are the ones that sign their links. */
+const FILE_RE =
+  /\.(?:7z|avif|bmp|csv|dmg|docx?|epub|exe|gif|gz|heic|ics|jpe?g|json|key|m4a|mov|mp3|mp4|ods|odt|pages|pdf|png|pptx?|rar|rtf|svg|tiff?|txt|vcf|wav|webm|webp|xlsx?|xml|zip)$/i;
+
+/**
+ * Whether a query holds a signature or a session: a long run of letters and digits together, whatever
+ * its name (`s=0f3a…`). Anything added to a signed address can stop it opening. An id with hyphens,
+ * or one that is only digits, is not one.
+ */
+function holdsLongCode(query: string): boolean {
+  return (query.match(/[a-z0-9]{16,}/gi) ?? []).some((run) => /\d/.test(run) && /[a-z]/i.test(run));
+}
 
 function isForOnePerson(url: URL): boolean {
   // An app can keep its own path and query after the #.
@@ -213,7 +214,7 @@ function isForOnePerson(url: URL): boolean {
     const parts = path.toLowerCase().replace(/_/g, "-").split("/").filter(Boolean);
     if (parts.some((p, i) => ACTS_FOR_ONE_RE.test(p.replace(/\.[a-z0-9]+$/, "")) || (MADE_FOR_ONE_RE.test(p) && i < parts.length - 1))) return true;
   }
-  if (SIGNED_VALUE_RE.test(url.href)) return true;
+  if (SIGNED_VALUE_RE.test(url.href) || holdsLongCode(url.search)) return true;
   // A query's names, and the ones after a # (#access_token=…).
   for (const [query, name] of [[url.search, /[?&;]([^?&;=]*)/g], [url.hash, /[#?&;]([^#?&;=]*)=/g]] as const) {
     for (const m of query.matchAll(name)) {
@@ -246,6 +247,8 @@ function insert(source: string, insertions: Insertion[]): string {
 export interface LinkTagger {
   /** The code its tags carry, for the record of what was sent. */
   readonly code: string;
+  /** One address on its own, as it is kept (not as HTML writes it). */
+  address(address: string): string;
   /** A post: each address written in it. */
   text(text: string): string;
   /** An email's HTML: each link, and each address written in its words. */
@@ -267,7 +270,7 @@ export function makeLinkTagger(send: TaggedSend, own: OwnPages): LinkTagger {
     } catch {
       return null;
     }
-    if (url.username || url.password || isForOnePerson(url) || !isOwnPage(url, own)) return null;
+    if (url.username || url.password || FILE_RE.test(url.pathname) || isForOnePerson(url) || !isOwnPage(url, own)) return null;
     const head = address.split("#", 1)[0]!;
     // An address that is only a host gets its slash, which every reader of links understands.
     const join = head.includes("?") ? (/[?&]$/.test(head) ? "" : "&") : url.pathname === "/" && !head.endsWith("/") ? "/?" : "?";
@@ -293,25 +296,41 @@ export function makeLinkTagger(send: TaggedSend, own: OwnPages): LinkTagger {
         const i = inAddress(text);
         if (i) found.push({ at: from + starts[i.at]!, add: asHtml(i.add) });
       },
-      words: (from, raw) => {
-        if (!/https:/i.test(raw)) return;
-        const { text, starts } = decode(raw);
-        for (const { start, address } of addressesIn(text)) {
+      line: (runs) => {
+        if (!runs.some((run) => !run.fixed && /https:/i.test(run.raw))) return;
+        const read = runs.map((run) => ({ ...run, ...decode(run.raw), begins: 0 }));
+        let line = "";
+        for (const run of read) {
+          run.begins = line.length;
+          line += run.text;
+        }
+        // An address is only one when the whole of it is in one run: part of it in bold, or carried
+        // on after a tag nobody sees, and the reader's address isn't the one we would make a link to.
+        let at = 0;
+        for (const { start, address } of addressesIn(line)) {
+          while (at + 1 < read.length && read[at + 1]!.begins <= start) at++;
+          const { from, raw, fixed, text, starts, begins } = read[at]!;
+          if (fixed || start - begins + address.length > text.length) continue;
           const i = inAddress(address);
           if (!i) continue;
-          const [first, tag, end] = [starts[start]!, starts[start + i.at]!, starts[start + address.length]!];
+          const [first, tag, end] = [starts[start - begins]!, starts[start - begins + i.at]!, starts[start - begins + address.length]!];
           found.push({ at: from + first, add: `<a href="${raw.slice(first, tag)}${asHtml(i.add)}${raw.slice(tag, end)}">` });
           found.push({ at: from + end, add: "</a>" });
         }
       },
     });
-    return found;
+    // A line is read once it ends, after the links inside it.
+    return found.sort((a, b) => a.at - b.at);
   };
 
   const text = (s: string) => insert(s, inText(blankTokens(s)));
   const html = (s: string) => insert(s, inHtml(blankTokens(s)));
   return {
     code: codeOf(send),
+    address: (s) => {
+      const i = inAddress(s);
+      return i ? insert(s, [i]) : s;
+    },
     text,
     html,
     body: (s) => {
@@ -356,14 +375,19 @@ function blankTokens(source: string): string {
  * the characters an address is written in: LinkedIn, X and mail apps end a link where these end.
  */
 const WRITTEN_ADDRESS_RE = /(?<![\w\-+./=?&%#@~$])[a-z][a-z0-9+.-]*:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]+/gi;
-/** The address carries on into something we can't read: a token, a merge tag, or a letter that isn't written in one. */
-const CARRIES_ON_RE = /^[{}|\\^\ufffd\p{L}\p{N}\p{M}]/u;
+/**
+ * The address carries on into something we can't be sure of, with or without a character nobody sees
+ * in between: a token, a merge tag, a letter that isn't written in one, or a long dash, which X takes
+ * as part of it.
+ */
+const CARRIES_ON_RE = /\p{Cf}*[{}|\\^\ufffd\p{L}\p{N}\p{M}\p{Pd}]/uy;
 
 function addressesIn(text: string): { start: number; address: string }[] {
   const out: { start: number; address: string }[] = [];
   for (const m of text.matchAll(WRITTEN_ADDRESS_RE)) {
     const start = m.index ?? 0;
-    if (m[0].length > ADDRESS_MAX || CARRIES_ON_RE.test(text.slice(start + m[0].length, start + m[0].length + 2))) continue;
+    CARRIES_ON_RE.lastIndex = start + m[0].length;
+    if (m[0].length > ADDRESS_MAX || CARRIES_ON_RE.test(text)) continue;
     const address = withoutSentenceEnd(m[0]);
     if (bracketsClose(address)) out.push({ start, address });
   }
@@ -423,50 +447,81 @@ function decode(raw: string): { text: string; starts: number[] } {
   return { text, starts };
 }
 
-/** A comment, a doctype, or a tag with its attributes, read from where one starts. */
-const MARKUP_RE = /<!--[\s\S]*?-->|<!(?!--)[^>]*>|<(\/?)([a-z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/iy;
+/**
+ * A comment, a doctype, or a tag with its attributes, read from where one starts. The name is taken
+ * whole or not at all (the lookahead), so a long one that never closes is read once, not over and over.
+ */
+const MARKUP_RE = /<!--[\s\S]*?-->|<!(?!--)[^>]*>|<(\/?)(?=([a-z][^\s/>]*))\2((?:"[^"]*"|'[^']*'|[^'">])*)>/iy;
 const ATTRIBUTE_RE = /([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g;
 /** Elements whose content is never words in the email: read on after they end. */
 const NOT_WORDS = new Set(["style", "script", "title", "textarea"]);
 /** An address in these is a link's own words, or an example of code. */
 const NOT_LINKED = ["a", "pre", "code"];
+/** Where a reader's line of words ends. Any other tag (bold, a colour, `<wbr>`) leaves the words on both sides joined. */
+const ENDS_A_LINE = new Set(
+  (
+    "address article aside blockquote body br button caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form " +
+    "h1 h2 h3 h4 h5 h6 head header hr html img input legend li main map menu nav object ol option p picture pre section select summary svg table tbody td tfoot th thead tr ul video"
+  ).split(" "),
+);
+
+/** Words between two tags, and where they start in the HTML. `fixed`: a link's own words, or code, which stay as they are. */
+interface Run {
+  from: number;
+  raw: string;
+  fixed: boolean;
+}
 
 /**
- * The parts of an email's HTML that can hold a link: each `<a href>` and the words between tags.
- * Comments, styles and the footer are skipped (it holds the unsubscribe and preferences links), and
- * so is a link marked `mc:disable-tracking`. A tag that never closes is where reading stops: what
- * follows could be words or part of the tag.
+ * The parts of an email's HTML that can hold a link: each `<a href>`, and the words between tags, a
+ * line at a time as a reader sees it. Comments, styles and the footer are skipped (it holds the
+ * unsubscribe and preferences links), and so is a link marked `mc:disable-tracking`. A tag that
+ * never closes is where reading stops: what follows could be words or part of the tag.
  */
-function walkHtml(html: string, on: { href(from: number, raw: string): void; words(from: number, raw: string): void }): void {
+function walkHtml(html: string, on: { href(from: number, raw: string): void; line(runs: Run[]): void }): void {
   const markup = new RegExp(MARKUP_RE);
   const open = new Map<string, number>();
   let footer: { name: string; depth: number } | null = null;
   let last = 0;
+  let line: Run[] = [];
   const words = (to: number) => {
-    if (!footer && to > last && !NOT_LINKED.some((n) => open.get(n))) on.words(last, html.slice(last, to));
+    if (!footer && to > last) line.push({ from: last, raw: html.slice(last, to), fixed: NOT_LINKED.some((n) => open.get(n)) });
+  };
+  const endLine = () => {
+    if (line.length > 0) on.line(line);
+    line = [];
   };
   for (let at = html.indexOf("<"); at >= 0; ) {
     markup.lastIndex = at;
     const m = markup.exec(html);
     if (!m) {
       // A bracket on its own is words ("2 < 3"). The start of a tag that never closes isn't.
-      if (/[a-z!/]/i.test(html[at + 1] ?? "")) return words(at);
+      if (/[a-z!/]/i.test(html[at + 1] ?? "")) {
+        words(at);
+        // Whatever it is, an address written right up against it may carry on.
+        line.push({ from: at, raw: "\ufffd", fixed: true });
+        return endLine();
+      }
       at = html.indexOf("<", at + 1);
       continue;
     }
     words(at);
     last = markup.lastIndex;
     const name = m[2]?.toLowerCase();
+    if (name && ENDS_A_LINE.has(name)) endLine();
     if (name && m[1] !== "/" && !footer && NOT_WORDS.has(name)) {
-      const end = html.slice(last).search(new RegExp(`</${name}[\\s/>]`, "i"));
-      if (end < 0) return;
-      last += end;
+      const closing = new RegExp(`</${name}[\\s/>]`, "gi");
+      closing.lastIndex = last;
+      const end = closing.exec(html)?.index;
+      if (end === undefined) return endLine();
+      last = end;
     } else if (name) {
       element(name, m[1] === "/", m[3]!, at + 1 + m[1]!.length + name.length);
     }
     at = html.indexOf("<", last);
   }
   words(html.length);
+  endLine();
 
   function element(name: string, closes: boolean, written: string, from: number): void {
     if (footer) {

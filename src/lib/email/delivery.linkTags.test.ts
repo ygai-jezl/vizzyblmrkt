@@ -132,6 +132,19 @@ describe.each<Kind>(["a launch's", "the brand's"])("%s newsletter", (kind) => {
     expect(sentHtml()).toBe(asWritten(kind, body).replace(`at ${CLASSES}.`, `at <a href="${CLASSES}${tag}">${CLASSES}</a>.`));
   });
 
+  it("fills a name in to a plain text newsletter as it always has, with or without a link in it", async () => {
+    const name = "Mugs & <3";
+    for (const body of ["Hi from {{waitlist_name}}.\n\nNo link.", `Hi from {{waitlist_name}}.\n\nBook at ${CLASSES}.`]) {
+      seed(kind, { body });
+      db.seed("campaigns", "cmp_a", { ...(db.raw("campaigns", "cmp_a") as object), productName: name });
+      db.seed("workspaces", "ws_nl", { ...(db.raw("workspaces", "ws_nl") as object), name });
+      await processEmailJobs(ctx, 25, db);
+      expect(sentHtml()).toContain("Hi from Mugs &amp; &lt;3.</p>");
+      expect(sentHtml()).not.toContain("<3");
+      expect(sentHtml().includes(tag)).toBe(body.includes(CLASSES));
+    }
+  });
+
   it("keeps no code when it has no link to tag", async () => {
     const body = link("https://glazesupply.example/blue", "The glaze we use");
     seed(kind, { body });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyToHtml, escapeHtml } from "@/lib/email/emailRender";
 import { isLinkCode, isShownAddressTagged } from "./code";
 import { campaignSlug, codeOf, linkCode, makeLinkTagger, ownPages, type OwnPages } from "./tag";
@@ -22,9 +22,9 @@ const kiln = (over: Partial<Parameters<typeof ownPages>[0]> = {}): OwnPages =>
         ],
       },
     },
-    linkDomains: ["bookings.example"],
+    apps: ["bookings.example"],
     ideas: new Map([["cmp_clay", "page"], ["ul-updates", "private"]]),
-    platform: "launch.example",
+    platforms: ["launch.example"],
     ...over,
   });
 const tagger = makeLinkTagger(SEND, kiln());
@@ -146,7 +146,7 @@ describe("whose page it is", () => {
   });
 
   it("a copy run on a subdomain of the brand's own site leaves the rest of that site the brand's", () => {
-    const own = urlFrom(makeLinkTagger(SEND, kiln({ platform: "grow.harbourkiln.example" })));
+    const own = urlFrom(makeLinkTagger(SEND, kiln({ platforms: ["grow.harbourkiln.example"] })));
     expect(own("https://shop.harbourkiln.example/mugs")).toBe(`https://shop.harbourkiln.example/mugs?${TAG}`);
     expect(own("https://grow.harbourkiln.example/waitlist/cmp_clay")).toBe(`https://grow.harbourkiln.example/waitlist/cmp_clay?${TAG}`);
     expect(own("https://grow.harbourkiln.example/waitlist/cmp_other")).toBe("https://grow.harbourkiln.example/waitlist/cmp_other");
@@ -164,30 +164,66 @@ describe("whose page it is", () => {
       ["amazon.co.uk", "harbourkiln"],
       ["github.com", "harbourkiln"],
       ["calendly.com", "harbourkiln"],
+      ["patreon.com", "harbourkiln"],
+      ["eventbrite.co.uk", "o/harbourkiln"],
+      ["fresha.com", "a/harbourkiln"],
       ["squarespace.com", "templates"],
     ] as const) {
-      const shared = urlFrom(makeLinkTagger(SEND, kiln({ tenant: { rootDomain: website, allowedOrigins: [`https://${website}`] }, linkDomains: [website] })));
+      const shared = urlFrom(makeLinkTagger(SEND, kiln({ tenant: { rootDomain: website, allowedOrigins: [`https://${website}`] }, apps: [website] })));
       for (const page of [`https://${website}/${path}`, `https://${website}/someone-else`, `https://www.${website}/`]) expect(shared(page), page).toBe(page);
     }
   });
 
   it.each(["squarespace.com", "teachable.com", "substack.com", "notion.site", "github.io", "myshopify.com", "vercel.app"])("on %s, where each business has a sub-domain, tags the brand's and nobody else's", (builder) => {
     for (const own of [{ tenant: { rootDomain: `harbourkiln.${builder}` } }, { tenant: { rootDomain: "", allowedOrigins: [`https://harbourkiln.${builder}`] } }]) {
-      const at = urlFrom(makeLinkTagger(SEND, kiln({ ...own, linkDomains: [] })));
+      const at = urlFrom(makeLinkTagger(SEND, kiln({ ...own, apps: [] })));
       expect(at(`https://harbourkiln.${builder}/visit`)).toBe(`https://harbourkiln.${builder}/visit?${TAG}`);
       for (const other of [`https://glazeco.${builder}/`, `https://not-harbourkiln.${builder}/`, `https://${builder}/pricing`, `https://www.${builder}/`]) expect(at(other), other).toBe(other);
     }
   });
 
   it("a connected app on a host of its own is the brand's, and its neighbours aren't", () => {
-    const at = urlFrom(makeLinkTagger(SEND, kiln({ linkDomains: ["kiln-app.vercel.app"] })));
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ apps: ["kiln-app.vercel.app"] })));
     expect(at("https://kiln-app.vercel.app/book")).toBe(`https://kiln-app.vercel.app/book?${TAG}`);
     expect(at("https://someone-else.vercel.app/")).toBe("https://someone-else.vercel.app/");
   });
 
+  it.each(["vercel.app", "teachable.com", "base44.app", "lovable.app"])("a connected app on %s is known by its own address there, and nobody else's is", (builder) => {
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ apps: [builder, `https://kiln-app.${builder}/sign-up`] })));
+    expect(at(`https://kiln-app.${builder}/book`)).toBe(`https://kiln-app.${builder}/book?${TAG}`);
+    for (const other of [`https://someone-else.${builder}/`, `https://not-kiln-app.${builder}/`, `https://${builder}/pricing`]) expect(at(other), other).toBe(other);
+    // Its domain alone says nothing about whose app it is.
+    expect(urlFrom(makeLinkTagger(SEND, kiln({ apps: [builder] })))(`https://kiln-app.${builder}/book`)).toBe(`https://kiln-app.${builder}/book`);
+  });
+
+  it("a page it connected is the brand's, and the rest of that site isn't", () => {
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ pages: ["https://spring.lovable.app", "https://studio.glazeco.example"] })));
+    for (const own of ["https://spring.lovable.app/", "https://studio.glazeco.example/visit"]) expect(at(own)).toBe(`${own}?${TAG}`);
+    for (const other of ["https://summer.lovable.app/", "https://glazeco.example/visit"]) expect(at(other), other).toBe(other);
+  });
+
+  it("with nothing to say which address is the copy's own, leaves every page that could be another brand's", () => {
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ platforms: [] })));
+    for (const page of ["https://harbourkiln.example/waitlist/cmp_other", "https://harbourkiln.example/room/r-abc", "https://harbourkiln.example/report"]) expect(at(page), page).toBe(page);
+    expect(at("https://harbourkiln.example/classes")).toBe(`https://harbourkiln.example/classes?${TAG}`);
+  });
+
+  it("knows its YouGrow page on either of the copy's addresses", () => {
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ platforms: ["launch.example", "test-copy.example"] })));
+    for (const host of ["launch.example", "test-copy.example"]) {
+      expect(at(`https://${host}/waitlist/cmp_clay`)).toBe(`https://${host}/waitlist/cmp_clay?${TAG}`);
+      expect(at(`https://${host}/waitlist/cmp_other`)).toBe(`https://${host}/waitlist/cmp_other`);
+    }
+  });
+
   it.each(["vercel.app", "beehiiv.com", "co.uk", "example"])("a website written as only %s makes nobody's page the brand's", (website) => {
-    const at = urlFrom(makeLinkTagger(SEND, kiln({ tenant: { rootDomain: website }, linkDomains: [] })));
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ tenant: { rootDomain: website }, apps: [] })));
     for (const other of [`https://harbourkiln.${website}/`, `https://glazeco.${website}/visit`]) expect(at(other), other).toBe(other);
+  });
+
+  it("a website written as a host company's own address makes none of its customers' pages the brand's", () => {
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ tenant: { rootDomain: "amazonaws.com" }, apps: [] })));
+    expect(at("https://glazeco.s3.amazonaws.com/visit")).toBe("https://glazeco.s3.amazonaws.com/visit");
   });
 
   it("a website on a sub-domain says nothing about the rest of the site, and a verified sending domain says it all", () => {
@@ -234,7 +270,11 @@ describe("links left alone on the brand's own site", () => {
     ["a token", "https://harbourkiln.example/start?access_token=8f2k"],
     ["a token after the #", "https://harbourkiln.example/start#id_token=8f2k"],
     ["a signed token by any name", "https://harbourkiln.example/start?s=eyJhbGciOiJI.eyJzdWIiOiIx.c2ln"],
-    ["a signed address", "https://harbourkiln.example/files/list.pdf?X-Amz-Expires=60&X-Amz-Signature=9f"],
+    ["a signed address", "https://harbourkiln.example/files/list?X-Amz-Expires=60&X-Amz-Signature=9f"],
+    ["one signed under a name of its own", "https://harbourkiln.example/guide?w=600&s=0f3a9c1d5b7e2f4a6c8d0e1f2a3b4c5d"],
+    ["one signed with letters of any kind", "https://harbourkiln.example/guide?h=Zm9vYmFy7x9KqL2mN4pR"],
+    ["a PDF", "https://harbourkiln.example/classes/spring-timetable.pdf"],
+    ["a picture, in capitals", "https://harbourkiln.example/Kiln.JPG"],
     ["a one-time code", "https://harbourkiln.example/start?code=482913"],
     ["somebody's email address", "https://harbourkiln.example/start?email=ana%40example.com"],
     ["an API address", "https://harbourkiln.example/api/classes"],
@@ -256,6 +296,16 @@ describe("links left alone on the brand's own site", () => {
   it("one far too long to be an address", () => {
     const address = `https://harbourkiln.example/${"a".repeat(2_100)}`;
     expect(url(address)).toBe(address);
+  });
+
+  it("but a long id, a day or a page with a dot in its name is part of a page like any other", () => {
+    for (const page of [
+      "book?class=3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+      "shop/mug?variant=40123456789012345",
+      "book?day=2027-01-16T10:00&title=spring-classes-for-beginners",
+      "shop/mug?glaze=celadonwithcoppercarbonate",
+    ]) expect(url(`https://harbourkiln.example/${page}`)).toBe(`https://harbourkiln.example/${page}&${TAG}`);
+    for (const page of ["classes.html", "v1.2/notes", "mr.potter"]) expect(url(`https://harbourkiln.example/${page}`)).toBe(`https://harbourkiln.example/${page}?${TAG}`);
   });
 
   it("but a page about inviting people, or settings and subscriptions of other kinds, is a page like any other", () => {
@@ -296,6 +346,7 @@ describe("a post's words", () => {
     ["on lines of their own", `Two ways in:\n${A}\n${A}#kids\n\n#pottery`, `Two ways in:\n${T}\n${A}?${TAG}#kids\n\n#pottery`],
     ["after a label or an emoji", `Link:${A} 👉${A}🎉`, `Link:${T} 👉${T}🎉`],
     ["beside someone else's", `${A} and https://elsewhere.example/classes`, `${T} and https://elsewhere.example/classes`],
+    ["before a hidden character and a space", `${A}\u200b now`, `${T}\u200b now`],
   ])("tags an address %s", (_where, before, after) => {
     expect(text(before)).toBe(after);
     expect(text(after)).toBe(after);
@@ -313,6 +364,11 @@ describe("a post's words", () => {
     `myapp://open?to=${A}`,
     `${A}),next`,
     `${A}(new times`,
+    // X takes a long dash as part of the address. Characters nobody sees can be, too.
+    `https://harbourkiln.example/2024\u201325`,
+    `${A}\u2014book now`,
+    `https://harbourkiln.example/spring\u200b-classes`,
+    `https://harbourkiln.example/spring\u00ad\u200dclasses`,
     `No link at all, only harbourkiln.example.`,
     "",
   ])("leaves an address it can't be sure of alone: %s", (before) => {
@@ -350,6 +406,7 @@ describe("an email's HTML", () => {
 
   it("changes the address, never the words a link shows", () => {
     expect(html(`<a href="${A}">${A}</a>`)).toBe(`<a href="${T}">${A}</a>`);
+    expect(html(`<p>${A} or <a href="${A}">${A}</a></p>`)).toBe(`<p>${W} or <a href="${T}">${A}</a></p>`);
     expect(html(`<a href="${A}"><img src="https://harbourkiln.example/clay.png" alt="${A}"><b>${A}</b></a>`)).toBe(`<a href="${T}"><img src="https://harbourkiln.example/clay.png" alt="${A}"><b>${A}</b></a>`);
   });
 
@@ -392,6 +449,11 @@ describe("an email's HTML", () => {
     expect(once.replace(W, A).replace(`&amp;${HTML_TAG}`, "")).toBe(email);
   });
 
+  it("tags one address on its own, as it is kept", () => {
+    expect(tagger.address(`${A}?a=1&b=2#sat`)).toBe(`${A}?a=1&b=2&${TAG}#sat`);
+    expect(tagger.address("https://elsewhere.example/x")).toBe("https://elsewhere.example/x");
+  });
+
   it("a body kept as plain text becomes the HTML it is sent as, only when it has a link to tag", () => {
     expect(body(`<p>${A}</p>`)).toBe(`<p>${W}</p>`);
     const plain = `Tea & "cake" > a rush\n\n{{first_name}}, book at\n${A}?a=1&b=2.`;
@@ -420,6 +482,52 @@ describe("an email's HTML", () => {
     expect(html(`{{ ${A} *| ${A}`)).toBe(`{{ ${W} *| ${W}`);
   });
 
+  it("reads an address as a reader does, past bold, colours and what nobody sees", () => {
+    // Part of it in bold, or cut by a tag with nothing in it: the first part alone is another page.
+    for (const before of [
+      `<p>Book: https://harbourkiln.example/<b>spring-classes</b></p>`,
+      `<p><b>https://harbourkiln.example</b>/spring-classes</p>`,
+      `<p>https://harbourkiln.example/spring<wbr>-classes</p>`,
+      `<p>https://harbourkiln.example/spring<!-- -->-classes</p>`,
+      `<p>https://harbourkiln.example/spring&shy;-classes https://harbourkiln.example/spring&#8203;-classes</p>`,
+      `<p>https://harbourkiln.example/<a href="https://elsewhere.example/x">spring</a></p>`,
+      `<p>https://harbourkiln.example/<code>spring</code></p>`,
+      `<p>https://harbourkiln.example/spring<b class="x`,
+      `<p>elsewhere.example/?to=<i>${A}</i></p>`,
+    ]) expect(html(before), before).toBe(before);
+    // The whole of it in one place, whatever is around it.
+    for (const [before, after] of [
+      [`<p><b>${A}</b></p>`, `<p><b>${W}</b></p>`],
+      [`<p>Book: <b>${A}</b>, then <i>come</i></p>`, `<p>Book: <b>${W}</b>, then <i>come</i></p>`],
+      [`<b>${A}</b>.<br>${A}<br>next`, `<b>${W}</b>.<br>${W}<br>next`],
+      [`<td>${A}</td><td>next</td>`, `<td>${W}</td><td>next</td>`],
+      [`${A}<img src="x.png">`, `${W}<img src="x.png">`],
+      [`${A} <a href="${A}">x</a> ${A}<a href="${A}"> y</a>`, `${W} <a href="${T}">x</a> ${W}<a href="${T}"> y</a>`],
+    ] as const) expect(html(before), before).toBe(after);
+  });
+
+  it("reads even a very long body in a moment, however it is written", () => {
+    const long = 50_000;
+    for (const body of [
+      `${A} <p${"a".repeat(long)}`,
+      `${A} <p ${"a ".repeat(long / 2)}`,
+      `${A} <p ${'"x"'.repeat(long / 3)}`,
+      `${A} ${"<".repeat(long)}`,
+      `${A} ${"<b>".repeat(long / 3)}`,
+      `${A} ${"<style></style>".repeat(long / 15)}`,
+      `${A} ${"<!-- ".repeat(long / 5)}`,
+      `${A} ${"{{".repeat(long / 2)}`,
+      `${A} ${"a.".repeat(long / 2)}`,
+      `${A}${"\u200b".repeat(long)}`,
+      `https://harbourkiln.example/${")".repeat(long)}`,
+    ]) {
+      const from = performance.now();
+      html(body);
+      text(body);
+      expect(performance.now() - from, body.slice(38, 60)).toBeLessThan(1_000);
+    }
+  });
+
   it("stays plain text when it quotes a person's own answer, which can hold line breaks", () => {
     expect(body(`You said: {{metadata.goal}}\n\nSee ${A}`)).toBe(`You said: {{metadata.goal}}\n\nSee ${A}?${TAG}`);
     // And when it writes its own unsubscribe link: as HTML it would be taken for one with a footer, and lose ours.
@@ -429,6 +537,8 @@ describe("an email's HTML", () => {
 
 describe("a plain text email's address, shown once", () => {
   const A = "https://harbourkiln.example/classes";
+  beforeEach(() => void vi.stubEnv("LINK_TAGS_ENABLED", "true"));
+  afterEach(() => void vi.unstubAllEnvs());
   it("knows its own tag, as text or as HTML, and nobody else's", () => {
     expect(isShownAddressTagged(A, url(A))).toBe(true);
     expect(isShownAddressTagged(`${A}#sat`, url(`${A}#sat`))).toBe(true);
@@ -437,5 +547,13 @@ describe("a plain text email's address, shown once", () => {
     expect(isShownAddressTagged("Book a class", url(A))).toBe(false);
     expect(isShownAddressTagged(A, `${A}?utm_source=poster&utm_content=blue`)).toBe(false);
     expect(isShownAddressTagged(A, A)).toBe(false);
+  });
+
+  it("does nothing while the switch is off, and nothing slow to a very long address", () => {
+    const from = performance.now();
+    expect(isShownAddressTagged(A, `${A}${"?utm_source=".repeat(10_000)}`)).toBe(false);
+    expect(performance.now() - from).toBeLessThan(200);
+    vi.stubEnv("LINK_TAGS_ENABLED", "");
+    expect(isShownAddressTagged(A, url(A))).toBe(false);
   });
 });

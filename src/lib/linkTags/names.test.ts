@@ -95,23 +95,24 @@ describe("a tag YouGrow made", () => {
       "Email “Your first visit” in First class",
       "Email “Come back soon” in First class",
       "Email in First class",
-      W.gone,
+      W.noMatch,
     ]);
   });
 
-  it("says so when what it names has been deleted", async () => {
+  it("says so when nothing here carries it: what it named was deleted, or somebody typed it", async () => {
     const s = seedIn("ten_kiln");
     s.plan("A team day in clay");
-    expect(await label(s.post("li"), linkCode("post", "post:ws_1:plan_1:deleted"))).toEqual(["LinkedIn post “A team day in clay”", W.gone]);
+    expect(await label(s.post("li"), linkCode("post", "post:ws_1:plan_1:deleted"), "yg-00000000")).toEqual(["LinkedIn post “A team day in clay”", W.noMatch, W.noMatch]);
+    expect(W.noMatch).not.toMatch(/deleted/);
   });
 
   it("never names another brand's post, plan or newsletter", async () => {
     const s = seedIn("ten_other");
     s.plan("Somebody else's plan");
-    expect(await label(s.post("li"), s.newsletter("nl_9", "Not yours"))).toEqual([W.gone, W.gone]);
+    expect(await label(s.post("li"), s.newsletter("nl_9", "Not yours"))).toEqual([W.noMatch, W.noMatch]);
   });
 
-  it("never says deleted when something couldn't be read, and keeps the names it found", async () => {
+  it("never says it matches nothing when something couldn't be read, and keeps the names it found", async () => {
     const s = seedIn("ten_kiln");
     s.plan("A team day in clay");
     const code = s.post("li");

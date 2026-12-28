@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { EmailLayoutSchema } from "@/lib/types/emailLayout";
 import { makeLinkTagger, ownPages } from "@/lib/linkTags/tag";
-import { renderLifecycleEmail, type RenderValues } from "./render";
+import { renderLifecycleEmail, type LinkTags, type RenderValues } from "./render";
 
 /**
  * A product journey's email with its links tagged (LINK_TAGS_ENABLED). Harbour Kiln is a pottery
@@ -12,11 +12,16 @@ const APP = "https://my.kilnbookings.example/book?class=wheel";
 const PRIVACY = "https://harbourkiln.example/privacy";
 const UNSUB = "https://launch.example/unsubscribe?u=tok123";
 
-const links = makeLinkTagger(
+beforeAll(() => void vi.stubEnv("LINK_TAGS_ENABLED", "true"));
+afterAll(() => void vi.unstubAllEnvs());
+
+const tagger = makeLinkTagger(
   { kind: "journey", id: "lcj_1", step: "email_first", title: "First visit" },
-  ownPages({ tenantId: "ten_kiln", tenant: { rootDomain: "harbourkiln.example", allowedOrigins: [] }, linkDomains: ["kilnbookings.example"], ideas: new Map(), platform: "launch.example" }),
+  ownPages({ tenantId: "ten_kiln", tenant: { rootDomain: "harbourkiln.example", allowedOrigins: [] }, apps: ["kilnbookings.example"], ideas: new Map(), platforms: ["launch.example"] }),
 );
-const PLAIN_TAG = `utm_source=email&utm_medium=email&utm_campaign=first-visit&utm_content=${links.code}`;
+/** The steps' addresses are the ones in the product's catalog: the same for everyone. */
+const links: LinkTags = { html: tagger.html, step: tagger.address };
+const PLAIN_TAG = `utm_source=email&utm_medium=email&utm_campaign=first-visit&utm_content=${tagger.code}`;
 const TAG = PLAIN_TAG.replaceAll("&", "&amp;");
 
 const values = (over: Partial<RenderValues> = {}): RenderValues => ({
@@ -89,6 +94,19 @@ describe.each(["branded", "letter"] as const)("a %s email with its links tagged"
     expect(sent).toEqual(plain);
     expect(sent.missing).toEqual(["next_step.url"]);
   });
+});
+
+it.each(["branded", "letter"] as const)("a %s email never tags an address its app sent for this one person", (format) => {
+  // Each opens the app as Ana. No list could know every shape such an address takes.
+  for (const hers of ["https://my.kilnbookings.example/sign-in/8f2kQ9abc", "https://my.kilnbookings.example/accounts/reset/MQ/c7x-4f1/", "https://my.kilnbookings.example/anmelden/8f2kQ9"]) {
+    const v = values({ nextStep: { label: "Book your class", url: hers }, checklist: [{ label: "Finish your booking", done: false, url: hers }, { label: "Pick a class", done: false, url: APP }] });
+    const it_ = item(`<p>{{block.next_step}}</p><p>{{block.checklist}}</p><p><a href="{{next_step.url}}">Book</a> or go to {{next_step.url}}, or <a href="${SITE}">see the classes</a></p>`, { format });
+    const plain = renderLifecycleEmail({ item: it_, values: v });
+    const sent = renderLifecycleEmail({ item: it_, values: v, links: { html: tagger.html, step: (url) => (url === APP ? tagger.address(url) : url) } });
+    expect(plain.html.split(`href="${hers}"`).length - 1).toBe(3);
+    expect(sent.html).toBe(plain.html.replace(`href="${APP}"`, `href="${APP}&amp;${TAG}"`).replace(`href="${SITE}"`, `href="${SITE}?${TAG}"`));
+    expect(sent.missing).toEqual([]);
+  }
 });
 
 it("tags a layout's links, pictures and buttons, and leaves its footer alone", () => {

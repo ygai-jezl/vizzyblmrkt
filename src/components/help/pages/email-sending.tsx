@@ -201,10 +201,14 @@ export default function EmailSendingHelp({
           <UL>
             <li>The words of a link stay as you wrote them. A web address you typed out becomes a link with the same words.</li>
             <li>
-              The plain text copy inside each email shows the whole address with its tag. So does an email without formatting that
-              quotes someone&apos;s answers from your form or has its own unsubscribe link.
+              The plain text copy inside each email shows the whole address with its tag. So does a journey email without
+              formatting that quotes someone&apos;s answers from your form or has its own unsubscribe link.
             </li>
             <li>Links in the footer, and links made for one person, such as their referral link, have no tag.</li>
+            <li>
+              In a journey for your app&apos;s users, a step&apos;s link gets a tag when it is the one on your app&apos;s{" "}
+              <strong>Catalog</strong> tab. A link your app sends for one person goes out as your app sent it.
+            </li>
           </UL>
         </>
       ) : null}

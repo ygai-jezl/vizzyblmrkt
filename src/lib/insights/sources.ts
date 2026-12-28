@@ -57,6 +57,11 @@ export const SOURCE_LABEL: Record<SourceClass, string> = {
   direct: "Direct or unknown",
 };
 
+/** A row's name. With link tags on (LINK_TAGS_ENABLED) a journey's emails say email too, so the newsletter row holds both. */
+export function sourceLabel(key: SourceClass, linkTags: boolean): string {
+  return linkTags && key === "newsletter" ? "Newsletters and emails" : SOURCE_LABEL[key];
+}
+
 export const CONTENT_SOURCES = new Set<SourceClass>(SOURCE_RULES.filter((r) => r.content).map((r) => r.key));
 
 function hostOf(url: string | null | undefined): string | null {

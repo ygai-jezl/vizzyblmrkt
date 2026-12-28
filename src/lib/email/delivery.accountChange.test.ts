@@ -29,7 +29,7 @@ const mc = vi.hoisted(() => {
       createCampaign: vi.fn(async (_cfg: unknown, _input: Record<string, unknown>) => ({ ok: true, data: { id: "mc_new" } })),
       setCampaignContent: vi.fn(async () => ({ ok: true })),
       getCampaignStatus: vi.fn(async (_cfg: unknown, id: string): Promise<string | null> => (id === "mc_new" ? "save" : null)),
-      sendCampaign: vi.fn(async (_cfg: unknown, id: string) => (id === "mc_new" ? { ok: true } : { ok: false, reason: "Resource Not Found", status: 404 })),
+      sendCampaign: vi.fn(async (_cfg: unknown, id: string): Promise<{ ok: boolean; reason?: string; status?: number }> => (id === "mc_new" ? { ok: true } : { ok: false, reason: "Resource Not Found", status: 404 })),
     },
   };
 });
@@ -98,10 +98,14 @@ function seeded(over: { due?: string; broadcast?: Record<string, unknown>; job?:
   return db;
 }
 const due = (db: FakeFirestore) => (db.raw("tenants", "ten_A") as { mailchimpConfig: { stopsDue?: string } }).mailchimpConfig.stopsDue;
+/** The account in use holds the draft this run made, and knows nothing of the old one. */
+const statusOf = async (_cfg: unknown, id: string) => (id === "mc_new" ? "save" : null);
 const LAUNCH = { campaignId: "cmp_a", newsletterId: null, audienceMode: "launch" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mc.fns.getCampaignStatus.mockReset();
+  mc.fns.getCampaignStatus.mockImplementation(statusOf);
   vi.stubEnv("EMAIL_REPLY_TO", "hello@example.com");
   consent.on = true;
   mc.audience = "new-list";
@@ -149,6 +153,26 @@ describe("the first send after a change of account", () => {
     expect(due(db)).toBe("2026-12-28T11:00:00.000Z");
   });
 
+  it("sends on a fresh claim when catching up used most of this one, so two workers never send it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const db = seeded();
+      mc.fns.changeSegmentMembers.mockImplementationOnce(async () => {
+        vi.setSystemTime(Date.now() + 4 * 60_000);
+        return { ok: true };
+      });
+      await processEmailJobs(ctx, 25, db);
+      expect(mc.fns.sendCampaign).not.toHaveBeenCalled();
+      expect(db.raw("email_jobs", KEY)).toMatchObject({ status: "pending", attempts: 0, claimedAt: null });
+      expect(due(db)).toBeUndefined();
+      await processEmailJobs(ctx, 25, db);
+      expect(mc.fns.sendCampaign).toHaveBeenCalledTimes(1);
+      expect(db.raw("broadcasts", "bc_1")).toMatchObject({ status: "sent" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does nothing extra when nothing is due", async () => {
     const db = seeded({ due: undefined });
     await processEmailJobs(ctx, 25, db);
@@ -157,25 +181,116 @@ describe("the first send after a change of account", () => {
   });
 });
 
+describe("a brand's record that can't be read", () => {
+  for (const [what, broadcast] of [["the newsletter", {}], ["a launch's email", LAUNCH]] as const) {
+    it(`sends ${what} nowhere, never from the shared account`, async () => {
+      const db = seeded({ broadcast });
+      const t = db.raw("tenants", "ten_A") as Record<string, unknown>;
+      db.seed("tenants", "ten_A", { ...t, mailchimpConfig: "unreadable" });
+      await processEmailJobs(ctx, 25, db);
+      expect(db.raw("email_jobs", KEY)).toMatchObject({ status: "pending", attempts: 1 });
+      expect(mc.fns.createCampaign).not.toHaveBeenCalled();
+      expect(mc.fns.sendCampaign).not.toHaveBeenCalled();
+    });
+  }
+});
+
 describe("a send that failed in the old account", () => {
-  const FAILED = { status: "failed", mailchimpCampaignId: "mc_old", mailchimpAudienceId: "old-list" };
+  const OLD = { mailchimpCampaignId: "mc_old", mailchimpAudienceId: "old-list" };
+  const FAILED = { status: "failed", ...OLD };
   const again = async (db: FakeFirestore) => {
     await enqueueBroadcast(ctx, "bc_1", "ws_nl", T, db);
     await processEmailJobs(ctx, 25, db);
   };
+  const sent = () => mc.fns.sendCampaign.mock.calls.map((c) => c[1]);
+
+  for (const [what, broadcast] of [["the newsletter", {}], ["a launch's email", LAUNCH]] as const) {
+    it(`${what}, scheduled before the change, goes from the new one on its day`, async () => {
+      const db = seeded({ broadcast: { ...broadcast, ...OLD, status: "scheduled" } });
+      await processEmailJobs(ctx, 25, db);
+      expect(sent()).toEqual(["mc_new"]);
+      expect(db.raw("broadcasts", "bc_1")).toMatchObject({ status: "sent", mailchimpCampaignId: "mc_new", mailchimpAudienceId: "new-list" });
+    });
+
+    it(`${what} never goes to the audience it left, though the new key can reach the old draft`, async () => {
+      for (const status of ["save", null, "paused"]) {
+        mc.fns.sendCampaign.mockClear();
+        mc.fns.getCampaignStatus.mockResolvedValueOnce(status);
+        await processEmailJobs(ctx, 25, seeded({ broadcast: { ...broadcast, ...OLD } }));
+        expect(sent(), String(status)).toEqual(["mc_new"]);
+        mc.fns.getCampaignStatus.mockReset();
+        mc.fns.getCampaignStatus.mockImplementation(statusOf);
+      }
+    });
+
+    it(`${what} is never made again while Mailchimp hasn't said whether it went out, however often it is sent`, async () => {
+      const db = seeded({ broadcast: { ...broadcast, ...FAILED, sendUnanswered: true }, job: { status: "failed", attempts: 3, lastError: "send:timeout" } });
+      for (let press = 0; press < 3; press++) {
+        await again(db);
+        await processEmailJobs(ctx, 25, db);
+        await processEmailJobs(ctx, 25, db);
+        expect(db.raw("broadcasts", "bc_1")).toMatchObject({ status: "failed", lastError: "send_unconfirmed", ...OLD });
+      }
+      expect(mc.fns.createCampaign).not.toHaveBeenCalled();
+      expect(sent()).toEqual([]);
+    });
+  }
+
+  it("isn't sent twice when the account changes between a try Mailchimp never answered and the next", async () => {
+    mc.audience = "old-list";
+    mc.fns.sendCampaign.mockResolvedValueOnce({ ok: false, reason: "timeout" });
+    const db = seeded();
+    await processEmailJobs(ctx, 25, db);
+    expect(db.raw("broadcasts", "bc_1")).toMatchObject({ mailchimpCampaignId: "mc_new", mailchimpAudienceId: "old-list", sendUnanswered: true });
+    mc.audience = "new-list";
+    mc.fns.getCampaignStatus.mockResolvedValue(null);
+    await processEmailJobs(ctx, 25, db);
+    await processEmailJobs(ctx, 25, db);
+    await again(db);
+    expect(mc.fns.createCampaign).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual(["mc_new"]);
+    expect(db.raw("email_jobs", KEY)).toMatchObject({ lastError: "send_unconfirmed" });
+  });
+
+  it("is marked sent, or made again, once Mailchimp says which it was", async () => {
+    mc.fns.getCampaignStatus.mockResolvedValue("sent");
+    const went = seeded({ broadcast: { ...FAILED, sendUnanswered: true } });
+    await processEmailJobs(ctx, 25, went);
+    expect(went.raw("broadcasts", "bc_1")).toMatchObject({ status: "sent", mailchimpCampaignId: "mc_old", sendUnanswered: false });
+    expect(sent()).toEqual([]);
+    mc.fns.getCampaignStatus.mockResolvedValue("save");
+    const draft = seeded({ broadcast: { ...FAILED, sendUnanswered: true } });
+    await processEmailJobs(ctx, 25, draft);
+    expect(sent()).toEqual(["mc_new"]);
+    expect(draft.raw("broadcasts", "bc_1")).toMatchObject({ status: "sent", sendUnanswered: false });
+  });
+
+  it("notes a send with no clear answer, and takes the note back only on a clear no", async () => {
+    const answers: Array<[{ ok: boolean; reason: string; status?: number }, boolean]> = [
+      [{ ok: false, reason: "request_error" }, true],
+      [{ ok: false, reason: "Internal Server Error", status: 500 }, true],
+      [{ ok: false, reason: "Bad Request", status: 400 }, false],
+    ];
+    for (const [answer, noted] of answers) {
+      mc.fns.sendCampaign.mockResolvedValueOnce(answer);
+      const db = seeded();
+      await processEmailJobs(ctx, 25, db);
+      expect(db.raw("broadcasts", "bc_1"), answer.reason).toMatchObject({ sendUnanswered: noted });
+    }
+    // A no to a later try says nothing of the earlier one that was never answered.
+    mc.audience = "old-list";
+    mc.fns.getCampaignStatus.mockResolvedValue(null);
+    mc.fns.sendCampaign.mockResolvedValueOnce({ ok: false, reason: "Bad Request", status: 400 });
+    const db = seeded({ broadcast: { ...OLD, sendUnanswered: true } });
+    await processEmailJobs(ctx, 25, db);
+    expect(db.raw("broadcasts", "bc_1")).toMatchObject({ sendUnanswered: true });
+  });
 
   it("goes from the new one when a person sends it again", async () => {
     const db = seeded({ broadcast: FAILED, job: { status: "failed", attempts: 5, lastError: "send:Resource Not Found" } });
     await again(db);
     expect(mc.fns.sendCampaign.mock.calls.map((c) => c[1])).toEqual(["mc_new"]);
     expect(db.raw("broadcasts", "bc_1")).toMatchObject({ status: "sent", mailchimpCampaignId: "mc_new", mailchimpAudienceId: "new-list" });
-  });
-
-  it("isn't made again when Mailchimp never answered its last try, because that one may have gone", async () => {
-    const db = seeded({ broadcast: FAILED, job: { status: "failed", attempts: 5, lastError: "send:timeout" } });
-    await again(db);
-    expect(mc.fns.createCampaign).not.toHaveBeenCalled();
-    expect(db.raw("broadcasts", "bc_1")).toMatchObject({ mailchimpCampaignId: "mc_old" });
   });
 
   it("keeps its campaign while the account is the same", async () => {
@@ -185,13 +300,5 @@ describe("a send that failed in the old account", () => {
     await again(db);
     expect(mc.fns.createCampaign).not.toHaveBeenCalled();
     expect(db.raw("broadcasts", "bc_1")).toMatchObject({ status: "sent", mailchimpCampaignId: "mc_old" });
-    mc.fns.getCampaignStatus.mockImplementation(async (_cfg, id) => (id === "mc_new" ? "save" : null));
-  });
-
-  it("a launch's unsent draft for the audience it left is made again for the one in use, never sent to the old one", async () => {
-    mc.fns.getCampaignStatus.mockResolvedValueOnce("save");
-    const db = seeded({ broadcast: { ...LAUNCH, mailchimpCampaignId: "mc_old", mailchimpAudienceId: "old-list" } });
-    await processEmailJobs(ctx, 25, db);
-    expect(mc.fns.sendCampaign.mock.calls.map((c) => c[1])).toEqual(["mc_new"]);
   });
 });

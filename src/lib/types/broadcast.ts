@@ -59,6 +59,8 @@ export const BroadcastSchema = z.object({
   mailchimpCampaignId: z.string().nullable().optional(),
   /** The Mailchimp audience that campaign was made in: a brand can change its account in between. */
   mailchimpAudienceId: z.string().nullable().optional(),
+  /** YouGrow asked Mailchimp to send that campaign and never got a clear answer, so it may have gone. */
+  sendUnanswered: z.boolean().optional(),
   stats: BroadcastStatsSchema.nullable().optional(),
   /** MAILCHIMP_REPORT_DETAIL_ENABLED: each sync's report, kept (the latest 30), so the numbers have a history. */
   statsHistory: z.array(BroadcastStatsSchema).max(30).optional(),

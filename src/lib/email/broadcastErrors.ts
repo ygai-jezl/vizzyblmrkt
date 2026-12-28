@@ -13,6 +13,7 @@ export function broadcastErrorText(code: string | null | undefined, audienceMode
   if (c === "newsletter_missing") return "This newsletter is gone or archived, so nothing was sent.";
   if (c.startsWith("newsletter_audience:")) return "Mailchimp didn't answer while YouGrow gathered who gets the newsletter, so nothing was sent. Try again in a few minutes.";
   if (c.startsWith("stop_catch_up:")) return "Mailchimp didn't answer while YouGrow brought unsubscribes up to date in the account you changed to, so nothing was sent. Try again in a few minutes.";
+  if (c === "send_unconfirmed") return "Mailchimp never told YouGrow whether this went out, and the account has changed since, so YouGrow won't send it again. Look for it in the campaigns of the Mailchimp account you used before. If it didn't go out, copy the words into a new one and send that.";
   if (c === "no_audience_segment_for_launch") {
     if (audienceMode === "weekly") {
       return ideas

@@ -288,9 +288,11 @@ it("nothing but Delete a brand can reach this", () => {
       ...["listBrandChats", "deleteAgentSession", "listBrandMemories", "deleteBrandMemory"],
     ].join("|")})\\b`,
   );
+  // The data map names a few of them in words, to say what erases what: what it quotes is no use of them.
+  const codeOf = (file: string, text: string) => (file === "src/lib/ontology/registry.ts" ? stripComments(text).replace(/"[^"\n]*"/g, '""') : stripComments(text));
   const uses = sourceFiles("src").filter((file) => {
     const text = readFileSync(file, "utf8");
-    return names.test(text) && names.test(stripComments(text));
+    return names.test(text) && names.test(codeOf(file, text));
   });
   // Where each is written, then the two files that use them.
   expect(uses.sort()).toEqual(

@@ -713,6 +713,102 @@ Roll out the app, and Publish is there for admins on an idea's Page & widget tab
    to see what goes). It removes everything but the buckets, which hold brands' files.
 3. Take `SITES_PAGES_HOST` out of your settings file and roll out.
 
+## Stop or delete a brand
+
+The people who run a copy can close a brand and, a day later, delete it. Nobody can do either from the
+app. Both are scripts you run in this folder on your own computer, and neither changes anything until
+you add `--apply`.
+
+Sign in once first, as someone who may change the project. The second line names the project your
+requests count against, which Firebase Auth asks for:
+
+```bash
+gcloud auth application-default login
+gcloud auth application-default set-quota-project <your-project-id>
+```
+
+`npx tsx scripts/selfhost/create-workspace.ts --project <your-project-id> --list` shows every brand's id.
+The one in `ADMIN_BOOTSTRAP_TENANT_ID` in your settings file is your copy's main brand, the one its own
+admins are in. It can't be stopped or deleted, so both scripts ask which it is.
+
+### Stop it
+
+```bash
+GOOGLE_CLOUD_PROJECT=<your-project-id> ADMIN_BOOTSTRAP_TENANT_ID=<main-brand-id> npx tsx scripts/stop-brand.ts --tenant <brand-id>
+```
+
+That shows the brand and what would happen. Add `--apply --by <label>` to do it. The label is a short
+name for who did it, such as `sam`, never an address.
+
+While a brand is stopped:
+
+- its people are signed out, can't open it, and are told it is stopped;
+- its pages, forms and invite links are closed, and its app's keys are refused;
+- nothing is sent, posted, read or written for it;
+- its work is kept, and what it owes people goes on: unsubscribe links, bounces, spam reports and
+  requests to erase somebody.
+
+It counts at once for anyone signing in. A page that was open can go on for about 30 seconds, its pages
+at its own address for a minute, a job that was running for 2, and a chat with Vizzy for 15. For a
+brand with pages at its own address, put `SITES_LIVE_BUCKET=<the bucket in your settings file>` in
+front too, or the app closes them within a day.
+
+**Start it again** with the same command and `--start`. Its people sign in as before. Nothing goes out
+late: what came due meanwhile is marked not sent, for someone in the brand to send if it still makes
+sense, and its journeys come back paused.
+
+### Delete it
+
+**There is no way back.** So the brand has to have been stopped for a day, and the script won't start
+until it knows every place your copy keeps things.
+
+1. Your copy needs its audit log: the record that the brand was deleted, in a bucket nobody can change.
+   If `AUDIT_LOG_BUCKET` isn't in your settings file, make one with
+   [`infra/audit-log`](../infra/audit-log/README.md).
+2. Run it to look:
+
+   ```bash
+   GOOGLE_CLOUD_PROJECT=<your-project-id> ADMIN_BOOTSTRAP_TENANT_ID=<main-brand-id> AUDIT_LOG_BUCKET=<bucket> npx tsx scripts/delete-brand.ts --tenant <brand-id>
+   ```
+
+   It names each setting it still needs and what is kept there. Put those in front as your settings
+   file has them. For one your copy doesn't have, add `--without` and its name.
+3. Read what it shows: how much there is of each kind, what becomes of the brand's people, what stays
+   and why, and what only you can remove, such as its domain at your email provider. Keep that last
+   list.
+4. Run it again with `--apply --by <label>`.
+
+**What goes:** all the brand has. Its ideas, pages, sign ups, people, emails, journeys, posts, files,
+knowledge, connections and keys, its chats with Vizzy and what Vizzy remembers. Somebody who is
+in another brand keeps their account and signs in to that one. Anybody else's account is deleted. An
+organisation it shares stays with its other brands, and the brand takes its own Work out of it first.
+[ONTOLOGY.md](ONTOLOGY.md) says of every kind of thing whether it goes with its brand.
+
+**What stays, and why:**
+
+- The audit log: what was deleted, when, how much of it and by whom, with ids and your label. For an
+  idea somebody deleted earlier it also has the idea's name and the email address of whoever deleted it.
+- Who stopped, started and deleted the brand, by id. No other brand is ever given that id.
+- Which domains it had, so the next brand to ask for one has to prove it, and the names its own address
+  had, so an old link never opens another brand's page.
+- BigQuery's copy of its sign ups and email events. A sweep takes out who they were about within two
+  days, while `BQ_ANONYMISE_DELETED_ENABLED` is on.
+- What Google keeps for a while of anything deleted, by your project's own settings: a bucket's soft
+  delete, Firestore's point in time recovery and backups, BigQuery's history, and logs.
+- What your email provider keeps of the emails it sent, and its people in a Mailchimp audience until you
+  take them out: the script says which.
+
+**If it stops half way**, it says where and why. What is gone is gone, and the brand can't be started
+again. Put right what it names and run the same command: it carries on from there. Run it once more
+whenever you like, to take anything that came in since, such as a late bounce.
+
+**Afterwards**, an unsubscribe link in an old email says the sender's account has been deleted. If the
+brand was in `MAILCHIMP_SHARED_AUDIENCE_TENANTS` or `WAITLIST_ENGINE_PILOT_TENANTS` in your settings
+file, take it out.
+
+To try both on your laptop, add `--local` while `npm run local` is running. There it needs no settings,
+no audit log and no day's wait.
+
 ## Your settings file
 
 `apphosting.live.yaml` sits beside `apphosting.yaml`. App Hosting merges it over
@@ -1106,6 +1202,8 @@ npm run doctor -- --cloud --project <your-project-id>
 | Emails go to the log, not to people | No provider yet (`addon:email`). Product journeys also need `LIFECYCLE_MODE_CEILING` set to `"live"` |
 | Scheduled jobs fail with 401 | The job's secret doesn't match the app's: `--apply scheduler`, then roll out |
 | A hosted page doesn't open | `node infra/sites-hosting/setup.mjs verify --project <id>` says which part isn't ready: a DNS record, the certificate or the server |
+| Somebody signs in and reads that their brand is stopped | Whoever runs your copy stopped it, or began to delete it. [Stop or delete a brand](#stop-or-delete-a-brand) says how to start it again |
+| Delete a brand stops with `bad_data_connection` or `bad_organisation_connection` | The record of something it connected can't be read, and the last word says which part of it. In the Firebase console, Firestore, in the brand's region, look in `data_connections` by its `tenantId`, or in `organisation_connections` by its `organisationId`. Delete the record where that part is missing or wrong and run it again. Then end that sign-in at the service it was for, which YouGrow couldn't do |
 | The backend doesn't read your settings file | Its environment name must match the file: App Hosting, your backend, Settings, Environment |
 | Work's delivery line stops at Merged on your own repo's pull requests | The build log's `[build] commit from` line says where the build found its commit: with `none`, see [Building from another repo](#building-from-another-repo). When the pull request says "This pull request is in another repository, not the one this copy runs, so its line ends at Merged.", the copy counts another repo as its own: set `LOOPS_SOURCE_REPO` to the repo your pull requests are in, as owner/name. Owners and admins see which repo and commit the copy runs under the line only on a pull request in the repo it counts as its own. A private repo stops at Merged, because GitHub compares its commits only with code access, which the line never asks for |
 

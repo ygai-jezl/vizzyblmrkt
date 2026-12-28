@@ -247,7 +247,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "control:audit_events": { stays: "The record of what was deleted, when, how much of it and by whom. For an idea deleted before now it also holds the idea's name and the email address of whoever deleted it." },
   "worm:audit objects": { stays: "The same record, in the bucket nobody can change until its lock runs out." },
   "control:organisation_changes": { stays: "Who stopped it, started it and deleted it, by id. It is also why its id is never given to another brand." },
-  "control:domain_grants": { stays: "Which brand proved each sending domain, so the next one to ask for it has to prove it too." },
+  "control:domain_grants": { stays: "Which brand had each domain and address, and who added it, by id. It is why the next one to ask for it has to prove it." },
   "control:connector_oauth_clients": THE_COPYS_OWN,
   "control:oauth_clients": THE_COPYS_OWN,
   "control:delivery_copy": THE_COPYS_OWN,

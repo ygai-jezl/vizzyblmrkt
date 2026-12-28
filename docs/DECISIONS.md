@@ -4,6 +4,31 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0061 · A brand can be stopped, and deleted a day later, by the people who run the copy (2026-12-28)
+
+**Context.** Once made, a brand could never be closed. Opening a copy to people who come by a link means some will leave, and somebody who asks for what they put in to be gone has to get that. What one brand has sits in about 170 places of the data map: the control plane, its region's database, four kinds of bucket, BigQuery, a search database, Vizzy's chats and memories at Google, and an organisation it may share. Its people's accounts are in Firebase Auth. Work task 81.
+
+**Decision.**
+- Two steps, a day apart. Stop closes a brand and keeps all of it, and Start again undoes it. Delete takes only a brand that has been stopped for a day, and has no way back. The day is time to change your mind, and for the answers to its last emails to come in. The copy's main brand can be neither.
+- Stopped is one state on the brand's own record, asked for where each way in begins: signing in, an app's key, a public page or form, a job, one of Vizzy's tools. What the brand owes people goes on: unsubscribe links, bounces, spam reports and requests to erase somebody.
+- Start again sends nothing late. What came due meanwhile is marked not sent, with the reason, and running journeys come back paused.
+- One list says what becomes of each place: `src/lib/brands/deletePlan.ts`, with a line for every store in the ontology registry. It goes, or it stays and says why. A test fails while a store has no line, so a new feature can't be one that Delete a brand forgets, and `docs/ONTOLOGY.md` says it for each store.
+- A row goes because it has the brand's id on it, never because of where it sits. So a mistake in the list can miss something, and can't reach another brand.
+- It doesn't begin until it can finish. Each setting that says where the copy keeps something has to be there, or be said not to exist by whoever runs it. The audit log is written before the first thing goes and again at the end, in the bucket nobody can change, so a copy without one can't delete a brand.
+- It can stop at any write and be run again. Each step looks for what is still there, and the brand's own record goes last. From the first step the brand can't be started again. The tests turn down each write in turn, on a made-up copy with one of everything in it, and check that the next run finishes and that no other brand lost anything.
+- An organisation goes only when no other brand is in it. The brand leaves one it shares first, as Move out does, and takes its own Work along.
+- Somebody who is in another brand keeps their account, which becomes that brand's. Everyone else's goes.
+- A deleted brand's id is never given to another brand, and neither are the names of its address. What stays would be about two brands otherwise, and an old link would open a stranger's page.
+- It is a script for the people who run a copy, with no switch: nothing happens until one of them runs it with `--apply`, a dry run is what it does without, and `--by` puts a label on the record.
+
+**Why not a button in the app.** Deleting takes minutes and reaches what the app's own identity is kept out of on purpose, such as the list of everyone's chats with Vizzy. It would also put the one thing with no way back a click from anybody who gets into an admin's session. A brand's owner asks the people who run their copy.
+
+**Why not mark it deleted and sweep later.** Everything would sit where it was until each place had a sweep that knows the mark, and nobody could say when it had gone. Here a run ends when nothing is left, or says where it stopped.
+
+**Consequences.** `docs/self-host.md` has the list of what stays and why. The longest lived are the audit trail, which for an idea deleted earlier holds its name and the email address of whoever deleted it, and what Google keeps for a while of anything deleted. An operator's machine doesn't hold the key that opens stored sign-ins, so those are deleted here but not ended at GitHub, LinkedIn or X: the script lists them for the brand's people to end. A connection whose record can't be read stops a run until somebody puts it right, since passing over it could leave a sign-in working that nobody knows of. Every new store needs one more line than before.
+
+---
+
 ## ADR-0060 · What came of a fixed rule is kept before it is lost, and only an admin moves one (2026-12-30)
 
 **Context.** YouGrow has fixed numbers all through it: a search is rising at 50 impressions, an old figure makes an article due at once, an investor is quiet after 14 days. Work task 53 asked for results to move them. Most of those rules have none to learn from. Search Console's daily rows go after 90 days and nothing added them up, a review said what a person did and not why the article had come up, and an email's record didn't say which insight it carried. Four faults also taught the wrong thing: an article marked checked came up again the next day for the same reason, a failed read was stored as a result, a refresh was judged beside articles that had only just gone live, and its 28 days began when someone pressed Apply and not when the live page changed.

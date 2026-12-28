@@ -87,6 +87,11 @@ const EXPORT_PU: PathRef = { fn: "exportPerson", file: "src/lib/audience/personE
 const EXPORT_PERSON: PathRef = { fn: "exportWholePerson", file: "src/lib/audience/personExport.ts", trigger: "person", when: ONE_VIEW };
 const brandPath = (fn: string, file: string, when?: string): PathRef => ({ fn, file, trigger: "brand", ...(when ? { when } : {}) });
 const retention = (fn: string, file: string, when: string): PathRef => ({ fn, file, trigger: "retention", when });
+/** What only Delete a brand may use (src/lib/brands/delete.ts). */
+const BRAND_DELETION = "src/lib/tenant/brandDeletion.ts";
+/** What an organisation keeps on Work goes with it, and from an empty id before that is used again. */
+const workErase = (what: string): PathRef =>
+  brandPath("eraseOrganisationWork", "src/lib/tenant/work.ts", `its organisation goes with its last brand, or an empty organisation id is about to be used again: ${what}`);
 /** The BigQuery mirror's sweep (ADR-0036): whatever path deleted the Firestore document. */
 const BQ_ANONYMISE: PathRef = retention(
   "runBqAnonymiseLane",
@@ -109,7 +114,6 @@ const ONBOARDING = "src/lib/onboarding/store.ts";
 /** Home's Your next action, the card Vizzy writes (NEXT_ACTION_CARD_ENABLED). */
 const NEXT_ACTION = "src/lib/tenant/nextActionCards.ts";
 const SPOKEN_GAPS = [
-  "no path deletes a whole brand and everything it holds",
   "the member's user id in `by` stays after they leave the team; no path removes it",
   "a person's erase does not find a conversation that names them: it is free text",
 ];
@@ -377,7 +381,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "member", via: "draft.savedBy and versions[].publishedBy, as user ids", many: true },
     ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE], gaps: ["no path deletes a whole brand and everything it holds", "the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it"] },
+    erase: { paths: [LAUNCH_DELETE], gaps: ["the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it"] },
     export: { none: "the brand's own page, with no one's personal data but the user ids of who saved and published it" },
     // The live version's words only, never a draft's (src/lib/sites/built/search.ts).
     search: { kinds: ["page"] },
@@ -397,7 +401,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       control(
         "site_addresses",
         "src/lib/tenant/siteAddresses.ts",
-        "one document per name ever used, with the name as its id and the brand it belongs to; read by id, never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction",
+        "one document per name ever used, with the name as its id and the brand it belongs to; read by id, or by its brand's id when that is stopped, started or deleted; never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction",
         "a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States",
       ),
     ],
@@ -431,7 +435,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     states: ["open", "dismissed", "taken_down", "restored"],
     erase: {
       paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")],
-      gaps: ["the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too", "no path deletes a whole brand and everything it holds"],
+      gaps: ["the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too"],
     },
     export: { none: "a visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept" },
     search: { none: "read only by the people who run the copy, on Page reports" },
@@ -462,7 +466,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: {
       paths: [brandPath("decidePageReport", "src/lib/tenant/pageReports.ts", "the people who run this copy restore the page")],
-      gaps: ["it stays when its idea is deleted, or the brand could bring the page back by making the idea again", "no path deletes a whole brand and everything it holds"],
+      gaps: ["it stays when its idea is deleted, or the brand could bring the page back by making the idea again"],
     },
     export: { none: "a decision by the people who run the copy, with no one's personal data" },
     search: { none: "a decision, never searched" },
@@ -2063,7 +2067,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: [],
     erase: {
-      gap: "a mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next. The retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home",
+      paths: [brandPath("eraseOrganisationTraces", BRAND_DELETION, "a brand's own mark goes with the brand, and an organisation's with the organisation")],
+      gaps: ["the retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home"],
     },
     export: { gap: "the retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops" },
     search: { none: "the lane's own bookkeeping" },
@@ -2285,6 +2290,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         { fn: "forgetAllEditMemories", file: "src/lib/agents/memoryBank.ts", trigger: "member" },
         { fn: "forgetEditMemory", file: "src/lib/agents/memoryBank.ts", trigger: "member" },
+        brandPath("deleteBrandMemory", "src/lib/agents/memoryBank.ts", "the brand is deleted: what Vizzy remembers of everyone who was ever in it goes"),
       ],
     },
     export: { paths: [{ fn: "listEditMemories", file: "src/lib/agents/memoryBank.ts", trigger: "member", when: "the member sees them in Edit mode" }] },
@@ -2310,9 +2316,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
           "src/lib/agents/agentRuntime.ts",
           "while VIZZY_CHAT_EXPIRY_ENABLED is on, Agent Engine deletes each chat 180 days after it starts (VIZZY_CHAT_DAYS changes the days), by the expiry the chat is made with; scripts/vizzy-chat-expiry.ts gives chats made before the same (ADR-0035)",
         ),
+        brandPath("deleteAgentSession", "src/lib/agents/agentRuntime.ts", "the brand is deleted: the chats of everyone who was ever in it go"),
       ],
       gaps: [
-        "while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts",
+        "while VIZZY_CHAT_EXPIRY_ENABLED is off, a member's chats with Vizzy stay until Google deletes each, 365 days after it starts",
         "no path deletes a member's chats with Vizzy sooner, when they leave the team or ask",
       ],
     },
@@ -2361,7 +2368,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: {
       paths: [brandPath("removeBusinessFact", ONBOARDING, "an admin removes it on Here's what I learned or in Settings")],
-      gaps: ["no path deletes a whole brand and everything it holds", "a person's erase does not find a fact that names them: it is free text"],
+      gaps: ["a person's erase does not find a fact that names them: it is free text"],
     },
     export: { paths: [{ fn: "listBusinessFacts", file: ONBOARDING, trigger: "member", when: "an admin reads them in Settings, About your business" }] },
     search: { none: "a short profile Vizzy reads whole, not searched" },
@@ -2406,10 +2413,9 @@ export const ONTOLOGY: readonly OntologyType[] = [
         },
       ],
       gaps: [
-        "no path deletes a whole brand and everything it holds",
         "a team member's erase does not find a team slide that names them: it is free text",
-        "the data room (kind room) has no brand level delete or export: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`",
-        "an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet",
+        "the data room (kind room) has no delete or export of its own: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`",
+        "an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself goes only with its brand",
       ],
     },
     export: {
@@ -2488,7 +2494,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
         brandPath("deleteUpdate", "src/lib/raise/updates/store.ts", "an admin deletes a draft on its page"),
         { ...CONTACT_ERASE, when: "a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays" },
       ],
-      gaps: ["no path deletes a whole brand and everything it holds", "a sent update is kept, as what its readers were told"],
+      gaps: ["a sent update is kept, as what its readers were told"],
     },
     export: { paths: [{ fn: "readUpdate", file: "src/lib/raise/updates/store.ts", trigger: "member", when: "anyone on the team opens the update on its page" }] },
     search: { none: "a short monthly email read whole on its page and by Vizzy, not searched" },
@@ -2529,7 +2535,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
           "outcomes past the newest 30 (besides each step's newest dismissal of the last 30 days), or older than 90 days, are never read again and leave when the record is next written",
         ),
       ],
-      gaps: ["no path deletes a whole brand and everything it holds", "a person's erase does not find a reason that names them: it is free text"],
+      gaps: ["a person's erase does not find a reason that names them: it is free text"],
     },
     export: {
       paths: [{ fn: "readNextActionCard", file: NEXT_ACTION, trigger: "member", when: "an admin reads the card on Home, and Vizzy reads it with its outcomes through get_next_action" }],
@@ -2565,7 +2571,16 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "workspace", via: "newsletterId, its one newsletter, set by claimTenantNewsletter (src/lib/tenant/control.ts) only while unset or naming a programme that is gone", many: false },
     ],
     events: [],
-    erase: { gap: "no path deletes a whole brand and everything it holds" },
+    erase: {
+      paths: [
+        brandPath(
+          "deleteBrand",
+          "src/lib/brands/delete.ts",
+          "the people who run the copy delete it with `scripts/delete-brand.ts`, a day or more after it was stopped, with everything `src/lib/brands/deletePlan.ts` says goes with it",
+        ),
+      ],
+      gaps: ["nobody can delete their own brand themselves: they ask whoever runs their copy"],
+    },
     export: { none: "the brand's own settings, read on its settings screens" },
     search: { none: "its voice and kit are searched as brand_kit" },
     numbers: { none: NO_NUMBERS },
@@ -2596,7 +2611,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "organisation",
     name: "Organisation",
     description:
-      "The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage, with any AI credits a month set for it by agreement (`aiCreditsOverride`) and the brands that left it this month (`formerBrands`: brand id, region, month and the name it had when it left, no counts). Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. Never deleted, even when a move leaves it empty. Never a brand's people.",
+      "The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage, with any AI credits a month set for it by agreement (`aiCreditsOverride`) and the brands that left it this month (`formerBrands`: brand id, region, month and the name it had when it left, no counts). Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. It goes when the brand it was made for is deleted and no other brand is in it; until then it is kept, even when a move leaves it empty. Never a brand's people.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2617,11 +2632,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         { fn: "setOrganisationOwners", file: ORGS, trigger: "member", when: "an operator takes their user id out of `ownerIds` with `scripts/set-plan.ts --remove-owner`, on their erase request" },
+        brandPath("removeBrandRecord", BRAND_DELETION, "the brand it was made for is deleted, and no other brand is in it"),
       ],
       gaps: [
         "leaving a brand's team does not take a member's user id out of `ownerIds`; it stays until an operator removes it",
         "`createdBy` keeps the user id of the member who made it (the brand's creator, or whoever took up an empty one again), with no path to clear it",
-        "no path deletes an organisation, even one a move leaves empty, so the user ids it holds are kept for its life",
+        "one a move leaves empty is kept, with the user ids it holds, until the brand it was made for is deleted",
       ],
     },
     export: { gap: "team member ids in `ownerIds` and `createdBy` stay as ids, with no export by team member; owners see the plan, brands and totals on Plan and usage" },
@@ -2632,7 +2648,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "organisation_change",
     name: "Organisation change",
     description:
-      "One row per change to an organisation, written in the same transaction as the change: organisation.created, plan.changed, brand.joined, brand.left, organisation.renamed and owners.changed, with the values before and after and who made it. Append only: a row is only ever added, never changed or deleted, and is kept with no time to live. Its id is `<organisationId>_<tenantId, or org>_<time>_<kind>_<8 random characters>`. Piece O may fold it into the settings history, or the event envelope may carry it later.",
+      "One row per change to an organisation, written in the same transaction as the change: organisation.created, plan.changed, brand.joined, brand.left, organisation.renamed and owners.changed, with the values before and after and who made it. A brand being stopped, started again or deleted is here too (brand.stopped, brand.started and brand.deleted, by id). Append only: a row is only ever added and never deleted, with no time to live, and nothing in it changes but the names on its organisation.renamed rows, which are taken off when the organisation goes. Its id is `<organisationId>_<tenantId, or org>_<time>_<kind>_<8 random characters>`, but for brand.deleted, whose id is worked out from the brand's, so it is there once and that brand id is never used again. Piece O may fold it into the settings history, or the event envelope may carry it later.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2643,12 +2659,15 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     links: [
       { to: "organisation", via: "organisationId", many: false },
-      { to: "brand", via: "tenantId, on brand.joined and brand.left", many: false },
+      { to: "brand", via: "tenantId, on a row about one brand", many: false },
       { to: "member", via: "actor when it is a user id, and the owners an owners.changed row lists", many: true },
     ],
     events: [],
     erase: {
-      gap: "no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to \"erased\" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes",
+      paths: [brandPath("eraseOrganisationTraces", BRAND_DELETION, "the organisation goes with its last brand: the names on its organisation.renamed rows go, and the rows stay")],
+      gaps: [
+        "no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to \"erased\" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes",
+      ],
     },
     export: { gap: "team member ids in `actor`, `from` and `to` stay as ids, with no export by team member" },
     search: { none: "a control plane change log with no brand content or people" },
@@ -2691,11 +2710,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     states: [...WORK_STATUSES],
     erase: {
       paths: [
-        brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its tasks and log rows go in every region, and its task counter"),
+        workErase("its tasks and log rows go in every region, and its task counter"),
         brandPath("deleteWorkTask", WORK, "an admin or owner deletes one task; its log rows stay with the organisation's history"),
       ],
       gaps: [
-        "no path deletes an organisation, so its tasks are kept for its life",
         "member ids in origin, setBy and recent stay as ids after the member leaves, and show as Former team member, as settings history does",
       ],
     },
@@ -2728,9 +2746,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: ["work.task_added", "work.task_changed", "work.logged", "work.checked", "work.decided", "work.delivered", "work.retro"],
     erase: {
-      paths: [brandPath("eraseOrganisationWork", WORK, "rows are kept until the organisation's Work is erased, with no time to live: an empty organisation id taken up again starts with no log")],
+      paths: [workErase("its rows, which have no time to live, go in every region")],
       gaps: [
-        "no path deletes an organisation, so its log is kept for its life",
         "member ids in source, in a decision's chosen.by and in a weekly retro entry's lines stay as ids after the member leaves, as settings history does",
       ],
     },
@@ -2763,12 +2780,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: {
       paths: [
-        brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its plan versions go in every region"),
+        workErase("its plan versions go in every region"),
         brandPath("deleteWorkTask", WORK, "deleting a task deletes its plan versions in the same transaction"),
         { fn: "removeWorkPlanText", file: WORK, trigger: "member", when: "an admin or owner removes a version's text: the text is blanked and the rest kept" },
       ],
       gaps: [
-        "no path deletes an organisation, so its plan versions are kept for its life",
         "member ids in by and removed.by stay as ids after the member leaves, as Work's log does",
       ],
     },
@@ -2813,12 +2829,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         { fn: "revokeWorkKey", file: WORK_KEYS, trigger: "member", when: "its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept" },
         { fn: "deleteOAuthTokensOfGrant", file: "src/lib/tenant/oauthTokens.ts", trigger: "member", when: "Disconnect on a connection, or a refresh token used again after the race window, deletes every token it holds; a code used again by its app, or the app handing back its refresh token, deletes that server's" },
+        brandPath("eraseBrandKeys", BRAND_DELETION, "the brand it was made in is deleted: the key goes, with every token it holds"),
         retention("takeOAuthCode", "src/lib/tenant/oauthCodes.ts", "a waiting Allow or a code is taken once, and removed by the TTL on ttlAt 10 minutes after it was made"),
         retention("saveOAuthTokens", "src/lib/tenant/oauthTokens.ts", "a token is removed by the TTL on ttlAt at its expiry: an hour for a token to call with, 30 days for a refresh token"),
         retention("createRegisteredClient", "src/lib/tenant/oauthClients.ts", "an app nobody signed in with goes by the TTL on ttlAt a day after it registered, an app's own page 30 days after it was read"),
       ],
       gaps: [
-        "no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone",
+        "a revoked key's record is kept for as long as its brand; a key works only while its brand is open",
         "the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires",
       ],
     },
@@ -2863,12 +2880,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         { fn: "removeSession", file: "src/lib/work/sessions/service.ts", trigger: "member", when: "its person, its key brand's admins or the organisation's owners remove it: the record and every note go at once, and each task keeps a change row with its id only" },
         brandPath("deleteWorkTask", "src/lib/tenant/work.ts", "deleting a task removes a session linked only to it, notes and all, and unlinks the others"),
-        brandPath("eraseOrganisationWork", "src/lib/tenant/work.ts", "an empty organisation id taken up again starts with no Work: its sessions and notes go in every region"),
+        workErase("its sessions and notes go in every region"),
         { fn: "removeWorkSessionNoteText", file: WORK_SESSIONS, trigger: "member", when: "an admin or owner removes a note's text: the text is blanked and the rest kept" },
         { fn: "deleteSessionTranscript", file: WORK_TRANSCRIPTS, trigger: "member", when: "Remove, and a task's delete that removes a session, delete its transcript parts; an organisation's erase deletes them before its records" },
       ],
       gaps: [
-        "no path deletes an organisation, so its sessions are kept for its life",
         "the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key",
         "a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out",
         "a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it",
@@ -2902,9 +2918,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: [],
     erase: {
-      paths: [brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its learned paths go in every region")],
+      paths: [workErase("its learned paths go in every region")],
       gaps: [
-        "no path deletes an organisation, so its paths are kept for its life",
         "a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation",
       ],
     },
@@ -2933,7 +2948,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     states: ["suggested", "kept", "dropped", "in_repo"],
     erase: {
-      gap: "no path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team",
+      gap: "a rule is kept for as long as its brand: a dropped one keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team",
     },
     export: { gap: "team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log" },
     search: { none: "found on Work's Log, and by coding agents in a chat's first lines, whoami and get_task" },
@@ -2983,13 +2998,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
     home: "control",
     personal: "team",
     stores: [
-      control("audit_events", "src/lib/tenant/audit.ts", "counts only, never the erased data"),
+      control("audit_events", "src/lib/tenant/audit.ts", "counts, never the erased data. A deleted idea's entry also has the idea's name and the email address of whoever deleted it; a deleted brand's and an erased field's name nobody but by an id or an operator's label"),
       { collection: "audit objects", db: "worm", definedIn: "src/lib/tenant/auditSink.ts", note: "AUDIT_LOG_BUCKET, with a locked retention policy" },
     ],
     links: [{ to: "brand", via: "tenantId", many: false }],
     events: [],
     erase: { none: "kept on purpose: the trail that proves what was deleted" },
-    export: { none: "an audit trail with counts only" },
+    export: { none: "an audit trail" },
     search: { none: "an audit trail" },
     numbers: { none: NO_NUMBERS },
   },

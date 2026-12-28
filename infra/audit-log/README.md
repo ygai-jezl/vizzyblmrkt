@@ -1,7 +1,8 @@
 # Tamper-resistant audit trail: the WORM audit-log bucket
 
-This is the platform half of the launch-deletion audit trail. The application
-writes an immutable record of every launch deletion; this bucket makes that
+This is the platform half of the deletion audit trail. The application writes an
+immutable record of every launch deletion and every erased field, and
+`scripts/delete-brand.ts` one of every brand deletion; this bucket makes that
 record **tamper-resistant**, append-only, retained 7 years, and beyond the reach
 of the very service account that performs the deletions.
 
@@ -29,7 +30,8 @@ runtime SA cannot mutate.
    holds objects. True WORM.
 
 Each event is written create-only (`ifGenerationMatch: 0`) under a unique path
-(`audit/launch-delete/<tenant>_<campaign>_<time>_<status>.json`), so there is
+(`audit/launch-delete/<tenant>_<campaign>_<time>_<status>.json`, or
+`audit/brand-delete/<tenant>_brand_<time>_<status>.json`), so there is
 never an overwrite attempt and a retried write is an idempotent no-op. The bucket
 is private (uniform bucket-level access + public-access-prevention enforced).
 

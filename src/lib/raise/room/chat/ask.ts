@@ -5,7 +5,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { answerFromPack, replyOf } from "./answer";
 import { declineOf, trickIn } from "./declines";
 import { readRoomPack, type RoomPack } from "./pack";
-import { questionStillWanted, saveRoomQuestion, takeLinkDayQuestion, takeMonthQuestion } from "./store";
+import { questionHolder, saveRoomQuestion, takeLinkDayQuestion, takeMonthQuestion } from "./store";
 import { ROOM_CHAT_LIMITS as L, type AnswerSource, type DeclineKind, type RoomChatSettings, type RoomOutcome } from "./types";
 import { isRoomQuestionsEnabled } from "./flags";
 import { declinedReply, handoffName, replyWords, sourceLabel } from "./words";
@@ -118,12 +118,13 @@ export async function askTheRoom(ctx: TenantContext, input: AskInput, deps: AskD
   }
 
   if (trick) (deps.log ?? ((l) => console.info(JSON.stringify(l))))({ severity: "INFO", message: "[raise] a room question tried to give orders", event: "room_chat_trick", tenantId: ctx.tenantId, outcome: result.outcome, kept: input.keep });
-  // Kept only while the link still names this person and they are still in People: an erase, or a
-  // link switched off or replaced, while the model answered keeps nothing.
-  if (input.keep && input.roomLinkId && input.personId && (await questionStillWanted(ctx, input.personId, input.roomLinkId, storeDeps))) {
+  // Kept only while the link is still someone's and they are still in People, under the id they have
+  // now: an erase, or a link switched off or replaced, while the model answered keeps nothing.
+  const holder = input.keep && input.roomLinkId && input.personId ? await questionHolder(ctx, input.roomLinkId, storeDeps) : null;
+  if (holder && input.roomLinkId) {
     await saveRoomQuestion(
       ctx,
-      { roomLinkId: input.roomLinkId, personId: input.personId, question, reply: result.reply, outcome: result.outcome, ...(result.declineKind ? { declineKind: result.declineKind } : {}), ...(result.cap ? { cap: result.cap } : {}), sources: result.sources, trick, ...(made ? { made } : {}) },
+      { roomLinkId: input.roomLinkId, personId: holder, question, reply: result.reply, outcome: result.outcome, ...(result.declineKind ? { declineKind: result.declineKind } : {}), ...(result.cap ? { cap: result.cap } : {}), sources: result.sources, trick, ...(made ? { made } : {}) },
       storeDeps,
     );
   }

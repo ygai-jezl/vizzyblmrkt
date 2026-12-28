@@ -7,9 +7,10 @@
  * Every admin route already checks its caller (src/lib/http/sameOrigin.ts, the session, the role).
  * This sits in front of all of them, in the middleware, so a route that forgot a check is covered.
  *
- * It only notes what it would refuse, as Google advises before turning such a policy on
- * (https://web.dev/articles/fetch-metadata): the notes from a live copy show whether anything real
- * would be turned away. Pure, so the middleware and the tests share it.
+ * It refuses what it names here and writes a note of each. It only took notes at first, as Google
+ * advises before turning such a policy on (https://web.dev/articles/fetch-metadata). A copy where
+ * something real is turned away sets ADMIN_DOOR_MODE to "notes" and is back to notes while that is
+ * looked into.
  */
 
 /** Where the sign-in cookie counts: the app, its APIs, sign in, app sign in's consent, and the team's previews. */
@@ -23,6 +24,9 @@ export interface DoorNote {
   mode: string | null;
   dest: string | null;
 }
+
+/** Where connecting LinkedIn, X or a repo begins. Opening one is enough to connect, so only the app's own pages may. */
+const STARTS = /^\/api\/admin\/integrations\/[^/]+\/start\/?$/;
 
 /** The part of the app a path is in, up to the first part that can be an id. */
 const AREA = /^\/(?:api\/)?(?:admin-preview|waitlist|(?:admin|auth|oauth)(?:\/[a-z][a-z-]{0,30}(?=\/|$))?)/;
@@ -38,12 +42,13 @@ export function doorPathShape(pathname: string): string {
 }
 
 /**
- * What the lock would refuse, or null when the request may pass:
+ * What the lock refuses, as its note says it, or null when the request may pass:
  * - a path outside the signed-in app;
  * - no Sec-Fetch-Site header: a server, a script or an old browser, left to each route's own checks;
  * - the app's own pages (same-origin), and what a person did themselves (none: a typed address, a bookmark);
  * - a link followed in a tab from anywhere else, such as an email or the way back from signing in to
- *   another service: a plain GET that opens a page, never one inside a frame.
+ *   another service: a plain GET that opens a page, never one inside a frame, and never one that
+ *   starts connecting an account.
  */
 export function adminDoorNote(req: { method: string; pathname: string; header: (name: string) => string | null }): DoorNote | null {
   if (!DOOR_PATHS.some((p) => p.test(req.pathname))) return null;
@@ -52,10 +57,15 @@ export function adminDoorNote(req: { method: string; pathname: string; header: (
   const mode = req.header("sec-fetch-mode");
   const dest = req.header("sec-fetch-dest");
   const method = req.method.toUpperCase();
-  if ((method === "GET" || method === "HEAD") && mode === "navigate" && (dest === "document" || dest === null)) return null;
+  if ((method === "GET" || method === "HEAD") && mode === "navigate" && (dest === "document" || dest === null) && !STARTS.test(req.pathname)) return null;
   // The browser sets these; a script can send anything, so only the words the standard has are kept.
   const word = (v: string | null) => (v !== null && /^[a-z-]{1,20}$/.test(v) ? v : v === null ? null : "other");
   return { path: doorPathShape(req.pathname), method: /^[A-Z]{1,10}$/.test(method) ? method : "other", site: word(site) ?? "other", mode: word(mode), dest: word(dest) };
+}
+
+/** Whether the lock only takes notes here. Refusing is the rule: any other word means it refuses. */
+export function doorOnlyNotes(): boolean {
+  return process.env.ADMIN_DOOR_MODE === "notes";
 }
 
 /** At most this many notes a minute from one server, so a flood of requests never floods the log. */

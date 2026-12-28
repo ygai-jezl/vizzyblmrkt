@@ -1,11 +1,12 @@
-import { forTenant, newBuiltDraftId, builtPageStoreOf, type BuiltPageOwner, type BuiltPageStores, type TenantContext } from "@/lib/tenant";
+import { clearLivePage, forTenant, newBuiltDraftId, builtPageStoreOf, type BuiltPageOwner, type BuiltPageStores, type LiveDeps, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { BuiltPage, BuiltPageCheckResult, BuiltPageDraft } from "@/lib/types/builtPage";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import type { WorkKeyApp } from "@/lib/work/types";
 import type { WorkKey } from "@/lib/work/keys/types";
-import { signInEnding } from "@/lib/work/keys/types";
+import { signInEnding, workKeyAppLabel } from "@/lib/work/keys/types";
+import { isSitesMoreEditorsEnabled } from "../flags";
 import { checkFacts } from "./brand";
 import { checkBuiltPage, factsFingerprint } from "./checks";
 import { canMakeUploadPass, makeUploadPass, sameHash } from "./pass";
@@ -21,7 +22,7 @@ import { sizeWords } from "./words";
  * pass saves once however many times it is sent.
  */
 
-export interface BuiltDeps extends BuiltPageStores {
+export interface BuiltDeps extends BuiltPageStores, LiveDeps {
   db?: FirestoreLike;
   now?: () => Date;
 }
@@ -47,10 +48,11 @@ export function cannotSave(ctx: TenantContext, deps: BuiltPageStores = {}): "no_
  * So one of the two always sees the other, and nothing is left behind. While it can't be read, what
  * was written stays.
  */
-async function ideaGone(ctx: TenantContext, campaignId: string, deps: BuiltDeps): Promise<boolean> {
+export async function ideaGone(ctx: TenantContext, campaignId: string, deps: BuiltDeps): Promise<boolean> {
   const idea = await forTenant(ctx, deps.db).campaigns.getById(campaignId).catch(() => undefined);
   if (idea !== null) return false;
   try {
+    await clearLivePage(ctx, campaignId, deps);
     const store = builtPageStoreOf(deps);
     if (store.ready(ctx.region)) await store.removeAll(ownerOf(ctx, campaignId));
     // The deletion may be clearing it at this moment too: one that is gone already is fine.
@@ -140,6 +142,15 @@ export async function draftNow(ctx: TenantContext, brand: Tenant | null, page: B
   }
 }
 
+/**
+ * The editor a page came from, as people read it: the name the app signed in with, else the editor
+ * its key was made for. Null when neither says which, such as a key for another MCP app.
+ */
+export function editorOf(from: Pick<BuiltPageDraft, "savedWith" | "savedByApp">): string | null {
+  if (from.savedByApp) return from.savedByApp;
+  return from.savedWith && from.savedWith !== "mcp_other" ? workKeyAppLabel(from.savedWith, isSitesMoreEditorsEnabled()) : null;
+}
+
 /** A draft as an editor's agent reads it: how big it is, and what the checks found, by what it means for going live. */
 export function draftAnswer(draft: BuiltPageDraft): Record<string, unknown> {
   const of = (result: BuiltPageCheckResult) => draft.checks.filter((c) => c.result === result).map((c) => c.message);
@@ -149,10 +160,10 @@ export function draftAnswer(draft: BuiltPageDraft): Record<string, unknown> {
 /**
  * Keep the files as the idea's draft and use up the pass. `pass_over` when the pass stopped working
  * in the meantime (used by another send, or replaced) and `idea_missing` when its idea was deleted:
- * the files just written are then taken away again. The draft it replaces is deleted last; one that can't be is logged, and goes
- * with its idea.
+ * the files just written are then taken away again. The draft it replaces is deleted last, unless a
+ * published version is made of it; one that can't be is logged, and goes with its idea.
  */
-export async function saveDraft(ctx: TenantContext, campaignId: string, o: { hash: string; page: PageFiles; checked: Checked; by: string | null; app: WorkKeyApp | null }, deps: BuiltDeps = {}): Promise<BuiltPageDraft | "pass_over" | "idea_missing"> {
+export async function saveDraft(ctx: TenantContext, campaignId: string, o: { hash: string; page: PageFiles; checked: Checked; by: string | null; app: WorkKeyApp | null; appName?: string }, deps: BuiltDeps = {}): Promise<BuiltPageDraft | "pass_over" | "idea_missing"> {
   const store = builtPageStoreOf(deps);
   const owner = ownerOf(ctx, campaignId);
   const now = deps.now?.() ?? new Date();
@@ -164,6 +175,7 @@ export async function saveDraft(ctx: TenantContext, campaignId: string, o: { has
     savedAt: now.toISOString(),
     savedBy: o.by,
     savedWith: o.app,
+    ...(o.appName ? { savedByApp: o.appName } : {}),
   };
   try {
     await store.put(owner, draft.id, packPage(o.page.files));
@@ -176,9 +188,12 @@ export async function saveDraft(ctx: TenantContext, campaignId: string, o: { has
   let kept: BuiltPage | null;
   try {
     kept = await forTenant(ctx, deps.db).builtPages.claim(campaignId, (current) => {
-      // A retried transaction runs this again on the fresher record.
+      // The database runs this again when someone wrote first, and when the answer to its own write was
+      // lost. The draft is there then, with the pass used up.
+      if (current.draft?.id === draft.id) return { updatedAt: draft.savedAt };
       if (!passStillWorks(current, o.hash, now)) return null;
-      before = current.draft?.id ?? null;
+      const old = current.draft?.id ?? null;
+      before = current.versions?.some((v) => v.zip === old) ? null : old;
       return { upload: null, draft, updatedAt: draft.savedAt };
     });
   } catch (err) {
@@ -200,7 +215,7 @@ export async function saveDraft(ctx: TenantContext, campaignId: string, o: { has
   return draft;
 }
 
-async function dropZip(deps: BuiltDeps, owner: BuiltPageOwner, draftId: string): Promise<void> {
+export async function dropZip(deps: BuiltDeps, owner: BuiltPageOwner, draftId: string): Promise<void> {
   try {
     await builtPageStoreOf(deps).remove(owner, draftId);
   } catch (err) {

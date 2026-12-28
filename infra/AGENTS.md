@@ -10,7 +10,8 @@ rules apply.
 - Ask first, every time. Name the script, the subcommand, the project and what it changes. The
   header of each script lists its subcommands and says which are reversible.
 - Most take `<subcommand> <project>`, for example `bash infra/lifecycle/setup.sh verify <project>`.
-  With no subcommand they print their help. `verify` (and `validate` in `bigquery-analytics`)
+  With no subcommand they print their help. `sites-hosting` is a Node script that
+  takes `--project <project>`. `verify` (and `validate` in `bigquery-analytics`)
   only read; every other subcommand writes.
 - Scheduler subcommands need `APP_URL`, the app's https origin with no path:
   `APP_URL=https://app.example.com bash infra/email-worker/setup.sh scheduler <project>`.
@@ -43,3 +44,8 @@ rules apply.
 - `lifecycle`: connected-product keys, the signing key, TTL policies and the journey tick.
 - `linkedin-oauth`, `linkedin-cm`, `x-oauth`: social posting app secrets.
 - `work-transcripts`: the private buckets, one a region, that keep coding session transcripts, with their 180 day rule (`work-transcripts/lifecycle.json`).
+- `sites-hosting`: serves the pages brands build in an editor (`SITES_HOSTING_ENABLED`): private
+  buckets, the pages server, an internet address, a certificate and a load balancer.
+  `setup.mjs up`, `verify` and `down`; `up` and `down` take `--dry-run`, which only reads. `plan.mjs`
+  is the list both work from. It bills about $25 a month while it is up, and `down` stops every
+  hosted page. Never pass `--records-are-gone` unless a person has checked the DNS themselves.

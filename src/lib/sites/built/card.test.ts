@@ -63,9 +63,9 @@ describe("Page from your editor's facts", () => {
   });
 
   it("say nothing is saved before the first save, a pass given out or not", async () => {
-    expect(await card()).toEqual({ draft: null, problem: null });
+    expect(await card()).toEqual({ draft: null, problem: null, hosting: null });
     await passForDraft(ctx, fern, key, { db, builtPages });
-    expect(await card()).toEqual({ draft: null, problem: null });
+    expect(await card()).toEqual({ draft: null, problem: null, hosting: null });
   });
 
   it("hold the draft and its checks, and never the pass, the key, who saved it or another brand's", async () => {
@@ -74,8 +74,8 @@ describe("Page from your editor's facts", () => {
     expect(shown.problem).toBeNull();
     expect(shown.draft).toMatchObject({ files: 1, bytes: HTML.length, editor: "Grok Build (Cursor)" });
     expect(shown.draft!.checks.find((c) => c.code === "title")).toEqual({ code: "title", result: "passed", message: "The page has a title." });
-    expect(JSON.stringify(shown)).not.toMatch(/wk_secretkeyid|uid_nina|checkedAgainst|bp_/);
-    expect(await card(fern, { ...ctx, tenantId: "ten_b" })).toEqual({ draft: null, problem: null });
+    expect(JSON.stringify(shown)).not.toMatch(/wk_secretkeyid|uid_nina|checkedAgainst/);
+    expect(await card(fern, { ...ctx, tenantId: "ten_b" })).toEqual({ draft: null, problem: null, hosting: null });
   });
 
   it("say so when the checks may be old, or when the draft can't be read, never that nothing is saved", async () => {
@@ -87,7 +87,7 @@ describe("Page from your editor's facts", () => {
     vi.spyOn(db, "collection").mockImplementation(() => {
       throw new Error("down");
     });
-    expect(await card()).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable });
+    expect(await card()).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable, hosting: null });
   });
 
   it("say so when the brand can't be read, but only where a page is saved: nobody knows if it may host", async () => {
@@ -95,6 +95,6 @@ describe("Page from your editor's facts", () => {
     const noBrand = () => builtCardOf(ctx, fern as never, ORIGIN, { db, builtPages, loadTenant: async () => Promise.reject(new Error("down")) });
     expect(await noBrand()).toBeNull();
     await save();
-    expect(await noBrand()).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable });
+    expect(await noBrand()).toEqual({ draft: null, problem: BUILT_CARD_WORDS.unreadable, hosting: null });
   });
 });

@@ -30,8 +30,9 @@ import { personIdForProductUser } from "./personRef";
  * a record that leaves empty is synced again, so one nothing else keeps goes as it would have
  * without values and its history follows in the walk. Their list entries (piece E) follow first,
  * through the entries' one writer (moveListEntries): where they are already in a list as the person
- * they are now, that entry keeps its stage and only its blank values are filled. Running it again
- * moves nothing twice.
+ * they are now, that entry keeps its stage and only its blank values are filled. Before them all goes
+ * what the data room keeps by their id, their link and their questions (movePersonRoom). Running it
+ * again moves nothing twice.
  *
  * A sync a product write couldn't make is made here first: the record left behind still looks
  * like someone in People while it owes one, and the new record may not exist yet. Values that
@@ -191,13 +192,27 @@ export async function processPersonRepointJob(
     const left = new Set<ContactPersonId>();
     for (const from of froms) {
       try {
-        // Their list entries first, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
+        // Their product's consent first (piece F): its entry and one-click stops, whatever any switch
+        // says, since the next step may make a sync that lets the old record go.
+        const consents = () => moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
+        await consents();
+        // Their place in the data room next, whatever any switch says: a failure stops here with their
+        // old record still there, so a product user's erase before the next try still finds it. On the
+        // last try the rest moves without it.
+        let roomSettled = true;
+        try {
+          roomSettled = await moveRoomFrom(from, to, consents);
+        } catch (err) {
+          if (valueTriesOf(job.payload) + 1 < MAX_VALUE_TRIES) throw err;
+          console.warn(`[ontology] move_room_left_behind tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`);
+        }
+        // Then their list entries, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
         await moveListEntries(ctx, { from, to, nowIso: at }, { db });
         // And the messages the team recorded to them (person_messages), on the same terms.
         const messages = await movePersonMessages(ctx, { from, to }, { db });
-        // Their product's consent too (piece F): its entry and one-click stops, whatever any switch says.
-        await moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
-        if (!(await moveFieldValuesFrom(from, to, at, messages))) left.add(from);
+        // Their consent once more, for a new record that step made.
+        await consents();
+        if (!(await moveFieldValuesFrom(from, to, at, messages)) || !roomSettled) left.add(from);
       } catch (err) {
         left.add(from);
         console.warn(`[ontology] moving field values failed tenant=${ctx.tenantId}:`, err instanceof Error ? err.message.slice(0, 120) : "error");
@@ -262,6 +277,27 @@ export async function processPersonRepointJob(
     if (r.outcome !== "skipped" || (r.reason === "still_a_person" && !r.owesSync)) return true;
     console.warn(`[ontology] move_field_values_${r.reason === "no_target" ? "no_target" : "sync_owed"} tenant=${ctx.tenantId}`);
     return false;
+  }
+
+  /**
+   * What the data room keeps by one person's id, onto `to`: their link, Ask the room, their
+   * questions and what they opened. True once it is settled: moved, nothing to move, or kept by
+   * design (a record that is still someone in People). A sync a product write couldn't make is made
+   * here first, as for their messages; still owed, the next try waits for it.
+   */
+  async function moveRoomFrom(from: ContactPersonId, to: ContactPersonId, consents: () => Promise<unknown>): Promise<boolean> {
+    const { movePersonRoom } = await import("@/lib/raise/room/follow");
+    const waits = (r: Awaited<ReturnType<typeof movePersonRoom>>) => !!r.holds && (!!r.owesSync || !!r.noTarget);
+    let r = await movePersonRoom(ctx, { from, to }, { db });
+    // Twice at most: the person they are now with no record yet, then a record that owes its sync, whose
+    // consent goes to them before a sync can let it go.
+    for (let i = 0; i < 2 && waits(r); i += 1) {
+      if (!r.noTarget) await consents();
+      const key = r.noTarget ? await keyOfTarget(to) : r.fromKey;
+      if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
+      r = await movePersonRoom(ctx, { from, to }, { db });
+    }
+    return !waits(r);
   }
 
   /** The person key behind `to` while it is still the product user's person, so its record can be synced. */

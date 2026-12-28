@@ -27,6 +27,15 @@ describe("isReservedHost", () => {
     expect(isReservedHost("acme.com")).toBe(false);
   });
 
+  it("blocks every name under the host built pages are served on", () => {
+    process.env.SITES_PAGES_HOST = "pages.example.test";
+    expect(isReservedHost("pages.example.test")).toBe(true);
+    expect(isReservedHost("fernhill.pages.example.test")).toBe(true);
+    expect(isReservedHost("shop.example.test")).toBe(false);
+    delete process.env.SITES_PAGES_HOST;
+    expect(isReservedHost("fernhill.pages.example.test")).toBe(false);
+  });
+
   it("honours the PLATFORM_RESERVED_DOMAINS env list", () => {
     process.env.PLATFORM_RESERVED_DOMAINS = "vizzybl.app, example.dev";
     expect(isReservedHost("vizzybl.app")).toBe(true);

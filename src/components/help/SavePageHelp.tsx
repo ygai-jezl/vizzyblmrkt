@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { C, H2, P, UL } from "@/components/developers/Doc";
-import { Steps } from "@/components/help/blocks";
+import { Open, Steps } from "@/components/help/blocks";
+import { publishesPages } from "@/lib/sites/built/hosts";
 import { BUILT_CARD_WORDS as W, builtLine, CHECK_WORDS, CHECKS_OLD_WORDS, LIMITS_LINE, MINUTES, UNPACK_WORDS, UPLOAD_WORDS } from "@/lib/sites/built/words";
 
 /**
@@ -68,6 +69,12 @@ export function SavePageSection({ one, own, name }: { one: string; own: string; 
         <li>Any key that may write back can save a draft, a member&apos;s too. Keys for Base44 can&apos;t: Base44 hosts its own pages.</li>
         <li>Deleting the {one} deletes the draft and its files.</li>
       </UL>
+      {/* A server switch and address: the How to drawer reads them off and leaves the line out, and the card links there itself. */}
+      {publishesPages() ? (
+        <P>
+          Ready to put it on the web? See <Open href="/help/publish-a-built-page">Publish a page you built</Open>.
+        </P>
+      ) : null}
     </>
   );
 }

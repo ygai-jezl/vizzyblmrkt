@@ -1,18 +1,25 @@
 import { z } from "zod";
 import {
   addPageReport,
+  clearPreview,
+  clearPreviewsOf,
+  decidePageReport,
   forTenant,
   getPageReport,
+  getPageTakedown,
   listPageReportsFor,
-  liftPageTakedown,
+  livePageStoreOf,
   movePageReportsFor,
-  putPageTakedown,
-  setPageReportState,
+  previewsOf,
+  rebuildAddress,
+  type LiveDeps,
+  type PageReportDecision,
   type PageReportRecord,
 } from "@/lib/tenant";
 // From the store itself, not the barrel: the schema reads it as this module loads, and route tests mock "@/lib/tenant".
 import { PAGE_REPORT_REASONS } from "@/lib/tenant/pageReports";
-import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
+import { siteAddressOf } from "@/lib/types/siteAddress";
 import { cleanText } from "../blocks/schema";
 import type { ServiceResult } from "../pages/service";
 import { forgetTakedown, isTakenDown } from "./takedowns";
@@ -35,11 +42,7 @@ export const ReportInputSchema = z
   })
   .strict();
 
-export interface ReportDeps {
-  /** The brand's regional database (tests). */
-  db?: FirestoreLike;
-  /** The control plane database (tests). */
-  controlDb?: FirestoreLike;
+export interface ReportDeps extends LiveDeps {
   nowMs?: number;
 }
 
@@ -76,40 +79,116 @@ export interface Operator {
   userId: string;
 }
 
+/** The report as it was decided. `behind`: the page's own address hasn't followed, so visitors may still see it as it was. */
+export type Decided = PageReportRecord & { behind: boolean };
+
+/**
+ * Bring a page built in an editor in step with a take down or a restore (Work task 28): its brand's
+ * address is built from the records again, and a take down closes its previews. Asked whatever the
+ * switches say now, since a page published before one went off is still out there. False when it
+ * couldn't be done: the operator is told, and Try again or the daily pass finishes it.
+ */
+async function followAtAddress(report: PageReportRecord, down: boolean, deps: ReportDeps): Promise<boolean> {
+  const who = { tenantId: report.tenantId, region: report.region };
+  try {
+    const page = await forTenant({ ...who, source: "system" }, deps.db).builtPages.getById(report.campaignId);
+    if (page?.live || page?.preview) await rebuildAddress(who, deps);
+    if (down && page?.preview) await clearPreview(who, page.id, page.preview.id, deps);
+    // And any the record doesn't name, as when a newer one took its place and it couldn't be closed.
+    if (down) await clearPreviewsOf(who, report.campaignId, deps);
+    return true;
+  } catch (err) {
+    console.error(JSON.stringify({ severity: "ERROR", message: "[live_pages] an address didn't follow a take down or a restore", ...who, campaignId: report.campaignId, down, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
+    return false;
+  }
+}
+
+/**
+ * Whether a page taken down may still be out there: its brand's address still lists it, or a
+ * preview of it is still open. Read from what the pages server reads, so it's true after a reload too.
+ * True when that can't be read: the operator is told, never left to think it's gone.
+ */
+export async function mayStillShow(who: Pick<TenantContext, "tenantId" | "region">, brand: { siteAddress?: unknown } | null, campaignId: string, deps: ReportDeps = {}): Promise<boolean> {
+  try {
+    const page = await forTenant({ ...who, source: "system" }, deps.db).builtPages.getById(campaignId);
+    const nowMs = deps.nowMs ?? Date.now();
+    if ((await previewsOf(who, campaignId, deps)).some((p) => !(Date.parse(p.expiresAt) <= nowMs))) return true;
+    if (!page?.live) return false;
+    if (!brand) return true;
+    const store = livePageStoreOf(deps);
+    const address = siteAddressOf(brand);
+    // The names it had before too: one that hasn't heard of the new name yet still shows its pages.
+    for (const name of address ? [address.name, ...address.old] : []) if (Object.hasOwn((await store.readHost(name)).host?.pages ?? {}, campaignId)) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Take an idea's page down for an open report: its address says the page isn't available and its
- * sign-ups are refused. Every open report on that page is decided with it. 409 when it is already down.
+ * sign-ups are refused. A page built in an editor leaves its brand's address and its preview closes.
+ * Every open report on that page is decided with it. A page that is down already stays down, and
+ * this report joins the ones it can be restored from. 409 when someone put it back meanwhile.
  */
-export async function takeDownPage(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<PageReportRecord>> {
+export async function takeDownPage(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<Decided>> {
   const report = await getPageReport(reportId, deps.controlDb);
   if (!report) return { ok: false, status: 404, error: "not_found" };
-  if (report.state !== "open") return { ok: false, status: 409, error: "not_open" };
-  const at = new Date(deps.nowMs ?? Date.now()).toISOString();
-  const put = await putPageTakedown({ tenantId: report.tenantId, campaignId: report.campaignId, reason: report.reason, reportId: report.id, takenDownAt: at, takenDownBy: op.userId }, deps.controlDb);
+  const change = decision(op, "open", "taken_down", deps);
+  if (report.state !== change.from || !(await decidePageReport(report, change, deps.controlDb))) return { ok: false, status: 409, error: "not_open" };
   forgetTakedown(report.tenantId, report.campaignId);
-  if (!put) return { ok: false, status: 409, error: "already_taken_down" };
-  await movePageReportsFor(report.tenantId, report.campaignId, { from: "open", state: "taken_down", decidedAt: at, decidedBy: op.userId }, deps.controlDb);
-  return { ok: true, value: { ...report, state: "taken_down", decidedAt: at, decidedBy: op.userId } };
+  const behind = !(await followAtAddress(report, true, deps));
+  await othersFollow(report, change, deps);
+  if (!(await stillDown(report, deps))) return { ok: false, status: 409, error: "not_taken_down" };
+  return { ok: true, value: { ...report, ...decided(change), behind } };
+}
+
+const decision = <S extends PageReportDecision["state"]>(op: Operator, from: PageReportDecision["from"], state: S, deps: ReportDeps) => ({ from, state, decidedAt: new Date(deps.nowMs ?? Date.now()).toISOString(), decidedBy: op.userId });
+const decided = ({ state, decidedAt, decidedBy }: PageReportDecision) => ({ state, decidedAt, decidedBy });
+
+/** Whether nobody put the page back since. While that can't be read, what was just written stands. */
+const stillDown = async (report: PageReportRecord, deps: ReportDeps) => Boolean(await getPageTakedown(report.tenantId, report.campaignId, deps.controlDb).catch(() => true));
+
+/** The page's other reports go the same way. One that couldn't stays in the list it is in, where it can be decided on its own. */
+async function othersFollow(report: PageReportRecord, change: PageReportDecision, deps: ReportDeps): Promise<void> {
+  await movePageReportsFor(report.tenantId, report.campaignId, change, deps.controlDb).catch((err: unknown) =>
+    console.warn(JSON.stringify({ severity: "WARNING", message: "[page_reports] a page's other reports didn't follow", tenantId: report.tenantId, campaignId: report.campaignId, state: change.state, error: err instanceof Error ? err.message.slice(0, 200) : "error" })),
+  );
 }
 
 /** Nothing to do about an open report. */
 export async function dismissPageReport(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<PageReportRecord>> {
   const report = await getPageReport(reportId, deps.controlDb);
   if (!report) return { ok: false, status: 404, error: "not_found" };
-  if (report.state !== "open") return { ok: false, status: 409, error: "not_open" };
-  const at = new Date(deps.nowMs ?? Date.now()).toISOString();
-  await setPageReportState(report.id, { state: "dismissed", decidedAt: at, decidedBy: op.userId }, deps.controlDb);
-  return { ok: true, value: { ...report, state: "dismissed", decidedAt: at, decidedBy: op.userId } };
+  const change = decision(op, "open", "dismissed", deps);
+  if (report.state !== change.from || !(await decidePageReport(report, change, deps.controlDb))) return { ok: false, status: 409, error: "not_open" };
+  return { ok: true, value: { ...report, ...decided(change) } };
 }
 
-/** Put a taken down page back: the take down is lifted and the reports it came from say restored. */
-export async function restoreTakenDownPage(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<PageReportRecord>> {
+/**
+ * Try again for a page taken down whose address didn't follow: a second take down does nothing else,
+ * and says whether the address follows now.
+ */
+export async function finishTakeDown(_op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<Decided>> {
   const report = await getPageReport(reportId, deps.controlDb);
   if (!report) return { ok: false, status: 404, error: "not_found" };
   if (report.state !== "taken_down") return { ok: false, status: 409, error: "not_taken_down" };
-  const at = new Date(deps.nowMs ?? Date.now()).toISOString();
-  await liftPageTakedown(report.tenantId, report.campaignId, deps.controlDb);
+  const behind = !(await followAtAddress(report, true, deps));
+  if (!(await stillDown(report, deps))) return { ok: false, status: 409, error: "not_taken_down" };
+  return { ok: true, value: { ...report, behind } };
+}
+
+/**
+ * Put a taken down page back: the take down is lifted and the reports it came from say restored. A
+ * page built in an editor is back at its address as it was, unless its brand took it offline since.
+ */
+export async function restoreTakenDownPage(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<Decided>> {
+  const report = await getPageReport(reportId, deps.controlDb);
+  if (!report) return { ok: false, status: 404, error: "not_found" };
+  const change = decision(op, "taken_down", "restored", deps);
+  if (report.state !== change.from || !(await decidePageReport(report, change, deps.controlDb))) return { ok: false, status: 409, error: "not_taken_down" };
   forgetTakedown(report.tenantId, report.campaignId);
-  await movePageReportsFor(report.tenantId, report.campaignId, { from: "taken_down", state: "restored", decidedAt: at, decidedBy: op.userId }, deps.controlDb);
-  return { ok: true, value: { ...report, state: "restored", decidedAt: at, decidedBy: op.userId } };
+  await othersFollow(report, change, deps);
+  const behind = !(await followAtAddress(report, false, deps));
+  return { ok: true, value: { ...report, ...decided(change), behind } };
 }

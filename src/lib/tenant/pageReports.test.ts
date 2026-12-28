@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { FirestoreLike } from "./types";
-import { addPageReport, deletePageReportsFor, getPageReport, listPageReports, listPageReportsFor, movePageReportsFor, PAGE_REPORTS_LISTED, setPageReportState } from "./pageReports";
+import { addPageReport, decidePageReport, deletePageReportsFor, getPageReport, listPageReports, listPageReportsFor, movePageReportsFor, PAGE_REPORTS_LISTED, type PageReportDecision } from "./pageReports";
 import { getPageTakedown, liftPageTakedown, pageTakedownId, putPageTakedown } from "./pageTakedowns";
 
 // Page reports and take downs: control plane, read across brands by the people who run the copy.
@@ -45,6 +45,8 @@ async function reportsAMinuteApart(db: FirestoreLike, n: number): Promise<string
   return ids;
 }
 
+const by = (from: PageReportDecision["from"], state: PageReportDecision["state"]): PageReportDecision => ({ from, state, decidedAt: "2026-12-14T12:00:00Z", decidedBy: "u1" });
+
 describe("page reports", () => {
   it("keeps a report open with a random id, and only what the form sent", async () => {
     const fake = new FakeFirestore();
@@ -64,7 +66,7 @@ describe("page reports", () => {
     const mine = await addPageReport({ ...base, createdAt: "2026-12-14T10:00:00Z" }, db);
     const other = await addPageReport({ ...base, tenantId: "ten_B", createdAt: "2026-12-14T10:00:00Z" }, db);
     expect((await listPageReportsFor("ten_A", "spring", db)).map((r) => r.id)).toEqual([mine.id]);
-    await setPageReportState(mine.id, { state: "dismissed", decidedAt: "2026-12-14T12:00:00Z", decidedBy: "u1" }, db);
+    expect(await decidePageReport(mine, by("open", "dismissed"), db)).toBe(true);
     expect(await getPageReport(mine.id, db)).toMatchObject({ state: "dismissed", decidedBy: "u1" });
     expect(await listPageReports("open", db)).toHaveLength(1);
     expect(await deletePageReportsFor("ten_A", "spring", db)).toBe(1);
@@ -99,11 +101,59 @@ describe("page reports", () => {
     const db = fake as unknown as FirestoreLike;
     for (let i = 0; i < PAGE_REPORTS_LISTED + 5; i++) await addPageReport({ ...base, createdAt: "2026-12-14T10:00:00Z" }, db);
     const dismissed = await addPageReport({ ...base, createdAt: "2026-12-14T10:00:00Z" }, db);
-    await setPageReportState(dismissed.id, { state: "dismissed", decidedAt: "2026-12-14T12:00:00Z", decidedBy: "u1" }, db);
+    await decidePageReport(dismissed, by("open", "dismissed"), db);
+    await putPageTakedown({ tenantId: "ten_A", campaignId: "spring", reason: "spam", reportId: null, takenDownAt: "x", takenDownBy: "u1" }, db);
     expect((await listPageReportsFor("ten_A", "spring", db, "dismissed")).map((r) => r.id)).toEqual([dismissed.id]);
-    expect(await movePageReportsFor("ten_A", "spring", { from: "open", state: "taken_down", decidedAt: "2026-12-14T12:00:00Z", decidedBy: "u1" }, db)).toBe(PAGE_REPORTS_LISTED + 5);
+    expect(await movePageReportsFor("ten_A", "spring", by("open", "taken_down"), db)).toBe(PAGE_REPORTS_LISTED + 5);
     expect(await deletePageReportsFor("ten_A", "spring", db)).toBe(PAGE_REPORTS_LISTED + 6);
     expect(fake.dump("page_reports")).toEqual([]);
+  });
+});
+
+describe("deciding on a report", () => {
+  const down = (db: FirestoreLike) => getPageTakedown("ten_A", "spring", db);
+  async function two() {
+    const fake = new FakeFirestore();
+    const db = fake as unknown as FirestoreLike;
+    const [one, other] = [await addPageReport({ ...base, createdAt: "2026-12-14T10:00:00Z" }, db), await addPageReport({ ...base, createdAt: "2026-12-14T11:00:00Z" }, db)];
+    const state = async (r: { id: string }) => (await getPageReport(r.id, db))?.state;
+    return { fake, db, one, other, state };
+  }
+
+  it("takes the page down and puts it back in the same write as the report", async () => {
+    const { db, one, state } = await two();
+    expect(await decidePageReport(one, by("open", "taken_down"), db)).toBe(true);
+    expect([await state(one), await down(db)]).toEqual(["taken_down", { tenantId: "ten_A", campaignId: "spring", reason: "spam", reportId: one.id, takenDownAt: "2026-12-14T12:00:00Z", takenDownBy: "u1" }]);
+    expect(await decidePageReport(one, by("open", "dismissed"), db)).toBe(false);
+    expect(await decidePageReport(one, by("taken_down", "restored"), db)).toBe(true);
+    expect([await state(one), await down(db)]).toEqual(["restored", null]);
+    expect(await decidePageReport({ ...one, id: "prp_gone" }, by("open", "taken_down"), db)).toBe(false);
+    expect(await down(db)).toBeNull();
+  });
+
+  it("never leaves a page down with no report to restore it from, whoever decides at the same moment", async () => {
+    const { fake, db, one, state } = await two();
+    fake.onBeforeCommit = async () => void (await decidePageReport(one, by("open", "dismissed"), db));
+    expect(await decidePageReport(one, by("open", "taken_down"), db)).toBe(false);
+    expect([await state(one), await down(db)]).toEqual(["dismissed", null]);
+  });
+
+  it("is done when it went in and its answer was lost", async () => {
+    const { fake, db, one, state } = await two();
+    fake.answerLost = () => {};
+    expect(await decidePageReport(one, by("open", "taken_down"), db)).toBe(true);
+    expect([await state(one), (await down(db))?.reportId]).toEqual(["taken_down", one.id]);
+  });
+
+  it("has the other reports follow only what the page still says", async () => {
+    const { db, one, other, state } = await two();
+    expect(await movePageReportsFor("ten_A", "spring", by("open", "taken_down"), db)).toBe(0);
+    await decidePageReport(one, by("open", "taken_down"), db);
+    expect(await movePageReportsFor("ten_A", "spring", by("taken_down", "restored"), db)).toBe(0);
+    expect(await movePageReportsFor("ten_A", "spring", by("open", "taken_down"), db)).toBe(1);
+    expect(await state(other)).toBe("taken_down");
+    // Down already: the first take down stands.
+    expect((await down(db))?.reportId).toBe(one.id);
   });
 });
 

@@ -104,6 +104,7 @@ export {
 export type { DomainGrantAudit, SocialSubscription } from "./control";
 export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClaim, dropPageTagClaim } from "./pageTags";
 export type { AddPageTagClaimResult } from "./pageTags";
+export { siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
 export {
   ORGANISATIONS,
   ORGANISATION_CHANGES,
@@ -177,11 +178,11 @@ export { putLaunchKey, getLaunchKey, deleteLaunchKey } from "./launchKeys";
 export type { LaunchKeyRecord } from "./launchKeys";
 export { putPageKey, getPageKey, deletePageKey } from "./pageKeys";
 export type { PageKeyRecord } from "./pageKeys";
-export { addPageReport, getPageReport, listPageReports, listPageReportsFor, movePageReportsFor, setPageReportState, deletePageReportsFor, PAGE_REPORT_REASONS, PAGE_REPORT_STATES, PAGE_REPORTS_LISTED } from "./pageReports";
-export type { PageReportRecord, PageReportReason, PageReportState } from "./pageReports";
+export { addPageReport, getPageReport, listPageReports, listPageReportsFor, movePageReportsFor, decidePageReport, deletePageReportsFor, PAGE_REPORT_REASONS, PAGE_REPORT_STATES, PAGE_REPORTS_LISTED } from "./pageReports";
+export type { PageReportDecision, PageReportRecord, PageReportReason, PageReportState } from "./pageReports";
 export { putPageTakedown, getPageTakedown, liftPageTakedown, pageTakedownId } from "./pageTakedowns";
 export type { PageTakedownRecord } from "./pageTakedowns";
-export { putRoomLink, getRoomLink, deleteRoomLink } from "./roomLinks";
+export { putRoomLink, getRoomLink, repointRoomLink, deleteRoomLink, deleteRoomLinksOf } from "./roomLinks";
 export type { RoomLinkRecord } from "./roomLinks";
 export { applyProductMessage } from "./productIngest";
 export type { ApplyOutcome, ApplyMessageArgs } from "./productIngest";
@@ -419,6 +420,10 @@ export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysB
 // Pages people built in their own editor (Work task 28): Cloud Storage in a deployment, a folder in npm run local.
 export { builtPageStoreOf, newBuiltDraftId } from "./builtPageStore";
 export type { BuiltPageOwner, BuiltPageStore, BuiltPageStores } from "./builtPageStore";
+export { livePageStoreOf, newLiveId, newPreviewId, randomName } from "./livePageStore";
+export type { LiveFile, LiveHost, LivePageStore, LivePageStores } from "./livePageStore";
+export { clearLivePage, clearPreview, clearPreviewsOf, keepAddress, previewName, previewsOf, rebuildAddress } from "./liveAddresses";
+export type { AddressUpkeep, LiveDeps } from "./liveAddresses";
 // Coding sessions' transcript parts (K's Work slice): Cloud Storage in a deployment, a folder in npm run local.
 export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";
 export type { TranscriptStore, TranscriptStores, TranscriptPartInfo, TranscriptPartMeta } from "./workTranscripts";

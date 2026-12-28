@@ -42,12 +42,8 @@ const SESSION_TTL_MS = 5 * 24 * 60 * 60 * 1000; // 5 days
 /**
  * The admin cookies' names (ADR-0052). Browsers keep a `__Host-` name for the exact host that set
  * it, so a page on a subdomain (a brand's own page) can't plant one here. They ask for Secure in
- * return, so a local run, which is http, uses the `plain` names.
- *
- * TEMPORARY: `plain` is also what production used before, and is still read there when the
- * `__Host-` one is missing, so nobody is signed out or loses their brand by the change. A subdomain
- * can set a plain name, so production must stop reading them before any brand's page is served on a
- * subdomain, and no sooner than SESSION_TTL_MS after this reached production (Work task 28).
+ * return, so a local run, which is http, uses the `plain` names. In production a plain name means
+ * nothing: a subdomain can set one, so it never signs anyone in or picks a brand.
  *
  * Read, write and clear them only through readCookie, writeCookie and dropCookie.
  */
@@ -277,25 +273,24 @@ function adminCookieFlags() {
   return { httpOnly: true, secure: isSecure(), sameSite: "lax" as const, path: "/" };
 }
 
+const nameOf = (c: AdminCookie) => (isSecure() ? c.host : c.plain);
+
 function readCookie(jar: CookieJar, c: AdminCookie): string | undefined {
-  const plain = () => jar.get(c.plain)?.value;
-  return isSecure() ? (jar.get(c.host)?.value ?? plain()) : plain();
+  return jar.get(nameOf(c))?.value;
 }
 
-/** Set a cookie for SESSION_TTL_MS. In production the plain one goes, so it can't come back later. */
+/** Set a cookie for SESSION_TTL_MS. */
 function writeCookie(jar: CookieJar, c: AdminCookie, value: string): void {
-  jar.set(isSecure() ? c.host : c.plain, value, { ...adminCookieFlags(), maxAge: SESSION_TTL_MS / 1000 });
-  if (isSecure()) jar.delete(c.plain);
+  jar.set(nameOf(c), value, { ...adminCookieFlags(), maxAge: SESSION_TTL_MS / 1000 });
 }
 
 /**
- * Clear a cookie under both names. `jar.delete(name)` alone sends no Secure, and a browser ignores
- * that for a `__Host-` name: the cookie would stay, and the person would still be signed in. So the
- * flags go too, without maxAge, which would win over the past date that does the clearing.
+ * Clear a cookie. `jar.delete(name)` alone sends no Secure, and a browser ignores that for a
+ * `__Host-` name: the cookie would stay, and the person would still be signed in. So the flags go
+ * too, without maxAge, which would win over the past date that does the clearing.
  */
 function dropCookie(jar: CookieJar, c: AdminCookie): void {
-  if (isSecure()) jar.delete({ name: c.host, ...adminCookieFlags() });
-  jar.delete(c.plain);
+  jar.delete({ name: nameOf(c), ...adminCookieFlags() });
 }
 
 /**

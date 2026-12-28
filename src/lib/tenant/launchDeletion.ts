@@ -10,10 +10,12 @@ import {
 import { gcsAuditSink, type AuditObjectSink } from "./auditSink";
 import { TenantIsolationError } from "./errors";
 import { builtPageStoreOf, type BuiltPageStores } from "./builtPageStore";
+import { clearLivePage, clearPreviewsOf, rebuildAddress } from "./liveAddresses";
+import { livePageStoreOf, type LivePageStores } from "./livePageStore";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
 import { deletePageReportsFor } from "./pageReports";
-import { liftPageTakedown } from "./pageTakedowns";
+import { getPageTakedown, liftPageTakedown } from "./pageTakedowns";
 import { eraseHistory } from "./ontologyEvents";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
@@ -66,7 +68,7 @@ const WORM_WRITE_ATTEMPTS = 3;
 export async function deleteLaunch(
   ctx: TenantContext,
   campaignId: string,
-  opts: { reason?: string } & BuiltPageStores = {},
+  opts: { reason?: string } & BuiltPageStores & LivePageStores = {},
   db?: FirestoreLike,
   sink: AuditObjectSink = gcsAuditSink(),
 ): Promise<DeleteLaunchResult> {
@@ -155,13 +157,9 @@ export async function deleteLaunch(
       await repo.sitePages.delete(campaignId);
       deleted.sitePages = 1;
     }
-    // Its page built in an editor (SITES_HOSTING_ENABLED): the files first, so a failure leaves the
-    // record to find them by and the deletion can be tried again.
+    // Its page built in an editor (SITES_HOSTING_ENABLED): off its public address first, then the
+    // files, so a failure leaves the record to find them by and the deletion can be tried again.
     if (await deleteBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
-    // What visitors reported about its page, and a take down (control plane), with it.
-    const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
-    if (pageReports) deleted.pageReports = pageReports;
-    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
     // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
     if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {
       await repo.voiceThemes.delete(voiceThemesDocId(campaignId));
@@ -186,8 +184,19 @@ export async function deleteLaunch(
     const history = await eraseHistory(ctx, { recordKey: `idea:${campaignId}` }, { db });
     if (history.events) deleted.events = history.events;
     if (history.agentActions) deleted.agentActions = history.agentActions;
+    // What visitors reported about its page, and a take down (control plane). A page that is down
+    // stays down, with its reports to restore it from, until its idea is gone: a deletion that fails
+    // on the way never puts it back.
+    const down = await getPageTakedown(ctx.tenantId, campaignId, db);
+    const eraseReports = async () => {
+      const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
+      if (pageReports) deleted.pageReports = pageReports;
+    };
+    if (!down) await eraseReports();
     await repo.campaigns.delete(campaignId);
     deleted.campaigns = 1;
+    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
+    if (down) await eraseReports();
     // Once more, for a page an editor saved while the rest was being deleted. A save that ends after
     // this finds the idea gone and takes itself away (src/lib/sites/built/drafts.ts).
     if (await clearLateBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
@@ -213,29 +222,37 @@ export async function deleteLaunch(
   return { campaignName: campaign.waitlistName, deleted, auditComplete: wormPersisted };
 }
 
-/** The idea's page built in an editor, files first. False when it has none. */
-async function deleteBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike): Promise<boolean> {
+/** The idea's page built in an editor: what is public first, then its files, then its record. False when it has none. */
+async function deleteBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores & LivePageStores, db?: FirestoreLike): Promise<boolean> {
   const { builtPages } = forTenant(ctx, db);
   const page = await builtPages.getById(campaignId);
   if (!page) return false;
+  await clearLivePage(ctx, campaignId, { ...stores, db, controlDb: db });
   const files = builtPageStoreOf(stores);
   if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
   // A copy that no longer says where drafts are kept can't delete this one's files: stop, so it's put right.
-  else if (page.draft) throw new Error("built_page_storage_not_set");
+  else if (page.draft || page.versions?.length) throw new Error("built_page_storage_not_set");
   await builtPages.deleteWhere([["campaignId", "==", campaignId]]);
   return true;
 }
 
 /**
- * What a save left behind while its idea was being deleted: its files, even with no record, then its
- * record. The idea is gone by now, so what can't be cleared is logged and never fails the deletion,
- * which couldn't be run again. True when there was a record.
+ * What a save or a publish left behind while its idea was being deleted: what is public, its files,
+ * even with no record, then its record, and the brand's address once more. The idea is gone by now,
+ * so what can't be cleared is logged and never fails the deletion, which couldn't be run again; the
+ * daily pass puts the address right. True when there was a record.
  */
-async function clearLateBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores, db?: FirestoreLike): Promise<boolean> {
+async function clearLateBuiltPage(ctx: TenantContext, campaignId: string, stores: BuiltPageStores & LivePageStores, db?: FirestoreLike): Promise<boolean> {
   try {
+    const live = { ...stores, db, controlDb: db };
+    await clearLivePage(ctx, campaignId, live);
     const files = builtPageStoreOf(stores);
     if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
-    return (await forTenant(ctx, db).builtPages.deleteWhere([["campaignId", "==", campaignId]])) > 0;
+    const had = (await forTenant(ctx, db).builtPages.deleteWhere([["campaignId", "==", campaignId]])) > 0;
+    if (livePageStoreOf(stores).ready()) await rebuildAddress(ctx, live);
+    // A preview opened meanwhile, whose record went with the rest.
+    await clearPreviewsOf(ctx, campaignId, live);
+    return had;
   } catch (err) {
     console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's page wasn't looked for once more", tenantId: ctx.tenantId, campaignId, error: errorMessage(err).slice(0, 200) }));
     return false;

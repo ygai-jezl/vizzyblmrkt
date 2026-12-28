@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-137 types: 119 built and 18 planned.
+138 types: 120 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -138,21 +138,22 @@ One published version of an idea's page (SITES_PUBLISH_ENABLED): the blocks and 
 
 ### Page from an editor (`built_page`)
 
-A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.
+A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. An admin publishes a draft at the brand's own address (src/lib/sites/built/publish.ts): the record keeps the last 20 versions, which one is live and an open preview. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.
 
 - Status: built
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` is a user id and `upload.keyId` a Work key's id; read by id.
-  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it; no route serves one; a folder under .local/built-pages in npm run local.
-- Links: `idea` through built_pages.campaignId; `member` through draft.savedBy, as a user id
+  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` and `versions[].publishedBy` are user ids and `upload.keyId` a Work key's id; read by id, and by equality on isLive to build the brand's address.
+  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it, unless one of the last 20 published versions is made of it; no route serves one; a folder under .local/built-pages in npm run local.
+  - `live pages`, Cloud Storage, in `src/lib/tenant/livePageStore.ts`. What the pages server reads (workers/pages-server): a copy of each live page's and open preview's files, `f/{liveId}/…` with their list `m/{liveId}.json`, and what is live at each address, `h/{name}.json`, which holds the brand's id and its live ideas' ids. One private bucket for every region (SITES_LIVE_BUCKET), since all of it is public. Built from the records after every change and once a day (src/lib/tenant/liveAddresses.ts); a folder under .local/live-pages in npm run local.
+- Links: `idea` through built_pages.campaignId; `member` through draft.savedBy and versions[].publishedBy, as user ids (many)
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
   - Gap: no path deletes a whole brand and everything it holds
-  - Gap: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
-- Export: none. The brand's own page, with no one's personal data but the user id of who saved it.
-- Search: none. A draft is never searched.
+  - Gap: the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it
+- Export: none. The brand's own page, with no one's personal data but the user ids of who saved and published it.
+- Search: `page`
 - Numbers: none. No numbers an agent reads.
 - Made by: `built_page_checks` (see Learning)
 
@@ -949,7 +950,7 @@ A message the team sent one person themselves and recorded with I sent it on the
 
 ### Person move (`person_move`)
 
-A product user who moved to another person: merged when one known only by their own record gave an address, repointed when their address changed or went. Their rows follow, moved by the person_repoint job, and so do the team's field values on a record the move left behind (the new record's own values win). Ids only.
+A product user who moved to another person: merged when one known only by their own record gave an address, repointed when their address changed or went. Their rows follow, moved by the person_repoint job, and so do the team's field values on a record the move left behind (the new record's own values win) and what the data room keeps by their id: their private link, their questions, Ask the room switched off for them and the Papermark items they opened (until the next check asks Papermark again). Ids only.
 
 - Status: built
 - Home: the brand's region
@@ -1715,13 +1716,13 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Personal: yes, the brand's people
 - Stores:
   - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_SLIDES_EXPORT_ENABLED the deck also keeps its last 20 copies saved as Google Slides (`exports`): the version, the Drive file's id and link, when, and the user id who saved it, never the file, which stays in their Drive when the deck is deleted. With RAISE_SCRIPTS_ENABLED the deck also keeps up to 2 pitch scripts (`scripts`), one of 1 minute and one of 3: the version each was written from, its parts (a closed list of keys, each part's words with the deck's number tokens and the ids of the slides it came from), the deck's number blocks it names frozen as they were then, its word count, the prompt and model that wrote it, how many sentences code took out, when, and `by`, "vizzy" or the user id who asked; writing one replaces that length's and never changes the deck's version, a copy for a fund carries none, and they go with the deck when it is deleted. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With CONNECTOR_GOOGLE_DRIVE_ENABLED an item can also keep a file picked from Google Drive, as Drive described it: the connection's id, Drive's file id, its name with email addresses and links taken out, its kind and edit date, and the last check (when, in the trash, gone, no access, or the connection paused, disconnected or signed out, then also what Drive last said and when, and who can open it by kind: anyone, anyone with the link, an organisation, only people added, or unknown; never who by name); a check never changes the item's `at` or `by`, and another link or another tool for where it lives drops the file (clearing where it lives keeps it). With RAISE_ROOM_VIEWS_ENABLED an item in Papermark also keeps the last check of who opened its link, read from a Papermark connection both members and Vizzy may read: when, the link it was about, whether it was found, its totals (views, viewers, seconds; none for a data room link, which it marks as one), and, only while CONNECTOR_PERSONAL_DATA_ENABLED is on, up to 20 of the brand's own people by person id with when they last opened it and for how long, never a name or email (names are read from People when shown), a count of anyone else, whether the check asked who opened it, whether some views named no one (a visitor who typed no email), whether Papermark had more views than one check reads, and whether some times couldn't be read; once personal data goes off, the next read of the Room tab clears all of that (the person ids, the count, and whether it asked, saw views that named no one, went on or missed times) from every item, hidden ones too, a stored check that doesn't read but keeps people included, and in a room that doesn't read too (written as it is, with only that taken off), without calling Papermark; a link to one document inside a data room keeps only that it is one, never totals or people, as Papermark counts views for the data room's own link; beside it, the last check that couldn't finish (when, the link, and whether a read failed, the link wasn't in a list Papermark cut short, or YouGrow couldn't check who is in the brand); a check never changes the item's `at` or `by`, another link, another tool, clearing where it lives or a file picked from Drive drops both, and a person's erase, or the erase of a product user whose person goes with them, takes their id off. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them). With RAISE_ROOM_STORY_ENABLED the room also keeps one story for the top of every investor's room page (`story`): on or off, the list it was written for, its words in up to 4 parts with email addresses and links taken out, up to 3 of a deck's numbers as they stood in that version (the figure, its name, period and date, and the tool it came from or that a person typed it), the deck's id and version, its language when that isn't English, when, and the user id who saved it; saving one replaces the last, for either list. With RAISE_APPLICATIONS_ENABLED also one kind "application" per accelerator or grant the team applies to, at most 20 per brand: its name, up to 30 questions pasted from the form with each one's length limit, and an answer to each that a person wrote or Vizzy drafted, with who wrote it ("vizzy" or a user id) and when; never anything about the people who read it.
-  - `room_links`, control plane Firestore, in `src/lib/tenant/roomLinks.ts`. The lookup from a room link's token hash to its brand, region and person id, never the token.
+  - `room_links`, control plane Firestore, in `src/lib/tenant/roomLinks.ts`. The lookup from a room link's token hash to its brand, region and person id, never the token; the person id follows them when their email comes or changes.
 - Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many); `data_connection` through connectionId on a data room item's file picked from Google Drive, which its checks read with (many)
 - Erase:
   - `deleteRaiseDoc` in `src/lib/raise/docs/store.ts`, on removing the record (an admin deletes the deck on Content › Raise kit)
   - `deleteApplication` in `src/lib/raise/applications/store.ts`, on removing the record (an admin deletes an application on Content › Raise kit › Applications)
-  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (their id off each data room item's Papermark check)
-  - `forgetGonePersonHistory` in `src/lib/ontology/erase.ts`, on a product user's erase or export (their person's id off each data room item's Papermark check, when that person goes with the product user)
+  - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (their data room link, their place on Ask the room's off list, and their id off each data room item's Papermark check)
+  - `forgetGonePersonHistory` in `src/lib/ontology/erase.ts`, on a product user's erase or export (the same for their person, when that person goes with the product user)
   - Gap: no path deletes a whole brand and everything it holds
   - Gap: a team member's erase does not find a team slide that names them: it is free text
   - Gap: the data room (kind room) has no brand level delete or export: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`
@@ -1742,12 +1743,13 @@ A question an investor or lender asked on their private data room page (Ask the 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `room_questions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, the cap it hit (link or brand), and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), Vizzy's draft (at most 1,200), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, by (tenantId, personId, createdAt desc) for their page, and by equality on personId to erase or export, which leaves out the team's marks, Vizzy's draft and who on the team answered. The brand's settings sit on its room doc in raise_docs.
+  - `room_questions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per question: the person id (moved to the new one when their email comes or changes) and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, the cap it hit (link or brand), and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), Vizzy's draft (at most 1,200), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, by (tenantId, personId, createdAt desc) for their page, and by equality on personId to erase or export, which leaves out the team's marks, Vizzy's draft and who on the team answered. The brand's settings sit on its room doc in raise_docs.
   - `room_counters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Ask the room's caps, off the room doc: one document per link per day (UTC) and per brand per month, with its period, the link's id and a count, never a person or words; each question takes a slot in a transaction; ttlAt removes a day's counter 3 days on and a month's 40 days on.
 - Links: `person` through personId: the investor whose room link it was asked on; `raise_doc` through the deck version, the FAQ answers, the room items and the story it was answered from (kinds, slide numbers and FAQ question ids only), and the FAQ question it joined (faqId) (many)
 - Person fields: `personId` (written with the row)
 - Erase:
   - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export
+  - `forgetGonePersonHistory` in `src/lib/ontology/erase.ts`, on a product user's erase or export (the person goes with their last product user: their questions go with their history)
   - `eraseRoomQuestions` in `src/lib/raise/room/chat/store.ts`, on removing the record (an admin switches the person's room link off and chooses to delete their questions)
   - `saveRoomQuestion` in `src/lib/raise/room/chat/store.ts`, on retention (each question goes VIZZY_CHAT_DAYS days after it was asked (180 by default), through the time to live on ttlAt)
   - Gap: the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase
@@ -2134,6 +2136,22 @@ One record per suggestion an agent makes for the brand: what it proposes and on 
 ## Platform
 
 A rail beside the spine: the brand record, members, organisations and their plans, queues, limits, audit, search and outside providers.
+
+### Site address (`site_address`)
+
+The name of a brand's own address for the pages it built in an editor (SITES_HOSTING_ENABLED), such as fernhill in fernhill.pages.example.com, which its admin picks. A name used once belongs to that brand for good, so a link shared today never opens another brand's page. Not a kind of domain, which is a name the brand owns itself.
+
+- Status: built
+- Home: the control plane
+- Personal: no
+- Stores:
+  - `site_addresses`, control plane Firestore, in `src/lib/tenant/siteAddresses.ts`. One document per name ever used, with the name as its id and the brand it belongs to; read by id, never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction; residency gap: a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States.
+- Links: `brand` through site_addresses.tenantId
+- Erase: none. Kept on purpose, so the name is never given to another brand; it holds the brand's id and no one's personal data.
+- Export: none. A setting with no one's personal data.
+- Search: none. A setting, never searched.
+- Numbers: none. No numbers an agent reads.
+- Made by: `site_address_name` (see Learning)
 
 ### Usage meter (`usage_meter`)
 
@@ -2558,7 +2576,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
 - Page from an editor (`built_page`):
   - Erase: no path deletes a whole brand and everything it holds
-  - Erase: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
+  - Erase: the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):
@@ -2762,6 +2780,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 
 Stores that don't keep to the brand's region.
 
+- Site address: `site_addresses` in `src/lib/tenant/siteAddresses.ts`. A name is public and has to be unique across every brand, so the records sit in the control plane, in the United States.
 - Page report: `page_reports` in `src/lib/tenant/pageReports.ts`. Every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
 - Page take down: `page_takedowns` in `src/lib/tenant/pageTakedowns.ts`. Every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region.
 - Scrapbook clipping: `workspace/{tenantId}/{workspaceId}/{file}` in `src/lib/workspace/assetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
@@ -2797,11 +2816,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-160 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 73 none.
+161 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 74 none.
 
-209 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 99 none.
+210 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 100 none.
 
-Not learning: 153 of 209 call sites, under gap and none lines.
+Not learning: 154 of 210 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3195,6 +3214,8 @@ No line says this yet.
   - `src/lib/sites/pages/checks.ts`
 - `built_page_checks` (rule, What stops a page from your editor going live). What stops a page from your editor going live follows fixed rules about your waitlist, your privacy link, forms of its own and files that are missing or from other sites, which keep visitors safe and the page working, so it must never bend to sign-ups.
   - `src/lib/sites/built/checks.ts`
+- `site_address_name` (rule, Name offered for a brand's own address). The name offered for your pages' address is your brand's own name in plain letters, which you can change before you take it, and most brands pick one once, so there is nothing to learn from.
+  - `src/lib/sites/built/address.ts`
 - `page_draft_floor` (rule, What Vizzy may put on an idea page). Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.
   - `src/lib/sites/vizzy/floor.ts`
 - `whats_new_presort` (rule, Pull requests What's new leaves out first). Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.

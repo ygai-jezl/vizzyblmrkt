@@ -218,29 +218,29 @@ export async function setPersonChat(ctx: TenantContext, personId: string, on: bo
 
 /**
  * A person's erase, whatever any switch says: their questions go, and so does their id on the
- * brand's off list. Never makes a room or settings that weren't there.
+ * brand's off list, as stored, so a room that doesn't read lets go of them too. Never makes a room
+ * or settings that weren't there.
  */
 export async function eraseRoomChatPerson(ctx: TenantContext, personId: string, deps: StoreDeps = {}): Promise<number> {
   const deleted = await eraseRoomQuestions(ctx, { personId }, deps);
-  const room = RoomDocSchema.safeParse(await forTenant(ctx, deps.db).raiseDocs.getById(roomDocId(ctx.tenantId)).catch(() => null));
-  if (room.success && room.data.chat?.off?.includes(personId)) {
-    await forTenant(ctx, deps.db).raiseDocs.claim(roomDocId(ctx.tenantId), (current) => {
-      const p = RoomDocSchema.safeParse(current);
-      if (!p.success || !p.data.chat) return null;
-      return { chat: { ...p.data.chat, off: (p.data.chat.off ?? []).filter((id) => id !== personId) } } as unknown as Partial<RaiseDoc>;
-    });
-  }
+  await forTenant(ctx, deps.db).raiseDocs.claim(roomDocId(ctx.tenantId), (current) => {
+    const chat = (current as unknown as { chat?: { off?: unknown } | null }).chat;
+    const off = chat && typeof chat === "object" ? chat.off : null;
+    if (!Array.isArray(off) || !off.includes(personId)) return null;
+    return { chat: { ...chat, off: off.filter((id) => id !== personId) } } as unknown as Partial<RaiseDoc>;
+  });
   return deleted;
 }
 
 /**
- * Whether a question may still be kept: the brand's room still names a link for this person whose id
- * is this one, and the person is still in its People. Checked just before a question is saved, so
+ * Who to keep a question under, or null to keep nothing: the person whose link this is in the
+ * brand's room now, while they are still in its People. Read just before a question is saved, so
  * one waiting on the model while they were erased, or their link switched off or replaced, is never
- * kept.
+ * kept, and one asked while their id changed (../follow.ts) is kept under the id they have now.
  */
-export async function questionStillWanted(ctx: TenantContext, personId: string, roomLinkId: string, deps: StoreDeps = {}): Promise<boolean> {
-  const [links, person] = await Promise.all([readRoomLinks(ctx, deps.db).catch(() => ({}) as Record<string, { token: string }>), forTenant(ctx, deps.db).contacts.getById(personId).catch(() => null)]);
-  const link = links[personId];
-  return !!person && !!link && roomLinkIdOf(link.token) === roomLinkId;
+export async function questionHolder(ctx: TenantContext, roomLinkId: string, deps: StoreDeps = {}): Promise<string | null> {
+  const links = await readRoomLinks(ctx, deps.db).catch(() => ({}) as Record<string, { token: string }>);
+  const personId = Object.keys(links).find((id) => roomLinkIdOf(links[id]!.token) === roomLinkId);
+  if (!personId) return null;
+  return (await forTenant(ctx, deps.db).contacts.getById(personId).catch(() => null)) ? personId : null;
 }

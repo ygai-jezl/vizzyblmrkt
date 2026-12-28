@@ -1,0 +1,8 @@
+{
+  "name": "pages-server",
+  "private": true,
+  "type": "module",
+  "description": "Serves the pages brands built in their own editor and published with YouGrow. No added packages.",
+  "engines": { "node": ">=24" },
+  "scripts": { "start": "node src/index.mjs" }
+}

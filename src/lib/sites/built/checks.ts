@@ -19,6 +19,7 @@ import { builtLine, CHECK_WORDS as W } from "./words";
  * | privacy              | stops with no link to the brand's privacy policy                         |
  * | own_form             | stops on a form of its own asking for details, a password or a card; advice for any other text field |
  * | outside_files        | stops on a script, font or style from another site; advice for one only a script's text names |
+ * | sends_away           | stops on a page that sends visitors to another site by itself            |
  * | picture_description  | advice for a picture with none                                          |
  * | outside_media        | advice: a picture, video or frame from another site won't show           |
  * | phone                | advice when it isn't set up for phones                                  |
@@ -48,7 +49,7 @@ export interface CheckFacts {
 const CHECKS_WITHIN_MS = 5_000;
 
 /** Goes up when a check changes, so drafts saved before are checked again. */
-const CHECKS_VERSION = 1;
+const CHECKS_VERSION = 2;
 
 /** A fingerprint of what the checks read from the brand: once it differs, a draft's checks are out of date. */
 export function factsFingerprint(f: CheckFacts): string {
@@ -188,6 +189,7 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
   const topLinks = new Names();
   const outsideFiles = new Names();
   const outsideInScripts = new Names();
+  const sendsAway = new Names();
   const outsideMedia = new Names();
   const noDescription = new Names();
   const fields = new Names();
@@ -288,6 +290,10 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
         if (path === "index.html" && title === null && !t.inSvg) title = titleOf(t.text);
       } else if (t.name === "meta") {
         if (t.attr("name")?.toLowerCase() === "viewport" && /width/i.test(t.attr("content") ?? "")) forPhones = true;
+        const a = /^\s*refresh\s*$/i.test(t.attr("http-equiv") ?? "") ? addressOf(refreshOf(t.attr("content") ?? ""), base) : null;
+        if (a?.at === "outside") sendsAway.add(shortUrl(a.url));
+        else if (a?.at === "folder" && !has(a.path)) deadLinks.add(a.path);
+        else if (a?.at === "top") topLinks.add(a.path);
       } else if (t.name === "script") {
         const type = t.attr("type") ?? "";
         const a = src === undefined ? null : addressOf(src, base);
@@ -371,6 +377,8 @@ export function* checkSteps(files: ReadonlyMap<string, Uint8Array>, facts: Check
   if (outsideInScripts.any) say("outside_files", "advice", W.outsideInScripts, outsideInScripts);
   if (!outsideFiles.any && !outsideInScripts.any) say("outside_files", "passed", W.noOutsideFiles);
 
+  if (sendsAway.any) say("sends_away", "stops", W.sendsAway, sendsAway);
+
   if (noDescription.any) say("picture_description", "advice", W.noDescription, noDescription);
   if (outsideMedia.any) say("outside_media", "advice", W.outsideMedia, outsideMedia);
   if (notForPhones.any) say("phone", "advice", W.notForPhones, notForPhones);
@@ -401,6 +409,12 @@ function titleOf(held: string): string | null {
 function lastPart(src: string | undefined): string {
   if (!src || /^\s*data:/i.test(src)) return "";
   return src.split(/[?#]/)[0]!.split("/").pop() ?? "";
+}
+
+/** Where a refresh goes: what follows its seconds, with or without `url=` and quotes, or "" for the page itself. */
+function refreshOf(content: string): string {
+  const after = /^[\s\d.]*[;,\s]\s*(.*)$/s.exec(content.slice(0, ADDRESS_MAX))?.[1] ?? "";
+  return after.replace(/^url\s*=\s*/i, "").replace(/^(["'])(.*?)\1.*$/s, "$2").replace(/^["']/, "").trim();
 }
 
 function baseOf(href: string, here: URL): URL {

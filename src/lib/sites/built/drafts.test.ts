@@ -165,6 +165,16 @@ describe("files that were written with their answer lost", () => {
   });
 });
 
+describe("a draft whose write went in with its answer lost", () => {
+  it("is kept, with its files, when the database runs the write again", async () => {
+    const pass = made(await passForDraft(ctx, { id: "fern" }, key("k1"), deps));
+    db.answerLost = () => {};
+    const saved = made(await saveDraft(ctx, "fern", { hash: passHash(pass.pass), page, checked: { title: null, checks: [], checkedAgainst: "" }, by: null, app: null }, deps));
+    expect([...store.zips.keys()].some((k) => k.includes(saved.id))).toBe(true);
+    expect((await getBuiltPage(ctx, "fern", deps))?.draft?.id).toBe(saved.id);
+  });
+});
+
 describe("an idea deleted while its page is being saved", () => {
   const sink = { put: async () => {} };
   const checked = { title: null, checks: [], checkedAgainst: "" };

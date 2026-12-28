@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isIndexNotReady } from "./errors";
 import { getDb } from "./firestore";
+import { pageTakedownRef } from "./pageTakedowns";
 import type { FirestoreLike } from "./types";
 import type { Region } from "@/lib/types/tenant";
 
@@ -118,33 +119,61 @@ export async function listPageReportsFor(tenantId: string, campaignId: string, d
 /** How many rounds of PAGE_REPORTS_LISTED a change to every one of an idea's reports reads at most. */
 const ROUNDS = 50;
 
+export interface PageReportDecision {
+  from: PageReportState;
+  state: Exclude<PageReportState, "open">;
+  decidedAt: string;
+  decidedBy: string;
+}
+
 /**
- * Move every one of an idea's reports in one state to another, round by round, so a page with more
+ * Decide on a report, and take its page down or lift that, in one write. So a page that is down
+ * always has a report under Taken down to restore it from, whoever decides what at the same moment.
+ * False when the report isn't in `from` any more. With `follow`, for a page's other reports, the
+ * page itself is left alone: the report only follows a take down that is there, or a lift that was.
+ */
+export async function decidePageReport(
+  report: Pick<PageReportRecord, "id" | "tenantId" | "campaignId">,
+  change: PageReportDecision,
+  db: FirestoreLike = defaultDb(),
+  o: { follow?: boolean } = {},
+): Promise<boolean> {
+  const ref = db.collection(COLLECTION).doc(report.id);
+  const downRef = pageTakedownRef(report.tenantId, report.campaignId, db);
+  const { from, ...decided } = change;
+  return db.runTransaction(async (txn) => {
+    const [snap, down] = [await txn.get(ref), await txn.get(downRef)];
+    const now = snap.exists ? read(report.id, snap.data()) : null;
+    if (!now) return false;
+    // It went in with its answer lost, and the database runs this again.
+    if (now.state === decided.state && now.decidedAt === decided.decidedAt && now.decidedBy === decided.decidedBy) return true;
+    if (now.state !== from) return false;
+    if (o.follow) {
+      if (down.exists !== (decided.state === "taken_down")) return false;
+    } else if (decided.state === "taken_down" && !down.exists) {
+      txn.create(downRef, { tenantId: now.tenantId, campaignId: now.campaignId, reason: now.reason, reportId: now.id, takenDownAt: decided.decidedAt, takenDownBy: decided.decidedBy });
+    } else if (decided.state === "restored" && down.exists) {
+      txn.delete(downRef);
+    }
+    txn.update(ref, { ...decided });
+    return true;
+  });
+}
+
+/**
+ * Have an idea's other reports follow a take down or a restore, round by round, so a page with more
  * reports than one read returns still has them all decided. Returns how many changed.
  */
-export async function movePageReportsFor(
-  tenantId: string,
-  campaignId: string,
-  change: { from: PageReportState; state: PageReportState; decidedAt: string; decidedBy: string },
-  db: FirestoreLike = defaultDb(),
-): Promise<number> {
+export async function movePageReportsFor(tenantId: string, campaignId: string, change: PageReportDecision, db: FirestoreLike = defaultDb()): Promise<number> {
   let moved = 0;
   for (let round = 0; round < ROUNDS; round++) {
     const rows = await listPageReportsFor(tenantId, campaignId, db, change.from);
-    await Promise.all(rows.map((r) => setPageReportState(r.id, { state: change.state, decidedAt: change.decidedAt, decidedBy: change.decidedBy }, db)));
-    moved += rows.length;
-    if (rows.length < PAGE_REPORTS_LISTED) break;
+    const done = (await Promise.all(rows.map((r) => decidePageReport(r, change, db, { follow: true })))).filter(Boolean).length;
+    moved += done;
+    // None moved: the page was put back, or taken down again, since.
+    if (rows.length < PAGE_REPORTS_LISTED || !done) break;
   }
   return moved;
-}
-
-/** Record a decision on a report. */
-export async function setPageReportState(
-  id: string,
-  change: { state: PageReportState; decidedAt: string; decidedBy: string },
-  db: FirestoreLike = defaultDb(),
-): Promise<void> {
-  await db.collection(COLLECTION).doc(id).update({ ...change });
 }
 
 /** Erase every one of an idea's reports, with the idea, round by round. Returns how many went. */

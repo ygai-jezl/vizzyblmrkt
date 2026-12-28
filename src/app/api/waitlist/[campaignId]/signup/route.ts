@@ -42,6 +42,7 @@ import { isOwnAddress, previewPath } from "@/lib/sites/pages/preview";
 import { isTakenDown } from "@/lib/sites/reporting/takedowns";
 import { checkPageRequest, pageKeyFromUrl, pagePreflight, pageRefusal, withPageCors, type PageCheck } from "@/lib/sites/cors";
 import { isPageLimited } from "@/lib/sites/limits";
+import { isPagesOrigin } from "@/lib/sites/built/hosts";
 import { isLocalOrigin, pageAddress } from "@/lib/sites/origins";
 import { createTestSignup, dropTestSignup, markTestEmailed, testSharePayload } from "@/lib/sites/testSignups";
 import { isTeamAddress } from "@/lib/team/address";
@@ -139,8 +140,9 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
     return NextResponse.json({ error: "campaign_not_found" }, { status: 404 });
   }
   // A page taken down after a report (SITES_PUBLISH_ENABLED) takes no sign-ups from its address.
-  // A part on the brand's own page has a page key and is not this page, so it goes on.
-  if (!page && (await isTakenDown(ctx.tenantId, campaign.id))) {
+  // Nor from a page we host at the brand's own address, which someone may still have open. A part on
+  // the brand's own page elsewhere has a page key and is not that page, so it goes on.
+  if ((!page || isPagesOrigin(page.check.origin)) && (await isTakenDown(ctx.tenantId, campaign.id))) {
     return NextResponse.json({ error: "page_taken_down" }, { status: 410 });
   }
   // Archived launches are closed to NEW signups (data preserved, just no intake).

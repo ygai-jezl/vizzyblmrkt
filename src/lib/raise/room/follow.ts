@@ -109,9 +109,9 @@ async function eraseRoomPerson(ctx: TenantContext, personId: string, deps: LinkD
 
 /**
  * Move what the room keeps for `from` to `to`, the same person under the id they have now. The room
- * goes first, in one transaction, since it decides which link opens; then the link's routing row
- * names them, and last their questions; one still being answered is kept under the id the room gives
- * their link (questionHolder). Safe to repeat: a run that failed part way is finished by the next. With `eraseIfNobody`, what is left when neither
+ * goes first, in one transaction, since it decides which link opens; then their questions, where one
+ * still being answered is kept under the id the room gives their link (questionHolder); and last the
+ * link's routing row names them. Safe to repeat: a run that failed part way is finished by the next. With `eraseIfNobody`, what is left when neither
  * record is there any more (the person was erased meanwhile) is erased.
  */
 export async function movePersonRoom(ctx: TenantContext, input: { from: string; to: string; eraseIfNobody?: boolean }, deps: LinkDeps = {}): Promise<MovePersonRoomResult> {
@@ -122,7 +122,10 @@ export async function movePersonRoom(ctx: TenantContext, input: { from: string; 
   const repo = forTenant(ctx, deps.db);
   const [old, target] = (await Promise.all([repo.contacts.getById(from), repo.contacts.getById(to)])) as unknown as Array<Raw | null>;
   const fromKey = typeof old?.contactKey === "string" ? old.contactKey : null;
-  if (Array.isArray(old?.memberOf) && old.memberOf.includes("all")) return { ...out, skipped: "still_a_person", owesSync: old.needsSync === true, holds: await heldFor(ctx, from, deps), fromKey };
+  if (Array.isArray(old?.memberOf) && old.memberOf.includes("all")) {
+    const owesSync = old.needsSync === true;
+    return { ...out, skipped: "still_a_person", owesSync, noTarget: owesSync && !target, holds: await heldFor(ctx, from, deps), fromKey };
+  }
   if (!target) {
     if (old || !input.eraseIfNobody) return { ...out, noTarget: true, holds: await heldFor(ctx, from, deps), fromKey };
     await eraseRoomPerson(ctx, from, deps);
@@ -136,6 +139,14 @@ export async function movePersonRoom(ctx: TenantContext, input: { from: string; 
     return (moved?.patch ?? null) as Partial<RaiseDoc> | null;
   })) as unknown as Raw | null;
   out.room = !!room;
+  // Their questions next: in the room's own database, so the routing table being out of reach leaves none behind.
+  for (;;) {
+    const page = await repo.roomQuestions.updateWhere([["personId", "==", from]], () => ({ personId: to }), { limit: PAGE });
+    out.questions += page.updated;
+    // A page that wrote nothing can't get further.
+    if (!page.more || !page.updated) break;
+  }
+
   // Read again when nothing moved: a run before this one may have moved the room and not the row.
   const now = room ?? ((await repo.raiseDocs.getById(roomDocId(ctx.tenantId))) as unknown as Raw | null);
   const link = mapOf(mapOf(now?.links)?.[to]);
@@ -145,13 +156,6 @@ export async function movePersonRoom(ctx: TenantContext, input: { from: string; 
   const control = deps.controlDb ?? deps.db;
   if (dropped) await deleteRoomLink(roomTokenHash(dropped), ctx.tenantId, control);
   await deleteRoomLinksOf(ctx.tenantId, from, control);
-
-  for (;;) {
-    const page = await repo.roomQuestions.updateWhere([["personId", "==", from]], () => ({ personId: to }), { limit: PAGE });
-    out.questions += page.updated;
-    // A page that wrote nothing can't get further.
-    if (!page.more || !page.updated) break;
-  }
 
   // Erased while this ran: their erase looked before all of it was under their id.
   if (!(await repo.contacts.getById(to))) await eraseRoomPerson(ctx, to, deps);

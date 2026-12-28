@@ -14,6 +14,7 @@ import { agentDedupeKey } from "@/lib/types/agentAction";
 import { saveFieldListChange, type FieldListChange } from "@/lib/audience/fieldList";
 import { deterministicListEntryId } from "@/lib/crm/identifiers";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
+import { roomLinkIdOf, saveRoomQuestion } from "@/lib/raise/room/chat/store";
 import { makeRoomLink, readRoomLinks, roomTokenHash } from "@/lib/raise/room/links";
 import { reasonsOn } from "@/lib/raise/said/testing/env";
 
@@ -765,8 +766,10 @@ describe("processPersonRepointJob and an investor's data room link", () => {
     for (const id of [FORMER, NEW]) expect(left).not.toContain(id);
   });
 
-  it("moves the rest without it on the last try, so nothing else is given up", async () => {
-    const { db } = await setUp({ memberOf: [], fields: {} });
+  it("moves the rest without it on the last try, so nothing else is given up and an erase still finds it all", async () => {
+    const { processContactEraseJob } = await import("@/lib/crm/eraseWorker");
+    const { db, link } = await setUp({ memberOf: [], fields: {} });
+    await saveRoomQuestion(ctx, { roomLinkId: roomLinkIdOf(link.token), personId: FORMER, question: "q", reply: "r", outcome: "handed_off", sources: [], trick: false }, { db });
     db.seed("person_messages", "pm_1", message);
     const over = outage(db);
     for (let i = 1; i < MAX_VALUE_TRIES; i += 1) {
@@ -776,11 +779,16 @@ describe("processPersonRepointJob and an investor's data room link", () => {
     expect(await run(db)).toBe("drop");
     over();
     expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+    expect(db.dump("room_questions").map((q) => q.personId)).toEqual([NEW]);
+    await processContactEraseJob(ctx, { id: "erase_ada", payload: { contactId: NEW } } as unknown as EmailJob, db);
+    const left = JSON.stringify([db.dump("raise_docs"), db.dump("room_links"), db.dump("room_questions"), db.dump("person_messages")]);
+    for (const id of [FORMER, NEW]) expect(left).not.toContain(id);
   });
 
   it.each([
     ["owes its sync", owing, true],
     ["moves to a record not made yet", { memberOf: [] }, false],
+    ["owes its sync, to a record not made yet", owing, false],
   ])("takes the product's consent along when the old record %s", async (_how, record, newExists) => {
     vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
     vi.stubEnv("CONSENT_RECORD_ENABLED", "true");

@@ -127,6 +127,11 @@ describe("movePersonRoom", () => {
     expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ skipped: "still_a_person", owesSync: false, holds: true });
     expect(await opens(token)).toBe(true);
     expect(Object.keys(await readRoomLinks(ACME, db))).toEqual([from]);
+    // Nobody waits for a new record on its account, unless it owes the sync that would make it leave.
+    await forTenant(ACME, db).contacts.delete(to);
+    expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ skipped: "still_a_person", noTarget: false });
+    await forTenant(ACME, db).contacts.update(from, { needsSync: true } as never);
+    expect(await movePersonRoom(ACME, { from, to }, deps())).toMatchObject({ owesSync: true, noTarget: true, holds: true });
   });
 
   it("waits for the person they are now to have a record, and erases what is left when nobody has", async () => {

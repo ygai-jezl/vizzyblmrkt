@@ -522,6 +522,7 @@ describe("an erase and the data room's Papermark checks, with every switch off",
       db.seed("raise_docs", roomDocId("ten_A"), { ...room([ben]), links: { [ada]: { token, at: "x" } }, chat: { on: true, lines: [], off: [ada, ben] } });
       db.seed("room_links", roomTokenHash(token), { tenantId: "ten_A", region: "us", personId: ada, createdAt: "x" });
       db.seed("room_questions", "rq_1", { tenantId: "ten_A", personId: ada });
+      db.seed("list_entries", "le_1", { tenantId: "ten_A", personId: ada, recordId: ada, listId: "lst_1", object: "person", values: {} });
     };
     if (there) {
       db.seed("contacts", ada, { tenantId: "ten_A", email: "ada@example.test", companyId: null, campaigns: [] });
@@ -536,6 +537,7 @@ describe("an erase and the data room's Papermark checks, with every switch off",
     expect(db.raw("contacts", ada)).toBeUndefined();
     expect(db.dump("room_links")).toEqual([]);
     expect(db.dump("room_questions")).toEqual([]);
+    expect(db.dump("list_entries")).toEqual([]);
     expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_A")))).not.toContain(ada);
     expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_A")))).toContain(ben);
   });

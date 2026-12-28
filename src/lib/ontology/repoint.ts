@@ -201,7 +201,7 @@ export async function processPersonRepointJob(
         // last try the rest moves without it.
         let roomSettled = true;
         try {
-          roomSettled = await moveRoomFrom(from, to);
+          roomSettled = await moveRoomFrom(from, to, consents);
         } catch (err) {
           if (valueTriesOf(job.payload) + 1 < MAX_VALUE_TRIES) throw err;
           console.warn(`[ontology] move_room_left_behind tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`);
@@ -285,12 +285,14 @@ export async function processPersonRepointJob(
    * design (a record that is still someone in People). A sync a product write couldn't make is made
    * here first, as for their messages; still owed, the next try waits for it.
    */
-  async function moveRoomFrom(from: ContactPersonId, to: ContactPersonId): Promise<boolean> {
+  async function moveRoomFrom(from: ContactPersonId, to: ContactPersonId, consents: () => Promise<unknown>): Promise<boolean> {
     const { movePersonRoom } = await import("@/lib/raise/room/follow");
     const waits = (r: Awaited<ReturnType<typeof movePersonRoom>>) => !!r.holds && (!!r.owesSync || !!r.noTarget);
     let r = await movePersonRoom(ctx, { from, to }, { db });
-    // Twice at most: a record that owes its sync, then the person they are now with no record yet.
+    // Twice at most: the person they are now with no record yet, then a record that owes its sync, whose
+    // consent goes to them before a sync can let it go.
     for (let i = 0; i < 2 && waits(r); i += 1) {
+      if (!r.noTarget) await consents();
       const key = r.noTarget ? await keyOfTarget(to) : r.fromKey;
       if (key) await syncPersonSafe(ctx, key, { db, nowMs: started });
       r = await movePersonRoom(ctx, { from, to }, { db });

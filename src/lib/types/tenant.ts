@@ -781,7 +781,13 @@ export const TenantSchema = z.object({
    * fallback at render time (or shows a monogram).
    */
   faviconUrl: z.string().default(""),
+  /** "suspended" is a brand someone stopped: isStoppedBrand (src/lib/tenant/registry.ts). */
   status: TenantStatus,
+  /**
+   * When someone stopped the brand (ISO), only while it is stopped. Written with `status`, by
+   * setBrandStopped (src/lib/tenant/control.ts) alone; deleting a brand waits a day from it.
+   */
+  stoppedAt: z.string().max(40).optional().catch(undefined),
   /** Data-residency region. IMMUTABLE once set (see Region). */
   region: Region,
   /** Allow-listed full origins (scheme + host) for CORS / embed / signup gating. */

@@ -5,6 +5,8 @@ import type { FirestoreLike } from "./types";
 import { TenantIsolationError } from "./errors";
 import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { deriveFaviconUrl } from "./favicon";
+import { logChange, organisationIdFor, organisationIdOf } from "./organisations";
+import { isStoppedBrand } from "./registry";
 import {
   TenantSchema,
   BrandVoiceSchema,
@@ -102,12 +104,13 @@ export async function createTenant(
  * patch — a tenant can never be re-homed to another region. So are the
  * organisation link and the plan copy (`organisationId`, `orgPlan`): only
  * src/lib/tenant/organisations.ts writes them, in the organisation's
- * transaction. Stamps `updatedAt`. Used by admin settings, e.g. the per-tenant
- * MailChimp / email-provider config.
+ * transaction. And whether the brand is stopped (`status`, `stoppedAt`): only
+ * setBrandStopped below writes those. Stamps `updatedAt`. Used by admin
+ * settings, e.g. the per-tenant MailChimp / email-provider config.
  */
 export async function updateTenantConfig(
   id: string,
-  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan">>,
+  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan" | "status" | "stoppedAt">>,
   db: FirestoreLike = getDb() as unknown as FirestoreLike,
 ): Promise<void> {
   const {
@@ -116,12 +119,40 @@ export async function updateTenantConfig(
     createdAt: _c,
     organisationId: _o,
     orgPlan: _p,
+    status: _s,
+    stoppedAt: _a,
     ...rest
   } = patch as Record<string, unknown>;
   await db
     .collection("tenants")
     .doc(id)
     .update({ ...rest, updatedAt: new Date().toISOString() });
+}
+
+/**
+ * Stop a brand or start it again on its record, with one row on its organisation's change log in the
+ * same transaction: asked twice, it changes nothing and logs nothing. A brand with no organisation
+ * logs under the id it would start in. One marked `suspended` by hand has no `stoppedAt`: stopping
+ * it writes one. This is only the record. src/lib/brands/stop.ts is what people use: it refuses the
+ * main brand and signs people out.
+ */
+export async function setBrandStopped(
+  id: string,
+  change: { stopped: boolean; actor: string },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<"changed" | "already" | "missing"> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return "missing";
+    const brand = snap.data() ?? {};
+    const isStopped = isStoppedBrand(brand);
+    if (change.stopped ? isStopped && typeof brand.stoppedAt === "string" : !isStopped) return "already";
+    const at = new Date().toISOString();
+    tx.update(ref, change.stopped ? { status: "suspended", stoppedAt: at, updatedAt: at } : { status: "active", stoppedAt: FieldValue.delete(), updatedAt: at });
+    logChange(tx, db, { organisationId: organisationIdOf(snap) ?? organisationIdFor(id), kind: change.stopped ? "brand.stopped" : "brand.started", tenantId: id, actor: change.actor, at });
+    return "changed";
+  });
 }
 
 /** A brand counts as active, for scheduled trending topics, when a person opened it in this many days (decision 37). */

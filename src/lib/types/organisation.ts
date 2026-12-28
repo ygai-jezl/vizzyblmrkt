@@ -30,6 +30,9 @@ export const ORGANISATION_CHANGE_KINDS = [
   "plan.changed",
   "brand.joined",
   "brand.left",
+  // Someone stopped the brand, or started it again (src/lib/brands/stop.ts).
+  "brand.stopped",
+  "brand.started",
   "organisation.renamed",
   "owners.changed",
   // An organisation's own AI credits a month (aiCreditsOverride): from and to hold the number, or "plan" for none.

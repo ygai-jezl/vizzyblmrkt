@@ -79,6 +79,7 @@ export {
   backfillTenantFavicon,
   changeMailchimpConfig,
   updateTenantConfig,
+  setBrandStopped,
   sealTenantMailchimpKey,
   updateTenantSenderConfig,
   addTenantMember,

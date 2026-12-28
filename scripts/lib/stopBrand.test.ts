@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { seedBrand } from "@/lib/tenant/testing/brand";
+
+// scripts/stop-brand.ts, as an operator runs it, on made up brands. Nothing reaches a project: the
+// database and Firebase Auth are the test's own.
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: () => store.db,
+}));
+const auth = vi.hoisted(() => ({ ended: [] as string[], fails: false }));
+vi.mock("@/lib/auth/adminAuth", () => ({
+  adminAuth: () => ({
+    listUsers: async () => ({ users: [{ uid: "u_sam", customClaims: { tenant_id: "ten_tidewell" } }, { uid: "u_main", customClaims: { tenant_id: "ten_main" } }] }),
+    revokeRefreshTokens: async (uid: string) => {
+      if (auth.fails) throw Object.assign(new Error("no"), { code: "auth/internal-error" });
+      auth.ended.push(uid);
+    },
+  }),
+}));
+
+class Exit extends Error {}
+let db: FakeFirestore;
+const argv = process.argv;
+
+/** Run the script with these words after its name: what it said, and whether it failed. */
+async function run(...words: string[]) {
+  const said: string[] = [];
+  let failed = false;
+  const line = (text: unknown) => void said.push(String(text));
+  vi.spyOn(console, "log").mockImplementation(line);
+  vi.spyOn(console, "error").mockImplementation(line);
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    failed = true;
+    throw new Exit();
+  });
+  process.argv = ["node", "stop-brand.ts", ...words];
+  vi.resetModules();
+  let running = true;
+  const settled = (await import("../stop-brand")).ran
+    .catch((err) => {
+      if (!(err instanceof Exit)) throw err;
+    })
+    .finally(() => (running = false));
+  // Stop's own wait, without waiting: the clock moves on until the script is done.
+  while (running) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    await new Promise((r) => setImmediate(r));
+  }
+  await settled;
+  return { said: said.join("\n"), failed };
+}
+const TENANT = ["--tenant", "ten_tidewell"];
+const APPLY = ["--apply", "--by", "sam"];
+const all = () => JSON.stringify([db.dump("tenants"), db.dump("organisation_changes")]);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  vi.stubEnv("GOOGLE_CLOUD_PROJECT", "example-project");
+  vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
+  db = new FakeFirestore();
+  store.db = db;
+  auth.ended = [];
+  auth.fails = false;
+  seedBrand(db, "ten_main");
+  seedBrand(db, "ten_tidewell", { tenantName: "Tidewell Bike Repairs", allowedOrigins: ["https://tidewell.test"] });
+});
+afterEach(() => {
+  process.argv = argv;
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+// Each run loads the script afresh, which is slow on a busy machine.
+describe("stop-brand", { timeout: 30_000 }, () => {
+  it("shows what would happen and changes nothing without --apply", async () => {
+    const before = all();
+    const stop = await run(...TENANT);
+    expect(stop.failed).toBe(false);
+    expect(stop.said).toContain('Brand ten_tidewell "Tidewell Bike Repairs" is open.');
+    expect(stop.said).toContain("signs out 1 person whose own brand it is");
+    expect(stop.said).toContain("https://tidewell.test");
+    expect(stop.said).toContain("Dry run: nothing was changed.");
+    expect((await run(...TENANT, "--start")).said).toContain("There is nothing to start again.");
+    expect(all()).toBe(before);
+    expect(auth.ended).toEqual([]);
+  });
+
+  it("stops the brand, then starts it again, with who did it", async () => {
+    const stop = await run(...TENANT, ...APPLY);
+    expect(stop).toMatchObject({ failed: false, said: expect.stringContaining("Stopped.") });
+    expect(stop.said).toContain("1 person signed out.");
+    expect(auth.ended).toEqual(["u_sam"]);
+    expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
+    const look = await run(...TENANT, "--start");
+    expect(look.said).toContain("is stopped, since ");
+    expect(look.said).toContain("Dry run: nothing was changed.");
+    expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
+    expect((await run(...TENANT, "--start", ...APPLY)).said).toContain("Started again.");
+    expect(db.raw("tenants", "ten_tidewell")?.status).toBe("active");
+    expect(Object.values(db.dump("organisation_changes")).map((r) => [r.kind, r.actor])).toEqual([["brand.stopped", "script:sam"], ["brand.started", "script:sam"]]);
+  });
+
+  it("fails, and says to run it again, when people are still signed in", async () => {
+    auth.fails = true;
+    const first = await run(...TENANT, ...APPLY);
+    expect(first.failed).toBe(true);
+    expect(first.said).toContain("1 person couldn't be signed out (auth/internal-error)");
+    expect(first.said).toContain("run this again");
+    auth.fails = false;
+    const second = await run(...TENANT, ...APPLY);
+    expect(second.failed).toBe(false);
+    expect(second.said).toContain("It was stopped already.");
+    expect(second.said).toContain("1 person signed out.");
+  });
+
+  it("refuses the main brand, a copy that hasn't said which that is, no label, and a brand that isn't there", async () => {
+    const before = all();
+    expect(await run("--tenant", "ten_main", ...APPLY)).toMatchObject({ failed: true, said: expect.stringContaining("main brand") });
+    expect(await run(...TENANT, "--apply")).toMatchObject({ failed: true, said: expect.stringContaining("--apply needs --by <label>") });
+    expect(await run("--tenant", "ten_nobody", ...APPLY)).toMatchObject({ failed: true, said: expect.stringContaining('No brand "ten_nobody"') });
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "");
+    expect(await run(...TENANT, ...APPLY)).toMatchObject({ failed: true, said: expect.stringContaining("ADMIN_BOOTSTRAP_TENANT_ID isn't set") });
+    expect(all()).toBe(before);
+    expect(auth.ended).toEqual([]);
+  });
+});

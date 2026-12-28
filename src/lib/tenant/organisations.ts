@@ -62,7 +62,8 @@ function idsOf(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
 }
 
-function organisationIdOf(snap: DocSnapLike): string | null {
+/** The organisation a brand's record names, or null. */
+export function organisationIdOf(snap: DocSnapLike): string | null {
   const v = snap.data()?.organisationId;
   return typeof v === "string" && v.length > 0 ? v : null;
 }
@@ -128,9 +129,9 @@ function nameFor(raw: unknown, fallback: string): string {
 /**
  * Add one organisation_changes row to the transaction. The id carries the organisation, brand,
  * time and kind for reading the log by eye, plus a random part, so two brands joining in the same
- * millisecond never collide and abort the transaction.
+ * millisecond never collide and abort the transaction. Used here and by setBrandStopped (./control.ts).
  */
-function logChange(tx: TransactionLike, db: FirestoreLike, change: OrganisationChange): void {
+export function logChange(tx: TransactionLike, db: FirestoreLike, change: OrganisationChange): void {
   const id = `${change.organisationId}_${change.tenantId ?? "org"}_${change.at}_${change.kind}_${randomUUID().slice(0, 8)}`.replace(/[^\w.-]/g, "_");
   const row = Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined));
   tx.create(db.collection(ORGANISATION_CHANGES).doc(id), row);

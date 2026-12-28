@@ -20,16 +20,23 @@ def get_insights_summary(tool_context: ToolContext) -> dict:
     - each automated email's sends, open rate and click rate, recent broadcasts,
       and the best email by click rate;
     - the Insights headline tiles, and the waitlist-to-product funnel when invites
-      are on.
+      are on;
+    - where the brand can pick one number it wants more of, `oneNumber`: that
+      number week by week, as the card on Insights shows it, with what went out in
+      the newest week (`wentOut`), how many can be traced to each (`cameFromIt`,
+      null when that can't be seen), how many can't be traced (`notTraced`), the
+      `meanings` of its figures and a `note` on how far to lean on them.
+      `picked: null` means nobody has picked one yet.
 
     Call this BEFORE answering any question about performance, results, trends,
-    what's working, or which content or emails bring signups. Answer only from these
+    what's working, what to do this week, or which content or emails bring signups. Answer only from these
     numbers, say when a figure is estimated (see `sources.note`), and never invent
     one. Rates are fractions (0.42 means 42%).
 
     Returns:
         {"status": "success", "headline": [...], "signups": {...}, "sources": {...},
-         "email": {...}, "funnel": {...} or null}, or a status dict to relay.
+         "email": {...}, "funnel": {...} or null, and "oneNumber": {...} where it is
+         switched on}, or a status dict to relay.
     """
     state = getattr(tool_context, "state", None) or {}
     return get_summary(state)

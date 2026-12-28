@@ -92,6 +92,8 @@ export interface BrandSeed {
     facts: Array<{ kind: "timeline" | "channel" | "start" | "constraint" | "goal"; text: string; quote: string }>;
   };
   launch: { name: string; slug: string; signups: number };
+  /** The one number its owner picked on Insights: its sign-ups, or nothing yet. */
+  number: "signups" | null;
   posts: PostSeed[];
   tasks: TaskSeed[];
   log: LogSeed[];
@@ -140,6 +142,7 @@ export const TALLYBIRD: BrandSeed = {
     ],
   },
   launch: { name: "Recurring invoices waitlist", slug: "recurring-invoices", signups: 6 },
+  number: null,
   posts: [
     { id: "li_tb_101", channel: "linkedin", daysAgo: 4, body: "Late invoices cost a five person studio about two working days a month. Here is the reminder schedule our users keep.", impressions: 2310, likes: 61, comments: 9, shares: 4, clicks: 87 },
     { id: "li_tb_102", channel: "linkedin", daysAgo: 12, body: "Three lines every freelance invoice needs before you hit send.", impressions: 1480, likes: 33, comments: 5, shares: 2, clicks: 41 },
@@ -233,6 +236,7 @@ export const HEARTH: BrandSeed = {
     ],
   },
   launch: { name: "Bread club", slug: "bread-club", signups: 9 },
+  number: "signups",
   posts: [],
   tasks: [
     { title: "Plan the bread club Christmas box", description: "Rye, a panettone and the cranberry loaf. Price it before the 12th.", status: "doing", mustHave: true },

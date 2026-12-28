@@ -1608,6 +1608,23 @@ export const MEANINGS = {
     better: "higher",
     family: "result",
   },
+  // What came from the things a brand put out (BRAND_RESULT_ENABLED), for Vizzy's get_insights_summary.
+  cameFromIt: {
+    name: "Came from it",
+    definition: "Of the brand's one number in a week, how many can be traced to something it sent or published: to one thing, or to all of them together.",
+    grain: "one sign-up, or one person who did something in the brand's app",
+    unit: "count",
+    source: "the tags on the brand's own links, the articles people signed up from and the clicks in its emails",
+    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when its visit started at the link or the article. In an app, each person counts once, when they did it within a day of a click in an email. Payments can't be traced.",
+  },
+  notTraced: {
+    name: "Can't be traced",
+    definition: "The rest of the brand's one number in a week: what can't be traced to anything it sent or published.",
+    grain: "one sign-up, or one time a person did something in the brand's app",
+    unit: "count",
+    source: "the week's number less what came from it",
+    caveat: "It doesn't mean nothing worked: these people came another way, or came back later.",
+  },
   // The investor and funding board on People (RAISE_PIPELINE_ENABLED), for Vizzy's get_raise_pipeline.
   pipelinePeople: {
     name: "People on the board",

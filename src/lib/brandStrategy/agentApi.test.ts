@@ -91,6 +91,15 @@ describe("Vizzy's get_brand_strategy with one number (BRAND_RESULT_ENABLED)", ()
     resultPick = undefined;
     expect(await goal()).toEqual(typed);
   });
+
+  it("never asks for a second number: what to ask of the goal is as it was only with the switch off", async () => {
+    const db = new FakeFirestore();
+    await approved(db);
+    const note = async () => ((await agentBrandStrategy(A, { db, ...at(T0 + 3000) })).body as { note: string }).note;
+    expect(await note()).toMatch(/ask once what this quarter's goal is and how they'll know, then say they set it on the Strategy tab\.$/);
+    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    expect(await note()).toContain("ask once what this quarter's goal is, then say they set it on the Strategy tab. How they'll know is the brand's one number");
+  });
 });
 
 describe("Vizzy's get_brand_strategy with the weekly check (STRATEGY_CHECK_ENABLED)", () => {

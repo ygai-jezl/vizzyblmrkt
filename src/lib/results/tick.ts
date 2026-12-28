@@ -126,7 +126,7 @@ export async function runResultWeeks(opts: { deadlineMs: number; startedMs?: num
   const said = (err: unknown) => (err instanceof Error ? err.message.slice(0, 200) : "error");
 
   const queue: Look[] = [];
-  for (const brand of await (deps.listTenants ?? listAllTenants)()) {
+  for (const brand of await (deps.listTenants ?? (() => listAllTenants(deps.db)))()) {
     if (!brand.resultPick || brand.status === "suspended") continue;
     if (left() < OWN_READS_MS) break;
     const ctx: TenantContext = { tenantId: brand.id, region: brand.region, source: "system" };

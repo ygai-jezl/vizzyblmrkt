@@ -5,7 +5,8 @@ import { ruleHelpLine, type EditCardWords } from "./words";
  * The words Work draft learning shows (Work task 55): the card at the foot of Work's Tasks page, the
  * card every edit loop shares (src/components/admin/learned/EditsLearnedCard.tsx), in Work words.
  * What Vizzy learns is the brand's: from the tasks it suggested and the Log notes it drafted in the
- * brand's chats. Plain words, no dashes (writingRules). Pure and client safe.
+ * brand's chats. The card for decisions sits under it (./workDecisionWords.ts), so this one says
+ * edits. Plain words, no dashes (writingRules). Pure and client safe.
  */
 
 export const WORK_CARD_TITLE = "What Vizzy learned from your Work edits";
@@ -13,7 +14,7 @@ export const WORK_CARD_LEAD = "From how your team changed the tasks Vizzy sugges
 export const WORK_CARD_FOOT =
   "On about 1 day in 20 for each person, Vizzy writes without what it learned, so YouGrow can check it helps. People's names, your team's too, and links, contact details and figures are taken out before anything is learned. Your brand's own names stay.";
 export const WORK_MEMBER_LINE = "Your edits teach it. Only admins can undo, edit or forget what it learned.";
-export const WORK_PAUSED = "Work learning is paused: the rules in use stay in use, and nothing new is learned until you resume.";
+export const WORK_PAUSED = "Learning from Work edits is paused: the rules in use stay in use, and nothing new is learned from edits until you resume.";
 export const WORK_FORGOTTEN = "Forgotten. The drafts that taught these rules won't be used again.";
 export const WORK_SAVED = "Saved. Vizzy follows these rules from its next read of Work, and learns nothing new for them while they are set by your team.";
 export const WORK_KEEP = "Keep these rules";
@@ -38,7 +39,7 @@ export const WORK_CARD_WORDS: EditCardWords = {
   keep: WORK_KEEP,
   ruleHelp: ruleHelpLine(WORK_FACTS.limits),
   menu: WORK_CARD_TITLE,
-  pause: "Pause Work learning",
-  resume: "Resume Work learning",
+  pause: "Pause learning from edits",
+  resume: "Resume learning from edits",
   forgetAsk: workForgetAsk,
 };

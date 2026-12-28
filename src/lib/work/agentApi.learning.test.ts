@@ -10,7 +10,8 @@ import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { LoopStamp } from "@/lib/types/loopStamp";
-import { agentDraftWorkDecision, agentDraftWorkLog, agentGetWork, agentSuggestWorkTask, LEARNED_NOTE } from "./agentApi";
+import { agentDraftWorkDecision, agentDraftWorkLog, agentGetWork, agentSuggestWorkTask, LEARNED_DECISIONS_NOTE, LEARNED_NOTE } from "./agentApi";
+import { savePlan } from "./plans";
 import { dayIn } from "./schedule";
 import { addTask } from "./service";
 import { LUMEN_US, NINA } from "./testing/fixtures";
@@ -19,20 +20,24 @@ import { FERNHILL, makeWorld, PEOPLE, type World } from "./testing/world";
 // Work draft learning (WORK_DRAFT_LEARNING_ENABLED, Work task 55): get_work gives Vizzy what the
 // team's changes to its earlier task suggestions and Log notes taught, with each read's stamp signed,
 // and a suggestion or note Vizzy makes brings that stamp back, so it is counted against the rules
-// it was written with. Made-up Lumen (Lumen Notes in the United States, owned by Nina) and Fernhill.
+// it was written with. The decisions Vizzy drafts do the same behind a switch of their own
+// (WORK_DECISION_LEARNING_ENABLED, Work task 54). Made-up Lumen (Lumen Notes in the United States,
+// owned by Nina) and Fernhill.
 let w: World;
 const NINA_AGENT: TenantContext = { tenantId: LUMEN_US, region: "us", source: "agent", userId: NINA, role: "admin" };
 const FERNHILL_CTX: TenantContext = { tenantId: FERNHILL, region: "eu", source: "agent", role: "admin" };
 const TASK_RULES = ["Start the title with the verb.", "Say in the description what done looks like."];
 const NOTE_RULES = ["Keep the note to what changed today."];
+const DECISION_RULES = ["Start with the option a customer sees first."];
 type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Scope = "work_task" | "work_log" | "work_decision";
 
-function on() {
-  for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+function on(...learning: string[]) {
+  for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", ...(learning.length ? learning : ["WORK_DRAFT_LEARNING_ENABLED"])]) vi.stubEnv(sw, "true");
 }
 
 /** A version of a Work scope's rules, in use. */
-async function rules(db: FakeFirestore, scope: "work_task" | "work_log", v: number, texts: readonly string[]) {
+async function rules(db: FakeFirestore, scope: Scope, v: number, texts: readonly string[]) {
   const now = new Date().toISOString();
   await appendPatternVersion(
     NINA_AGENT,
@@ -60,12 +65,12 @@ async function inUse(db: FakeFirestore, scopes: Record<string, number>) {
 }
 
 /** A day at 15:00 UTC in November when Nina's chat reads each scope as asked: held back or not. */
-async function dayWhen(held: { work_task: boolean; work_log: boolean }): Promise<string> {
+async function dayWhen(held: Partial<Record<Scope, boolean>>): Promise<string> {
   const tz = (await w.scope(PEOPLE.nina)).session.timeZone;
   for (let d = 1; d <= 400; d++) {
     const iso = new Date(Date.UTC(2026, 10, d, 15)).toISOString();
     const day = dayIn(new Date(iso), tz);
-    if (isHeldBack("work_task", `${NINA}:${day}`) === held.work_task && isHeldBack("work_log", `${NINA}:${day}`) === held.work_log) return iso;
+    if (Object.entries(held).every(([scope, want]) => isHeldBack(scope, `${NINA}:${day}`) === want)) return iso;
   }
   throw new Error("no day found");
 }
@@ -211,12 +216,111 @@ describe("a Work draft brings back the stamp of what it was written with", () =>
     expect(refusals()).toEqual({ token_malformed: 1, token_invalid: 1, token_signature: 1, token_expired: 1 });
   });
 
-  it("keeps a decision's stamp as before, and refuses a stamp longer than a token can be", async () => {
+  it("with decision learning off, keeps a decision's stamp as before, and refuses a stamp longer than a token can be", async () => {
     const nina = await w.scope(PEOPLE.nina);
     const t = await addTask(nina, { title: "Add a G2 listing", brandId: LUMEN_US }, w.deps);
     if (!t.ok) throw new Error("no task");
     const d = (await agentDraftWorkDecision(NINA_AGENT, { tool: "draft_work_decision", task: t.value.task.task.ref, question: "Which listing first?", options: ["G2", "Capterra"] }, w.deps)).body as Body;
     expect(madeOf(d.card.id)).toMatchObject({ scope: "work_decision", v: 0, arm: "none" });
     expect(await agentSuggestWorkTask(NINA_AGENT, { tool: "suggest_work_task", title: "Too long", learnedStamp: "x".repeat(2001) }, w.deps)).toMatchObject({ status: 400 });
+  });
+});
+
+describe("decisions with decision learning (WORK_DECISION_LEARNING_ENABLED)", () => {
+  const FREE = { work_task: false, work_log: false, work_decision: false };
+  const both = { stamps: true, decisionStamps: true };
+  let ref: string;
+  const learnedOf = async (query: Body) => (await agentGetWork(NINA_AGENT, query, w.deps)).body as Body;
+  const decide = async (question: string, learnedStamp?: string) =>
+    (await agentDraftWorkDecision(NINA_AGENT, { tool: "draft_work_decision", task: ref, question, options: ["G2", "Capterra"], recommended: "a", reason: "More of our buyers read it.", ...(learnedStamp !== undefined ? { learnedStamp } : {}) }, w.deps)).body as Body;
+
+  beforeEach(async () => {
+    await rules(w.us, "work_task", 2, TASK_RULES);
+    await rules(w.us, "work_decision", 3, DECISION_RULES);
+    await inUse(w.us, { work_task: 2, work_decision: 3 });
+    vi.stubEnv("WORK_ENABLED", "true");
+    const t = await addTask(await w.scope(PEOPLE.nina), { title: "Add a G2 listing", brandId: LUMEN_US }, w.deps);
+    if (!t.ok) throw new Error("no task");
+    ref = String(t.value.task.task.ref);
+    w.at(await dayWhen(FREE));
+  });
+
+  it("off, says nothing of decisions beside the wording, and a stamp sent back is left unread", async () => {
+    on();
+    const b = await learnedOf(both);
+    expect(b.learned).toEqual({ note: LEARNED_NOTE, tasks: TASK_RULES, logNotes: [] });
+    expect(Object.keys(b.learnedStamps).sort()).toEqual(["work_log", "work_task"]);
+    expect(madeOf((await decide("Which listing first?", "not a token")).card.id)).toMatchObject({ scope: "work_decision", v: 0, arm: "none" });
+    expect(refusals()).toEqual({});
+  });
+
+  it("on by itself, gives only what the overruled decisions taught, with its own note and stamp", async () => {
+    on("WORK_DECISION_LEARNING_ENABLED");
+    const r = await agentGetWork(NINA_AGENT, both, w.deps);
+    const b = r.body as Body;
+    expect(b.learned).toEqual({ note: LEARNED_DECISIONS_NOTE, decisions: DECISION_RULES });
+    expect(Object.keys(b.learnedStamps)).toEqual(["work_decision"]);
+    expect(await verifyStamp(NINA_AGENT, b.learnedStamps.work_decision, { now: w.deps.now!(), db: w.us })).toMatchObject({ ok: true, stamp: { kind: "vizzy_chat", scope: "work_decision", v: 3, arm: "learned", by: "vizzy", items: ["r1"] } });
+    expect([...numberKeys(r.body)]).toEqual([]);
+    // On one task too, where a decision is drafted from.
+    expect((await learnedOf({ ...both, ref })).learned).toEqual(b.learned);
+  });
+
+  it("comes with a plan read too, so reading one between two drafts never reads as nothing learned", async () => {
+    on("WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    const saved = await savePlan(await w.scope(PEOPLE.nina), { ref: Number(ref), step: "plan", title: "The listing", text: "List it on G2 first." }, w.deps);
+    if (!saved.ok) throw new Error(saved.error);
+    const plan = await learnedOf({ ...both, ref, plan: "plan" });
+    expect(plan.text.quoted).toContain("List it on G2 first.");
+    expect(plan.learned).toEqual({ note: `${LEARNED_NOTE} ${LEARNED_DECISIONS_NOTE}`, tasks: TASK_RULES, logNotes: [], decisions: DECISION_RULES });
+    expect(Object.keys(plan.learnedStamps).sort()).toEqual(["work_decision", "work_log", "work_task"]);
+    // A Vizzy that sends no stamps back, or a plan that isn't there, gets none.
+    expect(await learnedOf({ ref, plan: "plan" })).not.toHaveProperty("learned");
+    const missing = await agentGetWork(NINA_AGENT, { ...both, ref, plan: "build" }, w.deps);
+    expect(missing.status).toBe(404);
+    expect(missing.body).not.toHaveProperty("learned");
+  });
+
+  it("beside wording, gives both, each under its own name", async () => {
+    on("WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED");
+    const b = await learnedOf(both);
+    expect(b.learned).toEqual({ note: `${LEARNED_NOTE} ${LEARNED_DECISIONS_NOTE}`, tasks: TASK_RULES, logNotes: [], decisions: DECISION_RULES });
+    expect(Object.keys(b.learnedStamps).sort()).toEqual(["work_decision", "work_log", "work_task"]);
+  });
+
+  it("gives them only to a Vizzy that says it sends a decision's stamp back, so one from before never picks by rules it can't be counted against", async () => {
+    on("WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED");
+    const b = await learnedOf({ stamps: true });
+    expect(b.learned).toEqual({ note: LEARNED_NOTE, tasks: TASK_RULES, logNotes: [] });
+    expect(Object.keys(b.learnedStamps).sort()).toEqual(["work_log", "work_task"]);
+  });
+
+  it("holds them back for a person's whole day: the stamp says so, and the list is empty", async () => {
+    on("WORK_DECISION_LEARNING_ENABLED");
+    w.at(await dayWhen({ work_decision: true }));
+    const b = await learnedOf(both);
+    expect(b.learned).toEqual({ note: LEARNED_DECISIONS_NOTE, decisions: [] });
+    expect(await verifyStamp(NINA_AGENT, b.learnedStamps.work_decision, { now: w.deps.now!(), db: w.us })).toMatchObject({ ok: true, stamp: { v: 3, arm: "holdback", items: [] } });
+  });
+
+  it("stamps a decision with the learnings it was picked by, or with nothing learned when none came back", async () => {
+    on("WORK_DECISION_LEARNING_ENABLED");
+    const { work_decision: stamp } = (await learnedOf(both)).learnedStamps;
+    const d = await decide("Which listing first?", stamp);
+    expect(d.outcome).toBe("drafted");
+    expect(madeOf(d.card.id)).toMatchObject({ kind: "vizzy_chat", scope: "work_decision", v: 3, arm: "learned", by: "vizzy", items: ["r1"], at: w.deps.now!().toISOString() });
+    expect(madeOf((await decide("Who writes it?")).card.id)).toMatchObject({ scope: "work_decision", v: 0, arm: "none", items: [] });
+    expect(refusals()).toEqual({});
+  });
+
+  it("refuses another kind's stamp, counts it once by its reason, and drafts the decision all the same", async () => {
+    on("WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED");
+    const { work_task: stamp } = (await learnedOf(both)).learnedStamps;
+    const d = await decide("Which listing first?", stamp);
+    expect(d.outcome).toBe("drafted");
+    expect(madeOf(d.card.id)).toMatchObject({ scope: "work_decision", v: 0, arm: "none" });
+    expect(await decide("Which listing first?", stamp)).toMatchObject({ outcome: "waiting" });
+    expect(refusals()).toEqual({ token_invalid: 1 });
   });
 });

@@ -6,6 +6,8 @@ import { LUMEN_EU, LUMEN_US } from "@/lib/work/testing/fixtures";
 import { addTask, editTask } from "@/lib/work/service";
 import { addSuggestion, proposeWorkSuggestion } from "@/lib/work/suggestions";
 import { WORK_COPY } from "@/lib/work/screenWords";
+import { WORK_DECISION_CARD_TITLE } from "@/lib/loops/editLoops/workDecisionWords";
+import { WORK_CARD_TITLE } from "@/lib/loops/editLoops/workWords";
 import { IMAGES_OFF_LINE } from "@/lib/work/words";
 
 // Work's four screens (WORK_ENABLED): the list, one task, the add page and the Log. Lumen [made up]
@@ -45,6 +47,12 @@ vi.mock("@/components/admin/work/QuickAdd", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/components/admin/work/QuickAdd")>();
   const QuickAdd = (p: Parameters<typeof real.QuickAdd>[0]) => (handed.quick.push({ ...p }), createElement(real.QuickAdd, p));
   return { ...real, QuickAdd };
+});
+// What Vizzy learned, which can fail to read while the tasks do.
+const learned = vi.hoisted(() => ({ down: false }));
+vi.mock("@/lib/loops/editLoops/view", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/loops/editLoops/view")>();
+  return { ...real, editLearnedView: (...a: Parameters<typeof real.editLearnedView>) => (learned.down ? Promise.reject(new Error("down")) : real.editLearnedView(...a)) };
 });
 const dbs = vi.hoisted(() => ({ map: {} as Record<string, unknown> }));
 vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
@@ -149,6 +157,48 @@ describe("the Tasks tab", WHOLE_PAGE, () => {
     expect(must).not.toContain("Cookie notice in German");
     expect(must).toContain("Clear filters");
     expect(await list({ stage: "support" })).toContain("No tasks match these filters.");
+  });
+});
+
+describe("what Vizzy learned, at the foot of the Tasks tab", WHOLE_PAGE, () => {
+  const [EDITS, DECISIONS] = ["WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED"];
+  const on = (...names: string[]) => {
+    for (const name of ["WORK_VIZZY_ENABLED", "LOOPS_ENABLED", ...names]) vi.stubEnv(name, "true");
+  };
+
+  it("shows neither card while both kinds of learning are off", async () => {
+    on();
+    const page = await list();
+    for (const title of [WORK_CARD_TITLE, WORK_DECISION_CARD_TITLE]) expect(page).not.toContain(title);
+  });
+
+  it("shows the decisions under the edits, each at the anchor its Go back cards link to", async () => {
+    on(EDITS, DECISIONS);
+    const page = await list();
+    expect(page.indexOf('id="learned-work"')).toBeGreaterThan(-1);
+    expect(page.indexOf('id="learned-decisions"')).toBeGreaterThan(page.indexOf('id="learned-work"'));
+    expect(page).toContain("After 2 decisions where you overruled Vizzy, on 2 different days, Vizzy learns from them. 0 so far.");
+  });
+
+  it("shows the decisions alone, and only with every switch they need", async () => {
+    on(DECISIONS);
+    const page = await list();
+    expect(page).toContain(WORK_DECISION_CARD_TITLE);
+    expect(page).not.toContain(WORK_CARD_TITLE);
+    for (const name of ["WORK_VIZZY_ENABLED", "LOOPS_ENABLED", DECISIONS]) {
+      vi.stubEnv(name, "");
+      expect(await list(), name).not.toContain(WORK_DECISION_CARD_TITLE);
+      vi.stubEnv(name, "true");
+    }
+  });
+
+  it("still shows the tasks when what was learned can't be read, with neither card", async () => {
+    on(EDITS, DECISIONS);
+    await add(PEOPLE.nina, { title: "Credits and pricing page", brandId: LUMEN_US });
+    learned.down = true;
+    const page = await list().finally(() => (learned.down = false));
+    expect(page).toContain("Credits and pricing page");
+    for (const title of [WORK_CARD_TITLE, WORK_DECISION_CARD_TITLE]) expect(page).not.toContain(title);
   });
 });
 

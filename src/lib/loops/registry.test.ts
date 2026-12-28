@@ -11,7 +11,7 @@ import { METERED_FEATURES } from "@/lib/plans/brandAccess";
 import { IMAGE_STYLES } from "@/lib/content/imageStyle/catalogue";
 import { learnsFromThumbs } from "@/lib/content/imageStyle/learning";
 import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
-import { ANGLE_SCOPES, ARTICLE_SCOPES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, BY_LEARNER, counted, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
+import { ANGLE_SCOPES, ARTICLE_SCOPES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_DECISION_SCOPES, WORK_SCOPES, BY_LEARNER, counted, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
 import { reasonProblems } from "./reason";
 import { SWITCH_NAMES } from "@/lib/switches/names";
 import { LOOP_SWITCHES } from "./switches";
@@ -100,10 +100,17 @@ function loopProblems(kind: string, d: Decision, switchesOff: ReadonlySet<string
   }
   if ("loop" in d) {
     const loop = d.loop;
-    if (!loop.scopes.length) out.push(`${kind}: it learns in no scope`);
-    for (const s of loop.scopes) if (!s || s.length > MAX_SCOPE) out.push(`${kind}: the scope "${s}" is empty or longer than ${MAX_SCOPE} characters`);
+    // Each group of scopes is held to the same rules: the loop's own, and any it learns in behind another switch.
+    const groups = [loop, ...(loop.also ?? [])];
+    for (const g of groups) {
+      if (!g.scopes.length) out.push(`${kind}: it learns in no scope`);
+      for (const s of g.scopes) if (!s || s.length > MAX_SCOPE) out.push(`${kind}: the scope "${s}" is empty or longer than ${MAX_SCOPE} characters`);
+    }
+    const twice = (list: readonly string[]) => list.filter((x, i) => list.indexOf(x) !== i);
+    for (const s of twice(groups.flatMap((g) => g.scopes))) out.push(`${kind}: it learns in the scope "${s}" twice`);
+    for (const s of twice(groups.map((g) => g.switch))) out.push(`${kind}: two groups of its scopes share the switch ${s}`);
     if (loop.mode === "suggest_only" && loop.learner === "votes") out.push(`${kind}: a suggest only loop never learns from votes`);
-    out.push(...badSwitch(loop.switch));
+    for (const g of groups) out.push(...badSwitch(g.switch));
   }
   return out;
 }
@@ -204,12 +211,14 @@ describe("the learning registry", () => {
     // Step 4: the five image kinds learn one look per style from votes; then intros learn rules
     // per channel from edits (Work task 32, piece 2), and articles, What's new lines and Vizzy's
     // Work drafts from edits (Work task 55). What's new's sorting and Suggest an angle learn from
-    // what a person chose through the same learner (Work task 54). Nothing is fleet only yet.
+    // what a person chose through the same learner (Work task 54), and so do the decisions Vizzy
+    // drafts, behind a second switch on its line. Nothing is fleet only yet.
     // The ones that count what a team picks keep no version, so they name a switch alone (ADR-0054).
     const byCounting = LINES.flatMap(([k, d]) => ("counted" in d ? [[k, d.counted]] : []));
     expect(Object.fromEntries(byCounting)).toEqual({
       work_measure_kind: { switch: "WORK_KIND_LEARNING_ENABLED", learner: "picks" },
       image_style_pick: { switch: "IMAGE_PICKS_LEARNING_ENABLED", learner: "picks" },
+      "canvas.image_style": { switch: "IMAGE_PICKS_LEARNING_ENABLED", learner: "picks" },
       notes_rest: { switch: "NOTES_REMOVED_REST_ENABLED", learner: "picks" },
       lifecycle_lines: { switch: "LIFECYCLE_PICKS_LEARNING_ENABLED", learner: "picks" },
     });
@@ -227,7 +236,9 @@ describe("the learning registry", () => {
     expect(LOOPS.whats_new).toEqual({ loop: { switch: "WHATS_NEW_LEARNING_ENABLED", learner: "edits", scopes: WHATS_NEW_SCOPES, ...BY_LEARNER.edits } });
     expect(LOOPS.whats_new_pulls).toEqual({ loop: { switch: "WHATS_NEW_PICKS_LEARNING_ENABLED", learner: "edits", scopes: WHATS_NEW_PULL_SCOPES, ...BY_LEARNER.edits } });
     expect(LOOPS.content_angle).toEqual({ loop: { switch: "ANGLE_LEARNING_ENABLED", learner: "edits", scopes: ANGLE_SCOPES, ...BY_LEARNER.edits } });
-    expect(LOOPS.vizzy_chat).toEqual({ loop: { switch: "WORK_DRAFT_LEARNING_ENABLED", learner: "edits", scopes: WORK_SCOPES, ...BY_LEARNER.edits } });
+    expect(LOOPS.vizzy_chat).toEqual({
+      loop: { switch: "WORK_DRAFT_LEARNING_ENABLED", learner: "edits", scopes: WORK_SCOPES, ...BY_LEARNER.edits, also: [{ switch: "WORK_DECISION_LEARNING_ENABLED", scopes: WORK_DECISION_SCOPES }] },
+    });
     expect(LINES.filter(([, d]) => decisionKind(d) === "fleet")).toEqual([]);
     // Customise and carousels never take a learned look; the learners themselves never learn.
     for (const k of ["customize_image", "carousel", "images", "loop_learn"] as const) expect(decisionKind(LOOPS[k]), k).toBe("none");
@@ -261,6 +272,12 @@ describe("the learning registry", () => {
     expect(rest(loop({ learner: "votes", mode: "suggest_only" }))).toEqual(["t: a suggest only loop never learns from votes"]);
     expect(rest(loop({ band: 0 }))).toEqual(["t: its band 0 is not between 0 and 1"]);
     expect(loopProblems("t", loop({ switch: "LOOP_OTHER_ENABLED" as never }), off)).toContain("t: its switch LOOP_OTHER_ENABLED is not in the switch list");
+    // More scopes behind a switch of their own are held to the same rules, and are never the loop's own again.
+    const also = (scopes: readonly string[], sw = "LOOP_OTHER_ENABLED") => rest(loop({ also: [{ switch: sw as never, scopes }] }));
+    expect(also(["x"])).toEqual(["t: its switch LOOP_OTHER_ENABLED is not in the switch list"]);
+    expect(also([])).toContain("t: it learns in no scope");
+    expect(also(["linkedin"])).toContain('t: it learns in the scope "linkedin" twice');
+    expect(also(["x"], "LOOP_TEST_ENABLED")).toEqual(["t: two groups of its scopes share the switch LOOP_TEST_ENABLED"]);
     // A line that counts picks: its switch is held to the same rules.
     expect(loopProblems("t", counted("LOOP_OTHER_ENABLED" as never, "The option a team keeps picking is suggested."), off)).toEqual([
       "t: its switch LOOP_OTHER_ENABLED is not in src/lib/loops/switches.ts",
@@ -280,10 +297,10 @@ describe("the learning registry", () => {
     }
   });
 
-  it("has the image style, intro, article, What's new, What's new picks, angle, Work draft, kind of win, image style, taken out note and turned down line learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
+  it("has the image style, intro, article, What's new, What's new picks, angle, Work draft, Work decision, kind of win, image style, taken out note and turned down line learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
     // The image style loop (step 4) adds the first switch. LOOPS_ENABLED is the platform's switch,
     // never a loop's own, so it is not here (src/lib/loops/flags.test.ts).
-    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "WORK_KIND_LEARNING_ENABLED", "IMAGE_PICKS_LEARNING_ENABLED", "NOTES_REMOVED_REST_ENABLED", "LIFECYCLE_PICKS_LEARNING_ENABLED"]);
+    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED", "WORK_KIND_LEARNING_ENABLED", "IMAGE_PICKS_LEARNING_ENABLED", "NOTES_REMOVED_REST_ENABLED", "LIFECYCLE_PICKS_LEARNING_ENABLED"]);
     const files = sourceFiles("src", ROOT);
     // The scan sees the source, in the same repo relative form as SWITCHES_FILE.
     expect(files).toContain(SWITCHES_FILE);

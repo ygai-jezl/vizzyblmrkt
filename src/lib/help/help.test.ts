@@ -99,6 +99,7 @@ import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
 import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
+import { WORK_DECISION_CARD_TITLE, WORK_DECISION_CARD_WORDS, WORK_DECISION_KEEP } from "@/lib/loops/editLoops/workDecisionWords";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
@@ -2433,23 +2434,54 @@ describe("Choices that teach (Work task 54)", () => {
     expect(md("your-brand", { angleLearning: false })).not.toContain(ANGLE_CARD_TITLE);
   });
 
-  it("points to both from What YouGrow learned, in both layouts, only with each switch on, at sections that are there", async () => {
+  it("says on Work what overruled decisions teach, what teaches nothing and where the card is, only with Vizzy's Work tools and the switch on", () => {
+    const page = md("work", { workVizzy: true, decisionLearning: true });
+    const on = section(page, WORK_DECISION_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} decisions`);
+    expect(on).toContain("They change its pick and its reason, never the question or the options, and a person still chooses.");
+    expect(on).toContain("A decision where you took Vizzy's pick teaches nothing");
+    expect(on).toContain("a coding agent's never do");
+    expect(on).toContain("Why is optional: without it, Vizzy only sees which option you chose.");
+    expect(on).toContain("When you overruled Vizzy and change the pick later, the new one counts. One changed back to Vizzy's pick teaches nothing, and nor does one changed in a coding agent's chat. A pick you first took from Vizzy and changed later isn't read.");
+    expect(on).toContain("Vizzy learns only from decisions on tasks everyone in the brand sees. With more than one brand, one on a task for the whole business or for another brand teaches it nothing. A task you move there later, or delete, teaches it nothing more. If a rule it already taught should go too, use Edit or Forget on the card.");
+    expect(on).toContain(`Vizzy learns once there are ${LOOP_RULES.editsFloor.pairs} decisions where you overruled it, from ${LOOP_RULES.editsFloor.days} different days, and again when ${LOOP_RULES.newEdits} more arrive`);
+    expect(on).toContain("On about 1 day in 20 for each person, Vizzy picks without what it learned");
+    expect(on).toContain(`${WORK_DECISION_CARD_WORDS.pause} from the card's menu`);
+    expect(on).toContain("your team's too");
+    expect(on).toContain("The names on your brand map stay");
+    expect(on).toContain("/admin/work");
+    expect(on).toContain(WORK_DECISION_KEEP);
+    plain(on);
+    // Where decisions are recorded, one line points to it.
+    expect(section(page, "Decisions")).toContain(`Vizzy learns from the decisions it drafted where you overruled it. [${WORK_DECISION_CARD_TITLE}](https://app.example.com/help/work.md) says how.`);
+    // Whole, so the How to drawer opens the page, not the card behind it, whose anchor is the same.
+    const links = (slug: string, props: Record<string, boolean>) => elements(HELP_BODIES[slug]!(props as HelpBodyProps)).map((e) => String(e.props.href ?? ""));
+    expect(links("work", { workVizzy: true, decisionLearning: true })).toContain("/help/work#learned-decisions");
+    expect(links("whats-new-from-pull-requests", { whatsNewPicksLearning: true })).toContain("/help/whats-new-from-pull-requests#learned-whats-new-ticks");
+    for (const off of [{ workVizzy: true, decisionLearning: false }, { workVizzy: false, decisionLearning: true }]) expect(md("work", off), JSON.stringify(off)).not.toContain(WORK_DECISION_CARD_TITLE);
+  });
+
+  it("points to each from What YouGrow learned, in both layouts, only with its switch on, at sections that are there", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const html = (slug: string, props: Record<string, boolean>) => renderToStaticMarkup(HELP_BODIES[slug]!(props as HelpBodyProps) as never);
     expect(html("whats-new-from-pull-requests", { whatsNewPicksLearning: true })).toContain('id="learned-whats-new-ticks"');
     expect(html("write-and-schedule", { angleLearning: true })).toContain('id="learned-angles"');
+    expect(html("work", { workVizzy: true, decisionLearning: true })).toContain('id="learned-decisions"');
     for (const layout of LAYOUTS) {
-      const linked = html("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true, angleLearning: true });
-      for (const href of ["/help/whats-new-from-pull-requests#learned-whats-new-ticks", "/help/write-and-schedule#learned-angles"]) expect(linked, JSON.stringify(layout)).toContain(`href="${href}"`);
-      const ticks = section(md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true }), "Pull requests you tick");
-      const angles = section(md("what-yougrow-learned", { ...layout, angleLearning: true }), "Angles you turn down or change");
-      for (const text of [ticks, angles]) {
+      const linked = html("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true, angleLearning: true, decisionLearning: true });
+      for (const href of ["/help/whats-new-from-pull-requests#learned-whats-new-ticks", "/help/write-and-schedule#learned-angles", "/help/work#learned-decisions"]) expect(linked, JSON.stringify(layout)).toContain(`href="${href}"`);
+      const off = md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: false, angleLearning: false, decisionLearning: false });
+      for (const [prop, heading] of [
+        ["whatsNewPicksLearning", "Pull requests you tick"],
+        ["angleLearning", "Angles you turn down or change"],
+        ["decisionLearning", "Decisions where you overrule Vizzy"],
+      ] as const) {
+        const text = section(md("what-yougrow-learned", { ...layout, [prop]: true }), heading);
         expect(text, JSON.stringify(layout)).toContain("It looks for nothing in particular");
         plain(text);
+        expect(off).not.toContain(heading);
       }
-      const off = md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: false, angleLearning: false });
-      expect(off).not.toContain("Pull requests you tick");
-      expect(off).not.toContain("Angles you turn down or change");
     }
   });
 
@@ -2522,10 +2554,13 @@ describe("Choices that teach (Work task 54)", () => {
       expect(kept(only("notesRemovedRest"))).toContain("YouGrow counts the notes your team takes out, as above. Nothing learns from the other choices yet.");
       const all = kept({ ...everywhere, angleLearning: true, whatsNewPicksLearning: true });
       expect(all).toContain(
-        "Vizzy learns from the pull requests your team ticks and the angles your team turns down or changes, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
+        "Vizzy learns from the pull requests your team ticks, the angles your team turns down or changes and the styles an admin dismisses, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
       );
       expect(all).not.toContain("Nothing learns from these choices yet.");
       plain(all);
+      // Dismissed styles teach only while image styles are learned, and the line on images says so.
+      expect(kept({ ...only("notesRemovedRest"), whatsNewPicksLearning: true })).not.toContain("styles an admin dismisses");
+      expect(section(md("what-yougrow-learned", { ...layout, ...only("imagePicks") }), "Choices your team repeats")).toContain("Vizzy reads this before it suggests a style, and leaves out the styles an admin dismissed.");
     }
   });
 
@@ -2548,6 +2583,7 @@ describe("Choices that teach (Work task 54)", () => {
     expect(on).toContain(`won't ask about that channel again for ${LOOP_RULES.quietDays} days`);
     expect(on).toContain("Nothing changes until an admin presses one.");
     expect(on).toContain("Only a style someone picked for an image counts");
+    expect(on).toContain("Vizzy reads this before it suggests a style in chat. It leaves out a style an admin dismissed and a channel you kept, unless you ask for one by name.");
     plain(on);
     expect(style(false)).not.toContain("asks if new images there");
   });

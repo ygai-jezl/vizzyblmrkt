@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { isRateLimited } from "@/lib/tenant";
+import { getTenantById, isRateLimited } from "@/lib/tenant";
 import { setTenantImageStyleSuggestion } from "@/lib/tenant/control";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { IMAGE_STYLE_CHANNELS, IMAGE_STYLE_SUGGESTION_LIMITS, ImageStyleIdSchema, ImageStyleSuggestionSchema } from "@/lib/types/imageStyle";
 import { BRAND_KIT_IMAGE_STYLE_ROUTE } from "@/lib/content/brandKit";
 import { imageStyleById, isStyleAvailable } from "@/lib/content/imageStyle/catalogue";
+import { channelsSuggested } from "@/lib/content/imageStyle/offerWords";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { recordDraft, styleKeyPart } from "@/lib/agentRecord/record";
 import { imageStylePrint } from "@/lib/agentRecord/fingerprints";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
@@ -76,6 +78,9 @@ export async function authorImageStyleSuggestion(
   );
   const perChannel = Object.entries(s.channels ?? {}).filter(([, v]) => v);
   const url = BRAND_KIT_IMAGE_STYLE_ROUTE;
+  // Where the default is the one the brand has, only its channels change, so the card and the reply name those.
+  const brand = await getTenantById(ctx.tenantId, deps.db).then((t) => t?.imageStyle, () => null);
+  const channelsOnly = channelsSuggested(s, brand, isIdeaWordsEnabled());
   return {
     ok: true,
     // A new suggestion, in place of any waiting.
@@ -84,8 +89,9 @@ export async function authorImageStyleSuggestion(
     status: "suggested",
     url,
     summary:
-      `Suggested ${labelOf(s.defaultStyleId)} as the brand's image style` +
-      (perChannel.length ? `, with ${perChannel.map(([c, id]) => `${labelOf(id!)} for ${c}`).join(", ")}` : "") +
+      (channelsOnly
+        ? `Suggested ${channelsOnly}. ${labelOf(s.defaultStyleId)} stays the brand's image style`
+        : `Suggested ${labelOf(s.defaultStyleId)} as the brand's image style` + (perChannel.length ? `, with ${perChannel.map(([c, id]) => `${labelOf(id!)} for ${c}`).join(", ")}` : "")) +
       ". It's only a suggestion: nothing changes until an admin reviews and saves it in Brand › Image style.",
     warnings: [],
     card: {
@@ -94,7 +100,7 @@ export async function authorImageStyleSuggestion(
       id: "image_style",
       title: "Image style suggestion",
       url,
-      stats: [{ label: "default", value: labelOf(s.defaultStyleId) }, ...(perChannel.length ? [{ label: "channels", value: perChannel.length }] : [])],
+      stats: channelsOnly ? [{ label: "", value: channelsOnly }] : [{ label: "default", value: labelOf(s.defaultStyleId) }, ...(perChannel.length ? [{ label: perChannel.length === 1 ? "channel" : "channels", value: perChannel.length }] : [])],
       warnings: 0,
       note: NOTE,
       cta: "Review and apply",

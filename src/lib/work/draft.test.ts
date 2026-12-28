@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { DecisionDraftSchema, decisionDraftOf, DRAFT_COPY, editedLogFields, logDraftLine, logDraftOf, LogDraftSchema, optionOf, pickLine, WORK_DECISION_DRAFT_ACTION, WORK_LOG_DRAFT_ACTION } from "./draft";
+import { DecisionDraftSchema, decisionDraftOf, DRAFT_COPY, editedLogFields, logDraftLine, logDraftOf, LogDraftSchema, optionOf, pickLine, questionKey, sameOption, WORK_DECISION_DRAFT_ACTION, WORK_LOG_DRAFT_ACTION } from "./draft";
 
 // The shapes of Vizzy's Work drafts. Made-up Lumen Notes.
 const TASK = `wt_${"a".repeat(20)}`;
@@ -29,6 +29,24 @@ describe("a drafted decision", () => {
     expect(optionOf(decision.options as never, "Somebody else")).toBeNull();
     expect(pickLine(decision as never)).toBe("Vizzy's pick: Fernhill Pots. They deliver weekly.");
     expect(pickLine({ ...decision, recommended: null } as never)).toBe("Vizzy didn't pick one.");
+  });
+
+  it("asks the same question whatever its options' order, and their case, spacing or closing mark", () => {
+    const key = questionKey(decision);
+    const labels = (...all: string[]) => all.map((label) => ({ label }));
+    for (const question of ["Which supplier first", " which  supplier first? ", "Which supplier first ?", "WHICH SUPPLIER FIRST."]) expect(questionKey({ ...decision, question }), question).toBe(key);
+    expect(questionKey({ ...decision, options: labels("fernhill pots.", " Clay  and Co") })).toBe(key);
+    // Other words, options or task ask something else.
+    for (const other of [{ question: "Which supplier next?" }, { options: labels("Clay and Co", "Fernhill") }, { options: labels("Clay and Co") }, { taskId: null }]) expect(questionKey({ ...decision, ...other }), JSON.stringify(other)).not.toBe(key);
+  });
+
+  it("finds an option by its words in a list with another order, its own letter first", () => {
+    const options = [{ id: "a", label: "Fernhill Pots" }, { id: "b", label: "Clay and Co" }] as const;
+    expect(sameOption(options, { id: "b", label: "fernhill  pots." })).toBe("a");
+    expect(sameOption(options, { id: "a", label: "Somebody else" })).toBeNull();
+    expect(sameOption(options, undefined)).toBeNull();
+    // Two that say the same are told apart by their letters.
+    expect(sameOption([options[0], { id: "b", label: "Fernhill Pots." }], { id: "b", label: "Fernhill Pots" })).toBe("b");
   });
 });
 

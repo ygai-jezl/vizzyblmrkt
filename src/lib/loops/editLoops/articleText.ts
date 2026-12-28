@@ -1,5 +1,5 @@
 import { sectionChanges } from "@/lib/content/editMeasures";
-import { ADDRESSES, emptyNameSet, foldText, HANDLE, holdsNamed, holdsNameRun, isPlainWord, LINK, markNamed, nameParts, namedWords, SPELLED_EMAIL, type NameSet } from "@/lib/raise/said/introNames";
+import { ADDRESSES, emptyNameSet, foldText, foldWord, HANDLE, holdsNamed, holdsNameRun, joinNameSets, LINK, markNamed, nameParts, namedWords, personNames, SPELLED_EMAIL, type NameSet } from "@/lib/raise/said/introNames";
 import { FIGURE, PHONE } from "@/lib/raise/said/introPairs";
 import { LOOP_RULES } from "../registry";
 import { ARTICLE_FACTS } from "./facts";
@@ -88,13 +88,14 @@ export function changedPassages(original: string, final: string): ArticlePassage
 export interface ArticleNames {
   /** Words and phrases the articles write as names: shown as [name], never in a learning, except inside one of the brand's own phrases. */
   named: NameSet;
-  /** The articles' authors, each name and its parts: shown as [person], never in a learning, except inside one of the brand's own phrases. */
-  people: RegExp | null;
+  /** The articles' authors, or the team, each by their name and its parts (personNames): shown as [person], never in a learning, except inside one of the brand's own phrases. */
+  people: NameSet;
   /** The brand's own names and phrases as written, longest first: they stay whole, and a learning may hold them. */
   own: string[];
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A phrase as a pattern, its apostrophes straight or curly. */
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/['’]/g, "['’]");
 const wordRe = (alternatives: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
 
 /**
@@ -103,6 +104,9 @@ const wordRe = (alternatives: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N
  * capital proves nothing) and a name there is still a name.
  */
 const KEPT = "\uE000";
+
+/** The text with each of these phrases in lower case wherever it holds one, so none of their capitals reads as a name. */
+export const inLowerCase = (text: string, phrases: readonly string[]): string => (phrases.length ? text.replace(wordRe(phrases), (m) => m.toLowerCase()) : text);
 
 /** The text with every one of the brand's own phrases put as KEPT, after any KEPT it held is gone. */
 export const withoutOwn = (text: string, own: readonly string[]): string => {
@@ -143,14 +147,7 @@ export function articleNames(texts: readonly string[], brandTerms: readonly stri
     for (const f of read((t) => asOneWord(t, own))) written.add(f);
     for (const f of nameParts(BRAND_WORD)) written.delete(f);
   }
-  const parts = authors.flatMap((a) => {
-    const whole = a.trim();
-    if (!whole) return [];
-    const rest = nameParts(whole).filter((f) => f.length >= 2 && !isPlainWord(f));
-    return [whole, ...rest];
-  });
-  const people = parts.length ? wordRe([...new Set(parts)].sort((a, b) => b.length - a.length)) : null;
-  return { named: { ...emptyNameSet(), cap: written }, people, own };
+  return { named: { ...emptyNameSet(), cap: written }, people: joinNameSets(...authors.map(personNames)), own };
 }
 
 /** The text with each of the brand's own phrases set aside, and a way to put them back in order. */
@@ -170,6 +167,9 @@ function setAside(text: string, own: readonly string[]): { text: string; back: (
   };
 }
 
+/** The parts of one name, each marked: beside each other, or joined by a hyphen. Two people with a dash between them stay two ("Nina - Sam is away"). */
+const MARKED_TOGETHER = /\[person\](?:(?:[ \t]+|-)\[person\])+/g;
+
 /**
  * A passage as the model sees it: every address, link, handle, phone number and figure out, then
  * the authors as [person], then every other name the articles write as [name]. The brand's own names
@@ -179,8 +179,53 @@ export function cleanArticleText(text: string, names: ArticleNames): string {
   const bare = ADDRESSES(text.replaceAll(KEPT, " ")).replace(SPELLED_EMAIL, "[email]").replace(LINK, "[link]").replace(HANDLE, "[handle]");
   const facts = bare.replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   const aside = setAside(facts, names.own);
-  const unpeopled = names.people ? aside.text.replace(names.people, "[person]") : aside.text;
+  const unpeopled = markNamed(aside.text, names.people, "[person]").replace(MARKED_TOGETHER, "[person]");
   return aside.back(markNamed(unpeopled, names.named));
+}
+
+/** A word with a capital that opens a line, a sentence, a quote or a point of a list ("1) Price"). */
+const OPENING = /(?=\p{Lu})(?<=(?:^|[.!?…:;\n“‘«¿¡]|(?<![\p{L}\p{N}])(?:\p{L}|\p{N}{1,2})\))[^\p{L}\p{N}]*)\p{L}[\p{L}\p{M}'’]*/gu;
+/** Titles and small words written short, whose full stop ends no sentence ("Dr. Patel", "Swift vs. Harbour"). */
+const SHORTENED = new Set("dr drs mr mrs ms mx prof rev hr fr sr sra srta mme mlle sig dott st ste capt sgt lt col gen vs cf".split(" "));
+/** Words that open an option or a line before a name too ("Hire Daniel Mensah", "Plan B") and name nobody. */
+const OPENERS = new Set(
+  (
+    "hire bundle discount rename sell buy rent pay charge wait delay cancel partner sponsor contact approach visit invite recruit train print ship " +
+    "deliver order switch merge extend renew return refund reward promote advertise host film record outsource trial pilot plan option phase stage step type version tier level"
+  ).split(" "),
+);
+/** The next word with a capital, before any sentence ends. */
+const NEXT = /^[^\p{L}\p{N}.!?…:;\n]*(\p{Lu}[\p{L}\p{M}'’]*)/u;
+/** One that makes no name with the word before it: "I", an acronym, a day or a month. */
+const NO_NAME = /^(?:I(?:['’]\p{Ll}+)?|\p{Lu}{2,5}|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)days?|January|February|July|September|October|November|December)$/u;
+
+/** Whether the word that ends just before a text's end was only written short: an initial ("J. Okafor"), "e.g.", or one of SHORTENED. */
+function writtenShort(before: string): boolean {
+  const word = /([\p{L}.]+)\.[^\p{L}\p{N}]*$/u.exec(before)?.[1] ?? "";
+  return /^(?:\p{Lu}|\p{L}(?:\.\p{L})+)$/u.test(word) || SHORTENED.has(word.toLowerCase());
+}
+
+/**
+ * A text as names are read from it where a pair is only a sentence or two (./angle.ts,
+ * ./decisionText.ts): the word that opens one keeps its capital only as part of a name, when the next
+ * word has one too ("Swift Vans") and isn't one of the brand's own phrases (`own`). A whole article
+ * writes its plain words in lower case somewhere; these may not, and the word that opens one may be
+ * all there is to learn from ("Price matters more"). So a name by itself there goes through, and a
+ * learning is held to more (shortTextsName).
+ */
+export function opened(text: string, own: readonly string[] = []): string {
+  const masked = own.length ? text.replace(wordRe(own), (m) => "x".repeat(m.length)) : text;
+  let out = "";
+  let from = 0;
+  for (const m of masked.matchAll(OPENING)) {
+    const end = m.index + m[0].length;
+    if (writtenShort(masked.slice(Math.max(0, m.index - 24), m.index))) continue;
+    const next = OPENERS.has(foldWord(m[0])) ? undefined : NEXT.exec(masked.slice(end))?.[1];
+    if (next && !NO_NAME.test(next)) continue;
+    out += text.slice(from, m.index) + m[0].toLowerCase();
+    from = end;
+  }
+  return out + text.slice(from);
 }
 
 /**
@@ -202,15 +247,22 @@ export function cleanLine(text: string, names: ArticleNames, max: number): strin
  * leaves such a learning out; the one writer refuses it.
  */
 export function articleNamesSomeone(text: string, names: ArticleNames): boolean {
-  // The brand's own phrases go first, whole: a word of one counts as a name anywhere else.
-  const bare = withoutOwn(text, names.own);
-  if (names.people) {
-    names.people.lastIndex = 0;
-    if (names.people.test(bare)) return true;
-  }
-  if (holdsNamed(bare, names.named, { rule: true })) return true;
-  return holdsNameRun(bare);
+  return holdsOneOf(text, names) || holdsNameRun(withoutOwn(text, names.own));
 }
+
+/** Whether a learning holds one of these names. The brand's own phrases go first, whole: a word of one counts as a name anywhere else. */
+function holdsOneOf(text: string, names: ArticleNames): boolean {
+  const bare = withoutOwn(text, names.own);
+  return holdsNamed(bare, names.people, { rule: true }) || holdsNamed(bare, names.named, { rule: true });
+}
+
+/**
+ * Whether a learning names someone these texts do, where they are read through `opened`: a name they
+ * write anywhere, less the word that opens the learning ("Price comes first"), or one that they write
+ * inside a sentence, wherever the learning has it ("Daniel is too dear").
+ */
+export const shortTextsName = (learning: string, asWritten: ArticleNames, asOpened: ArticleNames): boolean =>
+  articleNamesSomeone(opened(learning, asWritten.own), asWritten) || holdsOneOf(learning, asOpened);
 
 /**
  * One article's changed passages as the model sees them, numbered on both sides so a passage

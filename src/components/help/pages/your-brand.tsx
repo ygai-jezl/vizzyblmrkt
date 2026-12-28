@@ -214,7 +214,8 @@ export default function YourBrandHelp({
           there should start from it, such as <strong>{STYLE_OFFER_WORDS.title("Line art", "LinkedIn")}</strong> Press{" "}
           <strong>{STYLE_OFFER_WORDS.take("Line art")}</strong>, or keep the one you have and it won&apos;t ask about that channel again for{" "}
           {LOOP_RULES.quietDays} days. Nothing changes until an admin presses one. Only a style someone picked for an image counts, and
-          each image counts once.
+          each image counts once. Vizzy reads this before it suggests a style in chat. It leaves out a style an admin dismissed and a
+          channel you kept, unless you ask for one by name.
         </P>
       ) : null}
 

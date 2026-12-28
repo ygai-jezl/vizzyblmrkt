@@ -36,6 +36,14 @@ describe("ImageStyleCard", () => {
     expect(member).toContain("Only an admin can change the image style.");
   });
 
+  it("names the channels a suggestion changes when the brand's default stays", () => {
+    const suggestion = { defaultStyleId: "line_art" as const, channels: { linkedin: "soft_3d" as const, x: "soft_3d" as const }, reason: "Your team keeps picking it there.", suggestedAt: "2026-12-24T10:00:00Z" };
+    const html = render({ initial: { defaultStyleId: "line_art" }, suggestion });
+    expect(html).toContain("<b>Vizzy suggests Soft 3D for LinkedIn and X.</b> Your team keeps picking it there.");
+    // A new default is what it suggests, as before.
+    expect(render({ initial: { defaultStyleId: "natural_photo" }, suggestion })).toContain("<b>Vizzy suggests Line art.</b>");
+  });
+
   it("says why a Reset failed in the route's own words, falling back to the admin and retry lines", () => {
     const seed = "Couldn't keep what YouGrow learned before resetting, so nothing changed. Try again.";
     expect(resetFailedLine(503, { error: "seed_failed", message: seed })).toBe(seed);

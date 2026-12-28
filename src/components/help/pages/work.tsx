@@ -5,9 +5,10 @@ import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkKindLearningOn, isWorkQuickEditEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDecisionLearningOn, isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkKindLearningOn, isWorkQuickEditEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { teamsKindReason } from "@/lib/work/measureKind";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { WORK_DECISION_CARD_TITLE, WORK_DECISION_KEEP } from "@/lib/loops/editLoops/workDecisionWords";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { planLinkStates } from "@/lib/work/buildGate";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
@@ -36,6 +37,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * business named is made up, and the words it quotes are the app's own.
  * With Work draft learning (WORK_DRAFT_LEARNING_ENABLED, Work task 55, `workLearning`) it says what
  * Vizzy learns from the tasks and Log notes a team changes, what is taken out first, and where the card is.
+ * With decision learning (WORK_DECISION_LEARNING_ENABLED, Work task 54, `decisionLearning`) it says the
+ * same of the decisions Vizzy drafted where the team chose another option than its pick.
  * With kind of win learning (WORK_KIND_LEARNING_ENABLED, Work task 54, `kindLearning`) Suggested says
  * when Work suggests the kind a team keeps setting in place of its own rule's.
  * With quick edit on (WORK_QUICK_EDIT_ENABLED, a server switch passed the same way), Your tasks
@@ -142,6 +145,7 @@ export default function WorkHelp({
   workRules = isWorkRulesEnabled(),
   loopsRetro = isLoopsRetroOn(),
   workLearning = isWorkDraftLearningOn(),
+  decisionLearning = isWorkDecisionLearningOn(),
   kindLearning = isWorkKindLearningOn(),
 }: HelpBodyProps = {}) {
   const word = ideaWord(ideaWords);
@@ -538,6 +542,12 @@ export default function WorkHelp({
           so it still says whether you agreed with Vizzy or overruled it.
         </li>
         <li>A decision someone recommended shows the pick and why, and says whether you agreed or overruled it.</li>
+        {workVizzy && decisionLearning ? (
+          <li>
+            Vizzy learns from the decisions it drafted where you overruled it.{" "}
+            <Open href="/help/work#learned-decisions">{WORK_DECISION_CARD_TITLE}</Open> says how.
+          </li>
+        ) : null}
         <li>A task keeps up to 50 decisions. Today lists the ones made that day, with the plan and version each approval is for.</li>
       </UL>
       <H3>Approve the plan</H3>
@@ -742,6 +752,7 @@ export default function WorkHelp({
       ) : null}
 
       {workVizzy && workLearning ? <WorkLearned /> : null}
+      {workVizzy && decisionLearning ? <DecisionsLearned /> : null}
 
       {workKeys ? (
         <>
@@ -1362,7 +1373,62 @@ function WorkLearned() {
         <li>
           The rules show at the foot of <Open href="/admin/work">Work</Open>&apos;s Tasks page. Admins can Undo, Edit the rules (set
           by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those drafts again), see History, and
-          Pause Work learning from the card&apos;s menu. Vizzy can read the rules too.
+          Pause learning from edits from the card&apos;s menu. Vizzy can read the rules too.
+        </li>
+      </UL>
+    </>
+  );
+}
+
+/** Decision learning (Work task 54): what Vizzy learns from the decisions it drafted where a team chose another option than its pick, and where the card is. */
+function DecisionsLearned() {
+  return (
+    <>
+      <H2 id="learned-decisions">{WORK_DECISION_CARD_TITLE}</H2>
+      <P>
+        When Vizzy drafts a decision and your team chooses another option than the one it picked, Vizzy learns from that, for this
+        brand only. Nobody gives it a list of things to look for: it learns whatever the choices show, and keeps a rule only when at
+        least {LOOP_RULES.learningPairs} decisions show it. Vizzy follows the rules when it picks an option in the next decision it
+        drafts. They change its pick and its reason, never the question or the options, and a person still chooses.
+      </P>
+      <UL>
+        <li>
+          Vizzy learns once there are {LOOP_RULES.editsFloor.pairs} decisions where you overruled it, from{" "}
+          {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
+          {LOOP_RULES.ruleItems} rules are kept. Decisions made before it was switched on count too.
+        </li>
+        <li>
+          A decision where you took Vizzy&apos;s pick teaches nothing, and nor does one where Vizzy picked none. Only the decisions
+          Vizzy drafts in this brand&apos;s chats teach it: a coding agent&apos;s never do.
+        </li>
+        <li>
+          It reads the question, the options, its own pick and reason, what your team chose, and why. Why is optional: without it,
+          Vizzy only sees which option you chose. When you overruled Vizzy and change the pick later, the new one counts. One
+          changed back to Vizzy&apos;s pick teaches nothing, and nor does one changed in a coding agent&apos;s chat. A pick you
+          first took from Vizzy and changed later isn&apos;t read.
+        </li>
+        <li>
+          Everyone in the brand can read the rules, so Vizzy learns only from decisions on tasks everyone in the brand sees. With
+          more than one brand, one on a task for the whole business or for another brand teaches it nothing. A task you move there
+          later, or delete, teaches it nothing more. If a rule it already taught should go too, use Edit or Forget on the card.
+        </li>
+        <li>
+          Before anything is learned, YouGrow takes out people&apos;s names, your team&apos;s too, and links, email addresses,
+          handles, phone numbers and figures. The names on your brand map stay, whole. A rule that still holds another name, such as
+          a supplier or a tool, is left out. It is a careful check, not a promise: read the rules on the card, and use Edit or
+          Forget if one carries a detail it shouldn&apos;t.
+        </li>
+        <li>
+          On about 1 day in 20 for each person, Vizzy picks without what it learned, so YouGrow can check that learning helps. Rules
+          your team set with Edit or kept with {WORK_DECISION_KEEP} are always used, and so are all rules when{" "}
+          <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
+          If the rules read worse, a Go back card waits in <Open href="/admin/approvals">Review</Open>: Go back, or{" "}
+          {WORK_DECISION_KEEP}.
+        </li>
+        <li>
+          The rules show on a card of their own at the foot of <Open href="/admin/work">Work</Open>&apos;s Tasks page. Admins can
+          Undo, Edit the rules (set by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those decisions
+          again), see History, and Pause learning from decisions from the card&apos;s menu. Vizzy can read the rules too.
         </li>
       </UL>
     </>

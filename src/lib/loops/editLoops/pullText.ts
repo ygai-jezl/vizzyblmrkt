@@ -8,8 +8,9 @@ import { articleNames, said, withoutOwn, type ArticleNames } from "./articleText
  * was done as if Fix were someone, while a customer in a lower case label would go through. So:
  *
  * - the words pull requests are full of (PLAIN) are read once in lower case, which is all it takes
- *   for one that only ever starts a title to be a plain word. One a sentence writes as a name still
- *   is one ("exports for Bulk Foods");
+ *   for one that only ever starts a title to be a plain word, and one that does start a title isn't
+ *   read as part of a name after it ("Fix Stripe exports"). One a sentence writes as a name still is
+ *   one ("exports for Bulk Foods");
  * - each word of a title in title case is read on its own, as a capital there says nothing;
  * - a label's word stays when it is a plain word, or a title or a sentence writes it in lower case.
  *   Otherwise it may name someone, so it goes in any case, wherever it is, and no learning may hold
@@ -60,9 +61,9 @@ const PLAIN_WORDS = new Set(PLAIN);
 const PLAIN_SAID = `Here are plain words such as ${PLAIN.join(", ")}.`;
 
 const WORD = /\p{L}[\p{L}\p{M}]*(?:['’]\p{L}[\p{L}\p{M}]*)*/gu;
-const wordsIn = (text: string): string[] => text.match(WORD) ?? [];
+export const wordsIn = (text: string): string[] => text.match(WORD) ?? [];
 /** A word as it is compared, without a possessive's ending, as the text is read when names are taken out ("Priya's" as "priya"). */
-const folded = (w: string): string => foldWord(w.replace(/['’]s$/iu, ""));
+export const folded = (w: string): string => foldWord(w.replace(/['’]s$/iu, ""));
 /** Written in a script without capitals, where case says nothing of names. */
 const caseless = (w: string) => w.toLowerCase() === w.toUpperCase();
 /** A short word all in capitals is an acronym ("UI", "SEO"): it says nothing of names, as in ./articleText.ts. */
@@ -71,13 +72,23 @@ const isAcronym = (w: string) => w.length <= 4 && w === w.toUpperCase() && !case
 /** Two words joined with no space, as in a path, a handle or a key. */
 const JOINT = /[\p{L}\p{N}][/_@.:#+][\p{L}\p{N}]/u;
 /** The text without its joined tokens, each one's closing punctuation kept: all of them, or those with no capital, which could only say that a name is a plain word. */
-const withoutJoined = (text: string, which: "all" | "lower"): string =>
+export const withoutJoined = (text: string, which: "all" | "lower"): string =>
   text.replace(/\S+/gu, (t) => (JOINT.test(t) && (which === "all" || t === t.toLowerCase()) ? (/[.!?:;]*$/u.exec(t)?.[0] ?? "") : t));
+
+/** Whether a word starts with a capital. One in a script without capitals doesn't. */
+export const hasCapital = (w: string): boolean => w.charAt(0) !== w.charAt(0).toLowerCase();
 
 /** Whether a title has a capital on each of its longer words, so none of them says it is a name. */
 function inTitleCase(title: string): boolean {
   const long = wordsIn(title).filter((w) => w.length >= 4);
-  return long.length >= 2 && long.every((w) => w.charAt(0) !== w.charAt(0).toLowerCase());
+  return long.length >= 2 && long.every(hasCapital);
+}
+
+/** A title as a sentence. One that opens with a plain word is read on from it, so the word isn't part of a name after it ("Fix Stripe exports"). */
+function asSentence(title: string): string {
+  const t = title.trim();
+  const first = wordsIn(t)[0] ?? "";
+  return first && t.startsWith(first) && hasCapital(first) && PLAIN_WORDS.has(folded(first)) ? `The title is to ${first.toLowerCase()}${t.slice(first.length)}` : said("title", t);
 }
 
 /** What a set of pull requests says: their titles and labels as written, and everything else said of them as sentences. */
@@ -98,7 +109,7 @@ export function pullNames(pulls: readonly PullWords[], terms: readonly string[])
   const labels = pulls.flatMap((p) => p.labels);
   // Each word as a sentence of its own, where a capital proves nothing.
   const alone = (title: string) => wordsIn(withoutOwn(title, ours)).join(". ");
-  const names = articleNames([PLAIN_SAID, ...[...texts, ...titles.map((t) => said("title", inTitleCase(t) ? alone(t) : t))].map((t) => withoutJoined(t, "lower"))].filter(Boolean), terms, []);
+  const names = articleNames([PLAIN_SAID, ...[...texts, ...titles.map((t) => (inTitleCase(t) ? said("title", alone(t)) : asSentence(t)))].map((t) => withoutJoined(t, "lower"))].filter(Boolean), terms, []);
   const written = [...titles, ...texts].map((t) => withoutJoined(t, "all").normalize("NFC"));
   const lower = new Set(written.flatMap(wordsIn).filter((w) => w === w.toLowerCase()).map(folded));
   // A script without capitals is often one without spaces, so a word is looked for inside what is written.

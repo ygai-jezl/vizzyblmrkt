@@ -18,7 +18,7 @@ import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isAngleLearningOn, isArticleLearningOn } from "@/lib/content/create/flags";
 import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
-import { isWorkDraftLearningOn, isWorkKindLearningOn } from "@/lib/work/flags";
+import { isWorkDecisionLearningOn, isWorkDraftLearningOn, isWorkKindLearningOn } from "@/lib/work/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
@@ -61,7 +61,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * with Work draft learning (WORK_DRAFT_LEARNING_ENABLED, `workLearning`) to Work's section. What is
  * learned from choices (Work task 54) does the same: from angles (ANGLE_LEARNING_ENABLED,
  * `angleLearning`) to Write and schedule's section, and from What's new ticks
- * (WHATS_NEW_PICKS_LEARNING_ENABLED, `whatsNewPicksLearning`) to What's new from pull requests'; the
+ * (WHATS_NEW_PICKS_LEARNING_ENABLED, `whatsNewPicksLearning`) to What's new from pull requests', and
+ * from the decisions Vizzy drafted (WORK_DECISION_LEARNING_ENABLED, `decisionLearning`) to Work's; the
  * sections on what is kept then say which of it teaches something. What is learned by counting, with
  * no model (ADR-0054), has one section here, a line for each switch that is on: kinds of win
  * (WORK_KIND_LEARNING_ENABLED, `kindLearning`), image styles (IMAGE_PICKS_LEARNING_ENABLED,
@@ -101,6 +102,7 @@ export default function WhatYouGrowLearnedHelp({
   articleLearning = isArticleLearningOn(),
   whatsNewLearning = isWhatsNewLearningOn(),
   workLearning = isWorkDraftLearningOn(),
+  decisionLearning = isWorkDecisionLearningOn(),
   angleLearning = isAngleLearningOn(),
   whatsNewPicksLearning = isWhatsNewPicksLearningOn(),
   kindLearning = isWorkKindLearningOn(),
@@ -121,6 +123,7 @@ export default function WhatYouGrowLearnedHelp({
         articleLearning={articleLearning}
         whatsNewLearning={whatsNewLearning}
         workLearning={workLearning}
+        decisionLearning={decisionLearning}
         angleLearning={angleLearning}
         whatsNewPicksLearning={whatsNewPicksLearning}
         counted={counted}
@@ -279,6 +282,7 @@ export default function WhatYouGrowLearnedHelp({
       {whatsNewLearning ? <WhatsNewLearned /> : null}
       {whatsNewPicksLearning ? <TicksLearned /> : null}
       {workLearning ? <WorkLearned /> : null}
+      {decisionLearning ? <DecisionsLearned /> : null}
       <PicksCounted {...counted} />
       {draftsKept ? <DraftsKept angles={angleLearning} /> : null}
       {picksKept ? <PicksKept drafts={draftsKept} ticks={whatsNewPicksLearning} angles={angleLearning} counted={counted} /> : null}
@@ -478,6 +482,22 @@ function WorkLearned() {
   );
 }
 
+/** Decision learning (Work task 54): a short pointer to its own section on Work. */
+function DecisionsLearned() {
+  return (
+    <>
+      <H2 id="work-decisions">Decisions where you overrule Vizzy</H2>
+      <P>
+        Vizzy also learns rules for the option it picks in the decisions it drafts for Work, from the ones where your team chose
+        another option, and why when someone said, with people&apos;s names, links and figures taken out first. It looks for nothing
+        in particular, and keeps a rule only when at least {LOOP_RULES.learningPairs} decisions show it. The rules show at the foot of{" "}
+        <Open href="/admin/work">Work</Open>&apos;s Tasks page, with the same Undo, Forget, Pause and check as image looks. See{" "}
+        <Open href="/help/work#learned-decisions">Work</Open>.
+      </P>
+    </>
+  );
+}
+
 /** What is learned by counting what a team picks (Work task 54, ADR-0054): a line for each place it is on in, with its own numbers. */
 function PicksCounted({ kinds, styles, notes, lines }: Counted) {
   if (!kinds && !styles && !notes && !lines) return null;
@@ -502,7 +522,8 @@ function PicksCounted({ kinds, styles, notes, lines }: Counted) {
           <li>
             <strong>The style of an image.</strong> When your team picks the same other style for {often} images it chose a style for
             in one channel, and on at least {days} different days, Brand › Image style asks if that channel should start from it (
-            <Open href="/help/your-brand#image-style">Pick your image style</Open>).
+            <Open href="/help/your-brand#image-style">Pick your image style</Open>). Vizzy reads this before it suggests a style, and
+            leaves out the styles an admin dismissed.
           </li>
         ) : null}
         {notes ? (
@@ -564,7 +585,11 @@ function DraftsKept({ angles }: { angles: boolean }) {
 
 /** Picks kept (Work task 54): which suggestions are kept beside what the team chose, for how long, and what never is. An angle's needs drafts kept too. With `ticks`, `angles` and `counted`, which of them teach something. */
 function PicksKept({ drafts, ticks, angles, counted }: { drafts: boolean; ticks: boolean; angles: boolean; counted: Counted }) {
-  const teaches = [ticks ? "the pull requests your team ticks" : null, angles ? "the angles your team turns down or changes" : null].filter((t) => t !== null);
+  const teaches = [
+    ticks ? "the pull requests your team ticks" : null,
+    angles ? "the angles your team turns down or changes" : null,
+    counted.styles ? "the styles an admin dismisses" : null,
+  ].filter((t) => t !== null);
   const counts = [
     counted.kinds ? "the kinds of win your team sets" : null,
     counted.styles ? "the image styles your team picks" : null,
@@ -642,6 +667,7 @@ function CountsOnly({
   articleLearning,
   whatsNewLearning,
   workLearning,
+  decisionLearning,
   angleLearning,
   whatsNewPicksLearning,
   counted,
@@ -655,6 +681,7 @@ function CountsOnly({
   articleLearning: boolean;
   whatsNewLearning: boolean;
   workLearning: boolean;
+  decisionLearning: boolean;
   angleLearning: boolean;
   whatsNewPicksLearning: boolean;
   counted: Counted;
@@ -676,6 +703,7 @@ function CountsOnly({
       {whatsNewLearning ? <WhatsNewLearned /> : null}
       {whatsNewPicksLearning ? <TicksLearned /> : null}
       {workLearning ? <WorkLearned /> : null}
+      {decisionLearning ? <DecisionsLearned /> : null}
       <PicksCounted {...counted} />
       {draftsKept ? <DraftsKept angles={angleLearning} /> : null}
       {picksKept ? <PicksKept drafts={draftsKept} ticks={whatsNewPicksLearning} angles={angleLearning} counted={counted} /> : null}

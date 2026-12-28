@@ -166,6 +166,7 @@ describe("the loops that read choices (Work task 54)", () => {
   const LOOPS = [
     { loop: "whats_new_pulls", kind: "whats_new_pulls", scope: "whats_new.pulls", switches: ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED"] },
     { loop: "angle", kind: "content_angle", scope: "content_angle", switches: ["CREATE_SUGGEST_ANGLE_ENABLED", "LOOPS_ENABLED", "AI_DRAFTS_KEPT_ENABLED", "PICKS_KEPT_ENABLED", "ANGLE_LEARNING_ENABLED"] },
+    { loop: "work_decisions", kind: "vizzy_chat", scope: "work_decision", switches: ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DECISION_LEARNING_ENABLED"] },
   ];
 
   it.each(LOOPS)("$loop gives its card and runs its actions on its own scope, only with every switch it needs on", async ({ loop, kind, scope, switches }) => {
@@ -199,6 +200,13 @@ describe("the loops that read choices (Work task 54)", () => {
     for (const sw of ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
     expect((await post({ op: "forget", scope: "whats_new.line" }, { loop: "whats_new_pulls" })).status).toBe(400);
     expect((await post({ op: "forget", scope: "whats_new.pulls" }, { loop: "whats_new" })).status).toBe(400);
+    expect(actions.forgetEditRules).not.toHaveBeenCalled();
+  });
+
+  it("never lets Work's two loops, which learn for the same kind, act on each other's rules", async () => {
+    for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    for (const scope of ["work_task", "work_log"]) expect((await post({ op: "forget", scope }, { loop: "work_decisions" })).status, scope).toBe(400);
+    expect((await post({ op: "forget", scope: "work_decision" }, { loop: "work" })).status).toBe(400);
     expect(actions.forgetEditRules).not.toHaveBeenCalled();
   });
 });

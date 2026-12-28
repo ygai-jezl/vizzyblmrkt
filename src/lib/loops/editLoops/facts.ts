@@ -1,6 +1,6 @@
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
-import { ANGLE_SCOPES, ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
+import { ANGLE_SCOPES, ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_SCOPES, WHATS_NEW_SCOPES, WORK_DECISION_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
@@ -12,7 +12,7 @@ import { ANGLE_SCOPES, ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_PULL_
  */
 
 /** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
-export type EditLoopKey = "intro" | "article" | "whats_new" | "whats_new_pulls" | "angle" | "work";
+export type EditLoopKey = "intro" | "article" | "whats_new" | "whats_new_pulls" | "angle" | "work" | "work_decisions";
 
 export interface EditLoopLimits {
   /** At most this many learnings a version holds, and a prompt gets. */
@@ -35,7 +35,7 @@ export interface ChoiceWords {
   again: string;
   /** What YouGrow does here, for Go back: "picking pull requests". */
   making: string;
-  /** What the check counts, plural: "drafts" or "angles". */
+  /** What the check counts, plural: "drafts", "angles" or "decisions". */
   of: string;
   /** What the team did to one it didn't take as offered: "changed the ticks on". */
   did: string;
@@ -45,7 +45,7 @@ export interface ChoiceWords {
 
 export interface EditLoopFacts {
   loop: EditLoopKey;
-  /** The kind whose drafts it learns from: the line that learns in these scopes. */
+  /** The kind whose drafts it learns from: the line that learns in these scopes. Two loops may share one, each with scopes of its own. */
   kind: LoopKind;
   scopes: readonly string[];
   limits: EditLoopLimits;
@@ -180,8 +180,35 @@ export const WORK_FACTS: EditLoopFacts = {
   unused: "unanswered",
 };
 
+/**
+ * Decisions Vizzy drafts for Work (Work task 54): the ones where the team overruled Vizzy's pick, a
+ * loop of its own beside the one for words, so it is turned on, paused and worded apart. Only
+ * Vizzy's: a coding agent's pick never teaches it. Its learnings show on Work, under the ones for
+ * tasks and notes.
+ */
+export const WORK_DECISION_FACTS: EditLoopFacts = {
+  loop: "work_decisions",
+  kind: "vizzy_chat",
+  scopes: WORK_DECISION_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: "/admin/work#learned-decisions",
+  scopeName: () => "Decisions",
+  label: () => "Decisions",
+  drafts: "decisions",
+  draft: "decision",
+  unused: "unanswered",
+  choice: {
+    which: "where you overruled Vizzy",
+    again: "your team overrules Vizzy on another decision",
+    making: "drafting decisions",
+    of: "decisions",
+    did: "overruled Vizzy on",
+    does: "overrules Vizzy on",
+  },
+};
+
 /** Every edit loop, in the order screens list them. */
-export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WHATS_NEW_PICKS_FACTS, ANGLE_FACTS, WORK_FACTS];
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WHATS_NEW_PICKS_FACTS, ANGLE_FACTS, WORK_FACTS, WORK_DECISION_FACTS];
 
 /** The edit loop a scope belongs to, or null. */
 export function editFactsOfScope(scope: unknown): EditLoopFacts | null {
@@ -189,9 +216,9 @@ export function editFactsOfScope(scope: unknown): EditLoopFacts | null {
   return EDIT_LOOP_FACTS.find((l) => l.scopes.includes(scope)) ?? null;
 }
 
-/** The edit loop that learns from a kind's drafts, or null. */
-export function editFactsOfKind(kind: string): EditLoopFacts | null {
-  return EDIT_LOOP_FACTS.find((l) => l.kind === kind) ?? null;
+/** Every scope the edit loops learn in from a kind's drafts, whichever loop it is; none for a kind no edit loop learns from. */
+export function editScopesOfKind(kind: string): string[] {
+  return EDIT_LOOP_FACTS.filter((l) => l.kind === kind).flatMap((l) => [...l.scopes]);
 }
 
 /** Whether a scope is an edit loop's. */

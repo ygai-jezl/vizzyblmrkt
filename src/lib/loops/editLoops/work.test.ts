@@ -7,8 +7,8 @@ const reads = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: reads.brandMap }));
-const team = vi.hoisted(() => ({ now: vi.fn(async (): Promise<unknown> => ({ names: { uid_1: "Sam Rivera", uid_2: "A team member" }, onTeam: new Set(["uid_1", "uid_2"]) })) }));
-vi.mock("@/lib/team/names", async (real) => ({ ...(await real<typeof import("@/lib/team/names")>()), teamMembersNow: team.now }));
+const team = vi.hoisted(() => ({ names: vi.fn(async (): Promise<string[] | null> => ["Sam Rivera"]) }));
+vi.mock("@/lib/team/names", async (real) => ({ ...(await real<typeof import("@/lib/team/names")>()), namesToHide: team.names }));
 
 import { organisationIdFor, repointBrandWork } from "@/lib/tenant";
 import { moveBrandToNewOrganisation } from "@/lib/tenant/organisations";
@@ -151,7 +151,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   reads.brandMap.mockClear();
-  team.now.mockClear();
+  team.names.mockClear();
 });
 
 describe("the Work edit loop", () => {
@@ -159,8 +159,9 @@ describe("the Work edit loop", () => {
     expect(WORK_EDIT_LOOP.scopes).toEqual(["work_task", "work_log"]);
     for (const s of WORK_EDIT_LOOP.scopes) expect(editLoopOfScope(s)).toBe(WORK_EDIT_LOOP);
     expect(editLoopOfKind("vizzy_chat")).toBe(WORK_EDIT_LOOP);
-    // A decision Vizzy drafts is a pick, not words: no loop learns from it.
-    expect(editLoopOfScope("work_decision")).toBeNull();
+    // A decision Vizzy drafts is a pick, not words: a loop of its own learns from it (workDecision.test.ts).
+    expect(WORK_EDIT_LOOP.scopes).not.toContain("work_decision");
+    expect(editLoopOfScope("work_decision")).not.toBe(WORK_EDIT_LOOP);
   });
 
   it("is on only with Work, Vizzy's Work tools, the loops and its own switch all on", () => {
@@ -300,7 +301,7 @@ describe("the Work edit loop", () => {
       expect(prepared.namesSomeone("Say who reviews a task in its description.")).toBe(false);
     }
     // The team is read for this brand: its member rows and whoever saved the drafts.
-    const asked = team.now.mock.calls.at(-1) as unknown as [TenantContext, string[]];
+    const asked = team.names.mock.calls.at(-1) as unknown as [TenantContext, string[]];
     expect(asked[0].tenantId).toBe(TENANT);
     expect(new Set(asked[1])).toEqual(new Set(["uid_2", "uid_1"]));
   });
@@ -308,7 +309,7 @@ describe("the Work edit loop", () => {
   it("goes without learning while the team's names can't be read", async () => {
     seedAction("work_log");
     const pairs = await WORK_EDIT_LOOP.readPairs(ctx, "work_log", db);
-    team.now.mockResolvedValueOnce(null);
+    team.names.mockResolvedValueOnce(null);
     await expect(WORK_EDIT_LOOP.prepare(ctx, pairs, db)).rejects.toThrow("team_names_unread");
   });
 
@@ -338,7 +339,7 @@ describe("the Work edit loop", () => {
     // A read that fails throws, so the learner tries again instead of remembering a refusal.
     reads.brandMap.mockRejectedValueOnce(new Error("map down"));
     await expect(WORK_EDIT_LOOP.readEvidence(ctx, "work_task", [a, b], db)).rejects.toThrow("map down");
-    team.now.mockResolvedValueOnce(null);
+    team.names.mockResolvedValueOnce(null);
     await expect(WORK_EDIT_LOOP.readEvidence(ctx, "work_task", [a, b], db)).rejects.toThrow("team_names_unread");
     const notes = await WORK_EDIT_LOOP.readEvidence(ctx, "work_log", [note, seedAction("work_log")], db);
     if ("code" in notes) throw new Error("expected evidence");

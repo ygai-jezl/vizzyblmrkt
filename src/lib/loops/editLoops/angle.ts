@@ -5,9 +5,10 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { AiDraftDoc, DraftPart } from "@/lib/types/aiDraft";
 import { ANGLE_SCOPES, LOOP_RULES } from "../registry";
-import { articleNames, articleNamesSomeone, cleanLine, said, type ArticleNames } from "./articleText";
+import { articleNames, cleanLine, opened, said, shortTextsName, type ArticleNames } from "./articleText";
 import { brandMapOf, brandTermsOf, questionsOf } from "./brandTerms";
 import { ANGLE_FACTS } from "./facts";
+import { teamNames } from "./teamNames";
 import type { EditEvidence, EditLoop, EditPair, PreparedPairs, ShownPair } from "./types";
 
 /**
@@ -21,7 +22,8 @@ import type { EditEvidence, EditLoop, EditPair, PreparedPairs, ShownPair } from 
  * used as it was, teaches nothing. Nor does a wizard closed without Create: its angles may have been
  * fine, so it has no pair at all. What the piece is about is read from its plan each time and never
  * kept here, so what a person changes on the plan, or takes off it, holds. All of it is cleaned as
- * articles are before any model sees it. Server only.
+ * articles are before any model sees it, but for the word that opens a sentence, which an angle
+ * turns on ("Reminders alone won't fix it"). Server only.
  */
 
 const SCOPE = ANGLE_SCOPES[0];
@@ -38,6 +40,8 @@ export interface AnglePair extends EditPair {
   after: string | null;
   /** The map question it was suggested for, or null when that was typed. */
   questionId: string | null;
+  /** Who used it. */
+  by: string | null;
 }
 
 /** The most angles read back for one workflow: more than the learner has room to see. */
@@ -54,7 +58,7 @@ function pairOf(d: AiDraftDoc | null): AnglePair | null {
   if (!d || !p || d.kind !== "content_angle" || p.trigger !== "create" || !d.pairedAt || !d.workspaceId || !d.planId) return null;
   const suggested = textOf(p.original.parts);
   if (!suggested) return null;
-  return { id: d.id, at: d.pairedAt, workspaceId: d.workspaceId, planId: d.planId, suggested, used: textOf(p.final.parts), wordsChanged: p.measures.wordsChanged, after: d.angle?.after ?? null, questionId: d.angle?.questionId ?? null };
+  return { id: d.id, at: d.pairedAt, workspaceId: d.workspaceId, planId: d.planId, suggested, used: textOf(p.final.parts), wordsChanged: p.measures.wordsChanged, after: d.angle?.after ?? null, questionId: d.angle?.questionId ?? null, by: p.final.userId };
 }
 
 const taught = (p: AnglePair | null): p is AnglePair => p !== null && (p.after !== null || p.wordsChanged > 0);
@@ -92,10 +96,15 @@ export interface OfferedAngles {
   used: string;
 }
 
-/** These pairs with their angles and their names: the brand map's names stay, every other one goes. A pair whose plan is gone is left out, as an article's is. A failed read throws, so the learner tries again. */
-async function readAngles(ctx: TenantContext, pairs: readonly AnglePair[], db?: FirestoreLike): Promise<{ kept: AnglePair[]; angles: OfferedAngles[]; names: ArticleNames }> {
-  const [map, read] = await Promise.all([
+/** These pairs with their angles, the names to take out of them, where the brand map's stay and the team's go as [person], and whether a learning names someone they do. A pair whose plan is gone is left out, as an article's is. A failed read throws, so the learner tries again. */
+async function readAngles(ctx: TenantContext, pairs: readonly AnglePair[], db?: FirestoreLike): Promise<{ kept: AnglePair[]; angles: OfferedAngles[]; names: ArticleNames; namesSomeone: (text: string) => boolean }> {
+  const [map, team, read] = await Promise.all([
     brandMapOf(ctx, db),
+    teamNames(
+      ctx,
+      pairs.map((p) => p.by),
+      db,
+    ),
     Promise.all(
       pairs.map(async (pair) => {
         const [plan, turnedDown] = await Promise.all([getContentPlan(ctx, pair.workspaceId, pair.planId, db), turnedDownBefore(ctx, pair, db)]);
@@ -107,8 +116,14 @@ async function readAngles(ctx: TenantContext, pairs: readonly AnglePair[], db?: 
   ]);
   const kept = read.filter((r): r is NonNullable<typeof r> => r !== null);
   const angles = kept.map((r) => r.angles);
-  const names = articleNames([...angles.flatMap((a) => [...a.turnedDown, a.suggested, a.used, said("piece", a.topic)]), ...questionsOf(map)].filter(Boolean), brandTermsOf(map), []);
-  return { kept: kept.map((r) => r.pair), angles, names };
+  const texts = [...angles.flatMap((a) => [...a.turnedDown, a.suggested, a.used, said("piece", a.topic)]), ...questionsOf(map)].filter(Boolean);
+  const written = articleNames(texts, brandTermsOf(map), team);
+  const names = articleNames(
+    texts.map((t) => opened(t, written.own)),
+    brandTermsOf(map),
+    team,
+  );
+  return { kept: kept.map((r) => r.pair), angles, names, namesSomeone: (text) => shortTextsName(text, written, names) };
 }
 
 /**
@@ -135,8 +150,8 @@ export function shownAngles(a: OfferedAngles, names: ArticleNames, max: number =
 }
 
 async function prepare(ctx: TenantContext, pairs: readonly AnglePair[], db?: FirestoreLike): Promise<PreparedPairs<AnglePair>> {
-  const { kept, angles, names } = await readAngles(ctx, pairs, db);
-  return { kept, shown: angles.map((a) => shownAngles(a, names)), namesSomeone: (text) => articleNamesSomeone(text, names) };
+  const { kept, angles, names, namesSomeone } = await readAngles(ctx, pairs, db);
+  return { kept, shown: angles.map((a) => shownAngles(a, names)), namesSomeone };
 }
 
 /** Each id must be this brand's angle showing at Create, turned down or changed, its plan still there; then no learning may name a name its angles or its plan hold. */
@@ -147,10 +162,10 @@ async function readEvidence(ctx: TenantContext, scope: string, ids: readonly str
   // throws, so the writer counts an error the learner tries again, never a refusal it remembers.
   const pairs = (await Promise.all(ids.map((id) => repo.getById(id)))).map(pairOf);
   if (!pairs.every(taught)) return { code: "evidence" };
-  const { kept, names } = await readAngles(ctx, pairs as AnglePair[], db);
+  const { kept, namesSomeone } = await readAngles(ctx, pairs as AnglePair[], db);
   if (kept.length !== pairs.length) return { code: "evidence" };
   const newestAt = kept.reduce<string | null>((n, e) => (!n || e.at > n ? e.at : n), null);
-  return { changed: kept.length, newestAt, namesSomeone: (text) => articleNamesSomeone(text, names) };
+  return { changed: kept.length, newestAt, namesSomeone };
 }
 
 export const ANGLE_LOOP: EditLoop<AnglePair> = {

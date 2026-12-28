@@ -124,6 +124,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     articleLearning: learning?.articleLearning ?? false,
     whatsNewLearning: learning?.whatsNewLearning ?? false,
     workLearning: learning?.workLearning ?? false,
+    decisionLearning: learning?.decisionLearning ?? false,
     angleLearning: learning?.angleLearning ?? false,
     whatsNewPicksLearning: learning?.whatsNewPicksLearning ?? false,
     kindLearning: learning?.kindLearning ?? false,

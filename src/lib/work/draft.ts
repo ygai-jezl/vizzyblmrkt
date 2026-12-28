@@ -135,6 +135,24 @@ export function optionOf(options: ReadonlyArray<{ id: DecisionOptionId; label: s
   return options.find((o) => o.label.trim().toLowerCase() === p)?.id ?? null;
 }
 
+/** Words as they are compared: whatever their case, spacing or closing mark. */
+const plainly = (s: string): string => s.trim().replace(/\s+/g, " ").replace(/ ?[.?!]$/, "").toLowerCase();
+
+/** The same question on the same task with the same options, whatever their order, case, spacing or closing mark. */
+export function questionKey(d: { taskId: string | null; question: string; options: ReadonlyArray<{ label: string }> }): string {
+  return JSON.stringify([d.taskId, plainly(d.question), d.options.map((o) => plainly(o.label)).sort()]);
+}
+
+/** Whether two options say the same, whatever their case, spacing or closing mark, so choosing one over the other is no choice. */
+export const sameWords = (a: { label: string }, b: { label: string }): boolean => plainly(a.label) === plainly(b.label);
+
+/** Which of these options says what the other does, its own letter first: the same question asked again may list its options in another order. */
+export function sameOption(options: ReadonlyArray<{ id: DecisionOptionId; label: string }>, other: { id: DecisionOptionId; label: string } | undefined): DecisionOptionId | null {
+  if (!other) return null;
+  const same = options.filter((o) => sameWords(o, other));
+  return (same.find((o) => o.id === other.id) ?? same[0])?.id ?? null;
+}
+
 /** The words a drafted note or decision shows, and the chat's card says. */
 export const DRAFT_COPY = {
   logDrafted: "Vizzy drafted this note. Nothing is in the Log until you save it, and you can change it first.",

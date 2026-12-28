@@ -174,6 +174,11 @@ export interface Loop {
   results?: readonly MeaningKey[];
   /** Kinds that learn one thing share it, such as every image kind learning one look. */
   pool?: string;
+  /**
+   * More scopes this kind learns in, each group behind a switch of its own, checked the same way:
+   * Vizzy's chat learns how to word its Work drafts and, turned on apart, which option to pick.
+   */
+  also?: ReadonlyArray<Pick<Loop, "switch" | "scopes">>;
 }
 
 /** A suggestion that follows what a team keeps picking, counted each time it is shown (src/lib/loops/picks/rule.ts). */
@@ -280,16 +285,31 @@ export const ANGLE_SCOPES = ["content_angle"] as const;
  * Where Vizzy's Work drafts learn (Work task 55): the tasks it suggests and the Log notes it drafts,
  * each a learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the
  * team changed them before adding or saving them. Named as Work's stamps were before they learned,
- * so the weeks folded from here on line up with the stamps already kept. Decisions Vizzy drafts
- * (`work_decision`) are picks, not words.
+ * so the weeks folded from here on line up with the stamps already kept.
  */
 export const WORK_SCOPES = ["work_task", "work_log"] as const;
 export type WorkScope = (typeof WORK_SCOPES)[number];
 
-/** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new, angle and Work learnings. */
-export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES, ...WHATS_NEW_PULL_SCOPES, ...ANGLE_SCOPES, ...WORK_SCOPES];
+/**
+ * Where the decisions Vizzy drafts for Work learn (Work task 54): one scope, a
+ * learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from the decisions
+ * where the team overruled Vizzy's pick. A choice, not words, so it is turned on and paused apart
+ * from WORK_SCOPES. Named as its stamps were before it learned, as those are.
+ */
+export const WORK_DECISION_SCOPES = ["work_decision"] as const;
 
-const IMAGES_BY = "2027-01-31";
+/** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new, angle, Work draft and Work decision learnings. */
+export const LEARNING_SCOPES: readonly string[] = [
+  ...IMAGE_STYLE_SCOPES,
+  ...INTRO_SCOPES,
+  ...ARTICLE_SCOPES,
+  ...WHATS_NEW_SCOPES,
+  ...WHATS_NEW_PULL_SCOPES,
+  ...ANGLE_SCOPES,
+  ...WORK_SCOPES,
+  ...WORK_DECISION_SCOPES,
+];
+
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
 const PAGES_BY = "2027-06-16";
@@ -364,7 +384,7 @@ export const LOOPS = {
   post_feedback: none("This is the learner that turns post results into writing rules, and it is judged by the posts those rules shape."),
   images: none("This is the image style learner from before versions, and where versions are on its calls move to the loops' own learner."),
   loop_learn: none("The learners themselves, judged by the loops they feed."),
-  vizzy_chat: learns("WORK_DRAFT_LEARNING_ENABLED", "edits", WORK_SCOPES),
+  vizzy_chat: learns("WORK_DRAFT_LEARNING_ENABLED", "edits", WORK_SCOPES, { also: [{ switch: "WORK_DECISION_LEARNING_ENABLED", scopes: WORK_DECISION_SCOPES }] }),
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
@@ -414,9 +434,9 @@ export const LOOPS = {
   "canvas.journey_style": none("A journey's own email look is a single choice a person saves on that journey, so nothing repeats that could be learned."),
   "canvas.person_plan": none("Each plan is about one named person and staff approve it, so learning from it would carry that person's details into plans for others."),
   "canvas.brand_map": own("brand_map", "A change a person dismissed is kept on the brand map and Vizzy does not file it again, though a buying situation a person asks Vizzy for in chat comes back as a suggestion."),
-  "canvas.image_style": gap(
-    "With picks kept, the styles Vizzy suggested are kept beside whether your team saved, changed or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.",
-    IMAGES_BY,
+  "canvas.image_style": counted(
+    "IMAGE_PICKS_LEARNING_ENABLED",
+    "Before Vizzy suggests a style it reads the one your team keeps picking for each channel and the ones an admin dismissed, and it doesn't suggest a dismissed one again unless someone asks for it.",
   ),
   "canvas.person_fields": none("Each suggestion is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
   "canvas.new_person": none("Vizzy copies details from the chat into the New person form, and a person checks the facts and records consent, so no taste is involved."),

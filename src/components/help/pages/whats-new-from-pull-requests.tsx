@@ -136,7 +136,7 @@ export default function WhatsNewFromPullRequestsHelp({
       {whatsNewPicksLearning ? (
         <P>
           Once Vizzy has learned from your ticks, its rules can change which of these are written about: a fix can go in, and
-          something new can stay out. <Open href="#learned-whats-new-ticks">{WHATS_NEW_PICKS_CARD_TITLE}</Open> says how.
+          something new can stay out. <Open href="/help/whats-new-from-pull-requests#learned-whats-new-ticks">{WHATS_NEW_PICKS_CARD_TITLE}</Open> says how.
         </P>
       ) : null}
       <P>

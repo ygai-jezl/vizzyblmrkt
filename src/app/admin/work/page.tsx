@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Bot } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isWorkAddToastEnabled, isWorkDraftLearningOn, isWorkEnabled, isWorkQuickEditEnabled } from "@/lib/work/flags";
+import { isWorkAddToastEnabled, isWorkDecisionLearningOn, isWorkDraftLearningOn, isWorkEnabled, isWorkQuickEditEnabled } from "@/lib/work/flags";
 import { editLearnedView } from "@/lib/loops/editLoops/view";
 import { WORK_EDIT_LOOP } from "@/lib/loops/editLoops/work";
+import { WORK_DECISION_LOOP } from "@/lib/loops/editLoops/workDecision";
 import { refParam } from "@/lib/work/http";
 import { listFiltersOf, listScreen, openRow, screenScope } from "@/lib/work/screens";
 import { sharedReads } from "@/lib/work/scope";
@@ -15,7 +16,7 @@ import { QuickAdd } from "@/components/admin/work/QuickAdd";
 import { QuickGuardProvider } from "@/components/admin/work/quickGuard";
 import { WorkFilters } from "@/components/admin/work/WorkFilters";
 import { WorkQuickTable } from "@/components/admin/work/WorkQuickTable";
-import { WorkLearnedCard } from "@/components/admin/work/WorkLearnedCard";
+import { WorkDecisionsLearnedCard, WorkLearnedCard } from "@/components/admin/work/WorkLearnedCard";
 import { WorkTable } from "@/components/admin/work/WorkTable";
 import { WorkHeader, WorkNote, WorkTabs, WorkUnavailable } from "@/components/admin/work/WorkTabs";
 import { filtersHref, queryOf } from "@/lib/work/list";
@@ -50,11 +51,13 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
   const quick = isWorkQuickEditEnabled();
   const openRef = quick ? refParam(params.get("open") ?? "") : null;
   const deps = quick ? { shared: sharedReads() } : {};
-  const [s, open, learned] = await Promise.all([
+  const [s, open, learned, decisions] = await Promise.all([
     listScreen(gate.scope, params, deps),
     openRef !== null ? openRow(gate.scope, openRef, listFiltersOf(gate.scope, params), deps) : Promise.resolve(null),
     // What Vizzy learned from the team's changes to its Work drafts, the session brand's.
     isWorkDraftLearningOn() ? editLearnedView(ctx, WORK_EDIT_LOOP).catch(() => null) : Promise.resolve(null),
+    // And from the decisions it drafted where the team chose another option than its pick.
+    isWorkDecisionLearningOn() ? editLearnedView(ctx, WORK_DECISION_LOOP).catch(() => null) : Promise.resolve(null),
   ]);
   const name = s.view === "brand" ? s.sessionBrand.name : s.name;
   const note = s.view === "brand" ? memberBrandNote(s.sessionBrand.name) : s.member ? WORK_COPY.memberOneBrand : null;
@@ -112,6 +115,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
         </p>
       ) : null}
       {learned ? <WorkLearnedCard initial={learned} /> : null}
+      {decisions ? <WorkDecisionsLearnedCard initial={decisions} /> : null}
     </div>
   );
   return quick ? <QuickGuardProvider>{page}</QuickGuardProvider> : page;

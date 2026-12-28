@@ -20,6 +20,7 @@ import { consentGate, noShadow, ShadowTally, signupGate } from "@/lib/email/cons
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
+import { linkTagging } from "@/lib/linkTags/load";
 import {
   resolveMailchimpConfig,
   createCampaign,
@@ -506,8 +507,9 @@ async function processBroadcastJob(
     // tag is made (empty) when nobody carries it yet, and a lookup that fails throws so the job
     // retries: a broadcast never goes without the exclusion while the check is on.
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
+    const tag = await tagNewsletter(ctx, tenant, b, db);
     const compiled = compileBroadcast(
-      { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
+      { subject: b.subject, body: tag.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,
       broadcastFooterValues(tenant, campaign),
       resolveEmailStyle(tenant),
@@ -531,7 +533,7 @@ async function processBroadcastJob(
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     }
     mcId = created.data.id;
-    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false });
+    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, ...tag.record }, tag.drop);
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -575,6 +577,20 @@ async function stopExclusion(ctx: TenantContext, cfg: ResolvedMailchimpConfig): 
   const stopSegment = await ensureTagSegment(cfg, stopTag(ctx.tenantId));
   if (!stopSegment.ok || stopSegment.data == null) throw new Error(`stop_tag:${stopSegment.reason ?? "unreadable"}`);
   return stopSegment.data;
+}
+
+/**
+ * A newsletter's body with the links to the brand's own pages tagged (LINK_TAGS_ENABLED and the
+ * brand's tick), and the code to keep when one was. Off = its body as it is. Tagged before the merge
+ * tags and the footer go in, so Mailchimp's unsubscribe, preferences and view in browser links are
+ * never touched. `drop`: one made again with no link tagged (the box unticked since the last try)
+ * loses the old code, which isn't in it.
+ */
+async function tagNewsletter(ctx: TenantContext, tenant: Tenant | null, b: Broadcast, db?: FirestoreLike): Promise<{ body: string; record: Pick<Broadcast, "linkTag">; drop: { remove?: Array<"linkTag"> } }> {
+  const tagger = await linkTagging(ctx, tenant, db)?.tagger({ kind: "newsletter", id: b.id, title: b.subject }, [b.body]);
+  const body = tagger?.body(b.body) ?? b.body;
+  const tagged = tagger && body !== b.body;
+  return { body, record: tagged ? { linkTag: tagger.code } : {}, drop: b.linkTag && !tagged ? { remove: ["linkTag"] } : {} };
 }
 
 /** Send a broadcast's Mailchimp campaign once, and mark it sent. */
@@ -631,8 +647,9 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
     const audience = await syncNewsletterTag(cfg.config, ctx.tenantId, lists);
     if (!audience.ok) throw new Error(audience.reason === "unreadable" ? "newsletter_audience:unreadable" : `newsletter_${audience.reason}`);
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
+    const tag = await tagNewsletter(ctx, tenant, b, db);
     const compiled = compileBroadcast(
-      { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
+      { subject: b.subject, body: tag.body, heroImageUrl: b.heroImageUrl ?? null },
       { waitlistName: ws.name, productName: ws.name },
       broadcastFooterValues(tenant, null),
       resolveEmailStyle(tenant),
@@ -648,7 +665,7 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
     });
     if (!created.ok || !created.data?.id) throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     mcId = created.data.id;
-    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists });
+    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists, ...tag.record }, tag.drop);
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }

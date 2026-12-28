@@ -15,7 +15,7 @@ import { SandboxPanel } from "./SandboxPanel";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SetupPanel } from "./SetupPanel";
 import { Badge, Banner, Tabs } from "./ui";
-import { BUILDER_LIST, type BuilderFlags } from "@/lib/connect/builders";
+import { BUILDER_LIST, newBuildersOn, type BuilderFlags } from "@/lib/connect/builders";
 import { ENVIRONMENT_LABEL, environmentOf } from "@/lib/connect/environments";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import type { ProductNewsletterView } from "@/lib/newsletter/productNote";
@@ -43,7 +43,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
   const [catalogDirty, setCatalogDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
-  /** The app builders that are on: such a product's secret is made new in its guide's panel. */
+  /** The app builders that are on: such a product's secret is made new in its guide's panel, and Settings says which it is built with. */
   const [builders, setBuilders] = useState<BuilderFlags>({});
   /** What's new from pull requests, while NEWSLETTER_WHATS_NEW_ENABLED is on (Work task 39). */
   const [whatsNew, setWhatsNew] = useState(false);
@@ -172,7 +172,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
           onSaved={() => void load()}
         />
       ) : null}
-      {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} canEdit={canEdit} onSaved={() => void load()} /> : null}
+      {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} canEdit={canEdit} logo={newBuildersOn(builders)} onSaved={() => void load()} /> : null}
       {tab === "settings" ? (
         <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} {...builders} whatsNew={whatsNew} newsletter={newsletter} onOpenGuide={() => openTab("guide")} onSaved={() => void load()} />
       ) : null}

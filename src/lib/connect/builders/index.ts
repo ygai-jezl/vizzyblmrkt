@@ -26,4 +26,11 @@ export function builderOf(platform: string | null | undefined): Builder | null {
 /** One yes or no for each builder, by its id: which are on, as the server tells a screen. */
 export type BuilderFlags = { [K in BuiltWithPlatform]?: boolean };
 
+/**
+ * Whether a builder that came after Base44 is on. What came with them (each builder's logo beside its
+ * name, and Built with in a product's settings) waits for this, so with their switches off every screen
+ * is as it was. It goes when those switches do.
+ */
+export const newBuildersOn = (on: BuilderFlags): boolean => BUILDER_LIST.some((b) => b.id !== "base44" && on[b.id] === true);
+
 export type { Builder, BuilderPromptInput, BuilderWords } from "./types";

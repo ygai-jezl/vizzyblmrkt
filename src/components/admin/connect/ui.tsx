@@ -86,8 +86,10 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 export const inputClass =
   "w-full rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-950";
 
-export function Section({ title, description, children, actions }: {
+export function Section({ title, icon, description, children, actions }: {
   title: string;
+  /** A mark before the title, such as an app builder's own logo. */
+  icon?: ReactNode;
   description?: ReactNode;
   children: ReactNode;
   actions?: ReactNode;
@@ -96,7 +98,14 @@ export function Section({ title, description, children, actions }: {
     <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold">{title}</h3>
+          {icon ? (
+            <div className="flex items-center gap-2">
+              {icon}
+              <h3 className="text-sm font-semibold">{title}</h3>
+            </div>
+          ) : (
+            <h3 className="text-sm font-semibold">{title}</h3>
+          )}
           {description ? <p className="text-sm text-neutral-500 dark:text-neutral-400">{description}</p> : null}
         </div>
         {actions}

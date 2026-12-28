@@ -8,12 +8,11 @@ import { KeyReveal } from "./KeyReveal";
 import { EventDebugger } from "./EventDebugger";
 import { Banner, Button, Field, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
-import { builderOf, BUILDERS } from "@/lib/connect/builders";
+import { builderOf, newBuildersOn } from "@/lib/connect/builders";
 import type { BuilderOffer } from "@/lib/connect/builders/offers";
-import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { BuilderSteps } from "./BuilderSteps";
-import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
+import { BuiltChoice, type Built } from "./BuiltChoice";
 
 const PHASE3 = isNavV2Phase3Enabled();
 
@@ -52,12 +51,12 @@ export function SetupWizard({
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ connection: PublicConnection; secret: string } | null>(null);
   const [stored, setStored] = useState(false);
-  const [built, setBuilt] = useState<BuiltWithPlatform | "other">("other");
+  const [built, setBuilt] = useState<Built>("other");
   const askBuilt = builders.length > 0 && kind === "custom";
   /** The builder chosen, while it's on: a preset for one that isn't connects like any product. */
   const offer = askBuilt ? (builders.find((b) => b.id === built) ?? null) : null;
   const builder = builderOf(built);
-  const onlyOne = builders.length === 1 ? builders[0] : undefined;
+  const logos = newBuildersOn(Object.fromEntries(builders.map((b) => [b.id, true])));
 
   useEffect(() => {
     if (open) {
@@ -119,27 +118,7 @@ export function SetupWizard({
                 autoFocus
               />
             </Field>
-            {askBuilt ? (
-              <fieldset className="space-y-1">
-                <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{BUILT_WORDS.label}</legend>
-                <div className="flex flex-wrap gap-4 text-sm">
-                  {builders.map(({ id }) => (
-                    <label key={id} className="flex items-center gap-2">
-                      <input type="radio" name="built" value={id} checked={offer?.id === id} onChange={() => setBuilt(id)} />
-                      {BUILDERS[id].label}
-                      <BetaTag />
-                    </label>
-                  ))}
-                  <label className="flex items-center gap-2">
-                    <input type="radio" name="built" value="other" checked={!offer} onChange={() => setBuilt("other")} />
-                    {BUILT_WORDS.other}
-                  </label>
-                </div>
-                <span className="block text-xs text-neutral-500">
-                  {onlyOne ? BUILDERS[onlyOne.id].words.builtHint : BUILT_WORDS.hint}
-                </span>
-              </fieldset>
-            ) : null}
+            {askBuilt ? <BuiltChoice builders={builders.map((b) => b.id)} value={offer?.id ?? "other"} logos={logos} onChange={setBuilt} /> : null}
             {PHASE3 && kind === "custom" ? (
               <Field
                 label="Which copy of your product is this?"
@@ -226,6 +205,7 @@ export function SetupWizard({
             secret={created.secret}
             guideUrl={offer?.guideUrl ?? null}
             aiOffered={Boolean(offer?.ai)}
+            logo={logos}
             onDone={finish}
           />
         ) : null}

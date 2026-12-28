@@ -29,7 +29,7 @@ These marks are not covered by the GNU AGPL version 3, the YouGrow Enterprise Li
 
 Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on a manifest without one. If your copy can't show a connector's mark under its owner's terms, leave that connector's switch off, so it isn't offered, rather than showing it without its mark. The public help page (`/help/connected-data`) still describes every connector this build knows, with its mark, whatever its switch says, except one that finds investors (Fund Momentum), which it shows only while `CONNECTOR_INVESTORS_ENABLED` is on: to take a mark off that page too, take the connector's manifest out of your copy.
 
-The app builders' marks (`builders/`) show beside a builder's name in Connect a product, on a connected product and on Home, each only while that builder's own switch is on (`BASE44_CONNECT_ENABLED`, `LOVABLE_CONNECT_ENABLED`). If your copy can't show one under its owner's terms, leave its switch off.
+The app builders' marks (`builders/`) show beside a builder's name in Connect a product and on a connected product, each only while that builder's own switch is on (`BASE44_CONNECT_ENABLED`, `LOVABLE_CONNECT_ENABLED`). If your copy can't show one under its owner's terms, leave its switch off.
 
 ## How YouGrow shows them
 

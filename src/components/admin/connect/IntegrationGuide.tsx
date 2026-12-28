@@ -61,12 +61,15 @@ export function IntegrationGuide({
   connection,
   base44Ai = null,
   canEdit = false,
+  logo = false,
   onSaved,
 }: {
   connection: PublicConnection;
   base44Ai?: Base44Ai | null;
   /** Make a new secret, in a builder's panel. */
   canEdit?: boolean;
+  /** A builder's own logo beside its panel's title (newBuildersOn). */
+  logo?: boolean;
   onSaved?: () => void;
 }) {
   const [guide, setGuide] = useState<Guide | null>(null);
@@ -89,7 +92,7 @@ export function IntegrationGuide({
   return (
     <div className="space-y-4">
       {builder ? (
-        <BuilderConnection builder={builder} connection={connection} canEdit={canEdit} ai={builder.id === "base44" ? base44Ai : null} onSaved={onSaved} />
+        <BuilderConnection builder={builder} connection={connection} canEdit={canEdit} ai={builder.id === "base44" ? base44Ai : null} logo={logo} onSaved={onSaved} />
       ) : null}
       <Section
         title="Integration guide"

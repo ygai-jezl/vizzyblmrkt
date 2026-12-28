@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Builder } from "@/lib/connect/builders";
 import { connectStatus } from "@/lib/connect/builders/status";
-import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
+import { BetaTag, ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { api, errorText, type PublicConnection } from "./api";
 import { Base44AiKey, type Base44Ai } from "./Base44AiKey";
 import { aiAnchor, SecretLine } from "./BuilderSteps";
@@ -35,12 +35,15 @@ export function BuilderConnection({
   connection,
   canEdit,
   ai = null,
+  logo = false,
   onSaved,
 }: {
   builder: Builder;
   connection: PublicConnection;
   canEdit: boolean;
   ai?: Base44Ai | null;
+  /** The builder's own logo beside the title (newBuildersOn). */
+  logo?: boolean;
   onSaved?: () => void;
 }) {
   const W = builder.words.panel;
@@ -69,7 +72,7 @@ export function BuilderConnection({
   const live = canEdit && connection.status !== "revoked";
 
   return (
-    <Section title={W.title} description={W.lead} actions={<BetaTag />}>
+    <Section title={W.title} icon={logo ? <ConnectorTile id={builder.id} name={builder.label} icon={builder.icon} size="sm" /> : null} description={W.lead} actions={<BetaTag />}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
           <div className="flex items-center justify-between gap-2">

@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import type { Builder } from "@/lib/connect/builders";
 import { connectStatus } from "@/lib/connect/builders/status";
-import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
+import { BetaTag, ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { api, errorText, type PublicConnection } from "./api";
 import { BuilderStatus } from "./BuilderStatus";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
@@ -35,6 +35,7 @@ export function BuilderSteps({
   secret: first,
   guideUrl,
   aiOffered = false,
+  logo = false,
   onDone,
 }: {
   builder: Builder;
@@ -45,6 +46,8 @@ export function BuilderSteps({
   secret: string;
   guideUrl: string | null;
   aiOffered?: boolean;
+  /** The builder's own logo beside the title (newBuildersOn). */
+  logo?: boolean;
   onDone: () => void;
 }) {
   const W = builder.words.connect;
@@ -100,6 +103,7 @@ export function BuilderSteps({
     <div className="space-y-4">
       <div className="space-y-1">
         <p className="flex items-center gap-2 text-sm font-medium">
+          {logo ? <ConnectorTile id={builder.id} name={builder.label} icon={builder.icon} size="sm" /> : null}
           {builder.words.stepsTitle}
           <BetaTag />
         </p>

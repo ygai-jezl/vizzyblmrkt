@@ -71,6 +71,7 @@ import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { AutopilotRun, LearnedEntry, NextUpDoc } from "@/lib/types/autopilot";
 import type { UsageMeterDoc } from "@/lib/types/usageMeter";
 import type { LoopDayDoc } from "@/lib/types/loopDay";
+import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import type { LiveWatchDoc, LiveWatchSeen } from "@/lib/types/liveWatch";
 import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { ArticleReviewDoc, ArticleVersionsDoc, RefreshRecord } from "@/lib/types/articleRefresh";
@@ -755,6 +756,8 @@ export interface TenantRepositories {
   usageMeters: TenantCollection<UsageMeterDoc>;
   /** The learning loops' counts and pointers, no words and no person (src/lib/tenant/loops.ts). */
   loopDays: TenantCollection<LoopDayDoc>;
+  /** The weeks of the brand's one number (BRAND_RESULT_ENABLED): reads only, ./resultWeeks.ts writes them. */
+  resultWeeks: Pick<TenantCollection<ResultWeekDoc>, "find" | "getById" | "count">;
   /** Found live: when to look next and which addresses it checks (src/lib/content/blog/liveWatch.ts). */
   liveWatch: TenantCollection<LiveWatchDoc>;
   /** Found live: the brand's pages it already opened, hashed (src/lib/content/blog/liveWatch.ts). */
@@ -1019,6 +1022,8 @@ export function forTenant(
     usageMeters: new TenantCollection<UsageMeterDoc>(regionalDb, "usage_meters", t),
     // The learning loops' counts and pointers: no words and no person, beside the work they count.
     loopDays: new TenantCollection<LoopDayDoc>(regionalDb, "loop_days", t),
+    // The brand's one number each week, with what went out by its title: regional, beside that work.
+    resultWeeks: new TenantCollection<ResultWeekDoc>(regionalDb, "result_weeks", t),
     // Found live's working state about the brand's own site and articles: regional, beside them.
     liveWatch: new TenantCollection<LiveWatchDoc>(regionalDb, "live_watch", t),
     liveWatchSeen: new TenantCollection<LiveWatchSeen>(regionalDb, "live_watch_seen", t),

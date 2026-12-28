@@ -1,0 +1,303 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { UseDeps } from "@/lib/connectors/byUse";
+import { disconnect } from "@/lib/connectors/service";
+import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
+import { forTenant, readResultWeeks, resultWeekId, type TenantContext } from "@/lib/tenant";
+import { listAllTenants } from "@/lib/tenant/registry";
+import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { ResultPick } from "@/lib/types/brandResult";
+import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { seedBooking, seedPost, seedSignup } from "./testing/week";
+import { isResultTick, runResultWeeks, type ResultTickDeps } from "./tick";
+
+// The job that keeps each brand's week (BRAND_RESULT_ENABLED), for a made-up pottery studio and its
+// neighbours. The tool is a stand in, so no provider is called.
+
+/** The first of the job's own ticks at or after a moment. */
+function tickFrom(iso: string): Date {
+  let ms = Math.floor(Date.parse(iso) / 120_000) * 120_000;
+  while (!isResultTick(ms)) ms += 120_000;
+  return new Date(ms + 1_000);
+}
+const W46 = "2026-W46";
+const WEDNESDAY = tickFrom("2026-11-18T09:00:00.000Z");
+const at = "2026-10-05T09:00:00.000Z";
+const SIGNUPS: ResultPick = { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", at };
+const PAYMENTS: ResultPick = { number: { kind: "payments", connectionId: STRIPE_CONNECTION }, name: "Payments taken", source: "Stripe", at };
+const EVENT: ResultPick = { ...BOOKINGS, at };
+const later = (from: Date, hours: number) => tickFrom(new Date(from.getTime() + hours * 3_600_000).toISOString());
+const refused: UseDeps["live"] = async () => ({ ok: false, status: 502, error: "provider_unavailable" }) as never;
+
+let db: FakeFirestore;
+const run = (now: Date, over: ResultTickDeps = {}, leftMs = 60_000) =>
+  runResultWeeks({ deadlineMs: Date.now() + leftMs, startedMs: now.getTime() }, { db, now, catalog: stripeCatalog, live: stripeLive({ now }) as UseDeps["live"], listTenants: () => listAllTenants(db), ...over });
+const rows = async (ctx: TenantContext = KILN) => (await forTenant(ctx, db).resultWeeks.find()).sort((a, b) => a.week.localeCompare(b.week));
+const row = async (pick: ResultPick = SIGNUPS, week = W46, ctx: TenantContext = KILN) => (await readResultWeeks(ctx, pick.number, [week], db)).get(week);
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("LIFECYCLE_ENABLED", "true");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("when the job runs", () => {
+  beforeEach(() => seedKiln(db, { resultPick: SIGNUPS }));
+
+  it("does nothing with the switch off", async () => {
+    vi.stubEnv("BRAND_RESULT_ENABLED", "");
+    const list = vi.fn(async () => listAllTenants(db));
+    expect(await run(WEDNESDAY, { listTenants: list })).toEqual({ brands: 0, kept: 0, waiting: 0, failed: 0 });
+    expect(list).not.toHaveBeenCalled();
+    expect(await rows()).toEqual([]);
+  });
+
+  it("does nothing on the 14 ticks of 15 that aren't its own, judged by when the tick began", async () => {
+    // Offset 12: the lifecycle tick's own list of who runs when has nobody else there.
+    expect(Array.from({ length: 30 }, (_, i) => i).filter((i) => isResultTick(i * 120_000))).toEqual([12, 27]);
+    const list = vi.fn(async () => listAllTenants(db));
+    for (let i = 1; i < 15; i++) {
+      const other = new Date(WEDNESDAY.getTime() + i * 120_000);
+      expect(isResultTick(other.getTime())).toBe(false);
+      await run(other, { listTenants: list });
+    }
+    expect(list).not.toHaveBeenCalled();
+    // The journeys before it took two minutes: still this tick's turn.
+    await runResultWeeks({ deadlineMs: Date.now() + 60_000, startedMs: WEDNESDAY.getTime() }, { db, now: new Date(WEDNESDAY.getTime() + 120_000), listTenants: list });
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a week from the Wednesday after it, where the brand is", async () => {
+    await run(tickFrom("2026-11-17T22:50:00.000Z"));
+    expect((await rows()).map((r) => r.week)).toEqual(["2026-W45"]);
+    await run(tickFrom("2026-11-18T00:00:00.000Z"));
+    expect((await rows()).map((r) => r.week)).toEqual(["2026-W45", W46]);
+    // Wednesday comes later in New York.
+    seedKiln(db, { resultPick: SIGNUPS, timeZone: "America/New_York" }, "ten_other");
+    await run(tickFrom("2026-11-18T04:00:00.000Z"));
+    expect((await rows(OTHER)).map((r) => r.week)).toEqual(["2026-W45"]);
+  });
+});
+
+describe("a brand's week", () => {
+  it("is kept once, with what went out and what came from it, and never changes", async () => {
+    seedKiln(db, { resultPick: SIGNUPS });
+    seedPost(db, "A team day in clay");
+    seedSignup(db, "su_1", { utm: { content: db.raw("campaign_scheduled_posts", "A team day in clay")?.linkTag } });
+    seedSignup(db, "su_2");
+    expect(await run(WEDNESDAY)).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
+    const kept = await row();
+    expect(kept).toMatchObject({
+      tenantId: "ten_kiln",
+      week: W46,
+      from: "2026-11-09",
+      to: "2026-11-15",
+      timeZone: "Europe/London",
+      number: { kind: "signups" },
+      name: "Waitlist sign-ups",
+      source: "YouGrow",
+      state: "kept",
+      waits: 0,
+      retryAt: null,
+      value: 2,
+      missing: null,
+      traced: 1,
+      capped: false,
+      createdAt: WEDNESDAY.toISOString(),
+    });
+    expect(kept?.items).toMatchObject([{ kind: "linkedin", title: "A team day in clay", came: 1 }]);
+    // Somebody is removed since, and the job comes round again: the week stands as it was counted.
+    seedSignup(db, "su_2", { status: "deleted" });
+    expect(await run(later(WEDNESDAY, 1))).toEqual({ brands: 0, kept: 0, waiting: 0, failed: 0 });
+    expect(await rows()).toEqual([kept]);
+  });
+
+  it("says nothing of who signed up, who clicked or who chose the number", async () => {
+    seedKiln(db, { resultPick: { ...SIGNUPS, by: "usr_nia" } });
+    seedSignup(db, "su_marta", { email: "marta@example.com", name: "Marta" });
+    await run(WEDNESDAY);
+    expect(JSON.stringify(await rows())).not.toMatch(/marta|usr_nia|su_/i);
+  });
+
+  it("is its own brand's only", async () => {
+    seedKiln(db, { resultPick: SIGNUPS });
+    seedKiln(db, { resultPick: SIGNUPS }, "ten_other");
+    seedSignup(db, "su_1");
+    seedSignup(db, "su_2", { tenantId: "ten_other" });
+    seedSignup(db, "su_3", { tenantId: "ten_other" });
+    expect(await run(WEDNESDAY)).toMatchObject({ brands: 2, kept: 2 });
+    expect([(await row())?.value, (await row(SIGNUPS, W46, OTHER))?.value]).toEqual([1, 2]);
+  });
+
+  it("starts again for a new number, and leaves what the old one counted", async () => {
+    seedKiln(db, { resultPick: SIGNUPS });
+    seedApp(db);
+    seedSignup(db, "su_1");
+    seedBooking(db, "ev_1", "pu_1");
+    seedBooking(db, "ev_2", "pu_2");
+    await run(WEDNESDAY);
+    seedKiln(db, { resultPick: EVENT });
+    expect(await run(later(WEDNESDAY, 1))).toMatchObject({ brands: 1, kept: 1 });
+    expect([(await row(SIGNUPS))?.value, (await row(EVENT))?.value]).toEqual([1, 2]);
+    // Back to the first: its week is still there, and isn't counted again.
+    seedKiln(db, { resultPick: SIGNUPS });
+    expect(await run(later(WEDNESDAY, 2))).toMatchObject({ brands: 0 });
+  });
+
+  it("isn't counted for a brand that is stopped, or has picked nothing", async () => {
+    seedKiln(db, { resultPick: SIGNUPS, status: "suspended" });
+    seedKiln(db, {}, "ten_other");
+    expect(await run(WEDNESDAY)).toMatchObject({ brands: 0 });
+    expect(db.dump("result_weeks")).toEqual([]);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("says from which day it was counted, when the brand came part way through it", async () => {
+    seedKiln(db, { resultPick: SIGNUPS, createdAt: "2026-11-11T09:00:00.000Z" });
+    seedSignup(db, "su_1");
+    await run(WEDNESDAY);
+    expect(await row()).toMatchObject({ state: "kept", value: 1, countedFrom: "2026-11-11" });
+  });
+
+  it("leaves no row, and takes nobody's place, for brands that weren't here yet", async () => {
+    for (const id of ["ten_a", "ten_b", "ten_c"]) seedKiln(db, { resultPick: SIGNUPS, createdAt: "2026-11-17T09:00:00.000Z" }, id);
+    seedKiln(db, { resultPick: SIGNUPS });
+    expect(await run(WEDNESDAY)).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
+    expect(db.dump("result_weeks").map((r) => r.tenantId)).toEqual(["ten_kiln"]);
+  });
+});
+
+describe("a week whose tool can't be read", () => {
+  beforeEach(async () => {
+    seedKiln(db, { resultPick: PAYMENTS });
+    await seedStripe(KILN, db);
+  });
+
+  it("is the seven days added up when it can", async () => {
+    expect(await run(WEDNESDAY)).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
+    const kept = await row(PAYMENTS);
+    expect(kept).toMatchObject({ state: "kept", value: 700, currency: "GBP", traced: null });
+    expect(kept).not.toHaveProperty("toolZone");
+    // Elsewhere, Stripe's days aren't the brand's.
+    const theirs: ResultPick = { ...PAYMENTS, number: { kind: "payments", connectionId: "dcn_stripemonthsbbbbbbbb" } };
+    await seedStripe(OTHER, db, "dcn_stripemonthsbbbbbbbb");
+    seedKiln(db, { resultPick: theirs, timeZone: "America/New_York" }, "ten_other");
+    await run(later(WEDNESDAY, 24));
+    expect(await row(theirs, W46, OTHER)).toMatchObject({ value: 700, toolZone: "UTC" });
+  });
+
+  it("waits a day, twice, and is then kept with the tool named, never as a zero", async () => {
+    expect(await run(WEDNESDAY, { live: refused })).toEqual({ brands: 1, kept: 0, waiting: 1, failed: 0 });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 1, value: null, missing: { tool: "Stripe", why: "failed" }, retryAt: new Date(WEDNESDAY.getTime() + 24 * 3_600_000).toISOString() });
+    // Not looked at again before then.
+    expect(await run(later(WEDNESDAY, 23), { live: refused })).toMatchObject({ brands: 0 });
+    const thursday = later(WEDNESDAY, 24);
+    expect(await run(thursday, { live: refused })).toMatchObject({ waiting: 1 });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 2 });
+    const friday = later(thursday, 24);
+    expect(await run(friday, { live: refused })).toMatchObject({ kept: 1, waiting: 0 });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "kept", waits: 2, value: null, retryAt: null, missing: { tool: "Stripe", why: "failed", href: expect.stringContaining(STRIPE_CONNECTION) } });
+    // The tool is back a week later: what was kept stands.
+    expect(await run(later(friday, 24))).toMatchObject({ brands: 0 });
+  });
+
+  it("is counted on the day the tool is back", async () => {
+    await run(WEDNESDAY, { live: refused });
+    expect(await run(later(WEDNESDAY, 24))).toMatchObject({ kept: 1 });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "kept", value: 700, missing: null, retryAt: null, createdAt: WEDNESDAY.toISOString() });
+  });
+
+  it("doesn't wait for what waiting won't change", async () => {
+    await run(WEDNESDAY, { live: stripeLive({ now: WEDNESDAY, currency: "" }) as UseDeps["live"] });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "kept", waits: 0, value: null, missing: { why: "currency" } });
+    seedKiln(db, { resultPick: { ...PAYMENTS, number: { kind: "payments", connectionId: "dcn_neverthere" } } });
+    await run(later(WEDNESDAY, 1));
+    expect(await row({ ...PAYMENTS, number: { kind: "payments", connectionId: "dcn_neverthere" } })).toMatchObject({ state: "kept", waits: 0, missing: { why: "gone" } });
+  });
+
+  it("is only started with time left for the tool's slowest answer", async () => {
+    seedKiln(db, { resultPick: SIGNUPS }, "ten_other");
+    expect(await run(WEDNESDAY, {}, 12_000)).toMatchObject({ brands: 1, kept: 1 });
+    expect([await row(PAYMENTS), (await row(SIGNUPS, W46, OTHER))?.state]).toEqual([undefined, "kept"]);
+  });
+
+  it("goes with the tool, when somebody disconnects it while it is being read", async () => {
+    const live: UseDeps["live"] = async (...args) => {
+      const gone = await disconnect(KILN, { kind: "human", uid: "usr_nia", role: "admin" }, STRIPE_CONNECTION, { db, now: WEDNESDAY, limit: async () => false, log: () => {} });
+      expect(gone.ok).toBe(true);
+      return stripeLive({ now: WEDNESDAY })(...(args as unknown as Parameters<ReturnType<typeof stripeLive>>)) as never;
+    };
+    await run(WEDNESDAY, { live });
+    expect(await rows()).toEqual([]);
+    // The next look says the tool is gone.
+    await run(later(WEDNESDAY, 1));
+    expect(await row(PAYMENTS)).toMatchObject({ state: "kept", value: null, missing: { tool: "Stripe", why: "gone", since: WEDNESDAY.toISOString() } });
+  });
+});
+
+describe("a look that fails on YouGrow's side", () => {
+  it("waits an hour, holds nothing against anybody, and doesn't stop the next brand", async () => {
+    seedKiln(db, { resultPick: SIGNUPS });
+    seedKiln(db, { resultPick: SIGNUPS }, "ten_other");
+    const broken = failingFirestore(db, { collections: ["signups"], tenants: ["ten_kiln"] });
+    expect(await run(WEDNESDAY, { db: broken })).toEqual({ brands: 2, kept: 1, waiting: 0, failed: 1 });
+    expect(await row()).toMatchObject({ state: "waiting", waits: 0, value: null, missing: null, items: [], retryAt: new Date(WEDNESDAY.getTime() + 3_600_000).toISOString() });
+    expect((await row(SIGNUPS, W46, OTHER))?.state).toBe("kept");
+    expect(await run(tickFrom(new Date(WEDNESDAY.getTime() + 25 * 60_000).toISOString()))).toMatchObject({ brands: 0 });
+    expect(await run(later(WEDNESDAY, 1))).toMatchObject({ kept: 1 });
+    expect(await row()).toMatchObject({ state: "kept", value: 0 });
+  });
+
+  it("keeps how long a tool has been waited for", async () => {
+    seedKiln(db, { resultPick: PAYMENTS });
+    await seedStripe(KILN, db);
+    await run(WEDNESDAY, { live: refused });
+    const thursday = later(WEDNESDAY, 24);
+    // YouGrow's own limit on how often it asks: nothing is wrong with the tool.
+    expect(await run(thursday, { live: async () => ({ ok: false, status: 429, error: "busy" }) as never })).toMatchObject({ failed: 1 });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 1, missing: { tool: "Stripe", why: "failed" }, retryAt: new Date(thursday.getTime() + 3_600_000).toISOString() });
+  });
+
+  it("leaves a brand whose own weeks can't be read for the next run", async () => {
+    seedKiln(db, { resultPick: SIGNUPS });
+    seedKiln(db, { resultPick: SIGNUPS }, "ten_other");
+    const broken = failingDocReads(db, "result_weeks", [resultWeekId("ten_kiln", W46, SIGNUPS.number)]);
+    expect(await run(WEDNESDAY, { db: broken })).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
+    expect(await row()).toBeUndefined();
+  });
+});
+
+describe("whose turn it is", () => {
+  it("is three brands a run, those never looked at first and then the longest waiting", async () => {
+    const ids = ["ten_a", "ten_b", "ten_c", "ten_d", "ten_e"];
+    for (const id of ids) seedKiln(db, { resultPick: SIGNUPS }, id);
+    // Two have waited before: the one due longest ago comes first of them.
+    const broken = failingFirestore(db, { collections: ["signups"], tenants: ["ten_a"] });
+    await run(WEDNESDAY, { db: broken, listTenants: async () => (await listAllTenants(db)).filter((t) => t.id === "ten_a") });
+    const next = later(WEDNESDAY, 0.6);
+    await run(next, { db: failingFirestore(db, { collections: ["signups"], tenants: ["ten_b"] }), listTenants: async () => (await listAllTenants(db)).filter((t) => t.id === "ten_b") });
+    const due = later(next, 1);
+    expect(await run(due)).toEqual({ brands: 3, kept: 3, waiting: 0, failed: 0 });
+    const kept = () => db.dump("result_weeks").filter((r) => r.state === "kept").map((r) => r.tenantId).sort();
+    expect(kept()).toEqual(["ten_c", "ten_d", "ten_e"]);
+    // One place left over for each in turn.
+    seedKiln(db, { resultPick: SIGNUPS }, "ten_f");
+    seedKiln(db, { resultPick: SIGNUPS }, "ten_g");
+    await run(later(due, 0.5));
+    expect(kept()).toEqual(["ten_a", "ten_c", "ten_d", "ten_e", "ten_f", "ten_g"]);
+    await run(later(due, 1));
+    expect(kept()).toEqual(["ten_a", "ten_b", "ten_c", "ten_d", "ten_e", "ten_f", "ten_g"]);
+  });
+
+  it("ends when the run's time does", async () => {
+    for (const id of ["ten_a", "ten_b"]) seedKiln(db, { resultPick: SIGNUPS }, id);
+    expect(await run(WEDNESDAY, {}, 4_000)).toEqual({ brands: 0, kept: 0, waiting: 0, failed: 0 });
+    expect(db.dump("result_weeks")).toEqual([]);
+  });
+});

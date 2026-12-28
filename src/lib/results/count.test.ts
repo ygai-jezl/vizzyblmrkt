@@ -156,6 +156,18 @@ describe("payments in a week", () => {
     expect(await count({ live: pence })).toEqual({ state: "counted", value: 0.7, currency: "GBP" });
   });
 
+  it("say whose days they are, when the tool's start at other moments than the brand's", async () => {
+    // London is on UTC in December and an hour ahead in July; New York never is.
+    expect(await count()).not.toHaveProperty("toolZone");
+    const now = new Date("2027-07-14T09:00:00.000Z");
+    const summer = deps({ now, live: stripeLive({ now }) as UseDeps["live"] });
+    expect(await countWeek(KILN, BRAND, PAYMENTS, weekOf("2027-W27", "Europe/London"), summer)).toEqual({ state: "counted", value: 700, currency: "GBP", toolZone: "UTC" });
+    expect(await countWeek(KILN, BRAND, PAYMENTS, weekOf("2026-W50", "America/New_York"), deps())).toMatchObject({ value: 700, toolZone: "UTC" });
+    // A tool that doesn't say whose days they are is never spoken for.
+    const unnamed = deps({ live: answer((a) => ({ period: { ...a.period, timeZone: null } })) });
+    expect(await countWeek(KILN, BRAND, PAYMENTS, weekOf("2026-W50", "America/New_York"), unnamed)).toEqual({ state: "counted", value: 700, currency: "GBP" });
+  });
+
   it("are a real nothing when Stripe says every day was nothing", async () => {
     expect(await count({ live: stripeLive({ now: NOW, first: "2027-01-01" }) as UseDeps["live"] })).toEqual({ state: "counted", value: 0, currency: "GBP" });
   });

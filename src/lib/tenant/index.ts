@@ -245,6 +245,9 @@ export {
   trimOutcomes,
 } from "./nextActionCards";
 export type { ClaimResult, CommitResult, NextActionWrite, OutcomeInput, OutcomeError, OutcomeResult } from "./nextActionCards";
+// The weeks of a brand's one number: their only writer.
+export { eraseResultWeeks, readResultWeeks, resultWeekId, writeResultWeek } from "./resultWeeks";
+export type { ResultWeekWrite } from "./resultWeeks";
 // Translations: the brand's mark and daily call count, each in a transaction (the records through forTenant).
 export { markTranslationsQueued, clearTranslationsQueued, takeTranslationCall } from "./translations";
 export { takeVoiceInsightCall } from "./voiceInsights";

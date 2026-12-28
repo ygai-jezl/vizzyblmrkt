@@ -2,7 +2,7 @@ import { readByUse, type UseDeps, type UseRead } from "@/lib/connectors/byUse";
 import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import { feedsPlanning } from "@/lib/connectors/grants";
 import { LIVE_LIMITS } from "@/lib/connectors/manifest";
-import { addDays, todayIn } from "@/lib/connectors/period";
+import { addDays, isTimeZone, todayIn } from "@/lib/connectors/period";
 import { countSignupWindows, liveProductConnections } from "@/lib/insights/overview";
 import { connectionHref } from "@/lib/metrics/outcomes";
 import { forTenant } from "@/lib/tenant";
@@ -10,7 +10,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { productEventCount } from "@/lib/work/counted";
 import { PAYMENTS_SOURCE, type OptionDeps } from "./options";
-import type { ResultWeek } from "./week";
+import { weekOf, type ResultWeek } from "./week";
 
 /**
  * A brand's one number in one week (BRAND_RESULT_ENABLED), as somebody could count it by hand:
@@ -50,8 +50,11 @@ export interface WeekMissing {
 }
 
 export type WeekCount =
-  /** `currency` for money. `countedFrom`: the day counting could start, when that is part way through the week. */
-  | { state: "counted"; value: number; currency?: string; countedFrom?: string }
+  /**
+   * `currency` for money. `countedFrom`: the day counting could start, when that is part way through the
+   * week. `toolZone`: the time zone of the tool's days, when they start at other moments than the brand's.
+   */
+  | { state: "counted"; value: number; currency?: string; countedFrom?: string; toolZone?: string }
   | { state: "missing"; missing: WeekMissing }
   /** The brand, or the product, was only here after the week: there is nothing to say of it. */
   | { state: "before" };
@@ -115,6 +118,13 @@ function addedUp(read: UseRead, week: ResultWeek): { value: number; currency: st
   return { value: Math.round([...amounts.values()].reduce((a, b) => a + b, 0) * 1000) / 1000, currency };
 }
 
+/** The time zone of a tool's days, when its week starts or ends at another moment than the brand's. */
+function otherDays(zone: string | null, week: ResultWeek): { toolZone?: string } {
+  if (!isTimeZone(zone)) return {};
+  const theirs = weekOf(week.week, zone);
+  return theirs.start === week.start && theirs.end === week.end ? {} : { toolZone: zone };
+}
+
 async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
   const connections = forTenant(ctx, deps.db).dataConnections;
   const missing = (why: MissingWhy, since: string | null, href = connectionHref(connectionId)): WeekCount => ({ state: "missing", missing: { tool: pick.source, why, since, href } });
@@ -136,7 +146,8 @@ async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: st
     return missing("failed", failed ? ((await connections.getById(connectionId))?.health.since ?? null) : null);
   }
   const total = addedUp(read, week);
-  return typeof total === "string" ? missing(total, null) : { state: "counted", ...total };
+  if (typeof total === "string") return missing(total, null);
+  return { state: "counted", ...total, ...otherDays(read.period?.timeZone ?? null, week) };
 }
 
 /** The brand's number in one week. Throws when our own records couldn't be read. */

@@ -93,6 +93,14 @@ describe("pinOriginal", () => {
     expect(doc).toMatchObject({ regenerations: 1, original: { body: "Second.", by: "person", userId: "uid_1" } });
   });
 
+  it("names the skills a draft followed by id and version, and nothing when it followed none", async () => {
+    const db = new FakeFirestore();
+    const args = { plan: { id: PLAN, workspaceId: WS }, node: hub, body: ARTICLE };
+    const skill = { skillId: "bs_1", version: 3 };
+    expect((await pinOriginal(person, { ...args, madeBy: { ...made, skills: [{ ...skill, name: "Restock post" } as typeof skill] } }, deps(db)))!.original.skills).toEqual([skill]);
+    expect((await pinOriginal(person, { ...args, body: "Again.", madeBy: { ...made, skills: [] } }, deps(db)))!.original).not.toHaveProperty("skills");
+  });
+
   it("records an id the prompt registry doesn't know, with no version", () => {
     expect(stampOf({ purpose: "content_write", promptId: "no.such.prompt", sources: [] })).toMatchObject({ promptVersion: 0, templateHash: "" });
     expect(stampOf(undefined)).toBeNull();

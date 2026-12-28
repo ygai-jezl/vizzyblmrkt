@@ -47,6 +47,9 @@ export const BRAND_SKILL_JOB_LABEL: Record<BrandSkillJob, string> = {
   planning: "Planning",
 };
 
+/** The jobs whose writers follow a brand's skills (BRAND_SKILLS_WRITERS_ENABLED), and what each writer is called. */
+export const BRAND_SKILL_WRITERS: Partial<Record<BrandSkillJob, string>> = { articles: "article", posts: "post", newsletters: "newsletter", emails: "email" };
+
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const unixLines = (s: string) => s.replace(/\r\n?/g, "\n").trim();
 
@@ -188,7 +191,7 @@ export const PieceSkillsSchema = z.object({
   /** A second skill that fits too, left out because both together were too long. */
   leftOut: z.object({ skillId: SkillId, name: z.string().max(200) }).nullable().default(null),
   /** Files a used skill's instructions name that the writer did without. */
-  files: z.array(z.object({ path: z.string().max(300), why: z.enum(["too_long", "unread"]) })).max(20).default([]),
+  files: z.array(z.object({ skillId: SkillId, path: z.string().max(300), why: z.enum(["too_long", "unread"]) })).max(20).default([]),
   /** The skills couldn't be checked, so the words were written without them. */
   unread: z.boolean().default(false),
   /** What the pick was made from: the brief and the skills that were on. The same again reuses it. */

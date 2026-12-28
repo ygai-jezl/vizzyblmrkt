@@ -3,6 +3,7 @@ import { EmailLayoutSchema, MAX_EMAIL_BLOCKS } from "@/lib/types/emailLayout";
 import { ChartSchema, FormatInputsSchema, ImageFormatIdSchema } from "@/lib/types/imageStyle";
 import { MadeSchema } from "@/lib/types/loopStamp";
 import type { ArticleFormat } from "@/lib/types/competitor";
+import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 
 /**
  * A ContentPlan — the "Create" pillar's saved, recallable workflow. An operator
@@ -1015,6 +1016,10 @@ export const ContentNodeSchema = z.object({
    *  task 57), so the next issue starts from the ones saved after. Server-owned: written only by
    *  fillPlanNode; a canvas Save keeps the stored value. */
   clippingsReadAt: z.string().max(40).optional(),
+  /** The brand's skills its words were written with, and the ones someone said aren't for it
+   *  (BRAND_SKILLS_WRITERS_ENABLED, Work task 86). Server-owned: written only by fillPlanNode and
+   *  setNotForPiece; a canvas Save keeps the stored value. */
+  skills: PieceSkillsSchema.nullable().optional().catch(undefined),
   // ── Email-sequence fields (only on `email`/`wait`/`condition` nodes; null/[]
   //    elsewhere so hub-and-spoke plans are unaffected). ──
   /** Email node — the subject line (email nodes only). */

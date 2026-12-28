@@ -150,8 +150,33 @@ describe("words that aren't figures", () => {
   });
 });
 
+describe("that there is no news", () => {
+  it("is refused, as it gives an investor no reason to read on", () => {
+    all(
+      [
+        "I have no new updates, so this is just a short follow-up.",
+        "With no new updates to report, this is simply a follow-up.",
+        "No news since then.",
+        "I don't have any news yet.",
+        "I don\u2019t have an update.",
+        "There's nothing new to report.",
+        "Not much has changed.",
+        "Nothing to add on my side.",
+        "Nothing new since then.",
+        "Little has changed since December.",
+      ],
+      "nothing_new",
+    );
+  });
+
+  it("leaves a plain follow-up, real news and what the brand does alone", () => {
+    all(["I'm following up on my note of 1 December.", "One new thing: two shops joined.", "Shops run it with no new staff.", "Nothing gets lost between seasons.", "It takes little time to set up.", "There is no need to update spreadsheets.", "It keeps stock right without manual updates.", "There is nothing new to install.", "Nurseries buy little new stock in winter.", "Happy to share news as it comes."], null);
+    expect(problem("No news on the pilot yet, and two shops joined.", "No news on the pilot yet")).toBeNull();
+  });
+});
+
 it("reads a long hostile message quickly", () => {
   const started = performance.now();
-  for (const bit of ["your ", "you really ", "thanks so ", "we're raising ", "a b c ", "our last ", "1 to "]) problem(bit.repeat(Math.ceil(4000 / bit.length)));
+  for (const bit of ["your ", "you really ", "thanks so ", "we're raising ", "a b c ", "our last ", "1 to ", "no a ", "nothing a "]) problem(bit.repeat(Math.ceil(4000 / bit.length)));
   expect(performance.now() - started).toBeLessThan(3000);
 });

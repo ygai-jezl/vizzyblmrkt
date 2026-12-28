@@ -9,7 +9,7 @@ import { BRAND_FIGURE_LIMITS, type BrandFigure, type FigureArticle } from "@/lib
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { isBrandFiguresEnabled } from "./flags";
 import { figureKey, isInDate, listFigures, usableUntil, type FigureDeps } from "./store";
-import { countedLine, defaultWords, figureLine, figureNumber, ownDataNote, periodWords } from "./words";
+import { countedLine, defaultWords, exampleSentence, figureLine, figureNumber, ownDataNote, periodWords } from "./words";
 
 /**
  * What a product's What we can say tab lists: the figures the brand approved, then the ones waiting
@@ -55,7 +55,11 @@ export interface FigureOffer {
 
 export interface ApprovedRow {
   id: string;
+  kind: TotalAsk["kind"];
+  value: number;
   line: string;
+  /** How an article could state it, whole, in the brand's language. */
+  example: string;
   counted: string;
   words: string;
   period: string;
@@ -222,7 +226,10 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
     const isNewer = fresh && (f.kind === "signed_up" || f.kind === "active" ? fresh.period.to.slice(0, 7) > f.period.to.slice(0, 7) : fresh.period.to > f.period.to);
     return {
       id: f.id,
+      kind: f.kind,
+      value: f.value,
       line: figureLine(f, f.words),
+      example: exampleSentence(f, { words: f.words, ...brand }),
       counted: countedLine(f),
       words: f.words,
       period: periodWords(f.period),

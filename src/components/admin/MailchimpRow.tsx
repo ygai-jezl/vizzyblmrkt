@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { MailchimpAudience } from "@/lib/mailchimp/client";
 import type { MailchimpConnectionView } from "@/lib/mailchimp/connection";
 import { MAILCHIMP_WORDS as W, mailchimpConnectError, mailchimpLines, type MailchimpTone } from "@/lib/mailchimp/connectWords";
@@ -20,17 +20,14 @@ const DANGER = "rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-70
 const FIELD = "w-full rounded-md border border-neutral-300 bg-transparent px-3 py-1.5 text-sm dark:border-neutral-700";
 
 /** What the row says about the connection: no hooks, so tests and the row draw the same lines. */
-export function MailchimpStatus({ view, canEdit }: { view: MailchimpConnectionView; canEdit: boolean }) {
-  const lines = mailchimpLines(view);
-  const broken = view.connected && view.check !== "ok" && view.check !== "unreadable";
+export function MailchimpStatus({ view }: { view: MailchimpConnectionView }) {
   return (
-    <div className="space-y-1 text-xs">
-      {lines.map((l) => (
+    <div className="space-y-1 text-xs" role="status">
+      {mailchimpLines(view).map((l) => (
         <p key={l.text} className={TONE[l.tone]}>
           {l.text}
         </p>
       ))}
-      {broken && !canEdit ? <p className={TONE.warn}>{W.askAdmin}</p> : null}
     </div>
   );
 }
@@ -50,7 +47,8 @@ export function MailchimpRow({ canEdit, mark }: { canEdit: boolean; mark: React.
   const load = useCallback(async () => {
     const res = await fetch(STATUS_URL).catch(() => null);
     const body = res?.ok ? ((await res.json().catch(() => null)) as MailchimpConnectionView | null) : null;
-    if (body) setView(body);
+    // Never the old lines after a change the page couldn't read back.
+    setView(body);
     setFailed(!body);
   }, []);
 
@@ -85,7 +83,7 @@ export function MailchimpRow({ canEdit, mark }: { canEdit: boolean; mark: React.
             {W.name}
           </div>
           {view ? (
-            <MailchimpStatus view={view} canEdit={canEdit} />
+            <MailchimpStatus view={view} />
           ) : (
             <p className={`text-xs ${failed ? TONE.warn : "text-neutral-400"}`}>{failed ? W.loadFailed : W.loading}</p>
           )}
@@ -119,7 +117,7 @@ export function MailchimpRow({ canEdit, mark }: { canEdit: boolean; mark: React.
       {canEdit && view?.configured && open ? (
         <MailchimpForm
           keepsKey={view.connected && view.check !== "key_locked" && view.check !== "key_refused"}
-          current={view.audience?.id ?? null}
+          current={view.audienceId}
           onCancel={() => setOpen(false)}
           onSaved={async () => {
             setError(null);
@@ -135,13 +133,15 @@ export function MailchimpRow({ canEdit, mark }: { canEdit: boolean; mark: React.
 const put = (body: Record<string, string>): RequestInit => ({ method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 async function codeOf(res: Response | null): Promise<string | null> {
-  const body = (await res?.json().catch(() => null)) as { error?: string } | null;
+  if (!res) return "no_reply";
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
   return body?.error ?? null;
 }
 
 /**
  * Paste a key, find its audiences, pick one. `keepsKey`: a key that works is saved, so it may stay
- * empty. `current`: the audience in use, picked first when the key can see it.
+ * empty. `current`: the audience in use, already picked when the key can see it. Otherwise nothing is
+ * picked for them, unless there is only one: the newsletter goes to whoever is in it.
  */
 export function MailchimpForm({ keepsKey, current, onCancel, onSaved }: { keepsKey: boolean; current: string | null; onCancel: () => void; onSaved: () => Promise<void> }) {
   const ids = useId();
@@ -151,6 +151,10 @@ export function MailchimpForm({ keepsKey, current, onCancel, onSaved }: { keepsK
   const [busy, setBusy] = useState<"find" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const key = apiKey.trim();
+  const keyBox = useRef<HTMLInputElement>(null);
+
+  // The button that opened the form is gone, so the keyboard carries on from here.
+  useEffect(() => keyBox.current?.focus(), []);
 
   async function find() {
     setBusy("find");
@@ -165,7 +169,8 @@ export function MailchimpForm({ keepsKey, current, onCancel, onSaved }: { keepsK
         return;
       }
       setFound(body);
-      setAudienceId((body.audiences.find((a) => a.id === current) ?? body.audiences[0])?.id ?? "");
+      const known = body.audiences.find((a) => a.id === current) ?? (!current && body.audiences.length === 1 ? body.audiences[0] : null);
+      setAudienceId(known?.id ?? "");
       if (!body.audiences.length) setError(W.noAudiences);
     } finally {
       setBusy(null);
@@ -193,7 +198,8 @@ export function MailchimpForm({ keepsKey, current, onCancel, onSaved }: { keepsK
   function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (picking) save();
+    if (picking && audienceId) save();
+    else if (picking) return;
     else if (key || keepsKey) find();
   }
 
@@ -210,6 +216,7 @@ export function MailchimpForm({ keepsKey, current, onCancel, onSaved }: { keepsK
         </label>
         <input
           id={`${ids}key`}
+          ref={keyBox}
           type="password"
           autoComplete="off"
           data-1p-ignore=""
@@ -235,14 +242,16 @@ export function MailchimpForm({ keepsKey, current, onCancel, onSaved }: { keepsK
             {W.pickLabel}
           </label>
           <select id={`${ids}audience`} className={FIELD} value={audienceId} disabled={busy !== null} onChange={(e) => setAudienceId(e.target.value)}>
+            {audienceId ? null : <option value="">{W.pick}</option>}
             {found.audiences.map((a) => (
               <option key={a.id} value={a.id}>
                 {W.option(a)}
               </option>
             ))}
           </select>
+          {current && !found.audiences.some((a) => a.id === current) ? <p className="text-xs text-amber-700 dark:text-amber-400">{W.notSeen}</p> : null}
           <p className="text-xs text-neutral-500">
-            {W.pickHelp} {W.whoJoins}
+            {W.pickHelp} {W.whoJoins} {current && audienceId && audienceId !== current ? W.leaves : null}
           </p>
         </div>
       ) : null}
@@ -252,7 +261,7 @@ export function MailchimpForm({ keepsKey, current, onCancel, onSaved }: { keepsK
         </p>
       ) : null}
       <div className="flex gap-2">
-        <button type="submit" className={PRIMARY} disabled={busy !== null || (!picking && !key && !keepsKey)}>
+        <button type="submit" className={PRIMARY} disabled={busy !== null || (picking ? !audienceId : !key && !keepsKey)}>
           {picking ? (busy === "save" ? W.saving : W.save) : busy === "find" ? W.finding : W.find}
         </button>
         <button type="button" className={PLAIN} disabled={busy !== null} onClick={onCancel}>

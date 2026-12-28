@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailchimpConnectionView } from "@/lib/mailchimp/connection";
-import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS as W, mailchimpConnectError } from "@/lib/mailchimp/connectWords";
+import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_FIX_BY_RUNNER, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS as W, mailchimpConnectError } from "@/lib/mailchimp/connectWords";
 import { MailchimpRow } from "./MailchimpRow";
 
 /** The Mailchimp row, clicked through: connect, change, disconnect, and what each refusal says. */
@@ -12,17 +12,24 @@ import { MailchimpRow } from "./MailchimpRow";
 const KEY = "made-up-test-key-us21";
 const BIKES = { id: "bikes", name: "Bike shop news", people: 1204 };
 const VIP = { id: "vip", name: "VIP riders", people: 1 };
-const NONE: MailchimpConnectionView = { configured: true, connected: false, check: null, audience: null, unsubscribes: null, shared: false };
-const ON: MailchimpConnectionView = { ...NONE, connected: true, check: "ok", audience: BIKES, unsubscribes: "on" };
+const NONE: MailchimpConnectionView = { configured: true, connected: false, check: null, audience: null, audienceId: null, unsubscribes: null, shared: false };
+const ON: MailchimpConnectionView = { ...NONE, connected: true, check: "ok", audience: BIKES, audienceId: "bikes", unsubscribes: "on" };
 
 let root: Root;
 let host: HTMLDivElement;
 let view: MailchimpConnectionView | null;
-let answers: Record<string, { status: number; body: unknown; then?: () => void }>;
+let answers: Record<string, { status: number; body: unknown; then?: (sent: { audienceId?: string }) => void }>;
+let lost: boolean;
 let sent: Array<{ call: string; body: unknown }>;
 
 const text = () => host.textContent ?? "";
 const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label) ?? null;
+const pick = async (id: string) =>
+  act(async () => {
+    const select = host.querySelector("select")!;
+    select.value = id;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 const click = async (label: string) => act(async () => button(label)!.click());
 const keyBox = () => host.querySelector<HTMLInputElement>("input[type=password]");
 async function type(value: string) {
@@ -41,9 +48,10 @@ beforeEach(() => {
   root = createRoot(host);
   view = NONE;
   sent = [];
+  lost = false;
   answers = {
     POST: { status: 200, body: { audiences: [VIP, BIKES], serverPrefix: "us21" } },
-    PUT: { status: 200, body: { ok: true, unsubscribes: "on" }, then: () => (view = ON) },
+    PUT: { status: 200, body: { ok: true, unsubscribes: "on" }, then: (b) => (view = { ...ON, audience: [BIKES, VIP].find((a) => a.id === (b.audienceId ?? "bikes"))!, audienceId: b.audienceId ?? "bikes" }) },
     DELETE: { status: 200, body: { ok: true }, then: () => (view = NONE) },
   };
   vi.stubGlobal(
@@ -53,7 +61,8 @@ beforeEach(() => {
       if (method === "GET") return view ? Response.json(view) : Response.json({ error: "unauthorized" }, { status: 401 });
       sent.push({ call: `${method} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const a = answers[method]!;
-      if (a.status === 200) a.then?.();
+      if (a.status === 200) a.then?.((sent.at(-1)!.body ?? {}) as { audienceId?: string });
+      if (lost) throw new Error("no reply");
       return Response.json(a.body, { status: a.status });
     }),
   );
@@ -71,16 +80,21 @@ describe("connecting", () => {
     expect(text()).toContain(W.notConnected);
     await click(W.connect);
     expect(button(W.find)!.disabled).toBe(true);
+    expect(document.activeElement).toBe(keyBox());
     await type(` ${KEY} `);
     await click(W.find);
-    expect([...host.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["VIP riders (1 person)", "Bike shop news (1,204 people)"]);
+    expect([...host.querySelectorAll("option")].map((o) => o.textContent)).toEqual([W.pick, "VIP riders (1 person)", "Bike shop news (1,204 people)"]);
     expect(text()).toContain(W.whoJoins);
+    // Several audiences: nothing is picked for them.
+    expect(button(W.save)!.disabled).toBe(true);
+    await pick("vip");
+    expect(text()).not.toContain(W.leaves);
     await click(W.save);
     expect(sent).toEqual([
       { call: "POST /api/admin/settings/mailchimp/connection", body: { apiKey: KEY } },
       { call: "PUT /api/admin/settings/mailchimp", body: { apiKey: KEY, audienceId: "vip", serverPrefix: "us21" } },
     ]);
-    expect(text()).toContain("Connected to Bike shop news, 1,204 people.");
+    expect(text()).toContain("Connected to VIP riders, 1 person.");
     expect(keyBox()).toBeNull();
     expect(host.innerHTML).not.toContain(KEY);
   });
@@ -119,6 +133,39 @@ describe("a connected account", () => {
     expect(sent.map((s) => s.body)).toEqual([{}, { audienceId: "bikes", serverPrefix: "us21" }]);
   });
 
+  it("warns what leaving an audience means before it is changed", async () => {
+    view = ON;
+    await mount();
+    await click(W.change);
+    await click(W.find);
+    expect(text()).not.toContain(W.leaves);
+    await pick("vip");
+    expect(text()).toContain(W.leaves);
+  });
+
+  it("renewing an expired key keeps the audience in use picked, and picks no other when the key can't see it", async () => {
+    view = { ...ON, check: "key_refused", audience: null, unsubscribes: null };
+    await mount();
+    await click(W.change);
+    await type(KEY);
+    await click(W.find);
+    expect(host.querySelector("select")!.value).toBe("bikes");
+    answers.POST = { status: 200, body: { audiences: [VIP], serverPrefix: "us21" } };
+    await type("made-up-newer-key-us9");
+    await click(W.find);
+    expect(host.querySelector("select")!.value).toBe("");
+    expect(text()).toContain(W.notSeen);
+    expect(button(W.save)!.disabled).toBe(true);
+  });
+
+  it("never points at a button that isn't there when a new key couldn't be kept safe", async () => {
+    view = { ...ON, configured: false, check: "key_locked", audience: null, unsubscribes: null };
+    await mount();
+    expect(button(W.change)).toBeNull();
+    expect(text()).toContain(MAILCHIMP_FIX_BY_RUNNER);
+    expect(text()).not.toContain("presses Change");
+  });
+
   it("needs a new key when Mailchimp no longer takes the old one", async () => {
     view = { ...ON, check: "key_refused", audience: null, unsubscribes: null };
     await mount();
@@ -154,6 +201,21 @@ describe("a connected account", () => {
     expect(sent).toEqual([{ call: "PUT /api/admin/settings/mailchimp", body: {} }]);
     expect(text()).toContain(W.hears);
     expect(button(W.tryAgain)).toBeNull();
+  });
+
+  it("doesn't claim nothing was saved when YouGrow's reply was lost, nor show the old lines when it can't read them back", async () => {
+    view = ON;
+    await mount();
+    await click(W.change);
+    await click(W.find);
+    lost = true;
+    await click(W.save);
+    expect(host.querySelector("[role=alert]")!.textContent).toBe(mailchimpConnectError("no_reply"));
+    lost = false;
+    answers.PUT = { status: 200, body: { ok: true }, then: () => (view = null) };
+    await click(W.save);
+    expect(text()).toContain(W.loadFailed);
+    expect(text()).not.toContain("Connected to");
   });
 });
 

@@ -119,7 +119,7 @@ const LABELS: Record<string, string> = {
  * disconnect or choose repositories; members see what's connected, read only.
  * `mailchimp`: the brand's own Mailchimp account too (MAILCHIMP_CONNECT_ENABLED, from the page).
  */
-export function ConnectionsPanel({ mailchimp = false }: { mailchimp?: boolean } = {}) {
+export function ConnectionsPanel({ mailchimp = false }: { mailchimp?: boolean }) {
   const sp = useSearchParams();
   const [providers, setProviders] = useState<Record<string, ProviderStatus> | null>(null);
   // From the status API: false until it says this person is an admin.

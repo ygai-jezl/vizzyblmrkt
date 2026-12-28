@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { mailchimpConfigCode } from "./connectable";
-import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS, mailchimpConnectError } from "./connectWords";
+import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_FIX_BY_RUNNER, MAILCHIMP_FIX_WORDS, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS, mailchimpConnectError } from "./connectWords";
+import { MAILCHIMP_CONNECT_ON } from "./testing/connectOn";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -15,6 +16,8 @@ const CODES = [
   "audience_in_use",
   "audience_reserved",
   "mailchimp_unreachable",
+  "settings_changed",
+  "no_reply",
   "mailchimp_key_sealing_unconfigured",
   "mailchimp_connect_disabled",
   "forbidden",
@@ -31,6 +34,8 @@ describe("the Mailchimp row's words", () => {
       w.confirmDisconnect(true),
       w.confirmDisconnect(false),
       ...Object.values(MAILCHIMP_CHECK_WORDS),
+      ...Object.values(MAILCHIMP_FIX_WORDS),
+      MAILCHIMP_FIX_BY_RUNNER,
       ...Object.values(MAILCHIMP_UNSUBSCRIBE_WORDS),
       ...CODES.map(mailchimpConnectError),
       mailchimpConnectError(null),
@@ -51,16 +56,15 @@ describe("the Mailchimp row's words", () => {
 
 describe("why a newsletter can't send for want of Mailchimp", () => {
   it("says to connect it only where the brand can", () => {
-    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
-    vi.stubEnv("MAILCHIMP_KEY_SEALED_ENABLED", "true");
-    vi.stubEnv("MAILCHIMP_KEY_ENC_KEY", Buffer.alloc(32, 7).toString("base64"));
+    for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
     expect(mailchimpConfigCode("shared_not_configured")).toBe("mailchimp_config:not_connected");
     expect(broadcastErrorText("mailchimp_config:not_connected")).toBe("Mailchimp isn't connected, so newsletters can't send. An admin connects it in Settings › Connections.");
     expect(mailchimpConfigCode("own_key_unreadable")).toBe("mailchimp_config:own_key_unreadable");
-    for (const name of ["MAILCHIMP_CONNECT_ENABLED", "MAILCHIMP_KEY_SEALED_ENABLED", "MAILCHIMP_KEY_ENC_KEY"]) {
+    // Without any one of them (the consent check too, or a stop could be missed), nobody is asked for a key.
+    for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) {
       vi.stubEnv(name, "");
       expect(mailchimpConfigCode("shared_not_configured"), name).toBe("mailchimp_config:shared_not_configured");
-      vi.stubEnv(name, name.endsWith("KEY") ? Buffer.alloc(32, 7).toString("base64") : "true");
+      vi.stubEnv(name, value);
     }
   });
 });

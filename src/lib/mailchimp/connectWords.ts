@@ -21,13 +21,12 @@ export const MAILCHIMP_WORDS = {
   connected(audience: { name: string; people: number }): string {
     return `Connected to ${audience.name}, ${people(audience.people)}.`;
   },
-  hears: "Mailchimp tells YouGrow when someone unsubscribes.",
+  hears: "Mailchimp tells YouGrow about new unsubscribes.",
   connect: "Connect",
   change: "Change",
   disconnect: "Disconnect",
   tryAgain: "Try again",
   cancel: "Cancel",
-  askAdmin: "Ask an admin to fix it.",
   /** Mailchimp's own words for its screens (mailchimp.com/help/about-api-keys). */
   keySteps: [
     "In Mailchimp, press your profile icon, then Profile.",
@@ -41,6 +40,9 @@ export const MAILCHIMP_WORDS = {
   find: "Find audiences",
   finding: "Looking",
   pickLabel: "Audience",
+  pick: "Pick an audience",
+  /** The audience in use, when the key can't see it. */
+  notSeen: "This key can't see the audience you use now. Pick another, or paste a key from the same Mailchimp account.",
   pickHelp: "Your newsletters go to people in this audience.",
   option(audience: { name: string; people: number }): string {
     return `${audience.name} (${people(audience.people)})`;
@@ -48,23 +50,35 @@ export const MAILCHIMP_WORDS = {
   noAudiences: "That Mailchimp account has no audience yet. Make one in Mailchimp, then press Find audiences again.",
   whoJoins:
     "From now on, YouGrow adds people to it as they join a waitlist or reach a weekly newsletter step. People who did that earlier aren't added.",
+  /** Under the list, when they pick another audience than the one in use. */
+  leaves: "Unsubscribes from newsletters you already sent go to your old audience, and YouGrow won't hear about those.",
   save: "Use this audience",
   saving: "Connecting",
   disconnecting: "Disconnecting",
   confirmDisconnect(shared: boolean): string {
     return shared
-      ? "Disconnect Mailchimp? Newsletters, scheduled ones too, will send from the Mailchimp account this YouGrow shares. Nobody is removed from your audience."
-      : "Disconnect Mailchimp? Newsletters, scheduled ones too, won't send until you connect it again. Nobody is removed from your audience.";
+      ? "Disconnect Mailchimp? Newsletters, scheduled ones too, will send from the Mailchimp account this YouGrow shares. Nobody is removed from your audience, but YouGrow won't hear about unsubscribes from newsletters you already sent."
+      : "Disconnect Mailchimp? Newsletters, scheduled ones too, won't send until you connect it again. Nobody is removed from your audience, but YouGrow won't hear about unsubscribes from newsletters you already sent.";
   },
 } as const;
 
-/** What's wrong with a connected account, and what fixes it. */
+/** What's wrong with a connected account. */
 export const MAILCHIMP_CHECK_WORDS: Record<Exclude<MailchimpCheck, "ok">, string> = {
-  key_refused: "Mailchimp no longer accepts your key, so newsletters can't send. Keys stop after a year. An admin presses Change and pastes a new one.",
-  audience_gone: "That audience is no longer in your Mailchimp account, so newsletters can't send. An admin presses Change and picks another.",
-  key_locked: "The saved key can't be opened, so newsletters can't send. An admin presses Change and pastes it again.",
+  key_refused: "Mailchimp no longer accepts your key, so newsletters can't send. Keys stop after a year.",
+  audience_gone: "Your audience is no longer in that Mailchimp account, so newsletters can't send.",
+  key_locked: "The saved key can't be opened, so newsletters can't send.",
   unreadable: "Mailchimp didn't answer, so YouGrow can't say if it still works. Reload the page in a minute.",
 };
+
+/** What fixes it on the row: a sentence an admin can do, and anyone else can pass on. */
+export const MAILCHIMP_FIX_WORDS: Record<Exclude<MailchimpCheck, "ok" | "unreadable">, string> = {
+  key_refused: "An admin presses Change and pastes a new one.",
+  audience_gone: "An admin presses Change and picks another.",
+  key_locked: "An admin presses Change and pastes it again.",
+};
+
+/** What fixes it when this copy can't keep a new key safe, so the row has no Change. */
+export const MAILCHIMP_FIX_BY_RUNNER = "Whoever runs this YouGrow needs to check its encryption for Mailchimp keys first.";
 
 /** Whether unsubscribes reach YouGrow, when they don't. */
 export const MAILCHIMP_UNSUBSCRIBE_WORDS: Record<Exclude<HearsUnsubscribes, "on">, string> = {
@@ -80,9 +94,15 @@ export type MailchimpTone = "ok" | "plain" | "warn";
 export function mailchimpLines(v: MailchimpConnectionView): Array<{ text: string; tone: MailchimpTone }> {
   if (!v.connected) {
     if (!v.configured) return [{ text: MAILCHIMP_WORDS.notSetUp, tone: "plain" }];
-    return [{ text: v.shared ? MAILCHIMP_WORDS.shared : MAILCHIMP_WORDS.notConnected, tone: "plain" }];
+    if (!v.shared) return [{ text: MAILCHIMP_WORDS.notConnected, tone: "plain" }];
+    const reach: Array<{ text: string; tone: MailchimpTone }> = v.unsubscribes === "not_set_up" ? [{ text: MAILCHIMP_UNSUBSCRIBE_WORDS.not_set_up, tone: "warn" }] : [];
+    return [{ text: MAILCHIMP_WORDS.shared, tone: "plain" }, ...reach];
   }
-  if (v.check !== "ok" || !v.audience) return [{ text: MAILCHIMP_CHECK_WORDS[v.check && v.check !== "ok" ? v.check : "unreadable"], tone: "warn" }];
+  if (v.check !== "ok" || !v.audience) {
+    const check = v.check && v.check !== "ok" ? v.check : "unreadable";
+    const fix = check === "unreadable" ? "" : ` ${v.configured ? MAILCHIMP_FIX_WORDS[check] : MAILCHIMP_FIX_BY_RUNNER}`;
+    return [{ text: `${MAILCHIMP_CHECK_WORDS[check]}${fix}`, tone: "warn" }];
+  }
   const lines: Array<{ text: string; tone: MailchimpTone }> = [{ text: MAILCHIMP_WORDS.connected(v.audience), tone: "ok" }];
   if (v.unsubscribes === "on") lines.push({ text: MAILCHIMP_WORDS.hears, tone: "plain" });
   else if (v.unsubscribes) lines.push({ text: MAILCHIMP_UNSUBSCRIBE_WORDS[v.unsubscribes], tone: "warn" });
@@ -97,6 +117,9 @@ const ERRORS: Record<string, string> = {
   audience_not_yours: "That key can't read that audience. Press Find audiences again and pick one from the list.",
   audience_in_use: "Another brand on this YouGrow already uses that audience. Pick a different one, or make one for this brand in Mailchimp.",
   audience_reserved: "That audience belongs to this YouGrow's shared account. Pick a different one, or make one for this brand in Mailchimp.",
+  settings_changed: "Someone else changed this connection while you were. Reload the page to see it, then try again.",
+  /** No reply from YouGrow itself, so nobody knows whether it was saved. */
+  no_reply: "YouGrow didn't answer, so this may or may not have worked. Reload the page to see.",
   mailchimp_unreachable: "Mailchimp didn't answer. Nothing was saved. Try again in a minute.",
   mailchimp_key_sealing_unconfigured: MAILCHIMP_WORDS.notSetUp,
   mailchimp_connect_disabled: "Connecting Mailchimp is off on this YouGrow.",
@@ -106,5 +129,5 @@ const ERRORS: Record<string, string> = {
 
 /** What a refused step means, in plain words. */
 export function mailchimpConnectError(code: string | null | undefined): string {
-  return (code && Object.hasOwn(ERRORS, code) ? ERRORS[code] : null) ?? "That didn't work. Nothing was saved. Try again in a minute.";
+  return (code && Object.hasOwn(ERRORS, code) ? ERRORS[code] : null) ?? "That didn't work. Try again in a minute.";
 }

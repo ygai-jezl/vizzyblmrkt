@@ -1,0 +1,147 @@
+import { readByUse, type UseDeps, type UseRead } from "@/lib/connectors/byUse";
+import { isConnectorsEnabled } from "@/lib/connectors/flags";
+import { feedsPlanning } from "@/lib/connectors/grants";
+import { LIVE_LIMITS } from "@/lib/connectors/manifest";
+import { addDays, todayIn } from "@/lib/connectors/period";
+import { countSignupWindows, liveProductConnections } from "@/lib/insights/overview";
+import { connectionHref } from "@/lib/metrics/outcomes";
+import { forTenant } from "@/lib/tenant";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { ResultPick } from "@/lib/types/brandResult";
+import { productEventCount } from "@/lib/work/counted";
+import { PAYMENTS_SOURCE, type OptionDeps } from "./options";
+import type { ResultWeek } from "./week";
+
+/**
+ * A brand's one number in one week (BRAND_RESULT_ENABLED), as somebody could count it by hand:
+ *
+ * - sign-ups: those that arrived in the week, less any removed since;
+ * - an app's own event: each time it reached YouGrow in the week, from the product picked;
+ * - payments: the tool's seven days added up. The days are the tool's own, so Stripe's are UTC's.
+ *
+ * A number that can't be read is never a zero. When it is the tool's doing, the week says which tool,
+ * why, and since when. When it is YouGrow's own (a read of our records that failed), this throws, and
+ * the week is counted later.
+ */
+export type MissingWhy =
+  /** The tool turned YouGrow down, or didn't answer. */
+  | "failed"
+  /** Somebody here paused it. */
+  | "paused"
+  /** The team and Vizzy can't both read it, so a job can't either. */
+  | "not_shared"
+  /** Disconnected, or never came back. */
+  | "gone"
+  /** The product is now marked as its test copy. */
+  | "test_copy"
+  /** It gave amounts in no currency, or in more than one. */
+  | "currency"
+  /** It answered, but not with every day of the week. */
+  | "partial";
+
+export interface WeekMissing {
+  /** The tool's or the product's name. */
+  tool: string;
+  why: MissingWhy;
+  /** Since when, where that is known. */
+  since: string | null;
+  /** Where to put it right. */
+  href: string;
+}
+
+export type WeekCount =
+  /** `currency` for money. `countedFrom`: the day counting could start, when that is part way through the week. */
+  | { state: "counted"; value: number; currency?: string; countedFrom?: string }
+  | { state: "missing"; missing: WeekMissing }
+  /** The brand, or the product, was only here after the week: there is nothing to say of it. */
+  | { state: "before" };
+
+export interface CountDeps extends OptionDeps {
+  now?: Date;
+  /** The live read of a tool (tests pass their own). */
+  live?: UseDeps["live"];
+}
+
+/** Whether a week could be counted from something that began at a moment: whole, from a day part way through, or not at all. */
+function countedSince(began: string, week: ResultWeek): { countedFrom?: string } | null {
+  const at = new Date(began);
+  if (Number.isNaN(at.getTime())) return {};
+  const day = todayIn(at, week.timeZone);
+  if (day > week.to) return null;
+  return day > week.from ? { countedFrom: day } : {};
+}
+
+async function signupsIn(ctx: TenantContext, brandSince: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
+  const since = countedSince(brandSince, week);
+  if (!since) return { state: "before" };
+  const [counted] = await countSignupWindows(ctx, [{ start: new Date(week.start), end: new Date(week.end) }], deps.db, true);
+  if (!counted || counted.signups === null) throw new Error("the week's sign-ups couldn't be counted");
+  return { state: "counted", value: counted.signups, ...since };
+}
+
+async function eventsIn(ctx: TenantContext, pick: ResultPick, number: { connectionId: string; event: string }, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
+  const product = await forTenant(ctx, deps.db).productConnections.getById(number.connectionId);
+  const missing = (why: MissingWhy, since: string | null): WeekCount => ({ state: "missing", missing: { tool: product?.name ?? pick.source, why, since, href: "/admin/products" } });
+  if (!product) return missing("gone", null);
+  const since = countedSince(product.createdAt, week);
+  if (!since) return { state: "before" };
+  // What it sent before it was cut off is still here, so a week that was over by then is counted whole.
+  if (product.status === "revoked") {
+    if (product.updatedAt < week.end) return missing("gone", product.updatedAt);
+  } else if (!liveProductConnections([product]).length) return missing("test_copy", null);
+  const last = new Date(Date.parse(week.end) - 1).toISOString();
+  const counted = await productEventCount(ctx, { connectionId: number.connectionId, event: number.event, from: week.start, to: last }, deps.db);
+  if (counted.capped) throw new Error("the week's app events couldn't all be counted yet");
+  return { state: "counted", value: counted.n, ...since };
+}
+
+/** The seven days of a tool's answer added up, in their one currency, or why they can't be. */
+function addedUp(read: UseRead, week: ResultWeek): { value: number; currency: string } | "currency" | "partial" {
+  if (read.unpriced) return "currency";
+  if (read.unreadShape || read.more || !read.period || read.period.from > week.from || read.period.to < week.to) return "partial";
+  const amounts = new Map<string, number>();
+  const currencies = new Set<string | null>();
+  for (const row of read.rows) {
+    const [day, amount] = [row.keys.day ?? "", row.m.monthlyRevenue];
+    if (day < week.from || day > week.to || typeof amount !== "number") continue;
+    amounts.set(day, (amounts.get(day) ?? 0) + amount);
+    currencies.add(row.keys.currency ?? null);
+  }
+  // The tool gives a day with nothing taken as a zero, so a day that isn't there is one it left out.
+  for (let day = week.from; day <= week.to; day = addDays(day, 1)) if (!amounts.has(day)) return "partial";
+  const [currency] = currencies;
+  if (currencies.size !== 1 || !currency || !/^[A-Z]{3}$/.test(currency)) return "currency";
+  // No currency has more than three decimal places: this only takes off what adding fractions leaves.
+  return { value: Math.round([...amounts.values()].reduce((a, b) => a + b, 0) * 1000) / 1000, currency };
+}
+
+async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
+  const connections = forTenant(ctx, deps.db).dataConnections;
+  const missing = (why: MissingWhy, since: string | null, href = connectionHref(connectionId)): WeekCount => ({ state: "missing", missing: { tool: pick.source, why, since, href } });
+  const connection = isConnectorsEnabled() ? await connections.getById(connectionId) : null;
+  if (!connection || connection.status !== "connected") return missing("gone", connection?.disconnectedAt ?? null, "/admin/account/connections");
+  if (connection.pausedAt) return missing("paused", connection.pausedAt);
+  if (!feedsPlanning(connection.grants)) return missing("not_shared", null);
+  const result = await readByUse(
+    ctx,
+    PAYMENTS_SOURCE.use,
+    { measures: PAYMENTS_SOURCE.measures, by: PAYMENTS_SOURCE.by, period: { from: week.from, to: week.to }, connectionIds: [connectionId], limit: LIVE_LIMITS.maxRows },
+    { db: deps.db, now: deps.now, job: "brand_result", ...(deps.catalog ? { manifestOf: (id) => deps.catalog!().find((m) => m.id === id) ?? null } : {}), ...(deps.live ? { live: deps.live } : {}) },
+  );
+  const read = result.reads.find((r) => r.connectionId === connectionId);
+  if (!read) {
+    const failed = result.failed.find((f) => f.connectionId === connectionId);
+    // Ours, or YouGrow's own limit on how often it asks: nothing is wrong with the tool.
+    if (failed?.ours || failed?.code === "busy") throw new Error(`the week's payments couldn't be read: ${failed.code}`);
+    return missing("failed", failed ? ((await connections.getById(connectionId))?.health.since ?? null) : null);
+  }
+  const total = addedUp(read, week);
+  return typeof total === "string" ? missing(total, null) : { state: "counted", ...total };
+}
+
+/** The brand's number in one week. Throws when our own records couldn't be read. */
+export function countWeek(ctx: TenantContext, brand: { createdAt: string }, pick: ResultPick, week: ResultWeek, deps: CountDeps = {}): Promise<WeekCount> {
+  const n = pick.number;
+  if (n.kind === "signups") return signupsIn(ctx, brand.createdAt, week, deps);
+  return n.kind === "event" ? eventsIn(ctx, pick, n, week, deps) : paymentsIn(ctx, pick, n.connectionId, week, deps);
+}

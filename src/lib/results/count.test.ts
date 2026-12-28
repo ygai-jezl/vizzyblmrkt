@@ -1,0 +1,213 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
+import type { LiveAnswer } from "@/lib/connectors/live";
+import type { UseDeps } from "@/lib/connectors/byUse";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { ResultPick } from "@/lib/types/brandResult";
+import { countWeek, type CountDeps, type WeekCount } from "./count";
+import { pickable, resultOptions } from "./options";
+import { BOOKINGS, CLUB, KILN, seedApp, seedKiln } from "./testing/kiln";
+import { weekOf } from "./week";
+
+const WEEK = weekOf("2026-W50", "Europe/London");
+const NOW = new Date("2026-12-16T09:00:00.000Z");
+const BRAND = { createdAt: "2026-09-01T00:00:00.000Z" };
+const at = "2026-10-05T09:00:00.000Z";
+const SIGNUPS: ResultPick = { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", at };
+const EVENT: ResultPick = { ...BOOKINGS, at };
+const PAYMENTS: ResultPick = { number: { kind: "payments", connectionId: STRIPE_CONNECTION }, name: "Payments taken", source: "Stripe", at };
+
+let db: FakeFirestore;
+let n = 0;
+const live = stripeLive({ now: NOW }) as UseDeps["live"];
+const deps = (over: CountDeps = {}): CountDeps => ({ db, now: NOW, catalog: stripeCatalog, live, ...over });
+const signup = (createdAt: string, over: Record<string, unknown> = {}) => db.seed("signups", `s${++n}`, { tenantId: "ten_kiln", campaignId: "spring", email: `p${n}@example.com`, status: "pending", createdAt, ...over });
+const booking = (receivedAt: string, over: Record<string, unknown> = {}) =>
+  db.seed("product_events", `pe${++n}`, { tenantId: "ten_kiln", connectionId: CLUB, productUserId: `pu${n}`, type: "track", event: "workshop.booked", receivedAt, timestamp: receivedAt, applied: true, ...over });
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  n = 0;
+  seedKiln(db);
+  vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("LIFECYCLE_ENABLED", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("sign-ups in a week", () => {
+  it("are those that arrived in it where the brand is, less any removed since", async () => {
+    signup("2026-12-07T00:00:00.000Z");
+    signup("2026-12-10T12:00:00.000Z", { status: "verified" });
+    signup("2026-12-13T23:59:59.999Z");
+    signup("2026-12-10T12:00:00.000Z", { status: "deleted" });
+    signup("2026-12-06T23:59:59.999Z");
+    signup("2026-12-14T00:00:00.000Z");
+    signup("2026-12-10T12:00:00.000Z", { tenantId: "ten_other" });
+    expect(await countWeek(KILN, BRAND, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 3 });
+  });
+
+  it("follow the clocks in the week they change", async () => {
+    // The clocks went back on 25 October, so that Sunday was 25 hours long.
+    const week = weekOf("2026-W43", "Europe/London");
+    signup("2026-10-18T22:59:00.000Z"); // Sunday, 23:59
+    signup("2026-10-18T23:00:00.000Z"); // Monday, 00:00
+    signup("2026-10-25T23:30:00.000Z"); // Sunday, 23:30
+    signup("2026-10-26T00:00:00.000Z"); // Monday, 00:00
+    expect(await countWeek(KILN, BRAND, SIGNUPS, week, deps())).toEqual({ state: "counted", value: 2 });
+    // The same moments in a brand of another place are another week's.
+    expect(await countWeek(KILN, BRAND, SIGNUPS, weekOf("2026-W43", "America/New_York"), deps())).toEqual({ state: "counted", value: 2 });
+    expect(await countWeek(KILN, BRAND, SIGNUPS, weekOf("2026-W43", "Pacific/Auckland"), deps())).toEqual({ state: "counted", value: 2 });
+    expect(await countWeek(KILN, BRAND, SIGNUPS, weekOf("2026-W44", "Europe/London"), deps())).toEqual({ state: "counted", value: 1 });
+  });
+
+  it("are a real nothing when nobody signed up", async () => {
+    expect(await countWeek(KILN, BRAND, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 0 });
+  });
+
+  it("say from which day they count in the brand's first week, and nothing of a week before it", async () => {
+    signup("2026-12-10T12:00:00.000Z");
+    // 23:30 on Tuesday in UTC is Wednesday in Berlin.
+    expect(await countWeek(KILN, { createdAt: "2026-12-08T23:30:00.000Z" }, SIGNUPS, weekOf("2026-W50", "Europe/Berlin"), deps())).toEqual({ state: "counted", value: 1, countedFrom: "2026-12-09" });
+    expect(await countWeek(KILN, { createdAt: "2026-12-07T08:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 1 });
+    expect(await countWeek(KILN, { createdAt: "2026-12-14T00:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "before" });
+  });
+
+  it("are counted later, never as nothing, when our own records can't be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    signup("2026-12-10T12:00:00.000Z");
+    await expect(countWeek(KILN, BRAND, SIGNUPS, WEEK, deps({ db: failingFirestore(db, { counts: true }) }))).rejects.toThrow();
+  });
+});
+
+describe("an app's own event in a week", () => {
+  beforeEach(() => seedApp(db));
+
+  it("is each one that reached YouGrow in it, of that name, from that app", async () => {
+    booking("2026-12-07T00:00:00.000Z");
+    booking("2026-12-13T23:59:59.999Z", { productUserId: "pu1" }); // The same person again: another booking.
+    booking("2026-12-06T23:59:59.999Z");
+    booking("2026-12-14T00:00:00.000Z");
+    booking("2026-12-10T12:00:00.000Z", { event: "member.joined" });
+    booking("2026-12-10T12:00:00.000Z", { connectionId: "pcn_shop" });
+    booking("2026-12-10T12:00:00.000Z", { tenantId: "ten_other" });
+    booking("2026-12-10T12:00:00.000Z", { type: "identify", event: null });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toEqual({ state: "counted", value: 2 });
+  });
+
+  it("counts from the day the app was connected, and nothing of a week before it", async () => {
+    booking("2026-12-10T12:00:00.000Z");
+    seedApp(db, CLUB, { createdAt: "2026-12-09T15:00:00.000Z" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toEqual({ state: "counted", value: 1, countedFrom: "2026-12-09" });
+    seedApp(db, CLUB, { createdAt: "2026-12-15T15:00:00.000Z" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toEqual({ state: "before" });
+  });
+
+  it("goes on while the app is paused, which only stops emails", async () => {
+    booking("2026-12-10T12:00:00.000Z");
+    seedApp(db, CLUB, { status: "paused" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toEqual({ state: "counted", value: 1 });
+  });
+
+  it("says the app is gone from when it was cut off, and still counts a week that was over by then", async () => {
+    booking("2026-12-08T12:00:00.000Z");
+    seedApp(db, CLUB, { status: "revoked", updatedAt: "2026-12-09T10:00:00.000Z" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toEqual({ state: "missing", missing: { tool: "Kiln Club", why: "gone", since: "2026-12-09T10:00:00.000Z", href: "/admin/products" } });
+    seedApp(db, CLUB, { status: "revoked", updatedAt: "2026-12-15T10:00:00.000Z" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toEqual({ state: "counted", value: 1 });
+    // Deleted outright: the pick still knows what it was called.
+    expect(await countWeek(KILN, BRAND, { ...EVENT, number: { ...BOOKINGS.number, connectionId: "pcn_deleted" } }, WEEK, deps())).toEqual({ state: "missing", missing: { tool: "Kiln Club", why: "gone", since: null, href: "/admin/products" } });
+  });
+
+  it("never counts a test copy, or another brand's app", async () => {
+    booking("2026-12-10T12:00:00.000Z");
+    seedApp(db, CLUB, { environment: "staging" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toMatchObject({ state: "missing", missing: { why: "test_copy" } });
+    seedApp(db, CLUB, { tenantId: "ten_other" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toMatchObject({ state: "missing", missing: { why: "gone" } });
+  });
+
+  it("is counted later when only some of it could be", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 2000; i++) booking("2026-12-10T12:00:00.000Z");
+    // The index that counts them all isn't there yet, so only the newest 2,000 can be looked at.
+    await expect(countWeek(KILN, BRAND, EVENT, WEEK, deps({ db: failingFirestore(db, { countsNeedIndex: ["product_events"] }) }))).rejects.toThrow("couldn't all be counted");
+  });
+});
+
+describe("payments in a week", () => {
+  beforeEach(() => seedStripe(KILN, db));
+  const change = (over: Record<string, unknown>) => db.seed("data_connections", STRIPE_CONNECTION, { ...db.raw("data_connections", STRIPE_CONNECTION)!, ...over });
+  const count = (over?: CountDeps) => countWeek(KILN, BRAND, PAYMENTS, WEEK, deps(over));
+  /** Stripe's own answer, changed. */
+  const answer = (edit: (a: LiveAnswer) => Partial<LiveAnswer>): UseDeps["live"] => async (...args) => {
+    const r = await live!(...args);
+    return r.ok ? { ...r, value: { ...r.value, ...edit(r.value) } } : r;
+  };
+
+  it("are the tool's seven days added up, in its currency", async () => {
+    const seen = vi.fn(live!);
+    expect(await count({ live: seen })).toEqual({ state: "counted", value: 700, currency: "GBP" });
+    expect(seen.mock.calls.map((c) => [c[1], c[2], c[3]])).toEqual([[{ kind: "job", job: "brand_result" }, STRIPE_CONNECTION, { stream: "payments_daily", from: "2026-12-07", to: "2026-12-13", by: "day", limit: expect.any(Number) }]]);
+    const pence = answer((a) => ({ rows: a.rows.map((r) => ({ ...r, monthlyRevenue: 0.1 })) }));
+    expect(await count({ live: pence })).toEqual({ state: "counted", value: 0.7, currency: "GBP" });
+  });
+
+  it("are a real nothing when Stripe says every day was nothing", async () => {
+    expect(await count({ live: stripeLive({ now: NOW, first: "2027-01-01" }) as UseDeps["live"] })).toEqual({ state: "counted", value: 0, currency: "GBP" });
+  });
+
+  /** Every way they can't be read. None is a number. */
+  const why = (w: WeekCount) => (w.state === "missing" ? [w.missing.tool, w.missing.why] : w);
+  it.each<[string, string, () => CountDeps | void]>([
+    ["it was disconnected", "gone", () => change({ status: "disconnected", disconnectedAt: "2026-12-08T10:00:00.000Z" })],
+    ["it was deleted", "gone", () => change({ tenantId: "ten_other" })],
+    ["this copy has no connections any more", "gone", () => void vi.stubEnv("CONNECTORS_ENABLED", "")],
+    ["somebody paused it", "paused", () => change({ pausedAt: "2026-12-08T10:00:00.000Z" })],
+    ["it is no longer shared with the team", "not_shared", () => change({ grants: [{ to: "agent:vizzy", can: "read" }] })],
+    ["it is no longer shared with Vizzy", "not_shared", () => change({ grants: [{ to: "members", can: "read" }] })],
+    ["it turned YouGrow down", "failed", () => ({ live: async () => ({ ok: false, status: 409, error: "token_refused" }) })],
+    ["it didn't answer", "failed", () => ({ live: async () => ({ ok: false, status: 502, error: "provider_error" }) })],
+    ["this copy no longer offers it", "failed", () => ({ catalog: () => [] })],
+    ["it answered in a shape we don't read", "partial", () => ({ live: answer(() => ({ rows: [], unreadShape: true })) })],
+    ["it has more than it gave", "partial", () => ({ live: answer(() => ({ more: true })) })],
+    ["it gave no days", "partial", () => ({ live: answer(() => ({ rows: [] })) })],
+    ["it left a day out", "partial", () => ({ live: answer((a) => ({ rows: a.rows.slice(1) })) })],
+    ["a day has no amount", "partial", () => ({ live: answer((a) => ({ rows: a.rows.map((r, i) => (i === 3 ? { ...r, monthlyRevenue: null } : r)) })) })],
+    ["it hasn't finished the week", "partial", () => ({ live: answer((a) => ({ period: { ...a.period, to: "2026-12-12" } })) })],
+    ["it named no currency", "currency", () => ({ live: answer((a) => ({ rows: a.rows.map((r) => ({ ...r, currency: null })) })) })],
+    ["it named two currencies", "currency", () => ({ live: answer((a) => ({ rows: a.rows.map((r, i) => ({ ...r, currency: i ? "GBP" : "EUR" })) })) })],
+    ["it left out amounts it couldn't price", "currency", () => ({ live: answer(() => ({ unpriced: true })) })],
+  ])("are never a zero when %s: %s", async (_when, expected, arrange) => {
+    const more = arrange() ?? undefined;
+    expect(why(await count(more as CountDeps | undefined))).toEqual(["Stripe", expected]);
+  });
+
+  it("say since when, and where to put it right", async () => {
+    const href = `/admin/account/connections/connected?c=${STRIPE_CONNECTION}`;
+    change({ pausedAt: "2026-12-08T10:00:00.000Z" });
+    expect(await count()).toEqual({ state: "missing", missing: { tool: "Stripe", why: "paused", since: "2026-12-08T10:00:00.000Z", href } });
+    change({ pausedAt: null, health: { state: "broken", lastOkAt: null, lastCheckedAt: null, lastErrorCode: "token_refused", failures: 4, pausedUntil: null, since: "2026-12-09T08:00:00.000Z" } });
+    expect(await count({ live: async () => ({ ok: false, status: 409, error: "token_refused" }) })).toEqual({ state: "missing", missing: { tool: "Stripe", why: "failed", since: "2026-12-09T08:00:00.000Z", href } });
+    change({ status: "disconnected", disconnectedAt: "2026-12-10T08:00:00.000Z" });
+    expect(await count()).toEqual({ state: "missing", missing: { tool: "Stripe", why: "gone", since: "2026-12-10T08:00:00.000Z", href: "/admin/account/connections" } });
+  });
+
+  it("are counted later when it is YouGrow that couldn't ask", async () => {
+    await expect(count({ live: async () => ({ ok: false, status: 429, error: "busy" }) })).rejects.toThrow("busy");
+    await expect(count({ live: async () => Promise.reject(new Error("Firestore is away")) })).rejects.toThrow("network");
+  });
+});
+
+describe("what a brand can pick", () => {
+  it("can always be counted", async () => {
+    seedApp(db);
+    await seedStripe(KILN, db);
+    const options = pickable(await resultOptions(KILN, deps()));
+    expect(options.map((o) => o.number.kind)).toEqual(["signups", "payments", "event", "event"]);
+    for (const o of options) expect(await countWeek(KILN, BRAND, { ...o, at }, WEEK, deps()), o.name).toMatchObject({ state: "counted" });
+  });
+});

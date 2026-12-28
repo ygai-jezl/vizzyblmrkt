@@ -1101,7 +1101,7 @@ export const MEANINGS = {
   // ----- The Raise kit's number blocks (src/lib/raise/docs/metrics.ts) -----
   waitlistSignups: {
     name: "Waitlist sign-ups",
-    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts or in whole calendar months (UTC), with removed sign-ups left out.",
+    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts, in whole weeks (Monday to Sunday in the brand's time zone) for its one number, or in whole calendar months (UTC), with removed sign-ups left out.",
     grain: "one sign up",
     unit: "count",
     source: "the app's own sign-up records",
@@ -1270,7 +1270,7 @@ export const MEANINGS = {
     grain: "one brand in one calendar month (UTC)",
     unit: "money",
     source: "from your payments tool, or typed by the brand",
-    caveat: "From a payments tool it is the payments taken each month, before refunds. Read by day it reaches the last 3 months; where the copy reads payments by month, the last 12. Older months are typed. It is money in, before any costs.",
+    caveat: "From a payments tool it is the payments taken each month, before refunds. As the brand's one number it is a week's, Monday to Sunday by the tool's own days. Read by day it reaches the last 3 months; where the copy reads payments by month, the last 12. Older months are typed. It is money in, before any costs.",
   },
   payingCustomers: {
     name: "Paying customers",
@@ -1596,14 +1596,15 @@ export const MEANINGS = {
     caveat:
       "A view reads at most 5,000 people, the most recently active of the group it starts from (Everyone when it has none): when `capped` is true there are at least this many.",
   },
-  // A brand's win, in its own word, for a Work measure (ADR-0020). Nothing counts it yet.
+  // A brand's win, in its own word: its one number a week (BRAND_RESULT_ENABLED) counts it, a Work
+  // measure (ADR-0020) doesn't yet.
   conversions: {
     name: "Conversions",
     definition: "Times a person did what the brand counts as its win, such as a sign up, an order or a booking.",
     grain: "one time a person did the brand's win",
     unit: "count",
-    source: "the brand's own product or site, once something counts it",
-    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. Nothing counts it yet.",
+    source: "the brand's own product or site",
+    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. When it is the brand's one number, its app's events are counted each week, by when they reached YouGrow. A Work task's measure isn't counted yet.",
     better: "higher",
     family: "result",
   },

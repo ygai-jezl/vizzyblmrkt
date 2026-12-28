@@ -16,7 +16,7 @@ const ROOT = process.cwd();
  * once a type claims it with the tool that returns it.
  */
 const NOT_SERVED_YET: Record<string, string> = {
-  conversions: "Nothing counts it yet; a Work measure shows it in the brand's own word.",
+  conversions: "Only a brand's one number counts it, and no tool returns that yet; a Work measure shows it in the brand's own word.",
   pmLinkViews: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
   pmLinkViewers: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
   pmViewSeconds: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",

@@ -76,7 +76,7 @@ export interface InsightsOverview {
 }
 
 /** Sign-ups in each window, oldest first; with `withoutRemoved`, less the removed ones in it. A window whose either count fails is null. */
-async function countSignupWindows(ctx: TenantContext, windows: ReadonlyArray<{ start: Date; end: Date }>, db: FirestoreLike | undefined, withoutRemoved: boolean): Promise<WeekPoint[]> {
+export async function countSignupWindows(ctx: TenantContext, windows: ReadonlyArray<{ start: Date; end: Date }>, db: FirestoreLike | undefined, withoutRemoved: boolean): Promise<WeekPoint[]> {
   const repo = forTenant(ctx, db).signups;
   const count = (where: WhereClause[]) => soft("signups by window", repo.count(where), null as number | null);
   return Promise.all(

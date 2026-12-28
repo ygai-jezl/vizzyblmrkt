@@ -15,6 +15,8 @@ const gzip = promisify(gzipLater);
 /** Goes up when what is added to a page changes, so browsers ask for the page again. */
 const SERVED = 1;
 const PATH_MAX = 2_000;
+/** Bigger text than this is zipped the quick way: zipping one well takes a tenth of a second, and it may be asked for often. */
+const ZIP_WELL_BYTES = 1_000_000;
 const TEXT = /^(?:text\/|application\/(?:json|xml|manifest\+json)|image\/svg)/;
 
 /**
@@ -138,14 +140,14 @@ export function makeServe({ config, live, now = Date.now, log = () => {} }) {
       // A preview's address is its only lock, so a link on it never tells another site where it was followed from.
       ...(host.expiresAt !== null ? { "x-robots-tag": "noindex, nofollow", "referrer-policy": "same-origin" } : {}),
     };
-    const old = html ? clearOld(one(asked.headers.cookie)) : [];
+    const old = clearOld(one(asked.headers.cookie));
     if (old.length) headers["set-cookie"] = old;
     if (one(asked.headers["if-none-match"]).split(",").some((t) => t.trim().replace(/^W\//, "") === tag)) return { status: 304, headers, body: null };
     const data = await live.file(liveId, found.file);
     if (!data) return "changed";
     const sent = made.get(data) ?? { whole: html ? Buffer.concat([data, Buffer.from(reportLine(config.appOrigin, idea, host.tenant))]) : data, zipped: null };
     made.set(data, sent);
-    const body = zipped ? await (sent.zipped ??= gzip(sent.whole)) : sent.whole;
+    const body = zipped ? await (sent.zipped ??= gzip(sent.whole, sent.whole.length > ZIP_WELL_BYTES ? { level: 1 } : {})) : sent.whole;
     if (zipped) headers["content-encoding"] = "gzip";
     headers["content-length"] = String(body.length);
     return { status: 200, headers, body: asked.method === "HEAD" ? null : body };

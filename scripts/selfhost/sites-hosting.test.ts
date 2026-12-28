@@ -179,6 +179,18 @@ describe("up", () => {
     expect((await bringUp(settings(), io())).why).toContain("Can't tell whether this is there: One internet address. PERMISSION_DENIED");
   });
 
+  it("waits for a service that was turned on a moment ago, on the first thing that uses it, and not for a refusal", async () => {
+    let clock = 0;
+    const real = io();
+    const slow = { ...real, wait: async (ms: number) => void (clock += ms), run: (args: string[]) => (args[0] === "certificate-manager" && clock < 100_000 ? { ok: false, why: "ERROR: Certificate Manager API has not been used in project 1 before or it is disabled." } : real.run(args)) };
+    expect(await bringUp(settings(), slow)).toEqual({ ok: true, why: "" });
+    expect(said.filter((l) => l.includes("turning a service on"))).toHaveLength(1);
+    clock = 0;
+    const refused = { ...slow, run: (args: string[]) => (args[0] === "run" ? { ok: false, why: "PERMISSION_DENIED" } : real.run(args)) };
+    expect((await bringUp(settings(), refused)).why).toContain("PERMISSION_DENIED");
+    expect(clock).toBe(35_000);
+  });
+
   it("won't change the pages host under pages that are up", async () => {
     await bringUp(settings(), io());
     forget();
@@ -194,6 +206,10 @@ describe("up", () => {
     expect(whatIsUp(io())).toEqual({ region: "europe-west1", oldCookieDomain: "example.com" });
     expect(whatIsUp(io(), "europe-west1").region).toBe("europe-west1");
     expect(() => whatIsUp(io(), "us-central1")).toThrow("Hosting is set up in europe-west1, not us-central1.");
+    // Told another region all the same, it stops rather than leaving visitors on the old server.
+    expect((await bringUp(settings({ region: "us-central1" }), io())).why).toContain("Visitors go to a pages server in europe-west1, not us-central1.");
+    expect(() => whatIsUp(io())).toThrow("There are pages servers in europe-west1 and us-central1. Say which with --region.");
+    expect(whatIsUp(io(), "us-central1").region).toBe("us-central1");
     state.refuse = "run services list";
     expect(() => whatIsUp(io())).toThrow("Can't tell whether a pages server is running: PERMISSION_DENIED");
   });
@@ -338,6 +354,12 @@ describe("the command", () => {
     expect(parse(["verify", "--project", PROJECT]).errors).toEqual([]);
     expect(parse([...UP, "--old-cookie-domain", "other.test"]).errors).toEqual(["--old-cookie-domain is a domain the pages host is under"]);
   });
+
+  it("doesn't take a region that didn't answer for one with nothing running", () => {
+    writeFileSync(join(dir, "gcloud"), `#!/bin/sh\necho '[]'\necho 'WARNING: The following Cloud Run regions did not respond: europe-west1. List results may be incomplete.' >&2\n`);
+    const r = run("down", "--project", PROJECT, "--yes");
+    expect(r).toMatchObject({ code: 1, out: expect.stringContaining("Can't tell whether a pages server is running: a Google region didn't answer") });
+  }, 60_000);
 
   it("changes nothing until the project id is typed", () => {
     expect(run(...UP)).toMatchObject({ code: 1, out: expect.stringContaining("Stopped. Nothing changed.") });

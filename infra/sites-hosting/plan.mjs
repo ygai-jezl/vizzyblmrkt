@@ -23,7 +23,7 @@ export const NAME = "yougrow-pages";
 
 /** How often one internet address may ask before it is told to wait: a busy office is well under it. */
 export const REQUESTS_A_MINUTE = 1200;
-/** The most copies of the server that run at once, so a flood of visits can't run up a bill without end. */
+/** The most copies of the server that run at once, so a flood of visits can't start more without end. What visitors download is billed all the same. */
 export const MOST_COPIES = 10;
 
 const APIS = ["run.googleapis.com", "cloudbuild.googleapis.com", "artifactregistry.googleapis.com", "compute.googleapis.com", "certificatemanager.googleapis.com"];
@@ -196,7 +196,11 @@ export function upSteps(s) {
     {
       what: "The pages server is behind it",
       read: ["compute", "backend-services", "describe", NAME, "--global"],
-      has: (b) => (b?.backends ?? []).some((/** @type {any} */ x) => last(x.group) === `${NAME}-neg`),
+      has: (b) => {
+        const way = (b?.backends ?? []).find((/** @type {any} */ x) => last(x.group) === `${NAME}-neg`);
+        const there = /\/regions\/([^/]+)\//.exec(way?.group ?? "")?.[1];
+        return Boolean(way) && (!there || there === s.region || `Visitors go to a pages server in ${there}, not ${s.region}. Run this again with --region ${there}.`);
+      },
       run: [["compute", "backend-services", "add-backend", NAME, "--global", `--network-endpoint-group=${NAME}-neg`, `--network-endpoint-group-region=${s.region}`]],
     },
     { what: "Every address goes to the pages server, so a new brand changes nothing here", read: ["compute", "url-maps", "describe", NAME, "--global"], run: [["compute", "url-maps", "create", NAME, `--default-service=${NAME}`, "--global"]] },

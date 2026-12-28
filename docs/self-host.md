@@ -696,6 +696,8 @@ Roll out the app, and Publish is there for admins on an idea's Page & widget tab
   live: take them offline first, or take hosting down.
 - The people on `LOOPS_OPERATOR_EMAILS` can take any page down from Page reports. It is gone within a
   minute.
+- At most 10 copies of the server run, but what visitors download is billed too, and nothing caps
+  that. Set a [budget alert](https://cloud.google.com/billing/docs/how-to/budgets) on the project.
 - Cloud Run keeps a log of requests for 30 days, with each visitor's internet address. Your privacy
   notice should say so.
 - The add-on lets your reCAPTCHA key work under the name too. If you made the key by hand, add the
@@ -794,8 +796,8 @@ is safe to run again.
 
 **Upgrading from a version before 25 December 2026.** The admin's cookies have new names
 (ADR-0052), and this version no longer reads the old ones. Everyone signs in once more, and anyone
-who works in several brands picks theirs again. To keep people signed in, roll out the version just
-before this one first, which reads both, and this one 5 days later.
+who works in several brands picks theirs again. To keep people signed in, roll out `main` at commit
+`53564d338` first, which reads both names, and the newest version 5 days later.
 
 **Upgrading to collected numbers.** `CONNECTORS_COLLECT_ENABLED` collects each connection's numbers
 once a day and keeps them 90 days (ADR-0012); `npm run selfhost` keeps it off. Before you turn it on:

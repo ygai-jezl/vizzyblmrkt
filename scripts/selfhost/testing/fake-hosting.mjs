@@ -31,10 +31,10 @@ export function hosting(state, args) {
     return {};
   }
   const group = verb === "deploy" ? "run services" : words.slice(0, at).join(" ");
-  const key = `${group} ${group === "iam service-accounts" && !name.includes("@") ? `${name}@${state.project}.iam.gserviceaccount.com` : name}`;
-  // A thing in a region isn't there for a command that names another.
+  let key = `${group} ${group === "iam service-accounts" && !name.includes("@") ? `${name}@${state.project}.iam.gserviceaccount.com` : name}`;
+  // The same name in another region is another thing.
   const where = flag("region") ?? flag("location");
-  if (where && things[key]?.where && things[key].where !== where) return { error: `NOT_FOUND: ${key} was not found in ${where}` };
+  if (where && things[key]?.where && things[key].where !== where) key = `${key} in ${where}`;
   if (verb === "list" && group === "run services") return { data: Object.keys(things).filter((k) => k.startsWith(`${group} `)).map((k) => things[k]) };
   if (verb === "list") return { data: Object.keys(things).filter((k) => k.startsWith(`${group} `)).map((k) => ({ name: `x/${k.slice(group.length + 1)}`, hostname: things[k].hostname })) };
   if (verb === "describe") return things[key] ? { data: things[key] } : { error: `NOT_FOUND: ${key} was not found` };
@@ -52,7 +52,7 @@ export function hosting(state, args) {
   if (group === "certificate-manager certificates") kept.managed = { domains: [flag("domains")], state: "PROVISIONING" };
   if (group === "certificate-manager maps entries") kept.hostname = flag("hostname");
   if (group === "compute backend-services" && flag("security-policy")) kept.securityPolicy = `https://x/securityPolicies/${flag("security-policy")}`;
-  if (verb === "add-backend") kept.backends = [{ group: `https://x/networkEndpointGroups/${flag("network-endpoint-group")}` }];
+  if (verb === "add-backend") kept.backends = [{ group: `https://x/regions/${flag("network-endpoint-group-region")}/networkEndpointGroups/${flag("network-endpoint-group")}` }];
   if (group === "run services") {
     kept.metadata = { name, labels: { "cloud.googleapis.com/location": where }, annotations: { "run.googleapis.com/ingress": flag("ingress"), "run.googleapis.com/default-url-disabled": "True" } };
     kept.spec = { template: { spec: { containers: [{ env: (flag("set-env-vars") ?? "").split(",").map((p) => ({ name: p.split("=")[0], value: p.split("=").slice(1).join("=") })) }] } } };

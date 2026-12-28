@@ -16,7 +16,7 @@
  *
  *   --dry-run              prints every command up or down would run, and runs none of them
  *   --region               where the pages server runs (default: where it is now, or us-central1)
- *   --app-account          the app's own identity (default: App Hosting's)
+ *   --app-account          the app's own identity (default: App Hosting's). Give it each time you run up
  *   --old-cookie-domain    a domain above the pages host that once had Google Analytics cookies for
  *                          every address under it: the pages server clears them. Kept once given
  *   --records-are-gone     with down, when the script can't tell from DNS: you have checked yourself
@@ -38,7 +38,11 @@ import { DRAFT_BUCKETS, NAME, downSteps, draftBucketName, liveBucketName, pagesH
 
 /** gcloud's words for "it isn't there", or for a service that isn't on yet, so nothing of it is. */
 const MISSING = /not.?found|does not exist|cannot find|unknown service account|\b404\b|has not been used|not enabled|service_disabled/i;
-const WAITS_MS = [5_000, 10_000, 20_000];
+/** What a service that was turned on a moment ago still says, for up to a few minutes. */
+const NOT_ON_YET = /has not been used|not enabled|is disabled|service_disabled/i;
+const WAITS_MS = [5_000, 10_000, 20_000, 30_000, 60_000];
+/** A step that is patient for any other reason tries again after these first ones only. */
+const PATIENT_MS = 20_000;
 
 /** Why a gcloud command failed. The load balancer's commands say it on the line after the first. */
 function because(result) {
@@ -73,6 +77,8 @@ export function realIo(project, say = (line) => console.log(line)) {
     say,
     read(args) {
       const r = gcloudJson([...args, `--project=${project}`]);
+      // A list over every region leaves out one that is down, with a warning and no failure.
+      if (r.ok && /did not respond/i.test(r.result.stderr)) return { ok: false, data: null, why: "a Google region didn't answer, so the list may not be whole. Try again later." };
       return { ok: r.ok, data: Array.isArray(r.data) && args.includes("describe") ? r.data[0] : r.data, why: r.ok ? "" : because(r.result) };
     },
     run(args) {
@@ -148,8 +154,10 @@ export async function bringUp(s, io, { dryRun = false } = {}) {
     }
     for (const c of commands) {
       let r = io.run(c);
-      for (const ms of step.patient ? WAITS_MS : []) {
-        if (r.ok) break;
+      for (const ms of WAITS_MS) {
+        const early = NOT_ON_YET.test(r.why);
+        if (r.ok || !(early || (step.patient && ms <= PATIENT_MS))) break;
+        if (early && ms === WAITS_MS[0]) io.say("  waiting for Google to finish turning a service on, which can take a few minutes");
         await io.wait(ms);
         r = io.run(c);
       }

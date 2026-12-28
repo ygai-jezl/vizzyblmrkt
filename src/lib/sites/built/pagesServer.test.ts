@@ -160,6 +160,8 @@ describe("the safety rules", () => {
     const cookies = async (cookie: string) => (await get(`${FERN}/spring/`, { cookie })).headers["set-cookie"];
     expect(await cookies("_ga=GA1.1.2.3; _ga_AB12=x; session=1; _gat=1; __Host-a=2")).toEqual(["_ga=; Domain=example.com; Path=/; Max-Age=0; Secure; SameSite=Lax", "_ga_AB12=; Domain=example.com; Path=/; Max-Age=0; Secure; SameSite=Lax"]);
     expect(await cookies("session=1")).toBeUndefined();
+    // With any file: a picture opened by itself can run a script too.
+    expect((await get(`${FERN}/spring/assets/app.js`, { cookie: "_ga=1" })).headers["set-cookie"]).toHaveLength(1);
     start({ ...ENV, OLD_ANALYTICS_COOKIE_DOMAIN: "" });
     expect(await cookies("_ga=1")).toBeUndefined();
   });

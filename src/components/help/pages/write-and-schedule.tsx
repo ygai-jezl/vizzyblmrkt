@@ -403,10 +403,16 @@ export default function WriteAndScheduleHelp({
                 A <Open href="#refresh">refresh review</Open> looks at each one the article states.{" "}
                 <strong>{KIND_SAID.own_newer}</strong> swaps in a newer month your team approved, and{" "}
                 <strong>{KIND_SAID.own_withdrawn}</strong> takes out one they withdrew. Each changes every sentence and table row
-                YouGrow put the figure in, all together, and nothing changes until you apply. If you have edited one of them since,
-                the old month is still named close by in other words, or the change wouldn&apos;t read well, the review names the
-                figure for you to change yourself, and waits in <Open href="/admin/approvals">Review</Open>. Change it in the
-                article, then press <strong>Done</strong>.
+                YouGrow put the figure in, all together, and nothing changes until you apply. Two figures in one sentence change
+                together too. For one taken out, the change shows how the words beside it read without it.
+              </li>
+            ) : null}
+            {isBlogRefreshUiEnabled() ? (
+              <li>
+                If you have edited one of those sentences since, the old month is still named close by in other words, or the change
+                wouldn&apos;t read well, the review names the figure for you to change yourself, and waits in{" "}
+                <Open href="/admin/approvals">Review</Open>. Change it in the article, then press <strong>Done</strong>. Once you
+                have put the newer number in by hand, the next review counts it as done.
               </li>
             ) : null}
           </UL>

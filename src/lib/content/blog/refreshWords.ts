@@ -70,5 +70,8 @@ export function evidenceLine(e: ReviewEvidence): string {
 /** In place of new words, for a change that only takes words out. */
 export const TAKEN_OUT_SAID = "Taken out.";
 
+/** What takes the place of some words, and how the ones beside them read when they are taken out. */
+export const putSaid = (s: { new: string; reads?: string }): string => s.new || (s.reads ? `${TAKEN_OUT_SAID} What stays there reads: “${s.reads}”` : TAKEN_OUT_SAID);
+
 /** A save from a page that was behind an Apply: the server kept the applied copy, and the page now shows it (keepAppliedCopy). */
 export const KEPT_APPLIED_SAID = "This page was behind: it now shows the refresh changes you applied. Restore in Versions brings back the copy from before.";

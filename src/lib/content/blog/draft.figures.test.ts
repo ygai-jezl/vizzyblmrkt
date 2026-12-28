@@ -96,6 +96,14 @@ describe("an article that states the brand's own figures", () => {
     expect(kept.draft.body).toContain("1,437 clinics took a booking (Acme's own data, November 2026).");
   });
 
+  it("asks once about something typed against a reference, in words that say what to change", async () => {
+    const wrong = reply(withLine("{{F1}},000 clinics took a booking. {{F7}} called."));
+    const { prompts, draft } = await write({ ownFigures: OWN, quick: false }, wrong, reply(withLine("{{F1}} clinics took a booking.")));
+    expect(prompts[1]).toContain("or a word such as thousand beside {{F1}}, which would make it another number. Write the reference on its own.");
+    expect(prompts[1]).toContain("You used {{F7}}, which the brand has not given you.");
+    expect(draft.body).toContain("1,437 clinics took a booking (Acme's own data, November 2026).");
+  });
+
   it("asks about a heading with its reference in place of the number", async () => {
     vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", "true");
     const heading = "## Which tool should {{F1}} clinics choose?";

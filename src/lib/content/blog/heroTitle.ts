@@ -1,4 +1,5 @@
 import type { ContentNode } from "@/lib/types/contentPlan";
+import { numberIn } from "@/lib/brandFigures/stated";
 import { outlineArticle } from "./outline";
 
 /**
@@ -8,7 +9,10 @@ import { outlineArticle } from "./outline";
  * has changed since the hero was made.
  */
 export function heroTitle(node: Pick<ContentNode, "body" | "blog" | "role">): string {
-  const counted = node.blog?.ownFigures?.lines.some((l) => /^\s{0,3}#\s/.test(l.text) && node.body.includes(l.text));
-  const h1 = counted ? "" : outlineArticle(node.body).title?.trim();
+  const own = node.blog?.ownFigures;
+  const title = outlineArticle(node.body).title?.trim();
+  // Known by its number, so one a person has since edited round it counts too.
+  const counted = title && own?.lines.some((l) => /^\s{0,3}#\s/.test(l.text)) && own.figures.some((f) => numberIn(f.said).test(title));
+  const h1 = counted ? "" : title;
   return (h1 || node.blog?.metaTitle?.trim() || node.role).replace(/\s+/g, " ").slice(0, 200);
 }

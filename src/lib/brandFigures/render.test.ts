@@ -166,6 +166,32 @@ describe("where the note goes", () => {
   });
 });
 
+describe("something typed against a reference, which would say another number", () => {
+  it("takes the sentence out and is asked about, whatever was typed", () => {
+    for (const typed of ["{{F1}},000", "{{F1}}0", "1{{F1}}", "2,{{F1}}", "{{F1}}k", "{{F1}} thousand", "{{F1}} tausend", "{{F1}} mille", "{{F1}}万", "{{F1}}%", "{{F1}} percent of", "${{F1}}", "€ {{F1}}", "{{F1}} €", "**{{F1}}** million", "{{F1}}{{F2}}"]) {
+      const out = renderFigures(`First. ${typed} clinics took a booking. Last.`, own());
+      expect(out.body, typed).toBe("First. Last.");
+      expect(out.madeUp, typed).toContain("F1:joined");
+      expect(out.used, typed).toEqual([]);
+    }
+  });
+
+  it("leaves what only stands near one", () => {
+    for (const near of ["In 2026, {{F1}} clinics", "{{F1}} kitchens", "{{F1}} millers", "{{F1}} clinics, 3 a day,", "Over {{F1}} clinics", "({{F1}} clinics)"]) {
+      expect(renderFigures(`${near} took a booking.`, own()).madeUp, near).toEqual([]);
+    }
+  });
+
+  it("drops a word for percent before a share, in Turkish", () => {
+    expect(render("Yüzde {{F2}} bitirdi.", { language: "tr" })).toMatch(/^%38 bitirdi/);
+  });
+
+  it("closes a block at a rule, so nothing past it goes too", () => {
+    expect(render("Intro.\n\n{{F9}} clinics called.\n\n---\n\nNext.")).toContain("---\n\nNext.");
+    expect(render("{{F1}} clinics took a booking.\n---\nNext. {{F9}} called.")).toMatch(/\n---\nNext\.$/);
+  });
+});
+
 describe("a reference it was never given", () => {
   it("takes its sentence with it and is reported", () => {
     const out = renderFigures("First. {{F9}} clinics did more. {{F1}} clinics took a booking.", own());

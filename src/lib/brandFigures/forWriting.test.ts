@@ -72,7 +72,7 @@ describe("an outline", () => {
   it("is offered the figure with no number, and keeps it as what backs a section", async () => {
     seedFigure(db);
     const { prompt, byTag } = await outlinePrompt(ACME, { workspaceId: "ws_1", plan: plan() }, deps());
-    expect(prompt).toContain("F1 (the brand's own figure, counted from its product): “clinics took a booking”, how many different clinics did it in November 2026: thousands");
+    expect(prompt).toContain("F1 (the brand's own figure, counted from its product): “clinics took a booking”, how many different clinics did it in the latest period counted: thousands");
     expect(prompt).toContain("never guess the number");
     expect(prompt).not.toMatch(/1,?437|1,?923/);
     const raw = JSON.stringify({ question: "Q?", answer: "Yes.", format: "guide", sections: [{ heading: "Who books online", claim: "Most do.", evidence: ["F1"], missing: "How many book online" }, { heading: "What to do", claim: "Start.", evidence: ["F2"] }], missing: [] });

@@ -85,12 +85,20 @@ export type EvidenceKind =
 export interface Swap {
   old: string;
   new: string;
+  /** For a sentence taken out with others round it: how the ones beside it read then. */
+  reads?: string;
 }
 
-/** What an own_figure changes: the figure the article states, what it states after (null: taken out), and every place it says it. */
-export interface FigureChange {
+/** A figure the article states, and what it states after (null: taken out). */
+export interface FigureMove {
   from: string;
   to: { id: string; said: string; dates: string } | null;
+}
+
+/** What an own_figure changes, in every place the article says it. */
+export interface FigureChange extends FigureMove {
+  /** The other figures that move in the same sentences. */
+  with?: FigureMove[];
   swaps: Swap[];
 }
 
@@ -126,6 +134,8 @@ export interface ReviewProposal {
   /** The words it replaces, exactly as in the article; null for a new section. */
   old: string | null;
   new: string;
+  /** Swap's `reads`, for `old`. */
+  reads?: string;
   /** The other places in the article the same change is made: all of them, or none. */
   also?: Swap[];
   /** One of the brand's own figures: what the article states after it. */

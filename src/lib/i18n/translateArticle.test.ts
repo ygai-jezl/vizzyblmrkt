@@ -5,7 +5,7 @@ import { renderArticleHtml } from "@/lib/content/blog/markdown";
 import { outlineArticle } from "@/lib/content/blog/outline";
 import { SAMPLE_ARTICLE } from "@/lib/content/blog/testing/sampleArticle";
 import type { ArticleWords } from "@/lib/types/translation";
-import { remapAnchors, translateArticle } from "./translateArticle";
+import { articleProblems, remapAnchors, translateArticle } from "./translateArticle";
 
 /** One approved article into another language (PAGE_LANGUAGES_ENABLED). The model is a stand-in. */
 
@@ -123,5 +123,37 @@ describe("questions in other scripts", () => {
     const md = (q: string) => `# T\n\n## ${articleLabel("ar", "faq")}\n\n### ${q}\n\nجواب.\n`;
     expect(outlineArticle(md("ما هو؟")).faq).toHaveLength(1);
     expect(outlineArticle(`# T\n\n## ${articleLabel("ja", "faq")}\n\n### 何ですか？\n\n答え。\n`).faq).toHaveLength(1);
+  });
+});
+
+describe("the brand's own figures in a version (BRAND_FIGURES_ENABLED)", () => {
+  const said = (body: string): ArticleWords => ({ metaTitle: "T", metaDescription: "D", heroAlt: "", body });
+  const lost = (body: string, own = ["1,437", "38%"]) =>
+    articleProblems(said("# T\n\n1,437 clinics took a booking. 38% came back."), { ...said(body) }, own).filter((p) => p.includes("brand's own"));
+
+  it("takes them however the language writes them", () => {
+    for (const [a, b] of [["1 437", "38 %"], ["1\u202f437", "38\u00a0%"], ["1.437", "38%"], ["1437", "%38"], ["١٬٤٣٧", "٣٨٪"], ["१,४३७", "३८%"], ["১,৪৩৭", "৩৮%"], ["๑,๔๓๗", "๓๘%"], ["１,４３７", "３８％"]]) {
+      expect(lost(`# T\n\n${a} x. ${b} y.`), a).toEqual([]);
+    }
+  });
+
+  it("names one it changed or left out, and never part of a longer number", () => {
+    expect(lost("# T\n\n1 473 cliniques. 38 % sont revenues.")).toEqual(["The article changed or lost a number of the brand's own: 1,437."]);
+    expect(lost("# T\n\n11 437 cliniques. Un tiers est revenu.")).toEqual(["The article changed or lost a number of the brand's own: 1,437, 38%."]);
+    // One the approved article no longer says is nothing to keep.
+    expect(lost("# T\n\n1 437 cliniques. 38 % sont revenues.", ["912"])).toEqual([]);
+  });
+
+  it("asks again once, and a version that still changes one is not kept", async () => {
+    const own = ["55"];
+    const words = { ...SOURCE, body: SOURCE.body.replace(/^(# .+)$/m, "$1\n\n55 clinics took a booking (Acme's own data, November 2026).") };
+    const sentOwn = words.body.replace("*Last updated: 2026-10-07*", "{{date_line}}");
+    const right = french({ body: fakeFrench(sentOwn) });
+    const wrong = french({ body: fakeFrench(sentOwn).replace("55 clinics", "65 clinics") });
+    const generate = model(wrong, right);
+    expect((await translateArticle({ ...input, words, ownNumbers: own }, { generate })).ok).toBe(true);
+    expect(generate.mock.calls[1]![0]).toContain("The article changed or lost a number of the brand's own: 55.");
+    const bad = await translateArticle({ ...input, words, ownNumbers: own }, { generate: model(wrong, wrong) });
+    expect(bad).toMatchObject({ ok: false, reason: expect.stringContaining("a number of the brand's own: 55") });
   });
 });

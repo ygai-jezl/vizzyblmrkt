@@ -644,8 +644,14 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
   for (const f of best.meta.ownFigures?.figures ?? []) {
     gaps.forEach((g, i) => (gaps[i] = g.replace(/“[^”]*”/g, (quoted) => quoted.replace(numberIn(f.said), `{{${f.ref}}}`))));
   }
-  if (best.madeUp.length) {
-    gaps.unshift(`You used ${best.madeUp.map((r) => `{{${r}}}`).join(", ")}, which the brand has not given you. Use only the references listed, or make the point without a number.`);
+  const refs = (list: string[]) => list.map((r) => `{{${r}}}`).join(", ");
+  const joined = best.madeUp.filter((r) => r.endsWith(":joined"));
+  const unknown = best.madeUp.filter((r) => !joined.includes(r));
+  if (joined.length) {
+    gaps.unshift(`You put a digit, a percent or money sign, or a word such as thousand beside ${refs(joined.map((r) => r.replace(/:joined$/, "")))}, which would make it another number. Write the reference on its own.`);
+  }
+  if (unknown.length) {
+    gaps.unshift(`You used ${refs(unknown)}, which the brand has not given you. Use only the references listed, or make the point without a number.`);
   }
   const firstPassMs = clock().getTime() - started;
   // With a deadline, a second pass only when it fits (it takes about as long as the first).

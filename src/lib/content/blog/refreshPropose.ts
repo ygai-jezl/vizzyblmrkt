@@ -25,7 +25,7 @@ import { settledTheirPoints } from "./theirNewPoints";
 import { settledNewerSource } from "./newerSourceReason";
 import { recordDecision } from "./refreshRecords";
 import { figureProposals, staleFigureChanges, swapsOf } from "./refreshOwnFigures";
-import { keepArticleFigures } from "@/lib/brandFigures/articles";
+import { keepArticleFigures, statedNow } from "@/lib/brandFigures/articles";
 import { statedAfter, stillStated, withStated, withSwaps } from "@/lib/brandFigures/stated";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
@@ -442,8 +442,9 @@ export async function applyReview(
   // The applied copy is the review's, grown from the article it changed (`root`).
   const { stamp } = await learnedFor(ctx, "blog_refresh", { promptId: "content.blog_refresh_propose", root: rootOf(node.made) });
   // The brand's own figures it states move with the copy (BRAND_FIGURES_ENABLED).
+  const own = node.blog?.ownFigures && (await statedNow(ctx, node, { db: deps.db, now: deps.now }).catch(() => node.blog!.ownFigures!));
   const blog = node.blog?.ownFigures
-    ? { blog: withStated(node.blog, stillStated(body, statedAfter(node.blog.ownFigures, applied.map((p) => ({ swaps: swapsOf(p), figure: p.figure }))), language)) }
+    ? { blog: withStated(node.blog, own && stillStated(body, statedAfter(own, applied.map((p) => ({ swaps: swapsOf(p), figure: p.figure }))), language)) }
     : {};
   const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, node.id, { body, status: "generated", made: stamp, ...blog }, deps.db, {
     ...(real ? { setDates: (stored) => (stored?.published ? { ...stored, updated: { at, source: "change" as const } } : stored) } : {}),

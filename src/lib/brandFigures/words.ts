@@ -61,11 +61,17 @@ export function periodWords(period: FigurePeriod, language?: string | null): str
 const LETTER = "[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}]";
 const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const MONTH_WORDS = new Map<string, RegExp[]>();
+/** Languages that give a noun its case with an ending, so "в мае" and "Ekimde" are months too. */
+const CASES = new Set(["pl", "ru", "uk", "be", "sk", "cs", "sl", "sr", "hr", "bs", "mk", "tr", "az", "et", "fi", "lt", "lv", "hu"]);
+/** A short month's name with its endings. "Maj" and "май" are given theirs: more would find other words. */
+const withEndings = (name: string): string =>
+  /^m[aá]j$/i.test(name) ? `${name}(?:a|i|u|em|om|owi)?` : /^ма[йј]$/iu.test(name) ? `${name.slice(0, 2)}(?:й|ј|я|е|ю|ем|ја|ју)` : name.length === 4 ? `${name.replace(/[ьy]$/u, "")}\\p{L}{0,3}` : name;
 
 /**
- * A language's twelve months as a text may write them: whole, short, or with another ending, so a
- * long name is known by its first 4 letters, or by 3 on their own. It may find a month in a word that isn't one, never the
- * other way round for a name written in full: whoever asks then leaves the change to a person.
+ * A language's twelve months as a text may write them: whole, short, with another ending, in small
+ * letters or with a capital where a sentence starts, so a long name is known by its first 4 letters,
+ * or by 3 on their own. It may find a month in a word that isn't one, never the other way round for
+ * a name written in full: whoever asks then leaves the change to a person.
  */
 function monthWords(language: string | null | undefined): RegExp[] {
   const locale = formatLocale(language);
@@ -78,12 +84,20 @@ function monthWords(language: string | null | undefined): RegExp[] {
         [{ month }, { month, day: "numeric" } as const].flatMap((o) => new Intl.DateTimeFormat(locale, { ...o, timeZone: "UTC", numberingSystem: "latn" }).formatToParts(dayAt(day)).filter((p) => p.type === "month").map((p) => p.value.replace(/\.$/, ""))),
       ),
     );
-    const forms = [...names].filter(Boolean).map((name) => {
+    const cased = [...names].filter(Boolean).flatMap((name) => [
+      name,
+      name.charAt(0).toLocaleUpperCase(locale) + name.slice(1),
+      name.toLocaleUpperCase(locale),
+      // Turkish writes a month alone in small letters. English never does, and "may" and "march" are other words.
+      ...(CASES.has(locale.split("-")[0]!) ? [name.toLocaleLowerCase(locale)] : []),
+    ]);
+    const forms = [...new Set(cased)].map((name) => {
       // "11月" is a number and a letter: never the end of a longer number.
       if (/\p{N}/u.test(name)) return `(?<!\\p{N})${literal(name)}${/\p{N}$/u.test(name) ? "(?=\\s?[월月])" : ""}`;
       if (!new RegExp(LETTER, "u").test(name)) return literal(name);
-      const exact = (n: string) => `(?<!${LETTER})${literal(n)}(?!${LETTER})`;
-      return name.length > 4 ? `(?<!${LETTER})${literal(name.slice(0, 4))}|${exact(name.slice(0, 3))}` : exact(name);
+      const inflected = CASES.has(locale.split("-")[0]!) && name.length > 2 ? withEndings(name) : name;
+      const exact = (n: string) => `(?<!${LETTER})${n === inflected ? n : literal(n)}(?!${LETTER})`;
+      return name.length > 4 ? `(?<!${LETTER})${literal(name.slice(0, 4))}|${exact(name.slice(0, 3))}` : exact(inflected);
     });
     return new RegExp(forms.join("|"), "u");
   });

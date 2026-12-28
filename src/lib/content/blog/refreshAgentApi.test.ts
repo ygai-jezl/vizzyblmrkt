@@ -79,6 +79,17 @@ describe("review_article", () => {
     expect((await agentReadReview(ctx, "plan_123", { db })).body).not.toHaveProperty("review.toChangeByHand");
   });
 
+  it("says what a withdrawn figure leaves behind, and every place a change makes", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    await agentReviewArticle(ctx, { articleId: "plan_123" }, deps(db));
+    const stored = db.raw("article_reviews", "ar_plan_123")!;
+    const out = { id: "p1", kind: "own_withdrawn", old: "1,437 clinics did. Most came back.", new: "", reads: "Few called.", also: [{ old: "| Clinics | 1,437 |", new: "" }], after: null, evidenceIds: [], why: "Your team withdrew this figure", real: true, ticked: true, fingerprint: "f1", source: null };
+    db.seed("article_reviews", "ar_plan_123", { ...stored, state: "ready", proposals: [out] });
+    const { review } = (await agentReadReview(ctx, "plan_123", { db })).body as { review: { changes: unknown[] } };
+    expect(review.changes).toMatchObject([{ replaces: out.old, with: "Taken out. What stays there reads: “Few called.”", also: [{ replaces: "| Clinics | 1,437 |", with: "Taken out." }] }]);
+  });
+
   it("says when the brand has no reviews left this month, or the feature isn't included", async () => {
     const db = new FakeFirestore();
     seed(db);

@@ -20,7 +20,8 @@ import { isBlogCitableEnabled } from "./flags";
 import { briefWithPress, type PressDeps } from "@/lib/publishers/press";
 import { researchBlogBrief, type BlogResearchDeps, type BlogResearchResult } from "./research";
 import { askOfPlan, fileArticleSuggestions, loadArticleMap, type MapDeps } from "./mapActions";
-import { keepArticleFigures } from "@/lib/brandFigures/articles";
+import { keepArticleFigures, statedNow } from "@/lib/brandFigures/articles";
+import { withStated } from "@/lib/brandFigures/stated";
 import { figuresForCheck } from "@/lib/brandFigures/forWriting";
 import type { OwnFigures } from "@/lib/brandFigures/render";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
@@ -154,8 +155,10 @@ export async function checkPlanBlogFacts(
 
   // The brand's own figures it states and still stands by. Unread, there is no check: it would list approved numbers to correct.
   let ownFigures: OwnFigures | null;
+  let checked = node;
   try {
-    ownFigures = await figuresForCheck(ctx, node.blog ?? {}, { db: deps.db });
+    if (node.blog?.ownFigures) checked = { ...node, blog: withStated(node.blog, await statedNow(ctx, node, { db: deps.db })) };
+    ownFigures = await figuresForCheck(ctx, checked.blog ?? {}, { db: deps.db });
   } catch (err) {
     console.warn("[blog] the article's own figures couldn't be read for its fact check", err instanceof Error ? err.message.slice(0, 200) : "error");
     return { ok: false, status: 502, error: "check_unavailable" };
@@ -183,7 +186,7 @@ export async function checkPlanBlogFacts(
   const result = await checkBlogFacts(
     {
       plan,
-      node,
+      node: checked,
       brief,
       // With a brand map, the brand is called what the map calls it.
       brandName: map?.identity.name.trim() || brief.publisherName.trim() || workspace.name,

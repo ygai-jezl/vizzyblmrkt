@@ -3,6 +3,7 @@ import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/ag
 import { fencedContext } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
+import { withoutMonth } from "@/lib/brandFigures/render";
 import { withoutReferences } from "@/lib/brandFigures/render";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
@@ -57,7 +58,7 @@ const KIND_SAID: Record<OutlineEvidence["kind"], string> = {
 
 /** Said to the maker only when the brand has figures approved (BRAND_FIGURES_ENABLED). */
 const FIGURES_NOTE =
-  ' A row such as F1 is one of the brand\'s own figures: no other article has it, so name it for the section it bears on. Its number is left out here and goes into the article later, so say what it shows in words, never guess the number, and leave "missing" empty for that section.';
+  ' A row such as F1 is one of the brand\'s own figures: no other article has it, so name it for the section it bears on. Its number is left out here and goes into the article later, so say what it shows in words, never guess the number or name a month for it, and leave "missing" empty for that section.';
 
 export interface OutlineDeps {
   db?: FirestoreLike;
@@ -201,7 +202,7 @@ export async function outlinePrompt(
   const brief = editorial ? focusedBrief(whole, question) : whole;
   const onQuestion = editorial && !isChoosingQuestion(question);
   const [coverage, kind, own] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps), figuresForWriting(ctx, { db: deps.db, now: deps.now })]);
-  const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial, ...(own ? { figures: own.figures } : {}) }));
+  const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial, ...(own ? { figures: own.figures.map(withoutMonth) } : {}) }));
   const entities = formatEntities(brief.entities);
   const hub = plan.graph.nodes.find((n) => n.type === "hub");
   const prompt = renderPrompt("content.blog_outline", {

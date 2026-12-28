@@ -26,6 +26,8 @@ const FENCE = /^\s*(?:```|~~~)/;
 export const HEADING = /^\s{0,3}(#{1,6})\s/;
 /** What a quoted line or a list item starts with, which is no part of its first sentence. */
 export const MARKER = /^\s*(?:>\s*)*(?:(?:[-*+]|\d{1,3}[.)])\s+)?/;
+/** A line drawn across the page: written right under a sentence, it is no part of it. */
+const RULE = /^\s{0,3}([-*_=])(?:\s*\1){2,}\s*$/;
 /** A table's row, in a box too. */
 export const ROW = /^\s*(?:>\s*)*\|/;
 /** What ends a sentence, with the marks that close around it and a footnote's number. */
@@ -142,7 +144,7 @@ export function piecesOf(text: string, language: string): Piece[] {
       close();
       if (fence) inCode = !inCode;
       add("bare", from, to, { from, to });
-    } else if (!line.trim()) {
+    } else if (!line.trim() || RULE.test(line)) {
       close();
     } else if (ROW.test(line)) {
       close();
@@ -203,7 +205,7 @@ const MAX_CUT = 400;
 
 /**
  * Whether what is left reads once this piece is out. False sends it to a person: it leads into what
- * follows or follows a lead, a mark opens in it and closes outside, it runs on into the next quoted
+ * follows or follows a lead, it answers a question others stand after, a mark opens in it and closes outside, it runs on into the next quoted
  * line, only its label or its footnote would stay, or it may not be the whole sentence.
  */
 export function cutsCleanly(text: string, p: Piece): boolean {
@@ -216,7 +218,7 @@ export function cutsCleanly(text: string, p: Piece): boolean {
   if (pairs.some(([a, b]) => times(a) !== times(b)) || times(/"/g) % 2 || times(/(?<!\*)\*(?!\*)/g) % 2 || times(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu) % 2) return false;
   const before = text.slice(p.line.from, p.from).replace(MARKER, "").trim();
   const last = !text.slice(p.to, p.line.to).trim();
-  if (MAYBE_SHORT.test(unmarked(before)) || (last && (/^\*\*[^*]+\*\*[:.]?$/.test(before) || /[:：]$/.test(unmarked(before))))) return false;
+  if (MAYBE_SHORT.test(unmarked(before)) || (!last && asks(before)) || (last && (/^\*\*[^*]+\*\*[:.]?$/.test(before) || /[:：]$/.test(unmarked(before))))) return false;
   const next = text.slice(p.line.to + 1).split("\n", 1)[0]!;
   const above = text.slice(0, p.line.from).trimEnd().split("\n").at(-1)!;
   if (/^\s*>/.test(line)) {
@@ -229,19 +231,28 @@ export function cutsCleanly(text: string, p: Piece): boolean {
 
 const level = (line: string) => HEADING.exec(line)?.[1]!.length ?? 0;
 const unmarked = (line: string) => line.trim().replace(/[*_"”’»]+$/, "");
-const asks = (line: string) => /[?？]$/.test(unmarked(line));
+const asks = (line: string) => /[?？؟]$/.test(unmarked(line));
+const LIST_ITEM = /^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)])\s/;
+const inBox = (line: string) => /^\s*>/.test(line);
+/** A line of a box with nothing on it. */
+const BOX_GAP = /^\s*(?:>\s*)+$/;
+/** How far in a line's own words start, its box aside. */
+const depth = (line: string) => /^\s*/.exec(line.replace(/^\s*(?:>\s?)+/, ""))![0].length;
 
 /** The headings and questions of a text, which promise something beneath them. */
 export const headingsAndQuestions = (text: string): string[] => text.split("\n").filter((l) => level(l) > 0 || asks(l));
 
-/** Which lines are headings, questions or lead ins ("Here is what we found:") with nothing of theirs beneath. */
+/** Which lines are headings, questions, a box's label or lead ins ("Here is what we found:") with nothing of theirs beneath. */
 function emptyLeads(all: readonly string[]): number[] {
-  const at = all.flatMap((l, i) => (l.trim() ? [i] : []));
+  const at = all.flatMap((l, i) => (l.trim() && !BOX_GAP.test(l) ? [i] : []));
   return at.filter((n, i) => {
     const l = all[n]!;
     const next = at[i + 1] === undefined ? undefined : all[at[i + 1]!]!;
     if (level(l)) return !next || (level(next) > 0 && level(next) <= level(l));
     if (asks(l)) return !next || level(next) > 0 || (/^\s*\*\*/.test(next) && asks(next));
+    if (inBox(l) && /^\s*(?:>\s*)+\*\*[^*]+\*\*:?\s*$/.test(l)) return !next || !inBox(next);
+    // A list item that leads into the ones beneath it, not the one after it.
+    if (LIST_ITEM.test(l) && /[:：]$/.test(unmarked(l))) return !next || (LIST_ITEM.test(next) && depth(next) <= depth(l)) || !/^\s|^>/.test(next);
     return /[:：]$/.test(unmarked(l)) && (!next || !/^\s*(?:[-*+>|]|\d{1,3}[.)]\s|```|~~~|\*\*)/.test(next));
   });
 }
@@ -256,5 +267,13 @@ export function withoutEmptied(before: string, after: string): string {
     // Code keeps its blank lines.
     if (!gone.size) return left.join("\n").replace(/(?<![^\n])(```|~~~)[\s\S]*?\n\1|\n{3,}/g, (m) => (m.trim() ? m : "\n\n")).replace(/^\n+/, "");
     left = left.filter((_, i) => !gone.has(i));
+    // What is left of a box with nothing on any of its lines.
+    left = left.filter((l, i) => {
+      if (!BOX_GAP.test(l)) return true;
+      let [a, b] = [i, i];
+      while (a > 0 && inBox(left[a - 1]!)) a -= 1;
+      while (b < left.length - 1 && inBox(left[b + 1]!)) b += 1;
+      return left.slice(a, b + 1).some((x) => !BOX_GAP.test(x));
+    });
   }
 }

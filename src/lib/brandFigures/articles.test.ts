@@ -352,7 +352,7 @@ describe("its refresh review", () => {
     expect(await ownFigureEvidence(ACME, heading, { db: down, now })).toEqual({ evidence: [], byHand: [], notes: [] });
   });
 
-  it("leaves the second of two in one sentence for the next review", async () => {
+  it("moves two of one sentence in one change, and applies both or neither", async () => {
     seedFigure(db);
     newerMonth();
     seedFigure(db, { id: "bfg_shared_nov", event: "report_shared", label: "Report shared", words: "clinics shared a report", value: 1204, status: "replaced" });
@@ -362,9 +362,48 @@ describe("its refresh review", () => {
       figures: [...STATED.figures, { id: "bfg_shared_nov", said: "1,204", dates: "November 2026", ref: "F2" }],
       lines: [{ text, source: "{{F1}} clinics took a booking and {{F2}} clinics shared a report{{F1,F2:note}}." }],
     };
-    const both = { body: text, blog: BlogArticleMetaSchema.parse({ ownFigures }) };
-    const got = await ownFigureEvidence(ACME, both, { db, now });
-    expect(got.evidence.map((e) => e.figure!.swaps)).toEqual([[{ old: both.body, new: "1,502 clinics took a booking and 1,204 clinics shared a report (Acme's own data, December 2026, November 2026)." }]]);
-    expect(got.byHand).toEqual([changeByHandSaid("1,204 clinics shared a report in November 2026", false)]);
+    const next = "1,502 clinics took a booking and 1,310 clinics shared a report (Acme's own data, December 2026).";
+    seedArticle({ ownFigures, live }, { body: BODY.replace(SAID, text).replace(ITEM, "Most used the web form.") });
+    const r = await review();
+    expect(r.byHand ?? []).toEqual([]);
+    expect(r.proposals).toMatchObject([{ id: "p1", kind: "own_newer", old: text, new: next, why: "Your team approved newer counts" }]);
+    expect(evidenceLine(r.evidence[0]!)).toBe("Your figures: 1,502 clinics took a booking in December 2026; 1,310 clinics shared a report in December 2026, approved since this article was written");
+    // One of the two withdrawn since: neither goes in.
+    const ready = db.raw("article_reviews", "ar_plan_1")!;
+    const shared = raw("bfg_shared_dec");
+    db.seed("brand_figures", "bfg_shared_dec", { ...shared, status: "withdrawn" } as unknown as Record<string, unknown>);
+    expect(await apply(["p1"])).toMatchObject({ ok: false, error: "nothing_fits" });
+    db.seed("brand_figures", "bfg_shared_dec", shared as unknown as Record<string, unknown>);
+    db.seed("article_reviews", "ar_plan_1", ready);
+    expect(await apply(["p1"])).toMatchObject({ ok: true, applied: 1 });
+    expect(hub().body).toContain(next);
+    expect(hub().blog!.ownFigures!.figures.map((f) => [f.id, f.said])).toEqual([[DEC, "1,502"], ["bfg_shared_dec", "1,310"]]);
+    expect(raw("bfg_shared_dec").articles.map((a) => a.ref)).toEqual(["ws_1/plan_1"]);
+  });
+
+  it("counts a figure as done once a person changed it as asked, for the review, the check and its list", async () => {
+    seedFigure(db, { articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
+    const said = "Back in November, 1,437 clinics took a booking (Acme's own data, November 2026).";
+    const ownFigures = inOne(NOV, "1,437", "November 2026", [{ text: said, source: "Back in November, {{F1}} clinics took a booking{{F1:note}}." }]);
+    const plan = seedArticle({ ownFigures, live }, { body: BODY.replace(SAID, said).replace(ITEM, "Most used the web form.") });
+    newerMonth();
+    expect((await review()).byHand).toEqual([changeByHandSaid("1,437 clinics took a booking in November 2026", false)]);
+    const before = hub();
+    const mine = "In December, 1,502 clinics took a booking (Acme's own data, December 2026).";
+    // The open page saves the words, with its own copy of the record.
+    db.seed(PLANS, "plan_1", { ...plan, graph: { ...plan.graph, nodes: [{ ...before, body: before.body.replace(said, mine) }] } } as unknown as Record<string, unknown>);
+    await keepArticleFigures(ACME, { plan, before, after: hub() }, { db, now });
+    expect([raw(NOV).articles, raw(DEC).articles.map((a) => a.ref)]).toEqual([[], ["ws_1/plan_1"]]);
+    await dismissReview(ACME, { workspaceId: "ws_1", planId: "plan_1" }, { db, now });
+    expect(await review()).toMatchObject({ byHand: [], proposals: [] });
+    // Its check knows the new number, and keeps the record.
+    const generateCheck = vi.fn(async (_prompt: string) => "OK");
+    const r = await checkPlanBlogFacts(ACME, { workspace: WS, plan: db.raw(PLANS, "plan_1") as unknown as ContentPlan, nodeId: "hub" }, { db, generate: generateCheck, retrieve: (async () => ({ formatted: "", chunks: [] })) as never, now });
+    expect(String(generateCheck.mock.calls[0]![0])).toContain("approved by its team:\n1,502 clinics took a booking");
+    expect(r).toMatchObject({ ok: true, node: { blog: { unsupportedFigures: [], ownFigures: { figures: [{ id: DEC, said: "1,502" }] } } } });
+    // Withdrawn next: it is that month's figure the review asks about.
+    await withdrawFigure(ACME, ACME_APP, DEC, { db, now });
+    await dismissReview(ACME, { workspaceId: "ws_1", planId: "plan_1" }, { db, now });
+    expect((await review()).proposals).toMatchObject([{ kind: "own_withdrawn", old: mine, new: "", reads: "Most do. Few called." }]);
   });
 });

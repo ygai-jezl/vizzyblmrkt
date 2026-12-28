@@ -87,7 +87,13 @@ const tidied = (markdown: string): string =>
 /** A percent sign or its word typed beside a share, which already carries its own. Bold may close between them. */
 const PERCENT_AFTER =
   /^([*_]{0,3})(\s*(?:[%％٪]|(?:per\s?cent|percent|pct|pour\s?cent|por\s?ciento|por\s?cento|per\s?cento|la\s?sută|phần\s?trăm|procent\p{L}*|proc\.?|prosent\p{L}*|persen|Prozent|yüzde|százalék\p{L}*|процент\p{L}*|відсотк\p{L}*)(?!\p{L})|パーセント|퍼센트))/iu;
-const PERCENT_BEFORE = /(?<!\p{N}\s?)[%٪]\s?(?=[*_]{0,3}$)/u;
+const PERCENT_BEFORE = /(?:(?<!\p{N}\s?)[%٪]|(?<!\p{L})yüzde(?=\s))\s?(?=[*_]{0,3}$)/iu;
+
+/** A digit or a money sign the writer typed against a number that isn't its own, before it. */
+const JOINED_BEFORE = /(?:\p{N}[.,]?|\p{Sc}\s?|\}\})[*_]{0,3}$/u;
+/** The same after it: "{{F1}},000", "{{F1}}k", "{{F1}} thousand", "{{F1}} €". */
+const JOINED_AFTER =
+  /^[*_]{0,3}(?:[.,'’]?\p{N}|\{\{|\s?\p{Sc}(?!\s?\p{N})|[km](?!\p{L})|\s?(?:(?:hundred|thousand|million|billion|trillion|tausend|million(?:en|es|s|i)|milliarden?|milliards?|milliers?|mille|mil|mila|milh(?:ão|ões|ares)|mill(?:ón|ones|ares)|milion[iey]|miliard\p{L}*|miljoe?n(?:en|er)?|miljard\p{L}*|duizend|tusen|tys|tysi\p{L}*|mln|mio|mrd|bn|тыс\p{L}*|млн|млрд|миллион\p{L}*|тисяч\p{L}*|мільйон\p{L}*|bin|milyon|milyar|ألف|آلاف|مليون|हज़ार|हजार|लाख)(?!\p{L})|[千万萬億亿천만억]))/iu;
 
 /** Whether a line of the writer's names a figure at all. */
 export const namesFigure = (text: string): boolean => tokensIn(tidied(text)).length > 0;
@@ -129,7 +135,16 @@ function carriesNote(text: string, p: Piece): boolean {
 function placed(markdown: string, own: OwnFigures): { source: string; used: WriterFigure[]; madeUp: string[] } {
   const byRef = new Map(own.figures.map((f) => [f.ref, f]));
   const known = (t: Token) => t.refs.length === 1 && byRef.has(t.refs[0]!) && (isNumber(t) || t.says === "period");
-  const written = tidied(markdown);
+  // A number with digits, a unit or a scale typed against it would say another number as the brand's.
+  const tidy = tidied(markdown);
+  const written = splice(
+    tidy,
+    tokensIn(tidy).filter((t) => {
+      if (!isNumber(t) || !known(t)) return false;
+      const [before, after] = [tidy.slice(0, t.at), tidy.slice(t.at + t.length)];
+      return JOINED_BEFORE.test(before) || JOINED_AFTER.test(after) || (byRef.get(t.refs[0]!)!.unit !== "percent" && (PERCENT_AFTER.test(after) || PERCENT_BEFORE.test(before)));
+    }).map((t) => ({ at: t.at, length: t.length, put: `{{${t.refs[0]}:joined}}` })),
+  );
   const unknown = tokensIn(written).filter((t) => !known(t));
   const madeUp = [...new Set(unknown.map((t) => t.refs.join(",") + (t.says && t.says !== "period" ? `:${t.says}` : "")))];
   let text = written;
@@ -248,6 +263,9 @@ export const figureDates = (own: OwnFigures): string => own.figures.map((f) => p
 
 /** A figure as the writer reads it: its dates by reference too, so it has none to type. */
 export const asWritten = (f: WriterFigure): WriterFigure => ({ ...f, text: f.text.replace(/[{}]/g, "").replaceAll(periodWords(f.period), () => `{{${f.ref}:period}}`) });
+
+/** A figure as an outline's maker reads it: an outline is kept, and by the time it is written from, a newer month may be approved. */
+export const withoutMonth = (f: WriterFigure): WriterFigure => ({ ...f, text: f.text.replaceAll(periodWords(f.period), () => "the latest period counted") });
 
 /** What the brand's own figures say, for a reader who checks an article's claims: each as an article could state it. */
 export const figuresMaterial = (own: OwnFigures): string => own.figures.map((f) => exampleSentence(f, { words: f.words, brand: own.brand, language: own.language })).join("\n");

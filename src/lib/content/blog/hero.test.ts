@@ -330,6 +330,8 @@ describe("v2: the four drawn styles and formats on the hero", () => {
     const ownFigures = { figures: [{ id: "bfg_1", said: "1,437", dates: "November 2026", ref: "F1" }], lines: [{ text: "# How 1,437 clinics book", source: "# How {{F1}} clinics book" }] };
     expect(heroTitle({ ...node, blog: { ...node.blog, ownFigures } })).toBe("Do clinics need online booking?");
     expect(heroTitle({ ...node, body: "# How clinics book", blog: { ...node.blog, ownFigures } })).toBe("How clinics book");
+    // Still held back once a person has edited the words round the number.
+    expect(heroTitle({ ...node, body: "# How our 1,437 clinics take bookings", blog: { ...node.blog, ownFigures } })).toBe("Do clinics need online booking?");
   });
 
   it("never draws one of the brand's own figures, which an image can't say the source of or change later", async () => {

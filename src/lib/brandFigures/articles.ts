@@ -1,14 +1,39 @@
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_FIGURE_LIMITS } from "@/lib/types/brandFigure";
+import { asWriterFigures } from "./forWriting";
+import type { OwnStated } from "./render";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
-import { stillStated } from "./stated";
-import type { FigureDeps } from "./store";
+import { movedByHand, stillStated } from "./stated";
+import { figureKey, listFigures, type FigureDeps } from "./store";
+import { figureNumber } from "./words";
 
 /** A plan's blog article, when it has one. */
 export const blogHubOf = (plan: Partial<Pick<ContentPlan, "graph">>): ContentNode | undefined => plan.graph?.nodes.find((n) => n.type === "hub" && n.channel === "blog");
 
 type Article = Pick<ContentNode, "body" | "blog"> | null | undefined;
+
+/**
+ * What an article states as its words are now: a figure a person took out is gone from its record,
+ * and one they moved to another month themselves is that month's. Worked out each time it is asked,
+ * as an open page can save its own older copy of the record. Reads the brand's figures only when a
+ * line isn't as code wrote it. Null when it states none; throws when they can't be read.
+ */
+export async function statedNow(ctx: TenantContext, article: Pick<ContentNode, "body" | "blog">, deps: FigureDeps = {}): Promise<OwnStated | null> {
+  const stated = article.blog?.ownFigures;
+  if (!stated) return null;
+  const language = article.blog?.language || "en";
+  if (stated.lines.every((l) => article.body.includes(l.text))) return stillStated(article.body, stated, language);
+  const all = await listFigures(ctx, deps);
+  const months = new Map(
+    stated.figures.map((f) => {
+      const was = all.find((x) => x.id === f.id);
+      const others = was ? all.filter((x) => x.status !== "withdrawn" && figureKey(x) === figureKey(was) && (x.id !== f.id || figureNumber(x, language) !== f.said)) : [];
+      return [f.id, asWriterFigures(others.sort((a, b) => b.period.to.localeCompare(a.period.to)))];
+    }),
+  );
+  return stillStated(article.body, movedByHand(article.body, stated, language, months), language);
+}
 
 /**
  * Keep each figure's list of the articles that state it in step with one article: after it is
@@ -21,7 +46,14 @@ export async function keepArticleFigures(
   a: { plan: Pick<ContentPlan, "id" | "workspaceId" | "name" | "blog">; before: Article; after: Article },
   deps: FigureDeps = {},
 ): Promise<void> {
-  const now = a.after ? stillStated(a.after.body, a.after.blog?.ownFigures, a.after.blog?.language || "en") : null;
+  const soft = (err: unknown) => console.warn(`[brand-figures] an article's figures couldn't be listed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+  const article = a.after;
+  const now = article
+    ? await statedNow(ctx, article, deps).catch((err) => {
+        soft(err);
+        return stillStated(article.body, article.blog?.ownFigures, article.blog?.language || "en");
+      })
+    : null;
   const after = new Set((now?.figures ?? []).map((f) => f.id));
   const ids = new Set([...(a.before?.blog?.ownFigures?.figures ?? []).map((f) => f.id), ...after]);
   if (!ids.size) return;
@@ -38,7 +70,7 @@ export async function keepArticleFigures(
           if (was?.title === title) return null;
           return { articles: [...articles.filter((x) => x !== was), { ref, title, at: was?.at ?? at }].slice(-BRAND_FIGURE_LIMITS.MAX_ARTICLES) };
         })
-        .catch((err) => console.warn(`[brand-figures] an article's figures couldn't be listed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`)),
+        .catch(soft),
     ),
   );
 }

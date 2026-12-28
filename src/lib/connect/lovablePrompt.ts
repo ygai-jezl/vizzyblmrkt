@@ -8,6 +8,7 @@ import {
   LOVABLE_MOVED_TITLE,
   LOVABLE_NEWER_PACKAGE,
   LOVABLE_SECRET,
+  LOVABLE_STEPS_TITLE,
 } from "./lovableNames";
 import { V2_PATHS } from "./v2/contract";
 
@@ -113,7 +114,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
   const catalog = catalogLines(p);
   if (catalog.length) {
     step(
-      "Getting started steps and facts",
+      LOVABLE_STEPS_TITLE,
       ["Add these to `stateOf` in the shared file, read on the server from the app's data, and call the function again where each one changes.", ...catalog],
       "a test account's steps and facts change in Users → Look up as it uses the app.",
     );

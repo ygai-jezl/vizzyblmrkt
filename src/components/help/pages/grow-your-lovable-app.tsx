@@ -1,7 +1,7 @@
 import { C, Code, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
-import { LOVABLE_EVERYONE_FUNCTION, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
+import { LOVABLE_EVERYONE_FUNCTION, LOVABLE_SECRET, LOVABLE_STEPS_TITLE } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS as W } from "@/lib/connect/lovableWords";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { buildersHelp } from "@/lib/help/builders";
@@ -14,8 +14,8 @@ import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
  * Grow your Lovable app (Work task 85, LOVABLE_CONNECT_ENABLED, src/lib/help/pages.ts): How is your
  * app built? in Connect a product, then Connect your Lovable app in one step: the prompt, the secret
  * when Lovable asks for it, and the live check. Then the product's Lovable panel on its Integration
- * guide, Built with for a product already connected, the people an app already has, the waitlist and a
- * sending domain on lovable.app, and Home's card. Every label is quoted from
+ * guide, Built with for a product already connected, the app's own steps, the people it already has, the
+ * waitlist and a sending domain on lovable.app, and Home's card. Every label is quoted from
  * src/lib/connect/lovableWords.ts. It renders in the browser too (the How to drawer), so it imports
  * only words and plain data.
  */
@@ -147,6 +147,18 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         On the product&apos;s <strong>Settings</strong> tab, choose <strong>{LOVABLE}</strong> under{" "}
         <strong>{BUILT_WORDS.setting.label}</strong>, then press <strong>Save settings</strong>. Its Integration guide changes to the
         Lovable one, with the prompt. Its key and secret stay the same.
+      </P>
+
+      <H2 id="steps">Your app&apos;s getting started steps</H2>
+      <P>
+        Getting started emails ask people to do what&apos;s next in your app, such as Add your first plant. Add those steps on the
+        product&apos;s <strong>Catalog</strong> tab before you build a journey: without them, the 7-day journey can&apos;t be published. If
+        your app&apos;s code is on GitHub, <Open href="/help/connect-your-product#learn">Learn from repo</Open> can find them for you.
+      </P>
+      <P>
+        Then your app has to send them. Copy the prompt again from the <strong>Integration guide</strong>, paste it into your app&apos;s
+        chat, and say that only its {LOVABLE_STEPS_TITLE} part is new. Publish once it&apos;s done. Until your app sends them, YouGrow
+        takes every step as not done, so its emails ask people to do what they&apos;ve already done.
       </P>
 
       <H2 id="moved">Moved your app to Lovable?</H2>

@@ -3,6 +3,7 @@ import { LOVABLE } from "@/lib/connect/builders/lovable";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { lovableHeadCode } from "@/lib/connect/lovableCode";
 import { LOVABLE_SECRET } from "@/lib/connect/lovableNames";
+import { buildLovablePrompt } from "@/lib/connect/lovablePrompt";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
@@ -85,6 +86,20 @@ describe("Grow your Lovable app", () => {
     expect(moved.indexOf("turn the old app off")).toBeGreaterThan(-1);
     expect(moved.indexOf("**Allowed link domains**")).toBeGreaterThan(moved.indexOf("turn the old app off"));
     expect(moved).not.toMatch(/revoke|pause/i);
+  });
+
+  it("says to add the app's steps before a journey, then to have the app send them, before anyone is told to do what they've done", () => {
+    const text = md(() => GrowYourLovableAppHelp());
+    const steps = text.slice(text.indexOf("## Your app's getting started steps"), text.indexOf("## Moved your app to Lovable?"));
+    expect(steps).toContain("**Catalog** tab before you build a journey: without them, the 7-day journey can't be published");
+    expect(steps).toContain("Copy the prompt again from the **Integration guide**");
+    expect(steps).toContain("Until your app sends them, YouGrow takes every step as not done");
+    // The part it names is there once the catalog has a step, and only then: the first prompt pasted had none.
+    const prompt = (list: Array<{ id: string; label: string; completion: string; how: null; per: null }>) =>
+      buildLovablePrompt({ productName: "Fernhill", keyId: "ygk_fernhill", origin: "https://app.example.com", docs: false, steps: list, facts: [], proposed: { steps: false, facts: false } });
+    const part = steps.match(/only its (.+?) part is new/)![1]!;
+    expect(prompt([{ id: "first_plant", label: "Add your first plant", completion: "", how: null, per: null }])).toMatch(new RegExp(`^#### \\d+\\. ${part}$`, "m"));
+    expect(prompt([])).not.toContain(part);
   });
 
   it("says who gets more than the welcome, and to test with an address that is sent", () => {

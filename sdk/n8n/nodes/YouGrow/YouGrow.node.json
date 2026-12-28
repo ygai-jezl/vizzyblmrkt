@@ -1,0 +1,19 @@
+{
+	"node": "@yougrowai/n8n-nodes-yougrow.youGrow",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Marketing & Content", "Communication"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://github.com/ygai-jezl/vizzyblmrkt/blob/main/sdk/n8n/README.md#the-credential"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://github.com/ygai-jezl/vizzyblmrkt/blob/main/sdk/n8n/README.md"
+			}
+		]
+	},
+	"alias": ["lifecycle", "onboarding", "welcome email", "email journeys"]
+}

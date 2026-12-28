@@ -1,0 +1,140 @@
+import { API_RULES, catalogLines, HOW_TO_FOLLOW, promptLines } from "./builders/promptParts";
+import type { BuilderPromptInput } from "./builders/types";
+import {
+  LOVABLE_EVERYONE_EDGE_FUNCTION,
+  LOVABLE_EVERYONE_FUNCTION,
+  LOVABLE_FILES,
+  LOVABLE_NEWER_PACKAGE,
+  LOVABLE_SECRET,
+  lovableNewerCode,
+  lovableOlderCode,
+  lovableSharedCode,
+  lovableSignInCode,
+} from "./lovableCode";
+import { V2_PATHS } from "./v2/contract";
+
+/**
+ * Built with Lovable (LOVABLE_CONNECT_ENABLED, Work task 85): the prompt a person pastes into their
+ * app's chat in Lovable. One prompt for both of Lovable's stacks: the first step finds out which this
+ * app is on, and the code says what sends a person in one shared file with a short function per stack.
+ * The function only ever sends the person signed in on the server, and the prompt tells Lovable's AI to
+ * stop when the server can't say who that is, as an app with Lovable's new user accounts may not.
+ *
+ * Server side only, and no secrets: only the secret's name and the public key id. The checks are ones
+ * the person can see in YouGrow (Events, Users → Look up).
+ */
+
+const ts = (code: string) => ["", "```ts", code, "```"];
+
+export function buildLovablePrompt(p: BuilderPromptInput): string {
+  const o = p.origin;
+  const user = `${o}${V2_PATHS.user}`;
+  const { push, step, text } = promptLines();
+
+  push(
+    `# Connect ${p.productName} to YouGrow`,
+    "",
+    `This app is built with Lovable. YouGrow sends ${p.productName}'s lifecycle emails, such as the welcome, getting started and nudges, and decides who gets which one and when from each user's state. Your job is to send that state from this app's server code. Don't build email sending, queues or schedules for YouGrow, and don't change how people sign up or sign in.`,
+    "",
+    ...(p.docs
+      ? [`Before you write code, read the guide for Lovable apps: ${o}/developers/lovable.md. Every field YouGrow takes: ${o}/developers/users.md.`, ""]
+      : []),
+    HOW_TO_FOLLOW,
+  );
+
+  step(
+    "Which kind of app this is",
+    [
+      `Look in \`package.json\`. If it lists \`${LOVABLE_NEWER_PACKAGE}\`, this is a **newer app** and its server code runs inside the app. If it doesn't, this is an **older app** and its server code runs as edge functions.`,
+      "If this app has no sign in, stop and tell me: there is no one to send yet.",
+    ],
+    "you've told me which it is.",
+  );
+  step(
+    "The secret",
+    [
+      `**Ask me** for \`${LOVABLE_SECRET}\` with your secret form. I'll enter it there, never in a message. Never put it in page code, a log or a reply.`,
+      `The key id \`${p.keyId}\` and the address \`${o}\` aren't secret: write them into the code as they are.`,
+    ],
+    `Secrets lists \`${LOVABLE_SECRET}\`.`,
+  );
+  step(
+    "The function",
+    [
+      `First the shared file, the same on both kinds: \`${LOVABLE_FILES.shared.newer}\` in a newer app, \`${LOVABLE_FILES.shared.older}\` in an older one. It sends each person's state with \`PATCH ${user}\`, using this app's own user id.`,
+      ...ts(lovableSharedCode({ origin: o, keyId: p.keyId })),
+      "",
+      `Then the function that sends the signed in person. In a **newer app**, \`${LOVABLE_FILES.send.newer}\`:`,
+      ...ts(lovableNewerCode()),
+      "",
+      `In an **older app**, the edge function \`${LOVABLE_FILES.send.older}\`:`,
+      ...ts(lovableOlderCode()),
+      "",
+      "The person must always come from the server's own check of who is signed in. Never take a user id, an email or a name from the call: anyone can call a function's address.",
+      "If this app checks who is signed in another way, as apps with Lovable's new user accounts may, keep the shared file and use the check its other server code uses, with that person's id, email, name and sign up date. **If the server can't tell you who is signed in, stop and tell me.** Don't work around it.",
+    ],
+    'called while I\'m signed in, it answers `{"ok":true}`. Called with no one signed in, it is refused and sends nothing.',
+  );
+  step(
+    "New sign ups",
+    [
+      "Call it from the app after someone signs up, and each time they sign in:",
+      ...ts(lovableSignInCode()),
+      "",
+      "Sending the same person again is harmless, and each sign in catches up a call that failed.",
+    ],
+    `once I've published, a new test account shows in YouGrow → Products → ${p.productName} → **Events** within a minute.`,
+  );
+  step(
+    "Consent",
+    [
+      "Only if the app asks people whether they want marketing email: keep their answer with the user in the database, read it in the server code, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, send `subscribed: false`.",
+      "If the app never asks, leave both out. Welcome and getting started emails need no consent.",
+    ],
+    "a test account that said yes shows consent in YouGrow → Users → Look up, by its user id.",
+  );
+  step(
+    "Deleting an account",
+    [
+      `When the app deletes an account, call \`removePerson\` from the shared file (\`DELETE ${user}\`) in the same server code, after the account is gone.`,
+      "If people can't delete their own account in this app, build nothing here.",
+    ],
+    "a deleted test account is gone from Users → Look up, or you've told me the app has no account deletion.",
+  );
+  step(
+    "People you already have",
+    [
+      `**Ask me** before this step, and ask me for my own user id in this app, from More → Users. Write \`${LOVABLE_EVERYONE_FUNCTION}\` in a newer app, or the edge function \`${LOVABLE_EVERYONE_EDGE_FUNCTION}\` in an older one${p.docs ? ", as the guide shows" : ""}: on the server it refuses everyone but my user id, reads the app's users a page at a time and passes them to \`sendEveryone\` from the shared file, each with their real sign up date. Give me a button for it that only I see. When I've pressed it, remove the button and the function.`,
+      "If the server can't list the app's users, build nothing here and tell me: each person arrives the next time they sign in.",
+      "Sign up journeys only enrol people inside their window, so no one gets a late welcome.",
+    ],
+    'it answered `"failed":0`, and the button and the function are gone.',
+  );
+
+  const catalog = catalogLines(p);
+  if (catalog.length) {
+    step(
+      "Getting started steps and facts",
+      ["Add these to `stateOf` in the shared file, worked out on the server from the app's data, and call the function again where each one changes.", ...catalog],
+      "a test account's steps and facts change in Users → Look up as it uses the app.",
+    );
+  }
+
+  step(
+    "Hand off",
+    [
+      "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a test account.",
+      "Journeys start in **test** mode, where only people on a journey's test list get email. **Ask me** to add our test accounts there.",
+    ],
+    "all of that is in your reply.",
+  );
+
+  push(
+    "",
+    "## Ground rules",
+    `- Server code only: never call YouGrow from a page, and never send \`${LOVABLE_SECRET}\` to the browser or name it with \`VITE_\`.`,
+    "- Never let a YouGrow call break sign up or sign in: catch and log failures, without the person's details.",
+    ...API_RULES,
+  );
+  return text();
+}

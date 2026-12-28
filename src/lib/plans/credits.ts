@@ -117,8 +117,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "journey_email", label: "Journey email written with AI", purposes: ["journeys"], headline: false },
   { id: "translation", label: "Translation of an email or page", purposes: ["translation"], headline: false },
   { id: "article_translation", label: "Translation of an article", purposes: ["translation"], headline: false },
-  // An intro in Vizzy's words counts once, like a deck draft (src/lib/raise/said/intro.ts).
-  { id: "deck_draft", label: "Deck drafted by Vizzy", purposes: ["raise_write", "raise_intro"], headline: false },
+  // An intro or a follow-up in Vizzy's words counts once, like a deck draft (src/lib/raise/said/intro.ts).
+  { id: "deck_draft", label: "Deck drafted by Vizzy", purposes: ["raise_write", "raise_intro", "raise_follow_up"], headline: false },
   { id: "update_draft", label: "Update drafted by Vizzy", purposes: ["raise_write"], headline: false },
   // A 1 or 3 minute pitch written from a deck, counted once it saves (RAISE_SCRIPTS_ENABLED).
   { id: "pitch_script", label: "Pitch script written by Vizzy", purposes: ["raise_write"], headline: false },

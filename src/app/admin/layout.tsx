@@ -30,7 +30,7 @@ import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
-import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled, isStaleIntrosEnabled, isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled, isSendCheckEnabled } from "@/lib/raise/room/flags";
 import { isApplicationsCapTableEnabled, isRaiseCapTableEnabled } from "@/lib/raise/capTable/flags";
@@ -280,6 +280,7 @@ export default async function AdminLayout({
               findInvestors={isConnectorInvestorsEnabled()}
               foundFirms={isFoundFirmsEnabled()}
               staleIntros={isStaleIntrosEnabled()}
+              followUpDrafts={isFollowUpDraftsEnabled()}
               knowledgeDrive={isKnowledgeDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}

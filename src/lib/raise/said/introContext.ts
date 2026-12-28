@@ -7,7 +7,7 @@ import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
-import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
+import { isFollowUpDraftsEnabled, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
 import { canBeTheirFirm, fundNameOf } from "./theirFirm";
 import { keptOf } from "./kept";
 import { readMessages } from "./messages";
@@ -25,7 +25,8 @@ import { typedAtFirm } from "./words";
  * copies first, and their Deck sent. With RAISE_INTRO_KEEP_ENABLED, also the intro being drafted to
  * them and the intros sent, newest first, and with RAISE_STALE_INTROS_ENABLED the numbers now on the
  * deck that draft was written from; with RAISE_MESSAGE_HISTORY_ENABLED, every message recorded
- * with I sent it, the oldest marked as their first. Null for someone who isn't this brand's.
+ * with I sent it, the oldest marked as their first. With RAISE_FOLLOWUP_DRAFTS_ENABLED, whether the
+ * panel offers a follow-up once one is kept. Null for someone who isn't this brand's.
  */
 
 export interface IntroContext {
@@ -63,6 +64,8 @@ export interface IntroContext {
   deckNow: NumbersBehind | null;
   /** The messages sent to them, newest first (none while keeping is off). */
   sent: SentMessageView[];
+  /** Once a message to them is kept, the panel drafts a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED): never for someone who passed or whose money is in. */
+  followUps: boolean;
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -93,6 +96,7 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   // The draft's loop stamp stays on the server, and so do the numbers it was written from while the check is off.
   const stale = isStaleIntrosEnabled();
   const draft = kept.draft ? (({ made: _made, numbersFrom, ...d }) => ({ ...d, ...(stale && numbersFrom ? { numbersFrom } : {}) }))(kept.draft) : null;
+  const role = rf.stage?.options.find((o) => o.optionId === values[rf.stage!.field.key])?.role;
   const from = draft?.numbersFrom;
   const deckNow = from ? await numbersBehind(ctx, from, decks, fundName, deps) : null;
   return {
@@ -116,5 +120,6 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
     draft,
     deckNow,
     sent,
+    followUps: isFollowUpDraftsEnabled() && role !== "passed" && role !== "won",
   };
 }

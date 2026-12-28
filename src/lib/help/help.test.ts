@@ -83,7 +83,7 @@ import {
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
-import { INTRO_WORDS, PRIVACY_LINE } from "@/lib/raise/said/words";
+import { INTRO_WORDS, PRIVACY_LINE, SAID_MESSAGES } from "@/lib/raise/said/words";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -3104,6 +3104,25 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
     for (const slug of ["investor-intros", "investors-and-funding"] as const) expect(page(slug, false)).not.toMatch(/old one|numbers change|has changed since|numbers weren't checked/);
     expect(drawerBodyProps({ staleIntros: true } as never).staleIntros).toBe(true);
     expect(drawerBodyProps(null as never).staleIntros).toBe(false);
+  });
+
+  it("says how a follow-up is drafted, and that a quiet one opens there, only while that is on", () => {
+    const page = (slug: "investor-intros" | "investors-and-funding", followUpDrafts: boolean) => docToMarkdown(HELP_BODIES[slug]!({ followUpDrafts, raiseFollowUps: true }), "https://app.example.com");
+    const intros = page("investor-intros", true);
+    expect(intros).toMatch(/^## Draft a follow-up$/m);
+    for (const w of [INTRO_WORDS.draftFollowUp, INTRO_WORDS.news, INTRO_WORDS.findEmail, INTRO_WORDS.newIntro, SAID_MESSAGES.follow_up_route!, SAID_MESSAGES.nothing_sent!, SAID_MESSAGES.follow_up_closed!, INTRO_WORDS.toIntroducer]) expect(intros).toContain(w);
+    const board = page("investors-and-funding", true);
+    expect(board).toMatch(/\[drafts the follow-up\]\([^)]*\/help\/investor-intros[^)]*\)/);
+    for (const line of [...intros.split("\n"), ...board.split("\n")]) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+    expect(page("investor-intros", false)).not.toMatch(/Draft a follow-up|Anything new to tell them|Find your email/);
+    expect(page("investors-and-funding", false)).not.toContain("drafts the follow-up");
+    // Every section this page can show links to a screen that exists, whatever is on.
+    const all = docToMarkdown(HELP_BODIES["investor-intros"]!({ followUpDrafts: true, staleIntros: true, introLearning: true, introKeep: true, messageHistory: true } as never), "");
+    const links = [...all.matchAll(/\]\((\/admin[^)\s]*)\)/g)].map((m) => m[1]!);
+    expect(links).toContain("/admin/approvals");
+    for (const href of links) expect(adminRouteExists(href), href).toBe(true);
+    expect(drawerBodyProps({ followUpDrafts: true } as never).followUpDrafts).toBe(true);
+    expect(drawerBodyProps(null as never).followUpDrafts).toBe(false);
   });
 
   it("puts Follow-ups from your board on Review and approvals only while they are on", () => {

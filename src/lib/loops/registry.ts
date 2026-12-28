@@ -393,6 +393,10 @@ export const LOOPS = {
     EDITS_LATER,
   ),
   raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
+  raise_follow_up: gap(
+    "I sent it keeps a follow-up beside the words Vizzy offered, but its changes stay out of the intro rules, as a follow-up is another kind of message, and it has no rules of its own until brands have sent enough of them.",
+    EDITS_LATER,
+  ),
   whats_new: learns("WHATS_NEW_LEARNING_ENABLED", "edits", WHATS_NEW_SCOPES),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   paste_fields: none("It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added."),

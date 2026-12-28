@@ -17,6 +17,8 @@ export interface MessageLike {
   drafted: boolean;
   edited: boolean | null;
   at: string;
+  /** Sent to whoever Route in named, asking for an intro, never to this person. Absent when nothing says (one kept before this was). */
+  toIntroducer?: boolean;
 }
 
 /** One message as the panel lists it. */
@@ -32,10 +34,29 @@ export interface SentMessageView {
   at: string;
   /** Their first message: the oldest, when their history is whole. */
   first: boolean;
+  toIntroducer?: boolean;
 }
 
 /** Whether a message kept its words. */
 export const hasWords = (m: Pick<MessageLike, "body">): boolean => m.body.trim().length > 0;
+
+/** The words ask someone for this person: "introduce me to Jo", "pass this on to Jo". A message to Jo has no "to Jo" in it. */
+function asksForThem(body: string, firstName: string | null | undefined): boolean {
+  if (/\b(?:introduce (?:me|us)|intro(?:duction)?) to (?!your\b|any|some|who|the right\b)/i.test(body)) return true;
+  const name = firstName?.trim();
+  return !!name && new RegExp(`\\b(?:to|with|reach|know|knows) ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(body);
+}
+
+/**
+ * The messages this person got themselves, which are the ones a follow-up is about: not a note asking
+ * someone else for the intro. One kept before messages said who they went to is taken to be theirs,
+ * unless its own words ask someone for them. A privacy line only ever goes to the investor.
+ */
+export const toThem = <T extends Pick<MessageLike, "toIntroducer" | "body" | "privacyLine">>(messages: readonly T[], firstName: string | null | undefined): T[] =>
+  messages.filter((m) => !(m.toIntroducer ?? (!m.privacyLine && asksForThem(m.body, firstName))));
+
+/** Whether a message kept went this way: an email to reply to, or a LinkedIn request they may have accepted. */
+export const wentBy = (messages: readonly Pick<MessageLike, "channel">[], channel: MessageChannel): boolean => messages.some((m) => m.channel === channel);
 
 /** The list as the panel shows it, newest first, the oldest marked first when the history is whole. Pure. */
 export function sentViews(newestFirst: readonly MessageLike[], complete: boolean): SentMessageView[] {
@@ -50,6 +71,7 @@ export function sentViews(newestFirst: readonly MessageLike[], complete: boolean
     edited: m.edited,
     at: m.at,
     first: complete && i === last,
+    ...(m.toIntroducer === undefined ? {} : { toIntroducer: m.toIntroducer }),
   }));
 }
 

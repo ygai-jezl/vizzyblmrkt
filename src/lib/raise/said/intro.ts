@@ -24,10 +24,12 @@ import { termsIn } from "@/lib/raise/updates/checks";
 import { currencyOf, figuresOf } from "./figures";
 import { canBeTheirFirm } from "./theirFirm";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
-import { isIntroLearningOn, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
+import { isFollowUpDraftsEnabled, isIntroLearningOn, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
+import { FOLLOW_UP_PROMPT, followUpFacts, followUpFigures, followUpPrompt, followUpRoom, plainFollowUp, stillWaiting } from "./followUp";
+import { followUpProblem, followUpWords } from "./followUpChecks";
 import { keepOffered, newDraftId } from "./kept";
 import { numbersFrom, numbersOn } from "./oldNumbers";
-import { PRIVACY_LINE, typedAtFirm } from "./words";
+import { FOLLOW_UP_NEWS_MAX, PRIVACY_LINE, typedAtFirm } from "./words";
 
 /**
  * An intro to one investor (RAISE_REASONS_ENABLED, decisions 2 to 4): one model call (prompt
@@ -37,6 +39,10 @@ import { PRIVACY_LINE, typedAtFirm } from "./words";
  * Code checks the answer: a figure that isn't in those facts, words about terms, dashes or AI tells
  * fall back to a short plain draft. The privacy line is added by code. YouGrow never sends it: the
  * admin opens it in Gmail or their mail app, or copies it. LinkedIn only people are never emailed.
+ *
+ * With RAISE_FOLLOWUP_DRAFTS_ENABLED, `followUp: true` writes a follow-up to the messages already sent
+ * instead (./followUp.ts): the same gate, facts, checks and price, its own prompt and purpose, and no
+ * learned rules, as those are about intros.
  */
 
 export const INTRO_PROMPT = { id: "raise.intro_draft", version: 2 } as const;
@@ -54,6 +60,9 @@ const IntroBody = z
     docId: z.string().regex(RAISE_DOC_ID).optional(),
     channel: z.enum(["email", "linkedin"]),
     privacy: z.boolean().default(true),
+    /** A follow-up to messages already sent (RAISE_FOLLOWUP_DRAFTS_ENABLED), with what the admin typed as new. */
+    followUp: z.literal(true).optional(),
+    news: z.string().max(FOLLOW_UP_NEWS_MAX).optional(),
   })
   .strict();
 
@@ -142,34 +151,37 @@ export function madeUpFigures(text: string, facts: readonly string[], more = isR
 /**
  * Why a model draft can't be used, or null: a figure that isn't exactly one of the facts' figures
  * (a figure with no currency sign may match one with), words about terms, a dash as punctuation,
- * or an AI tell. Pure.
+ * or an AI tell. `more`: other lines its figures may come from. Pure.
  */
-export function introProblem(d: { subject: string; body: string }, f: IntroFacts): string | null {
+export function introProblem(d: { subject: string; body: string }, f: IntroFacts, more: readonly string[] = []): string | null {
   const text = `${d.subject}\n${d.body}`;
-  if (madeUpFigures(text, [f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand]).length) return "figure";
+  if (madeUpFigures(text, [f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand, ...more]).length) return "figure";
   if (termsIn({ title: d.subject, intro: d.body, wins: [], hard: [], help: [] }).length) return "terms";
   if (dashesIn(text).length) return "dashes";
   if (aiTellsIn(text).length) return "ai_tells";
   return null;
 }
 
-/** A LinkedIn note cut at a sentence so it fits with the privacy line. Pure. */
-export function fitNote(body: string, privacy: string | null): string {
-  const room = LINKEDIN_NOTE_MAX - (privacy ? privacy.length + 2 : 0);
+/** A LinkedIn note cut at a sentence so it fits with the privacy line, in a connection note unless `max` says otherwise. Pure. */
+export function fitNote(body: string, privacy: string | null, max: number = LINKEDIN_NOTE_MAX): string {
+  const room = max - (privacy ? privacy.length + 2 : 0);
   if (body.length <= room) return body;
-  const sentences = body.match(/[^.!?]+[.!?]+\s*/g) ?? [body];
+  // A sentence ends where a space follows, after any closing quote, so "£14.2k" is never cut at its point.
+  const sentences = body.match(/[^]+?(?:[.!?]+["'\u201d\u2019)]*(?=\s|$)\s*|$)/g) ?? [body];
   let out = "";
   for (const s of sentences) {
     if ((out + s).trim().length > room) break;
     out += s;
   }
-  return (out.trim() || body.slice(0, Math.max(0, room - 1)).trim()).slice(0, room);
+  const cut = body.slice(0, Math.max(0, room));
+  return (out.trim() || cut.replace(/\s+\S*$/, "").trim()).slice(0, room);
 }
 
 export async function introRequest(ctx: TenantContext, raw: unknown, deps: IntroDeps = {}): Promise<ApiResult> {
   const body = IntroBody.safeParse(raw);
   if (!body.success) return { status: 400, body: { error: "invalid_input" } };
-  const { personId, docId, channel, privacy } = body.data;
+  const { personId, docId, channel, privacy, followUp = false } = body.data;
+  if (followUp && !isFollowUpDraftsEnabled()) return { status: 404, body: { error: "not_found" } };
   if (!(await canUseRaiseKit(ctx, deps).catch(() => false))) return { status: 403, body: { error: "not_included" } };
   if (await overLimit(ctx, INTRO_LIMIT, deps)) return { status: 429, body: { error: "rate_limited" } };
   const person = (await forTenant(ctx, deps.db).contacts.getById(personId)) as unknown as Record<string, unknown> | null;
@@ -184,6 +196,12 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   };
   // A warm intro goes to whoever Route in names, so the investor's own address and profile aren't used.
   const routeIn = text("raise.route_in");
+  // Nothing says whether the messages before went to them or to whoever introduces them.
+  if (followUp && routeIn) return { status: 409, body: { error: "follow_up_route" } };
+  const stageId = rf.stage ? str(values[rf.stage.field.key]) : "";
+  const stage = rf.stage?.options.find((o) => o.optionId === stageId);
+  // The panel offers none for someone who passed or whose money is in; a page opened before that asks here.
+  if (followUp && (stage?.role === "passed" || stage?.role === "won")) return { status: 409, body: { error: "follow_up_closed" } };
   // LinkedIn only people are never emailed.
   if (!routeIn && channel === "email" && !email) return { status: 409, body: { error: "no_email" } };
   if (!routeIn && channel === "linkedin" && !profile) return { status: 409, body: { error: "no_linkedin" } };
@@ -209,6 +227,9 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   // The privacy line is for an investor who didn't give you their details: never on a note to an introducer.
   const privacyLine = privacy && !routeIn ? PRIVACY_LINE(facts.brand, typedAtFirm(person.addedBy as Contact["addedBy"])) : null;
 
+  const follow = followUp ? await followUpFacts(ctx, personId, { contact: person as Pick<Contact, "raiseIntro" | "raiseMessages" | "firstName">, doc, news: str(body.data.news).replace(/\s+/g, " "), waiting: stillWaiting(stage, !!stageId), timeZone: tenant?.timeZone }, deps) : null;
+  if (followUp && !follow) return { status: 409, body: { error: "nothing_sent" } };
+
   let words: { subject: string; body: string } | null = null;
   // What was learned from how the team changed intros on this channel (src/lib/loops/read.ts), read
   // once with the draft's own id, minted here, so about 1 draft in 20 is written without it. With
@@ -217,8 +238,9 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   // keeps this stamp and is counted made, and I sent it counts it kept or edited (./messages.ts):
   // the edits learner (src/lib/loops/learners/edits.ts) learns from those pairs.
   const draftId = (deps.newId ?? newDraftId)();
-  const learned = await learnedFor(ctx, "raise_intro", { scope: introScopeOf(channel), outputId: draftId, promptId: INTRO_PROMPT.id }, { now, db: deps.db });
-  const prompt = renderPrompt(INTRO_PROMPT.id, {
+  // A follow-up follows none of it and teaches none of it.
+  const learned = follow ? null : await learnedFor(ctx, "raise_intro", { scope: introScopeOf(channel), outputId: draftId, promptId: INTRO_PROMPT.id }, { now, db: deps.db });
+  const prompt = follow ? renderPrompt(FOLLOW_UP_PROMPT.id, followUpPrompt(follow, facts, channel, privacyLine)) : renderPrompt(INTRO_PROMPT.id, {
     brand_name: facts.brand.replace(/"/g, "'"),
     channel_rule:
       channel === "linkedin"
@@ -232,31 +254,38 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     cover: facts.cover || "(none)",
     numbers: facts.numbers.map((l) => `- ${l}`).join("\n") || "(none)",
     // The team's rules for this channel, when learned and not held back (empty otherwise).
-    team_style: learned.block.rules ? introPromptBlock(learned.block.rules) : "",
+    team_style: learned?.block.rules ? introPromptBlock(learned.block.rules) : "",
   });
   const answer = await (deps.generate ?? generateJsonWithSchema)(prompt, {
     schema: { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"] },
     timeoutMs: INTRO_TIMEOUT_MS,
     temperature: 0.5,
-    usage: aiUsage(ctx, "raise_intro", { db: deps.db, tenant }),
+    usage: follow ? aiUsage(ctx, "raise_follow_up", { db: deps.db, tenant }) : aiUsage(ctx, "raise_intro", { db: deps.db, tenant }),
   }).catch(() => null);
   const parsed = answer ? (parseFirstJson(answer) as { subject?: unknown; body?: unknown } | null) : null;
   if (parsed && str(parsed.body)) {
-    const draft = { subject: clip(str(parsed.subject), L.subject), body: clip(str(parsed.body), L.body) };
-    if (!introProblem(draft, facts)) words = draft;
+    const whole = clip(str(parsed.body), L.body);
+    // A follow-up is cut to fit before it is checked, so a cut never leaves an old figure without the new one after it.
+    const draft = { subject: clip(str(parsed.subject), L.subject), body: follow && channel === "linkedin" ? fitNote(whole, privacyLine, followUpRoom(follow)) : whole };
+    const problem = follow
+      ? (followUpProblem(draft, follow, facts) ?? introProblem({ subject: followUpWords(draft.subject, follow), body: followUpWords(draft.body, follow) }, { ...facts, numbers: [] }, followUpFigures(follow, `${draft.subject}\n${draft.body}`)))
+      : introProblem(draft, facts);
+    if (!problem) words = draft;
   }
-  const out = words ?? plainIntro(facts, channel);
-  const bodyText = channel === "linkedin" ? fitNote(out.body, privacyLine) : out.body;
+  const plain = follow ? plainFollowUp(follow, facts) : plainIntro(facts, channel);
+  const out = words ?? plain;
+  // The plain follow-up is the founder's own news in full: over the limit, the panel says so and they choose what goes.
+  const bodyText = channel === "linkedin" && !follow ? fitNote(out.body, privacyLine) : out.body;
   // AI credits: a draft with the model's words counts once, like a deck draft; the plain one costs nothing.
   if (words) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
-  const subject = channel === "email" ? out.subject || plainIntro(facts, channel).subject : "";
+  const subject = channel === "email" ? out.subject || plain.subject : "";
   // Messages to a person: a draft in Vizzy's words is counted made against its stamp, kept on the draft.
-  const stamp = words && isRaiseMessageHistoryEnabled() ? learned.stamp : null;
+  const stamp = words && learned && isRaiseMessageHistoryEnabled() ? learned.stamp : null;
   if (stamp) await countMade(ctx, "raise_intro", stamp, { db: deps.db, now });
   // Keeping intros: the words offered become the person's draft (never throws), with the deck's numbers
   // they were written from, so one the deck changes later can be pointed out (./oldNumbers.ts).
-  const from = isStaleIntrosEnabled() ? numbersFrom(doc, L.numbers) : undefined;
-  const kept = await keepOffered(ctx, personId, { id: draftId, channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), warm: facts.routeIn || null, made: keptMade(stamp), numbersFrom: from }, { db: deps.db, now: () => now });
+  const from = isStaleIntrosEnabled() ? (follow ? follow.numbers : numbersFrom(doc, L.numbers)) : undefined;
+  const kept = await keepOffered(ctx, personId, { id: draftId, channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), warm: facts.routeIn || null, made: keptMade(stamp), numbersFrom: from, followUp }, { db: deps.db, now: () => now });
   return {
     status: 200,
     body: {
@@ -268,10 +297,11 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
       profile: channel === "linkedin" && !facts.routeIn ? profile : null,
       warm: facts.routeIn || null,
       drafted: Boolean(words),
+      ...(follow ? { followUp: true } : {}),
       // Keeping intros: the kept draft's id, which the panel's saves name (null: not kept).
       ...(isRaiseIntroKeepEnabled() ? { kept: kept !== null, draftId: kept } : {}),
       // Intro learning: whether this draft in Vizzy's words followed the channel's rules, for the panel's line.
-      ...(words && isIntroLearningOn() ? { learned: { scope: introScopeOf(channel), arm: "arm" in learned.stamp ? learned.stamp.arm : "none", rules: learned.block.rules?.rules.length ?? 0 } } : {}),
+      ...(words && learned && isIntroLearningOn() ? { learned: { scope: introScopeOf(channel), arm: "arm" in learned.stamp ? learned.stamp.arm : "none", rules: learned.block.rules?.rules.length ?? 0 } } : {}),
     },
   };
 }

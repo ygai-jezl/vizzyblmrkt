@@ -39,6 +39,8 @@ const everydayName = (f: string): boolean => isEverydayName(f) || isOtherEveryda
 
 /** Changed intros read at most per channel: enough for the newest 12 that changed enough, after tiny changes are skipped. */
 export const PAIRS_READ_MAX = 40;
+/** Follow-ups sit among them, so a page that held some is followed by the next, this many at most. */
+const PAGES_MAX = 6;
 
 /** The fewest words a change needs to teach anything: a fixed name or one word says little about style. */
 export const LEARN_MIN_WORDS = 3;
@@ -48,19 +50,29 @@ export type IntroPair = Pick<PersonMessage, "id" | "personId" | "channel" | "sub
 /**
  * A brand's intros on one channel that Vizzy drafted and the team changed, newest first, read on the
  * (tenantId, channel, drafted, edited, at desc) index. Only ones with Vizzy's words kept beside the
- * words sent.
+ * words sent. A follow-up is another kind of message, so its changes teach nothing about intros, and
+ * it never takes an intro's place in the read.
  */
 export async function readChangedIntros(ctx: TenantContext, channel: "email" | "linkedin", opts: { limit?: number; db?: FirestoreLike } = {}): Promise<IntroPair[]> {
-  const rows = await forTenant(ctx, opts.db).personMessages.find({
-    where: [
-      ["channel", "==", channel],
-      ["drafted", "==", true],
-      ["edited", "==", true],
-    ],
-    orderBy: [["at", "desc"]],
-    limit: opts.limit ?? PAIRS_READ_MAX,
-  });
-  return rows.filter((m) => m.offered && m.offered.body.trim() && m.body.trim());
+  const most = opts.limit ?? PAIRS_READ_MAX;
+  const intros: PersonMessage[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < PAGES_MAX && intros.length < most; page++) {
+    const rows: PersonMessage[] = await forTenant(ctx, opts.db).personMessages.find({
+      where: [
+        ["channel", "==", channel],
+        ["drafted", "==", true],
+        ["edited", "==", true],
+      ],
+      orderBy: [["at", "desc"]],
+      limit: most,
+      ...(after ? { startAfter: [after] } : {}),
+    });
+    intros.push(...rows.filter((m) => !m.followUp));
+    if (rows.length < most || !rows.some((m) => m.followUp)) break;
+    after = rows[rows.length - 1]!.at;
+  }
+  return intros.slice(0, most).filter((m) => m.offered && m.offered.body.trim() && m.body.trim());
 }
 
 /** The words a pair compares: an email's subject and body, a note's body. */

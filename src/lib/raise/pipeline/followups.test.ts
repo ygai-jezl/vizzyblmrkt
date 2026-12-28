@@ -241,6 +241,17 @@ describe("follow-ups in Review", () => {
     expect(items.map((i) => i.title)).toEqual(["Quiet for a while"]);
   });
 
+  it("open a quiet one on the Intro panel for an admin while follow-ups are drafted there", async () => {
+    const sam = await w.add({ email: "sam@example.com", stage: "contacted", lastTouch: "2026-11-10", nextStepDate: "2026-11-20" });
+    await propose();
+    const hrefs = async (role: "admin" | "member" = "admin") => Object.fromEntries((await followUpReviewItems({ ...w.ctx, role }, db, { loadTenant, now: () => NOW })).map((i) => [i.followUp!.quiet ? "quiet" : "nextStep", i.href]));
+    const page = `/admin/crm/people/${sam}`;
+    expect(await hrefs()).toEqual({ quiet: page, nextStep: page });
+    for (const k of ["RAISE_KIT_ENABLED", "RAISE_REASONS_ENABLED", "RAISE_INTRO_KEEP_ENABLED", "RAISE_MESSAGE_HISTORY_ENABLED", "RAISE_FOLLOWUP_DRAFTS_ENABLED"]) vi.stubEnv(k, "true");
+    expect(await hrefs()).toEqual({ quiet: `${page}#intro`, nextStep: page });
+    expect(await hrefs("member")).toEqual({ quiet: page, nextStep: page });
+  });
+
   it("show none once the brand has no board", async () => {
     await w.add({ email: "sam@example.com", stage: "contacted", lastTouch: "2026-11-10" });
     await propose();

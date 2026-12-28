@@ -134,6 +134,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   foundFirms?: boolean;
   /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled()): Investor intros and Investors and funding say where. */
   staleIntros?: boolean;
+  /** Follow-ups are drafted on the Intro panel (isFollowUpDraftsEnabled()): Investor intros and Investors and funding say how. */
+  followUpDrafts?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */

@@ -130,11 +130,12 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
   // What their record showed before this send: a touch, a deck or a stage past the first means a
   // message may have gone before, so the oldest kept is not called their first.
   const touchedBefore = touchedOn(rf, values);
+  const routeIn = rf.byPreset["raise.route_in"];
   const kept = history
     ? await keepMessage(
         ctx,
         personId,
-        { channel: w.channel ?? null, subject: w.subject ?? "", body: w.body ?? "", privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null, touchedBefore },
+        { channel: w.channel ?? null, subject: w.subject ?? "", body: w.body ?? "", privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null, routeIn: !!routeIn && typeof values[routeIn.key] === "string" && !!(values[routeIn.key] as string).trim(), touchedBefore },
         { db: deps.db, nowIso: now.toISOString() },
       )
     : null;
@@ -144,7 +145,7 @@ export async function sentRequest(ctx: TenantContext, raw: unknown, deps: SentDe
       ? await keepSent(ctx, personId, { channel: w.channel, subject: w.subject ?? "", body: w.body, privacyLine: w.privacyLine ?? null, draftId: w.draftId ?? null, docId: deck?.docId ?? null, n: deck?.n ?? null }, { db: deps.db, nowIso: now.toISOString() })
       : null;
   const shown: SentMessageView | null = message
-    ? { id: message.id, channel: message.channel, subject: message.subject, body: message.body, privacyLine: message.privacyLine, drafted: message.drafted, edited: message.edited, at: message.at, first: !!kept?.first }
+    ? { id: message.id, channel: message.channel, subject: message.subject, body: message.body, privacyLine: message.privacyLine, drafted: message.drafted, edited: message.edited, at: message.at, first: !!kept?.first, ...(message.toIntroducer === undefined ? {} : { toIntroducer: message.toIntroducer }) }
     : null;
   return {
     status: 200,

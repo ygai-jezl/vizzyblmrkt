@@ -14,7 +14,7 @@ import { BOARD_WORDS, NOUNS, PASS_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { atFirmFound, elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, foundSource, NEXT_LINE, nobodyLine, placedLine, showingLine, startLine, suggestLine, worksThere } from "@/lib/raise/find/words";
 import { RAISE_AREAS, RAISE_REASONS } from "@/lib/raise/reasons";
-import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { isStaleIntrosEnabled, isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
 
 /**
@@ -24,7 +24,8 @@ import { INTRO_WORDS } from "@/lib/raise/said/words";
  * shell's answer), Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`), Find
  * investors while finding them through a connected tool is on too (`findInvestors`), and A person at
  * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). Whose intro says an old number shows
- * while RAISE_STALE_INTROS_ENABLED is on (`staleIntros`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
+ * while RAISE_STALE_INTROS_ENABLED is on (`staleIntros`), and that a quiet one opens where a follow-up is
+ * drafted while RAISE_FOLLOWUP_DRAFTS_ENABLED is (`followUpDrafts`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
  * and src/lib/raise/find/words.ts for finding), and the reason table comes from src/lib/raise/reasons.ts, so neither
  * can drift. Client safe: the drawer loads it in the browser, so it imports no server code
  * (help.test.ts checks the 14 day expiry and the board's address against the server's).
@@ -40,7 +41,7 @@ const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0,
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), staleIntros = isStaleIntrosEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), staleIntros = isStaleIntrosEnabled(), followUpDrafts = isFollowUpDraftsEnabled() }: HelpBodyProps = {}) {
   // The firms picked become a Paste a list card, so finding them needs that on too.
   const find = findInvestors && paste;
   const atFirms = find && foundFirms;
@@ -347,6 +348,12 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             <li>
               <strong>{REVIEW_WORDS.followedUp}</strong>, on a quiet one, sets their Last touch to today and clears it.
             </li>
+            {followUpDrafts ? (
+              <li>
+                For an admin, <strong>{REVIEW_WORDS.open}</strong> on a quiet one goes to their Intro panel, which{" "}
+                <Open href="/help/investor-intros#follow-ups">drafts the follow-up</Open> once a message to them is kept.
+              </li>
+            ) : null}
             <li>
               <strong>{REVIEW_WORDS.dismiss}</strong> clears it.
             </li>

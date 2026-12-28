@@ -45,6 +45,10 @@ export const PersonMessageSchema = z.object({
   /** The deck version that went with it, if any. */
   docId: z.string().nullable(),
   n: z.number().int().min(1).nullable(),
+  /** True: sent to whoever Route in named, asking them for an intro, so it never reached this person. Absent on one kept before this was, when nothing says. */
+  toIntroducer: z.boolean().optional().catch(undefined),
+  /** Its draft was a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED), so intro learning never learns from it; absent on an intro, and with no draft. */
+  followUp: z.literal(true).optional().catch(undefined),
   /** The offered draft's loop stamp (LOOPS_ENABLED), so the send counts against what made it. */
   made: MadeSchema.optional().catch(undefined),
   /** Where it was recorded: I sent it on the Intro panel. */

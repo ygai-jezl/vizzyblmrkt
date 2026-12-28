@@ -9,7 +9,7 @@ import { ROOM_PATH_WORDS as W, roomPathLines } from "@/lib/raise/ready/words";
  * each opens. Everything here only opens a page, so it reads the same for a member, who has no buttons.
  * No hooks, so it renders on the server and in tests.
  */
-export function RoomReadyCard({ read, isAdmin }: { read: RoomPathRead; isAdmin: boolean }) {
+export function RoomReadyCard({ read, isAdmin }: { read: Exclude<RoomPathRead, { state: "check" }>; isAdmin: boolean }) {
   const lines = read.state === "path" ? roomPathLines(read.path) : [];
   const next = read.state === "path" ? read.path.next : null;
   const open = "shrink-0 rounded-md px-3 py-1.5 text-sm font-medium";

@@ -240,8 +240,9 @@ describe("what is there", () => {
 });
 
 describe("the card", () => {
-  const html = (r: RoomPathRead, isAdmin = true) => renderToStaticMarkup(createElement(RoomReadyCard, { read: r, isAdmin }));
-  const of = (f: Partial<RoomPathFacts> = {}): RoomPathRead => ({ state: "path", path: roomPath(facts(f)) });
+  type Shown = Exclude<RoomPathRead, { state: "check" }>;
+  const html = (r: Shown, isAdmin = true) => renderToStaticMarkup(createElement(RoomReadyCard, { read: r, isAdmin }));
+  const of = (f: Partial<RoomPathFacts> = {}): Shown => ({ state: "path", path: roomPath(facts(f)) });
 
   it("marks the next step, and opens each from its own button", () => {
     const h = html(of({ decks: [deck()], story: "written", files: { ready: 9, counted: 14 }, board: { setUp: true, people: "one", only: "ct_jo" } }));

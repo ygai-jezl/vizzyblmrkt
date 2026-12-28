@@ -20,7 +20,7 @@ import { roomChatRead, type RoomChatRead } from "./adminApi";
 import { askTheRoom } from "./ask";
 import { readRoomPack } from "./pack";
 import { askedByThree, countQuestions, faqWording, wordsHash } from "./questions";
-import { approvedAnswer } from "./pack";
+import { approvedAnswer } from "@/lib/raise/said/approved";
 import { personQuestionsRead, ROOM_QUESTIONS_NOTE, roomQuestionChange, roomQuestionsAgentChange, roomQuestionsAgentGate, roomQuestionsAgentRead, type PersonQuestionRow } from "./questionsApi";
 import { decideRoomThree, ROOM_THREE_ACTION, roomQuestionReviewItems } from "./review";
 import { changeChatSettings, eraseRoomChatPerson, roomLinkIdOf, saveRoomQuestion, setPersonChat, type NewQuestion } from "./store";

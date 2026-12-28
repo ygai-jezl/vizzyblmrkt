@@ -2,7 +2,8 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
-import { isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
+import { SEND_CHECK_WORDS } from "@/lib/raise/ready/checkWords";
+import { isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isSendCheckEnabled } from "@/lib/raise/room/flags";
 import { STORY_LIMITS } from "@/lib/raise/room/story/types";
 import { STORY_WORDS } from "@/lib/raise/room/story/words";
 import { ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_MESSAGES, ROOM_SEND_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
@@ -14,9 +15,10 @@ import { ROOM_PAGE_WORDS, ROOM_REVIEW_WORDS, ROOM_SEND_MESSAGES, ROOM_SEND_WORDS
  * With RAISE_ROOM_VIEWS_ENABLED (`roomViews`, isRoomViewsEnabled), a pointer to who opened a Papermark item.
  * With Pick from Drive (`roomDrive`, isRoomDriveEnabled), what a file in the trash or gone looks like
  * to them, in the note and on the panel. With RAISE_ROOM_STORY_ENABLED (`roomStory`,
- * isRoomStoryEnabled), the brand's own story above the files.
+ * isRoomStoryEnabled), the brand's own story above the files. With RAISE_SEND_CHECK_ENABLED (`sendCheck`,
+ * isSendCheckEnabled), the line on what to look at first.
  */
-export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomDrive = isRoomDriveEnabled(), roomViews = isRoomViewsEnabled(), roomStory = isRoomStoryEnabled() }: HelpBodyProps = {}) {
+export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnabled(), roomDrive = isRoomDriveEnabled(), roomViews = isRoomViewsEnabled(), roomStory = isRoomStoryEnabled(), sendCheck = isSendCheckEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Send your data room</H1>
@@ -61,6 +63,12 @@ export default function SendTheRoomHelp({ ideaWords, roomChat = isRoomChatEnable
           Once it&apos;s sent, choose <strong>{ROOM_SEND_WORDS.sentIt}</strong>. Room shared and Last touch become today.
         </li>
       </Steps>
+      {sendCheck ? (
+        <P>
+          Once they have a link, a line such as &quot;{SEND_CHECK_WORDS.send.deck("Acme seed deck", 6, 3)}&quot; says what to look at
+          first. <Open href="/help/raise-kit#before-you-send">{SEND_CHECK_WORDS.title}</Open> on Raise kit has the list. It never stops you sending.
+        </P>
+      ) : null}
       <P>
         Room shared is a field that Set up for raising or Set up for funding adds in Settings › Data model. If you set up before it
         existed, press it again: it only adds what is missing.

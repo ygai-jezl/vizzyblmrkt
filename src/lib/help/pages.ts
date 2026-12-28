@@ -118,6 +118,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   consentCheck?: boolean;
   /** What people agree to: the words on forms, their versions, the offers box (isConsentWordingEnabled(), piece F3). */
   consentWording?: boolean;
+  /** A brand can have the links in what it sends tagged, and Insights names what brought someone (isLinkTagsEnabled()). */
+  linkTags?: boolean;
   /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
   deckLooks?: boolean;
   /** Which looks land is counted (isRaiseLookResultsEnabled()). */

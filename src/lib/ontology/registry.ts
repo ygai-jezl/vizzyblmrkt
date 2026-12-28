@@ -486,6 +486,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [
       { to: "idea", via: "campaignId", many: false },
       { to: "person", via: "contacts.campaigns[].signupId", many: false },
+      { to: "scheduled_post", via: "utm.content, when it is the post's linkTag (LINK_TAGS_ENABLED, read by src/lib/linkTags/names.ts)", many: false },
+      { to: "broadcast", via: "utm.content, when it is the broadcast's linkTag", many: false },
+      { to: "launch_journey", via: "utm.content, a code made from the journey and its email step, kept nowhere else", many: false },
+      { to: "lifecycle_journey", via: "utm.content, a code made from the journey and its email step, kept nowhere else", many: false },
     ],
     events: ["signup.joined", "signup.confirmed", "signup.referred", "signup.left"],
     states: ["unverified", "verified_active", "offboarded", "deleted"],
@@ -1431,7 +1435,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: ["email_copy", "edit_mode", "email_hero"],
     home: "brand",
     personal: "none",
-    stores: [regional("broadcasts")],
+    stores: [regional("broadcasts", "`linkTag` is the code in its links' tags, only when at least one was tagged (LINK_TAGS_ENABLED); nothing about who got it")],
     links: [
       { to: "idea", via: "campaignId", many: false },
       { to: "workspace", via: "newsletterId", many: false },
@@ -1453,7 +1457,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     madeBy: ["content_write", "spintax_variant", "auto_plug", "carousel"],
     home: "brand",
     personal: "none",
-    stores: [regional("campaign_scheduled_posts")],
+    stores: [regional("campaign_scheduled_posts", "`linkTag` is the code in its links' tags, only when it went out with at least one tagged (LINK_TAGS_ENABLED)")],
     links: [
       { to: "content_plan", via: "the plan it came from", many: false },
       { to: "post_result", via: "its results", many: false },
@@ -2542,6 +2546,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       control("tenants", CONTROL, "`billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it"),
       control("tenants", CONTROL, "`raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id"),
+      control("tenants", CONTROL, "`linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id"),
       control("tenants", TENANT_LOOKUP, "the lookups by id, host and member"),
       control("tenants", "workers/knowledge-scraper/src/gitToken.ts", "the scraper reads the brand's repo connection"),
       control("tenants", ORGS, "the only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation"),

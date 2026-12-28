@@ -5,6 +5,8 @@ import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled 
 import { WORDING_WORDS } from "@/lib/consent/words";
 import { DEFAULT_WORDING, WORDING_LABELS } from "@/lib/consent/wording";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
+import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
@@ -12,13 +14,15 @@ import { ideaWord } from "@/lib/nav/terms";
  * consent in one place on (`consentRecord`, CONSENT_RECORD_ENABLED) it says each unsubscribe is
  * kept as proof, and with every send asking the record (`consentCheck`, CONSENT_CHECK_ENABLED, F2)
  * what each email checks before it goes. With what people agree to on (`consentWording`,
- * CONSENT_WORDING_ENABLED, F3) it explains Settings › Sending › What people agree to.
+ * CONSENT_WORDING_ENABLED, F3) it explains Settings › Sending › What people agree to. With link tags
+ * (`linkTags`, LINK_TAGS_ENABLED) it says what a tag changes in an email.
  */
 export default function EmailSendingHelp({
   ideaWords = isIdeaWordsEnabled(),
   consentRecord = isConsentRecordEnabled(),
   consentCheck = isConsentCheckEnabled(),
   consentWording = isConsentWordingEnabled(),
+  linkTags = isLinkTagsEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const live = consentRecord && consentCheck;
@@ -182,6 +186,26 @@ export default function EmailSendingHelp({
             inbox&apos;s own button is kept as one-click. Who gets each email doesn&apos;t change yet: sends check the same things as
             before.
           </P>
+        </>
+      ) : null}
+
+      {linkTags ? (
+        <>
+          <H2 id="link-tags">Tags on your links</H2>
+          <P>
+            With <strong>{LINK_TAGS_WORDS.toggle}</strong> ticked on <Open href="/admin/analytics">Insights › Overview</Open>, links to
+            your own pages carry a tag in newsletters, broadcasts and live journeys, so Insights can name the email someone came
+            from. <Open href="/help/write-and-schedule#link-tags">See which posts and emails bring people in</Open> says which links
+            get one and what it holds.
+          </P>
+          <UL>
+            <li>The words of a link stay as you wrote them. A web address you typed out becomes a link with the same words.</li>
+            <li>
+              The plain text copy inside each email shows the whole address with its tag. So does an email without formatting that
+              quotes someone&apos;s answers from your form or has its own unsubscribe link.
+            </li>
+            <li>Links in the footer, and links made for one person, such as their referral link, have no tag.</li>
+          </UL>
         </>
       ) : null}
 

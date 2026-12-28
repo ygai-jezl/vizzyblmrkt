@@ -14,6 +14,9 @@ import {
 } from "@/lib/content/editor/flags";
 import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isAngleLearningOn, isApprovedExamplesEnabled } from "@/lib/content/create/flags";
 import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distribute/flags";
+import { LINKEDIN_MAX_CHARS } from "@/lib/distribute/preview/linkedin";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
+import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -51,6 +54,7 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
  * With Your figures (BRAND_FIGURES_ENABLED, `brandFigures`) it says how an article states a number the
  * brand approved, and what a check and a refresh review do with it. With results kept
  * (RULE_RESULTS_KEPT_ENABLED, Work task 53, `resultsKept`) it says what is kept of each article's results.
+ * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people in.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -60,6 +64,7 @@ export default function WriteAndScheduleHelp({
   mailchimpConnect = isMailchimpConnectEnabled(),
   brandFigures = isBrandFiguresEnabled(),
   resultsKept = isRuleResultsKeptEnabled(),
+  linkTags = isLinkTagsEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -877,6 +882,47 @@ export default function WriteAndScheduleHelp({
         </P>
       ) : null}
 
+      {linkTags ? (
+        <>
+          <H2 id="link-tags">See which posts and emails bring people in</H2>
+          <P>
+            On <Open href="/admin/analytics">Insights › Overview</Open>, an admin ticks <strong>{LINK_TAGS_WORDS.toggle}</strong>.
+            From then on YouGrow adds a tag to the links in your LinkedIn and X posts, newsletters, broadcasts and journey emails
+            as they go out. When someone signs up from one, Insights names it, such as{" "}
+            <strong>LinkedIn post “A team day in clay”</strong>.
+          </P>
+          <UL>
+            <li>
+              Link to the page with your sign-up form, and write the link in full, starting https://. If someone goes to another
+              page before they sign up, the tag is lost: their sign-up counts, without the name.
+              {isSiteSignupsEnabled() ? " A form you built yourself with a site key can't send the tag yet, so its sign-ups have no name either." : ""}
+            </li>
+            <li>
+              Only links to your own pages get a tag: your website, your YouGrow page and the apps you connected. Your website is
+              the <strong>Primary domain</strong> in <Open href="/admin/account">Settings › Sending</Open>. A shortened link gets
+              none, and nor does your page on a site that many businesses share, such as Etsy.
+            </li>
+            <li>
+              A link that already has a tag keeps it. Unsubscribe links, invites and other links made for one person are left
+              alone.
+            </li>
+            <li>
+              A tag holds the name of the draft a post came from, an email&apos;s subject or a journey&apos;s name. Anyone who
+              looks at the link can read it. It never says who clicked.
+            </li>
+            <li>
+              Previews, test emails and journeys that aren&apos;t live have no tags. X counts every link as the same length, so a
+              tag never makes a post too long there. A LinkedIn post that its tags would take past{" "}
+              {LINKEDIN_MAX_CHARS.toLocaleString("en-GB")} characters goes out without them.
+            </li>
+            <li>
+              The names are on Insights › Overview and Insights › Content, and under <strong>UTM Content</strong> on {w.a}&apos;s
+              Analytics tab.
+            </li>
+          </UL>
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>A scheduled post shows pending and its time. After that time it shows done and published (linkedin) or published (x).</li>
@@ -899,6 +945,12 @@ export default function WriteAndScheduleHelp({
         {isPostResultsEnabled() ? (
           <li>Two days after a LinkedIn company page or X post went out, its card shows Results with its numbers.</li>
         ) : null}
+        {linkTags ? (
+          <li>
+            With your links tagged, press one in a post or email that went out. The address in your browser has a code in it that
+            starts yg-.
+          </li>
+        ) : null}
         <li>
           On <Open href="/admin">Home</Open>, &quot;Schedule your first post&quot; and &quot;Send a newsletter to your
           waitlist&quot; are ticked.
@@ -914,6 +966,13 @@ export default function WriteAndScheduleHelp({
             "Try again. A screenshot has to be a PNG, JPEG or WebP image of 8MB or less.",
           ],
           ["Give this workflow a name.", "Type a Workflow name on the Strategy step."],
+          ...(linkTags
+            ? ([
+                [LINK_TAGS_WORDS.gone, "People signed up from something that was deleted in YouGrow after it went out. Their sign-ups still count."],
+                [LINK_TAGS_WORDS.unnamed, "The number is right. Reload the page to see the name."],
+                [LINK_TAGS_WORDS.unread, "Nothing changed. The box to tag your links is back once the page can read it."],
+              ] as Array<[string, string]>)
+            : []),
           [
             "Research didn't finish. You can still write the article, or try again.",
             "Try again in a minute, or let the article be written without it.",

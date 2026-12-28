@@ -363,6 +363,8 @@ vi.hoisted(() => {
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
   process.env.CONSENT_WORDING_ENABLED = "true";
+  // Link tags (Work task 82): their sections on Write and schedule and Email sending, and the messages they quote.
+  process.env.LINK_TAGS_ENABLED = "true";
   // What's new from pull requests (Work task 39): its page, and its lines on Connect your product and Write and schedule.
   process.env.NEWSLETTER_WHATS_NEW_ENABLED = "true";
   // Your figures (Work task 72): its sections on Connect your product and Write and schedule, and the messages it quotes.

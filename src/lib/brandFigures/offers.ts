@@ -203,8 +203,6 @@ export function whyNot(a: NoTotal): string | null {
       if (a.seenOf === "sign_ups") return `${n ? `Only ${n} ${people} signed up` : "Nobody signed up"} in ${when}. ${FROM_FLOOR}`;
       if (a.kind === "first_week") return `${n ? `Only ${n}` : "None"} of the people who signed up in ${when} did it in their first week. ${FROM_FLOOR}`;
       if (a.seenOf === "events") return `${n ? `It happened only ${n === 1 ? "once" : `${n} times`}` : "It didn't happen"} in ${when}. ${FROM_FLOOR}`;
-      // The Catalog gives a plural for its own things, so one of them is said without it.
-      if (a.seenOf === "things" && a.thing) return `${n === 1 ? `Only 1 of your ${a.thing}` : `Only ${n} ${a.thing}`} in ${when}. ${FROM_FLOOR}`;
       return `Only ${n} ${people} in ${when}. ${FROM_FLOOR}`;
     }
     case "not_whole":

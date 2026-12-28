@@ -13,6 +13,8 @@ export const blogHubOf = (plan: Partial<Pick<ContentPlan, "graph">>): ContentNod
 
 type Article = Pick<ContentNode, "body" | "blog"> | null | undefined;
 
+const soft = (err: unknown) => console.warn(`[brand-figures] an article's figures couldn't be listed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+
 /**
  * What an article states as its words are now: a figure a person took out is gone from its record,
  * and one they moved to another month themselves is that month's, withdrawn since or not. Worked out each time it is asked,
@@ -46,7 +48,6 @@ export async function keepArticleFigures(
   a: { plan: Pick<ContentPlan, "id" | "workspaceId" | "name" | "blog">; before: Article; after: Article },
   deps: FigureDeps = {},
 ): Promise<void> {
-  const soft = (err: unknown) => console.warn(`[brand-figures] an article's figures couldn't be listed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
   const article = a.after;
   const now = article
     ? await statedNow(ctx, article, deps).catch((err) => {
@@ -72,5 +73,17 @@ export async function keepArticleFigures(
         })
         .catch(soft),
     ),
+  );
+}
+
+/** A deleted programme's articles state nothing any more, so none of them keeps another figure waiting. Soft, like the one above. */
+export async function forgetWorkspaceArticles(ctx: TenantContext, workspaceId: string, deps: FigureDeps = {}): Promise<void> {
+  const theirs = (f: { ref: string }) => f.ref.startsWith(`${workspaceId}/`);
+  const repo = forTenant(ctx, deps.db).brandFigures;
+  const stated = await listFigures(ctx, deps).catch((err) => (soft(err), []));
+  await Promise.all(
+    stated
+      .filter((f) => f.articles.some(theirs))
+      .map((f) => repo.claim(f.id, ({ articles }) => (articles.some(theirs) ? { articles: articles.filter((a) => !theirs(a)) } : null)).catch(soft)),
   );
 }

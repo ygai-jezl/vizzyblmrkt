@@ -16,7 +16,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ArticleReviewDoc } from "@/lib/types/articleRefresh";
 import type { BrandFigure } from "@/lib/types/brandFigure";
 import { BlogArticleFreshnessSchema, BlogArticleMetaSchema, BlogBriefSchema, ContentPlanSchema, type BlogArticleMeta, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
-import { blogHubOf, keepArticleFigures } from "./articles";
+import { blogHubOf, forgetWorkspaceArticles, keepArticleFigures } from "./articles";
 import type { OwnStated } from "./render";
 import { withdrawFigure } from "./store";
 import { acmeApp, ACME_APP, approvedFigure, FIGURES_NOW, madeUpBrand, seedFigure } from "./testing/product";
@@ -120,6 +120,24 @@ describe("a figure's list of articles", () => {
     expect(await write("# Again\n\nWith no figure.")).toMatchObject({ ok: true });
     expect(hub().blog).not.toHaveProperty("ownFigures");
     expect(listed()).toEqual([]);
+  });
+});
+
+describe("deleting a programme", () => {
+  it("takes its articles off every figure, and nobody else's", async () => {
+    const at = "2026-12-01T09:00:00.000Z";
+    const of = (...refs: string[]) => refs.map((ref) => ({ ref, title: "Booking", at }));
+    seedFigure(db, { articles: of("ws_1/plan_1", "ws_10/plan_1", "ws_1/plan_2") });
+    seedFigure(db, { id: DEC, status: "withdrawn", articles: of("ws_1/plan_3") });
+    db.seed("brand_figures", "bfg_theirs", { ...approvedFigure({ id: "bfg_theirs", tenantId: "ten_other", articles: of("ws_1/plan_1") }) } as unknown as Record<string, unknown>);
+    await forgetWorkspaceArticles(ACME, "ws_1", { db, now });
+    expect(raw(NOV).articles.map((a) => a.ref)).toEqual(["ws_10/plan_1"]);
+    expect(raw(DEC).articles).toEqual([]);
+    expect(raw("bfg_theirs").articles).toHaveLength(1);
+    // The programme goes all the same when they can't be read.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await forgetWorkspaceArticles(ACME, "ws_1", { db: { collection: () => { throw new Error("down"); } } as unknown as FirestoreLike, now });
+    expect(console.warn).toHaveBeenCalled();
   });
 });
 

@@ -97,6 +97,8 @@ export interface SeededUser {
   person: number;
   signedUpAt?: string | null;
   lastSeenAt?: string;
+  /** When YouGrow last wrote their record, if not as they were last seen. */
+  writtenAt?: string;
   /** Event to when they first did it. */
   first?: Record<string, string>;
   steps?: Record<string, string>;
@@ -134,6 +136,7 @@ export function seedUsers(db: FakeFirestore, rows: readonly SeededUser[], o: { t
       ...(u.clinicSteps ? { entities: { [`clinic_${u.person}`]: { kind: "clinic", role: u.role ?? null, steps: done(u.clinicSteps) } } } : {}),
       firstSeenAt: "2026-08-01T00:00:00.000Z",
       lastSeenAt: u.lastSeenAt ?? "2026-12-20T09:00:00.000Z",
+      updatedAt: u.writtenAt ?? u.lastSeenAt ?? "2026-12-20T09:00:00.000Z",
     });
   }
 }

@@ -67,19 +67,18 @@ describe("who did it, and how often", () => {
     expect(await read({ kind: "often", event: "report_shared" })).toMatchObject({ value: 11 });
   });
 
-  it("counts the things an event names, and holds both things and people to the floor", async () => {
+  it("counts the things an event names from 10 of them, and the people when there are fewer", async () => {
     around("booking_made");
     // 24 clinics, 2 people at each.
     seedEvents(db, [...monthOf("booking_made", "2026-11", 24), ...monthOf("booking_made", "2026-11", 24).map((e) => ({ ...e, person: e.person + 100 }))]);
     expect(await read({ kind: "who", event: "booking_made" })).toMatchObject({ ok: true, value: 24, thing: "clinics", thingKind: "clinic", people: 48 });
-    // 12 people at 3 clinics: enough people, too few clinics.
+    // A group of 3 clinics, 12 people at them: how many clinics is never said.
     around("waiting_list.opened");
     seedEvents(db, monthOf("waiting_list.opened", "2026-11", 12).map((e) => ({ ...e, clinic: e.person % 3 })));
-    expect(await read({ kind: "who", event: "waiting_list.opened" })).toMatchObject({ ok: false, gap: "too_few", seen: 3, thing: "clinics" });
-    // Beside the 3 clinics it would say 9 were again.
+    expect(await read({ kind: "who", event: "waiting_list.opened" })).toMatchObject({ ok: true, value: 12, thing: null, thingKind: null, people: 12 });
+    expect(await read({ kind: "often", event: "waiting_list.opened" })).toMatchObject({ ok: true, value: 12, people: 12 });
+    seedEvents(db, monthOf("waiting_list.opened", "2026-11", 2).map((e) => ({ ...e, clinic: 0 })));
     expect(await read({ kind: "often", event: "waiting_list.opened" })).toMatchObject({ ok: false, gap: "few_left", seen: null });
-    seedEvents(db, monthOf("waiting_list.opened", "2026-11", 1, { from: 12 }).map((e) => ({ ...e, clinic: 0 })));
-    expect(await read({ kind: "often", event: "waiting_list.opened" })).toMatchObject({ ok: true, value: 13, people: 13 });
   });
 
   it("offers how often only when it can't show how few happened again at the same clinic", async () => {
@@ -284,6 +283,47 @@ describe("the first week", () => {
     // Somebody on the team who tried it out in September says nothing.
     seedUsers(db, [{ person: 9003, signedUpAt: "2026-09-02T09:00:00.000Z", excluded: "staff" }]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "heard_since" });
+  });
+
+  it("offers no share of a step the product began to send part way through those months", async () => {
+    const add = (steps: Record<string, string>) => ({ steps });
+    // 60 people signed up on 10 October and 36 finished it the next day. The app sent steps from 20 November, when somebody's changed or they came back.
+    const joined = (n: number, over: (i: number) => Partial<SeededUser>) =>
+      Array.from({ length: n }, (_, i): SeededUser => ({ person: i, signedUpAt: "2026-10-10T09:00:00.000Z", lastSeenAt: "2026-10-11T09:00:00.000Z", ...over(i) }));
+    const did = add({ invite_team: "2026-10-11T09:00:00.000Z" });
+    const old = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-09-10T09:00:00.000Z" };
+    const now = { person: 9001, signedUpAt: "2026-12-05T09:00:00.000Z", lastSeenAt: "2026-12-06T09:00:00.000Z", ...add({ invite_team: "2026-12-06T09:00:00.000Z" }) };
+    // A step done in June, sent in November: its date says nothing of when it began to arrive.
+    const back = { person: 9002, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-11-20T09:00:00.000Z", ...add({ invite_team: "2026-06-02T09:00:00.000Z" }) };
+    const share = () => read({ kind: "first_week", step: "invite_team" });
+    seedUsers(db, [old, now, back, ...joined(60, (i) => (i < 12 ? { ...did, lastSeenAt: "2026-11-25T09:00:00.000Z" } : {}))]);
+    expect(await share()).toMatchObject({ ok: false, gap: "not_whole", period: { from: "2026-10-01", to: "2026-11-30" } });
+    // The app sent everyone again that day, over an hour: all of it is there.
+    seedUsers(db, joined(60, (i) => ({ ...(i < 36 ? did : {}), lastSeenAt: i < 30 ? "2026-11-20T08:30:00.000Z" : "2026-11-20T09:30:00.000Z" })));
+    expect(await share()).toMatchObject({ ok: true, part: 36, base: 60 });
+    // All but 7 of the 60: whether those finished it was never said.
+    seedUsers(db, joined(7, () => ({})).map((u) => ({ ...u, person: 53 + u.person })));
+    expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
+    // Somebody last heard of in September had it, so it was arriving before October.
+    seedUsers(db, [{ ...old, ...add({ invite_team: "2026-06-02T09:00:00.000Z" }) }]);
+    expect(await share()).toMatchObject({ ok: true, base: 60 });
+    // Unless what says so was only written in November.
+    seedUsers(db, [{ ...old, ...add({ invite_team: "2026-06-02T09:00:00.000Z" }), writtenAt: "2026-11-20T09:00:00.000Z" }]);
+    expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
+  });
+
+  it("offers a share when customers come once, and nobody from before those months was seen again", async () => {
+    const visit = (person: number, day: string, did: boolean): SeededUser => ({ person, signedUpAt: `${day}T09:00:00.000Z`, lastSeenAt: `${day}T15:00:00.000Z`, ...(did ? { first: { report_shared: `${day}T15:00:00.000Z` } } : {}) });
+    seedUsers(db, [
+      ...Array.from({ length: 20 }, (_, i) => visit(100 + i, "2026-09-10", i < 12)),
+      ...Array.from({ length: 40 }, (_, i) => visit(200 + i, "2026-11-10", i < 24)),
+      visit(300, "2026-12-10", true),
+    ]);
+    expect(await read({ kind: "first_week", event: "report_shared" })).toMatchObject({ ok: true, value: 60, part: 24, base: 40 });
+    // The newest of them are read, however many there are.
+    vi.spyOn(TOTAL_LIMITS as { EARLIER: number }, "EARLIER", "get").mockReturnValue(5);
+    seedUsers(db, Array.from({ length: 5 }, (_, i) => visit(400 + i, "2026-09-20", false)));
+    expect(await read({ kind: "first_week", event: "report_shared" })).toMatchObject({ ok: false, gap: "not_whole" });
   });
 
   it("reads someone the product wrote while the others were being read", async () => {

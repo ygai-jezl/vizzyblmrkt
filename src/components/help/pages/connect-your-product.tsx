@@ -271,7 +271,8 @@ export default function ConnectYourProductHelp({
               Every figure has at least 10 different people behind it, and no count in it is under 10. Two accounts with one
               email address are one person. A share has 10 or more on each side, those who did it and those who didn&apos;t. A
               smaller one shows <strong>Too few</strong>, with how many there are so far. <strong>Not yet</strong> marks one
-              YouGrow can&apos;t offer yet, with why.
+              YouGrow can&apos;t offer yet, with why. Fewer than 10 clinics, shops or gyms? It counts the people who did it
+              instead.
             </li>
             <li>
               It counts the events and steps your <strong>Catalog</strong> tab names, by whole calendar months in UTC: the 12
@@ -298,7 +299,8 @@ export default function ConnectYourProductHelp({
             <li>
               A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later, or
               deleted many of those accounts since? Those months aren&apos;t offered, and the tab says so. The first ones offered
-              begin after you connected it.
+              begin after you connected it. A step or event your app began to send later waits the same way, unless you send
+              everyone again once it does.
             </li>
             <li>
               A yes covers that number for that month. When a newer month is ready the tab offers it, and articles keep using the

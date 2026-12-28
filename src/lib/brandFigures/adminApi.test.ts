@@ -134,7 +134,6 @@ describe("why a figure waits", () => {
     const lines: Array<[Partial<NoTotal>, string | null]> = [
       [{}, "Only 7 people in November 2026. YouGrow offers a figure from 10."],
       [{ seen: 1 }, "Only 1 person in November 2026. YouGrow offers a figure from 10."],
-      [{ seenOf: "things", thing: "clinics" }, "Only 7 clinics in November 2026. YouGrow offers a figure from 10."],
       [{ seenOf: "events", seen: 1 }, "It happened only once in November 2026. YouGrow offers a figure from 10."],
       [{ seenOf: "events", seen: 0 }, "It didn't happen in November 2026. YouGrow offers a figure from 10."],
       [{ kind: "first_week", period: cohort, seenOf: "sign_ups", seen: 0 }, "Nobody signed up in October and November 2026. YouGrow offers a figure from 10."],

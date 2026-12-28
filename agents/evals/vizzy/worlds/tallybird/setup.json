@@ -559,6 +559,12 @@
             "url": "https://app.example.test/help/grow-your-lovable-app"
           },
           {
+            "page": "connect-your-n8n-product",
+            "title": "Connect your n8n product",
+            "summary": "Does an n8n workflow run when someone signs up for your product? Connect it, and paste two nodes that send your sign ups.",
+            "url": "https://app.example.test/help/connect-your-n8n-product"
+          },
+          {
             "page": "invite-your-waitlist",
             "title": "Invite your waitlist",
             "summary": "Bring the people on your waitlist into your product, in waves.",

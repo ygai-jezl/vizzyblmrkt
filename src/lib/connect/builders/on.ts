@@ -19,7 +19,7 @@ export function buildersOn(): BuiltWithPlatform[] {
 
 /** The hosts apps built with a builder that is on show on, such as base44.app. */
 export function appHostsOn(): string[] {
-  return buildersOn().map((id) => BUILDERS[id].appHost);
+  return buildersOn().flatMap((id) => BUILDERS[id].appHost ?? []);
 }
 
 /** Every builder with whether it is on, for a screen. */

@@ -114,7 +114,7 @@ describe("Connect your Lovable app", () => {
   });
 
   it("gives the secret as the name and value Lovable's form asks for, masked until Show", () => {
-    const props = { builder: LOVABLE, open: true, secret: SECRET, shown: false, made: false, busy: false, onOpen: () => {}, onToggle: () => {}, onMakeNew: () => {} };
+    const props = { builder: LOVABLE, keyId: KEY_ID, open: true, secret: SECRET, shown: false, made: false, busy: false, onOpen: () => {}, onToggle: () => {}, onMakeNew: () => {} };
     const masked = renderToStaticMarkup(createElement(BuilderSecretStep, props));
     expect(masked).not.toContain(SECRET);
     expect(text(masked)).toContain(`${C.secret.name} ${LOVABLE_SECRET} ${C.secret.copyName}`);

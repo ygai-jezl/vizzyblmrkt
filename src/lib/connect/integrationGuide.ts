@@ -1,4 +1,4 @@
-import type { BuiltWithPlatform, CatalogTrait, ProductConnection } from "@/lib/types/productConnection";
+import type { CatalogTrait, ProductConnection } from "@/lib/types/productConnection";
 import { isInvitesEnabled } from "@/lib/invites/flags";
 import { isEntitiesEnabled } from "./v2/flags";
 import type { RepoAnalysis } from "@/lib/types/repoAnalysis";
@@ -7,7 +7,8 @@ import { RESERVED_EVENTS } from "./protocol";
 import { EventRequestSchema, UserPatchSchema, V2_PATHS } from "./v2/contract";
 import { buildAgentPrompt } from "./agentPrompt";
 import { builderFor } from "./builders/on";
-import { buildBuilderPrompt } from "./builders/prompt";
+import { buildBuilderPrompt, builderExtras } from "./builders/prompt";
+import type { BuilderPrompt } from "./builders";
 import { buildIntegrationTasks, type IntegrationTask } from "./integrationTasks";
 
 /**
@@ -75,8 +76,8 @@ export interface IntegrationGuide {
   tasks: IntegrationTask[];
   /** Ready to paste into a coding agent in their repo. No secrets. */
   agentPrompt: string;
-  /** For a product built with an app builder whose switch is on: ready to paste into its AI chat. No secrets. */
-  builderPrompt: { builder: BuiltWithPlatform; prompt: string } | null;
+  /** For a product built with an app builder whose switch is on: ready to paste into its AI chat, or its workflow. No secrets. */
+  builderPrompt: BuilderPrompt | null;
   /** The same prompt for a Base44 product: get_connect_kit gives it, and a page loaded before builderPrompt reads it. */
   base44Prompt: string | null;
   warnings: string[];
@@ -236,7 +237,8 @@ export function buildIntegrationGuide(input: {
     warnings: map?.warnings ?? [],
   });
   const builder = builderFor(connection.builtWith);
-  const builderPrompt = builder
+  const more = builder ? builderExtras(builder.id, origin) : null;
+  const builderPrompt: BuilderPrompt | null = builder
     ? {
         builder: builder.id,
         prompt: buildBuilderPrompt(builder.id, {
@@ -248,6 +250,7 @@ export function buildIntegrationGuide(input: {
           facts: promptFacts,
           proposed: { steps: !steps.length && promptSteps.length > 0, facts: !facts.length && promptFacts.length > 0 },
         }),
+        ...(more ? { more } : {}),
       }
     : null;
 

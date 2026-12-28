@@ -13,8 +13,9 @@ export function Base44Steps(props: Omit<ComponentProps<typeof BuilderSteps>, "bu
   return <BuilderSteps builder={BUILDERS.base44} {...props} />;
 }
 
-export function Base44SecretStep(props: Omit<ComponentProps<typeof BuilderSecretStep>, "builder">) {
-  return <BuilderSecretStep builder={BUILDERS.base44} {...props} />;
+/** Base44 has a name for its secret, so its step never shows the key id. */
+export function Base44SecretStep(props: Omit<ComponentProps<typeof BuilderSecretStep>, "builder" | "keyId">) {
+  return <BuilderSecretStep builder={BUILDERS.base44} keyId="" {...props} />;
 }
 
 export function Base44WhatsNext(props: Omit<ComponentProps<typeof BuilderWhatsNext>, "builder">) {

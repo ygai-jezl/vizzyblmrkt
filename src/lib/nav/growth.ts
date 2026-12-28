@@ -91,11 +91,11 @@ export interface SetupSignals {
   siteOnLovable?: boolean;
 }
 
-/** Which of the facts above says the brand's site is on a builder's own host, one for each builder. */
-export const SITE_ON = {
+/** Which of the facts above says the brand's site is on a builder's own host, one for each builder that has one. */
+export const SITE_ON: Readonly<Partial<Record<BuiltWithPlatform, "siteOnBase44" | "siteOnLovable">>> = {
   base44: "siteOnBase44",
   lovable: "siteOnLovable",
-} as const satisfies Record<BuiltWithPlatform, keyof SetupSignals>;
+};
 
 export interface NextStep {
   label: string;

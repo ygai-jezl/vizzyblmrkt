@@ -14,10 +14,10 @@ export interface Builder {
   label: string;
   /** Its owner's own logo, under public/marks/builders and listed in public/marks/NOTICE.md; never one drawn here. */
   icon: ConnectorIcon;
-  /** The host each of its apps gets one name on, such as fernhill.base44.app. */
-  appHost: string;
-  /** The name its apps keep YouGrow's secret under. */
-  secretName: string;
+  /** The host each of its apps gets one name on, such as fernhill.base44.app; null for a builder that hosts no pages. */
+  appHost: string | null;
+  /** The name its apps keep YouGrow's secret under; null where the secret is a login's password, beside the key id. */
+  secretName: string | null;
   /** Its page under /developers. */
   guide: string;
   /** Its page under /help. */
@@ -43,12 +43,18 @@ export interface BuilderWords {
   /** The copy box, in Connect a product and on a product's Integration guide. */
   copyTitle: string;
   copyBody: string;
+  /** The copy button and its preview, for a builder that isn't given a prompt. */
+  copyButton?: string;
+  preview?: string;
   /** The prompt was asked for on a product that isn't built with it. */
   noPrompt: string;
+  /** What else its product may copy from the Integration guide, by what it's for (./prompt.ts writes it). */
+  more?: Readonly<Record<BuilderExtra, Titled>>;
 
   /** Connect a product: the prompt, the secret, then the live check. */
   connect: {
-    prompt: Titled;
+    /** With a note under it, and a picture of what goes where, for a builder that needs one. */
+    prompt: Titled & { note?: string; picture?: { label: string; boxes: readonly string[] } };
     secret: Titled & {
       locked: string;
       openNow: string;
@@ -111,13 +117,17 @@ export interface BuilderWords {
   card: {
     title: string;
     lead: string;
-    waitlist: { title: string; detail: string };
+    /** Left out for a builder whose products have no pages to put one on. */
+    waitlist?: { title: string; detail: string };
     signups: { title: string; detail: string };
     welcome: { title: string; detail: string };
     /** Its own host can't send email: where to add a domain. */
-    domain: (where: string) => string;
+    domain?: (where: string) => string;
   };
 }
+
+/** What a product may copy beside the prompt: for the people it already has, for what someone does later, and for someone who deletes their account. */
+export type BuilderExtra = "everyone" | "changes" | "remove";
 
 /** What a builder's prompt is written from: the product's name, public key id, address and catalog, never a secret. */
 export type BuilderPromptInput = Pick<AgentPromptInput, "productName" | "keyId" | "origin" | "docs" | "steps" | "facts" | "proposed">;

@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BETA_ASK } from "@/components/admin/connectors/words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { DOC_PAGES, isDocPageShown } from "@/lib/developers/docs";
+import { helpPage, isHelpPageShown } from "@/lib/help/pages";
 import { siteOf } from "@/lib/knowledge/site";
+import { PAGE_ADDRESS_WORDS, pageAddressHelp } from "@/lib/sites/words";
 import { BUILT_WITH_PLATFORMS } from "@/lib/types/productConnection";
 import { BUILDER_LIST, builderOf, BUILDERS } from "./index";
-import { builderFlags, builderFor, buildersOn, isBuilderOn } from "./on";
+import { appHostsOn, builderFlags, builderFor, buildersOn, isBuilderOn } from "./on";
 import { buildBuilderPrompt } from "./prompt";
 
 // The list of app builders (Work task 85): every entry has all its parts, each is on only by its own
@@ -39,6 +42,16 @@ describe.each(BUILDER_LIST.map((b) => [b.id, b] as const))("%s", (id, b) => {
     expect(b.secretName).toMatch(/^[A-Z][A-Z0-9_]+$/);
     expect(b.guide).toMatch(/^[a-z0-9-]+$/);
     expect(b.help).toMatch(/^[a-z0-9-]+$/);
+  });
+
+  it("has a guide its AI reads and a page for the people who use it, each shown only while it is on", () => {
+    const guide = DOC_PAGES.find((p) => p.slug === b.guide);
+    const help = helpPage(b.help);
+    expect(guide).toMatchObject({ path: `/developers/${b.guide}`, onlyWhen: id });
+    expect(help).toMatchObject({ path: `/help/${b.help}`, onlyWhen: id });
+    expect([isDocPageShown(guide!), isHelpPageShown(help!)]).toEqual([false, false]);
+    vi.stubEnv(SWITCHES[id], "true");
+    expect([isDocPageShown(guide!), isHelpPageShown(help!)]).toEqual([true, true]);
   });
 
   it("gives each app a name of its own on its host, so two apps there are never one brand's site", () => {
@@ -83,6 +96,19 @@ describe.each(BUILDER_LIST.map((b) => [b.id, b] as const))("%s", (id, b) => {
     expect(prompt).not.toMatch(/ygs_|secret:\s*"[^"]+"/);
     // Every copy of the prompt starts by naming the product: no two builders share one.
     for (const other of BUILDER_LIST) if (other.id !== id) expect(prompt).not.toContain(`built on ${other.label}`);
+  });
+});
+
+describe("Page addresses' help", () => {
+  it("names the hosts of the builders that are on, and with Base44 alone or none reads as it always has", () => {
+    expect(appHostsOn()).toEqual([]);
+    expect(pageAddressHelp(appHostsOn())).toBe(PAGE_ADDRESS_WORDS.help);
+    vi.stubEnv(SWITCHES.base44, "true");
+    expect(pageAddressHelp(appHostsOn())).toBe(PAGE_ADDRESS_WORDS.help);
+    vi.stubEnv(SWITCHES.lovable, "true");
+    expect(pageAddressHelp(appHostsOn())).toContain("such as an app on base44.app or lovable.app.");
+    vi.stubEnv(SWITCHES.base44, "false");
+    expect(pageAddressHelp(appHostsOn())).toContain("such as an app on lovable.app.");
   });
 });
 

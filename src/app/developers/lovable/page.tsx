@@ -1,0 +1,194 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { C, Code, H1, H2, Lead, Note, OL, P, UL } from "@/components/developers/Doc";
+import { docsOrigin } from "@/lib/developers/flags";
+import { isLovableConnectEnabled } from "@/lib/connect/flags";
+import {
+  LOVABLE_FILES,
+  LOVABLE_NEWER_PACKAGE,
+  LOVABLE_SECRET,
+  lovableDeleteCode,
+  lovableEveryoneCode,
+  lovableHeadCode,
+  lovableNewerCode,
+  lovableOlderCode,
+  lovableSharedCode,
+  lovableSignInCode,
+} from "@/lib/connect/lovableCode";
+import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
+import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
+import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { kitFiles } from "@/lib/sites/mcp/pageKit";
+import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
+import { TAG_NAME } from "@/lib/types/pageTag";
+
+/**
+ * /developers/lovable (LOVABLE_CONNECT_ENABLED, Work task 85): how a Lovable app sends its users to
+ * YouGrow from its own server code, on either of Lovable's stacks. The code comes from lovableCode.ts,
+ * the same code the prompt for Lovable's AI gives, so the two never drift. Served and listed in llms.txt
+ * only while the switch is on.
+ */
+export default function LovableDocs() {
+  if (!isLovableConnectEnabled()) notFound();
+  const origin = docsOrigin();
+  const waitlist = isSitesPanelEnabled();
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const tagAddresses = waitlist && isSitesTagVerifyEnabled();
+  // The part and its types, as get_page_kit gives them for React: React keeps key for itself, so the part takes page-key.
+  const [, part, types] = kitFiles("react", { script: `${origin}/sites.js`, pageKey: "ygp_...", lookCss: null });
+  const head = { script: `${origin}/sites.js`, ...(tagAddresses ? { tag: { name: TAG_NAME, content: "…" } } : {}) };
+  return (
+    <article>
+      <H1>Apps built with Lovable</H1>
+      <Lead>
+        A Lovable app sends each user&apos;s state to YouGrow from its own server code, and YouGrow sends the lifecycle emails: the
+        welcome, getting started and nudges. You don&apos;t write the code yourself: YouGrow gives you a prompt for your app&apos;s
+        chat in Lovable, and this page is what Lovable&apos;s AI reads.
+      </Lead>
+      <Note>{LOVABLE_WORDS.beta}</Note>
+      <Note>
+        In YouGrow, <strong>Products → Connect a product</strong> asks how your app is built. Choose <strong>Lovable</strong> and it
+        gives you the key id and the prompt to paste. The steps, for the people who use it, are in{" "}
+        <Link href="/help/grow-your-lovable-app">Grow your Lovable app</Link>. Every field YouGrow takes is in{" "}
+        <Link href="/developers/users">Sending users</Link>.
+      </Note>
+
+      <H2 id="before">Before you start</H2>
+      <UL>
+        <li>
+          A product in YouGrow, with its <strong>key id</strong> (<C>ygk_…</C>, public) and <strong>secret</strong> (private: it goes only in Lovable&apos;s Secrets).
+        </li>
+        <li>An app that asks people to sign in. With no sign in, there are no users to send.</li>
+      </UL>
+
+      <H2 id="kinds">Newer and older apps</H2>
+      <P>
+        Lovable has built apps in two ways, and this page has the code for both. Look in <C>package.json</C>. If it lists{" "}
+        <C>{LOVABLE_NEWER_PACKAGE}</C>, this is a <strong>newer app</strong>, and its server code runs inside the app. If it
+        doesn&apos;t, this is an <strong>older app</strong>, and its server code runs as edge functions.
+      </P>
+
+      <H2 id="secret">The secret</H2>
+      <P>
+        The secret goes in Lovable&apos;s Secrets, named <C>{LOVABLE_SECRET}</C>. When Lovable&apos;s AI asks for it, a form opens in
+        the chat: enter it there, or add it yourself under <strong>More → Secrets</strong>. Never paste it into a message, and never
+        give it a name that starts with <C>VITE_</C>, which would put it in the page.
+      </P>
+      <P>
+        The key id and the YouGrow address aren&apos;t secret, so the code holds them as they are. After you add or change the
+        secret, publish the app again so the live app has it.
+      </P>
+
+      <H2 id="function">The function</H2>
+      <P>
+        One file says what is sent, the same in both kinds of app. It sends a person with <C>{`PATCH ${origin}${V2_PATHS.user}`}</C>,
+        using the app&apos;s own user id. It&apos;s HTTP Basic auth: the key id is the username and the secret the password.
+      </P>
+      <Code title={`${LOVABLE_FILES.shared.newer} in a newer app, ${LOVABLE_FILES.shared.older} in an older one`}>
+        {lovableSharedCode({ origin, keyId: "ygk_..." })}
+      </Code>
+      <P>
+        Then a short function checks on the server who is signed in, and sends that person. It never takes a user id from the call:
+        anyone can call a function&apos;s address, so a function that sent whoever a call named would let a stranger make writes, and
+        spend your key&apos;s limit, for any user.
+      </P>
+      <Code title={`A newer app: ${LOVABLE_FILES.send.newer}`}>{lovableNewerCode()}</Code>
+      <Code title={`An older app: ${LOVABLE_FILES.send.older}`}>{lovableOlderCode()}</Code>
+      <P>
+        If the app checks who is signed in another way, as one with Lovable&apos;s new user accounts may, keep the shared file and use
+        the check the app&apos;s other server code uses. If the server can&apos;t tell who is signed in, stop there and send no one.
+      </P>
+
+      <H2 id="signups">New sign ups</H2>
+      <P>The app calls the function right after someone signs up, and each time they sign in:</P>
+      <Code title="In the component that wraps the whole app">{lovableSignInCode()}</Code>
+      <P>Sending the same state again is harmless, and each sign in catches up anything a failed call missed.</P>
+
+      <H2 id="consent">Consent and opt outs</H2>
+      <P>
+        Only if the app asks people whether they want marketing email: keep the answer with the user in the database, read it in the
+        server code, and send <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they
+        didn&apos;t. When someone turns marketing email off later, send <C>subscribed: false</C>. If the app never asks, leave both
+        out: welcome and getting started emails need no consent.
+      </P>
+
+      <H2 id="deletion">Deleting an account</H2>
+      <P>When the app deletes an account, erase the person in YouGrow too, in the same server code:</P>
+      <Code title="TypeScript">{lovableDeleteCode()}</Code>
+
+      <H2 id="everyone">People you already have</H2>
+      <P>
+        Run this once to send the people who signed up before you connected. It sends each with their real sign up date, so no one
+        gets a late welcome: sign up journeys only enrol people inside their window. It leaves out anyone who hasn&apos;t confirmed
+        their email, and sends {V2_LIMITS.maxBatch} people a call.
+      </P>
+      <P>
+        Only the app&apos;s owner can run it. Put their own user id in it, from <strong>More → Users</strong> in Lovable, and give them
+        a button for it that no one else sees. Once it has run, remove the button and the function.
+      </P>
+      <Code title={`A newer app: ${LOVABLE_FILES.everyone.newer}`}>{lovableEveryoneCode("newer")}</Code>
+      <Code title={`An older app: ${LOVABLE_FILES.everyone.older}`}>{lovableEveryoneCode("older")}</Code>
+      <P>
+        If the server can&apos;t list the app&apos;s people, leave this out. Each person arrives the next time they sign in.
+      </P>
+
+      <H2 id="check">Check it works</H2>
+      <OL>
+        <li>
+          Publish, then sign in to the live app with a test account. It shows in YouGrow under <strong>Products</strong>, your product,{" "}
+          <strong>Events</strong>, within a minute.
+        </li>
+        <li>
+          In YouGrow, <strong>Users → Look up</strong> finds it by its user id in the app, with <C>signedUpAt</C> and <C>email</C>.
+        </li>
+        <li>
+          To check the key alone, server code can call <C>{`GET ${origin}${V2_PATHS.me}`}</C> with the same auth. It answers with the
+          product&apos;s name and environment, and holds no secret.
+        </li>
+        <li>
+          Journeys start in test mode, where only people on a journey&apos;s test list get email. Add your test accounts there
+          first.
+        </li>
+      </OL>
+      <P>
+        A <C>401</C> means a wrong key id or secret, and a <C>400</C> lists the fields to fix. The rest of the answers are in{" "}
+        <Link href="/developers/users">Sending users</Link>.
+      </P>
+
+      {waitlist ? (
+        <>
+          <H2 id="waitlist">A waitlist on your pages</H2>
+          <P>
+            For people who haven&apos;t signed up yet, a launch&apos;s waitlist goes on any page of the app. The script goes once in
+            every page&apos;s head, and the waitlist part in a page or component. A Lovable app is React, which keeps <C>key</C> for
+            itself, so the part takes the page key as <C>page-key</C>. The page key (<C>ygp_…</C>) is on the launch&apos;s{" "}
+            <strong>Page &amp; widget</strong> tab, and it&apos;s public.
+          </P>
+          <Code title={`A newer app: in ${LOVABLE_FILES.head.newer}`}>{lovableHeadCode("newer", head)}</Code>
+          <Code title={`An older app: in ${LOVABLE_FILES.head.older}'s <head>`}>{lovableHeadCode("older", head)}</Code>
+          {[part!, types!].map((f) => (
+            <Code key={f.where} title={f.where}>
+              {f.code}
+            </Code>
+          ))}
+          {tagAddresses ? (
+            <P>
+              A page takes sign ups only on an address the brand has proven. You can&apos;t add DNS records to a <C>lovable.app</C>{" "}
+              address, so prove it with a tag: add the address under <strong>{PAGE_ADDRESS_WORDS.title}</strong> on the same tab, put
+              the tag it gives in the head as above, publish, then press <strong>{PAGE_ADDRESS_WORDS.check}</strong>. The tag only
+              counts in the head of the page as sent, and it is checked once a week, so leave it in place. A domain of your own,
+              verified in YouGrow, needs no tag. The parts and their settings are in{" "}
+              <Link href="/developers/page-components">Page components</Link>.
+            </P>
+          ) : (
+            <P>
+              A page takes sign ups only on one of your verified domains. You can&apos;t add DNS records to a <C>lovable.app</C>{" "}
+              address, so connect your own domain in Lovable first, then verify it in YouGrow. The parts and their settings are in{" "}
+              <Link href="/developers/page-components">Page components</Link>.
+            </P>
+          )}
+        </>
+      ) : null}
+    </article>
+  );
+}

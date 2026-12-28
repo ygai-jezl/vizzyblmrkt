@@ -39,7 +39,9 @@ describe("the Lovable prompt", () => {
 
   it("asks for the secret by name in Lovable's own form, and never holds one", () => {
     const p = buildLovablePrompt(input);
-    expect(p).toContain(`**Ask me** for \`${LOVABLE_SECRET}\` with your secret form. I'll enter it there, never in a message.`);
+    // Lovable's form can offer to make up a value of its own: the secret is one YouGrow issued.
+    expect(p).toContain(`**Ask me** for \`${LOVABLE_SECRET}\` with your secret form. YouGrow issued it, so don't generate one.`);
+    expect(p).toContain("I'll enter it there, never in a message.");
     expect(p).toContain(`The key id \`ygk_fernhill\` and the address \`${ORIGIN}\` aren't secret`);
     expect(p).not.toMatch(/ygs_|secret:\s*"[^"]+"/);
     expect(p).toContain("name it with `VITE_`");

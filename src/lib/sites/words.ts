@@ -114,6 +114,14 @@ export const PAGE_ADDRESS_WORDS = {
   },
 } as const;
 
+/**
+ * The help under Page addresses, naming the address each app builder that is on gives its apps (`hosts`,
+ * from appHostsOn()). With none on it names base44.app, as an example.
+ */
+export function pageAddressHelp(hosts: readonly string[] = []): string {
+  return hosts.length ? PAGE_ADDRESS_WORDS.help.replace("base44.app", hosts.join(" or ")) : PAGE_ADDRESS_WORDS.help;
+}
+
 /** Why adding, checking or removing a page address didn't work. */
 export const PAGE_ADDRESS_ERRORS = {
   invalid_address: "That isn't a web address. Type it like yourapp.base44.app.",

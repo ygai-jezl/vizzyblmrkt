@@ -151,7 +151,7 @@ export function WidgetBuilder({
    * Offer "Any page" (SITES_COMPONENTS_ENABLED and SITES_PAGE_KEYS_ENABLED, read on the server): the
    * launch's page key and the snippet for a page the brand hosts. Absent = no such choice.
    */
-  anyPage?: { canEdit: boolean; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean; editor?: EditorDoor & { open?: boolean } };
+  anyPage?: { canEdit: boolean; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean; addressHosts?: readonly string[]; editor?: EditorDoor & { open?: boolean } };
   /** The launch's languages (PAGE_LANGUAGES_ENABLED): the snippet can say which its page is in. */
   languages?: Array<{ code: string; name: string }>;
   /**
@@ -509,7 +509,7 @@ function DesignTab({
   siteForm?: { canEdit: boolean; campaignId: string };
   onAnyPage: boolean;
   setOnAnyPage: (on: boolean) => void;
-  anyPage?: { canEdit: boolean; campaignId: string; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean; editor?: EditorDoor & { open?: boolean } };
+  anyPage?: { canEdit: boolean; campaignId: string; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean; addressHosts?: readonly string[]; editor?: EditorDoor & { open?: boolean } };
   mode: PreviewMode;
   setMode: (m: PreviewMode) => void;
   branding: BrandingDraft;
@@ -709,7 +709,7 @@ function DesignTab({
       <div className="space-y-6">
         {pills}
         <h3 className="text-sm font-semibold">{PANEL_WORDS.title}</h3>
-        <PageKeyPanel campaignId={anyPage.campaignId} canEdit={anyPage.canEdit} domains={anyPage.domains} pages={anyPage.pages} tagAddresses={anyPage.tagAddresses} />
+        <PageKeyPanel campaignId={anyPage.campaignId} canEdit={anyPage.canEdit} domains={anyPage.domains} pages={anyPage.pages} tagAddresses={anyPage.tagAddresses} addressHosts={anyPage.addressHosts} />
       </div>
     );
   }

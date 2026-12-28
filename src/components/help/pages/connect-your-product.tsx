@@ -10,8 +10,9 @@ import { ACTIVITY_FACT, QUIET_AFTER_DAYS } from "@/lib/audience/personStage";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -110,6 +111,18 @@ export default function ConnectYourProductHelp({
           <strong>{BASE44_WORDS.builtLabel}</strong>, and Base44&apos;s AI does the coding: the steps are in{" "}
           <Open href="/help/grow-your-base44-app">Grow your Base44 app</Open>.
         </P>
+      ) : null}
+      {isLovableConnectEnabled() ? (
+        <>
+          <P>
+            Built your app with Lovable? Choose <strong>Lovable</strong> under <strong>{BUILT_WORDS.label}</strong>, and Lovable&apos;s
+            AI does the coding: the steps are in <Open href="/help/grow-your-lovable-app">Grow your Lovable app</Open>.
+          </P>
+          <P>
+            Already connected the product? Say what it&apos;s built with on its <strong>Settings</strong> tab, under{" "}
+            <strong>{BUILT_WORDS.setting.label}</strong>. Its guide changes to match, and its key and secret stay the same.
+          </P>
+        </>
       ) : null}
 
       <H2 id="learn">Learn your steps from your repo</H2>

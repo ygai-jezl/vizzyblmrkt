@@ -22,7 +22,7 @@ import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
 
@@ -47,7 +47,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "whats_new" | "brand_skills" | "mcp_sign_in";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -531,6 +531,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Built your app with Base44? Connect it, hand Base44's AI one prompt to send your sign ups, and put your waitlist in the app.",
     "base44",
   ),
+  page(
+    "grow-your-lovable-app",
+    "Grow your Lovable app",
+    "product",
+    "Built your app with Lovable? Connect it, hand Lovable's AI one prompt to send your sign ups, and put your waitlist in the app.",
+    "lovable",
+  ),
   page("invite-your-waitlist", "Invite your waitlist", "product", "Bring the people on your waitlist into your product, in waves."),
   page("onboarding-journeys", "Onboarding journeys", "retain", "Build an onboarding journey, test it on real people, then switch it to live."),
   page(
@@ -597,6 +604,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
   if (p.onlyWhen === "base44") return isBase44ConnectEnabled();
+  if (p.onlyWhen === "lovable") return isLovableConnectEnabled();
   if (p.onlyWhen === "whats_new") return isWhatsNewEnabled();
   if (p.onlyWhen === "brand_skills") return isBrandSkillsEnabled();
   return true;

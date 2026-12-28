@@ -53,7 +53,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
   step(
     "The secret",
     [
-      `**Ask me** for \`${LOVABLE_SECRET}\` with your secret form. I'll enter it there, never in a message. Never put it in page code, a log or a reply.`,
+      `**Ask me** for \`${LOVABLE_SECRET}\` with your secret form. YouGrow issued it, so don't generate one. I'll enter it there, never in a message. Never put it in page code, a log or a reply.`,
       `The key id \`${p.keyId}\` and the address \`${o}\` aren't secret: write them into the code as they are.`,
     ],
     `Secrets lists \`${LOVABLE_SECRET}\`.`,

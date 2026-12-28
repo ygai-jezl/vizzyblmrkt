@@ -16,6 +16,7 @@ import WorkDocs from "@/app/developers/work/page";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import ListsDocs from "@/app/developers/lists/page";
 import Base44Docs from "@/app/developers/base44/page";
+import LovableDocs from "@/app/developers/lovable/page";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { EventRequestSchema, UserPatchSchema } from "@/lib/connect/v2/contract";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
@@ -42,6 +43,8 @@ vi.hoisted(() => {
   // Apps built with Base44 needs API v2 on too.
   process.env.API_V2_ENABLED = "true";
   process.env.BASE44_CONNECT_ENABLED = "true";
+  // So does Apps built with Lovable (Work task 85).
+  process.env.LOVABLE_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
   // Page addresses proven by a tag, in the Base44 guide and Page components.
@@ -55,6 +58,7 @@ const PAGES: Record<string, () => ReactNode> = {
   "connect-your-code": ConnectYourCodeDocs,
   users: UsersDocs,
   base44: Base44Docs,
+  lovable: LovableDocs,
   "site-signups": SiteSignupsDocs,
   "page-components": PageComponentsDocs,
   "context-endpoint": ContextEndpointDocs,
@@ -94,7 +98,8 @@ describe("docs as Markdown", () => {
       expect(sections.length, page.path).toBeGreaterThan(0);
       expect(md, page.path).toMatch(/^# \S/);
       for (const s of sections) expect(md, `${page.path}: ${s}`).toContain(`\n## ${s}\n`);
-      expect(md, page.path).not.toMatch(/\[object Object\]|undefined|NaN/);
+      // TypeScript's own undefined, in the code a page shows, isn't a hole in the page.
+      expect(md.replace(/\| undefined\b|\) : undefined\b/g, ""), page.path).not.toMatch(/\[object Object\]|undefined|NaN/);
     }
     expect(DOC_PAGES.find((p) => p.slug === "api")).toMatchObject({ path: "/developers/api", markdown: false });
     expect(pageMarkdown("api", ORIGIN)).toBeNull();

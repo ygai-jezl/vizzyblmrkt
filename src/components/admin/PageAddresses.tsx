@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Badge, Banner, Button, Field, Section } from "./connect/ui";
 import { BetaTag } from "./connectors/ConnectorTile";
-import { PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
+import { PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, pageAddressHelp } from "@/lib/sites/words";
 import type { PageAddressView } from "@/lib/sites/pageAddresses";
 
 /**
@@ -35,7 +35,7 @@ export function addressLine(a: PageAddressView): string {
   return PAGE_ADDRESS_WORDS.tagStep.replace("{address}", a.origin);
 }
 
-export function PageAddresses({ canEdit }: { canEdit: boolean }) {
+export function PageAddresses({ canEdit, hosts }: { canEdit: boolean; /** The app builders' own hosts, to name in the help. */ hosts?: readonly string[] }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export function PageAddresses({ canEdit }: { canEdit: boolean }) {
       title={PAGE_ADDRESS_WORDS.title}
       description={
         <>
-          {PAGE_ADDRESS_WORDS.help} {PAGE_ADDRESS_WORDS.beta}
+          {pageAddressHelp(hosts)} {PAGE_ADDRESS_WORDS.beta}
         </>
       }
       actions={<BetaTag />}

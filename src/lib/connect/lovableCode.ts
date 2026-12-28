@@ -32,6 +32,8 @@ export const LOVABLE_FILES = {
   shared: { newer: "src/lib/yougrow.server.ts", older: "supabase/functions/_shared/yougrow.ts" },
   send: { newer: "src/lib/yougrow.functions.ts", older: `supabase/functions/${LOVABLE_EDGE_FUNCTION}/index.ts` },
   everyone: { newer: "src/lib/yougrow.functions.ts", older: `supabase/functions/${LOVABLE_EVERYONE_EDGE_FUNCTION}/index.ts` },
+  /** What goes in every page's head: the waitlist's script, and the tag that proves a page address. */
+  head: { newer: "src/routes/__root.tsx", older: "index.html" },
 } as const;
 
 export interface LovableCodeInput {
@@ -233,4 +235,22 @@ Deno.serve(async (req) => {
 export function lovableDeleteCode(): string {
   return `// After the account is deleted in this app, in the same server code:
 await removePerson(process.env.${LOVABLE_SECRET}, userId); // An older app: Deno.env.get("${LOVABLE_SECRET}")`;
+}
+
+/**
+ * The waitlist's script in every page's head, on each stack, with the tag that proves a lovable.app
+ * address when there is one. A newer app has no index.html: its root route's `head()` writes the head,
+ * and the server sends it with the page, so the tag check finds it there (lovableCode.test.ts).
+ */
+export function lovableHeadCode(stack: "newer" | "older", o: { script: string; tag?: { name: string; content: string } }): string {
+  if (stack === "older") {
+    return [...(o.tag ? [`<meta name="${o.tag.name}" content="${o.tag.content}">`] : []), `<script src="${o.script}" defer></script>`].join("\n");
+  }
+  return [
+    "// Add these to what the root route's head() already gives.",
+    "head: () => ({",
+    ...(o.tag ? [`  meta: [{ name: "${o.tag.name}", content: "${o.tag.content}" }],`] : []),
+    `  scripts: [{ src: "${o.script}", defer: true }],`,
+    "}),",
+  ].join("\n");
 }

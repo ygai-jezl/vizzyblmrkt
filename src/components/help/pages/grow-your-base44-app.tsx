@@ -3,6 +3,9 @@ import { C, Code, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc"
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
+import { newBuildersOn } from "@/lib/connect/builders";
+import { builderFlags } from "@/lib/connect/builders/on";
+import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
@@ -36,6 +39,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
   const waitlist = isSitesPanelEnabled();
   // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
   const tagAddresses = waitlist && isSitesTagVerifyEnabled();
+  // Built with on a product's Settings tab (Work task 44), there once a second builder is on; read on the server only.
+  const setting = newBuildersOn(builderFlags());
   // Route 2, a key for Base44's AI (BASE44_MCP_ENABLED); read on the server only.
   const ai = isBase44McpEnabled();
   return (
@@ -126,6 +131,13 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         A Base44 product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. Revoke stays on
         Settings. The same prompt is on the guide whenever you need it again.
       </P>
+      {setting ? (
+        <P>
+          Connected your app before YouGrow asked how it&apos;s built? On the product&apos;s <strong>Settings</strong> tab, choose{" "}
+          <strong>{W.builtBase44}</strong> under <strong>{BUILT_WORDS.setting.label}</strong>, then press{" "}
+          <strong>Save settings</strong>. Its key and secret stay the same.
+        </P>
+      ) : null}
 
       {ai ? (
         <>
@@ -275,10 +287,17 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
             : []),
           [
             "This product has no Base44 prompt.",
-            <>
-              The product wasn&apos;t connected as a Base44 app. Connect it again and choose {W.builtBase44}: the new connection has
-              its own key id and secret.
-            </>,
+            setting ? (
+              <>
+                The product isn&apos;t marked as built with Base44. Choose {W.builtBase44} under {BUILT_WORDS.setting.label} on its
+                Settings tab.
+              </>
+            ) : (
+              <>
+                The product wasn&apos;t connected as a Base44 app. Connect it again and choose {W.builtBase44}: the new connection has
+                its own key id and secret.
+              </>
+            ),
           ],
         ]}
       />

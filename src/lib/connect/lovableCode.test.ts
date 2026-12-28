@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { findTag, TAG_NAME } from "@/lib/sites/tagVerify";
 import type { TenantContext } from "@/lib/tenant/types";
 import { __resetConnectionCaches } from "./connectionAuth";
 import { createConnection } from "./keys";
@@ -11,6 +12,7 @@ import {
   LOVABLE_SECRET,
   lovableDeleteCode,
   lovableEveryoneCode,
+  lovableHeadCode,
   lovableNewerCode,
   lovableOlderCode,
   lovableSharedCode,
@@ -338,6 +340,26 @@ describe("the call in the app", () => {
       await vi.runAllTimersAsync();
     }
     expect(send).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("the head of every page", () => {
+  const TOKEN = "0123456789abcdef0123456789abcdef";
+  const o = { script: `${ORIGIN}/sites.js`, tag: { name: TAG_NAME, content: TOKEN } };
+
+  it("gives a newer app's root route the script and the tag, as an object its head() may return", () => {
+    const head = new Function(`return ({ ${lovableHeadCode("newer", o)} }).head();`)() as unknown;
+    expect(head).toEqual({ meta: [{ name: TAG_NAME, content: TOKEN }], scripts: [{ src: `${ORIGIN}/sites.js`, defer: true }] });
+    expect(new Function(`return ({ ${lovableHeadCode("newer", { script: o.script })} }).head();`)()).toEqual({ scripts: [{ src: `${ORIGIN}/sites.js`, defer: true }] });
+  });
+
+  it("puts the tag where our check looks: in the head of the page as each stack sends it", () => {
+    // What @tanstack/react-router 1.170 sends for a root route with that head().
+    const newer = `<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><title>Fernhill Plants</title><meta name="${TAG_NAME}" content="${TOKEN}"/><script src="${ORIGIN}/sites.js" defer=""></script></head><body><!--$--><main><yg-waitlist page-key="ygp_fernhill"></yg-waitlist></main><!--/$--></body></html>`;
+    const older = `<!doctype html><html lang="en"><head><meta charset="UTF-8" /><title>Fernhill Plants</title>${lovableHeadCode("older", o)}</head><body><div id="root"></div></body></html>`;
+    expect(findTag(newer, TOKEN)).toBe("found");
+    expect(findTag(older, TOKEN)).toBe("found");
+    expect(lovableHeadCode("older", { script: o.script })).toBe(`<script src="${ORIGIN}/sites.js" defer></script>`);
   });
 });
 

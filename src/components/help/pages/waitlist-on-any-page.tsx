@@ -1,5 +1,5 @@
 import { Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
+import { builderFlags } from "@/lib/connect/builders/on";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -30,7 +30,7 @@ const STYLE = `yg-waitlist {
  * (src/lib/help/pages.ts). Every message a page can be refused with is quoted from
  * src/lib/sites/words.ts, as the form shows it.
  */
-export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled(), builders = builderFlags() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   // The brand's look gives the parts their button colours (SITES_LOOKS_ENABLED); read on the server only.
@@ -39,10 +39,8 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
   const editor = isSitesEditorDoorEnabled();
   // Build in your editor in its place (SITES_MORE_EDITORS_ENABLED); read on the server only.
   const moreEditors = isSitesMoreEditorsEnabled();
-  // Grow your Base44 app (BASE44_CONNECT_ENABLED); read on the server only.
-  const base44 = isBase44ConnectEnabled();
-  // Grow your Lovable app (LOVABLE_CONNECT_ENABLED); read on the server only.
-  const lovable = isLovableConnectEnabled();
+  // Grow your Base44 app and Grow your Lovable app, each while its builder is on.
+  const { base44, lovable } = builders;
   // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
   const tagAddresses = isSitesTagVerifyEnabled();
   return (

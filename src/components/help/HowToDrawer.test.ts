@@ -29,6 +29,27 @@ describe("the How to drawer's help bodies", () => {
     expect(drawerBodyProps({ onboarding: true, onboardingVoice: true } as never)).toMatchObject({ onboarding: true, onboardingVoice: true });
   });
 
+  it("passes on which app builders are on from the shell, so a page names each one as /help does (Work task 85)", async () => {
+    // As in the browser: the server switches read off.
+    for (const name of ["BASE44_CONNECT_ENABLED", "LOVABLE_CONNECT_ENABLED"]) vi.stubEnv(name, "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject({ builders: {} });
+    const page = async (slug: "connect-your-product" | "waitlist-on-any-page", builders: HelpBodyProps["builders"]) => {
+      const Body = (await import(`./pages/${slug}.tsx`)).default as ComponentType<HelpBodyProps>;
+      return renderToStaticMarkup(createElement(Body, drawerBodyProps({ builders } as never)));
+    };
+    for (const slug of ["connect-your-product", "waitlist-on-any-page"] as const) {
+      const named = async (builders: HelpBodyProps["builders"]) => {
+        const html = await page(slug, builders);
+        return ["/help/grow-your-base44-app", "/help/grow-your-lovable-app"].map((path) => html.includes(path));
+      };
+      expect(await named({ base44: true, lovable: true }), slug).toEqual([true, true]);
+      expect(await named({ base44: true, lovable: false }), slug).toEqual([true, false]);
+      expect(await named({ lovable: true }), slug).toEqual([false, true]);
+      expect(await named({}), slug).toEqual([false, false]);
+    }
+  });
+
   it("shows Tell Vizzy about your business on Get set up with the shell's value, as in the browser", async () => {
     vi.stubEnv("ONBOARDING_ENABLED", "");
     const { drawerBodyProps } = await import("./HowToDrawer");

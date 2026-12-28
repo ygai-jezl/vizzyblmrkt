@@ -10,8 +10,8 @@ import { ACTIVITY_FACT, QUIET_AFTER_DAYS } from "@/lib/audience/personStage";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
-import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { builderFlags } from "@/lib/connect/builders/on";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
@@ -22,6 +22,7 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
  * With real numbers in Raise kit decks (`raiseNumbers`, isRaiseNumbersEnabled()) it says how a deck counts active people.
  * With what people agree to on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says how a sign-up from
  * your own form names the words it showed (`consentVersion`), with the Node SDK too.
+ * It names each app builder that is on (`builders`), which has steps of its own.
  */
 export default function ConnectYourProductHelp({
   people = isPeopleNameEnabled(),
@@ -29,6 +30,7 @@ export default function ConnectYourProductHelp({
   ideaWords = isIdeaWordsEnabled(),
   raiseNumbers = isRaiseNumbersEnabled(),
   consentWording = isConsentWordingEnabled(),
+  builders = builderFlags(),
 }: HelpBodyProps = {}) {
   return (
     <article>
@@ -105,14 +107,14 @@ export default function ConnectYourProductHelp({
           <strong>Learn from my repo</strong>.
         </li>
       </Steps>
-      {isBase44ConnectEnabled() ? (
+      {builders.base44 ? (
         <P>
           Built your app with Base44? Choose <strong>{BASE44_WORDS.builtBase44}</strong> under{" "}
           <strong>{BASE44_WORDS.builtLabel}</strong>, and Base44&apos;s AI does the coding: the steps are in{" "}
           <Open href="/help/grow-your-base44-app">Grow your Base44 app</Open>.
         </P>
       ) : null}
-      {isLovableConnectEnabled() ? (
+      {builders.lovable ? (
         <>
           <P>
             Built your app with Lovable? Choose <strong>Lovable</strong> under <strong>{BUILT_WORDS.label}</strong>, and Lovable&apos;s

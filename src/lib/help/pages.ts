@@ -22,6 +22,7 @@ import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
+import type { BuilderFlags } from "@/lib/connect/builders";
 import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
@@ -216,6 +217,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   mcpSignIn?: boolean;
   /** An editor saves the page it built to YouGrow, and Page from your editor shows it (isSitesHostingEnabled(), website builder 10, a server switch, from the shell too). */
   sitesHosting?: boolean;
+  /** Which app builders are on, by id (builderFlags(), Work tasks 34 and 85, server switches, from the shell too). */
+  builders?: BuilderFlags;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

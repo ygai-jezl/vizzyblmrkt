@@ -18,6 +18,7 @@ import {
   findWorkSession,
   getWorkSession,
   lastDaysBetween,
+  listSummarisedSessionsOfBrand,
   listUnlinkedWorkSessions,
   listWorkSessionNotes,
   listWorkSessionsOfKey,
@@ -31,7 +32,7 @@ import {
 } from "./workSessions";
 import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
-import { agentId, aSession, T_SESSION } from "@/lib/work/testing/sessions";
+import { agentId, aNote, aSession, T_SESSION } from "@/lib/work/testing/sessions";
 import type { WorkSession } from "@/lib/work/sessions/types";
 import { emptyTranscript } from "@/lib/work/sessions/transcript";
 import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
@@ -234,6 +235,50 @@ describe("reads", () => {
     const days = lastDaysBetween(new Date(Date.parse(T_SESSION) - 2 * 3_600_000), new Date(T_SESSION));
     expect(days).toEqual(["2026-11-26", "2026-11-25"]);
     expect((await listWorkSessionsOfKey(NINA_KEY, "us", { state: "active", days }, stores)).map((x) => x.id)).toEqual([now.id]);
+  });
+});
+
+describe("a brand's newest summarised sessions", () => {
+  const NOW = new Date("2026-11-26T12:00:00.000Z");
+  const read = (over: Partial<{ days: number; limit: number }> = {}, brandId = LUMEN_US, organisationId = ORG) => listSummarisedSessionsOfBrand(organisationId, brandId, "us", { now: NOW, days: 28, limit: 24, ...over }, stores);
+  /** A session last active `daysAgo` days before NOW, with a summary unless `bare`. */
+  const chat = (n: number, daysAgo: number, over: Partial<WorkSession> = {}, bare = false) => {
+    const at = new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString();
+    const s = aSession({ keyId: NINA_KEY, agentSessionId: agentId(n), lastAt: at, lastDay: at.slice(0, 10), ...over });
+    return started({ ...s, notes: bare ? s.notes : { n: 1, lastAt: at, closingId: null, summaryId: aNote(s, { n: 1 }).id } });
+  };
+
+  it("are the ones with a summary in the days asked, newest first, whatever their state", async () => {
+    const a = await chat(1, 3, { state: "closed", closed: { by: { kind: "coding_agent", id: NINA_KEY }, at: T_SESSION, why: "closing_note" } });
+    const b = await chat(2, 1);
+    await chat(3, 2, {}, true);
+    await chat(4, 29);
+    expect((await read()).rows.map((s) => s.id)).toEqual([b.id, a.id]);
+    expect((await read({ limit: 1 })).rows.map((s) => s.id)).toEqual([b.id]);
+    expect((await read({ days: 2 })).rows.map((s) => s.id)).toEqual([b.id]);
+    // The one with no summary is counted, never read as a chat that said nothing.
+    expect(await read()).toMatchObject({ unsummarised: 1, unreadable: 0 });
+  });
+
+  it("are never another brand's or another organisation's", async () => {
+    await chat(1, 1, { brandId: LUMEN_EU });
+    expect((await read()).rows).toEqual([]);
+    expect((await read({}, LUMEN_EU)).rows).toHaveLength(1);
+    expect((await read({}, LUMEN_EU, OTHER_ORG)).rows).toEqual([]);
+    expect((await read({}, "")).rows).toEqual([]);
+  });
+
+  it("cost one read for a brand that has recorded none", async () => {
+    let queries = 0;
+    const counting = { ...stores, regionDb: () => new Proxy(us, { get: (t, k) => (k === "collection" ? (n: string) => ((queries += 1), t.collection(n)) : Reflect.get(t, k)) }) };
+    expect(await listSummarisedSessionsOfBrand(ORG, LUMEN_US, "us", { now: NOW, days: 28, limit: 24 }, counting)).toEqual({ rows: [], unsummarised: 0, unreadable: 0 });
+    expect(queries).toBe(1);
+  });
+
+  it("say how many couldn't be read, and still give the rest", async () => {
+    const good = await chat(1, 1);
+    us.seed(WORK_SESSIONS, `ws_${"broken".padEnd(20, "a")}`, { organisationId: ORG, brandId: LUMEN_US, lastDay: "2026-11-25" });
+    expect(await read()).toMatchObject({ rows: [{ id: good.id }], unreadable: 1 });
   });
 });
 

@@ -51,6 +51,7 @@ const facts = {
   readOnly: null,
   expiryDays: [30, 90, 365] as const,
   defaultExpiryDays: 90,
+  learnsRules: false,
   sites: false,
   base44: false,
   moreEditors: false,
@@ -149,6 +150,17 @@ describe("making a key", () => {
     for (const w of ["Claude Code", "Cursor", "Another MCP app", "A script (reads only)", "Read and write back", "Read only", "30 days", "90 days", "365 days", 'placeholder="Laptop"']) expect(out, w).toContain(w);
     expect(out).toContain(facts.sees);
     expect(out).toContain("Its suggestions and drafted decisions wait in Review when you&#x27;re in Lumen Notes.");
+  });
+
+  it("says beside Record coding sessions that summaries are read for rules, only while they are", () => {
+    const draw = (learnsRules: boolean, app: "claude_code" | "antigravity" = "claude_code") =>
+      html(createElement(MakeKeyFields, { facts: { ...facts, sites: true, learnsRules }, form: { name: "", app, access: "read_write", expiresInDays: 90, permissions: ["work"] }, onChange: () => {} }));
+    const LINE = "Work also reads these chats&#x27; summaries to suggest rules for your team&#x27;s agents.";
+    expect(draw(true)).toContain(`closing note. ${LINE}`);
+    expect(draw(true).replace(` ${LINE}`, "")).toBe(draw(false));
+    // Antigravity sends no summary, so nothing of its chats is read.
+    expect(draw(true, "antigravity")).toContain("Record coding sessions");
+    expect(draw(true, "antigravity")).not.toContain(LINE);
   });
 
   it("offers Record coding sessions, ticked, only for Claude Code that writes back", () => {

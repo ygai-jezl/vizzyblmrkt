@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changeWorkRule } from "@/lib/tenant";
+import { mergeLaneState, readBrandPointers } from "@/lib/tenant/loops";
 import type { TenantContext } from "@/lib/tenant/types";
 import { LUMEN_US, NINA, SAM } from "../testing/fixtures";
 import { agentScope } from "../testing/keys";
 import { FERNHILL, makeWorld, PEOPLE, PRIYA, ROSA, T0, type World } from "../testing/world";
 import { workRuleId } from "./ids";
-import { checkOffer, dropRule, editRule, keepRule, keptRules, offerRule, rulesView, rulesWaiting, undoDrop, type RuleRow } from "./service";
+import { checkOffer, dropRule, editRule, keepRule, keptRule, keptRules, markInRepo, offerRule, pauseRules, rulesView, rulesWaiting, undoRule, type RuleRow } from "./service";
 import type { WorkRule } from "./types";
 
 // Rules for a brand's coding agents (Work task 68): who may do what, what each change leaves, and
@@ -84,7 +85,7 @@ describe("keeping a rule", () => {
     row(await dropRule(scope, other, { rev: T0 }, w.deps));
     expect((await keepRule(scope, id, { rev: T0, confirm: false }, w.deps)).ok).toBe(true);
     // The dropped one can't come back over the 20.
-    expect(await undoDrop(scope, other, { rev: stored(other).updatedAt }, w.deps)).toMatchObject({ ok: false, error: "rules_full" });
+    expect(await undoRule(scope, other, { rev: stored(other).updatedAt }, w.deps)).toMatchObject({ ok: false, error: "rules_full" });
   });
 
   it("never finds another brand's rule", async () => {
@@ -162,10 +163,10 @@ describe("dropping a rule, and Undo", () => {
     const b = row(await dropRule(scope, waiting, { rev: T0 }, w.deps));
     expect([a.state, b.state]).toEqual(["dropped", "dropped"]);
     expect(await rulesView(scope, w.deps)).toMatchObject({ suggested: [], kept: [], unread: false });
-    expect(row(await undoDrop(scope, kept, { rev: a.rev }, w.deps)).state).toBe("kept");
+    expect(row(await undoRule(scope, kept, { rev: a.rev }, w.deps)).state).toBe("kept");
     expect(stored(kept)).toMatchObject({ kept: { by: ROSA, at: T0 }, dropped: null });
-    expect(row(await undoDrop(scope, waiting, { rev: b.rev }, w.deps)).state).toBe("suggested");
-    expect(await undoDrop(scope, waiting, { rev: stored(waiting).updatedAt }, w.deps)).toMatchObject({ error: "rule_changed" });
+    expect(row(await undoRule(scope, waiting, { rev: b.rev }, w.deps)).state).toBe("suggested");
+    expect(await undoRule(scope, waiting, { rev: stored(waiting).updatedAt }, w.deps)).toMatchObject({ error: "rule_changed" });
   });
 });
 
@@ -248,6 +249,97 @@ describe("what the card reads", () => {
   it("says it couldn't read, never that there are none", async () => {
     const scope = await w.scope(PEOPLE.nina);
     const down = { ...w.deps, regionDb: () => { throw new Error("down"); } };
-    expect(await rulesView(scope, down)).toEqual({ suggested: [], kept: [], decides: true, unread: true });
+    expect(await rulesView(scope, down)).toEqual({ suggested: [], kept: [], decides: true, unread: true, learned: null });
+  });
+});
+
+describe("while rules are learned from recorded chats too", () => {
+  const DAY = 86_400_000;
+  const ago = (days: number) => new Date(Date.parse(T0) - days * DAY).toISOString();
+  const lane = (sessionRules: Record<string, unknown>) => mergeLaneState(PEOPLE.priya, { sessionRules }, w.dbOf("eu"));
+  /** A kept rule, last counted `counted` days ago with nobody saying it for the 29 days before. */
+  const held = (counted = 1) => seed(PEOPLE.priya, PLAIN, { from: "learner", state: "kept", kept: { by: PRIYA, at: ago(30) }, seen: { chats: 3, of: 9, people: 2 }, again: { chats: 0, of: 5, whole: true, at: ago(counted), clear: ago(counted + 29) } });
+  beforeEach(() => {
+    for (const s of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "WORK_RULES_ENABLED", "LOOPS_ENABLED", "WORK_SESSION_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("says what the newest read came to, and offers the repo for a rule that held", async () => {
+    const id = await held();
+    await lane({ triedAt: ago(1), at: ago(1), countedAt: ago(1), chats: 9, unread: 2 });
+    const scope = await w.scope(PEOPLE.priya);
+    const seen = await rulesView(scope, w.deps);
+    expect(seen.learned).toMatchObject({ paused: false, read: expect.stringMatching(/^Read 9 chats on .+\. 2 more had no messages Work could read, so they taught nothing\.$/) });
+    expect(seen.kept).toMatchObject([{ id, toRepo: true, about: expect.stringContaining("Learned from your coding sessions. Said again in 0 of 5 chats since.") }]);
+  });
+
+  it("offers nothing and says no count once the last one is over 4 weeks old", async () => {
+    await held(29);
+    const [rule] = (await rulesView(await w.scope(PEOPLE.priya), w.deps)).kept;
+    expect(rule).toMatchObject({ toRepo: false });
+    expect(rule!.about).not.toContain("Said again");
+  });
+
+  it("shows none of it with the switch off", async () => {
+    vi.stubEnv("WORK_SESSION_LEARNING_ENABLED", "");
+    const id = await held();
+    await lane({ triedAt: ago(1), at: ago(1), countedAt: ago(1), chats: 9 });
+    const seen = await rulesView(await w.scope(PEOPLE.priya), w.deps);
+    expect(seen.learned).toBeNull();
+    expect(await keptRule(await w.scope(PEOPLE.priya), id, w.deps)).toEqual({ words: PLAIN, held: false });
+    expect(seen.kept[0]).toMatchObject({ toRepo: false, about: expect.not.stringContaining("Said again") });
+  });
+
+  it("sends a rule in the repo to no agent, never takes it as new, and Undo keeps it here again", async () => {
+    const id = await held();
+    const scope = await w.scope(PEOPLE.priya);
+    expect(await keptRule(scope, id, w.deps)).toEqual({ words: PLAIN, held: true });
+    const moved = row(await markInRepo(scope, id, { rev: T0 }, w.deps));
+    expect(moved.state).toBe("in_repo");
+    expect(stored(id)).toMatchObject({ state: "in_repo", repo: { by: PRIYA }, kept: { by: PRIYA, at: ago(30) } });
+    expect(await keptRules(scope, w.deps)).toEqual([]);
+    expect(await keptRule(scope, id, w.deps)).toBeNull();
+    expect(await rulesView(scope, w.deps)).toMatchObject({ suggested: [], kept: [] });
+    expect(await checkOffer(await agentScope(w, PEOPLE.priya), PLAIN, w.deps)).toMatchObject({ value: { has: "in_repo" } });
+    expect(row(await undoRule(scope, id, { rev: moved.rev }, w.deps)).state).toBe("kept");
+    expect(stored(id)).toMatchObject({ repo: null, kept: { by: PRIYA, at: ago(30) } });
+  });
+
+  it("marks only a kept rule, for those who may", async () => {
+    const id = await seed(PEOPLE.priya, PLAIN);
+    expect(await markInRepo(await w.scope(PEOPLE.priya), id, { rev: T0 }, w.deps)).toMatchObject({ error: "rule_changed" });
+    expect(await markInRepo(await w.scope(PEOPLE.rosa), id, { rev: T0 }, w.deps)).toMatchObject({ error: "rule_admins" });
+  });
+
+  it("finds none of another brand's, whoever asks", async () => {
+    // Both brands in one database, so only the brand on the rule keeps them apart.
+    w = makeWorld(T0, { oneDb: true });
+    const id = await held();
+    const other = await w.scope(PEOPLE.nina);
+    expect(await keptRule(other, id, w.deps)).toBeNull();
+    expect(await markInRepo(other, id, { rev: T0 }, w.deps)).toMatchObject({ status: 404, error: "rule_missing" });
+    expect(await undoRule(other, id, { rev: T0 }, w.deps)).toMatchObject({ status: 404, error: "rule_missing" });
+    expect(await keptRule(await w.scope(PEOPLE.priya), id, w.deps)).toMatchObject({ words: PLAIN });
+  });
+
+  it("starts the count again when a kept rule gets new words", async () => {
+    const id = await held();
+    const next = row(await editRule(await w.scope(PEOPLE.priya), id, { rev: T0, words: "Run the tests before you say you're done.", confirm: false }, w.deps));
+    expect(next).toMatchObject({ state: "kept", toRepo: false, about: expect.not.stringContaining("Said again") });
+    expect(stored(id).again).toBeNull();
+  });
+
+  it("pauses for an admin and leaves kept rules in use, and no member or agent may", async () => {
+    const id = await seed(PEOPLE.priya, ACTS, { state: "kept", kept: { by: PRIYA, at: ago(3) } });
+    const scope = await w.scope(PEOPLE.priya);
+    expect(await pauseRules(scope, true, w.deps)).toMatchObject({ ok: true, value: { paused: true } });
+    expect((await readBrandPointers(PEOPLE.priya, w.eu)).pause).toEqual({ session_rules: { at: T0 } });
+    expect(await rulesView(scope, w.deps)).toMatchObject({ learned: { paused: true }, kept: [{ id }] });
+    expect((await keptRules(scope, w.deps)).map((r) => r.id)).toEqual([id]);
+    expect(await pauseRules(await w.scope(PEOPLE.rosa), false, w.deps)).toMatchObject({ status: 403, error: "rules_pause_admins" });
+    expect(await pauseRules(await agentScope(w, PEOPLE.priya), false, w.deps)).toMatchObject({ ok: false, error: "agent_not_allowed" });
+    expect(await rulesView(scope, w.deps)).toMatchObject({ learned: { paused: true } });
+    await pauseRules(scope, false, w.deps);
+    expect(await rulesView(scope, w.deps)).toMatchObject({ learned: { paused: false } });
   });
 });

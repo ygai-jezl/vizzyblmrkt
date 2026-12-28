@@ -90,4 +90,13 @@ describe("POST /api/admin/work/rules/[id]", () => {
     expect(dropped.body.rule.state).toBe("dropped");
     expect(await post({ op: "undo", rev: dropped.body.rule.rev })).toMatchObject({ status: 200, body: { rule: { state: "suggested" } } });
   });
+
+  it("puts a kept rule in the repo only while rules are learned from chats too", async () => {
+    const kept = await post({ op: "keep", rev: T0, confirm: true });
+    expect((await post({ op: "in_repo", rev: kept.body.rule.rev })).status).toBe(404);
+    expect(state()).toBe("kept");
+    for (const s of ["LOOPS_ENABLED", "WORK_SESSION_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
+    expect(await post({ op: "in_repo", rev: kept.body.rule.rev })).toMatchObject({ status: 200, body: { rule: { state: "in_repo" } } });
+    expect(state()).toBe("in_repo");
+  });
 });

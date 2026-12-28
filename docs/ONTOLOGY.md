@@ -1895,7 +1895,7 @@ The path one repo's work takes from a merge to the people who use it, as Work le
 
 ### Rule for coding agents (`work_rule`)
 
-One short rule, a line of up to 200 characters, that a brand's team wants every coding agent on its Work keys to follow (Work task 68, WORK_RULES_ENABLED). A coding agent offers it with suggest_rule; it waits until an admin or owner keeps, edits or drops it, and no agent reads it before it is kept. It holds its words, its state, whether it would let agents act without asking, the Work key it came through, the ids of the coding sessions behind it, and who kept, changed or dropped it and when, never a quote from a chat. A rule with a link, an address, a handle, a phone number or a teammate's name is refused. At most 20 are kept and 20 wait at once. Kept rules reach agents in a recorded chat's first lines, whoami and get_task, for that brand only. A rule adds to Work's steps and a repo's own guide and never lifts a limit in either: it opens no gate. Its id is worked out from the brand and the words it was offered in, so the same rule offered twice is one, and a dropped one is never suggested again. Not a kind of brand skill, which tells Vizzy how the brand does a job.
+One short rule, a line of up to 200 characters, that a brand's team wants every coding agent on its Work keys to follow (Work task 68, WORK_RULES_ENABLED). A coding agent offers it with suggest_rule; it waits until an admin or owner keeps, edits or drops it, and no agent reads it before it is kept. It holds its words, its state, whether it would let agents act without asking, the Work key it came through, the ids of the coding sessions behind it, and who kept, changed or dropped it and when, never the messages it was learned from. A rule with a link, an address, a handle, a phone number or a teammate's name is refused. At most 20 are kept and 20 wait at once. Kept rules reach agents in a recorded chat's first lines, whoami and get_task, for that brand only. A rule adds to Work's steps and a repo's own guide and never lifts a limit in either: it opens no gate. Its id is worked out from the brand and the words it was offered in, so the same rule offered twice is one, and a dropped one is never suggested again. Not a kind of brand skill, which tells Vizzy how the brand does a job. With WORK_SESSION_LEARNING_ENABLED, once a week one model call reads what the brand's people typed in their newest recorded chats, with names, links and figures taken out, and what they repeat in 2 or more chats is offered the same way, with how many chats and people it was seen in and, once kept, how many chats since say it again.
 
 - Status: built
 - Home: the brand's region
@@ -1908,6 +1908,7 @@ One short rule, a line of up to 200 characters, that a brand's team wants every 
 - Export: gap. Team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log.
 - Search: none. Found on Work's Log, and by coding agents in a chat's first lines, whoami and get_task.
 - Numbers: none. No numbers an agent reads.
+- Made by: `work_rules` (see Learning)
 
 ### Legal entity (`legal_entity`)
 
@@ -2814,11 +2815,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-160 kinds: 16 learn, 0 fleet only, 26 own, 44 gap and 74 none.
+161 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 74 none.
 
-208 call sites: 19 learn, 0 fleet only, 36 own, 54 gap and 99 none.
+210 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 100 none.
 
-Not learning: 153 of 208 call sites, under gap and none lines.
+Not learning: 154 of 210 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2837,6 +2838,7 @@ Not learning: 153 of 208 call sites, under gap and none lines.
 - `agent_action`: The record of what an agent suggested keeps each weekly retro card with whether the team added it, dismissed it or let it expire, and the reason a person gave.
 - `press_signals`: Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.
 - `work_ship_path`: How a repo ships keeps the steps its last 20 delivered tasks took, when, and whether a person or an agent took each, with the path worked out from them.
+- `work_rule`: The rules for coding agents keep what a team kept, changed and dropped, and how often people still say a kept one in their recorded chats.
 
 ### Learns
 
@@ -2940,6 +2942,8 @@ No line says this yet.
   - `src/lib/brandStrategy/suggestRules.ts`
 - `work_ship_path` (rule, How a repo ships), kept in `work_ship_path`. Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next.
   - `src/lib/work/shipPath/path.ts`
+- `work_rules` (rule, Rules suggested for coding agents), kept in `work_rule`. Where turned on, a rule people repeat to their coding agents in 2 or more recorded chats is suggested once a week, only the ones an admin or owner keeps reach an agent, and one they drop is never suggested again.
+  - `src/lib/work/rules/learn.ts`
 - `publisher_suggest` (rule, Suggested publishers), kept in `press_signals`. A site your team dismissed from Suggested publishers is kept with the newest 50 and never suggested again, and one it watches is never suggested.
   - `src/lib/publishers/suggest.ts`
 - `retro_pick` (rule, Weekly retro suggestions), kept in `agent_action`. Where the weekly retro is on, a card the team dismissed for good stays away while what it is about is the same, and a kind of card dismissed or left to expire more than half the time over 4 weeks rests for 4 weeks.
@@ -3084,6 +3088,7 @@ No line says this yet.
   - `src/lib/content/create/styleProfile.ts`
 - `loop_learn` (AI purpose, Learning and checking it helps). The learners themselves, judged by the loops they feed.
   - `src/lib/loops/learners/edits.ts`
+  - `src/lib/loops/learners/sessionRules.ts`
   - `src/lib/loops/learners/votes.ts`
   - `src/lib/loops/remake.ts`
 - `product_map` (AI purpose, Learning your product). It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog.

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { MoreHorizontal, Pause } from "lucide-react";
 import { editsLearnedApi, learnedAction, learnedRead } from "@/components/admin/brand-kit/learnedClient";
 import { EDIT_LOOP_FACTS } from "@/lib/loops/editLoops/facts";
 import type { EditLearnedView, EditScopeView } from "@/lib/loops/editLoops/view";
 import { backToLine, type EditCardWords } from "@/lib/loops/editLoops/words";
 import { KEPT_DONE } from "@/lib/loops/learnedWords";
+import { MENU, MENU_ITEM, useMenu } from "./useMenu";
 
 /**
  * What an edit loop learned (Work task 32 piece 2; Work task 55), the card every edit loop shows
@@ -18,8 +19,6 @@ import { KEPT_DONE } from "@/lib/loops/learnedWords";
 
 const BTN = "inline-flex items-center gap-1 rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 const PRIMARY = "rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50";
-const MENU = "absolute right-0 z-10 mt-1 min-w-[12rem] rounded-md border border-neutral-200 bg-white p-1 text-sm shadow-md dark:border-neutral-800 dark:bg-neutral-950";
-const ITEM = "block w-full rounded px-2 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-900";
 const CHIP: Record<EditScopeView["state"], { text: string; tone: string }> = {
   in_use: { text: "In use", tone: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200" },
   set_by_team: { text: "Set by your team", tone: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200" },
@@ -28,26 +27,6 @@ const CHIP: Record<EditScopeView["state"], { text: string; tone: string }> = {
 };
 
 type Panel = { scope: string; kind: "more" | "edit" | "forget" | "history" } | null;
-
-/** A menu that closes on a click elsewhere or on Escape. */
-function useMenu() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  return { open, toggle: () => setOpen((o) => !o), close: () => setOpen(false), ref };
-}
 
 const linesOf = (text: string) =>
   text
@@ -115,7 +94,7 @@ export function EditsLearnedCard({ initial, words, id }: { initial: EditLearnedV
                     menu.close();
                     void act("pause", { op: view.paused ? "resume" : "pause" }, () => null);
                   }}
-                  className={`${ITEM} flex items-center gap-2`}
+                  className={`${MENU_ITEM} flex items-center gap-2`}
                 >
                   <Pause size={14} aria-hidden /> {view.paused ? words.resume : words.pause}
                 </button>

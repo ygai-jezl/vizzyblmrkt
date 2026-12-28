@@ -99,6 +99,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "content.post_patterns_synthesize": "guidance for other prompts, not copy",
   "loops.edit_learnings": "learnings for a writer from a team's edits, not copy: the writer keeps its own language",
   "loops.choice_learnings": "learnings for a suggestion from a team's choices, not copy: what it suggests keeps its own language",
+  "loops.session_rules": "rules for a team's coding agents, not copy: each in the language its people typed in",
   "content.trending_topics": "finds topics on the web for other prompts",
   "brand.competitor_find": "names competitors and their sites",
   "signals.judge_found": JUDGES,

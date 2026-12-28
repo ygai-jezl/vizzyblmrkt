@@ -7,6 +7,7 @@ import {
   isWorkKeysEnabled,
   isWorkQuickEditEnabled,
   isWorkRulesEnabled,
+  isWorkSessionLearningEnabled,
   isWorkSessionStatusEnabled,
   isWorkSessionTitlesEnabled,
   isWorkShipPathEnabled,
@@ -229,5 +230,22 @@ describe("the rules for coding agents' switch", () => {
     vi.stubEnv("WORK_KEYS_ENABLED", "true");
     vi.stubEnv("WORK_ENABLED", "");
     expect(isWorkRulesEnabled()).toBe(false);
+  });
+});
+
+describe("the switch for rules learned from coding sessions", () => {
+  it("is on only when exactly true, with the list of rules and the learning loops on", () => {
+    const on = { WORK_ENABLED: "true", WORK_KEYS_ENABLED: "true", WORK_RULES_ENABLED: "true", LOOPS_ENABLED: "true", WORK_SESSION_LEARNING_ENABLED: "true" };
+    const set = (over: Partial<typeof on> = {}) => Object.entries({ ...on, ...over }).forEach(([k, v]) => vi.stubEnv(k, v));
+    set();
+    expect(isWorkSessionLearningEnabled()).toBe(true);
+    for (const v of ["", "false", "TRUE", "1", " true"]) {
+      set({ WORK_SESSION_LEARNING_ENABLED: v });
+      expect(isWorkSessionLearningEnabled(), v).toBe(false);
+    }
+    for (const k of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "WORK_RULES_ENABLED", "LOOPS_ENABLED"] as const) {
+      set({ [k]: "" });
+      expect(isWorkSessionLearningEnabled(), k).toBe(false);
+    }
   });
 });

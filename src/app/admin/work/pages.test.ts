@@ -5,6 +5,9 @@ import { makeWorld, PEOPLE, type World } from "@/lib/work/testing/world";
 import { LUMEN_EU, LUMEN_US } from "@/lib/work/testing/fixtures";
 import { addTask, editTask } from "@/lib/work/service";
 import { addSuggestion, proposeWorkSuggestion } from "@/lib/work/suggestions";
+import { changeWorkRule } from "@/lib/tenant";
+import { workRuleId } from "@/lib/work/rules/ids";
+import { RULES_COPY, toRepoTask } from "@/lib/work/rules/words";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { WORK_DECISION_CARD_TITLE } from "@/lib/loops/editLoops/workDecisionWords";
 import { WORK_CARD_TITLE } from "@/lib/loops/editLoops/workWords";
@@ -352,6 +355,33 @@ describe("the add page", WHOLE_PAGE, () => {
     expect(fern).not.toContain(">Switch<");
     expect(fern).toContain(">Plan<");
     expect(fern).not.toContain("Whole business");
+  });
+
+  it("starts filled in with a kept rule to put in the repo, for the person to change, add or leave", async () => {
+    const WORDS = "Write plans on a page.";
+    const id = workRuleId(PEOPLE.priya.tenantId, WORDS);
+    const at = "2026-11-01T09:00:00.000Z";
+    const rule = { words: WORDS, acts: false, saidActs: false, state: "kept" as const, from: "learner" as const, keyId: null, sessions: [], seen: null, again: { chats: 0, of: 4, whole: true, at, clear: at }, offeredAt: at, edited: null, kept: { by: "uid_priya", at }, dropped: null, repo: null, updatedAt: at };
+    await changeWorkRule(PEOPLE.priya, id, () => ({ result: null, rule }), w.eu);
+    const open = () => html(NewPage({ searchParams: Promise.resolve({ rule: id }) }));
+    as(PEOPLE.priya);
+    // The switch off: the plain add page, as it is without the rule.
+    expect(await open()).toBe(await html(NewPage({ searchParams: Promise.resolve({}) })));
+    for (const s of ["WORK_KEYS_ENABLED", "WORK_RULES_ENABLED", "LOOPS_ENABLED", "WORK_SESSION_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
+    expect(await open()).toContain(`value="Put a rule in the repo: ${WORDS}"`);
+    expect(handed.form.at(-1)).toMatchObject({ start: toRepoTask(WORDS, false), cancelHref: "/admin/work/log#rules" });
+    expect(handed.form.at(-1)).not.toHaveProperty("suggestion");
+    // Read up to today with nobody saying it: the task says it held.
+    await changeWorkRule(PEOPLE.priya, id, () => ({ result: null, rule: { ...rule, again: { ...rule.again, at: new Date().toISOString() } } }), w.eu);
+    await open();
+    expect(handed.form.at(-1)).toMatchObject({ start: toRepoTask(WORDS, true) });
+    // Another brand's rule, or one that isn't kept any more, fills in nothing and says so.
+    as(PEOPLE.nina);
+    expect(await open()).toContain(RULES_COPY.notKept.replace("'", "&#x27;"));
+    expect(handed.form.at(-1)).not.toHaveProperty("start");
+    as(PEOPLE.priya);
+    await changeWorkRule(PEOPLE.priya, id, () => ({ result: null, rule: { ...rule, state: "dropped" } }), w.eu);
+    expect(await open()).not.toContain(WORDS);
   });
 });
 

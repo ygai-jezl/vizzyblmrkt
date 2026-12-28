@@ -279,6 +279,42 @@ export async function listUnlinkedWorkSessions(
   return { ...read, rows: read.rows.slice(0, limit) };
 }
 
+/**
+ * One brand's newest sessions that Claude Code has summarised, whatever their state, last active in
+ * the `days` to `now`, newest first, for the rules learner (Work task 68). Its region alone, each day
+ * by equality as above, so no index, and a week of days at once; a brand that has recorded no chat
+ * costs one read.
+ * `unsummarised`: the chats on the days it read that have no summary, which is every short one.
+ */
+export async function listSummarisedSessionsOfBrand(
+  organisationId: string,
+  brandId: string,
+  region: Region,
+  opts: { now: Date; days: number; limit: number },
+  stores: WorkSessionStores = {},
+): Promise<{ rows: WorkSession[]; unsummarised: number; unreadable: number }> {
+  const out = { rows: [] as WorkSession[], unsummarised: 0, unreadable: 0 };
+  if (!organisationId || !brandId) return out;
+  const ofBrand = () => regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).where("brandId", "==", brandId);
+  if ((await ofBrand().limit(1).get()).docs.length === 0) return out;
+  const from = new Date(opts.now.getTime() - opts.days * DAY_MS);
+  const days = lastDaysBetween(from, opts.now);
+  const full = (day: string) => out.rows.length >= opts.limit && Date.parse(out.rows.sort(newestFirst)[opts.limit - 1]!.lastAt) >= dayEndsBy(day);
+  for (let at = 0; at < days.length && !full(days[at]!); at += 7) {
+    const week = days.slice(at, at + 7);
+    const read = await Promise.all(week.map(async (day) => sessionsOf(organisationId, await allPages(() => ofBrand().where("lastDay", "==", day), WORK_SESSION_LIMITS.newPerOrganisationDay))));
+    for (const [i, r] of read.entries()) {
+      if (full(week[i]!)) break;
+      const active = r.rows.filter((s) => s.lastAt >= from.toISOString());
+      const summarised = active.filter((s) => s.notes.summaryId !== null);
+      out.rows.push(...summarised);
+      out.unsummarised += active.length - summarised.length;
+      out.unreadable += r.unreadable;
+    }
+  }
+  return { ...out, rows: out.rows.sort(newestFirst).slice(0, opts.limit) };
+}
+
 /** A session's notes, oldest first (at most 200), and how many didn't read. */
 export async function listWorkSessionNotes(organisationId: string, sessionId: string, region: Region, stores: WorkSessionStores = {}): Promise<{ rows: WorkSessionNote[]; unreadable: number }> {
   if (!organisationId || !WORK_SESSION_ID.test(sessionId)) return { rows: [], unreadable: 0 };

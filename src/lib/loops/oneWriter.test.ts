@@ -77,6 +77,7 @@ const TRUST_NOTES: Partial<Record<keyof typeof LEGACY_WRITERS, string>> = {
 /** Exports of the tenant layer whose names hold "learn" and write nothing learned, each with its reason. */
 const TENANT_LEARN_HELPERS: Record<string, string> = {
   withPreservedLearnedStyle: "It carries the learned looks over when the brand kit is saved, so a save never wipes them, and writes nothing new itself.",
+  setLearningPaused: "It keeps that a person paused or resumed one kind of learning for their brand, and writes nothing learned.",
 };
 
 /** Where the version row and the brand's pointer are written together: the one writer, the seed and the person actions. */

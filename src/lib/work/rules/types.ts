@@ -9,9 +9,9 @@ import { WORK_KEY_ID } from "../types";
  * ids of the chats behind it and who kept it. Never a quote from a chat, and nothing here is an OK
  * to do anything: a rule adds to Work's steps and a repo's own guide, and lifts no limit in either.
  *
- * `sessions`, `seen`, `again`, `repo` and the state `in_repo` are for the learner that reads
- * recorded chats, which comes behind its own switch. They are stored from the start so a rule kept
- * today needs no change then. Pure, so the browser can use it.
+ * `seen`, `again`, `repo` and the state `in_repo` come from the learner that reads recorded chats
+ * (WORK_SESSION_LEARNING_ENABLED, src/lib/loops/learners/sessionRules.ts), and so do the `sessions`
+ * of a rule it found. Pure, so the browser can use it.
  */
 
 export const RULE_LIMITS = {
@@ -21,8 +21,10 @@ export const RULE_LIMITS = {
   kept: 20,
   /** Rules waiting for a person at once. */
   waiting: 20,
-  /** The chats named behind one rule. */
+  /** The chats the learner reads at once, so the most named behind one rule. */
   sessions: 24,
+  /** The days of chats the learner reads, and how long a rule is kept before it may move into the repo. */
+  days: 28,
   /** What the rules may take of a recorded chat's first lines. */
   firstLinesChars: 1400,
 } as const;
@@ -66,8 +68,13 @@ export const WorkRuleSchema = z.object({
   sessions: z.array(z.string().regex(WORK_SESSION_ID)).max(RULE_LIMITS.sessions).default([]),
   /** The learner's count: said in `chats` of the `of` it read, by `people` people. */
   seen: z.object({ chats: z.number().int().min(0), of: z.number().int().min(0), people: z.number().int().min(0) }).nullable().default(null),
-  /** Said again after it was kept, in `chats` of the `of` chats started since. */
-  again: z.object({ chats: z.number().int().min(0), of: z.number().int().min(0) }).nullable().default(null),
+  /**
+   * How often a kept rule was said again, by the learner's newest count: in `chats` of the `of` chats
+   * it read that began after the rule was kept in the words it has now. `whole`: those are every such
+   * chat with a summary, not only the newest. `at`: when it was counted. `clear`: since when every
+   * count has read on from the last one and found nobody saying it. New words start the count again.
+   */
+  again: z.object({ chats: z.number().int().min(0), of: z.number().int().min(0), whole: z.boolean(), at: At, clear: At }).nullable().default(null),
   offeredAt: At,
   /** Who changed the words last, and when. */
   edited: ByPerson.nullable().default(null),

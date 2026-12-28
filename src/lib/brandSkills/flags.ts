@@ -6,3 +6,12 @@
 export function isBrandSkillsEnabled(): boolean {
   return process.env.BRAND_SKILLS_ENABLED === "true";
 }
+
+/**
+ * The app's writers follow a brand's skills too, not only Vizzy (BRAND_SKILLS_WRITERS_ENABLED, Work
+ * task 86). Needs brand skills on. Off: every prompt is as it was, and nothing new is read, kept or
+ * shown.
+ */
+export function isBrandSkillsWritersEnabled(): boolean {
+  return process.env.BRAND_SKILLS_WRITERS_ENABLED === "true" && isBrandSkillsEnabled();
+}

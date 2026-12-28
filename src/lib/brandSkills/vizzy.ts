@@ -1,15 +1,12 @@
 import { createHash } from "node:crypto";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
-import { brandCanUse } from "@/lib/plans/brandAccess";
-import { forTenant, getTenantById } from "@/lib/tenant";
-import { skillFileStore } from "@/lib/tenant/brandSkillStore";
+import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_SKILL_LIMITS, type BrandSkill } from "@/lib/types/brandSkill";
-import { textOf, withoutHidden } from "./check";
 import { isBrandSkillsEnabled } from "./flags";
-import { sha256 } from "./import";
-import { getVersion, listSkills, type SkillsDeps } from "./store";
 import { inTime } from "./inTime";
+import { cleanText as clean, mayUseSkills as mayUse, readSkillText, skillsOn, type OnSkill } from "./read";
+import { getVersion, type SkillsDeps } from "./store";
 
 /**
  * What Vizzy may read of a brand's skills (BRAND_SKILLS_ENABLED): the ones an admin turned on, in
@@ -25,22 +22,6 @@ const answer = (status: number, body: Record<string, unknown>): ApiResult => ({ 
 const FILE_CHARS = 60_000;
 /** The longest a chat waits to learn which skills are on. */
 const REV_WAIT_MS = 1_000;
-
-/** Someone's text as a model may have it: no character nobody can see, and no half of a split one, which would stop Vizzy's stream. */
-const clean = (s: string) => withoutHidden(s).replace(/\p{Cs}/gu, "");
-
-/** brandCanUse, but a brand's record that couldn't be read throws instead of reading as "not in the plan". */
-async function mayUse(ctx: TenantContext): Promise<boolean> {
-  let failed: unknown;
-  const may = await brandCanUse(ctx, "brand_skills", (id) =>
-    getTenantById(id).catch((err: unknown) => {
-      failed = err ?? new Error("unread");
-      return null;
-    }),
-  );
-  if (failed) throw failed;
-  return may;
-}
 
 export async function brandSkillsAgentGate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   if (!isBrandSkillsEnabled()) return { ok: false, result: answer(503, { error: "unavailable" }) };
@@ -82,8 +63,6 @@ export async function skillsRevFor(ctx: TenantContext, deps: SkillsDeps = {}): P
   }
 }
 
-type OnSkill = BrandSkill & { on: NonNullable<BrandSkill["on"]> };
-const skillsOn = async (ctx: TenantContext, deps: SkillsDeps): Promise<OnSkill[]> => (await listSkills(ctx, deps)).filter((s): s is OnSkill => !!s.on).sort((a, b) => a.on.name.localeCompare(b.on.name, "en"));
 const faceOf = (s: OnSkill) => ({ id: s.id, version: s.on.version, name: clean(s.on.name), useWhen: clean(s.on.description), jobs: s.on.jobs });
 
 /** The names and "use when" of the skills that are on, with the rev they make, so Vizzy keeps the list only under its own. */
@@ -126,10 +105,7 @@ export async function agentReadFile(ctx: TenantContext, asked: string, path: str
   const file = readable.find((f) => clean(f.path) === wanted);
   if (!file) return answer(404, { error: row?.files.some((f) => clean(f.path) === wanted && f.kind === "script") ? "script" : "no_file", files: readable.map((f) => clean(f.path)) });
   try {
-    const bytes = await (deps.files ?? skillFileStore).read(ctx.tenantId, got.skill.id, file.hash);
-    const text = sha256(bytes) === file.hash ? textOf(bytes) : null;
-    if (text === null) throw new Error("changed");
-    const seen = clean(text);
+    const seen = await readSkillText(ctx, got.skill.id, file, deps);
     // Never cut a character in two: a half can't be sent on, and would end Vizzy's answer.
     const whole = (at: number) => (/[\uDC00-\uDFFF]/.test(seen[at] ?? "") ? at - 1 : at);
     const end = whole(from + FILE_CHARS);

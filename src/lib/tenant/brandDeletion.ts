@@ -1,12 +1,23 @@
+import { FieldValue } from "firebase-admin/firestore";
+import { OrganisationChangeSchema } from "@/lib/types/organisation";
+import { isStoppedBrand } from "./registry";
+import type { Region } from "@/lib/types/tenant";
+import { WORK_KEY_ID } from "@/lib/work/keys/types";
 import { TenantValidationError } from "./errors";
 import { getDb } from "./firestore";
+import { laneMarkId, LOOP_LANE } from "./loopLane";
+import { deleteOAuthTokensOfGrant, OAUTH_TOKENS } from "./oauthTokens";
+import { ifRegionIsHere, provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
+import { brandDeletedRowId, ORGANISATION_CHANGES, organisationIdFor, organisationIdOf, organisationMembership, ORGANISATIONS } from "./organisations";
 import { databaseIdForRegion } from "./region";
 import { TENANT_FIELD, TenantCollection } from "./repository";
-import type { FirestoreLike, TenantContext } from "./types";
+import type { FirestoreLike, QueryLike, TenantContext } from "./types";
+import { WORK_KEYS } from "./workKeys";
 
 /**
- * Every row a brand has in one place, counted or deleted, for Delete a brand (Work task 81). Only
- * src/lib/brands/delete.ts uses this, for the places src/lib/brands/deletePlan.ts lists.
+ * The parts of Delete a brand (Work task 81) that only it may use, from src/lib/brands/deleteSteps.ts: every
+ * row a brand has in a place, for the places src/lib/brands/deletePlan.ts lists, and what is kept
+ * outside any brand: its keys, its organisation and its own record.
  *
  * A row is the brand's when it carries the brand's id in `tenantId`, whatever it sits under. So the
  * worst a mistake in that list can do is miss something, never delete another brand's.
@@ -81,4 +92,246 @@ export function wholeBrandRows(ctx: TenantContext, db?: FirestoreLike): BrandRow
     count: (place) => inEach(place, (rows) => rows.count()),
     deleteAll: (place) => inEach(place, (rows) => rows.deleteWhere([])),
   };
+}
+
+// --- Its own record ---------------------------------------------------------------------------
+
+const TENANTS = "tenants";
+
+function controlDb(db?: FirestoreLike): FirestoreLike {
+  return db ?? (getDb() as unknown as FirestoreLike);
+}
+
+/** Every page of a query, by document id: equality filters only, so no index is needed. */
+async function everyPage(build: () => QueryLike, each: (docs: ReadonlyArray<{ id: string; data: () => Record<string, unknown> }>) => Promise<void> | void): Promise<void> {
+  for (let after: string | null = null; ; ) {
+    let page = build().orderBy("__name__", "asc");
+    if (after) page = page.startAfter(after);
+    const { docs } = await page.limit(PAGE).get();
+    if (docs.length) await each(docs);
+    if (docs.length < PAGE) return;
+    after = docs[docs.length - 1]!.id;
+  }
+}
+
+/** When a brand's deletion began, or why it can't begin. */
+export type DeletionStart = { ok: true; at: string; before: boolean } | { ok: false; why: "missing" | "not_stopped" | "too_soon" };
+
+/**
+ * Mark a brand as being deleted, before anything of it goes. It must have been stopped no later than
+ * `stoppedBy`, checked in the same transaction, so one started again a moment before is left as it is.
+ * From here it can't be started again (setBrandStopped). Asked again, this gives the time it first
+ * began (`before`).
+ */
+export async function beginBrandDeletion(tenantId: string, opts: { stoppedBy: string; now?: Date }, db?: FirestoreLike): Promise<DeletionStart> {
+  const store = controlDb(db);
+  const ref = store.collection(TENANTS).doc(tenantId);
+  return store.runTransaction(async (tx): Promise<DeletionStart> => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { ok: false, why: "missing" };
+    const brand = snap.data() ?? {};
+    if (typeof brand.deletingAt === "string" && brand.deletingAt) return { ok: true, at: brand.deletingAt, before: true };
+    if (!isStoppedBrand(brand) || typeof brand.stoppedAt !== "string") return { ok: false, why: "not_stopped" };
+    if (!(Date.parse(brand.stoppedAt) <= Date.parse(opts.stoppedBy))) return { ok: false, why: "too_soon" };
+    const at = (opts.now ?? new Date()).toISOString();
+    tx.update(ref, { deletingAt: at, updatedAt: at });
+    return { ok: true, at, before: false };
+  });
+}
+
+/** What is left of a deleted brand. */
+export interface DeletedBrand {
+  tenantId: string;
+  region: Region;
+  organisationId: string;
+  at: string;
+}
+
+/** The brand that had this id, when it was deleted; null when there was none. */
+export async function findDeletedBrand(tenantId: string, db?: FirestoreLike): Promise<DeletedBrand | null> {
+  const snap = await controlDb(db).collection(ORGANISATION_CHANGES).doc(brandDeletedRowId(tenantId)).get();
+  const row = snap.exists ? OrganisationChangeSchema.safeParse(snap.data()) : null;
+  if (!row?.success || row.data.kind !== "brand.deleted" || row.data.tenantId !== tenantId || !row.data.region) return null;
+  return { tenantId, region: row.data.region, organisationId: row.data.organisationId, at: row.data.at };
+}
+
+/**
+ * The last thing that goes: the brand's record, with the organisations that were its own, leaving one
+ * row that says it was deleted, all in one transaction. An organisation somebody else's brand joined
+ * since stays, without this one on its list, and so does any the brand is in that isn't in `own`.
+ */
+export async function removeBrandRecord(tenantId: string, opts: { own: readonly string[]; actor: string; now?: Date }, db?: FirestoreLike): Promise<"removed" | "missing"> {
+  const store = controlDb(db);
+  const ref = store.collection(TENANTS).doc(tenantId);
+  return store.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return "missing";
+    const brand = snap.data() ?? {};
+    if (!brand.deletingAt) throw new TenantValidationError(`the deletion of ${tenantId} never began`);
+    const current = organisationIdOf(snap);
+    const organisations = [];
+    // Every read comes before the first write.
+    for (const id of new Set([...opts.own, ...(current ? [current] : [])])) {
+      const org = store.collection(ORGANISATIONS).doc(id);
+      organisations.push({ id, ref: org, snap: await tx.get(org) });
+    }
+    const at = (opts.now ?? new Date()).toISOString();
+    for (const org of organisations) {
+      if (!org.snap.exists) continue;
+      const brandIds = org.snap.data()?.brandIds;
+      const others = Array.isArray(brandIds) ? brandIds.filter((id) => id !== tenantId) : [];
+      if (!others.length && opts.own.includes(org.id)) tx.delete(org.ref);
+      else tx.update(org.ref, { brandIds: others, updatedAt: at });
+    }
+    const row = OrganisationChangeSchema.parse({ organisationId: current ?? organisationIdFor(tenantId), kind: "brand.deleted", tenantId, region: brand.region, actor: opts.actor, at });
+    tx.set(store.collection(ORGANISATION_CHANGES).doc(brandDeletedRowId(tenantId)), { ...row });
+    tx.delete(ref);
+    return "removed";
+  });
+}
+
+// --- Its organisations ------------------------------------------------------------------------
+
+export interface BrandOrganisations {
+  /** Its own, with no other brand in them: these go with it, and so does what they keep. */
+  own: string[];
+  /** The one it shares with other brands: it leaves that one first. */
+  shared: string | null;
+  /** The others it was in before. What it left there comes along, and they stay. */
+  left: string[];
+}
+
+/** Every organisation a brand is in or has been in, from its record and its organisations' change log. */
+export async function organisationsOfBrand(tenantId: string, db?: FirestoreLike): Promise<BrandOrganisations> {
+  const store = controlDb(db);
+  const current = organisationIdOf(await store.collection(TENANTS).doc(tenantId).get());
+  const first = organisationIdFor(tenantId);
+  const ids = new Set([first]);
+  if (current) ids.add(current);
+  await everyPage(
+    () => store.collection(ORGANISATION_CHANGES).where(TENANT_FIELD, "==", tenantId),
+    (rows) => {
+      for (const row of rows) {
+        const { organisationId } = row.data();
+        if (typeof organisationId === "string" && organisationId.startsWith("org_")) ids.add(organisationId);
+      }
+    },
+  );
+  const out: BrandOrganisations = { own: [], shared: null, left: [] };
+  for (const id of ids) {
+    const { brandIds } = await organisationMembership(id, store);
+    const alone = brandIds.every((other) => other === tenantId);
+    // An id made for this brand: org_<its id>, or with 6 characters after it when that was taken.
+    const its = id === current || id === first || (id.startsWith(`${first}_`) && /^[a-z0-9]{6}$/.test(id.slice(first.length + 1)));
+    if (alone && its) out.own.push(id);
+    else if (id === current) out.shared = id;
+    else out.left.push(id);
+  }
+  return out;
+}
+
+/** What an organisation keeps in every region, or in the ones asked for, by its id. */
+export interface OrganisationRows {
+  count(collection: string): Promise<number>;
+  deleteAll(collection: string): Promise<number>;
+}
+
+export function organisationRows(organisationId: string, stores: OrganisationStores = {}, regions: readonly Region[] = provisionedRegions()): OrganisationRows {
+  if (!organisationId.startsWith("org_")) throw new TenantValidationError("an organisation's rows need its id");
+  const inEachRegion = async (collection: string, work: (rows: () => QueryLike, store: FirestoreLike) => Promise<number>): Promise<number> => {
+    let total = 0;
+    for (const region of regions) {
+      const store = regionStore(region, stores);
+      total += await ifRegionIsHere(0, () => work(() => store.collection(collection).where("organisationId", "==", organisationId), store));
+    }
+    return total;
+  };
+  return {
+    count: (collection) => inEachRegion(collection, async (rows) => (await rows().count().get()).data().count),
+    deleteAll: (collection) =>
+      inEachRegion(collection, async (rows, store) => {
+        let gone = 0;
+        for (;;) {
+          const { docs } = await rows().limit(PAGE).get();
+          await store.runTransaction(async (tx) => {
+            for (const d of docs) tx.delete(store.collection(collection).doc(d.id));
+          });
+          gone += docs.length;
+          if (docs.length < PAGE) return gone;
+        }
+      }),
+  };
+}
+
+/**
+ * What the control database keeps about a deleted brand's own organisations besides their records: the
+ * weekly marks they counted under, and the names on their change log, which itself stays. Says how
+ * many marks went.
+ */
+export async function eraseOrganisationTraces(tenantId: string, organisationIds: readonly string[], db?: FirestoreLike): Promise<number> {
+  const store = controlDb(db);
+  let marks = 0;
+  for (const markId of [laneMarkId({ tenantId }), ...organisationIds.map((organisationId) => laneMarkId({ tenantId, organisationId }))]) {
+    const ref = store.collection(LOOP_LANE).doc(markId);
+    if (!(await ref.get()).exists) continue;
+    await ref.delete();
+    marks += 1;
+  }
+  for (const organisationId of organisationIds) {
+    await everyPage(
+      () => store.collection(ORGANISATION_CHANGES).where("organisationId", "==", organisationId).where("kind", "==", "organisation.renamed"),
+      async (rows) => {
+        for (const row of rows) await store.collection(ORGANISATION_CHANGES).doc(row.id).update({ from: FieldValue.delete(), to: FieldValue.delete() });
+      },
+    );
+  }
+  return marks;
+}
+
+/** Take a deleted brand's name off an organisation it left this month (formerBrands, for its AI credits). */
+export async function forgetFormerBrand(organisationId: string, tenantId: string, db?: FirestoreLike): Promise<void> {
+  const store = controlDb(db);
+  const ref = store.collection(ORGANISATIONS).doc(organisationId);
+  await store.runTransaction(async (tx) => {
+    const former = (await tx.get(ref)).data()?.formerBrands;
+    if (!Array.isArray(former) || !former.some((f) => f?.brandId === tenantId)) return;
+    tx.update(ref, { formerBrands: former.filter((f) => f?.brandId !== tenantId) });
+  });
+}
+
+// --- Its Work keys ----------------------------------------------------------------------------
+
+/** The Work keys made in a brand, and what apps signed in through them hold. */
+export interface BrandKeys {
+  keys: number;
+  tokens: number;
+}
+
+async function eachBrandKey(tenantId: string, store: FirestoreLike, work: (keyId: string) => Promise<number>): Promise<BrandKeys> {
+  const out: BrandKeys = { keys: 0, tokens: 0 };
+  await everyPage(
+    () => store.collection(WORK_KEYS).where("brandId", "==", tenantId),
+    async (rows) => {
+      for (const row of rows) {
+        out.tokens += await work(row.id);
+        out.keys += 1;
+      }
+    },
+  );
+  return out;
+}
+
+export async function countBrandKeys(tenantId: string, db?: FirestoreLike): Promise<BrandKeys> {
+  const store = controlDb(db);
+  return eachBrandKey(tenantId, store, async (keyId) => (await store.collection(OAUTH_TOKENS).where("grantId", "==", keyId).count().get()).data().count);
+}
+
+/** Delete them: a key's tokens before the key, so a run that stops half way finds them again. */
+export async function eraseBrandKeys(tenantId: string, db?: FirestoreLike): Promise<BrandKeys> {
+  const store = controlDb(db);
+  return eachBrandKey(tenantId, store, async (keyId) => {
+    const tokens = WORK_KEY_ID.test(keyId) ? await deleteOAuthTokensOfGrant(keyId, store) : 0;
+    await store.collection(WORK_KEYS).doc(keyId).delete();
+    return tokens;
+  });
 }

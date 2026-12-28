@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  deleteBrandMemory,
   forgetAllEditMemories,
   forgetEditMemory,
   learnFromEdits,
+  listBrandMemories,
   listEditMemories,
   memoryScope,
   type MemoryBankIo,
@@ -78,6 +80,53 @@ describe("reading and forgetting", () => {
       "DELETE /memories/2": {},
     });
     expect(await forgetAllEditMemories(me, io)).toBe(2);
+  });
+});
+
+describe("a brand's memories, for Delete a brand", () => {
+  const page = (token?: string) => `GET /memories?${new URLSearchParams({ pageSize: "100", fields: "memories(name,scope),nextPageToken", ...(token ? { pageToken: token } : {}) })}`;
+  const of = (id: string, tenant_id?: string, user_id = "u1") => ({ name: name(id), scope: { ...(tenant_id ? { tenant_id } : {}), user_id } });
+
+  it("are everybody's in it, on every page, whoever has left since, and no other brand's", async () => {
+    const io = fakeIo({
+      [page()]: { memories: [of("1", "ten_A"), of("2", "ten_B"), of("3", "ten_A2"), of("4"), { name: name("5") }], nextPageToken: "p2" },
+      [page("p2")]: { memories: [of("6", "ten_A", "u9")], nextPageToken: "p3" },
+      [page("p3")]: {},
+    });
+    expect(await listBrandMemories("ten_A", io)).toEqual(["1", "6"]);
+    expect(io.calls).toHaveLength(3);
+  });
+
+  it("are never taken for none: no bank, a refusal, a page that comes back twice or no brand all fail", async () => {
+    await expect(listBrandMemories("ten_A", fakeIo({}))).rejects.toThrow("memory_bank_404");
+    const refused: MemoryBankIo = { token: async () => "token", fetch: (async () => new Response("", { status: 403 })) as typeof fetch };
+    await expect(listBrandMemories("ten_A", refused)).rejects.toThrow("memory_bank_403");
+    await expect(listBrandMemories("ten_A", fakeIo({ [page()]: { nextPageToken: "p2" }, [page("p2")]: { nextPageToken: "p2" } }))).rejects.toThrow("memory_bank_list_loop");
+    const io = fakeIo({ [page()]: { memories: [{ name: name("1"), scope: { user_id: "u1" } }] } });
+    await expect(listBrandMemories("", io)).rejects.toThrow("memory_scope_invalid");
+    expect(io.calls).toEqual([]);
+  });
+
+  it("stops rather than read a bank for ever, when every page names another", async () => {
+    let n = 0;
+    const endless: MemoryBankIo = { token: async () => "token", fetch: (async () => new Response(`{"nextPageToken":"t${++n}"}`)) as typeof fetch };
+    await expect(listBrandMemories("ten_A", endless)).rejects.toThrow("memory_bank_list_too_many");
+    expect(n).toBe(10_000);
+  });
+
+  it("are deleted one by one, one that has gone already is fine, and a refusal is said", async () => {
+    const io = fakeIo({ "DELETE /memories/1": { name: "operations/9" } });
+    await deleteBrandMemory("1", io);
+    await deleteBrandMemory("2", io);
+    expect(io.calls.map((c) => `${c.method} ${c.url}`)).toEqual([`DELETE ${BANK}/memories/1`, `DELETE ${BANK}/memories/2`]);
+    const refused: MemoryBankIo = { token: async () => "token", fetch: (async () => new Response("", { status: 403 })) as typeof fetch };
+    await expect(deleteBrandMemory("1", refused)).rejects.toThrow("memory_bank_403");
+  });
+
+  it("are never asked for by an id that isn't one", async () => {
+    const io = fakeIo({});
+    for (const id of ["", "../1", "1/revisions/2", "1?force=true"]) await expect(deleteBrandMemory(id, io), id).rejects.toThrow("memory_bad_id");
+    expect(io.calls).toEqual([]);
   });
 });
 

@@ -1,17 +1,17 @@
 import { ONTOLOGY } from "@/lib/ontology/registry";
-import type { StoreRef } from "@/lib/ontology/types";
+import type { OntologyType, StoreRef } from "@/lib/ontology/types";
 import type { RowsPlace } from "@/lib/tenant";
 
 /**
  * What goes when a brand is deleted, and what stays (Work task 81, scripts/delete-brand.ts): one line
- * for every place the data map knows (src/lib/ontology/registry.ts). delete.ts works through this
+ * for every place the data map knows (src/lib/ontology/registry.ts). deleteSteps.ts works through this
  * list, so it is the whole of what Delete a brand does. deletePlan.test.ts fails while a place has no
  * line, so a new feature can't be one that Delete a brand forgets.
  *
  * docs/self-host.md, "Stop or delete a brand", says the same for the person about to run it.
  */
 
-/** Work that isn't only rows or files. Typecheck fails while delete.ts doesn't say how each is done. */
+/** Work that isn't only rows or files. Typecheck fails while deleteSteps.ts doesn't say how each is done. */
 export type DeleteStep =
   /** The event history and Vizzy's actions, which only their own writer may touch. */
   | "history"
@@ -44,8 +44,10 @@ export type DeleteLine =
   /** The brand's own folder in the files bucket: the place's name up to `{tenantId}/`. */
   | { goes: "files" }
   | { goes: DeleteStep }
-  /** Kept, and why, in words for the person who runs the copy. */
-  | { stays: string };
+  /** It says something about the brand and is kept: what it is and why, in words for the person who runs the copy. */
+  | { stays: string }
+  /** Nothing in it is any brand's: why, in words. */
+  | { noBrands: string };
 
 const ROWS: DeleteLine = { goes: "rows" };
 const UNDER: DeleteLine = { goes: "under" };
@@ -55,9 +57,9 @@ const ORGANISATION: DeleteLine = { goes: "organisation" };
 const KEYS: DeleteLine = { goes: "keys" };
 const SEARCH: DeleteLine = { goes: "search" };
 
-const THE_COPYS_OWN: DeleteLine = { stays: "It belongs to this copy of YouGrow, not to any brand." };
-const A_SIGN_IN: DeleteLine = { stays: "It is part of a person signing in, and is gone within a day." };
-const MIRROR: DeleteLine = { stays: "BigQuery's copy of rows deleted here. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on." };
+const THE_COPYS_OWN: DeleteLine = { noBrands: "It belongs to this copy of YouGrow, not to any brand." };
+const A_SIGN_IN: DeleteLine = { noBrands: "It is part of a person signing in, and is gone within a day." };
+const MIRROR: DeleteLine = { stays: "BigQuery's copy of its sign-ups and email events. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on." };
 
 /** Each place, as `placeOf` names it. */
 export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
@@ -242,22 +244,22 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "agent_sessions:sessions": { goes: "chats" },
 
   // Kept
-  "control:audit_events": { stays: "The record of what was deleted, when, how much of it and by whom. For an idea deleted before now it holds the idea's name." },
+  "control:audit_events": { stays: "The record of what was deleted, when, how much of it and by whom. For an idea deleted before now it also holds the idea's name and the email address of whoever deleted it." },
   "worm:audit objects": { stays: "The same record, in the bucket nobody can change until its lock runs out." },
   "control:organisation_changes": { stays: "Who stopped it, started it and deleted it, by id. It is also why its id is never given to another brand." },
   "control:domain_grants": { stays: "Which brand proved each sending domain, so the next one to ask for it has to prove it too." },
   "control:connector_oauth_clients": THE_COPYS_OWN,
   "control:oauth_clients": THE_COPYS_OWN,
   "control:delivery_copy": THE_COPYS_OWN,
-  "control:fleet_cells": { stays: "Counts across all brands, with nothing in them that says which." },
-  "control:rate_limits": { stays: "Counters that name nobody, gone within two hours." },
+  "control:fleet_cells": { noBrands: "Counts across all brands, with nothing in them that says which." },
+  "control:rate_limits": { noBrands: "Counters that name nobody, gone within two hours." },
   "control:oauth_codes": A_SIGN_IN,
   "control:email_codes": A_SIGN_IN,
   "control:email_code_guards": A_SIGN_IN,
   "control:email_confirm_links": A_SIGN_IN,
   "bigquery:signups": MIRROR,
   "bigquery:email_events": MIRROR,
-  "external:audience members": { stays: "Mailchimp keeps these. What to take out there by hand is listed at the end." },
+  "external:audience members": { stays: "The people in its Mailchimp audience. What to take out there by hand is listed at the end." },
   "external:messages": { stays: "Mandrill's own log of the emails it sent, kept for as long as Mandrill keeps them." },
 };
 
@@ -266,9 +268,15 @@ export function placeOf(store: Pick<StoreRef, "db" | "collection" | "path">): st
   return `${store.db}:${store.path ?? store.collection}`;
 }
 
-/** What each place holds, by the names the data map gives them. */
+/**
+ * What a place holds, or a whole folder of them, by the names the data map gives them: the kinds it
+ * is the main place of, or everything in it when it is no kind's main one.
+ */
 export function kindsIn(place: string): string[] {
-  return ONTOLOGY.filter((type) => type.stores.some((store) => placeOf(store) === place)).map((type) => type.name);
+  const isIt = place.endsWith("/") ? (name: string) => name.startsWith(place) : (name: string) => name === place;
+  const kinds = (storesOf: (type: OntologyType) => readonly StoreRef[]) => ONTOLOGY.filter((type) => storesOf(type).some((store) => isIt(placeOf(store)))).map((type) => type.name);
+  const its = kinds((type) => type.stores.slice(0, 1));
+  return its.length ? its : kinds((type) => type.stores);
 }
 
 /** The places a kind of line covers, in this list's order. */

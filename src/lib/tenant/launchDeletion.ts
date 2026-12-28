@@ -4,6 +4,7 @@ import {
   recordLaunchDeletion,
   writeAuditObject,
   auditEntryId,
+  type AuditEntry,
   type LaunchDeletionAudit,
   type LaunchDeletionCounts,
 } from "./audit";
@@ -283,8 +284,8 @@ async function flagLaunchPeople(repo: ReturnType<typeof forTenant>, campaignId: 
   }
 }
 
-async function emitOutcome(
-  entry: LaunchDeletionAudit,
+export async function emitOutcome(
+  entry: AuditEntry,
   db: FirestoreLike | undefined,
   sink: AuditObjectSink,
 ): Promise<{ wormPersisted: boolean }> {

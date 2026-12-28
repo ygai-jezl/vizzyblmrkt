@@ -145,7 +145,7 @@ export function gcsBuiltPageStore(): BuiltPageStore {
       return files.length;
     },
     async removeForBrand(brand) {
-      await bucket(brand.region).deleteFiles({ prefix: builtPageBrandFolder(brand) });
+      await emptyFolder(bucket(brand.region), builtPageBrandFolder(brand));
     },
   };
 }

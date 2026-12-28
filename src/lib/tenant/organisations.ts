@@ -29,8 +29,8 @@ import { isAiCreditsEnabled } from "@/lib/plans/flags";
  *
  * Every change also writes its organisation_changes rows in the same transaction. That log is
  * append only and holds staff data only: the actor is a Firebase UID, `script:<label>`,
- * `backfill:<label>`, "seed" or "selfhost". Nothing here ever deletes an organisation, even one
- * a move leaves empty.
+ * `backfill:<label>`, "seed" or "selfhost". Nothing here deletes an organisation, even one a move
+ * leaves empty: it goes only with its last brand, when that is deleted (./brandDeletion.ts).
  */
 
 export const ORGANISATIONS = "organisations" as const;
@@ -135,6 +135,11 @@ export function logChange(tx: TransactionLike, db: FirestoreLike, change: Organi
   const id = `${change.organisationId}_${change.tenantId ?? "org"}_${change.at}_${change.kind}_${randomUUID().slice(0, 8)}`.replace(/[^\w.-]/g, "_");
   const row = Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined));
   tx.create(db.collection(ORGANISATION_CHANGES).doc(id), row);
+}
+
+/** The row that says a brand was deleted: one a brand, by the brand's own id, so making a brand can look for it. */
+export function brandDeletedRowId(tenantId: string): string {
+  return `brand_deleted_${tenantId}`;
 }
 
 /** One organisation, or null when it is missing or does not parse (never a throw). */

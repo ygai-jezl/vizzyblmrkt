@@ -14,6 +14,35 @@ it("the fake database lists a collection's documents, and the deleted ones that 
   expect((await db.collection("ideas").listDocuments!()).map((d) => d.id).sort()).toEqual(["a", "b", "gone"]);
 });
 
+it("the fake database turns a write down before any of it goes in, a transaction as one", async () => {
+  const db = new FakeFirestore();
+  db.seed("ideas", "a", { n: 1 });
+  let asked = 0;
+  let failAt = 0;
+  db.writeFails = () => ++asked === failAt;
+  const ideas = db.collection("ideas");
+  const both = () =>
+    db.runTransaction(async (tx) => {
+      const n = (await tx.get(ideas.doc("a"))).data()!.n as number;
+      tx.update(ideas.doc("a"), { n: n + 1 });
+      tx.set(ideas.doc("b"), { n });
+    });
+  // One question for the two writes, and neither goes in.
+  failAt = 1;
+  await expect(both()).rejects.toMatchObject({ code: 14 });
+  expect(db.dump("ideas")).toEqual([{ n: 1 }]);
+  await both();
+  expect([asked, db.dump("ideas")]).toEqual([2, [{ n: 2 }, { n: 1 }]]);
+  // Each plain write is asked about. One that only reads isn't.
+  await db.runTransaction(async (tx) => void (await tx.get(ideas.doc("a"))));
+  const plain = [() => ideas.doc("c").create!({ n: 3 }), () => ideas.doc("a").set({ n: 9 }), () => ideas.doc("a").update({ n: 9 }), () => ideas.doc("a").delete()];
+  for (const write of plain) {
+    failAt = asked + 1;
+    await expect(write()).rejects.toMatchObject({ code: 14, message: expect.stringContaining("turned down") });
+  }
+  expect([asked, db.dump("ideas")]).toEqual([6, [{ n: 2 }, { n: 1 }]]);
+});
+
 // The fake's aggregate() reads the field firebase-admin's AggregateField was given. These use the
 // real class, so a firebase-admin release that keeps the field some other way fails here first.
 describe("the fake database's aggregate()", () => {

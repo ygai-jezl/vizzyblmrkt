@@ -124,8 +124,30 @@ export interface FieldEraseAudit {
   createdAt: string;
 }
 
+/**
+ * A whole brand's deletion (Work task 81, scripts/delete-brand.ts): "initiated" before anything goes,
+ * then "completed" or "failed". Each run has its own pair, so one that stopped half way and the one
+ * that finished it are both here. Who is an operator's short label, never an address; the brand is
+ * named by id only; and what went is counts, never what was in it.
+ */
+export interface BrandDeletionAudit {
+  action: "brand.delete";
+  actor: string;
+  tenantId: string;
+  region: Region;
+  status: "initiated" | "completed" | "failed";
+  /** How much this run deleted, by the place it was in (src/lib/brands/deletePlan.ts). */
+  deleted: Record<string, number>;
+  /** The settings the operator said this copy doesn't have, so what they name was never looked at. */
+  without: string[];
+  /** On "failed": what it was doing, and a code. */
+  step?: string;
+  error?: string;
+  createdAt: string;
+}
+
 /** Every entry the audit trail holds. */
-export type AuditEntry = LaunchDeletionAudit | FieldEraseAudit;
+export type AuditEntry = LaunchDeletionAudit | FieldEraseAudit | BrandDeletionAudit;
 
 /**
  * Stable id for an audit entry, used as BOTH the Firestore doc id and the GCS
@@ -137,7 +159,7 @@ export type AuditEntry = LaunchDeletionAudit | FieldEraseAudit;
  * audited event, not a duplicate.
  */
 export function auditEntryId(entry: AuditEntry): string {
-  const what = entry.action === "field.erase" ? entry.fieldId : entry.campaignId;
+  const what = entry.action === "field.erase" ? entry.fieldId : entry.action === "brand.delete" ? "brand" : entry.campaignId;
   return `${entry.tenantId}_${what}_${entry.createdAt}_${entry.status}`.replace(
     /[^\w.-]/g,
     "_",
@@ -169,7 +191,7 @@ export async function writeAuditObject(
 }
 
 /**
- * Append an audit row (a launch's deletion, or a field's erase: recordFieldErase) to the control-plane `audit_events`
+ * Append an audit row (a launch's deletion, a brand's, or a field's erase: recordFieldErase) to the control-plane `audit_events`
  * Firestore collection — the OPERATIONAL INDEX (the WORM object is the
  * authoritative record). Idempotent via the deterministic id + atomic create().
  * Mirrors logDomainGrant(). Writes to the (default) database.

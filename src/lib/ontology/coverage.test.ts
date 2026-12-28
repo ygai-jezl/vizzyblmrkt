@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { placesThat, rowsPlace } from "@/lib/brands/deletePlan";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -43,6 +44,12 @@ const UNRESOLVED: AllowedUnresolved[] = [
     expr: "under",
     names: ["campaigns", "workspaces"],
     reason: "deleting a brand looks under each of its ideas and programmes (RowsPlace.under)",
+  },
+  {
+    file: "src/lib/tenant/brandDeletion.ts",
+    expr: "collection",
+    names: placesThat("organisation").flatMap((place) => (place.startsWith("regional:") ? [rowsPlace(place).collection] : [])),
+    reason: "deleting a brand takes what its own organisation keeps, by its id (the organisation lines of src/lib/brands/deletePlan.ts)",
   },
   {
     file: "workers/knowledge-scraper/src/pipeline.ts",

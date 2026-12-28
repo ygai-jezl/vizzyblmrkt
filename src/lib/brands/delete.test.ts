@@ -1,0 +1,683 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { organisationShareDescription, shareDescription } from "@/lib/connectors/shareAccess";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import type { Region } from "@/lib/types/tenant";
+import { DELETE_PLAN } from "./deletePlan";
+import { ENGINE, HARBOUR, MadeUpCopy, MAIN, orgOf, QUAYSIDE, TIDEWELL } from "./testing/copy";
+
+// Delete a brand (Work task 81), on a made-up copy (./testing/copy.ts) with one of everything a brand
+// can have. Tidewell is the one deleted. Harbour and Quayside have one of everything too, and must
+// come through every test without losing any of it.
+const at = vi.hoisted(() => ({ copy: null as unknown as import("./testing/copy").MadeUpCopy }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: (id?: string) => at.copy.db(id),
+}));
+vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => at.copy.auth }));
+vi.mock("@/lib/tenant/searchIndex", () => ({ searchStoreFor: (ctx: { tenantId: string }) => at.copy.searchFor(ctx) }));
+
+const { deleteBrand, DeletionStoppedError, lookAtBrand, STORE_SETTINGS } = await import("./delete");
+const { ACCOUNTS, STEPS } = await import("./deleteSteps");
+const { startBrand } = await import("./stop");
+const { createTenant, givePart, newLiveId } = await import("@/lib/tenant");
+
+const WHEN = "2026-06-01T09:00:00.000Z";
+const enc = { ct: "Y3Q=", iv: "aXY=", tag: "dGFn" };
+const STOPPED = { status: "suspended", stoppedAt: "2026-12-29T09:00:00.000Z" };
+/** This copy has every setting but one, which its operator says. */
+const IDENTITIES = "CONNECTORS_IDENTITIES_PROJECT";
+let copy: MadeUpCopy;
+const opts = () => ({ by: "sam", without: [IDENTITIES], stores: copy.stores });
+const look = async (over: object = {}) => {
+  const seen = await lookAtBrand(TIDEWELL.id, { ...opts(), ...over });
+  if (!seen.ok) throw new Error(seen.why);
+  return seen;
+};
+const remove = (over: object = {}) => deleteBrand(TIDEWELL.id, { ...opts(), ...over });
+
+/** A new copy: Tidewell stopped yesterday, in an organisation of its own or in Quayside's. */
+async function madeUp({ shared = false } = {}): Promise<MadeUpCopy> {
+  copy = new MadeUpCopy();
+  at.copy = copy;
+  for (const brand of [MAIN, HARBOUR, QUAYSIDE]) copy.brand(brand);
+  copy.brand(TIDEWELL, STOPPED);
+  // Kit is only on Tidewell's list. Sam is in no other brand. Ana is in Harbour too.
+  copy.person("kit", HARBOUR, [[TIDEWELL, "member"]]);
+  copy.person("sam", TIDEWELL);
+  copy.person("ana", TIDEWELL, [[HARBOUR, "member"]]);
+  copy.person("quinn", QUAYSIDE);
+  for (const brand of [HARBOUR, QUAYSIDE]) await copy.fill(brand);
+  await copy.fill(TIDEWELL, orgOf(shared ? QUAYSIDE : TIDEWELL));
+  if (shared) await joinQuayside();
+  copy.writes = 0;
+  return copy;
+}
+
+/** Tidewell is in Quayside's organisation, which gave it part of a connection. Its own first one is empty. */
+async function joinQuayside(): Promise<void> {
+  // So that leaving writes its name down there, for this month's AI credits.
+  for (const name of ["PLANS_ENABLED", "USAGE_METER_ENABLED", "AI_CREDITS_ENABLED"]) vi.stubEnv(name, "true");
+  const organisationId = orgOf(QUAYSIDE);
+  Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { organisationId });
+  Object.assign(copy.control.raw("organisations", organisationId)!, { brandIds: [QUAYSIDE.id, TIDEWELL.id] });
+  Object.assign(copy.control.raw("organisations", orgOf(TIDEWELL))!, { brandIds: [] });
+  await partFrom(organisationId, { tenantId: TIDEWELL.id, region: "eu" });
+}
+
+/** The connection an organisation in Europe has, by id. */
+const connectionOf = (organisationId: string) => [...copy.eu.cols.get("organisation_connections")!].find(([, row]) => row.organisationId === organisationId)!;
+
+/** Give a brand part of what an organisation connected. */
+async function partFrom(organisationId: string, brand: { tenantId: string; region: Region }): Promise<void> {
+  const [connectionId] = connectionOf(organisationId);
+  const part = await givePart(
+    {
+      source: { organisationId, connectionId, region: "eu" },
+      brand,
+      record: { id: `dcn_${"p".repeat(20)}`, connectorId: "cloudflare", method: "token_fields", label: "Shared", account: "part-of-it", ownerUid: "u-quinn", grants: [{ to: "members", can: "read" }], secrets: {}, health: { state: "ok", lastOkAt: WHEN, lastCheckedAt: WHEN, lastErrorCode: null, failures: 0, pausedUntil: null }, pausedAt: null, pausedBy: null, status: "connected", createdAt: WHEN, updatedAt: WHEN, disconnectedAt: null },
+      recordActivity: [{ kind: "connected", by: "u-quinn", at: WHEN, code: "part_given" }],
+      by: "u-quinn",
+      at: WHEN,
+    },
+    { regionDb: (region) => copy.dbOf(region) },
+  );
+  expect(part).toMatchObject({ ok: true });
+}
+
+const kept = Object.entries(DELETE_PLAN).flatMap(([place, line]) => ("stays" in line ? [place] : []));
+/** Where Tidewell is still named, but for the places that are kept on purpose. */
+const left = () => copy.naming(TIDEWELL).filter((where) => !kept.includes(where.slice(0, where.indexOf("/"))));
+
+/** Nothing of Tidewell's is left. An organisation it shared may say, by its id alone, that it had part of a connection. */
+function allGone(when = ""): void {
+  const all = copy.all();
+  const isTheirs = (where: string) => /^eu:organisation_connection(s|_activity)\//.test(where) && !all.get(where)!.replaceAll(TIDEWELL.id, "").includes(TIDEWELL.word);
+  expect(left().filter((where) => !isTheirs(where)), when).toEqual([]);
+}
+
+/** All that was somebody else's before is exactly as it was, and nothing was put with them. */
+function nobodyElseLost(before: Map<string, string>): void {
+  const names = (text: string) => text.includes(TIDEWELL.id) || text.includes(TIDEWELL.word);
+  const others = [...before].filter(([where, text]) => !names(where) && !names(text));
+  expect(others.length).toBeGreaterThan(300);
+  const after = copy.all();
+  expect(others.flatMap(([where, text]) => (after.get(where) === text ? [] : [where]))).toEqual([]);
+  expect([...after].flatMap(([where, text]) => (before.has(where) || names(where) || names(text) ? [] : [where]))).toEqual([]);
+}
+
+/** Every word shown to whoever runs this. */
+const said: string[] = [];
+const words = (...lines: string[]) => void said.push(...lines);
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: Date.parse("2026-12-30T10:00:00Z"), toFake: ["Date"] });
+  vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", MAIN.id);
+  vi.stubEnv("GOOGLE_CLOUD_PROJECT", "example-project");
+  for (const name of STORE_SETTINGS) vi.stubEnv(name, "");
+  for (const name of ["VIZZY_MEMORY_BANK_ID", "ROOT_AGENT_RESOURCE_ID"]) vi.stubEnv(name, "4242");
+  for (const how of ["log", "warn", "error"] as const) vi.spyOn(console, how).mockImplementation(() => {});
+  await madeUp();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("Delete a brand", () => {
+  it("takes one of everything from every place, and nothing of anybody else's", async () => {
+    const before = copy.all();
+    const seen = await look();
+    // The made-up brand has something in every place that is counted, so none is passed over unseen.
+    expect(seen).toMatchObject({ inTheWay: [], empty: 0, shared: null });
+    expect(copy.all()).toEqual(before);
+    expect(copy.writes).toBe(0);
+
+    const done = await remove();
+    if (!done.ok) throw new Error(done.why);
+    expect(left()).toEqual([]);
+    nobodyElseLost(before);
+    // What it says beforehand is what goes. Ending a connection writes a row of its own, which goes too.
+    const { "regional:data_connection_activity": activity, ...rest } = Object.fromEntries(seen.there.map(({ place, n }) => [place, n]));
+    expect(done).toMatchObject({ audited: true, deleted: rest });
+    expect(done.deleted["regional:data_connection_activity"]).toBe(activity! + 1);
+    // These aren't counted beforehand: an account only when it is known nobody else has it, and marks.
+    expect(Object.keys(done.deleted).filter((place) => !(place in rest)).sort()).toEqual(["control:loop_lane", ACCOUNTS, "regional:data_connection_activity"]);
+    // What stays has its id and its addresses, never what it was called.
+    expect([...copy.all()].flatMap(([where, text]) => (text.includes("tidewell bikes") ? [where] : []))).toEqual([]);
+    expect(new Set(copy.naming(TIDEWELL).map((where) => where.slice(0, where.indexOf("/"))))).toEqual(new Set(["control:site_addresses", "control:organisation_changes", "control:domain_grants", "control:audit_events"]));
+  });
+
+  it("deletes the accounts of people in no other brand, and gives the others the next one they are in", async () => {
+    expect((await look()).people).toEqual({ deleted: 1, moved: 1, leaving: 1 });
+    await expect(remove()).resolves.toMatchObject({ deleted: { [ACCOUNTS]: 1, "control:tenant_users": 3 } });
+    expect([...copy.accounts]).toEqual([
+      ["u-kit", { email: "kit@people.test", claims: { tenant_id: HARBOUR.id, region: "eu", role: "admin" } }],
+      // Ana was an admin here and is a member there.
+      ["u-ana", { email: "ana@people.test", claims: { tenant_id: HARBOUR.id, region: "eu", role: "member" } }],
+      ["u-quinn", { email: "quinn@people.test", claims: { tenant_id: QUAYSIDE.id, region: "eu", role: "admin" } }],
+    ]);
+    expect([...copy.control.cols.get("tenant_users")!.keys()].sort()).toEqual([`${HARBOUR.id}_u-ana`, `${HARBOUR.id}_u-kit`, `${QUAYSIDE.id}_u-quinn`]);
+  });
+
+  it("picks an open brand before a stopped one, the one joined first, and never one that is going too", async () => {
+    copy.person("bo", TIDEWELL, [[HARBOUR, "member"], [QUAYSIDE, "admin"]]);
+    copy.person("cy", TIDEWELL, [[MAIN, "member"], [HARBOUR, "member"]]);
+    copy.person("di", TIDEWELL, [[MAIN, "member"]]);
+    copy.person("ed", TIDEWELL, [[HARBOUR, "admin"]]);
+    Object.assign(copy.control.raw("tenants", HARBOUR.id)!, STOPPED);
+    Object.assign(copy.control.raw("tenants", MAIN.id)!, { ...STOPPED, deletingAt: "2026-12-30T09:00:00.000Z" });
+    expect((await look()).people).toEqual({ deleted: 2, moved: 4, leaving: 1 });
+    await remove();
+    const home = (name: string) => copy.accounts.get(`u-${name}`)?.claims?.tenant_id;
+    expect(["bo", "cy", "di", "ed", "ana", "sam"].map(home)).toEqual([QUAYSIDE.id, HARBOUR.id, undefined, HARBOUR.id, HARBOUR.id, undefined]);
+
+    // Of two open ones, the one joined first, whatever order they are read in.
+    await madeUp();
+    copy.person("flo", TIDEWELL, [[HARBOUR, "member"], [QUAYSIDE, "member"]]);
+    copy.person("gus", TIDEWELL, [[HARBOUR, "member"], [QUAYSIDE, "member"]]);
+    Object.assign(copy.control.raw("tenant_users", `${HARBOUR.id}_u-flo`)!, { joinedAt: "2026-12-01T09:00:00.000Z" });
+    await remove();
+    expect(["flo", "gus"].map(home)).toEqual([QUAYSIDE.id, HARBOUR.id]);
+  });
+
+  it("leaves an organisation it shares first, with its own Work, and the rest is as it was there", async () => {
+    await madeUp({ shared: true });
+    const before = copy.all();
+    const organisation = orgOf(QUAYSIDE);
+    expect(await look()).toMatchObject({ shared: { organisationId: organisation, tasks: 1 }, inTheWay: [] });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "regional:work_tasks": 1, "regional:work_sessions": 1 } });
+    allGone();
+    // The connection's own history says that brand had part of it, by id, for the ones still there.
+    expect(left().length).toBeGreaterThan(0);
+    nobodyElseLost(before);
+    expect(copy.control.raw("organisations", organisation)).toMatchObject({ brandIds: [QUAYSIDE.id], plan: "pro", formerBrands: [] });
+    expect(copy.control.raw("organisations", orgOf(TIDEWELL))).toBeUndefined();
+    const inIt = (collection: string) => copy.eu.dump(collection).filter((row) => row.organisationId === organisation);
+    expect(inIt("work_tasks").map((task) => task.title)).toEqual(["Fix the quayside page"]);
+    // The part it had of a shared connection is over, and the connection isn't.
+    expect(inIt("organisation_connections")).toEqual([expect.objectContaining({ status: "connected", parts: [] })]);
+  });
+
+  it("takes both of its organisations when it has had two, and counts what is in each", async () => {
+    const second = `${orgOf(TIDEWELL)}_x7k2p9`;
+    copy.control.seed("organisations", second, { ...copy.control.raw("organisations", orgOf(TIDEWELL))! });
+    Object.assign(copy.control.raw("organisations", orgOf(TIDEWELL))!, { brandIds: [] });
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { organisationId: second });
+    await copy.work(TIDEWELL, second);
+    expect((await look()).there).toContainEqual({ place: "regional:work_tasks", n: 2 });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "regional:work_tasks": 2 } });
+    expect(left()).toEqual([]);
+  });
+
+  it("never leaves its Work with another brand that has its first organisation now", async () => {
+    await madeUp({ shared: true });
+    Object.assign(copy.control.raw("tenants", HARBOUR.id)!, { organisationId: orgOf(TIDEWELL) });
+    Object.assign(copy.control.raw("organisations", orgOf(TIDEWELL))!, { brandIds: [HARBOUR.id] });
+    copy.eu.seed("work_tasks", "theirs", { organisationId: orgOf(TIDEWELL), brandId: HARBOUR.id, title: "Ours now" });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "regional:work_tasks": 1 } });
+    expect(copy.control.raw("organisations", orgOf(TIDEWELL))).toMatchObject({ brandIds: [HARBOUR.id] });
+    expect(copy.eu.dump("work_tasks").filter((task) => task.organisationId === orgOf(TIDEWELL)).map((task) => task.title)).toEqual(["Ours now"]);
+    expect(copy.eu.dump("work_tasks").filter((task) => task.brandId === TIDEWELL.id)).toEqual([]);
+  });
+
+  it("gives up its domains on the log of who has them, once for each way it had one", async () => {
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, {
+      emailSenderConfig: { domains: [{ domain: "Tidewell.test", status: "verified", addedAt: WHEN }] },
+      allowedOrigins: ["https://tidewell.test", "https://www.tidewell.test", "https://tidewell.test:8443"],
+      pageTagOrigins: ["https://tidewell.test"],
+    });
+    await remove();
+    const rows = copy.control.dump("domain_grants").filter((row) => row.action);
+    expect(rows.map(({ tenantId, host, action, use, method }) => [tenantId, host, action, use ?? method ?? "web"])).toEqual([
+      [TIDEWELL.id, "tidewell.test", "revoke", "sending"],
+      [TIDEWELL.id, "tidewell.test", "revoke", "web"],
+      [TIDEWELL.id, "www.tidewell.test", "revoke", "web"],
+      [TIDEWELL.id, "tidewell.test", "revoke", "page_tag"],
+    ]);
+  });
+});
+
+describe("a run that stops half way", () => {
+  // Each write in turn is turned down once: in any database, a bucket, BigQuery, Firebase Auth, the
+  // search index, or at Google.
+  it.each([
+    ["in an organisation of its own", { shared: false }],
+    ["in one it shares", { shared: true }],
+  ])("is carried on by the next, wherever it stopped: %s", { timeout: 60_000 }, async (_, world) => {
+    await madeUp(world);
+    await remove();
+    const writes = copy.writes;
+    expect(writes).toBeGreaterThan(180);
+    const stoppedAt = new Set<string>();
+    const codes = new Set<string>();
+    for (let n = 1; n <= writes; n++) {
+      await madeUp(world);
+      const before = copy.all();
+      copy.failAt = n;
+      const first = await remove().catch((err: unknown) => err);
+      const [began, ended] = copy.audit.map(({ entry }) => entry);
+      expect(began, `write ${n}`).toMatchObject({ status: "initiated", deleted: {} });
+      if (first instanceof Error) {
+        expect(ended, `write ${n}`).toMatchObject({ status: "failed", step: expect.any(String), error: expect.stringMatching(/^[\w/-]{1,80}$/) });
+        stoppedAt.add(String(ended!.step));
+        codes.add(String(ended!.error));
+        // Nothing had gone when it couldn't even begin, and only then.
+        expect([first instanceof DeletionStoppedError, copy.control.raw("tenants", TIDEWELL.id)?.deletingAt !== undefined || !copy.control.raw("tenants", TIDEWELL.id)], `write ${n}`).toEqual(ended!.step === "begin" ? [false, false] : [true, true]);
+        if (first instanceof DeletionStoppedError) words(first.what);
+        copy.failAt = null;
+        vi.setSystemTime(Date.now() + 60_000);
+        await expect(remove(), `after write ${n}`).resolves.toMatchObject({ ok: true, audited: true });
+      } else {
+        expect(first, `write ${n}`).toMatchObject({ ok: true });
+      }
+      allGone(`write ${n}`);
+      nobodyElseLost(before);
+      expect([copy.accounts.has("u-sam"), copy.accounts.get("u-ana")?.claims?.tenant_id], `write ${n}`).toEqual([false, HARBOUR.id]);
+    }
+    // Every kind of step that writes was stopped at least once.
+    const all = ["begin", ...Object.keys(STEPS).filter((name) => name !== "leave" || world.shared)];
+    expect([...stoppedAt].sort()).toEqual(all.sort());
+    // The audit log has the database's own number for it, never its words.
+    expect([...codes]).toContain("14");
+  });
+
+  it("can't be started again from the first thing that goes, and says so", async () => {
+    copy.failAt = 3;
+    await expect(remove()).rejects.toThrow(DeletionStoppedError);
+    copy.failAt = null;
+    expect(copy.control.raw("tenants", TIDEWELL.id)).toMatchObject({ status: "suspended", deletingAt: "2026-12-30T10:00:00.000Z" });
+    await expect(startBrand(TIDEWELL.id, { actor: "script:sam" })).resolves.toEqual({ ok: false, why: "deleting" });
+    // The day's wait isn't asked for again.
+    expect(await look()).toMatchObject({ inTheWay: [], brand: { deletingAt: "2026-12-30T10:00:00.000Z" } });
+  });
+
+  it("carries on when only its record was left, and never asks for a day since that began", async () => {
+    copy.failAt = null;
+    await remove();
+    const again = await lookAtBrand(TIDEWELL.id, opts());
+    expect(again).toMatchObject({ ok: true, brand: null, deletedAt: "2026-12-30T10:00:00.000Z", there: [], inTheWay: [], byHand: [], people: { deleted: 0, moved: 0, leaving: 0 } });
+    // An answer to one of its last emails came in since.
+    copy.eu.seed("email_events", "late", { tenantId: TIDEWELL.id, email: "sam@people.test" });
+    copy.eu.seed("campaigns/tidewell-1/knowledge_pages", "late", { tenantId: TIDEWELL.id });
+    expect(await look()).toMatchObject({ there: [{ place: "regional:campaigns/{campaignId}/knowledge_pages", n: 1 }, { place: "regional:email_events", n: 1 }] });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "regional:email_events": 1, "regional:campaigns/{campaignId}/knowledge_pages": 1 } });
+    expect(left()).toEqual([]);
+  });
+
+  it("looks once more when its record has gone, for what came in meanwhile", async () => {
+    // Something arrives the moment before the record goes, after its place was emptied.
+    copy.stores.audit.put = async (path, body) => {
+      copy.audit.push({ path, entry: JSON.parse(body) });
+    };
+    const organisation = STEPS.organisation.remove;
+    vi.spyOn(STEPS.organisation, "remove").mockImplementation(async (run) => {
+      await organisation(run);
+      copy.eu.seed("email_events", "late", { tenantId: TIDEWELL.id });
+      copy.eu.seed("ontology_events", "late", { tenantId: TIDEWELL.id });
+      await copy.live.putFiles(newLiveId(TIDEWELL.id), new Map([["index.html", { data: new TextEncoder().encode("tidewell"), type: "text/html" }]]));
+      copy.eu.seed("campaigns/tidewell-new/knowledge_pages", "late", { tenantId: TIDEWELL.id });
+    });
+    await remove();
+    expect(left()).toEqual([]);
+  });
+
+  it("run twice at once, it all goes once", async () => {
+    const before = copy.all();
+    const [one, two] = await Promise.all([remove(), remove()]);
+    if (!one.ok || !two.ok) throw new Error("one of them was refused");
+    allGone();
+    nobodyElseLost(before);
+    const total = (place: string) => (one.deleted[place] ?? 0) + (two.deleted[place] ?? 0);
+    expect(["control:tenants", ACCOUNTS].map(total)).toEqual([1, 1]);
+  });
+});
+
+describe("the search index", () => {
+  it("has nothing of its on a copy whose region never had one, and any other trouble there stops it", async () => {
+    const says = (code: number) => async () => {
+      throw Object.assign(new Error(`code ${code}`), { code });
+    };
+    const answering = (code: number) => ({ ...copy.search.storeFor({ tenantId: TIDEWELL.id }), listManifests: says(code), clear: says(code) });
+    copy.searchFor = () => answering(14);
+    await expect(look()).rejects.toThrow("Couldn't look at its search index: code 14");
+    await expect(remove()).rejects.toMatchObject({ what: "its search index", message: "code 14" });
+    copy.searchFor = () => answering(5);
+    expect((await look()).there.map(({ place }) => place)).not.toContain("search:brands/{tenantId}/search_docs");
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+  });
+});
+
+describe("the audit log", () => {
+  it("says before anything goes that it is going, and after what went, by an operator's label and no words of the brand's", async () => {
+    const put = copy.stores.audit.put;
+    const there: number[] = [];
+    copy.stores.audit.put = async (path, body) => {
+      there.push(left().length);
+      await put(path, body);
+    };
+    const done = await remove();
+    if (!done.ok) throw new Error(done.why);
+    expect(there[0]).toBeGreaterThan(150);
+    expect(there.slice(1)).toEqual([0]);
+    const said = { action: "brand.delete", actor: "script:sam", tenantId: TIDEWELL.id, region: "eu", without: [IDENTITIES], createdAt: "2026-12-30T10:00:00.000Z" };
+    expect(copy.audit).toEqual([
+      { path: "audit/brand-delete/ten_tidewell_brand_2026-12-30T10_00_00.000Z_initiated.json", entry: { ...said, status: "initiated", deleted: {} } },
+      { path: "audit/brand-delete/ten_tidewell_brand_2026-12-30T10_00_00.000Z_completed.json", entry: { ...said, status: "completed", deleted: done.deleted } },
+    ]);
+    expect(copy.control.raw("audit_events", "ten_tidewell_brand_2026-12-30T10_00_00.000Z_completed")).toEqual(copy.audit[1]!.entry);
+  });
+
+  it("stops it before anything goes when it can't be written", async () => {
+    const before = copy.all();
+    copy.stores.audit.put = async () => {
+      throw new Error("the audit bucket said no");
+    };
+    await expect(remove()).rejects.toThrow("the audit bucket said no");
+    await expect(remove()).rejects.not.toBeInstanceOf(DeletionStoppedError);
+    expect(copy.all()).toEqual(before);
+  });
+
+  it("is said to be missing its last entry when it won't take that one", async () => {
+    const put = copy.stores.audit.put;
+    copy.stores.audit.put = async (path, body) => {
+      if (path.includes("completed")) throw new Error("the audit bucket said no");
+      await put(path, body);
+    };
+    await expect(remove()).resolves.toMatchObject({ ok: true, audited: false });
+    expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain('"status":"completed"');
+  });
+});
+
+describe("what stands in the way", () => {
+  const refused = async (id: string, over: object = {}) => {
+    const before = copy.all();
+    const done = await deleteBrand(id, { ...opts(), ...over });
+    expect(done).toMatchObject({ ok: false });
+    expect(copy.all()).toEqual(before);
+    expect(copy.audit).toEqual([]);
+    const why = done.ok ? "" : done.why;
+    words(why);
+    return why;
+  };
+
+  it("is the main brand, a copy that hasn't said which that is, or a brand that was never there", async () => {
+    Object.assign(copy.control.raw("tenants", MAIN.id)!, STOPPED);
+    expect(await refused(MAIN.id)).toContain("main brand");
+    expect(await refused("ten_nobody")).toBe("There is no brand with that id.");
+    expect(await lookAtBrand("ten_nobody", opts())).toMatchObject({ ok: false });
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", " ");
+    expect(await refused(TIDEWELL.id)).toContain("ADMIN_BOOTSTRAP_TENANT_ID isn't set");
+  });
+
+  it("is a brand that is open, or stopped less than a day ago", async () => {
+    const tidewell = copy.control.raw("tenants", TIDEWELL.id)!;
+    for (const over of [{ status: "active" }, { status: "suspended", stoppedAt: undefined }]) {
+      Object.assign(tidewell, { stoppedAt: undefined, ...over });
+      expect(await refused(TIDEWELL.id)).toBe("It isn't stopped. Stop it first with scripts/stop-brand.ts, then wait a day, in case somebody changes their mind.");
+    }
+    Object.assign(tidewell, { status: "suspended", stoppedAt: "2026-12-29T10:00:01.000Z" });
+    expect(await refused(TIDEWELL.id)).toBe("It has to be stopped for a day first. It can be deleted from 2026-12-30T10:00:01.000Z.");
+    // The look still shows all of it.
+    expect(await look()).toMatchObject({ inTheWay: [expect.stringContaining("for a day first")], empty: 0 });
+    vi.setSystemTime(Date.parse("2026-12-30T10:00:01Z"));
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["starting it again", { status: "active", stoppedAt: undefined }, "not_stopped", "Somebody started it again just now, so nothing was deleted."],
+    ["starting it and stopping it again", { stoppedAt: "2026-12-30T09:59:59.000Z" }, "too_soon", "Somebody started it and stopped it again just now, so nothing was deleted."],
+  ])("is somebody %s just as this begins", async (_, over, code, why) => {
+    const before = copy.all();
+    copy.stores.audit.put = async (path, body) => {
+      copy.audit.push({ path, entry: JSON.parse(body) });
+      Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, over);
+    };
+    await expect(remove()).resolves.toEqual({ ok: false, why });
+    words(why);
+    expect(copy.audit.map(({ entry }) => [entry.status, entry.step, entry.error])).toEqual([["initiated", undefined, undefined], ["failed", "begin", code]]);
+    const after = copy.all();
+    expect([...before.keys()].filter((where) => !after.has(where))).toEqual([]);
+  });
+
+  it("is a setting that says where the copy keeps something, until it is set or said not to be there", async () => {
+    // With nothing set and no store given, as on an operator's machine that hasn't been told.
+    for (const name of STORE_SETTINGS) vi.stubEnv(name, "");
+    const bare = { without: [], stores: {} };
+    const why = await refused(TIDEWELL.id, bare);
+    const asked = ["AUDIT_LOG_BUCKET", "EMAIL_ASSET_BUCKET", "SITES_LIVE_BUCKET", "SITES_DRAFT_BUCKET_EU", "WORK_TRANSCRIPT_BUCKET_EU", "BQ_DATASET_EU", "VIZZY_MEMORY_BANK_ID", "ROOT_AGENT_RESOURCE_ID", IDENTITIES];
+    expect([...why.matchAll(/^ {2}([A-Z_]+): \S/gm)].map((m) => m[1])).toEqual(asked);
+    expect(asked.filter((name) => !STORE_SETTINGS.includes(name))).toEqual([]);
+    expect(why).toContain("say so with --without and its name.");
+    // Its record is never one of them.
+    const last = await refused(TIDEWELL.id, { ...bare, without: asked });
+    expect(last).toContain("AUDIT_LOG_BUCKET can't be left out.");
+    const only = await refused(TIDEWELL.id, { ...bare, without: asked.slice(1) });
+    expect(only).toContain("Set this as the copy has it, or something would be left behind:\n  AUDIT_LOG_BUCKET: ");
+    expect(only).not.toContain("--without");
+    // Said not to be there, each is passed over, and the audit log says so.
+    const passed = { without: asked.slice(1), stores: { audit: copy.stores.audit } };
+    expect((await look(passed)).there.filter(({ place }) => !/^(control|regional|search):/.test(place))).toEqual([]);
+    await expect(remove(passed)).resolves.toMatchObject({ ok: true });
+    expect(copy.audit.at(-1)!.entry.without).toEqual(asked.slice(1).sort());
+    const places = new Set(left().map((where) => where.slice(0, where.indexOf(":"))));
+    expect(places).toEqual(new Set(["files", "hosts", "live", "built", "transcripts", "views", "chats", "memories"]));
+  });
+
+  it("is a --without that isn't true, or isn't one of them", async () => {
+    expect(await refused(TIDEWELL.id, { without: [IDENTITIES, "VIZZY_MEMORY_BANK_ID"] })).toBe("VIZZY_MEMORY_BANK_ID is set here, so this copy has it. Leave it out of --without.");
+    const why = await refused(TIDEWELL.id, { without: [IDENTITIES, "BQ_DATASET_US", "SOMETHING"] });
+    expect(why).toContain("--without doesn't know BQ_DATASET_US, SOMETHING. It takes: EMAIL_ASSET_BUCKET, ");
+  });
+
+  it("is another region's coding sessions, when its organisation had a brand there and nobody said where they are", async () => {
+    copy.transcripts.readyIn.delete("asia");
+    expect(await look()).toMatchObject({ inTheWay: [] });
+    copy.asia.seed("work_sessions", `ws_${"a".repeat(20)}`, { organisationId: orgOf(HARBOUR) });
+    expect(await look()).toMatchObject({ inTheWay: [] });
+    copy.asia.seed("work_sessions", `ws_${"b".repeat(20)}`, { organisationId: orgOf(TIDEWELL) });
+    expect(await refused(TIDEWELL.id)).toContain("  WORK_TRANSCRIPT_BUCKET_ASIA: what was said in its organisation's coding sessions there");
+    await expect(remove({ without: [IDENTITIES, "WORK_TRANSCRIPT_BUCKET_ASIA"] })).resolves.toMatchObject({ ok: true });
+    expect(copy.asia.dump("work_sessions")).toEqual([{ organisationId: orgOf(HARBOUR) }]);
+  });
+
+  it("is less on the emulators: no settings, no audit log and no day's wait, but it has to be stopped", async () => {
+    vi.stubEnv("VIZZY_MEMORY_BANK_ID", "");
+    vi.stubEnv("ROOT_AGENT_RESOURCE_ID", "");
+    const local = { local: true, without: [], stores: { ...copy.stores, audit: undefined, views: undefined } };
+    const tidewell = copy.control.raw("tenants", TIDEWELL.id)!;
+    Object.assign(tidewell, { status: "active", stoppedAt: undefined });
+    expect(await refused(TIDEWELL.id, local)).toBe("It isn't stopped. Stop it first with scripts/stop-brand.ts.");
+    Object.assign(tidewell, { status: "suspended", stoppedAt: "2026-12-30T10:00:00.000Z" });
+    await expect(remove(local)).resolves.toMatchObject({ ok: true });
+    expect(new Set(left().map((where) => where.slice(0, where.indexOf(":"))))).toEqual(new Set(["views", "chats", "memories"]));
+  });
+});
+
+describe("what Google keeps", () => {
+  it("is asked for again while Google is busy, and only so many times", async () => {
+    copy.googleSays.push(429, 503, 429);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(copy.slept).toEqual([1_000, 2_000, 4_000]);
+    expect(left()).toEqual([]);
+    await madeUp();
+    copy.googleSays.push(...Array<number>(7).fill(429));
+    await expect(remove()).rejects.toMatchObject({ what: "what Vizzy remembers", message: "memory_bank_429" });
+    expect(copy.slept).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000]);
+    expect(copy.audit.at(-1)!.entry).toMatchObject({ status: "failed", step: "memories", error: "memory_bank_429" });
+  });
+
+  it("is looked for again until it is gone, since Google deletes in the background", async () => {
+    copy.googleSlow = 2;
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(copy.slept).toEqual([2_000, 2_000]);
+    expect(left()).toEqual([]);
+    await madeUp();
+    copy.googleSlow = 99;
+    const stopped = await remove().catch((err: unknown) => err);
+    expect(stopped).toMatchObject({ message: "Google hasn't finished deleting what Vizzy remembers. Give it a few minutes." });
+    words((stopped as Error).message);
+    expect(copy.audit.at(-1)!.entry).toMatchObject({ error: "google_still_deleting" });
+    copy.googleSlow = 0;
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+  });
+
+  it("goes for every one of its people, more of them than a page, also those who left", async () => {
+    for (const n of [1, 2, 3, 4, 5]) {
+      copy.chats.set(`${ENGINE}/sessions/s${n}`, `${TIDEWELL.id}_u-old-${n}`);
+      copy.memories.set(`${ENGINE}/memories/m${n}`, { tenant_id: TIDEWELL.id, user_id: `u-old-${n}` });
+    }
+    await expect(remove()).resolves.toMatchObject({ deleted: { "agent_sessions:sessions": 6, "memory_bank:edit memories": 6 } });
+    expect([copy.chats.size, copy.memories.size]).toEqual([2, 2]);
+  });
+});
+
+describe("the Google addresses made for what it connected", () => {
+  const PROJECT = "made-up-identities";
+  const email = `ygc-${"a".repeat(20)}@${PROJECT}.iam.gserviceaccount.com`;
+  const addresses = new Map<string, string>();
+  /** What Google won't do: list them (GET), or delete one (DELETE, with its id). */
+  let refuses: (method: string, id: string) => boolean;
+  const transport = async (url: string, init: RequestInit) => {
+    const id = new URL(url).pathname.split("/").pop()!;
+    if (refuses(init.method!, id)) return new Response(JSON.stringify({ error: { status: "PERMISSION_DENIED" } }), { status: 403 });
+    if (init.method === "DELETE") addresses.delete(id);
+    return new Response(JSON.stringify(init.method === "GET" ? { accounts: [...addresses].map(([uniqueId, description]) => ({ uniqueId, description, email })) } : {}));
+  };
+  const withGoogle = () => ({ without: [], stores: { ...copy.stores, transport, appToken: async () => "made-up" } });
+  /** A connection that was made by sharing with an address, which its record has. */
+  const sharedWith = ([id, row]: [string, Record<string, unknown>], uniqueId: string) => {
+    Object.assign(row, { method: "share_access", secrets: {}, serviceAccount: { email, uniqueId, createdAt: WHEN, deletedAt: null } });
+    return id;
+  };
+  beforeEach(() => {
+    refuses = () => false;
+    addresses.clear();
+    vi.stubEnv(IDENTITIES, PROJECT);
+    const own = [...copy.eu.cols.get("data_connections")!].find(([, row]) => row.tenantId === TIDEWELL.id && row.connectorId)!;
+    // For a connection it has, and one that is gone. The same for its organisation. And another brand's.
+    addresses.set("101", shareDescription(TIDEWELL.id, sharedWith(own, "101")));
+    addresses.set("102", shareDescription(TIDEWELL.id, `dcn_${"g".repeat(20)}`));
+    addresses.set("103", organisationShareDescription(orgOf(TIDEWELL), sharedWith(connectionOf(orgOf(TIDEWELL)), "103")));
+    addresses.set("104", organisationShareDescription(orgOf(TIDEWELL), `ocn_${"g".repeat(20)}`));
+    addresses.set("105", shareDescription(HARBOUR.id, `dcn_${"h".repeat(20)}`));
+    addresses.set("106", organisationShareDescription(orgOf(HARBOUR), `ocn_${"h".repeat(20)}`));
+  });
+
+  it("go when nothing uses them any more, and another brand's stay", async () => {
+    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
+    expect([...addresses.keys()]).toEqual(["105", "106"]);
+    expect(copy.audit.at(-1)!.entry.without).toEqual([]);
+  });
+
+  it.each([
+    ["one a connection has", "connections", "101"],
+    ["one left by a connection that is gone", "connections", "102"],
+    ["one its organisation's connection has", "organisation", "103"],
+    ["one left by its organisation's", "organisation", "104"],
+  ])("stop it while Google won't delete %s, and the next run does", async (_, step, uniqueId) => {
+    refuses = (method, id) => method === "DELETE" && id === uniqueId;
+    const stopped = await remove(withGoogle()).catch((err: unknown) => err);
+    expect(stopped).toMatchObject({ what: STEPS[step as keyof typeof STEPS].what, message: expect.stringMatching(/^Not all [^:]+:\n/) });
+    expect(copy.audit.at(-1)!.entry).toMatchObject({ status: "failed", step, error: step === "organisation" ? "organisation_connections_left" : "connections_left" });
+    expect(addresses.has(uniqueId)).toBe(true);
+    refuses = () => false;
+    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
+    expect([...addresses.keys()]).toEqual(["105", "106"]);
+  });
+
+  it("stop it when its organisation's can't be looked for either", async () => {
+    let looks = 0;
+    refuses = (method) => method === "GET" && ++looks === 2;
+    await expect(remove(withGoogle())).rejects.toMatchObject({ what: "its organisation" });
+    expect(copy.audit.at(-1)!.entry).toMatchObject({ step: "organisation", error: "organisation_connections_left" });
+    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
+  });
+
+  it("stop it when they can't be looked for, and it says why, before what it holds the keys to is gone", async () => {
+    refuses = (method) => method === "GET";
+    const stopped = await remove(withGoogle()).catch((err: unknown) => err);
+    expect(stopped).toMatchObject({ what: "what it connected", message: expect.stringMatching(/^Not all of it could be ended:\n[^]*listing the identities project failed/) });
+    expect(copy.audit.at(-1)!.entry).toMatchObject({ status: "failed", step: "connections", error: "connections_left" });
+    expect(copy.eu.dump("signups")).toHaveLength(3);
+    refuses = () => false;
+    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
+    expect([...addresses.keys()]).toEqual(["105", "106"]);
+  });
+});
+
+it("stops while a part of what its organisation connected can't be ended for a brand that has left", async () => {
+  await partFrom(orgOf(TIDEWELL), { tenantId: "ten_far", region: "asia" });
+  const theirs = () => copy.asia.dump("data_connections").map((row) => row.status);
+  copy.asia.writeFails = () => true;
+  await expect(remove()).rejects.toMatchObject({ what: "its organisation" });
+  expect(copy.audit.at(-1)!.entry).toMatchObject({ error: "organisation_connections_left" });
+  expect(theirs()).toEqual(["connected"]);
+  copy.asia.writeFails = undefined;
+  await expect(remove()).resolves.toMatchObject({ ok: true });
+  expect(theirs()).toEqual(["disconnected"]);
+});
+
+describe("what is left to do by hand", () => {
+  it("is named from the brand's own records, and only what may be there", async () => {
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, {
+      allowedOrigins: ["https://tidewell.test", "https://shop.tidewell.test", "https://repairs.example"],
+      emailSenderConfig: { domains: [{ domain: "tidewell.test", addedAt: WHEN }, { domain: "mail.shared.example", addedAt: WHEN }] },
+      gitConnections: { github: { provider: "github", kind: "app", installationId: 7, accountLogin: "tidewell-repairs", connectedAt: WHEN, repos: [] } },
+      socialConnections: { linkedin: { platform: "linkedin", enc, connectedAt: WHEN }, x: { platform: "x", enc, connectedAt: WHEN } },
+    });
+    // Another brand sends from one of them too, so it stays at the email provider.
+    Object.assign(copy.control.raw("tenants", HARBOUR.id)!, { emailSenderConfig: { domains: [{ domain: "mail.shared.example", addedAt: WHEN }] } });
+    // Stripe was disconnected long ago, so there is nothing of it to name.
+    const [, cloudflare] = [...copy.eu.cols.get("data_connections")!].find(([, row]) => row.tenantId === TIDEWELL.id && row.connectorId)!;
+    copy.eu.seed("data_connections", `dcn_${"s".repeat(20)}`, { ...cloudflare, connectorId: "stripe", status: "disconnected", disconnectedAt: WHEN, secrets: {} });
+    const { byHand } = await look();
+    expect(byHand).toEqual([
+      "In your account at the email provider: tidewell.test.",
+      "On your reCAPTCHA key, if you have one: tidewell.test and repairs.example, unless another brand's site is on it.",
+      "In the shared Mailchimp audience, if you have one: the people who are there only for this brand, and its tags. They are waitlist-tidewell-1, weekly-tidewell-1, waitlist-tidewell-row, weekly-tidewell-row and newsletter-ten_tidewell.",
+      "On GitHub, the YouGrow app is still installed for tidewell-repairs. Somebody there can uninstall it.",
+      "YouGrow deletes its sign-ins and keys for Cloudflare, LinkedIn and X, so it can't use them again. Whoever connected them can also take YouGrow off in their own settings there, or delete the key they made for it.",
+      "If anybody whose account goes is on this copy's own admin list (ADMIN_ALLOWED_EMAILS or ADMIN_ALLOWED_DOMAINS), take them off it. Otherwise signing in again puts them in the main brand.",
+    ]);
+    words(...byHand);
+  });
+
+  it("is nothing for a brand that has nothing outside", async () => {
+    copy.brand({ ...MAIN, id: "ten_new", word: "new" }, { ...STOPPED, allowedOrigins: [] });
+    const seen = await lookAtBrand("ten_new", opts());
+    expect(seen).toMatchObject({ ok: true, byHand: [], inTheWay: [], there: [{ place: "control:tenants", n: 1 }], people: { deleted: 0, moved: 0, leaving: 0 } });
+    await expect(deleteBrand("ten_new", opts())).resolves.toMatchObject({ ok: true });
+    expect(copy.control.raw("tenants", "ten_new")).toBeUndefined();
+  });
+
+  it("never has what another brand connected and gave it part of", async () => {
+    await madeUp({ shared: true });
+    for (const [, row] of copy.eu.cols.get("data_connections")!) if (row.tenantId === TIDEWELL.id && !row.source) Object.assign(row, { status: "disconnected", disconnectedAt: WHEN, secrets: {} });
+    expect(copy.eu.dump("data_connections").filter((row) => row.tenantId === TIDEWELL.id && row.status === "connected")).toEqual([expect.objectContaining({ connectorId: "cloudflare", source: expect.anything() })]);
+    expect((await look()).byHand.join("\n")).not.toContain("Cloudflare");
+  });
+
+  it("leaves its own Mailchimp account alone", async () => {
+    for (const own of [{ apiKeyEnc: enc }, { apiKey: "made-up" }, { requiresOwnApiKey: true }]) {
+      Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { mailchimpConfig: own });
+      expect((await look()).byHand.filter((line) => line.includes("Mailchimp"))).toEqual([]);
+    }
+  });
+});
+
+it("a deleted brand's id is never given to another", async () => {
+  await remove();
+  const again = { id: TIDEWELL.id, tenantName: "Tidewell", rootDomain: "tidewell.test", status: "active", region: "us", allowedOrigins: [], ownerId: "u-new", createdAt: "2027-01-01T00:00:00.000Z", updatedAt: "2027-01-01T00:00:00.000Z" } as const;
+  await expect(createTenant({ ...again, allowedOrigins: [] })).rejects.toThrow(/never used again/);
+  expect(await remove()).toMatchObject({ ok: true, deleted: {} });
+});
+
+it("says all of it in plain words", () => {
+  expect(said.length).toBeGreaterThan(40);
+  for (const line of new Set(said)) {
+    // Its settings' names and the main brand's words are as they are.
+    expect(dashesIn(line), line).toEqual([]);
+    expect(aiTellsIn(line), line).toEqual([]);
+  }
+});

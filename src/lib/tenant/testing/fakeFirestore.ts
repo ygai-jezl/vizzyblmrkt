@@ -328,6 +328,8 @@ class FakeCollection extends FakeQuery implements CollectionLike {
     const colName = this.colName;
     const vkey = `${colName}::${docId}`;
     const bump = () => owner._bumpVersion(vkey);
+    /** A plain write may be turned down here. One of a transaction's own was asked about when it went in. */
+    const ask = () => owner._ask(`${colName}/${docId}`);
     const ref: VersionedDocRef = {
       id: docId,
       _vkey: vkey,
@@ -337,6 +339,7 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         return { id: docId, exists: store.has(docId), data: () => data };
       },
       async create(data: Doc) {
+        ask();
         const wait = owner.createWaits?.(colName, docId);
         if (wait) await wait;
         if (owner.createFails?.(colName, docId)) throw Object.assign(new Error(`UNAVAILABLE: create() of ${docId} turned down`), { code: 14 });
@@ -347,10 +350,12 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         bump();
       },
       async set(data: Doc, opts?: { merge?: boolean }) {
+        ask();
         store.set(docId, opts?.merge ? mergeInto(store.get(docId), data) : stripUndefined(data));
         bump();
       },
       async update(data: Doc) {
+        ask();
         const cur = store.get(docId);
         // As Firestore does: NOT_FOUND (gRPC code 5), never a create.
         if (!cur) throw Object.assign(new Error(`NOT_FOUND: update() on missing doc ${docId}`), { code: 5 });
@@ -360,6 +365,7 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         bump();
       },
       async delete() {
+        ask();
         store.delete(docId);
         bump();
       },
@@ -398,6 +404,12 @@ export class FakeFirestore implements FirestoreLike {
    * gives for its collection and id before it writes, as a slow regional write.
    */
   createWaits?: (collection: string, id: string) => Promise<void> | null | undefined;
+  /**
+   * TEST HOOK: a write is turned down (UNAVAILABLE) before any of it goes in, whenever this says so.
+   * It is asked once for each plain create, set, update or delete, and once for a whole transaction.
+   */
+  writeFails?: () => boolean;
+  private committing = false;
   /** Commits are serialised, so a commit's conflict check and its writes are atomic (as in Firestore). */
   private commitChain: Promise<void> = Promise.resolve();
 
@@ -426,6 +438,11 @@ export class FakeFirestore implements FirestoreLike {
   /** @internal — bump a document's version (called by fake doc refs on write). */
   _bumpVersion(key: string): void {
     this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+  }
+
+  /** @internal: throws when `writeFails` turns this write down. */
+  _ask(what: string): void {
+    if (!this.committing && this.writeFails?.()) throw Object.assign(new Error(`UNAVAILABLE: write of ${what} turned down`), { code: 14 });
   }
 
   private versionOf(key: string): number {
@@ -480,7 +497,14 @@ export class FakeFirestore implements FirestoreLike {
           lastConflict = Object.assign(new Error("ABORTED: transaction contention"), { code: 10 });
           continue; // re-run the function against fresh state
         }
-        for (const apply of writes) await apply();
+        if (writes.length) this._ask("a transaction");
+        for (const apply of writes) {
+          // Each begins its write before it gives way, so a plain write meanwhile is still asked about.
+          this.committing = true;
+          const going = apply();
+          this.committing = false;
+          await going;
+        }
         if (!this.answerLost || !writes.length) return result;
       } finally {
         release();

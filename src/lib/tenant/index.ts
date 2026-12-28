@@ -110,7 +110,7 @@ export {
 export type { DomainGrantAudit, SocialSubscription } from "./control";
 export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClaim, dropPageTagClaim } from "./pageTags";
 export type { AddPageTagClaimResult } from "./pageTags";
-export { siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
+export { siteAddressNamesOf, siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
 export {
   ORGANISATIONS,
   ORGANISATION_CHANGES,
@@ -155,12 +155,23 @@ export {
   auditObjectPath,
   auditEntryId,
 } from "./audit";
-export type { AuditEntry, FieldEraseAudit, LaunchDeletionAudit, LaunchDeletionCounts } from "./audit";
+export type { AuditEntry, BrandDeletionAudit, FieldEraseAudit, LaunchDeletionAudit, LaunchDeletionCounts } from "./audit";
 export { gcsAuditSink } from "./auditSink";
 export type { AuditObjectSink } from "./auditSink";
-export { wholeBrandRows } from "./brandDeletion";
-export type { BrandRows, RowsPlace } from "./brandDeletion";
-export { deleteLaunch } from "./launchDeletion";
+export {
+  beginBrandDeletion,
+  countBrandKeys,
+  eraseBrandKeys,
+  eraseOrganisationTraces,
+  findDeletedBrand,
+  forgetFormerBrand,
+  organisationRows,
+  organisationsOfBrand,
+  removeBrandRecord,
+  wholeBrandRows,
+} from "./brandDeletion";
+export type { BrandKeys, BrandOrganisations, BrandRows, DeletedBrand, DeletionStart, OrganisationRows, RowsPlace } from "./brandDeletion";
+export { deleteLaunch, emitOutcome as writeAuditOutcome } from "./launchDeletion";
 export type { DeleteLaunchResult } from "./launchDeletion";
 export { setLaunchArchived } from "./launchArchive";
 export type { ArchiveAction, SetArchiveResult } from "./launchArchive";
@@ -427,11 +438,11 @@ export type { WorkSessionStores, WorkSessionRead, WorkSessionChange, NewWorkSess
 // Work keys (K's Work slice): a person's key for their coding agent or a script, in the control plane.
 export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysByBrand, listWorkKeysByBrands, hasLiveWorkKeyIn, revokeWorkKey, touchWorkKey, reserveWorkKeyDay, addWorkKeyTranscriptBytes, noteWorkKeyHook } from "./workKeys";
 // Pages people built in their own editor (Work task 28): Cloud Storage in a deployment, a folder in npm run local.
-export { builtPageStoreOf, newBuiltDraftId } from "./builtPageStore";
+export { builtPageStoreOf, DRAFT_BUCKET_ENV, newBuiltDraftId } from "./builtPageStore";
 export type { BuiltPageOwner, BuiltPageStore, BuiltPageStores } from "./builtPageStore";
 export { livePageStoreOf, newLiveId, newPreviewId, randomName } from "./livePageStore";
 export type { LiveFile, LiveHost, LivePageStore, LivePageStores } from "./livePageStore";
-export { clearLivePage, clearPreview, clearPreviewsOf, hasLivePages, keepAddress, previewName, previewsOf, rebuildAddress } from "./liveAddresses";
+export { clearLivePage, clearPreview, clearPreviewsOf, hasLivePages, keepAddress, livePagesOf, previewName, previewsOf, rebuildAddress } from "./liveAddresses";
 export type { AddressUpkeep, LiveDeps } from "./liveAddresses";
 // Coding sessions' transcript parts (K's Work slice): Cloud Storage in a deployment, a folder in npm run local.
 export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";

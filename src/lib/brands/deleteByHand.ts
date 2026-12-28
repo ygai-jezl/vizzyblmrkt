@@ -1,0 +1,48 @@
+import { registrableDomain } from "@/lib/domains/registrableDomain";
+import { knownConnector } from "@/lib/connectors/registry";
+import { campaignTag, weeklyTag } from "@/lib/mailchimp/sync";
+import { newsletterTag } from "@/lib/newsletter/audience";
+import { forTenant, sendingDomainHeldElsewhere, type TenantContext } from "@/lib/tenant";
+import type { Tenant } from "@/lib/types/tenant";
+import type { PeopleLeaving } from "./deleteSteps";
+
+/**
+ * What a deleted brand has outside YouGrow, which only a person can remove, in words for whoever runs
+ * scripts/delete-brand.ts. Read it before the brand goes: it comes from the brand's own records. It
+ * says what to look for and never what this copy uses, since that isn't known on an operator's machine.
+ */
+
+const and = new Intl.ListFormat("en-GB");
+
+const SIGN_INS: Readonly<Record<string, string>> = { x: "X", instagram: "Instagram", linkedin: "LinkedIn", linkedin_org: "LinkedIn Pages", github: "GitHub", gitlab: "GitLab" };
+
+export async function byHandWords(ctx: TenantContext, brand: Tenant, people: PeopleLeaving): Promise<string[]> {
+  const words: string[] = [];
+  const repo = forTenant(ctx);
+
+  const sending: string[] = [];
+  for (const { domain } of brand.emailSenderConfig?.domains ?? []) if (!(await sendingDomainHeldElsewhere([domain], brand.id))) sending.push(domain);
+  if (sending.length) words.push(`In your account at the email provider: ${and.format(sending)}.`);
+
+  const sites = [...new Set(brand.allowedOrigins.map((origin) => registrableDomain(origin)).filter((d) => d !== null))];
+  if (sites.length) words.push(`On your reCAPTCHA key, if you have one: ${and.format(sites)}, unless another brand's site is on it.`);
+
+  // With a key of its own, its people are in its own Mailchimp account, which isn't ours to touch.
+  const mailchimp = brand.mailchimpConfig;
+  if (!mailchimp?.apiKey && !mailchimp?.apiKeyEnc && !mailchimp?.requiresOwnApiKey) {
+    const ideas = (await repo.campaigns.findFields([], {})).map((idea) => idea.id).sort();
+    if (ideas.length) words.push(`In the shared Mailchimp audience, if you have one: the people who are there only for this brand, and its tags. They are ${and.format([...ideas.flatMap((id) => [campaignTag(id), weeklyTag(id)]), newsletterTag(brand.id)])}.`);
+  }
+
+  const github = brand.gitConnections?.github;
+  if (github?.kind === "app") words.push(`On GitHub, the YouGrow app is still installed${github.accountLogin ? ` for ${github.accountLogin}` : ""}. Somebody there can uninstall it.`);
+
+  const connected = new Set<string>();
+  for (const [provider, conn] of Object.entries(brand.gitConnections ?? {})) if (conn.kind !== "app") connected.add(SIGN_INS[provider] ?? provider);
+  for (const platform of Object.keys(brand.socialConnections ?? {})) connected.add(SIGN_INS[platform] ?? platform);
+  for (const conn of await repo.dataConnections.find()) if (!conn.source && conn.status === "connected") connected.add(knownConnector(conn.connectorId)?.name ?? conn.connectorId);
+  if (connected.size) words.push(`YouGrow deletes its sign-ins and keys for ${and.format([...connected].sort())}, so it can't use them again. Whoever connected them can also take YouGrow off in their own settings there, or delete the key they made for it.`);
+
+  if (people.deleted) words.push("If anybody whose account goes is on this copy's own admin list (ADMIN_ALLOWED_EMAILS or ADMIN_ALLOWED_DOMAINS), take them off it. Otherwise signing in again puts them in the main brand.");
+  return words;
+}

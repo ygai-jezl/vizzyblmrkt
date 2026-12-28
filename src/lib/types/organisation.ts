@@ -33,6 +33,8 @@ export const ORGANISATION_CHANGE_KINDS = [
   // Someone stopped the brand, or started it again (src/lib/brands/stop.ts).
   "brand.stopped",
   "brand.started",
+  // The brand was deleted (src/lib/brands/delete.ts). The one row that names its region.
+  "brand.deleted",
   "organisation.renamed",
   "owners.changed",
   // An organisation's own AI credits a month (aiCreditsOverride): from and to hold the number, or "plan" for none.
@@ -130,7 +132,9 @@ export type Organisation = z.infer<typeof OrganisationSchema>;
  * `script:<label>`, `backfill:<label>`, "seed" or "selfhost": staff data only, never an end user.
  * `from` and `to` hold plan ids, names, or the owners added and removed. A `connection.*` row names
  * the organisation's connection (`connectionId`, an `ocn_` id) and, in `tenantId`, the brand it
- * was connected from: ids only, never a part, a token or an address.
+ * was connected from: ids only, never a part, a token or an address. A `brand.deleted` row's id is
+ * the brand's own (brandDeletedRowId in src/lib/tenant/organisations.ts), and it says which region
+ * the brand's data was in: it is all that is left of the brand, and why its id is never used again.
  */
 const ChangeValue = z.union([z.string().max(200), z.array(Id).max(MAX_ORGANISATION_OWNERS)]);
 export const OrganisationChangeSchema = z.object({
@@ -140,6 +144,7 @@ export const OrganisationChangeSchema = z.object({
   to: ChangeValue.optional(),
   tenantId: Id.optional(),
   connectionId: z.string().regex(/^ocn_[a-z2-7]{20}$/).optional(),
+  region: z.enum(["us", "eu", "asia"]).optional(),
   actor: z.string().min(1).max(200),
   at: z.string().min(1),
 });

@@ -1,10 +1,13 @@
+import type { Region } from "@/lib/types/tenant";
+import type { TenantRole } from "@/lib/types/tenantUser";
 import { adminAuth } from "./adminAuth";
 
 /**
- * The accounts of one brand's own people, for stopping the brand (src/lib/brands/stop.ts). An
- * account's own brand is in its claims, which nothing can search, so finding them reads every
- * account the copy has, a page at a time. Someone who only joined the brand has another one of their
- * own: they aren't listed, and the brand simply leaves their list.
+ * The accounts of one brand's own people, for stopping the brand (src/lib/brands/stop.ts) and
+ * deleting it (src/lib/brands/delete.ts). An account's own brand is in its claims, which nothing can
+ * search, so finding them reads every account the copy has, a page at a time. Someone who only
+ * joined the brand has another one of their own: they aren't listed, and the brand simply leaves
+ * their list.
  */
 
 const PAGE = 1000;
@@ -39,4 +42,34 @@ export async function signOutAccounts(uids: readonly string[]): Promise<{ signed
     }
   }
   return { signedOut: uids.length - failed, failed, ...(code ? { code } : {}) };
+}
+
+/** The brand an account belongs to next, as its claims name it. */
+export interface NextHome {
+  tenantId: string;
+  region: Region;
+  role: TenantRole;
+}
+
+/**
+ * Take an account away from a brand that is being deleted: make `to` its own brand, or delete it
+ * when it has nowhere else to be. "left": it is gone already, or its own brand is another one by now,
+ * so it is left as it is.
+ */
+export async function rehomeAccount(uid: string, from: string, to: NextHome | null): Promise<"moved" | "deleted" | "left"> {
+  const auth = adminAuth();
+  try {
+    const { customClaims } = await auth.getUser(uid);
+    if (customClaims?.tenant_id !== from) return "left";
+    if (!to) {
+      await auth.deleteUser(uid);
+      return "deleted";
+    }
+    // Its other claims say how it signs in, and stay.
+    await auth.setCustomUserClaims(uid, { ...customClaims, tenant_id: to.tenantId, region: to.region, role: to.role });
+    return "moved";
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === "auth/user-not-found") return "left";
+    throw err;
+  }
 }

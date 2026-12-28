@@ -67,7 +67,9 @@ async function main() {
   const pagesBack = "The pages at its own address are back.";
   const notBack = pagesLater("aren't back yet", "puts them back");
 
+  const deleting = "Its deletion has begun, so it can't be started again: part of its work may be gone. Run scripts/delete-brand.ts to finish deleting it.";
   if (start) {
+    if (brand.deletingAt) refuse(TOOL, deleting);
     if (!isStoppedBrand(brand)) {
       // Started already, and its pages may not have followed then.
       const pages = apply ? await followPages(brand) : "none";
@@ -84,7 +86,7 @@ async function main() {
     const started = await startBrand(tenantId, { actor }).catch((err: unknown) =>
       refuse(TOOL, `It couldn't be started: ${err instanceof Error ? err.message : String(err)}. It is still stopped and nothing went out. Run this again to carry on.`),
     );
-    if (!started.ok) return say("Somebody else started it just now.");
+    if (!started.ok) return started.why === "deleting" ? refuse(TOOL, deleting) : say("Somebody else started it just now.");
     heldBackWords(started.held).forEach(say);
     say("Started again. Its people can sign in now.");
     if (started.pages === "later") refuse(TOOL, notBack);

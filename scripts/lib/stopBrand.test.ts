@@ -148,6 +148,16 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     expect(second.said).toContain("1 person signed out.");
   });
 
+  it("won't start one whose deletion has begun, and says how to finish that", async () => {
+    await run(...TENANT, ...APPLY);
+    Object.assign(db.raw("tenants", "ten_tidewell")!, { deletingAt: "2026-12-28T10:00:00.000Z" });
+    const before = all();
+    for (const words of [["--start"], ["--start", ...APPLY]]) {
+      expect(await run(...TENANT, ...words)).toMatchObject({ failed: true, said: expect.stringContaining("Run scripts/delete-brand.ts to finish deleting it.") });
+    }
+    expect(all()).toBe(before);
+  });
+
   describe("with pages at the brand's own address", () => {
     const LIVE = `lp_${"a".repeat(36)}`;
     const live = new FakeLivePageStore();

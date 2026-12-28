@@ -38,8 +38,8 @@ vi.mock("@/lib/auth/adminAuth", () => ({
   }),
 }));
 
-const { checkStop, followPages, SETTLE_MS, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("./stop");
-const { updateTenantConfig } = await import("@/lib/tenant");
+const { checkStart, checkStop, followPages, SETTLE_MS, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("./stop");
+const { beginBrandDeletion, updateTenantConfig } = await import("@/lib/tenant");
 
 const BY = { actor: "script:sam" };
 const FERN_BRAND = { id: "ten_fernhill", region: "eu" } as const;
@@ -172,10 +172,22 @@ describe("Start again", () => {
     await expect(startBrand("ten_nobody", BY)).resolves.toEqual({ ok: false, why: "no_brand" });
   });
 
+  it("is refused once the brand's deletion has begun, even in the moment it is being opened", async () => {
+    await stop();
+    // It begins after Start again has looked, while that is holding back what is overdue.
+    db.onBeforeCommit = async () => void (await beginBrandDeletion("ten_tidewell", { stoppedBy: "2026-12-28T10:00:00.000Z" }));
+    await expect(startBrand("ten_tidewell", { actor: "u_main" })).resolves.toEqual({ ok: false, why: "deleting" });
+    expect(brand()).toMatchObject({ status: "suspended", deletingAt: "2026-12-28T10:00:00.000Z" });
+    await expect(checkStart("ten_tidewell")).resolves.toEqual({ ok: false, why: "deleting" });
+    await expect(startBrand("ten_tidewell", { actor: "u_main" })).resolves.toEqual({ ok: false, why: "deleting" });
+    expect(log().map((r) => r.kind)).toEqual(["brand.stopped"]);
+  });
+
   it("is the only way back: saving a brand's settings never opens or stops it", async () => {
     await stop();
-    await updateTenantConfig("ten_tidewell", { tenantName: "Tidewell", ...({ status: "active", stoppedAt: "2020-01-01T00:00:00.000Z" } as object) });
+    await updateTenantConfig("ten_tidewell", { tenantName: "Tidewell", ...({ status: "active", stoppedAt: "2020-01-01T00:00:00.000Z", deletingAt: "2020-01-01T00:00:00.000Z" } as object) });
     expect(brand()).toMatchObject({ tenantName: "Tidewell", status: "suspended", stoppedAt: "2026-12-28T10:00:00.000Z" });
+    expect(brand()).not.toHaveProperty("deletingAt");
     await updateTenantConfig("ten_harbour", { ...({ status: "suspended" } as object) });
     expect(brand("ten_harbour").status).toBe("active");
   });

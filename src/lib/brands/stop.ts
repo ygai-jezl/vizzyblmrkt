@@ -9,7 +9,8 @@ import { holdBackOverdue, whatIsOverdue, type HeldBack } from "./startAgain";
  * Stop a brand, and start it again (Work task 81). Stopped, nobody can open it, its pages and forms
  * are closed, its app's keys are refused and no job runs for it, except what it still owes people
  * (docs/self-host.md, "Stop or delete a brand"). Its work is kept, and Start again opens it, with
- * nothing overdue sent and its journeys paused.
+ * nothing overdue sent and its journeys paused. Once its deletion has begun (./delete.ts) it can't be
+ * started again, since part of its work may be gone.
  *
  * Stop closes the brand first, then signs its people out, so nobody can sign back in between the two.
  * The pages at its own address here leave it in the meantime, and Start again puts them back.
@@ -107,13 +108,14 @@ export async function stopBrand(
 const contextOf = (brand: Tenant): TenantContext => ({ tenantId: brand.id, region: brand.region, source: "system" });
 
 /** Why a brand can't be started again. */
-export type StartRefusal = "no_brand" | "open";
+export type StartRefusal = "no_brand" | "open" | "deleting";
 export type StartCheck = { ok: false; why: StartRefusal } | { ok: true; brand: Tenant; held: HeldBack };
 export type Started = { ok: false; why: StartRefusal } | { ok: true; brand: Tenant; held: HeldBack; pages: PagesFollow };
 
 async function stoppedBrand(tenantId: string): Promise<{ ok: false; why: StartRefusal } | { ok: true; brand: Tenant }> {
   const brand = await getTenantById(tenantId);
   if (!brand) return { ok: false, why: "no_brand" };
+  if (brand.deletingAt) return { ok: false, why: "deleting" };
   return isStoppedBrand(brand) ? { ok: true, brand } : { ok: false, why: "open" };
 }
 
@@ -135,5 +137,6 @@ export async function startBrand(tenantId: string, opts: { actor: string } & Liv
   const held = await holdBackOverdue(contextOf(check.brand));
   const opened = await setBrandStopped(tenantId, { stopped: false, actor: opts.actor });
   if (opened === "missing") return { ok: false, why: "no_brand" };
+  if (opened === "deleting") return { ok: false, why: "deleting" };
   return { ...check, held, pages: await followPages(check.brand, opts) };
 }

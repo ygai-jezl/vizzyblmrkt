@@ -6,9 +6,10 @@ import { builtPageName, draftBucketFor, gcsBuiltPageStore, localBuiltPageStore, 
 import { FakeBuiltPageStore } from "./testing/fakeBuiltPageStore";
 
 const gcs = vi.hoisted(() => {
-  const getFiles = vi.fn(async () => [[{}, {}]]);
-  const deleteFiles = vi.fn(async () => undefined);
-  return { getFiles, deleteFiles, bucket: vi.fn(() => ({ getFiles, deleteFiles })) };
+  const getFiles = vi.fn(async (_asked: { prefix: string }) => [[{ name: "p/ten_A/camp1/a.zip" }, { name: "p/ten_A/camp2/b.zip" }]]);
+  const deleted: string[] = [];
+  const file = (name: string) => ({ delete: async (o: { ignoreNotFound: boolean }) => void (o.ignoreNotFound && deleted.push(name)) });
+  return { getFiles, deleted, bucket: vi.fn(() => ({ getFiles, file })) };
 });
 vi.mock("firebase-admin/app", () => ({ getApps: () => [{}], initializeApp: () => ({}), applicationDefault: () => ({}) }));
 vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: gcs.bucket }) }));
@@ -97,6 +98,7 @@ describe("where built pages' drafts are kept", () => {
     expect(await gcsBuiltPageStore().countForBrand(brand)).toBe(2);
     await gcsBuiltPageStore().removeForBrand(brand);
     expect(gcs.bucket.mock.calls).toEqual([["acme-yougrow-sites-eu"], ["acme-yougrow-sites-eu"]]);
-    expect([gcs.getFiles.mock.calls, gcs.deleteFiles.mock.calls]).toEqual([[[{ prefix: "p/ten_A/" }]], [[{ prefix: "p/ten_A/" }]]]);
+    expect(gcs.getFiles.mock.calls.map(([asked]) => asked.prefix)).toEqual(["p/ten_A/", "p/ten_A/"]);
+    expect(gcs.deleted).toEqual(["p/ten_A/camp1/a.zip", "p/ten_A/camp2/b.zip"]);
   });
 });

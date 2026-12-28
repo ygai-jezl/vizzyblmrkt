@@ -422,39 +422,68 @@ export async function agentSessionOpen(userId: string, sessionId: string, io: Se
   return expires === null || expires > Date.now();
 }
 
+/** A session as the engine's list shows it, with the fields read here. */
+type ListedSession = SessionTimes & { userId?: string };
+
 /**
- * Every session on an engine (`GET …/sessions`, 100 a page, following nextPageToken), for
- * scripts/vizzy-chat-expiry.ts. Needs aiplatform.sessions.list, which the runtime account doesn't
- * have. Keeps only each session's name and its two times, never its user or its state. Throws
+ * Every session on an engine (`GET …/sessions`, 100 a page, following nextPageToken), and what
+ * `keep` takes from each. Needs aiplatform.sessions.list, which the runtime account doesn't have.
+ * `fields` asks Google for those alone, so nothing else of a session is sent. Throws
  * `chat_sessions_list_<status>` when Google refuses a page (after the io's retries),
  * `chat_sessions_list_loop` when a page token comes back twice, and `chat_sessions_list_too_many`
  * past `maxPages` pages.
  */
-export async function listAgentSessionTimes(
-  engine: string,
-  io: SessionIo = runtimeIo(),
-  maxPages: number = MAX_SESSION_PAGES,
-): Promise<SessionTimes[]> {
+async function everySession<T>(engine: string, io: SessionIo, keep: (s: ListedSession) => T[], opts: { maxPages?: number; fields?: string } = {}): Promise<T[]> {
   if (!isSessionName(`${engine}/sessions/0`)) throw new Error("chat_sessions_bad_engine");
-  const out: SessionTimes[] = [];
+  const out: T[] = [];
   const seen = new Set<string>();
   let pageToken = "";
   for (let pages = 0; ; pages++) {
-    if (pages >= maxPages) throw new Error("chat_sessions_list_too_many");
-    const query = new URLSearchParams({ pageSize: "100", ...(pageToken ? { pageToken } : {}) });
+    if (pages >= (opts.maxPages ?? MAX_SESSION_PAGES)) throw new Error("chat_sessions_list_too_many");
+    const query = new URLSearchParams({ pageSize: "100", ...(opts.fields ? { fields: opts.fields } : {}), ...(pageToken ? { pageToken } : {}) });
     const res = await sessionsFetch(io, `${sessionsApi(engine)}/${engine}/sessions?${query}`);
     if (!res.ok) {
       await drop(res);
       throw new Error(`chat_sessions_list_${res.status}`);
     }
-    const page = (await res.json()) as { sessions?: SessionTimes[]; nextPageToken?: string };
-    for (const s of page.sessions ?? []) out.push({ name: s.name, createTime: s.createTime, expireTime: s.expireTime });
+    const page = (await res.json()) as { sessions?: ListedSession[]; nextPageToken?: string };
+    for (const s of page.sessions ?? []) out.push(...keep(s));
     const next = typeof page.nextPageToken === "string" ? page.nextPageToken : "";
     if (!next) return out;
     if (seen.has(next)) throw new Error("chat_sessions_list_loop");
     seen.add(next);
     pageToken = next;
   }
+}
+
+/** Every session's name and its two times, for scripts/vizzy-chat-expiry.ts: never its user or its state. */
+export async function listAgentSessionTimes(engine: string, io: SessionIo = runtimeIo(), maxPages: number = MAX_SESSION_PAGES): Promise<SessionTimes[]> {
+  return everySession(engine, io, (s) => [{ name: s.name, createTime: s.createTime, expireTime: s.expireTime }], { maxPages });
+}
+
+/**
+ * A brand's chats with Vizzy, by their names, for Delete a brand (src/lib/brands/delete.ts): every
+ * session whose user is somebody in it, `<brand>_<user id>` (compositeUserId). A user id has no
+ * underscore, so a brand whose id starts with this one's never counts. Runs as the operator, since
+ * the runtime account can't list sessions, and asks Google for names and users only.
+ */
+export async function listBrandChats(tenantId: string, io: SessionIo = runtimeIo()): Promise<string[]> {
+  if (!tenantId) throw new Error("chat_sessions_bad_brand");
+  const its = `${tenantId}_`;
+  return everySession(
+    agentEngineName(),
+    io,
+    ({ name, userId }) => (typeof name === "string" && typeof userId === "string" && userId.startsWith(its) && userId.length > its.length && !userId.slice(its.length).includes("_") ? [name] : []),
+    { fields: "sessions(name,userId),nextPageToken" },
+  );
+}
+
+/** Delete one chat by its name (`DELETE …/sessions/{id}`, with every message in it). One that is gone already is fine. */
+export async function deleteAgentSession(name: string, io: SessionIo = runtimeIo()): Promise<void> {
+  if (!isSessionName(name)) throw new Error("chat_session_bad_name");
+  const res = await sessionsFetch(io, `${sessionsApi(name)}/${name}`, { method: "DELETE" });
+  await drop(res);
+  if (!res.ok && res.status !== 404) throw new Error(`chat_session_delete_${res.status}`);
 }
 
 /**

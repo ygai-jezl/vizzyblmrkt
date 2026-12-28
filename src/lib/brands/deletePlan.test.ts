@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { ONTOLOGY } from "@/lib/ontology/registry";
 import type { OntologyType } from "@/lib/ontology/types";
 import { wholeBrandRows } from "@/lib/tenant";
@@ -19,7 +20,7 @@ function problems(types: Kinds, plan: Readonly<Record<string, DeleteLine>> = DEL
   return [
     ...[...known].filter(([place]) => !(place in plan)).map(
       ([place, name]) =>
-        `${place} (${name}) has no line in DELETE_PLAN, so deleting a brand would leave it behind. Add one in src/lib/brands/deletePlan.ts: ROWS when every row carries the brand's id in tenantId, FILES when it is in the brand's folder of the files bucket, a step delete.ts does, or { stays: "why" } when it isn't the brand's to delete.`,
+        `${place} (${name}) has no line in DELETE_PLAN, so deleting a brand would leave it behind. Add one in src/lib/brands/deletePlan.ts: ROWS when every row carries the brand's id in tenantId, FILES when it is in the brand's folder of the files bucket, a step deleteSteps.ts does, { stays: "why" } when it is kept, or { noBrands: "why" } when nothing in it is any brand's.`,
     ),
     ...Object.keys(plan).filter((place) => !known.has(place)).map((place) => `${place} is in DELETE_PLAN and nowhere in the data map. Take its line out, or name the place as src/lib/ontology/registry.ts does.`),
   ];
@@ -40,13 +41,16 @@ describe("the list of what goes with a brand", () => {
   });
 
   it("keeps nothing that is in the brand's own region, its files, its search index or Vizzy's memory", () => {
-    const kept = Object.entries(DELETE_PLAN).flatMap(([place, line]) => ("stays" in line ? [place] : []));
+    const kept = Object.entries(DELETE_PLAN).flatMap(([place, line]) => ("goes" in line ? [] : [place]));
     expect(kept.filter((place) => /^(regional|search|gcs|memory_bank|agent_sessions):/.test(place))).toEqual([]);
   });
 
   it("says why each thing that stays does, in words the person deleting reads", () => {
-    for (const [place, line] of Object.entries(DELETE_PLAN)) {
-      if ("stays" in line) expect(line.stays, place).toMatch(/^[A-Z][^\u2013\u2014]+\.$/);
+    const words = Object.values(DELETE_PLAN).flatMap((line) => ("goes" in line ? [] : "stays" in line ? [line.stays] : [line.noBrands]));
+    expect(words.length).toBeGreaterThan(10);
+    for (const said of words) {
+      expect(said).toMatch(/^[A-Z].+\.$/);
+      expect([...dashesIn(said), ...aiTellsIn(said)], said).toEqual([]);
     }
   });
 
@@ -72,6 +76,9 @@ describe("the list of what goes with a brand", () => {
   it("names what a place holds as the data map does", () => {
     expect(kindsIn("regional:signups")).toEqual(["Sign-up"]);
     expect(kindsIn("regional:raise_docs")).toEqual(["Raise document", "Investor update"]);
+    // The brand's record holds its kit too, but it is the brand's.
+    expect(kindsIn("control:tenants")).toEqual(["Brand"]);
+    expect(kindsIn("gcs:brand/{tenantId}/")).toEqual(["Brand kit", "Brand skill"]);
   });
 
   it("reads a place's name as the collection it is", () => {

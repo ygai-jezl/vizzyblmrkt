@@ -788,6 +788,11 @@ export const TenantSchema = z.object({
    * setBrandStopped (src/lib/tenant/control.ts) alone; deleting a brand waits a day from it.
    */
   stoppedAt: z.string().max(40).optional().catch(undefined),
+  /**
+   * When its deletion began (ISO), if one did. From then on it can only be deleted, never started
+   * again: part of it may be gone. Written by beginBrandDeletion (src/lib/tenant/brandDeletion.ts).
+   */
+  deletingAt: z.string().max(40).optional().catch(undefined),
   /** Data-residency region. IMMUTABLE once set (see Region). */
   region: Region,
   /** Allow-listed full origins (scheme + host) for CORS / embed / signup gating. */

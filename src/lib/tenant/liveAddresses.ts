@@ -4,6 +4,7 @@ import { liveIdsOf, livePageStoreOf, previewNamesOf, randomName, type LiveHost, 
 import { getPageTakedown } from "./pageTakedowns";
 import { getTenantById, isStoppedBrand } from "./registry";
 import { forTenant } from "./repository";
+import { siteAddressNamesOf } from "./siteAddresses";
 import type { FirestoreLike, TenantContext } from "./types";
 
 /**
@@ -215,4 +216,29 @@ export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}):
 /** Whether anything of a brand's is public at its own address or in a preview, by its records. */
 export async function hasLivePages(who: Who, deps: LiveDeps = {}): Promise<boolean> {
   return (await forTenant(contextOf(who), deps.db).builtPages.findFields(["live", "preview", "behind"], {})).some(hasPublic);
+}
+
+/**
+ * Everything the pages server holds for a brand, for Delete a brand (src/lib/brands/delete.ts): what
+ * its addresses say, its previews, and every copy of its pages' files. Found by the brand's id and
+ * the names it ever had, never by its records, so what a failed publish left goes too, and it can be
+ * asked again once the brand's record is gone.
+ */
+export async function livePagesOf(tenantId: string, deps: LiveDeps = {}): Promise<{ count: number; deleteAll(): Promise<void> }> {
+  const store = livePageStoreOf(deps);
+  const [names, previews, copies] = await Promise.all([siteAddressNamesOf(tenantId, deps.controlDb), store.listHosts(previewNamesOf(tenantId)), store.listFiles(liveIdsOf(tenantId))]);
+  const hosts = [...previews];
+  for (const name of names) {
+    const { host, generation } = await store.readHost(name);
+    // One that can't be read is still at a name only this brand ever had.
+    if (generation !== "0" && (!host || host.tenant === tenantId)) hosts.push(name);
+  }
+  return {
+    count: hosts.length + copies.length,
+    // What points at files first, so nothing is served half there.
+    async deleteAll() {
+      for (const name of hosts) await store.removeHost(name);
+      for (const { liveId } of copies) await store.removeFiles(liveId);
+    },
+  };
 }

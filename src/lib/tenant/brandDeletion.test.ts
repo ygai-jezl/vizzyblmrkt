@@ -1,8 +1,25 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sourceFiles, stripComments } from "@/lib/ontology/storeScan";
-import { wholeBrandRows, type RowsPlace } from "./brandDeletion";
+import type { Region } from "@/lib/types/tenant";
+import {
+  beginBrandDeletion,
+  countBrandKeys,
+  eraseBrandKeys,
+  eraseOrganisationTraces,
+  findDeletedBrand,
+  forgetFormerBrand,
+  organisationRows,
+  organisationsOfBrand,
+  removeBrandRecord,
+  wholeBrandRows,
+  type RowsPlace,
+} from "./brandDeletion";
+import { createTenant } from "./control";
+import { TenantIsolationError } from "./errors";
 import { databaseIdForRegion, DEFAULT_DATABASE_ID } from "./region";
+import { seedBrand } from "./testing/brand";
+import { missingFirestore } from "./testing/failingFirestore";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "./types";
 
@@ -86,12 +103,203 @@ describe("a brand's rows in a place", () => {
   });
 });
 
+describe("the brand's own record", () => {
+  const STOPPED = "2026-12-28T10:00:00.000Z";
+  const now = new Date("2026-12-30T09:00:00.000Z");
+  const BY = { actor: "script:sam", now };
+  const brand = () => db.raw("tenants", "ten_tidewell");
+  const begin = (over: Partial<Parameters<typeof beginBrandDeletion>[1]> = {}) => beginBrandDeletion("ten_tidewell", { stoppedBy: "2026-12-29T09:00:00.000Z", now, ...over }, db);
+  const organisation = (id: string, brandIds: string[], over: Record<string, unknown> = {}) => db.seed("organisations", id, { name: "Tidewell", plan: "free", brandIds, ...over });
+
+  it("is marked before anything goes, only for a brand stopped long enough, and once", async () => {
+    await expect(begin()).resolves.toEqual({ ok: false, why: "missing" });
+    seedBrand(db, "ten_tidewell");
+    await expect(begin()).resolves.toEqual({ ok: false, why: "not_stopped" });
+    // Marked stopped by hand: nothing says since when.
+    seedBrand(db, "ten_tidewell", { status: "suspended" });
+    await expect(begin()).resolves.toEqual({ ok: false, why: "not_stopped" });
+    seedBrand(db, "ten_tidewell", { status: "suspended", stoppedAt: STOPPED });
+    await expect(begin({ stoppedBy: "2026-12-28T09:59:59.999Z" })).resolves.toEqual({ ok: false, why: "too_soon" });
+    expect(brand()).not.toHaveProperty("deletingAt");
+
+    await expect(begin({ stoppedBy: STOPPED })).resolves.toEqual({ ok: true, at: now.toISOString(), before: false });
+    expect(brand()).toMatchObject({ status: "suspended", deletingAt: now.toISOString() });
+    await expect(begin({ now: new Date("2026-12-31T09:00:00Z") })).resolves.toEqual({ ok: true, at: now.toISOString(), before: true });
+  });
+
+  it("goes last, with its organisation, and leaves one row that says so", async () => {
+    organisation("org_ten_tidewell", ["ten_tidewell"]);
+    seedBrand(db, "ten_tidewell", { region: "eu", organisationId: "org_ten_tidewell", status: "suspended", stoppedAt: STOPPED });
+    await expect(removeBrandRecord("ten_tidewell", { ...BY, own: ["org_ten_tidewell"] }, db)).rejects.toThrow(/never began/);
+    await begin();
+    await expect(removeBrandRecord("ten_tidewell", { ...BY, own: ["org_ten_tidewell"] }, db)).resolves.toBe("removed");
+    expect(brand()).toBeUndefined();
+    expect(db.raw("organisations", "org_ten_tidewell")).toBeUndefined();
+    expect(db.dump("organisation_changes")).toEqual([
+      { organisationId: "org_ten_tidewell", kind: "brand.deleted", tenantId: "ten_tidewell", region: "eu", actor: "script:sam", at: now.toISOString() },
+    ]);
+    await expect(findDeletedBrand("ten_tidewell", db)).resolves.toEqual({ tenantId: "ten_tidewell", region: "eu", organisationId: "org_ten_tidewell", at: now.toISOString() });
+    await expect(findDeletedBrand("ten_kiln", db)).resolves.toBeNull();
+    await expect(removeBrandRecord("ten_tidewell", { ...BY, own: [] }, db)).resolves.toBe("missing");
+  });
+
+  it("never takes an organisation somebody else's brand is in, even one that joined in that moment", async () => {
+    organisation("org_ten_tidewell", ["ten_tidewell"]);
+    organisation("org_ten_tidewell_x7k2p9", []);
+    organisation("org_ten_kiln", ["ten_kiln", "ten_tidewell"]);
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln", status: "suspended", stoppedAt: STOPPED });
+    await begin();
+    // Its own organisation takes a brand in between the look and the write.
+    db.onBeforeCommit = async () => void (await db.collection("organisations").doc("org_ten_tidewell").update({ brandIds: ["ten_tidewell", "ten_quayside"] }));
+    await removeBrandRecord("ten_tidewell", { ...BY, own: ["org_ten_tidewell", "org_ten_tidewell_x7k2p9"] }, db);
+    expect([...db.cols.get("organisations")!].map(([id, org]) => [id, org.brandIds])).toEqual([
+      ["org_ten_tidewell", ["ten_quayside"]],
+      // The one it was in, though nobody said it was its own.
+      ["org_ten_kiln", ["ten_kiln"]],
+    ]);
+  });
+
+  it("keeps its id from ever being used again", async () => {
+    const make = () => createTenant({ id: "ten_tidewell", tenantName: "Tidewell", rootDomain: "tidewell.test", status: "active", region: "us", allowedOrigins: [], ownerId: "u_new", createdAt: STOPPED, updatedAt: STOPPED });
+    databases.set(DEFAULT_DATABASE_ID, db);
+    await make();
+    await expect(make()).rejects.toThrow(/already exists/);
+    seedBrand(db, "ten_tidewell", { status: "suspended", stoppedAt: STOPPED });
+    await begin();
+    await removeBrandRecord("ten_tidewell", { ...BY, own: [] }, db);
+    await expect(make()).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(make()).rejects.toThrow(/never used again/);
+    expect(brand()).toBeUndefined();
+  });
+});
+
+describe("the organisations a brand is in, or was", () => {
+  const organisation = (id: string, brandIds: string[]) => db.seed("organisations", id, { name: id, plan: "free", brandIds });
+  let rows = 0;
+  const was = (tenantId: string, ...ids: string[]) => ids.forEach((organisationId) => db.seed("organisation_changes", `row_${(rows += 1)}`, { organisationId, tenantId, kind: "brand.joined" }));
+
+  it("are its own only when no other brand is in them", async () => {
+    // It started in its own, moved out of two it shared, and is on its own again.
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_tidewell_x7k2p9" });
+    organisation("org_ten_tidewell_x7k2p9", ["ten_tidewell"]);
+    organisation("org_ten_tidewell", ["ten_kiln"]);
+    organisation("org_ten_kiln", []);
+    was("ten_tidewell", "org_ten_tidewell", "org_ten_kiln", "org_ten_tidewell_x7k2p9", "org_ten_kiln");
+    // Rows about another brand say nothing about this one.
+    was("ten_kiln", "org_ten_tidewell_aaaaaa");
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell_x7k2p9"], shared: null, left: ["org_ten_tidewell", "org_ten_kiln"] });
+  });
+
+  it("name the one it still shares, and the one of its own it left empty", async () => {
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln" });
+    organisation("org_ten_kiln", ["ten_kiln", "ten_tidewell"]);
+    organisation("org_ten_tidewell", []);
+    was("ten_tidewell", "org_ten_kiln");
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell"], shared: "org_ten_kiln", left: [] });
+  });
+
+  it("are its first one alone when it never had one, since its Work is kept under that id", async () => {
+    seedBrand(db, "ten_tidewell");
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell"], shared: null, left: [] });
+    // Another brand's organisation that only looks like one of its own.
+    was("ten_tidewell", "org_ten_tidewell_too");
+    organisation("org_ten_tidewell_too", []);
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toMatchObject({ own: ["org_ten_tidewell"], left: ["org_ten_tidewell_too"] });
+  });
+
+  it("count one it took over from the brand that made it, once that one is gone", async () => {
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln" });
+    organisation("org_ten_kiln", ["ten_tidewell"]);
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toMatchObject({ own: expect.arrayContaining(["org_ten_kiln"]), shared: null });
+  });
+
+  it("are found on a change log of any length", async () => {
+    seedBrand(db, "ten_tidewell");
+    for (let i = 0; i < 700; i++) db.seed("organisation_changes", `c_${String(i).padStart(4, "0")}`, { organisationId: `org_ten_${i % 350}`, tenantId: "ten_tidewell" });
+    expect((await organisationsOfBrand("ten_tidewell", db)).left).toHaveLength(350);
+  });
+});
+
+describe("what an organisation keeps", () => {
+  it("is counted and deleted by its id, in every region this copy has", async () => {
+    const [us, eu] = [new FakeFirestore(), new FakeFirestore()];
+    const stores = { regionDb: (region: Region) => ({ us, eu, asia: missingFirestore() })[region] };
+    for (let i = 0; i < 305; i++) us.seed("organisation_connections", `a_${i}`, { organisationId: "org_ten_tidewell" });
+    eu.seed("organisation_connections", "b", { organisationId: "org_ten_tidewell" });
+    eu.seed("organisation_connections", "c", { organisationId: "org_ten_kiln" });
+    const rows = organisationRows("org_ten_tidewell", stores);
+    await expect(rows.count("organisation_connections")).resolves.toBe(306);
+    await expect(rows.deleteAll("organisation_connections")).resolves.toBe(306);
+    await expect(rows.count("organisation_connections")).resolves.toBe(0);
+    expect([us.dump("organisation_connections"), eu.dump("organisation_connections")]).toEqual([[], [{ organisationId: "org_ten_kiln" }]]);
+    expect(() => organisationRows("ten_tidewell", stores)).toThrow(/its id/);
+  });
+
+  it("leaves its marks and its old names behind for nobody, and its change log as it was", async () => {
+    for (const id of ["o:t:ten_tidewell", "o:org_ten_tidewell", "o:org_ten_kiln", "lane"]) db.seed("loop_lane", id, { d: {} });
+    const renamed = { organisationId: "org_ten_tidewell", kind: "organisation.renamed", from: "Tidewell", to: "Tidewell Bike Repairs", actor: "u_sam", at: "2026-11-01T00:00:00.000Z" };
+    db.seed("organisation_changes", "a", renamed);
+    db.seed("organisation_changes", "b", { ...renamed, kind: "plan.changed", from: "free", to: "pro" });
+    db.seed("organisation_changes", "c", { ...renamed, organisationId: "org_ten_kiln" });
+    await expect(eraseOrganisationTraces("ten_tidewell", ["org_ten_tidewell", "org_ten_tidewell_x7k2p9"], db)).resolves.toBe(2);
+    expect([...db.cols.get("loop_lane")!.keys()]).toEqual(["o:org_ten_kiln", "lane"]);
+    expect(db.raw("organisation_changes", "a")).toEqual({ organisationId: "org_ten_tidewell", kind: "organisation.renamed", actor: "u_sam", at: "2026-11-01T00:00:00.000Z" });
+    expect(db.raw("organisation_changes", "b")).toMatchObject({ from: "free", to: "pro" });
+    expect(db.raw("organisation_changes", "c")).toMatchObject({ from: "Tidewell" });
+  });
+
+  it("forgets the name of a brand that left it this month, and no other", async () => {
+    const left = (brandId: string) => ({ brandId, region: "us", month: "2026-12", name: brandId });
+    db.seed("organisations", "org_ten_kiln", { name: "Kiln", brandIds: ["ten_kiln"], formerBrands: [left("ten_tidewell"), left("ten_quayside")] });
+    db.seed("organisations", "org_ten_quayside", { name: "Quayside", brandIds: [] });
+    for (const id of ["org_ten_kiln", "org_ten_quayside", "org_ten_nobody"]) await forgetFormerBrand(id, "ten_tidewell", db);
+    expect(db.raw("organisations", "org_ten_kiln")).toEqual({ name: "Kiln", brandIds: ["ten_kiln"], formerBrands: [left("ten_quayside")] });
+    expect(db.raw("organisations", "org_ten_quayside")).toEqual({ name: "Quayside", brandIds: [] });
+    expect(db.raw("organisations", "org_ten_nobody")).toBeUndefined();
+  });
+});
+
+describe("a brand's Work keys", () => {
+  const key = (c: string) => `wk_${c.repeat(20)}`;
+
+  it("go with every token held through them, and another brand's stay", async () => {
+    db.seed("work_keys", key("a"), { brandId: "ten_tidewell", userId: "u_sam" });
+    db.seed("work_keys", key("b"), { brandId: "ten_tidewell", userId: "u_ana" });
+    db.seed("work_keys", key("c"), { brandId: "ten_kiln", userId: "u_sam" });
+    for (const [id, grantId] of [["t1", key("a")], ["t2", key("a")], ["t3", key("c")]] as const) db.seed("oauth_tokens", id, { grantId });
+    await expect(countBrandKeys("ten_tidewell", db)).resolves.toEqual({ keys: 2, tokens: 2 });
+    await expect(eraseBrandKeys("ten_tidewell", db)).resolves.toEqual({ keys: 2, tokens: 2 });
+    await expect(countBrandKeys("ten_tidewell", db)).resolves.toEqual({ keys: 0, tokens: 0 });
+    expect([[...db.cols.get("work_keys")!.keys()], [...db.cols.get("oauth_tokens")!.keys()]]).toEqual([[key("c")], ["t3"]]);
+  });
+
+  it("all go, more than a page of them, and one with a damaged id too", async () => {
+    for (let i = 0; i < 310; i++) db.seed("work_keys", `old_${i}`, { brandId: "ten_tidewell" });
+    await expect(eraseBrandKeys("ten_tidewell", db)).resolves.toEqual({ keys: 310, tokens: 0 });
+    expect(db.cols.get("work_keys")!.size).toBe(0);
+  });
+});
+
 it("nothing but Delete a brand can reach this", () => {
-  const names = /\b(?:wholeBrandRows|brandFolderStore|removeForBrand|eraseBrandHistory)\b/;
+  const names = new RegExp(
+    `\\b(?:${[
+      ...["wholeBrandRows", "brandFolderStore", "removeForBrand", "eraseBrandHistory", "beginBrandDeletion", "removeBrandRecord", "organisationRows"],
+      ...["eraseOrganisationTraces", "forgetFormerBrand", "eraseBrandKeys", "livePagesOf", "rehomeAccount", "brandViewsStore", "runMirrorQuery"],
+      ...["listBrandChats", "deleteAgentSession", "listBrandMemories", "deleteBrandMemory"],
+    ].join("|")})\\b`,
+  );
   const uses = sourceFiles("src").filter((file) => {
     const text = readFileSync(file, "utf8");
     return names.test(text) && names.test(stripComments(text));
   });
-  const itsOwn = ["src/lib/tenant/brandDeletion.ts", "src/lib/tenant/builtPageStore.ts", "src/lib/tenant/index.ts", "src/lib/tenant/ontologyEvents.ts", "src/lib/workspace/assetStore.ts"];
-  expect(uses.filter((file) => !itsOwn.includes(file) && file !== "src/lib/brands/delete.ts")).toEqual([]);
+  // Where each is written, then the two files that use them.
+  expect(uses.sort()).toEqual(
+    [
+      ...["agents/agentRuntime.ts", "agents/memoryBank.ts", "analytics/bigquery.ts", "analytics/brandViews.ts", "auth/brandAccounts.ts"],
+      ...["tenant/brandDeletion.ts", "tenant/builtPageStore.ts", "tenant/index.ts", "tenant/liveAddresses.ts", "tenant/ontologyEvents.ts", "workspace/assetStore.ts"],
+      ...["brands/delete.ts", "brands/deleteSteps.ts"],
+    ]
+      .map((file) => `src/lib/${file}`)
+      .sort(),
+  );
 });

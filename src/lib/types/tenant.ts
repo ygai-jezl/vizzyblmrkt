@@ -934,6 +934,19 @@ export const TenantSchema = z.object({
   refreshShare: z.number().int().min(0).max(3).optional().catch(undefined),
   /** With a fixed clock accepted from the clock readout, a tenth of new live articles keep testing (BLOG_REFRESH_ENABLED). */
   refreshKeepTesting: z.boolean().optional().catch(undefined),
+  /**
+   * Tag the links in what I send (LINK_TAGS_ENABLED, src/lib/linkTags): while `on`, links to the
+   * brand's own pages in its posts, newsletters and journey emails go out with utm tags. Who set it
+   * last (a user id) and when. Unset or damaged reads as off, so nothing is tagged.
+   */
+  linkTags: z
+    .object({
+      on: z.boolean(),
+      by: z.string().max(128).optional(),
+      at: z.string().max(40).optional(),
+    })
+    .optional()
+    .catch(undefined),
   /** The next article autopilot's settings (CREATE_ARTICLE_AUTOPILOT_ENABLED, src/lib/autopilot).
    *  Unset: off. A damaged value reads as off. */
   autopilot: AutopilotSettingsSchema.optional().catch(undefined),

@@ -1,0 +1,308 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it } from "vitest";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { ResultNumber } from "@/lib/types/brandResult";
+import { cameFrom, ITEMS_MAX, type WeekTrace } from "./cameFrom";
+import { countWeek, type WeekCount } from "./count";
+import { BOOKINGS, CLUB, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, seedSignup, WEEK } from "./testing/week";
+import { weekOf } from "./week";
+import { wentOut } from "./wentOut";
+
+// The same made-up studio and week as wentOut.test.ts: here, what came from it all.
+let db: FakeFirestore;
+beforeEach(() => {
+  db = new FakeFirestore();
+  seedKiln(db);
+  seedApp(db);
+});
+const SIGNUPS: ResultNumber = { kind: "signups" };
+const at = "2026-09-01T00:00:00.000Z";
+const pickOf = (number: ResultNumber) => ({ number, name: "n", source: "s", at });
+const counted = (ctx: TenantContext, number: ResultNumber) => countWeek(ctx, { createdAt: at }, pickOf(number), WEEK, { db });
+/** The week as it would be kept: counted, listed and traced, with the count and the parts checked against each other. */
+async function trace(number: ResultNumber, ctx = KILN): Promise<WeekTrace & { count: WeekCount }> {
+  const count = await counted(ctx, number);
+  const t = await cameFrom(ctx, number, count, WEEK, await wentOut(ctx, WEEK, db), db);
+  if (t.traced !== null) expect(t.items.reduce((n, i) => n + (i.came ?? 0), 0) + (t.more?.came ?? 0)).toBe(t.traced);
+  return { ...t, count };
+}
+const rows = (t: WeekTrace) => t.items.map((i) => [i.title, i.came, ...(i.earlier ? ["earlier"] : [])]);
+
+describe("sign-ups", () => {
+  const by = (code: string, over: object = {}) => ({ utm: { source: "linkedin", content: code }, ...over });
+
+  it("counts them by the tag on the link they came by, and says none yet only of a post that carried one", async () => {
+    seedPost(db, "A team day in clay");
+    seedPost(db, "Glaze week", { publishedRef: { platform: "linkedin", publishedAt: "2026-11-13T09:01:00.000Z" } });
+    seedPost(db, "No link in it", { linkTag: undefined, publishedRef: { platform: "x", publishedAt: "2026-11-14T09:01:00.000Z" } });
+    seedNewsletter(db, "Valentine's at the wheel");
+    seedSignup(db, "s1", by(codeFor.post("A team day in clay")));
+    seedSignup(db, "s2", by(` ${codeFor.post("A team day in clay")} `));
+    seedSignup(db, "s3");
+    seedSignup(db, "s4", { utm: { source: "linkedin", campaign: "somebody-elses-tag", content: "blue-button" } });
+    const t = await trace(SIGNUPS);
+    // In the order they went out. A newsletter's readers have already joined, so none says nothing.
+    expect(rows(t)).toEqual([["Valentine's at the wheel", null], ["A team day in clay", 2], ["Glaze week", 0], ["No link in it", null]]);
+    expect([t.count, t.traced, t.more, t.capped]).toEqual([{ state: "counted", value: 4 }, 2, null, false]);
+  });
+
+  it("counts one a newsletter, a broadcast or a journey's email did bring", async () => {
+    seedNewsletter(db, "Valentine's at the wheel");
+    seedNewsletter(db, "Doors at ten", { audienceMode: "launch", sentAt: "2026-11-11T09:00:00.000Z" });
+    seedLaunch(db, "cmp_studio", "Studio opening");
+    db.seed("journeys", "journey_cmp_studio", { tenantId: "ten_kiln", campaignId: "cmp_studio", status: "active", graph: { nodes: [{ id: "e1", type: "email", data: { subject: "You're in" } }], edges: [] } });
+    seedEmail(db, "journey_cmp_studio", "s0");
+    seedSignup(db, "s1", by(codeFor.newsletter("Valentine's at the wheel")));
+    seedSignup(db, "s2", by(codeFor.newsletter("Doors at ten")));
+    seedSignup(db, "s3", by(codeFor.email("journey_cmp_studio", "e1")));
+    expect(rows(await trace(SIGNUPS))).toEqual([["Valentine's at the wheel", 1], ["Doors at ten", 1], ["Welcome & nurture · Studio opening", 1]]);
+  });
+
+  it("goes by the article somebody signed up on or came straight from, whenever it went up, unless a tag brought them", async () => {
+    const page = "https://harbourkiln.example/what-to-wear";
+    seedArticle(db, "What to wear", page, "2026-11-03");
+    seedArticle(db, "New, and nothing yet", "https://harbourkiln.example/new");
+    seedPost(db, "A team day in clay");
+    seedSignup(db, "on it", { pageUrl: `${page}/` });
+    seedSignup(db, "from it", { referrerUrl: "https://www.harbourkiln.example/what-to-wear?utm_source=x.com#prices" });
+    seedSignup(db, "from it to the form", { pageUrl: "https://harbourkiln.example/join", referrerUrl: page });
+    seedSignup(db, "a post sent them to it", { ...by(codeFor.post("A team day in clay")), pageUrl: page });
+    seedSignup(db, "another page", { pageUrl: "https://harbourkiln.example/what-to-wear-in-winter" });
+    seedSignup(db, "only the site", { referrerUrl: "https://harbourkiln.example/" });
+    seedSignup(db, "not an address", { referrerUrl: "about:blank" });
+    seedSignup(db, "somebody else's page", { referrerUrl: "https://other.example/what-to-wear" });
+    const t = await trace(SIGNUPS);
+    // Nobody can say none came from an article: people can leave it for a page on another site.
+    expect(rows(t)).toEqual([["New, and nothing yet", null], ["A team day in clay", 1], ["What to wear", 3, "earlier"]]);
+    expect([t.count, t.traced]).toEqual([{ state: "counted", value: 8 }, 4]);
+  });
+
+  it("lists what went out before and still brought somebody, the most first, and never what brought nobody", async () => {
+    const before = "2026-10-20T09:00:00.000Z";
+    seedPost(db, "Old and quiet", {}, before);
+    seedPost(db, "Old post", {}, before);
+    seedNewsletter(db, "Old newsletter", { sentAt: before });
+    seedJourney(db, "lcj_first", "First class", undefined, { draft: { graph: { nodes: [{ id: "e1", type: "email", data: {} }], edges: [] }, pools: [] } });
+    seedPost(db, "This week's");
+    seedSignup(db, "s1", by(codeFor.post("Old post")));
+    for (const id of ["s2", "s3"]) seedSignup(db, id, by(codeFor.newsletter("Old newsletter")));
+    seedSignup(db, "s4", by(codeFor.email("lcj_first", "e1")));
+    expect(rows(await trace(SIGNUPS))).toEqual([["This week's", 0], ["Old newsletter", 2, "earlier"], ["First class", 1, "earlier"], ["Old post", 1, "earlier"]]);
+  });
+
+  it("never calls the week's own earlier, by whichever clock its day is told", async () => {
+    // New York's Monday begins at five in the morning in London, and this article only says its day.
+    const week = weekOf("2026-W46", "America/New_York");
+    seedArticle(db, "Monday's", "https://harbourkiln.example/monday", "2026-11-09");
+    const t = await cameFrom(KILN, SIGNUPS, { state: "counted", value: 0 }, week, await wentOut(KILN, week, db), db);
+    expect(rows(t)).toEqual([["Monday's", null]]);
+  });
+
+  it("can't trace a tag that names nothing here: deleted, typed, or another brand's", async () => {
+    seedPost(db, "Theirs", { tenantId: "ten_other" });
+    seedSignup(db, "s1", by(codeFor.post("Theirs")));
+    seedSignup(db, "s2", by("yg-00000000"));
+    const t = await trace(SIGNUPS);
+    expect([t.items, t.traced, t.count]).toEqual([[], 0, { state: "counted", value: 2 }]);
+  });
+
+  it("never looks at a sign-up since removed, one from another week, or another brand's", async () => {
+    seedPost(db, "A team day in clay");
+    const code = codeFor.post("A team day in clay");
+    seedSignup(db, "removed", by(code, { status: "deleted" }));
+    seedSignup(db, "the week before", by(code, { createdAt: "2026-11-08T23:59:59.999Z" }));
+    seedSignup(db, "the week after", by(code, { createdAt: WEEK.end }));
+    seedSignup(db, "theirs", by(code, { tenantId: "ten_other" }));
+    seedSignup(db, "ours, not confirmed yet", by(code, { status: "unverified", createdAt: WEEK.start }));
+    const t = await trace(SIGNUPS);
+    expect([rows(t), t.count]).toEqual([[["A team day in clay", 1]], { state: "counted", value: 1 }]);
+    // Their sign-up came by our tag on a site we share: it isn't ours to count, and names nothing of theirs.
+    expect((await trace(SIGNUPS, OTHER)).traced).toBe(0);
+  });
+
+  it("starts over when somebody is removed while it is being counted", async () => {
+    seedPost(db, "A team day in clay");
+    seedSignup(db, "s1", by(codeFor.post("A team day in clay")));
+    const out = await wentOut(KILN, WEEK, db);
+    await expect(cameFrom(KILN, SIGNUPS, { state: "counted", value: 0 }, WEEK, out, db)).rejects.toThrow("changed");
+  });
+});
+
+describe("an app's own event", () => {
+  const NUMBER = BOOKINGS.number;
+  beforeEach(() => {
+    seedJourney(db, "lcj_first", "First class");
+    seedJourney(db, "lcj_back", "Come back soon");
+    seedEmail(db, "lcj_first", "u0", { connectionId: CLUB });
+  });
+
+  it("counts somebody who clicked in an email and then did it within a day, for the last email they clicked in", async () => {
+    seedClick(db, "lcj_first", "u1", "2026-11-13T09:00:00.000Z");
+    seedBooking(db, "b1", "u1");
+    seedClick(db, "lcj_first", "u2", "2026-11-13T09:00:00.000Z");
+    seedClick(db, "lcj_back", "u2", "2026-11-13T11:00:00.000Z");
+    seedBooking(db, "b2", "u2");
+    seedBooking(db, "b3", "u3");
+    const t = await trace(NUMBER);
+    expect(rows(t)).toEqual([["First class", 1], ["Come back soon", 1, "earlier"]]);
+    expect([t.count, t.traced]).toEqual([{ state: "counted", value: 3 }, 2]);
+  });
+
+  it("needs the click first, and no more than a day before", async () => {
+    const noon = Date.parse("2026-11-13T12:00:00.000Z");
+    const cases: Array<[string, number, number]> = [["a day", -86_400_000, 1], ["longer", -86_400_001, 0], ["the same moment", 0, 1], ["after", 1, 0]];
+    for (const [name, gap] of cases) {
+      seedClick(db, "lcj_first", name, new Date(noon + gap).toISOString());
+      seedBooking(db, name, name);
+    }
+    expect((await trace(NUMBER)).traced).toBe(cases.reduce((n, [, , came]) => n + came, 0));
+  });
+
+  it("counts one person once, however often they did it, and by whichever record of them there is", async () => {
+    const personId = "ct_nia";
+    seedClick(db, "lcj_first", "u1", "2026-11-13T09:00:00.000Z");
+    for (const id of ["b1", "b2", "b3"]) seedBooking(db, id, "u1");
+    // The same person in People: clicked as a sign-up, did it as a user of the app, on two accounts.
+    seedEmail(db, "lcj_back", "sgn_nia", { type: "click", personId, createdAt: "2026-11-13T10:00:00.000Z" });
+    seedBooking(db, "b4", "u4", undefined, { personId });
+    seedBooking(db, "b5", "u5", undefined, { personId });
+    const t = await trace(NUMBER);
+    expect(rows(t)).toEqual([["First class", 1], ["Come back soon", 1, "earlier"]]);
+    expect([t.count, t.traced]).toEqual([{ state: "counted", value: 5 }, 2]);
+  });
+
+  it("never counts a click by itself, or somebody else's", async () => {
+    seedClick(db, "lcj_first", "u1", "2026-11-13T09:00:00.000Z");
+    seedClick(db, "lcj_first", "u2", "2026-11-13T09:00:00.000Z", { connectionId: "pcn_other" });
+    seedClick(db, "lcj_first", "u2", "2026-11-13T09:30:00.000Z", { recipientKind: "signup", connectionId: undefined });
+    seedClick(db, "lcj_first", "u2", "2026-11-13T09:45:00.000Z", { tenantId: "ten_other" });
+    seedClick(db, "lcj_first", "u2", "2026-11-13T10:00:00.000Z", { type: "open" });
+    seedBooking(db, "b2", "u2");
+    const t = await trace(NUMBER);
+    expect([rows(t), t.traced, t.count]).toEqual([[["First class", 0]], 0, { state: "counted", value: 1 }]);
+  });
+
+  it("leaves out a click in an investor update or a test copy's email", async () => {
+    seedApp(db, "pcn_staging", { environment: "staging" });
+    const personId = "ct_nia";
+    seedEmail(db, "raise_update_cmp_investors", "sgn_nia", { type: "click", personId, createdAt: "2026-11-13T10:00:00.000Z" });
+    seedClick(db, "lcj_first", "their staging account", "2026-11-13T10:00:00.000Z", { connectionId: "pcn_staging", personId });
+    seedBooking(db, "b1", "u1", undefined, { personId });
+    expect((await trace(NUMBER)).traced).toBe(0);
+  });
+
+  it("goes by when it happened, as the app says, when the app told us later", async () => {
+    // Clicked at nine, booked at ten, and sent over in a batch two days on.
+    seedClick(db, "lcj_first", "u1", "2026-11-11T09:00:00.000Z");
+    seedBooking(db, "b1", "u1", "2026-11-13T12:00:00.000Z", { timestamp: "2026-11-11T10:00:00.000Z" });
+    // An app whose clock runs ahead, or says nothing readable: when it told us.
+    seedClick(db, "lcj_first", "u2", "2026-11-13T11:00:00.000Z");
+    seedBooking(db, "b2", "u2", "2026-11-13T12:00:00.000Z", { timestamp: "2027-11-13T12:00:00.000Z" });
+    seedClick(db, "lcj_first", "u3", "2026-11-13T11:00:00.000Z");
+    seedBooking(db, "b3", "u3", "2026-11-13T12:00:00.000Z", { timestamp: "yesterday" });
+    expect(rows(await trace(NUMBER))).toEqual([["First class", 3]]);
+  });
+
+  it("finds a click from the day before the week, and one YouGrow heard of after it", async () => {
+    seedClick(db, "lcj_first", "u1", "2026-11-08T20:00:00.000Z");
+    seedBooking(db, "b1", "u1", WEEK.start);
+    seedClick(db, "lcj_first", "u2", "2026-11-15T23:00:00.000Z", { createdAt: "2026-11-16T04:00:00.000Z", ts: "2026-11-15T23:00:00.000Z" });
+    seedBooking(db, "b2", "u2", "2026-11-15T23:30:00.000Z");
+    expect((await trace(NUMBER)).traced).toBe(2);
+  });
+
+  it("gives posts, newsletters and articles no count: the app can't see where somebody came from", async () => {
+    // Out on the Saturday, after the journey's last email: journeys still come last, as they run all week.
+    seedPost(db, "A team day in clay", {}, "2026-11-14T09:01:00.000Z");
+    seedNewsletter(db, "Valentine's at the wheel");
+    seedArticle(db, "What to wear", "https://harbourkiln.example/what-to-wear");
+    seedClick(db, "lcj_first", "u1", "2026-11-13T09:00:00.000Z");
+    expect(rows(await trace(NUMBER))).toEqual([["Valentine's at the wheel", null], ["What to wear", null], ["A team day in clay", null], ["First class", 0]]);
+  });
+
+  it("says none of a journey only while opens or clicks reach YouGrow at all", async () => {
+    expect(rows(await trace(NUMBER))).toEqual([["First class", null]]);
+    seedEmail(db, "lcj_first", "long ago", { type: "open", createdAt: "2026-10-02T09:00:00.000Z" });
+    expect(rows(await trace(NUMBER))).toEqual([["First class", 0]]);
+  });
+});
+
+describe("a week with no count to trace", () => {
+  it.each<[string, ResultNumber, WeekCount]>([
+    ["payments", { kind: "payments", connectionId: "dcn_1" }, { state: "counted", value: 1240.5, currency: "GBP" }],
+    ["a tool that couldn't be read", BOOKINGS.number, { state: "missing", missing: { tool: "Kiln Club", why: "gone", since: null, href: "/admin/products" } }],
+    ["a brand that began later", SIGNUPS, { state: "before" }],
+  ])("still lists what went out, with no counts and nothing said to be traced: %s", async (_, number, count) => {
+    seedPost(db, "A team day in clay");
+    seedSignup(db, "s1", { utm: { content: codeFor.post("A team day in clay") } });
+    const t = await cameFrom(KILN, number, count, WEEK, await wentOut(KILN, WEEK, db), db);
+    expect([rows(t), t.traced, t.more]).toEqual([[["A team day in clay", null]], null, null]);
+  });
+});
+
+it("keeps what brought somebody and then the newest when there's too much to list, and says how much more", async () => {
+  // 40 posts, one every hour from the Tuesday; the first two and the third last brought people.
+  const names = Array.from({ length: 40 }, (_, i) => `p${String(i).padStart(2, "0")}`);
+  names.forEach((id, i) => seedPost(db, id, {}, new Date(Date.parse("2026-11-10T09:00:00.000Z") + i * 3_600_000).toISOString()));
+  for (const [i, id] of ["p00", "p00", "p01", "p37"].entries()) seedSignup(db, `s${i}`, { utm: { content: codeFor.post(id) } });
+  const t = await trace(SIGNUPS);
+  expect(t.items.map((i) => i.id)).toEqual(["p00", "p01", ...names.slice(-(ITEMS_MAX - 2))]);
+  expect([t.more, t.traced]).toEqual([{ things: 10, came: 0 }, 4]);
+  // With more that brought somebody than there is room for, what they brought is still counted.
+  names.forEach((id) => seedSignup(db, `more_${id}`, { utm: { content: codeFor.post(id) } }));
+  const full = await trace(SIGNUPS);
+  expect([full.items.length, full.more, full.traced]).toEqual([ITEMS_MAX, { things: 10, came: 10 }, 44]);
+});
+
+it("always adds up, whatever a week held", async () => {
+  // The same made-up weeks every time.
+  let seed = 7;
+  const roll = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let round = 0; round < 25; round++) {
+    db = new FakeFirestore();
+    seedKiln(db);
+    seedApp(db);
+    seedJourney(db, "lcj_first", "First class");
+    const pages = ["https://harbourkiln.example/a", "https://harbourkiln.example/b"];
+    pages.forEach((url, i) => seedArticle(db, `article ${i}`, url, roll(2) ? "2026-11-11" : "2026-10-01"));
+    for (let i = 0; i < 4; i++) seedPost(db, `post ${i}`, {}, roll(2) ? undefined : "2026-10-20T09:00:00.000Z");
+    const codes = [...Array.from({ length: 4 }, (_, i) => codeFor.post(`post ${i}`)), "yg-00000000", "other", ""];
+    for (let i = 0; i < 30; i++) seedSignup(db, `s${i}`, { status: roll(5) ? "verified_active" : "deleted", utm: { content: codes[roll(codes.length)] }, pageUrl: roll(3) ? null : pages[roll(2)], referrerUrl: roll(3) ? null : pages[roll(2)] });
+    for (let i = 0; i < 12; i++) seedClick(db, "lcj_first", `u${roll(6)}`, new Date(Date.parse("2026-11-12T12:00:00.000Z") + roll(48) * 3_600_000).toISOString());
+    for (let i = 0; i < 12; i++) seedBooking(db, `b${i}`, `u${roll(6)}`);
+    for (const number of [SIGNUPS, BOOKINGS.number]) {
+      const t = await trace(number);
+      const value = t.count.state === "counted" ? t.count.value : NaN;
+      expect(t.traced).toBeGreaterThanOrEqual(0);
+      expect(t.traced).toBeLessThanOrEqual(value);
+    }
+  }
+});
+
+it.each<[string, ResultNumber]>([["signups", SIGNUPS], ["broadcasts", SIGNUPS], ["lifecycle_versions", SIGNUPS], ["product_events", BOOKINGS.number], ["email_events", BOOKINGS.number], ["lifecycle_journeys", BOOKINGS.number]])("throws when %s can't be read, so nothing is kept as untraced that wasn't looked at", async (collection, number) => {
+  seedJourney(db, "lcj_first", "First class");
+  seedSignup(db, "s1", { utm: { content: "yg-00000000" } });
+  seedClick(db, "lcj_first", "u1", "2026-11-13T09:00:00.000Z");
+  seedBooking(db, "b1", "u1");
+  const [count, out] = [await counted(KILN, number), await wentOut(KILN, WEEK, db)];
+  await expect(cameFrom(KILN, number, count, WEEK, out, db)).resolves.toBeTruthy();
+  await expect(cameFrom(KILN, number, count, WEEK, out, failingFirestore(db, { collections: [collection] }))).rejects.toThrow(collection);
+});
+
+it("asks only what the indexes here can answer", async () => {
+  const out = await wentOut(KILN, WEEK, db);
+  const shape = async (number: ResultNumber) => {
+    const ops: string[] = [];
+    await cameFrom(KILN, number, { state: "counted", value: 9 }, WEEK, out, shapeRecordingFirestore(db, ops));
+    return ops.filter((o) => o.startsWith("where")).map((o) => o.slice(6));
+  };
+  expect(await shape(SIGNUPS)).toEqual(["tenantId ==", "createdAt >=", "createdAt <"]);
+  expect((await shape(BOOKINGS.number)).sort()).toEqual(["tenantId ==", "connectionId ==", "event ==", "receivedAt >=", "receivedAt <", "tenantId ==", "type ==", "createdAt >=", "createdAt <", "tenantId ==", "type in"].sort());
+  const { indexes } = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as { indexes: Array<{ collectionGroup: string; fields: Array<{ fieldPath: string; order?: string }> }> };
+  const has = (collection: string, ...fields: string[]) => indexes.some((i) => i.collectionGroup === collection && i.fields.map((f) => `${f.fieldPath} ${f.order}`).join() === fields.map((f) => `${f} ASCENDING`).join());
+  expect([has("signups", "tenantId", "createdAt"), has("product_events", "tenantId", "connectionId", "event", "receivedAt"), has("email_events", "tenantId", "type", "createdAt")]).toEqual([true, true, true]);
+});

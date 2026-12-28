@@ -192,15 +192,26 @@ export async function processPersonRepointJob(
     const left = new Set<ContactPersonId>();
     for (const from of froms) {
       try {
-        // Their place in the data room first, whatever any switch says: a failure then stops here with
-        // their old record still there, so a product user's erase before the next try still finds it.
-        const roomSettled = await moveRoomFrom(from, to);
+        // Their product's consent first (piece F): its entry and one-click stops, whatever any switch
+        // says, since the next step may make a sync that lets the old record go.
+        const consents = () => moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
+        await consents();
+        // Their place in the data room next, whatever any switch says: a failure stops here with their
+        // old record still there, so a product user's erase before the next try still finds it. On the
+        // last try the rest moves without it.
+        let roomSettled = true;
+        try {
+          roomSettled = await moveRoomFrom(from, to);
+        } catch (err) {
+          if (valueTriesOf(job.payload) + 1 < MAX_VALUE_TRIES) throw err;
+          console.warn(`[ontology] move_room_left_behind tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`);
+        }
         // Then their list entries, whatever LISTS_ENABLED says: a record the values step leaves empty may go.
         await moveListEntries(ctx, { from, to, nowIso: at }, { db });
         // And the messages the team recorded to them (person_messages), on the same terms.
         const messages = await movePersonMessages(ctx, { from, to }, { db });
-        // Their product's consent too (piece F): its entry and one-click stops, whatever any switch says.
-        await moveProductConsents(ctx, { from, to, connectionId: productConnectionId, nowIso: at }, { db });
+        // Their consent once more, for a new record that step made.
+        await consents();
         if (!(await moveFieldValuesFrom(from, to, at, messages)) || !roomSettled) left.add(from);
       } catch (err) {
         left.add(from);

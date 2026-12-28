@@ -520,6 +520,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   // transaction, its history re-filed after. One join per profile (the card was read that way).
   const seen = new Set<string>();
   const followed = new Map<string, string>();
+  const roomsLeft: Array<() => Promise<unknown>> = [];
   for (const f of folds) {
     const profile = linkedinProfile(f.linkedin);
     if (!profile || seen.has(profile.handle)) continue;
@@ -552,10 +553,10 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         console.warn(`[paste] messages didn't follow a join tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`),
       );
       // Their data room link keeps opening, and Ask the room, their questions and what they opened go
-      // with it, whatever any switch says; if the person was erased meanwhile, they go too. A second
-      // failure stops the add with the card open: nothing else would find what is left under the old
-      // id, and a press again takes it along.
-      await twice(() => movePersonRoom(ctx, { from: liId, to: f.personId, eraseIfNobody: true }, { db: deps.db }));
+      // with it, whatever any switch says; if the person was erased meanwhile, they go too. One that
+      // fails twice is tried once more after the rest of the add.
+      const room = () => movePersonRoom(ctx, { from: liId, to: f.personId, eraseIfNobody: true }, { db: deps.db });
+      await twice(room).catch(() => roomsLeft.push(room));
       await followInPastedLists(ctx, liId, f.personId, { db: deps.db }).catch(() => 0);
       await refileHistory(ctx, liId, f.personId, deps.db);
     }
@@ -594,6 +595,9 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       // Put right by the next count.
     }
   });
+  // Still failing: the add stops here with everything else done and the card open. Nothing else would
+  // find what is left under the id they had, and a press again takes it along.
+  for (const room of roomsLeft) await room();
   const keep: KeepAddCounts = {
     fieldsMade,
     optionsAdded,

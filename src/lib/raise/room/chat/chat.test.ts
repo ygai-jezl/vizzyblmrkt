@@ -292,6 +292,15 @@ describe("one question", () => {
     expect(await questions()).toEqual([]);
   });
 
+  it("keeps nothing for someone no longer in People, even while the room still names their link", async () => {
+    const going = vi.fn(async () => {
+      await forTenant(ACME, db).contacts.delete(jo);
+      return answer([], false);
+    });
+    await go("How many clinics use Acme?", {}, { generate: going });
+    expect(db.dump("room_questions")).toEqual([]);
+  });
+
   it("keeps a question under the id they have now when their email comes while the model answers", async () => {
     const now = await w.add({ email: "jo.new@meadow.example.test", first: "Jo", last: "Example", stage: "contacted", firm: "Meadow Seed Fund" });
     const joining = vi.fn(async () => {

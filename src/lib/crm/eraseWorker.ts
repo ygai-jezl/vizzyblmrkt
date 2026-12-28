@@ -179,9 +179,10 @@ export async function processContactEraseJob(
   //    a fresh contact with new consent). A person who only used products may
   //    already be gone: erasing their last product user removed the record.
   if (await repo.contacts.getById(contactId)) await repo.contacts.delete(contactId);
-  // Once more by their id, for rows written while the job ran: messages and history here, and at
-  // step 6b their place in the data room, for a move to their id that ended after step 4b, or a
-  // Papermark check that read the contact before it went and wrote after it.
+  // Once more by their id, for rows written while the job ran: list entries, messages and history
+  // here, and at step 6b their place in the data room, for a move to their id that ended after step
+  // 4b, or a Papermark check that read the contact before it went and wrote after it.
+  listEntries += await eraseListEntries(ctx, { personId: contactId }, { db });
   personMessages += await eraseMessages(ctx, contactId, { db });
   const late = await eraseHistory(ctx, { personId: contactId }, { db });
   history.events += late.events;

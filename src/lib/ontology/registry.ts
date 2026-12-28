@@ -1192,7 +1192,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "person_move",
     name: "Person move",
     description:
-      "A product user who moved to another person: merged when one known only by their own record gave an address, repointed when their address changed or went. Their rows follow, moved by the person_repoint job, and so do the team's field values on a record the move left behind (the new record's own values win) and what the data room keeps by their id: their private link, their questions, Ask the room switched off for them and the Papermark items they opened. Ids only.",
+      "A product user who moved to another person: merged when one known only by their own record gave an address, repointed when their address changed or went. Their rows follow, moved by the person_repoint job, and so do the team's field values on a record the move left behind (the new record's own values win) and what the data room keeps by their id: their private link, their questions, Ask the room switched off for them and the Papermark items they opened (until the next check asks Papermark again). Ids only.",
     place: "customers",
     status: "built",
     madeBy: [],

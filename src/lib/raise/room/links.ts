@@ -148,11 +148,21 @@ export async function makeRoomLink(ctx: TenantContext, personId: string, opts: {
     return { ok: true, link: current };
   }
   const link: RoomLink = { token: newRoomToken(), at, ...(ctx.userId ? { by: ctx.userId } : {}) };
-  const changed = await changeLinks(ctx, (links) => ({ ...without(links, personId, current?.token), [personId]: link }), at, deps.db);
+  // A new link goes to whoever has the one it replaces: their id may change as it is made (./follow.ts).
+  let holder = personId;
+  const changed = await changeLinks(
+    ctx,
+    (links) => {
+      holder = (current && Object.keys(links).find((id) => links[id]!.token === current.token)) ?? personId;
+      return { ...without(links, personId, current?.token), [holder]: link };
+    },
+    at,
+    deps.db,
+  );
   if (!changed.ok) return changed;
   // The old address already stopped (the room no longer names it); its row goes for tidiness.
   if (current) await deleteRoomLink(roomTokenHash(current.token), ctx.tenantId, controlOf(deps)).catch((err: unknown) => warn("old row delete", ctx, err));
-  await ensureRoutingRow(ctx, personId, link, deps);
+  await ensureRoutingRow(ctx, holder, link, deps);
   return { ok: true, link };
 }
 

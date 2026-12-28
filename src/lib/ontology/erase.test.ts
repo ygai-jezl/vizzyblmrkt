@@ -178,6 +178,26 @@ describe("forgetGonePersonHistory", () => {
     expect(db.dump("room_questions").map((q) => `${q.tenantId}:${q.personId === gone ? "gone" : "kept"}`).sort()).toEqual([`${TENANT_ID}:kept`, "ten_other:gone"].sort());
   });
 
+  it("tries their data room link once more when it fails, since a retry can't find someone left behind", async () => {
+    const db = new FakeFirestore();
+    const gone = person("gone@customer.test");
+    const made = await makeRoomLink(ctx, gone, { fresh: false }, { db });
+    if (!made.ok) throw new Error(made.error);
+    const real = db.collection.bind(db);
+    let failed = false;
+    db.collection = ((name: string) => {
+      if (name === "room_links" && !failed) {
+        failed = true;
+        throw new Error("UNAVAILABLE");
+      }
+      return real(name);
+    }) as typeof db.collection;
+    await forgetGonePersonHistory(ctx, "gone@customer.test", { db });
+    expect(failed).toBe(true);
+    expect(db.dump("room_links")).toEqual([]);
+    expect(await readRoomLinks(ctx, db)).toEqual({});
+  });
+
   it("runs every step when one throws, then throws the first error: the room's checks after a history step fails, the history after the list entries fail", async () => {
     const LINK = "https://papermark.com/view/lnk_deck";
     const seeded = async () => {

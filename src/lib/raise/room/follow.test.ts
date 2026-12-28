@@ -176,6 +176,18 @@ describe("movePersonRoom", () => {
     expect(everything()).not.toContain(from);
   });
 
+  it("takes any other routing row still under the id they had, and nobody else's", async () => {
+    await link(ACME, from);
+    await joined();
+    const row = (n: string, tenantId: string, personId: string) => control.seed("room_links", n.repeat(64), { tenantId, region: "us", personId, createdAt: "x" });
+    row("a", "ten_acme", from);
+    row("b", "ten_other", from);
+    row("c", "ten_acme", to);
+    await movePersonRoom(ACME, { from, to }, deps());
+    expect(control.raw("room_links", "a".repeat(64))).toBeUndefined();
+    expect(control.dump("room_links")).toHaveLength(3);
+  });
+
   it("is never undone by a panel that read the room before it", async () => {
     const token = await link(ACME, from);
     const stale = (await readRoomLinks(ACME, db))[from]!;
@@ -195,10 +207,15 @@ describe("movePersonRoom", () => {
       return real(fn);
     });
     if (op === "off") expect(await switchOffRoomLink(ACME, from, deps())).toEqual({ ok: true, had: true });
-    else await makeRoomLink(ACME, from, { fresh: true }, deps());
+    else {
+      const made = await makeRoomLink(ACME, from, { fresh: true }, deps());
+      // The new one is theirs, under the id they have now.
+      expect(await opens(made.ok ? made.link.token : "")).toBe(true);
+    }
     spy.mockRestore();
     expect(await opens(token)).toBe(false);
-    expect(JSON.stringify(room())).not.toContain(token);
+    expect(everything()).not.toContain(token);
+    expect(everything()).not.toContain(from);
   });
 
   it("moves in a room that doesn't read, so an erase finds them, and changes nothing else in it", () => {

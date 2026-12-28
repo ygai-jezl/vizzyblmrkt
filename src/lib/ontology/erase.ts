@@ -76,14 +76,17 @@ export async function forgetGonePersonHistory(
     async () => {
       erased = await eraseHistory(ctx, { personId }, { db: opts.db });
     },
-    // Their data room link, then their Ask the room questions and their place on its off list, whatever any switch says.
+    // Their data room link, then their Ask the room questions and their place on its off list, whatever
+    // any switch says. Each once more if it fails: a retry of the erase can't find someone left behind.
     async () => {
       const { eraseRoomLinks } = await import("@/lib/raise/room/links");
-      await eraseRoomLinks(ctx, personId, { db: opts.db });
+      const step = () => eraseRoomLinks(ctx, personId, { db: opts.db });
+      await step().catch(step);
     },
     async () => {
       const { eraseRoomChatPerson } = await import("@/lib/raise/room/chat/store");
-      await eraseRoomChatPerson(ctx, personId, { db: opts.db });
+      const step = () => eraseRoomChatPerson(ctx, personId, { db: opts.db });
+      await step().catch(step);
     },
     // Their id off each data room item's Papermark check (RAISE_ROOM_VIEWS_ENABLED), whatever any switch says.
     async () => {

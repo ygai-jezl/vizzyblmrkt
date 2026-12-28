@@ -740,20 +740,57 @@ describe("processPersonRepointJob and an investor's data room link", () => {
     expect(await readRoomLinks(ctx, db)).toEqual({ [NEW]: link });
   });
 
-  it("keeps the old record while it can't move, so erasing the product user before the next try leaves nothing", async () => {
-    const { eraseProductUser } = await import("@/lib/connect/erase");
-    const { db } = await setUp({ memberOf: [], fields: {} });
+  /** The routing table can't be reached until the returned function is called. */
+  const outage = (db: FakeFirestore) => {
     const real = db.collection.bind(db);
     const spy = vi.spyOn(db, "collection").mockImplementation((name: string) => {
       if (name === "room_links") throw new Error("UNAVAILABLE");
       return real(name);
     });
+    return () => spy.mockRestore();
+  };
+  const message = { tenantId: "ten_demo", personId: FORMER, direction: "out", channel: "email", subject: "", body: "", privacyLine: null, offered: null, drafted: false, edited: null, docId: null, n: null, source: "i_sent_it", at: AT, by: "uid_1" };
+
+  it("keeps the old record while it can't move, so erasing the product user before the next try leaves nothing", async () => {
+    const { eraseProductUser } = await import("@/lib/connect/erase");
+    const { db } = await setUp({ memberOf: [], fields: {} });
+    // Its messages moving would let the old record go.
+    db.seed("person_messages", "pm_1", message);
+    const over = outage(db);
     expect(await run(db)).toBe("again");
-    spy.mockRestore();
+    over();
     expect(db.raw("contacts", FORMER)).toBeTruthy();
     await eraseProductUser(ctx, "pcn_1", "pu_1", db, T);
-    const left = JSON.stringify([db.dump("raise_docs"), db.dump("room_links"), db.dump("contacts")]);
+    const left = JSON.stringify([db.dump("raise_docs"), db.dump("room_links"), db.dump("contacts"), db.dump("person_messages")]);
     for (const id of [FORMER, NEW]) expect(left).not.toContain(id);
+  });
+
+  it("moves the rest without it on the last try, so nothing else is given up", async () => {
+    const { db } = await setUp({ memberOf: [], fields: {} });
+    db.seed("person_messages", "pm_1", message);
+    const over = outage(db);
+    for (let i = 1; i < MAX_VALUE_TRIES; i += 1) {
+      expect(await run(db)).toBe("again");
+      expect(db.dump("person_messages").map((m) => m.personId)).toEqual([FORMER]);
+    }
+    expect(await run(db)).toBe("drop");
+    over();
+    expect(db.dump("person_messages").map((m) => m.personId)).toEqual([NEW]);
+  });
+
+  it.each([
+    ["owes its sync", owing, true],
+    ["moves to a record not made yet", { memberOf: [] }, false],
+  ])("takes the product's consent along when the old record %s", async (_how, record, newExists) => {
+    vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", "true");
+    vi.stubEnv("CONSENT_RECORD_ENABLED", "true");
+    const { db } = await setUp(record, newExists);
+    await recordConsent(ctx, { personId: FORMER, purpose: "product_email", scope: "product:pcn_1", state: "granted", basis: "consent", how: "your_app", source: "your_app", at: AT, refs: { connectionId: "pcn_1" }, productUserId: "pu_1" }, { db });
+    await recordConsent(ctx, { personId: FORMER, stop: "topic:tips", how: "unsubscribed_topic", source: "one_click", at: AT, refs: { connectionId: "pcn_1" }, productUserId: "pu_1" }, { db });
+    expect(await run(db)).toBe("drop");
+    const moved = readRecord((db.raw("contacts", NEW) as { consents?: unknown }).consents);
+    expect(moved.entries).toEqual([expect.objectContaining({ scope: "product:pcn_1", state: "granted" })]);
+    expect(moved.stops).toEqual([expect.objectContaining({ stop: "topic:tips" })]);
   });
 
   it("erasing the person before their move has run takes the record it left behind, and its link", async () => {

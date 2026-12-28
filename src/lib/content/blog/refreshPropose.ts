@@ -24,7 +24,7 @@ import { saveVersion } from "./versions";
 import { settledTheirPoints } from "./theirNewPoints";
 import { settledNewerSource } from "./newerSourceReason";
 import { recordDecision } from "./refreshRecords";
-import { figureProposals, swapsOf } from "./refreshOwnFigures";
+import { figureProposals, staleFigureChanges, swapsOf } from "./refreshOwnFigures";
 import { keepArticleFigures } from "@/lib/brandFigures/articles";
 import { statedAfter, stillStated, withStated, withSwaps } from "@/lib/brandFigures/stated";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
@@ -278,7 +278,8 @@ export function readCandidates(raw: string | null): Candidate[] {
 /**
  * The review's last step: code's own changes, then the model's, checked, within the growth cap.
  * A figure's come before a link's, so a link in a sentence whose number changes is still found.
- * Finding nothing worth changing counts as a check: the clock starts again and Updated stays.
+ * Finding nothing worth changing counts as a check: the clock starts again and Updated stays. A
+ * figure a person has to change is something found, so the review waits for them.
  */
 export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, deadlineMs }, deps) => {
   const body = node.body;
@@ -316,8 +317,9 @@ export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, dead
       proposals.push(p);
     }
   }
-  if (!proposals.length) await checkedByReview(ctx, review, deps);
-  return { proposals, finish: proposals.length ? "ready" : "nothing" } satisfies StepResult;
+  const found = proposals.length > 0 || Boolean(review.byHand?.length);
+  if (!found) await checkedByReview(ctx, review, deps);
+  return { proposals, finish: found ? "ready" : "nothing" } satisfies StepResult;
 };
 
 // ---- Apply and dismiss -----------------------------------------------------------------------
@@ -416,7 +418,9 @@ export async function applyReview(
   if (node.distributionStatus || node.scheduledAt) return { ok: false, status: 409, error: "locked" };
 
   const language = node.blog?.language || "en";
-  const { body, applied, skipped } = applyChanges(node.body, chosen, language);
+  const stale = await staleFigureChanges(ctx, chosen, language, { db: deps.db, now: deps.now });
+  const { body, applied, skipped: unfit } = applyChanges(node.body, chosen.filter((p) => !stale.includes(p)), language);
+  const skipped = [...unfit, ...stale];
   if (!applied.length) return { ok: false, status: 409, error: "nothing_fits" };
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
@@ -456,7 +460,7 @@ export async function applyReview(
     { db: deps.db },
   ).catch(() => null);
 
-  // The rest are dismissed: none of them comes back on this article. A ticked figure whose words no longer fit isn't one of them.
+  // The rest are dismissed: none of them comes back on this article. A ticked figure that no longer fits, or has moved on, isn't one of them.
   const left = review.proposals.filter((p) => !applied.includes(p) && !(p.figure && skipped.includes(p))).map((p) => p.fingerprint);
   const after = await forTenant(ctx, deps.db)
     .articleReviews.claim(reviewId(plan.id), (cur) =>

@@ -25,8 +25,8 @@ import { mapMaterial, type ArticleMap } from "./articleMap";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { OTHER_DATE_LINE } from "./labels";
 import { removeFrom, withoutEmptyTables } from "./removeText";
-import { figuresMaterial, type OwnFigures } from "@/lib/brandFigures/render";
-import { statedAfter, stillStated, withStated } from "@/lib/brandFigures/stated";
+import { figureDates, figuresMaterial, type OwnFigures } from "@/lib/brandFigures/render";
+import { statedAfter, stillStated, withoutOwnNumbers, withStated } from "@/lib/brandFigures/stated";
 
 /**
  * The blog hub's fact check — a second reader whose only job is to find what the brand's
@@ -181,12 +181,15 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
     brief,
     knowledgeContext: input.knowledgeContext,
     proofBlock: input.proofBlock,
-    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : "", input.ownFigures ? figuresMaterial(input.ownFigures) : ""].filter(Boolean).join("\n"),
+    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : "", input.ownFigures ? figureDates(input.ownFigures) : ""].filter(Boolean).join("\n"),
     // The competitors' numbers the writer was shown beyond the brief's, as its check read them.
     theirFigures: current.theirFigures,
     press: input.press,
   });
-  const figuresBefore = unsupportedFigures(copy, reference, { ignoreYears: [year] });
+  // A figure the brand stands by is its own source where the article states it, and nowhere else.
+  const stoodBy = new Set(input.ownFigures?.figures.map((f) => f.id));
+  const unsourced = (body: string, stated: typeof current.ownFigures | null) => unsupportedFigures(withoutOwnNumbers(body, stated, current.language || "en", stoodBy), reference, { ignoreYears: [year] });
+  const figuresBefore = unsourced(copy, current.ownFigures);
 
   const raw = await (deps.generate ?? generateTextWithDeadline)(
     await inBrandLanguage(renderPrompt("content.blog_fact_check", {
@@ -210,7 +213,7 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
   const meta = BlogArticleMetaSchema.parse({
     // A figure whose sentence the check took out is no longer one it states.
     ...withStated(current, ownFigures),
-    unsupportedFigures: unsupportedFigures(linked.body, reference, { ignoreYears: [year] })
+    unsupportedFigures: unsourced(linked.body, ownFigures)
       .slice(0, 20)
       .map((f) => f.slice(0, 60)),
     removedLinks: [...new Set([...current.removedLinks, ...linked.removed])].slice(0, 20),

@@ -66,6 +66,19 @@ describe("review_article", () => {
     expect((await agentReadReview(ctx, "plan_123", { db })).body).toMatchObject({ review: { changesProposed: 1 } });
   });
 
+  it("says which of the brand's own figures a person has to change (BRAND_FIGURES_ENABLED)", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    await agentReviewArticle(ctx, { articleId: "plan_123" }, deps(db));
+    const stored = db.raw("article_reviews", "ar_plan_123")!;
+    expect((await agentReadReview(ctx, "plan_123", { db })).body).not.toHaveProperty("review.toChangeByHand");
+    const said = "Your team withdrew “1,437 clinics took a booking in November 2026”.";
+    db.seed("article_reviews", "ar_plan_123", { ...stored, state: "ready", byHand: [said] });
+    expect((await agentReadReview(ctx, "plan_123", { db })).body).toMatchObject({ review: { toChangeByHand: [said] } });
+    db.seed("article_reviews", "ar_plan_123", { ...stored, state: "dismissed", byHand: [said] });
+    expect((await agentReadReview(ctx, "plan_123", { db })).body).not.toHaveProperty("review.toChangeByHand");
+  });
+
   it("says when the brand has no reviews left this month, or the feature isn't included", async () => {
     const db = new FakeFirestore();
     seed(db);

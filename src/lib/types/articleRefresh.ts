@@ -47,7 +47,7 @@ export interface ArticleVersionsDoc {
 export const REVIEW_STEPS = ["read", "sources", "research", "brand", "propose"] as const;
 export type ReviewStep = (typeof REVIEW_STEPS)[number];
 
-/** running: steps left; ready: proposals wait for a person; nothing: no change worth making. */
+/** running: steps left; ready: proposals, or figures to change by hand, wait for a person; nothing: no change worth making. */
 export type ReviewState = "running" | "ready" | "nothing" | "applied" | "dismissed" | "failed" | "stopped";
 export type ReviewBy = "person" | "autopilot" | "vizzy";
 
@@ -183,6 +183,8 @@ export interface ArticleReviewDoc {
   evidence: ReviewEvidence[];
   /** What couldn't be looked at, said once each ("Search Console isn't shared…"). */
   notes: string[];
+  /** The brand's own figures (BRAND_FIGURES_ENABLED) code can't change in the article, said for a person to do: the review waits for them. */
+  byHand?: string[];
   proposals: ReviewProposal[];
   /** Fingerprints of changes people dismissed on this article: never proposed again. */
   dismissed: string[];

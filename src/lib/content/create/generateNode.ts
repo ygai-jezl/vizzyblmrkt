@@ -399,6 +399,9 @@ export async function generateNode(
       ? { ...drafted.meta, ...(theirPts.length ? { theirPoints: { ...of(theirPts), at } } : {}), ...(pressPts.length ? { pressPoints: { ...of(pressPts), at } } : {}) }
       : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
+    // The lines that state one of the brand's own figures are kept as the article has them, its links filled in.
+    const bakeLine = (text: string) => text.split(/(\{\{F\d[^{}]*\}\})/).map((part, i) => (i % 2 ? part : bakeDynamic(part, dynamic).body)).join("");
+    const blog = meta.ownFigures ? { ...meta, ownFigures: { ...meta.ownFigures, lines: meta.ownFigures.lines.map((l) => ({ text: bakeLine(l.text), source: bakeLine(l.source) })) } } : meta;
     // What went into the draft, by id (STAMP_INPUTS_ENABLED): the context pack's refs, the brand map's
     // rev, the brief's notes, and a hash for each knowledge source, proof asset, competitor angle and
     // the brief itself. Kept in the brand's region; its pack rides on the draft's stamp and AI original.
@@ -420,7 +423,7 @@ export async function generateNode(
       status: "generated",
       warnings: drafted.warnings,
       format,
-      blog: meta,
+      blog,
       ...(learned ? { learnedStamp: learned.stamp } : {}),
       madeBy: {
         ...(inputsPack ? { pack: inputsPack } : {}),

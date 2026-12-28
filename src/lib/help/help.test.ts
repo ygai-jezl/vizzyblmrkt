@@ -114,7 +114,7 @@ import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEE
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
-import { KIND_SAID } from "@/lib/content/blog/refreshWords";
+import { KIND_SAID, NOTHING_FITS_SAID } from "@/lib/content/blog/refreshWords";
 import { figureLine, ownDataNote } from "@/lib/brandFigures/words";
 import { FIGURE_FLOOR, TOTAL_LIMITS } from "@/lib/metrics/productTotals";
 import { BRAND_FIGURE_LIMITS } from "@/lib/types/brandFigure";
@@ -1678,6 +1678,8 @@ describe("Search", () => {
     expect(written.replace(/\s+/g, " ")).toContain(`"${line} (${ownDataNote(clinics, { brand: "Acme", sayPeriod: false })})."`);
     expect(written).toContain("(https://app.example.com/help/connect-your-product.md)");
     for (const kind of ["own_newer", "own_withdrawn"] as const) expect(written).toContain(`**${KIND_SAID[kind]}**`);
+    expect(written).toContain("then press **Done**");
+    expect(md("write-and-schedule")).toContain(NOTHING_FITS_SAID);
     // The drawer is told by the shell; off, neither page says a word of it.
     expect(drawerBodyProps({ brandFigures: true } as never).brandFigures).toBe(true);
     expect(drawerBodyProps(null as never).brandFigures).toBe(false);

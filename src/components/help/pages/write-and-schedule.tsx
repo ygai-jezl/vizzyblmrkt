@@ -29,7 +29,7 @@ import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { isPublisherRefreshEnabled, isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
 import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
-import { KEPT_APPLIED_SAID, KIND_SAID } from "@/lib/content/blog/refreshWords";
+import { KEPT_APPLIED_SAID, KIND_SAID, NOTHING_FITS_SAID } from "@/lib/content/blog/refreshWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
 import { LOOP_RULES } from "@/lib/loops/registry";
@@ -387,8 +387,12 @@ export default function WriteAndScheduleHelp({
           <UL>
             <li>Numbers from your product don&apos;t go in the Proof box. Approve them on the tab instead.</li>
             <li>
-              <strong>Check facts</strong> knows a figure you approved. Change the number by hand and it becomes one to check,
-              like any other.
+              <strong>Check facts</strong> knows a figure you approved, where YouGrow put it. Change the number by hand, or type
+              the same number about something else, and it becomes one to check, like any other.
+            </li>
+            <li>
+              The page title, the address and the cover image never carry one of your figures: they can&apos;t say whose number it
+              is, and they stay as they are when it changes.
             </li>
             <li>
               Articles that fill a template, posts and emails aren&apos;t given them. A post made from an article can repeat one the
@@ -400,7 +404,9 @@ export default function WriteAndScheduleHelp({
                 <strong>{KIND_SAID.own_newer}</strong> swaps in a newer month your team approved, and{" "}
                 <strong>{KIND_SAID.own_withdrawn}</strong> takes out one they withdrew. Each changes every sentence and table row
                 YouGrow put the figure in, all together, and nothing changes until you apply. If you have edited one of them since,
-                or the change wouldn&apos;t read well, the review names the figure for you to change yourself.
+                the old month is still named close by in other words, or the change wouldn&apos;t read well, the review names the
+                figure for you to change yourself, and waits in <Open href="/admin/approvals">Review</Open>. Change it in the
+                article, then press <strong>Done</strong>.
               </li>
             ) : null}
           </UL>
@@ -985,6 +991,7 @@ export default function WriteAndScheduleHelp({
                 ["Dismissed. None of these comes back on this article, and the clock starts again.", "Nothing to do. A later review can still find other changes."],
                 ["Refresh reviews aren't included in this brand's plan.", "Ask whoever runs your copy of YouGrow to include them, or press Checked, nothing to change once you've looked yourself."],
                 ["This brand has used its refresh reviews for this month.", "Reviews start again next month. Meanwhile you can edit the article yourself."],
+                [NOTHING_FITS_SAID, "The article, or what a change was based on, isn't as the review read it. A new review looks at it as it is now."],
                 ["Your page doesn't show the update yet. Republish it with the new copy and date.", "Copy the article again and paste it into your site, with its date line."],
                 ["No earlier versions yet. YouGrow keeps one each time Apply, Regenerate or Restore replaces the copy.", "Nothing to do. A version is kept the next time the copy is replaced."],
               ] as Array<[string, string]>)

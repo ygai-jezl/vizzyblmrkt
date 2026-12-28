@@ -89,6 +89,7 @@ function view(review: ArticleReviewDoc | null, article: { planId: string; worksp
                   movesUpdated: p.real,
                 }))
               : [],
+          ...(review.byHand?.length && review.state !== "dismissed" ? { toChangeByHand: review.byHand } : {}),
           couldNotRead: review.notes,
         }
       : null,

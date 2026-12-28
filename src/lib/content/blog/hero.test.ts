@@ -324,6 +324,25 @@ describe("v2: the four drawn styles and formats on the hero", () => {
     expect(copy.text).toContain(sampleHub().body.slice(0, 40));
   });
 
+  it("isn't titled with one of the brand's own figures", () => {
+    const node = { role: "Hub", body: "# How 1,437 clinics book\n\nOnline.", blog: BlogArticleMetaSchema.parse({ metaTitle: "Do clinics need online booking?" }) };
+    expect(heroTitle(node)).toBe("How 1,437 clinics book");
+    const ownFigures = { figures: [{ id: "bfg_1", said: "1,437", dates: "November 2026", ref: "F1" }], lines: [{ text: "# How 1,437 clinics book", source: "# How {{F1}} clinics book" }] };
+    expect(heroTitle({ ...node, blog: { ...node.blog, ownFigures } })).toBe("Do clinics need online booking?");
+    expect(heroTitle({ ...node, body: "# How clinics book", blog: { ...node.blog, ownFigures } })).toBe("How clinics book");
+  });
+
+  it("never draws one of the brand's own figures, which an image can't say the source of or change later", async () => {
+    const text = "1,437 clinics took a booking (Acme's own data, November 2026).";
+    const own = { figures: [{ id: "bfg_1", said: "1,437", dates: "November 2026", ref: "F1" }], lines: [{ text, source: "{{F1}} clinics took a booking{{F1:note}}." }] };
+    const hub = sampleHub();
+    const { deps } = setup({}, samplePlan({}, { ...hub, body: `${hub.body}\n\n${text} It took 9 days.`, blog: { ...BlogArticleMetaSchema.parse(hub.blog ?? {}), ownFigures: own } }));
+    await makeBlogHero(input(tenant({ defaultStyleId: "data_story" })), deps);
+    const copy = (deps.chart as ReturnType<typeof vi.fn>).mock.calls[0]![0];
+    expect(copy.text).not.toContain("1,437");
+    expect(copy.text).toContain("It took 9 days.");
+  });
+
   it("without enough numbers it steps down to Type poster, then the Headline card, and says so", async () => {
     const a = setup();
     await makeBlogHero(input(tenant({ defaultStyleId: "data_story" })), a.deps);

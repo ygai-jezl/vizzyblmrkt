@@ -1117,12 +1117,13 @@ const RUN_FAILED: Record<string, string> = {
 /** Most articles due a refresh listed in Review. */
 const MAX_REFRESH_ITEMS = 10;
 
-/** A finished refresh review waiting for a person (BLOG_REFRESH_ENABLED): its article, and how many changes. */
+/** A finished refresh review waiting for a person (BLOG_REFRESH_ENABLED): its article, how many changes, and how many of the brand's figures to change by hand. */
 export interface ReadyReview {
   planId: string;
   workspaceId: string;
   title: string;
   changes: number;
+  byHand?: number;
   by: "person" | "autopilot" | "vizzy";
 }
 
@@ -1134,7 +1135,7 @@ export function refreshItems(due: FreshnessDueItem[], ready: ReadyReview[] = [])
   const readyItems = ready.slice(0, MAX_REFRESH_ITEMS).map((r) => ({
     id: `content_refresh_ready:${r.planId}`,
     kind: "content_refresh" as const,
-    title: `Refresh ready: ${r.changes} change${r.changes === 1 ? "" : "s"} to look at`,
+    title: `Refresh ready: ${r.changes || !r.byHand ? `${r.changes} change${r.changes === 1 ? "" : "s"} to look at` : `${r.byHand} of your figures to change yourself`}`,
     detail: `${r.title}${r.by === "autopilot" ? " · the autopilot ran the review" : r.by === "vizzy" ? " · Vizzy ran the review" : ""}`,
     href: refreshHref({ planId: r.planId, workspaceId: r.workspaceId }),
     action: "Look at changes",
@@ -1160,7 +1161,7 @@ async function readyReviews(ctx: TenantContext, due: FreshnessDueItem[], db?: Fi
   const titles = new Map(due.map((d) => [d.planId, d.title] as const));
   return rows
     .sort((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))
-    .map((r) => ({ planId: r.planId, workspaceId: r.workspaceId, title: titles.get(r.planId) ?? "A live article", changes: r.proposals.length, by: r.by }));
+    .map((r) => ({ planId: r.planId, workspaceId: r.workspaceId, title: titles.get(r.planId) ?? "A live article", changes: r.proposals.length, byHand: r.byHand?.length ?? 0, by: r.by }));
 }
 
 /**

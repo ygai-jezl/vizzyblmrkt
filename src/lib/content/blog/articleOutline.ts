@@ -3,6 +3,7 @@ import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/ag
 import { fencedContext } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
+import { withoutReferences } from "@/lib/brandFigures/render";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
@@ -139,13 +140,15 @@ export function readOutline(raw: string | null, args: { byTag: ReadonlyMap<strin
   const items = [...args.byTag.values()];
   const textOf = new Map<string, string[]>();
   for (const item of items) textOf.set(evidenceKey(item), [...(textOf.get(evidenceKey(item)) ?? []), item.text]);
-  const question = line(parsed.data.question, 300) || args.question.slice(0, 300);
+  // A plan names a figure by its evidence, never in its words: "F1" is another figure once a newer one is approved.
+  const said = (value: unknown, max: number) => line(typeof value === "string" ? withoutReferences(value) : value, max);
+  const question = said(parsed.data.question, 300) || args.question.slice(0, 300);
   const noChoosing = Boolean(args.onQuestion) && !isChoosingQuestion(question);
   const headings = new Set<string>();
   const sections = parsed.data.sections.flatMap((s) => {
     if (!s || typeof s !== "object") return [];
     const row = s as { heading?: unknown; claim?: unknown; evidence?: unknown; missing?: unknown };
-    const heading = line(row.heading, 120).replace(/^#+\s*/, "");
+    const heading = said(row.heading, 120).replace(/^#+\s*/, "");
     const key = textKey(heading);
     if (!key || headings.has(key) || (noChoosing && isChoosingHeading(heading))) return [];
     headings.add(key);
@@ -156,15 +159,15 @@ export function readOutline(raw: string | null, args: { byTag: ReadonlyMap<strin
     });
     const kept = keptEvidence(evidence, items).slice(0, MAX_EVIDENCE);
     const hasFigure = kept.some((e) => e.kind === "figure" || (textOf.get(evidenceKey(e)) ?? []).some(statesFigure));
-    return [{ heading, claim: line(row.claim, 240), evidence: kept, missing: hasFigure ? "" : line(row.missing, 160) }];
+    return [{ heading, claim: said(row.claim, 240), evidence: kept, missing: hasFigure ? "" : said(row.missing, 160) }];
   });
   if (sections.length < MIN_SECTIONS) return null;
   const outline = BlogOutlineSchema.safeParse({
     question,
-    answer: line(parsed.data.answer, 240),
+    answer: said(parsed.data.answer, 240),
     format: typeof parsed.data.format === "string" ? parsed.data.format.trim().toLowerCase() : "other",
     sections: sections.slice(0, MAX_SECTIONS),
-    missing: [...new Set(parsed.data.missing.map((m) => line(m, 160)).filter(Boolean))].slice(0, MAX_MISSING),
+    missing: [...new Set(parsed.data.missing.map((m) => said(m, 160)).filter(Boolean))].slice(0, MAX_MISSING),
     by: "model",
     at: args.at,
   });

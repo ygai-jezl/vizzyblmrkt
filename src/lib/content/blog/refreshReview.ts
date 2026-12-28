@@ -133,9 +133,11 @@ export interface PageSearches {
 export interface StepResult {
   evidence?: Omit<ReviewEvidence, "id">[];
   notes?: string[];
+  /** The brand's own figures a person has to change in the article. */
+  byHand?: string[];
   reading?: ArticleReviewDoc["reading"];
   proposals?: ArticleReviewDoc["proposals"];
-  /** Ends the review here: ready (proposals) or nothing (no change worth making). */
+  /** Ends the review here: ready (proposals, or a figure to change by hand) or nothing (no change worth making). */
   finish?: "ready" | "nothing";
   error?: string;
 }
@@ -243,7 +245,8 @@ export async function startReview(
         started = false;
         return null;
       }
-      return fresh(cur.dismissed ?? []);
+      // Written over what is stored, so what only the last review said is emptied by name.
+      return { ...fresh(cur.dismissed ?? []), ...(cur.byHand ? { byHand: [] } : {}) };
     },
   );
   if (started) await recordStart(ctx, doc, deps);
@@ -333,7 +336,9 @@ async function finishStep(
       }
       return { ...base, error: result.error.slice(0, 80), nextAt: new Date(now.getTime() + REVIEW.RETRY_MS).toISOString() };
     }
-    const added = (result.evidence ?? []).slice(0, Math.max(0, REVIEW.MAX_EVIDENCE - cur.evidence.length));
+    // One of the brand's own figures is always kept: a withdrawn number never waits because earlier steps found a lot.
+    let room = REVIEW.MAX_EVIDENCE - cur.evidence.length;
+    const added = (result.evidence ?? []).filter((e) => e.kind === "own_figure" || room-- > 0);
     const evidence = [...cur.evidence, ...added.map((e, i) => ({ ...e, id: `e${cur.evidence.length + i + 1}` }))];
     const notes = [...new Set([...cur.notes, ...(result.notes ?? [])])].slice(0, 8);
     const next = REVIEW_STEPS[REVIEW_STEPS.indexOf(step) + 1] ?? null;
@@ -342,6 +347,7 @@ async function finishStep(
       ...base,
       evidence,
       notes,
+      ...(result.byHand?.length ? { byHand: [...new Set([...(cur.byHand ?? []), ...result.byHand])] } : {}),
       ...(result.reading !== undefined ? { reading: result.reading } : {}),
       ...(result.proposals !== undefined ? { proposals: result.proposals } : {}),
       error: null,
@@ -654,7 +660,7 @@ async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadli
   }
   // What competitors cover that the article doesn't (REFRESH_THEIR_POINTS_ENABLED): last, as leads to cover in our words.
   evidence.push(...theirs);
-  return { evidence: [...own.evidence, ...evidence], notes: [...notes, ...own.notes] };
+  return { evidence: [...own.evidence, ...evidence], notes: [...notes, ...own.notes], byHand: own.byHand };
 }
 
 // ---- The tick's lane -------------------------------------------------------------------------

@@ -77,6 +77,9 @@ describe("an article that states the brand's own figures", () => {
   it("still flags a number the writer typed itself", async () => {
     const { draft } = await write({ ownFigures: OWN }, reply(withLine("About 1,400 clinics took a booking.")));
     expect(draft.meta.unsupportedFigures).toContain("1,400");
+    // The same number as an approved one, about something else.
+    const same = await write({ ownFigures: OWN }, reply(withLine("{{F1}} clinics took a booking. Our rival has 1,437 staff.")));
+    expect(same.draft.meta.unsupportedFigures).toEqual(expect.arrayContaining([expect.stringContaining("1,437")]));
   });
 
   it("asks once about a reference it made up, showing the draft with its references, and takes the sentence out if it stays", async () => {
@@ -104,7 +107,12 @@ describe("an article that states the brand's own figures", () => {
   it("keeps one out of the title, the description and the address", async () => {
     const head = "META_TITLE: How {{F1}} clinics book\nMETA_DESCRIPTION: {{F1}} clinics took a booking. Here is how.\nSLUG: {{F1}}-clinics-book";
     const { draft } = await write({ ownFigures: OWN }, reply(SAMPLE_ARTICLE, head));
-    expect(draft.meta).toMatchObject({ metaTitle: "How clinics book", metaDescription: "Here is how.", slug: "clinics-book" });
+    expect(draft.meta).toMatchObject({ metaTitle: SAMPLE_BRIEF.primaryQuestion, metaDescription: "Here is how.", slug: "what-is-ai-search-visibility-monitoring" });
+    // The article's own title may state one, but its page title and its address stay as they are when the figure changes.
+    const titled = await write({ ownFigures: OWN }, reply(SAMPLE_ARTICLE.replace(/^# .+$/m, "# How {{F1}} clinics book"), "META_DESCRIPTION: D"));
+    expect(titled.draft.body).toMatch(/^# How 1,437 clinics book$/m);
+    expect(JSON.stringify([titled.draft.meta.metaTitle, titled.draft.meta.slug])).not.toMatch(/1,?437/);
+    expect(titled.draft.meta.metaTitle).toBe(SAMPLE_BRIEF.primaryQuestion);
     const bare = await write({ ownFigures: OWN }, reply(SAMPLE_ARTICLE, "META_TITLE: T\nMETA_DESCRIPTION: {{F1}} clinics took a booking.\nSLUG: s"));
     expect(bare.draft.meta).toMatchObject({ metaTitle: "T", metaDescription: "", slug: "s" });
   });
@@ -117,7 +125,7 @@ describe("an article that states the brand's own figures", () => {
       ],
     });
     const { prompts } = await write({ ownFigures: OWN, outline }, reply(SAMPLE_ARTICLE));
-    expect(prompts[0]).toContain("   Back it with the brand's own figure {{F1}}: “clinics took a booking”, how many different clinics did it in November 2026: thousands\n");
+    expect(prompts[0]).toContain("   Back it with the brand's own figure {{F1}}: “clinics took a booking”, how many different clinics did it in {{F1:period}}: thousands\n");
     const without = await write({ outline }, reply(SAMPLE_ARTICLE));
     expect(without.prompts[0]).not.toContain("own figure");
   });

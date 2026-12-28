@@ -31,12 +31,21 @@ describe("the number and its note", () => {
       expect(render(`{{F2}} ${word} x`, { language })).toMatch(/^38[\u00a0\u202f]?% x/);
     }
     expect(render("{{F2}} percentage points")).toMatch(/^38% percentage points/);
+    // Before it, as some languages write one, and past the bold round it.
+    expect(render("Yalnızca %{{F2}} bitirdi.", { language: "tr" })).not.toMatch(/%%|% ?%/);
+    expect(render("**{{F2}}** percent of them did.")).toMatch(/^\*\*38%\*\* of them did/);
+    expect(render("**{{F2}}**% of them did.")).toMatch(/^\*\*38%\*\* of them did/);
+    expect(render("From 20% to {{F2}} of them.")).toMatch(/^From 20% to 38% of them/);
   });
 
   it("adds the dates to the note when the sentence doesn't say them, and never twice", () => {
     expect(render("{{F1}} clinics took a booking.")).toBe("140 clinics took a booking (Acme's own data, November 2026).");
-    expect(render("In November 2026, {{F1}} clinics took a booking.")).toBe("In November 2026, 140 clinics took a booking (Acme's own data).");
     expect(render("In {{F1:period}}, {{F1}} clinics took a booking!")).toBe("In November 2026, 140 clinics took a booking (Acme's own data)!");
+  });
+
+  it("never takes dates the writer typed for the figure's own", () => {
+    expect(render("In November 2026, {{F1}} clinics took a booking.")).toBe("In November 2026, 140 clinics took a booking (Acme's own data, November 2026).");
+    expect(render("Under the rules of 3 November 2026, {{F1}} clinics had to change.")).toBe("Under the rules of 3 November 2026, 140 clinics had to change (Acme's own data, November 2026).");
   });
 
   it("always says what a share is out of", () => {
@@ -67,13 +76,28 @@ describe("the number and its note", () => {
       expect(render(`In ${dates}, {F1} clinics took a booking.`)).toBe("In November 2026, 140 clinics took a booking (Acme's own data).");
     }
     expect(render("{{F1:number}} clinics and {{{F1}}} more.")).toBe("140 clinics and 140 more (Acme's own data, November 2026).");
-    // Braces of the article's own.
-    expect(render("Write {name} and {F1 score}.")).toBe("Write {name} and {F1 score}.");
+    for (const typed of ["{{“F1”}}", "{{*F1*}}", "｛｛F1｝｝", "{{ F1 }%}", "\\{\\{F1\\}\\}", "{{F_1}}"]) expect(render(`${typed} clinics did.`)).toBe("140 clinics did (Acme's own data, November 2026).");
+    // Braces of the article's own, in its text or in code.
+    for (const kept of ["Write {name} and {F1 score}.", "Call `print({f1})` once.", "Write {{hub_url}} here.", "Set {{ name }} first."]) expect(render(kept)).toBe(kept);
+  });
+
+  it("never lets a reader see a reference it can't read: the sentence goes and is reported", () => {
+    for (const odd of ["{{F1 | clinics}}", "{{the F1 figure}}", "{{F1: clinics (2026)}}", "{{F1 clinics", "{{ **F1** clinics took a booking", "{{F1 clinics that took a booking online, and the ones that took it by phone or by post}}"]) {
+      const out = renderFigures(`Most do. ${odd} did. Few called.`, own());
+      expect(out.body).toBe("Most do. Few called.");
+      expect(out.madeUp).toHaveLength(1);
+    }
+  });
+
+  it("reads a long run of braces at once", () => {
+    const start = performance.now();
+    for (const run of ["{".repeat(40_000), "{{F1 ".repeat(8_000), "{{F1:".repeat(8_000), "`{{".repeat(12_000), "{{ } ".repeat(9_000)]) renderFigures(run, own());
+    expect(performance.now() - start).toBeLessThan(5_000);
   });
 
   it("changes nothing in an article that names no figure", () => {
     const md = "# Title\n\nWrite {{hub_url}} and {{first_name}}. It cost 20.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n";
-    expect(renderFigures(md, own())).toEqual({ body: md, used: [], madeUp: [], stated: null });
+    expect(renderFigures(md, own())).toEqual({ body: md, used: [], madeUp: [], stated: null, typed: md });
   });
 
   it("lists what the article states, in the order it does", () => {
@@ -120,6 +144,21 @@ describe("where the note goes", () => {
     );
   });
 
+  it("before a stop with a footnote, or one of another script", () => {
+    expect(render("{{F1}} clinics did it.[1] Next.")).toBe("140 clinics did it (Acme's own data, November 2026).[1] Next.");
+    expect(render("{{F1}} clinics did it.[^2][3] Next.")).toBe("140 clinics did it (Acme's own data, November 2026).[^2][3] Next.");
+    expect(render("{{F1}} clinics did it. [1] Next.")).toBe("140 clinics did it (Acme's own data, November 2026). [1] Next.");
+    expect(render("{{F1}} क्लिनिक ने बुकिंग ली। कुछ ने फोन किया।", { language: "hi" })).toMatch(/^140 क्लिनिक ने बुकिंग ली \(.+\)। कुछ/);
+    expect(render("هل فعلت {{F1}} عيادة ذلك؟ نعم.", { language: "ar" })).toMatch(/ذلك \(.+\)؟ نعم\.$/);
+  });
+
+  it("in a table inside a box, whose cells the brand's own name can't break", () => {
+    const table = "> | Who | How many |\n> | --- | --- |\n> | Clinics | {{F1}} |";
+    expect(render(table)).toBe("> | Who | How many |\n> | --- | --- |\n> | Clinics | 140 (Acme's own data, November 2026) |");
+    expect(render(table, { brand: "Acme | Co" })).toContain("> | Clinics | 140 (Acme \\| Co's own data, November 2026) |");
+    expect(render("{{F1}} clinics did.", { brand: "Acme | Co" })).toBe("140 clinics did (Acme | Co's own data, November 2026).");
+  });
+
   it("in the article's language", () => {
     expect(render("{{F1}} cliniques ont pris un rendez-vous en {{F1:period}}.", { language: "fr" })).toBe("140 cliniques ont pris un rendez-vous en novembre 2026 (données propres à Acme).");
     expect(render("予約を受けた診療所は{{F1}}件でした。次です。", { language: "ja" })).toBe("予約を受けた診療所は140件でした (Acmeの自社データ、2026年11月)。次です。");
@@ -164,6 +203,12 @@ describe("a reference it was never given", () => {
     expect(render("Here is what we saw:\n\n- {{F9}} did\n\nAfter that.")).toBe("After that.");
   });
 
+  it("takes only its own heading, when another says the same, and leaves code as it is", () => {
+    expect(render("## Tips\n\nBook early.\n\n## Tips\n\n{{F9}} did.\n\n## Three\n\nMore text.")).toBe("## Tips\n\nBook early.\n\n## Three\n\nMore text.");
+    const code = "```\na = 1\n\n\n\nb = 2\n```";
+    expect(render(`{{F9}} did. Two.\n\n${code}\n\nEnd.`)).toBe(`Two.\n\n${code}\n\nEnd.`);
+  });
+
   it("leaves a heading without it", () => {
     expect(render("## How {{F9}} clinics book\n\nOnline.")).toBe("## How clinics book\n\nOnline.");
   });
@@ -184,10 +229,16 @@ describe("what goes round the article", () => {
   it("never gives the writer a number", () => {
     const block = ownFiguresBlock(own());
     for (const n of ["140", "212", "38", "24", "64", "4,310", "4310"]) expect(block).not.toContain(n);
-    expect(block).toContain("{{F1}}: “clinics took a booking”, how many different clinics did it in November 2026: hundreds");
-    expect(block).toContain("{{F2}}: “of new clinics finished setup in their first week”, the share of the people who signed up in October and November 2026 who did it in their first week: less than half");
+    expect(block).toContain("{{F1}}: “clinics took a booking”, how many different clinics did it in {{F1:period}}: hundreds");
+    expect(block).toContain("{{F2}}: “of new clinics finished setup in their first week”, the share of the people who signed up in {{F2:period}} who did it in their first week: less than half");
+    expect(block.slice(0, block.indexOf("How to state one"))).not.toContain("2026");
     expect(ownFiguresBlock(own({ figures: [] }))).toBe("");
     expect(ownFiguresBlock(null)).toBe("");
+  });
+
+  it("says which dates have no ending of their own only to a writer whose language gives them one", () => {
+    expect(ownFiguresBlock(own())).not.toContain("no ending");
+    expect(ownFiguresBlock(own({ language: "pl" }))).toContain("with no ending of their own");
   });
 
   it("can't be closed from inside, or name a reference, by a brand's own words", () => {
@@ -224,7 +275,7 @@ describe("what the article's record keeps", () => {
   const stated = (md: string, o: Partial<OwnFigures> = {}) => renderFigures(md, own(o)).stated!;
 
   it("is each figure as written, and every line code wrote one in beside its references", () => {
-    expect(stated("Most do. In November 2026, {{F1}} clinics took a booking. Few called.\n\n- Of those {{F1}}, most wrote.\n\n| Who | How many |\n|---|---|\n| New | {{F2}} |")).toEqual({
+    expect(stated("Most do. In {{F1:period}}, {{F1}} clinics took a booking. Few called.\n\n- Of those {{F1}}, most wrote.\n\n| Who | How many |\n|---|---|\n| New | {{F2}} |")).toEqual({
       figures: [
         { id: "bfg_1", said: "140", dates: "November 2026", ref: "F1" },
         { id: "bfg_2", said: "38%", dates: "October and November 2026", ref: "F2" },
@@ -237,10 +288,9 @@ describe("what the article's record keeps", () => {
     });
   });
 
-  it("holds a month typed in words as the figure's own only when no other month is named with it", () => {
-    expect(stated("In May and in November 2026, {{F1}} clinics took a booking.").lines[0]!.source).toBe("In May and in November 2026, {{F1}} clinics took a booking{{F1:note}}.");
+  it("holds a month typed in words as words", () => {
+    expect(stated("In November 2026, {{F1}} clinics took a booking.").lines[0]!.source).toBe("In November 2026, {{F1}} clinics took a booking{{F1:note}}.");
     expect(stated("{{F1}} clinics did, says [Trends, November 2026](https://a.example/t).").lines[0]!.source).toContain("[Trends, November 2026](https://a.example/t)");
-    expect(stated("In October and November 2026, {{F1}} clinics and {{F2}} did.").lines[0]!.source).toBe("In {{F2:period}}, {{F1}} clinics and {{F2}} did{{F1,F2:note}}.");
   });
 
   it("holds the dates of a figure it never states as words", () => {

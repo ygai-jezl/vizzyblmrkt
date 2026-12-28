@@ -1,3 +1,4 @@
+import { OTHER_DATE_LINE } from "@/lib/content/blog/labels";
 import { removeFrom, withoutEmptyTables } from "@/lib/content/blog/removeText";
 import { readTable } from "@/lib/content/markdownTable";
 
@@ -25,12 +26,16 @@ const FENCE = /^\s*(?:```|~~~)/;
 export const HEADING = /^\s{0,3}(#{1,6})\s/;
 /** What a quoted line or a list item starts with, which is no part of its first sentence. */
 export const MARKER = /^\s*(?:>\s*)*(?:(?:[-*+]|\d{1,3}[.)])\s+)?/;
-/** What ends a sentence, with the marks that close around it. */
-export const STOP_END = /[.!?。！？…:;]+["”’»)\]*_]*$/u;
+/** A table's row, in a box too. */
+export const ROW = /^\s*(?:>\s*)*\|/;
+/** What ends a sentence, with the marks that close around it and a footnote's number. */
+export const STOP_END = /[.!?。！？…:;।॥؟۔]+(?:["”’»)\]*_]|\[\^?[\w-]{1,8}\])*$/u;
+/** The line that says when the article was last updated, in any language with words of ours. */
+export const isDateLine = (line: string): boolean => /^\W*last\s+updated\b/i.test(line) || OTHER_DATE_LINE.test(line);
 
 /** A full stop that ends a title or a short form, not a sentence: "approx. 140", "z. B. 140", "Nov. 3". */
 const SHORT_FORM =
-  /(?:^|[\s(])(?:Dr|Mr|Mrs|Ms|Prof|St|vs|Inc|Ltd|Co|[Aa]pprox|[Aa]prox|e\.g|i\.e|cf|c|ca|Ca|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|pp?|[Mm]ax|[Mm]in|[Mm]ind|Nr|nr|[Nn]úm|bzw|z|z\.\s?B|p\.\s?ex|p\.\s?ej|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.\s*$/;
+  /(?:^|[\s(])(?:Dr|Mr|Mrs|Ms|M|Mme|Sr|Sra|Sig|sig|Prof|St|vs|Inc|Ltd|Co|[Aa]pprox|[Aa]prox|e\.g|i\.e|cf|c|ca|Ca|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|pp?|[Mm]ax|[Mm]in|[Mm]ind|Nr|nr|np|lt|[Ii]nkl|[Ee]vtl|bijv|[Nn]úm|bzw|z|z\.\s?B|p\.\s?ex|p\.\s?ej|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.\s*$/;
 /** Short forms only with a number after them: "in the U.S. 140 clinics", "stand No. 5". "No." alone is an answer. */
 const BEFORE_NUMBER = /(?:\b(?:U\.S|U\.S\.A|U\.K|E\.U)|\p{L}\s+[Nn]o)\.\s*$/u;
 /** "am 3. November": the stop after a day belongs to the date, in the languages that write one there. */
@@ -47,6 +52,8 @@ export const masked = (text: string) =>
   withoutLinks(text)
     .replace(/`[^`\n]+`/g, (m) => "X".repeat(m.length))
     .replace(/\{\{[^{}\n]{1,60}\}\}/g, (m) => "X".repeat(m.length))
+    // A footnote's number closes the sentence it follows.
+    .replace(/([.!?。！？…।॥؟۔]["”’»)\]*_]{0,4})((?:\[\^?[\w-]{1,8}\])+)/g, (_, stop: string, notes: string) => stop + ")".repeat(notes.length))
     .replace(/([.!?…]["”’»)\]*_]*\s+)(\p{Nd})/gu, (_, before: string, digit: string) => before + "X".repeat(digit.length))
     .replace(/\n/g, " ");
 
@@ -98,7 +105,7 @@ export function piecesOf(text: string, language: string): Piece[] {
   const row = (from: number, to: number) => {
     const line = text.slice(from, to);
     const cells: Span[] = [];
-    let start = 0;
+    let start = MARKER.exec(line)?.[0].length ?? 0;
     for (const m of [...line.matchAll(/(?<!\\)\|/g), { index: line.length }]) {
       const cell = trimmed(from + start, from + m.index);
       if (cell) cells.push(cell);
@@ -137,7 +144,7 @@ export function piecesOf(text: string, language: string): Piece[] {
       add("bare", from, to, { from, to });
     } else if (!line.trim()) {
       close();
-    } else if (/^\s*\|/.test(line)) {
+    } else if (ROW.test(line)) {
       close();
       row(from, to);
     } else if (block && !(MARKER.exec(line)?.[0] ?? "").trim()) {
@@ -189,6 +196,37 @@ export function cutPiece(text: string, p: Piece): string {
   return before.trimEnd() + (bold ? "**" : "") + gap + (last ? after : after.trimStart());
 }
 
+/** A stop after a single letter, or a short form that can end a sentence: "a.m.", "etc.". */
+const MAYBE_SHORT = /(?:^|[\s(.])(?:\p{L}|etc|usw|osv|atd|itd)\.$/u;
+/** The longest passage taken out as one sentence: some languages write no stop code can find. */
+const MAX_CUT = 400;
+
+/**
+ * Whether what is left reads once this piece is out. False sends it to a person: it leads into what
+ * follows or follows a lead, a mark opens in it and closes outside, it runs on into the next quoted
+ * line, only its label or its footnote would stay, or it may not be the whole sentence.
+ */
+export function cutsCleanly(text: string, p: Piece): boolean {
+  if (p.kind === "row") return true;
+  const said = text.slice(p.from, p.to);
+  const line = text.slice(p.line.from, p.line.to);
+  const times = (mark: RegExp) => said.match(mark)?.length ?? 0;
+  const pairs: Array<[RegExp, RegExp]> = [[/“/g, /”/g], [/«/g, /»/g], [/\(/g, /\)/g], [/\[/g, /\]/g], [/「/g, /」/g]];
+  if (said.length > MAX_CUT || /[:：]$/.test(unmarked(said)) || /\[\^?[\w-]{1,8}\](?!\()/.test(said) || /^\s*\[\^?[\w-]{1,8}\](?![(:])/.test(text.slice(p.to, p.line.to))) return false;
+  if (pairs.some(([a, b]) => times(a) !== times(b)) || times(/"/g) % 2 || times(/(?<!\*)\*(?!\*)/g) % 2 || times(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu) % 2) return false;
+  const before = text.slice(p.line.from, p.from).replace(MARKER, "").trim();
+  const last = !text.slice(p.to, p.line.to).trim();
+  if (MAYBE_SHORT.test(unmarked(before)) || (last && (/^\*\*[^*]+\*\*[:.]?$/.test(before) || /[:：]$/.test(unmarked(before))))) return false;
+  const next = text.slice(p.line.to + 1).split("\n", 1)[0]!;
+  const above = text.slice(0, p.line.from).trimEnd().split("\n").at(-1)!;
+  if (/^\s*>/.test(line)) {
+    const runsOn = (a: string, b: string) => /^\s*>\s*[^\s>]/.test(a) && /^\s*>\s*[^\s>]/.test(b) && !STOP_END.test(a.trim());
+    if ((last && runsOn(line, next)) || (!before && text[p.line.from - 1] === "\n" && runsOn(text.slice(0, p.line.from - 1).split("\n").at(-1)!, line))) return false;
+  }
+  // The only thing a lead led to. A list or a table keeps its other rows, and goes with its lead when it has none.
+  return !(!before && last && /[:：]$/.test(unmarked(above)) && !/^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)])\s/.test(line));
+}
+
 const level = (line: string) => HEADING.exec(line)?.[1]!.length ?? 0;
 const unmarked = (line: string) => line.trim().replace(/[*_"”’»]+$/, "");
 const asks = (line: string) => /[?？]$/.test(unmarked(line));
@@ -196,11 +234,12 @@ const asks = (line: string) => /[?？]$/.test(unmarked(line));
 /** The headings and questions of a text, which promise something beneath them. */
 export const headingsAndQuestions = (text: string): string[] => text.split("\n").filter((l) => level(l) > 0 || asks(l));
 
-/** The headings, questions and lead ins ("Here is what we found:") with nothing of theirs beneath. */
-function emptyLeads(text: string): string[] {
-  const lines = text.split("\n").filter((l) => l.trim());
-  return lines.filter((l, i) => {
-    const next = lines[i + 1];
+/** Which lines are headings, questions or lead ins ("Here is what we found:") with nothing of theirs beneath. */
+function emptyLeads(all: readonly string[]): number[] {
+  const at = all.flatMap((l, i) => (l.trim() ? [i] : []));
+  return at.filter((n, i) => {
+    const l = all[n]!;
+    const next = at[i + 1] === undefined ? undefined : all[at[i + 1]!]!;
     if (level(l)) return !next || (level(next) > 0 && level(next) <= level(l));
     if (asks(l)) return !next || level(next) > 0 || (/^\s*\*\*/.test(next) && asks(next));
     return /[:：]$/.test(unmarked(l)) && (!next || !/^\s*(?:[-*+>|]|\d{1,3}[.)]\s|```|~~~|\*\*)/.test(next));
@@ -209,11 +248,13 @@ function emptyLeads(text: string): string[] {
 
 /** Words came out of `before` to make `after`: without the tables, headings and leads that left with nothing. */
 export function withoutEmptied(before: string, after: string): string {
-  const already = new Set(emptyLeads(before));
-  let text = withoutEmptyTables(after).body;
+  const lines = before.split("\n");
+  const already = new Set(emptyLeads(lines).map((i) => lines[i]!));
+  let left = withoutEmptyTables(after).body.split("\n");
   for (;;) {
-    const gone = emptyLeads(text).filter((l) => !already.has(l));
-    if (!gone.length) return text.replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "");
-    text = text.split("\n").filter((l) => !gone.includes(l)).join("\n");
+    const gone = new Set(emptyLeads(left).filter((i) => !already.has(left[i]!)));
+    // Code keeps its blank lines.
+    if (!gone.size) return left.join("\n").replace(/(?<![^\n])(```|~~~)[\s\S]*?\n\1|\n{3,}/g, (m) => (m.trim() ? m : "\n\n")).replace(/^\n+/, "");
+    left = left.filter((_, i) => !gone.has(i));
   }
 }

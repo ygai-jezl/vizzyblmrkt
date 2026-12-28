@@ -39,7 +39,7 @@ import { mapMaterial, writerMapBlock, type ArticleMap } from "./articleMap";
 import { focusedBrief, writerLinks } from "./focus";
 import { evidenceItems, outlineBlock } from "./outlineEvidence";
 import { asciiTablesToMarkdown } from "./asciiTables";
-import { figuresMaterial, ownFiguresBlock, renderFigures, roomForFigures, sentencesWithoutReferences, withoutReferences, type OwnFigures } from "@/lib/brandFigures/render";
+import { asWritten, figureDates, namesFigure, ownFiguresBlock, renderFigures, roomForFigures, sentencesWithoutReferences, type OwnFigures } from "@/lib/brandFigures/render";
 import { numberIn } from "@/lib/brandFigures/stated";
 
 /**
@@ -459,7 +459,7 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
   const entities = formatEntities(brief.entities);
   const sources = usableSources(brief, { press: input.press });
   const byline = editorial ? bylineOf(brief) : "";
-  const outline = outlineBlock(input.outline, input.outline ? evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: input.press, notes: editorial, ...(input.ownFigures ? { figures: input.ownFigures.figures } : {}) }) : []);
+  const outline = outlineBlock(input.outline, input.outline ? evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: input.press, notes: editorial, ...(input.ownFigures ? { figures: input.ownFigures.figures.map(asWritten) } : {}) }) : []);
   const ownFigures = ownFiguresBlock(input.ownFigures);
   return renderPrompt(editorial ? "content.blog_draft_editorial" : "content.blog_draft", {
     brand_name: input.brandName.replace(/["\n]/g, " ").slice(0, 120),
@@ -502,14 +502,16 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
 }
 
 /**
- * The writer's answer with no reference to a figure in its header lines: a title and an address can't
- * say whose number it is, and neither can a description, so a sentence of it that holds one goes. A
- * line left with nothing goes too.
+ * The writer's answer with no reference to a figure in its header lines: a title, an address and a
+ * description can't say whose number it is, and nothing changes one there later. A title or an
+ * address that names one goes whole, since what is left of it may not read, and a description loses
+ * that sentence.
  */
 function withoutHeaderReferences(raw: string, language: string): string {
   return raw.replace(/^([ \t]*\**(META_TITLE|META_DESCRIPTION|SLUG)\**[ \t]*:\**[ \t]*)(.*)$/gim, (line, key: string, name: string, text: string) => {
-    const kept = name.toUpperCase() === "META_DESCRIPTION" ? sentencesWithoutReferences(text, language) : withoutReferences(text);
-    return kept === text.trim() ? line : kept && key + kept;
+    if (!namesFigure(text)) return line;
+    const kept = name.toUpperCase() === "META_DESCRIPTION" ? sentencesWithoutReferences(text, language) : "";
+    return kept && key + kept;
   });
 }
 
@@ -557,7 +559,8 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReferen
     metaDescription: parsed.metaDescription,
     slug: parsed.slug,
     lastUpdated: today,
-    unsupportedFigures: unsupportedFigures(body, reference, { ignoreYears: [year] })
+    // Only code writes one of the brand's own figures, so the same number typed by the writer has no source.
+    unsupportedFigures: unsupportedFigures(withFigures ? withBox(withFigures.typed) : body, reference, { ignoreYears: [year] })
       .slice(0, 20)
       .map((f) => f.slice(0, 60)),
     removedLinks: linked.removed,
@@ -620,7 +623,7 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
     knowledgeContext: input.knowledgeContext,
     proofBlock: input.proofBlock,
     // An editorial article may also draw on the brand's notes; otherwise the reference is as before.
-    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : "", input.ownFigures ? figuresMaterial(input.ownFigures) : ""].filter(Boolean).join("\n"),
+    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : "", input.ownFigures ? figureDates(input.ownFigures) : ""].filter(Boolean).join("\n"),
     theirFigures: input.theirFigures,
     press: input.press,
   });
@@ -668,7 +671,8 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
     }
   }
 
-  const title = best.report.outline.title ?? "";
+  // A title that names one of the brand's own figures is no page title or address: neither follows the figure when it changes.
+  const title = namesFigure(/^#\s+(.+)$/m.exec(best.source)?.[1] ?? "") ? brief.primaryQuestion.trim() || input.plan.name : (best.report.outline.title ?? "");
   const meta: BlogArticleMeta = {
     ...best.meta,
     metaTitle: best.meta.metaTitle || title.slice(0, 120),

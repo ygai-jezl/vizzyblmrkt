@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BrandFigure } from "@/lib/types/brandFigure";
 import { asWriterFigures } from "./forWriting";
 import { renderFigures, type OwnStated, type WriterFigure } from "./render";
-import { figureSwaps, saidElsewhere, statedAfter, stillStated, withStated, withSwaps } from "./stated";
+import { figureSwaps, saidElsewhere, statedAfter, stillStated, withoutOwnNumbers, withStated, withSwaps } from "./stated";
 import { approvedFigure } from "./testing/product";
 
 const DEC = { from: "2026-12-01", to: "2026-12-31" };
@@ -52,7 +52,14 @@ describe("what an article still states", () => {
 
   it("is never a number that is about something else, or part of another one", () => {
     expect(ids("We answer within 24 hours, 24/7, for $24. See [the guide](https://a.example/24/clinics-took-a-booking), 2026-11-24.")).toEqual([]);
-    expect(ids("About 1,24 or 24% of clinics took a booking, or 24.5 of clinics that took a booking.")).toEqual([]);
+    // Its number in words about something else, and its words with only a year beside them.
+    expect(ids("Doctors saw 24 people. Some clinics took a booking in 2025.")).toEqual([]);
+  });
+
+  it("is still a figure whose number a person changed, so a withdrawal isn't silent about it", () => {
+    for (const edit of ["Over 20 clinics took a booking.", "Clinics took a booking: around 25 of them.", "About 24% of clinics took a booking."]) expect(ids(edit)).toEqual(["bfg_clinics_nov"]);
+    // A share, or a number that long, is known by itself.
+    expect(ids("Setup is quick for 38%.")).toEqual(["bfg_setup"]);
   });
 
   it("lets a line go with its figure, and keeps a gone figure's dates as words", () => {
@@ -87,10 +94,10 @@ describe("a newer month", () => {
   });
 
   it("changes nothing else that has the same digits", () => {
-    const others = "We answer within 24 hours, 24/7, for $24. See [24 ways](https://a.example/24/x). Clinics called 24 times, on 2026-11-24.";
+    const others = "We answer within 24 hours, 24/7, for $24. See [24 ways](https://a.example/24/x). Clinics called 24 times, on 2026-03-24.";
     const r = change(`${others}\n\n{{F1}} clinics took a booking. Then 24 of 38 left.`, small, smallDec);
     expect(r.after).toBe(`${others}\n\n31 clinics took a booking (Acme's own data, December 2026). Then 24 of 38 left.`);
-    expect(saidElsewhere(r.body, r.stated, small.id, "en")).toEqual(["We answer within 24 hours, 24/7, for $24.", "See [24 ways](https://a.example/24/x)."]);
+    expect(saidElsewhere(r.body, r.stated, "24", "en")).toEqual(["We answer within 24 hours, 24/7, for $24.", "See [24 ways](https://a.example/24/x)."]);
   });
 
   it("changes a line that shares no word with the figure", () => {
@@ -170,8 +177,15 @@ describe("a newer month", () => {
     expect(by("# Booking in November 2026\n\n## Who books\n\n{{F1}} clinics took a booking.")).toBeNull();
     expect(by("Im Nov. hatten {{F1}} Praxen eine Buchung.", { language: "de" })).toBeNull();
     expect(by("W listopadzie {{F1}} klinik.", { language: "pl" })).toBeNull();
-    // Somewhere else in the article, it is about something else.
-    expect(by("{{F1}} clinics took a booking.\n\nWe opened in November.")).not.toBeNull();
+    expect(by("{{F1}} clinics took a booking.\n\nThat was November, a busy month.")).toBeNull();
+    expect(by("November was busy.\n\n{{F1}} clinics took a booking.")).toBeNull();
+    expect(by("# Booking in November\n\n{{F1}} is the count.\n\n## Who books\n\nMany words here.\n\nThose {{F1}} clinics did.")).toBeNull();
+    // As digits, and typed out in full.
+    for (const typed of ["11/2026", "30.11.2026", "2026-11-30", "November 2026"]) expect(by(`On ${typed}, {{F1}} clinics took a booking.`)).toBeNull();
+    expect(by("On 11/2025, {{F1}} clinics took a booking.")).not.toBeNull();
+    // Further away in the article, it is about something else. So is the day the article was updated.
+    expect(by("{{F1}} clinics took a booking.\n\nMost of them did it online.\n\nWe opened in November.")).not.toBeNull();
+    expect(by("# Booking\n\n*Last updated: 2026-11-28*\n\n{{F1}} clinics took a booking.")).not.toBeNull();
     // One date said for two figures.
     expect(by("In {{F1:period}}, {{F1}} clinics made {{F3}} bookings.")).toBeNull();
   });
@@ -220,11 +234,52 @@ describe("a withdrawn figure", () => {
     expect(by("| {{F1}} clinics | Count |\n| --- | --- |\n| A | 4 |")).toBeNull();
   });
 
+  it("is a person's to take out when code can't be sure where its sentence ends, or a mark opens in it", () => {
+    const by = (md: string, o: Options = {}) => change(md, clinics, null, o).got;
+    for (const md of [
+      "**Bookings.** {{F1}} clinics took one.",
+      "What we saw:\n\n{{F1}} clinics took a booking.\n\nMore text.",
+      "Around 9 a.m. {{F1}} clinics open. Next.",
+      "In Leeds, Bristol, etc. {{F1}} clinics did it. Next.",
+      "{{F1}} clinics did it.[1] Next.\n\n[1]: Our app",
+      "{{F1}} clinics did it. [1] Next.\n\n[1]: Our app",
+      "“{{F1}} clinics booked. Few called.” Next.",
+      "({{F1}} clinics booked. Few called.) Next.",
+      "> Most of them wrote and\n> {{F1}} clinics booked\n> by phone. Next.",
+    ]) expect([md, by(md)]).toEqual([md, null]);
+    // Thai puts no stop between sentences, so a whole paragraph reads as one.
+    expect(by(`${"คลินิกส่วนใหญ่รับจองออนไลน์ ".repeat(18)}{{F1}} คลินิกรับจอง`, { language: "th" })).toBeNull();
+    // A quote or a bracket that holds the whole sentence goes with it.
+    expect(change("Most do. ({{F1}} clinics booked.) Few called.", clinics, null).after).toBe("Most do. Few called.");
+    // So does its label.
+    expect(change("Most do.\n\n- **Bookings:** {{F1}} clinics took one.\n- Two", clinics, null).after).toBe("Most do.\n\n- Two");
+  });
+
   it("finds nothing to change once the article no longer says it, and never guesses at one it has no record of", () => {
     const { stated } = renderFigures("{{F1}} clinics took a booking.", { brand: "Acme", language: "en", figures: asWriterFigures([clinics]) });
     const ask = { brand: "Acme", language: "en", stated: stated!, from: clinics.id, to: null };
     expect(figureSwaps("Nothing here.", { ...ask, records: new Map([[clinics.id, asWriterFigures([clinics])[0]!]]) })!.swaps).toEqual([]);
     expect(figureSwaps("Nothing here.", { ...ask, records: new Map() })).toBeNull();
+  });
+});
+
+describe("the article without its own numbers", () => {
+  const own = { brand: "Acme", language: "en", figures: asWriterFigures([clinics, setup]) };
+  const { body, stated } = renderFigures("{{F1}} clinics took a booking. Our rival has 1,437 clinics.\n\n{{F2}} finished setup.", own);
+
+  it("leaves the same digits in where they are about something else", () => {
+    const bare = withoutOwnNumbers(body, stated, "en");
+    expect(bare).toContain("Our rival has 1,437 clinics.");
+    expect(bare.match(/1,437/g)).toHaveLength(1);
+    expect(bare).not.toContain("38%");
+  });
+
+  it("knows a line a person edited, and can be asked about some figures only", () => {
+    expect(withoutOwnNumbers(body.replace("clinics took a booking", "clinics took at least one booking"), stated, "en").match(/1,437/g)).toHaveLength(1);
+    const some = withoutOwnNumbers(body, stated, "en", new Set([setup.id]));
+    expect(some.match(/1,437/g)).toHaveLength(2);
+    expect(some).not.toContain("38%");
+    expect(withoutOwnNumbers(body, null, "en")).toBe(body);
   });
 });
 

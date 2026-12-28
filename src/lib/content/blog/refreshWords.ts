@@ -25,6 +25,10 @@ export const KIND_SAID: Record<ProposalKind, string> = {
   own_withdrawn: "Your figure, withdrawn",
 };
 
+/** Said when what a review would change is no longer as the review read it: the article, or one of the brand's own figures. */
+export const NOTHING_FITS_SAID = "What these would change has moved on since the review, so none of them fits now. Press Review for refresh again.";
+export const SKIPPED_SAID = (n: number) => `${n === 1 ? "1 wasn't made: what it would change has" : `${n} weren't made: what they would change has`} moved on since the review.`;
+
 const host = (url: string | null) => {
   try {
     return url ? new URL(url).hostname.replace(/^www\./, "") : "";

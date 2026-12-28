@@ -37,3 +37,17 @@ export function weekOf(week: string, timeZone: string): ResultWeek {
 export function readyWeek(now: Date, timeZone: string): ResultWeek {
   return weekOf(isoWeekOf(addDays(todayIn(now, timeZone), -READY_AFTER_ITS_MONDAY)), timeZone);
 }
+
+/** The day a week can first be counted: the Wednesday after it. */
+export const readyOn = (week: Pick<ResultWeek, "from">): string => addDays(week.from, READY_AFTER_ITS_MONDAY);
+
+/** The last whole week, ready or not: "14 last week", beside something a brand could pick. */
+export function lastWeek(now: Date, timeZone: string): ResultWeek {
+  return weekOf(isoWeekOf(addDays(todayIn(now, timeZone), -7)), timeZone);
+}
+
+/** This many weeks up to one, oldest first, as ISO weeks. */
+export function weeksTo(week: string, count: number): string[] {
+  const monday = mondayOfWeek(week);
+  return Array.from({ length: count }, (_, i) => isoWeekOf(addDays(monday, -7 * (count - 1 - i))));
+}

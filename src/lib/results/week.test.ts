@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, todayIn } from "@/lib/connectors/period";
-import { readyWeek, weekOf, zoneOf } from "./week";
+import { lastWeek, readyOn, readyWeek, weekOf, weeksTo, zoneOf } from "./week";
 
 const HOUR = 3_600_000;
 const hours = (w: { start: string; end: string }) => (Date.parse(w.end) - Date.parse(w.start)) / HOUR;
@@ -67,6 +67,30 @@ describe("the week that is ready", () => {
       expect(seen.length).toBeGreaterThan(7);
       seen.slice(1).forEach((from, i) => expect(from, zone).toBe(addDays(seen[i]!, 7)));
     }
+  });
+});
+
+describe("around a week", () => {
+  it("the day it shows is the first day it is ready, everywhere", () => {
+    for (const zone of ["Europe/London", "America/Los_Angeles", "Pacific/Auckland"]) {
+      const w = weekOf("2026-W50", zone);
+      expect(readyOn(w)).toBe("2026-12-16");
+      const shows = Date.parse(weekOf("2026-W51", zone).start) + 2 * 24 * HOUR;
+      expect(readyWeek(new Date(shows - 1), zone).week, zone).toBe("2026-W49");
+      expect(readyWeek(new Date(shows), zone).week, zone).toBe("2026-W50");
+    }
+  });
+
+  it("last week is the last whole one from its first moment, ready or not", () => {
+    expect(lastWeek(new Date("2026-12-13T23:59:59.000Z"), "Europe/London").week).toBe("2026-W49");
+    expect(lastWeek(new Date("2026-12-14T00:00:00.000Z"), "Europe/London").week).toBe("2026-W50");
+    expect(lastWeek(new Date("2026-12-13T11:00:00.000Z"), "Pacific/Auckland").week).toBe("2026-W50");
+    expect(lastWeek(new Date("2027-01-04T09:00:00.000Z"), "Europe/London").week).toBe("2026-W53");
+  });
+
+  it("the weeks up to it are every week, oldest first, over a year's end too", () => {
+    expect(weeksTo("2027-W02", 4)).toEqual(["2026-W52", "2026-W53", "2027-W01", "2027-W02"]);
+    expect(weeksTo("2026-W50", 1)).toEqual(["2026-W50"]);
   });
 });
 

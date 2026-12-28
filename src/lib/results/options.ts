@@ -6,7 +6,7 @@ import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import type { CoverageTable, OutcomeSource } from "@/lib/metrics/outcomes";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { sameNumber, type ResultNumber } from "@/lib/types/brandResult";
+import { numberKey, type ResultNumber } from "@/lib/types/brandResult";
 import { OUR_NAME, RESULT_WORDS as W } from "./words";
 
 /**
@@ -96,7 +96,7 @@ export function pickable(o: ResultOptions): ResultOption[] {
   return [o.signups, ...(o.payments?.state === "ready" ? [o.payments.option] : []), ...(o.app?.state === "ready" ? o.app.options : [])];
 }
 
-/** The option a number is, or null when this brand can't pick it now. */
-export function optionFor(o: ResultOptions, number: ResultNumber): ResultOption | null {
-  return pickable(o).find((x) => sameNumber(x.number, number)) ?? null;
+/** The option a number's key (numberKey) names, or null when this brand can't pick it now. */
+export function optionFor(o: ResultOptions, key: string): ResultOption | null {
+  return pickable(o).find((x) => numberKey(x.number) === key) ?? null;
 }

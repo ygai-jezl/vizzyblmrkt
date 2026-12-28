@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import type { ResultWeekDoc } from "@/lib/types/resultWeek";
+import type { WeekItem } from "./cameFrom";
+import type { MissingWhy } from "./count";
+import { changeInWords, countNotes, itemInWords, itemNotes, missingInWords, nextInWords, untraced, valueInWords, weekdayInWords, weekInWords } from "./say";
+
+const WEEK: ResultWeekDoc = {
+  id: "rw_1", tenantId: "ten_kiln", week: "2026-W46", from: "2026-11-09", to: "2026-11-15", timeZone: "Europe/London",
+  number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", state: "kept", waits: 0, retryAt: null, value: 19, missing: null,
+  items: [], traced: 7, more: null, capped: false, createdAt: "2026-11-18T09:00:00.000Z", updatedAt: "2026-11-18T09:00:00.000Z",
+};
+const item = (over: Partial<WeekItem>): WeekItem => ({ kind: "newsletter", id: "x", title: "Valentine's at the wheel", at: "2026-11-10T09:00:00.000Z", came: null, ...over });
+
+describe("a week in words", () => {
+  it("says days, weeks and numbers as a person would", () => {
+    expect(weekInWords({ from: "2027-02-08", to: "2027-02-14" })).toBe("8 to 14 February");
+    expect(weekInWords({ from: "2026-12-28", to: "2027-01-03" })).toBe("28 December to 3 January");
+    expect(weekdayInWords("2027-02-09")).toBe("Tuesday 9 February");
+    expect([valueInWords(1240), valueInWords(0)]).toEqual(["1,240", "0"]);
+    expect([valueInWords(700, "GBP"), valueInWords(1240.5, "GBP"), valueInWords(9800, "JPY"), valueInWords(0, "EUR")]).toEqual(["£700", "£1,240.50", "JP¥9,800", "€0"]);
+  });
+
+  it("sets it beside the week before", () => {
+    expect([5, -3, 0].map((n) => changeInWords(n))).toEqual(["5 more than the week before", "3 fewer than the week before", "The same as the week before"]);
+    expect([120, -30.5].map((n) => changeInWords(n, "GBP"))).toEqual(["£120 more than the week before", "£30.50 less than the week before"]);
+  });
+
+  it("says when each thing went out, in the brand's own time, and to how many", () => {
+    expect([itemInWords(item({})), itemInWords(item({ kind: "linkedin", title: "Glaze week" })), itemInWords(item({ kind: "x" })), itemInWords(item({ kind: "broadcast" }))]).toEqual([
+      "Newsletter: Valentine's at the wheel",
+      "LinkedIn post: Glaze week",
+      "X post: Valentine's at the wheel",
+      "Broadcast: Valentine's at the wheel",
+    ]);
+    expect(itemNotes(item({ sent: 212 }), WEEK)).toEqual(["Tuesday 10 November, to 212 people"]);
+    expect(itemNotes(item({ sent: 1 }), WEEK)).toEqual(["Tuesday 10 November, to 1 person"]);
+    expect(itemNotes(item({ sent: null }), WEEK)).toEqual(["Tuesday 10 November"]);
+    // Late on a Tuesday in London is Wednesday in Auckland.
+    expect(itemNotes(item({ at: "2026-11-10T20:00:00.000Z" }), { ...WEEK, timeZone: "Pacific/Auckland" })).toEqual(["Wednesday 11 November"]);
+    // A day with no time is that day everywhere.
+    expect(itemNotes(item({ kind: "article", at: "2026-11-11" }), { ...WEEK, timeZone: "America/Los_Angeles" })).toEqual(["Went live on Wednesday 11 November"]);
+    expect(itemNotes(item({ kind: "article", at: "2026-10-20T08:00:00.000Z", earlier: true }), WEEK)).toEqual(["Live since 20 October"]);
+    expect(itemNotes(item({ kind: "article", at: null }), WEEK)).toEqual(["Live"]);
+    expect(itemNotes(item({ kind: "journey", at: null, sent: 1200 }), WEEK)).toEqual(["1,200 emails that week"]);
+    expect(itemNotes(item({ kind: "journey", sent: 1 }), WEEK)).toEqual(["1 email that week"]);
+    expect(itemNotes(item({ kind: "journey", at: null, sent: 0, earlier: true }), WEEK)).toEqual(["Its emails went out before that week"]);
+  });
+
+  it("says what would make a count read wrong", () => {
+    const post = item({ kind: "linkedin", at: "2026-11-12T09:01:00.000Z", code: "yg-7k2m9qab" });
+    expect(itemNotes(post, WEEK)).toEqual(["Thursday 12 November"]);
+    expect(itemNotes({ ...post, code: undefined }, WEEK)).toEqual(["Thursday 12 November", "It had no tagged link in it"]);
+    expect(itemNotes({ ...post, unconfirmed: true }, WEEK)).toEqual(["Thursday 12 November", "LinkedIn never confirmed it, so it may not have gone out"]);
+    expect(itemNotes({ ...post, kind: "x", unconfirmed: true }, WEEK)[1]).toBe("X never confirmed it, so it may not have gone out");
+    // For an app's own event no post is ever counted, tagged or not.
+    expect(itemNotes({ ...post, code: undefined }, { ...WEEK, number: { kind: "event", connectionId: "pcn_club", event: "workshop.booked" } })).toEqual(["Thursday 12 November"]);
+    expect(countNotes(WEEK)).toEqual([]);
+    expect(countNotes({ ...WEEK, source: "Stripe", countedFrom: "2026-11-11", toolZone: "UTC" })).toEqual(["Counted from Wednesday 11 November", "Stripe's days start at midnight UTC"]);
+  });
+
+  it("leaves what can't be traced as the rest of the number, and says nothing when nothing could be", () => {
+    expect([untraced(WEEK), untraced({ value: 7, traced: 7 }), untraced({ value: 700, traced: null }), untraced({ value: null, traced: null })]).toEqual([12, 0, null, null]);
+  });
+
+  it("names the tool, and since when, for every reason a week has no number", () => {
+    const say = (why: MissingWhy, since: string | null = "2026-11-09T23:30:00.000Z") => missingInWords({ tool: "Stripe", why, since, href: "/x" }, "Europe/Berlin");
+    expect(say("failed")).toBe("We couldn't read Stripe. It hasn't worked since 10 November.");
+    expect(say("paused")).toBe("Stripe has been paused since 10 November.");
+    expect(say("gone")).toBe("Stripe was disconnected on 10 November.");
+    expect([say("failed", null), say("paused", null), say("gone", null), say("gone", "soon")]).toEqual(["We couldn't read Stripe.", "Stripe is paused.", "Stripe isn't connected any more.", "Stripe isn't connected any more."]);
+    expect(say("not_shared")).toBe("Stripe isn't shared with your team and Vizzy.");
+    expect(say("test_copy")).toBe("Stripe is marked as a test copy, so what happens in it isn't counted.");
+    expect(say("currency")).toBe("Stripe gave amounts in more than one currency, or in none, so they can't be added up.");
+    expect(say("partial")).toBe("Stripe answered, but not with every day of the week.");
+  });
+
+  it("says what is to come", () => {
+    const days = { from: "2026-11-09", to: "2026-11-15" };
+    expect(nextInWords({ state: "counting", ...days }, "Europe/London")).toBe("We're counting the week of 9 to 15 November now. It shows here soon.");
+    expect(nextInWords({ state: "first", ...days, on: "2026-11-18" }, "Europe/London")).toBe("Your first week ends on Sunday 15 November. It shows here on Wednesday 18 November.");
+    expect(nextInWords({ state: "waiting", ...days, again: "2026-11-19", missing: { tool: "Stripe", why: "failed", since: null, href: "/x" } }, "Europe/London")).toBe(
+      "The week of 9 to 15 November isn't in yet. We couldn't read Stripe. We'll look again on Thursday 19 November.",
+    );
+  });
+});

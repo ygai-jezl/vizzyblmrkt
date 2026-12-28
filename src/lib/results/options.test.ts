@@ -5,7 +5,7 @@ import { getTenantById } from "@/lib/tenant";
 import { setTenantResultPick } from "@/lib/tenant/control";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { ResultNumberSchema, sameNumber, type ResultNumber } from "@/lib/types/brandResult";
+import { numberKey, ResultNumberSchema, sameNumber, type ResultNumber } from "@/lib/types/brandResult";
 import { isBrandResultEnabled } from "./flags";
 import { optionFor, pickable, resultOptions } from "./options";
 import { BOOKINGS, KILN, NO_EVENTS, OTHER, seedApp, seedKiln } from "./testing/kiln";
@@ -116,13 +116,14 @@ describe("what a brand can pick", () => {
     await seedStripe(OTHER, db, "dcn_theirsaaaaaaaaaaaaaa");
     app("pcn_theirs", { tenantId: "ten_other" });
     const o = await resultOptions(KILN, deps());
-    expect(optionFor(o, { kind: "event", connectionId: "pcn_club", event: "workshop.booked" })?.name).toBe("Workshop bookings");
+    expect(optionFor(o, numberKey({ kind: "event", connectionId: "pcn_club", event: "workshop.booked" }))?.name).toBe("Workshop bookings");
     const never: ResultNumber[] = [
       { kind: "event", connectionId: "pcn_club", event: "made.up" },
       { kind: "event", connectionId: "pcn_theirs", event: "workshop.booked" },
       { kind: "payments", connectionId: "dcn_theirsaaaaaaaaaaaaaa" },
     ];
-    for (const n of never) expect(optionFor(o, n), JSON.stringify(n)).toBeNull();
+    for (const n of never) expect(optionFor(o, numberKey(n)), JSON.stringify(n)).toBeNull();
+    for (const key of ["", "payments", "event|pcn_club", "Waitlist sign-ups"]) expect(optionFor(o, key), key).toBeNull();
   });
 });
 
@@ -168,7 +169,7 @@ describe("the pick, on the brand", () => {
 describe("the words", () => {
   it("keep the house rules", () => {
     for (const w of Object.values(W)) {
-      const said = typeof w === "function" ? w("Stripe") : w;
+      const said = typeof w === "function" ? (w as (...given: string[]) => string)("Stripe", "Kiln Club") : w;
       expect(dashesIn(said), said).toEqual([]);
       expect(aiTellsIn(said), said).toEqual([]);
     }

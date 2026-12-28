@@ -132,6 +132,12 @@ describe("reading the newsletter", () => {
     const none = view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } })));
     expect(none.counts).toEqual({ ok: false, why: "no_mailchimp" });
     expect(none.launches.every((l) => l.count === null)).toBe(true);
+    // Settings offers to connect Mailchimp only where an admin can (its key is kept sealed).
+    expect(none.mailchimpConnect).toBe(false);
+    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
+    vi.stubEnv("MAILCHIMP_KEY_SEALED_ENABLED", "true");
+    vi.stubEnv("MAILCHIMP_KEY_ENC_KEY", Buffer.alloc(32, 7).toString("base64"));
+    expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } }))).mailchimpConnect).toBe(true);
     const failing = vi.fn(async () => ({ ok: false as const, reason: "API Key Invalid" }));
     expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: CFG, sizes: failing } }))).counts).toEqual({ ok: false, why: "unreadable" });
     const throwing = vi.fn(async () => {

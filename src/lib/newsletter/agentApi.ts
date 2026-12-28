@@ -19,6 +19,9 @@ const LIMIT = { prefix: "newsletter_agent", burstLimit: 10, hourlyLimit: 120 };
 export const AGENT_WORDS = {
   none: "This brand has no newsletter yet. A person makes it once on Content, then ticks who gets it in its Settings.",
   copies: "Someone on two lists gets one copy. People who asked to stop never get it.",
+  /** Why the counts are missing when there is no Mailchimp, and who can fix it. */
+  connectMailchimp: "Mailchimp isn't connected, so there are no counts and newsletters can't send. An admin connects it in Settings › Connections, never in the chat.",
+  noMailchimp: "Mailchimp isn't set up on this YouGrow, so there are no counts and newsletters can't send. Whoever runs it needs to add it.",
   readOnly: "Read only. People write, send and schedule issues on This week; the newsletter's Settings change who gets it and what goes in.",
   sections: "These are the sections switched on in Settings. One with nothing new to show is left out when an issue is written: what this week's issue holds is in thisWeek.issue.",
 } as const;
@@ -59,6 +62,7 @@ export async function agentNewsletter(ctx: TenantContext, deps: NewsletterApiDep
       newsletterReach: counted ? reach.people : null,
       /** yes, or why the counts are missing: no_mailchimp or unreadable. */
       counted: view.counts.ok ? "yes" : view.counts.why,
+      ...(!view.counts.ok && view.counts.why === "no_mailchimp" ? { countsNote: view.mailchimpConnect ? AGENT_WORDS.connectMailchimp : AGENT_WORDS.noMailchimp } : {}),
       note: AGENT_WORDS.copies,
     },
     sections: nl.settings.sections.map((s) => ({ kind: s.kind, label: SECTION_WORDS[s.kind].label, on: s.on })),

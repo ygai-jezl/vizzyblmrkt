@@ -25,6 +25,8 @@ import { mapMaterial, type ArticleMap } from "./articleMap";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { OTHER_DATE_LINE } from "./labels";
 import { removeFrom, withoutEmptyTables } from "./removeText";
+import { figuresMaterial, type OwnFigures } from "@/lib/brandFigures/render";
+import { stillStated, withStated } from "@/lib/brandFigures/stated";
 
 /**
  * The blog hub's fact check — a second reader whose only job is to find what the brand's
@@ -60,6 +62,8 @@ export interface FactCheckInput {
   usage: AiUsage;
   /** The brief's press sources count (PUBLISHER_SOURCES_ENABLED and the brand granted), as the caller decided on the server. */
   press?: boolean;
+  /** The brand's own figures the article states that it still stands by (figuresForCheck): its own material. */
+  ownFigures?: OwnFigures | null;
 }
 
 export interface FactCheckDeps {
@@ -148,6 +152,7 @@ function materialOf(input: FactCheckInput, editorial = false): string {
       ? `Entities the article may name, and how each relates to the brand:\n${formatEntities(brief.entities)}`
       : "",
     mapMaterial(input.map ?? null),
+    input.ownFigures?.figures.length ? `The brand's own figures, counted from its product and approved by its team:\n${figuresMaterial(input.ownFigures)}` : "",
     // An editorial article's first-hand claims are checked against the brand's own notes.
     editorial ? seenMaterial(brief) : "",
   ]
@@ -176,7 +181,7 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
     brief,
     knowledgeContext: input.knowledgeContext,
     proofBlock: input.proofBlock,
-    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : ""].filter(Boolean).join("\n"),
+    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : "", input.ownFigures ? figuresMaterial(input.ownFigures) : ""].filter(Boolean).join("\n"),
     // The competitors' numbers the writer was shown beyond the brief's, as its check read them.
     theirFigures: current.theirFigures,
     press: input.press,
@@ -202,7 +207,8 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
   const allowed = allowedUrls(brief, [plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u) && !isDriveFileUrl(u))], { press: input.press });
   const linked = enforceLinks(corrected, allowed);
   const meta = BlogArticleMetaSchema.parse({
-    ...current,
+    // A figure whose sentence the check took out is no longer one it states.
+    ...withStated(current, stillStated(linked.body, current.ownFigures)),
     unsupportedFigures: unsupportedFigures(linked.body, reference, { ignoreYears: [year] })
       .slice(0, 20)
       .map((f) => f.slice(0, 60)),

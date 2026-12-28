@@ -39,6 +39,7 @@ import { reviewId } from "./refreshHold";
 import { freshnessReasons } from "./theirNewPoints";
 import { citedBy, citedKey, isDated, isNewerSource, maxYearAt, ownYear } from "./newerSources";
 import { newerSourceNow } from "./newerSourceReason";
+import { ownFigureEvidence } from "./refreshOwnFigures";
 
 /**
  * A refresh review of a live blog article (BLOG_REFRESH_ENABLED): five short stored steps, moved
@@ -613,7 +614,7 @@ async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadli
   const notes: string[] = [];
   const subjectId = brief?.subjectId ?? null;
 
-  const [open, knowledge, searches, seen, theirs] = await Promise.all([
+  const [open, knowledge, searches, seen, theirs, own] = await Promise.all([
     subjectId ? (deps.openQuestions ?? ((c, id) => defaultOpenQuestions(c, id, deps.db)))(ctx, subjectId).catch(() => [] as string[]) : Promise.resolve([] as string[]),
     (deps.retrieve ?? retrieveSemanticKnowledgeContext)({ ctx, ownerKind: "workspace", ownerId: plan.workspaceId, queryText: question, limit: 6, bypassEnabledFlag: true }).catch(() => null),
     review.reading?.liveUrl ? (deps.pageSearches ?? ((c, u) => defaultPageSearches(c, u, deps.db)))(ctx, review.reading.liveUrl).catch(() => ({ rows: [], note: REVIEW_NOTES.searchConsoleFailed })) : Promise.resolve(null),
@@ -621,6 +622,8 @@ async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadli
       ? (deps.seen ?? matchSeen)(ctx, { plan, brief, brandName: brief.publisherName.trim() || plan.name }, { db: deps.db, usage }).catch(() => null)
       : Promise.resolve(null),
     theirPointsEvidence(ctx, plan, node, deadlineMs, deps).catch(() => [] as Omit<ReviewEvidence, "id">[]),
+    // The brand's own figures it states, since withdrawn or approved for a newer month (BRAND_FIGURES_ENABLED).
+    ownFigureEvidence(ctx, node, { db: deps.db, now: deps.now }),
   ]);
 
   // The question it was started for comes first, whatever the headings say: a person chose to add it here.
@@ -651,7 +654,7 @@ async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadli
   }
   // What competitors cover that the article doesn't (REFRESH_THEIR_POINTS_ENABLED): last, as leads to cover in our words.
   evidence.push(...theirs);
-  return { evidence, notes };
+  return { evidence: [...own.evidence, ...evidence], notes: [...notes, ...own.notes] };
 }
 
 // ---- The tick's lane -------------------------------------------------------------------------

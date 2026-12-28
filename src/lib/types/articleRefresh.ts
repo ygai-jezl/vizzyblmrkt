@@ -23,6 +23,8 @@ export interface ArticleVersion {
   slug: string;
   /** The fact check's last run on this copy (null: not checked). */
   checkedAt: string | null;
+  /** The brand's own figures this copy states (BRAND_FIGURES_ENABLED). Absent = none, or kept before them. */
+  ownFigures?: { id: string; said: string }[];
   /** The article's Updated as it was with this copy, put back by Restore. */
   updated: BlogArticleDates["updated"] | null;
 }
@@ -72,7 +74,25 @@ export type EvidenceKind =
    * original's own sentence, its address the original's, never a competitor's; `cite` names it for
    * the brief. Support for a newer figure and its link, like new_fact.
    */
-  | "press_source";
+  | "press_source"
+  /**
+   * One of the brand's own figures the article states (BRAND_FIGURES_ENABLED) that an admin has since
+   * withdrawn, or approved for a newer month. Its change is worked out in code: no model sees it.
+   */
+  | "own_figure";
+
+/** Words of the article and what takes their place; "" takes them out. */
+export interface Swap {
+  old: string;
+  new: string;
+}
+
+/** What an own_figure changes: the figure the article states, what it states after (null: taken out), and every place it says it. */
+export interface FigureChange {
+  from: string;
+  to: { id: string; said: string } | null;
+  swaps: Swap[];
+}
 
 /** One thing a review found, that a proposal can point to. */
 export interface ReviewEvidence {
@@ -91,9 +111,11 @@ export interface ReviewEvidence {
   names?: string[];
   /** A press_source's original as the brief cites it (its title and name), the publication that reported it, and whether it is that publication's own research. */
   cite?: { title: string; publisher: string; via: string; own: boolean };
+  /** An own_figure's change. */
+  figure?: FigureChange;
 }
 
-export const PROPOSAL_KINDS = ["newer_figure", "answer_search", "new_question", "product_fact", "note", "dead_source", "source_link"] as const;
+export const PROPOSAL_KINDS = ["newer_figure", "answer_search", "new_question", "product_fact", "note", "dead_source", "source_link", "own_newer", "own_withdrawn"] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
 
 /** One change a review proposes. Code checked it before anyone sees it. */
@@ -104,6 +126,10 @@ export interface ReviewProposal {
   /** The words it replaces, exactly as in the article; null for a new section. */
   old: string | null;
   new: string;
+  /** The other places in the article the same change is made: all of them, or none. */
+  also?: Swap[];
+  /** One of the brand's own figures: what the article states after it. */
+  figure?: Omit<FigureChange, "swaps">;
   /** For a new section: the H2 it goes after (null: before the closing sections). */
   after: string | null;
   evidenceIds: string[];

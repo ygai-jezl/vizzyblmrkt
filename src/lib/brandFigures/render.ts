@@ -1,7 +1,7 @@
 import { OTHER_DATE_LINE } from "@/lib/content/blog/labels";
 import { removeFrom, withoutEmptyTables } from "@/lib/content/blog/removeText";
 import { TABLE_DELIM } from "@/lib/content/markdownTable";
-import { exampleSentence, figureNumber, ownDataNotes, periodWords, type FigureFacts } from "./words";
+import { exampleSentence, figureNumber, monthNames, ownDataNotes, periodWords, type FigureFacts } from "./words";
 
 /**
  * The brand's own figures in an article (BRAND_FIGURES_ENABLED). The writer never sees a number: it
@@ -49,7 +49,7 @@ export function sentencesWithoutReferences(text: string, language: string): stri
 }
 
 /** A sentence, a table's cell, or a line that can't carry a note (a heading, a table's header, code). */
-interface Unit {
+export interface Unit {
   from: number;
   to: number;
   kind: "sentence" | "cell" | "bare";
@@ -61,28 +61,47 @@ const FENCE = /^\s*(?:```|~~~)/;
 const HEADING = /^\s{0,3}#{1,6}\s/;
 /** What a quoted line or a list item starts with, which is no part of its first sentence. */
 const MARKER = /^\s*(?:>\s*)*(?:(?:[-*+]|\d{1,3}[.)])\s+)?/;
-/** A full stop that ends a title or a short form, not a sentence. */
-const SHORT_FORM = /(?:^|[\s(])(?:Dr|Mr|Mrs|Ms|Prof|St|No|vs|Inc|Ltd|Co|approx)\.\s*$/;
+/** A full stop that ends a title or a short form, not a sentence: "approx. 140", "z. B. 140", "Nov. 3". */
+const SHORT_FORM =
+  /(?:^|[\s(])(?:Dr|Mr|Mrs|Ms|Prof|St|No|no|vs|Inc|Ltd|Co|[Aa]pprox|[Aa]prox|e\.g|i\.e|cf|c|ca|Ca|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|pp?|[Mm]ax|[Mm]in|[Mm]ind|Nr|nr|[Nn]úm|bzw|z|z\.\s?B|p\.\s?ex|p\.\s?ej|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.\s*$/;
+/** "am 3. November": the stop after a day belongs to the date, in the languages that write one there. */
+const DAY = /(?:^|\s)\d{1,2}\.\s*$/;
+const MONTHS = new Map<string, string[]>();
+function monthsIn(language: string): string[] {
+  const day = (i: number) => `2026-${String(i + 1).padStart(2, "0")}-01`;
+  const known = MONTHS.get(language) ?? (language.startsWith("en") ? [] : Array.from({ length: 12 }, (_, i) => monthNames({ from: day(i), to: day(i) }, language)[0]!));
+  MONTHS.set(language, known);
+  return known;
+}
 
-/** The same length with links, inline code and references as plain letters, so nothing inside one ends a sentence. */
+/**
+ * The same length with links, inline code and references as plain letters, so nothing inside one ends
+ * a sentence, and with a capital where a number starts one: "Few called. 140 clinics did." is two.
+ */
 const masked = (text: string) =>
   text
     .replace(/!?\[(?:[^\]\\]|\\.)*\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)/g, (m) => "X".repeat(m.length))
     .replace(/`[^`\n]+`/g, (m) => "X".repeat(m.length))
     .replace(new RegExp(TOKEN, "gi"), (m) => "X".repeat(m.length))
+    .replace(/([.!?…]["”’»)\]*_]*\s+)(\p{Nd})/gu, (_, before: string, digit: string) => before + "X".repeat(digit.length))
     .replace(/\n/g, " ");
 
 /** Where each sentence, cell, heading and line of code is, in order. */
-function unitsOf(text: string, language: string): Unit[] {
+export function unitsOf(text: string, language: string): Unit[] {
   const out: Unit[] = [];
   const segmenter = new Intl.Segmenter(language || "en", { granularity: "sentence" });
+  const months = monthsIn(language || "en");
   const sentences = (from: number, to: number) => {
     const start = from + (MARKER.exec(text.slice(from, to))?.[0].length ?? 0);
     let open: number | null = null;
     const parts = [...segmenter.segment(masked(text.slice(start, to)))];
+    let said = "";
     parts.forEach((p, i) => {
+      if (open === null) said = "";
       open ??= start + p.index;
-      if (i < parts.length - 1 && SHORT_FORM.test(p.segment)) return;
+      said += p.segment;
+      const next = parts[i + 1]?.segment;
+      if (next && (SHORT_FORM.test(said) || (DAY.test(said) && months.some((m) => next.startsWith(m))))) return;
       out.push({ from: open, to: start + p.index + p.segment.length, kind: "sentence", line: { from, to } });
       open = null;
     });
@@ -151,8 +170,9 @@ export interface RenderedFigures {
 /**
  * The article with each reference as its approved number or dates. The first sentence, list item or
  * cell that states a figure gets its note; a figure only a heading states gets it in the text beneath.
+ * `notes: false` for a sentence of a written article that had none (stated.ts).
  */
-export function renderFigures(markdown: string, own: OwnFigures): RenderedFigures {
+export function renderFigures(markdown: string, own: OwnFigures, o: { notes?: boolean } = {}): RenderedFigures {
   const byRef = new Map(own.figures.map((f) => [f.ref, f]));
   // A reference written as code is still a reference.
   const written = markdown.replace(new RegExp(`\`(${TOKEN})\``, "gi"), "$1");
@@ -206,7 +226,7 @@ export function renderFigures(markdown: string, own: OwnFigures): RenderedFigure
       waiting.push(...stated.filter((f) => !noted.has(f.ref) && !waiting.includes(f)));
       continue;
     }
-    const fresh = stated.filter((f) => !noted.has(f.ref));
+    const fresh = o.notes === false ? [] : stated.filter((f) => !noted.has(f.ref));
     if (fresh.length) {
       const note = ownDataNotes(fresh.map((figure) => ({ figure, sayPeriod: !saysDates(plain, figure) })), own);
       edits.push({ at: noteAt(text, u), length: 0, put: ` (${note})` });
@@ -220,7 +240,7 @@ export function renderFigures(markdown: string, own: OwnFigures): RenderedFigure
     const said = text.slice(u.from, u.to);
     return u.kind === "sentence" && said.trim().split(/\s+/).length > 3 && !/^\W*last\s+updated\b/i.test(said) && !OTHER_DATE_LINE.test(said);
   };
-  for (const f of waiting.filter((w) => !noted.has(w.ref))) {
+  for (const f of o.notes === false ? [] : waiting.filter((w) => !noted.has(w.ref))) {
     const heading = units.find((u) => u.kind === "bare" && tokens(text.slice(u.from, u.to)).some((t) => t.ref === f.ref && !t.period))!;
     const under = units.find((u) => u.from > heading.to && full(u)) ?? lastSentence;
     if (under) edits.push({ at: noteAt(text, under), length: 0, put: ` (${figureNumber(f, own.language)}: ${ownDataNotes([{ figure: f, sayPeriod: true }], own)})` });

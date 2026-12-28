@@ -40,6 +40,7 @@ import { focusedBrief, writerLinks } from "./focus";
 import { evidenceItems, outlineBlock } from "./outlineEvidence";
 import { asciiTablesToMarkdown } from "./asciiTables";
 import { figuresMaterial, ownFiguresBlock, renderFigures, roomForFigures, sentencesWithoutReferences, withoutReferences, type OwnFigures } from "@/lib/brandFigures/render";
+import { statedAs } from "@/lib/brandFigures/stated";
 
 /**
  * The blog hub's writer. One call writes the article to the CITABLE structure from its
@@ -563,6 +564,7 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReferen
     ...(input.theirFigures?.length ? { theirFigures: input.theirFigures } : {}),
     ...(editorial ? { style: "editorial" } : {}),
     ...(isNotEnglish(language) ? { language } : {}),
+    ...(own && withFigures?.used.length ? { ownFigures: statedAs(withFigures.used, own.language) } : {}),
     ...(input.outline ? { fromOutline: { format: input.outline.format, by: input.outline.by, at: input.outline.at } } : {}),
   });
   const report = evaluateCitable(body, { brief: input.brief, meta, pageUrl: input.plan.strategy.hubUrl, map: input.map ?? null, ...(input.press ? { press: true } : {}) });

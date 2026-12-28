@@ -21,6 +21,8 @@ export const KIND_SAID: Record<ProposalKind, string> = {
   note: "Your team's note",
   dead_source: "Dead link · keeps the date",
   source_link: "Moved link · keeps the date",
+  own_newer: "Your figure, updated",
+  own_withdrawn: "Your figure, withdrawn",
 };
 
 const host = (url: string | null) => {
@@ -50,6 +52,8 @@ export function evidenceLine(e: ReviewEvidence): string {
       return "What we've seen";
     case "their_point":
       return `${e.detail || "A competitor"} covers a point yours doesn't: "${e.text}"`;
+    case "own_figure":
+      return `Your figures: ${e.text}${e.detail ? `, ${e.detail}` : ""}`;
     case "press_source":
       return e.cite
         ? `${e.cite.own ? `${e.cite.via}'s own research` : `${e.cite.publisher}, via ${e.cite.via}`}${e.year ? `, ${e.year}` : ""}: "${e.text}"`
@@ -58,6 +62,9 @@ export function evidenceLine(e: ReviewEvidence): string {
       return `"${e.text}", ${e.detail}`;
   }
 }
+
+/** In place of new words, for a change that only takes words out. */
+export const TAKEN_OUT_SAID = "Taken out.";
 
 /** A save from a page that was behind an Apply: the server kept the applied copy, and the page now shows it (keepAppliedCopy). */
 export const KEPT_APPLIED_SAID = "This page was behind: it now shows the refresh changes you applied. Restore in Versions brings back the copy from before.";

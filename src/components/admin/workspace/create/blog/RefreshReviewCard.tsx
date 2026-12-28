@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ArticleReviewDoc, ReviewEvidence, ReviewProposal } from "@/lib/types/articleRefresh";
-import { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, STEP_SAID } from "@/lib/content/blog/refreshWords";
+import { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, STEP_SAID, TAKEN_OUT_SAID } from "@/lib/content/blog/refreshWords";
 
 export { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, STEP_SAID };
 
@@ -165,8 +165,12 @@ export function RefreshReviewCard({ nodeId, controls, disabled = false, onAnswer
                   <input type="checkbox" checked={ticked.has(p.id)} onChange={() => toggle(p)} disabled={busy} className="mt-0.5" />
                   <span className="min-w-0 space-y-0.5">
                     <span className="block font-mono text-[10.5px] uppercase tracking-wide text-neutral-500">{KIND_SAID[p.kind]}</span>
-                    {p.old ? <span className="block text-neutral-500 line-through">{p.old}</span> : null}
-                    <span className="block whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">{p.new}</span>
+                    {[{ old: p.old, new: p.new }, ...(p.also ?? [])].map((s, i) => (
+                      <span key={i} className="block space-y-0.5">
+                        {s.old ? <span className="block text-neutral-500 line-through">{s.old}</span> : null}
+                        <span className="block whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">{s.new || TAKEN_OUT_SAID}</span>
+                      </span>
+                    ))}
                     {p.evidenceIds.length ? (
                       <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
                         Evidence: {p.evidenceIds.map((id) => evidence.get(id)).filter((e): e is ReviewEvidence => Boolean(e)).map(evidenceLine).join("; ")}

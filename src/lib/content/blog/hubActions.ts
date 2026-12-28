@@ -20,6 +20,9 @@ import { isBlogCitableEnabled } from "./flags";
 import { briefWithPress, type PressDeps } from "@/lib/publishers/press";
 import { researchBlogBrief, type BlogResearchDeps, type BlogResearchResult } from "./research";
 import { askOfPlan, fileArticleSuggestions, loadArticleMap, type MapDeps } from "./mapActions";
+import { keepArticleFigures } from "@/lib/brandFigures/articles";
+import { figuresForCheck } from "@/lib/brandFigures/forWriting";
+import type { OwnFigures } from "@/lib/brandFigures/render";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { mapQuestionsByWords } from "@/lib/brandMap/articleScale";
 import { syncPlanPageSoftly } from "./pageActions";
@@ -149,6 +152,15 @@ export async function checkPlanBlogFacts(
     return { ok: false, status: 409, error: "node_locked" };
   }
 
+  // The brand's own figures it states and still stands by. Unread, there is no check: it would list approved numbers to correct.
+  let ownFigures: OwnFigures | null;
+  try {
+    ownFigures = await figuresForCheck(ctx, node.blog ?? {}, { db: deps.db });
+  } catch (err) {
+    console.warn("[blog] the article's own figures couldn't be read for its fact check", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return { ok: false, status: 502, error: "check_unavailable" };
+  }
+
   // The same grounding the writer had (same question, same number of chunks), and the live
   // answers to the questions it asked its team. What the press says counts only as it did for the
   // writer: with PUBLISHER_SOURCES_ENABLED, for a brand granted publisher articles.
@@ -181,6 +193,7 @@ export async function checkPlanBlogFacts(
       proofBlock: fenceProof(plan.knowledge.proofAssets ?? []),
       timeoutMs: args.timeoutMs,
       usage: aiUsage(ctx, "fact_check", { db: deps.db }),
+      ...(ownFigures ? { ownFigures } : {}),
       ...(brief.press ? { press: true } : {}),
     },
     deps,
@@ -213,6 +226,7 @@ export async function checkPlanBlogFacts(
     return { ok: false, status: 422, error: "invalid_node" };
   }
   if (!updated) return { ok: false, status: 404, error: "node_not_found" };
+  await keepArticleFigures(ctx, { plan, before: node, after: updated }, { db: deps.db });
   if (!revises) await countMade(ctx, "fact_check", stamp, { type: "content_plan", db: deps.db });
   // The checked copy is still the AI's draft: it replaces the AI original the check started from.
   await followCheck(ctx, { planId: plan.id, nodeId: node.id, before: node.body, after: updated.body }, { db: deps.db }).catch(() => false);

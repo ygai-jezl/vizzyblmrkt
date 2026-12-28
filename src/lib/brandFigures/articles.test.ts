@@ -1,0 +1,266 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/content/create/activeBrandVoice", () => ({ activeBrandVoiceText: vi.fn(async () => null) }));
+
+import { NO_USAGE } from "@/lib/agents/gemini";
+import { checkPlanBlogFacts } from "@/lib/content/blog/hubActions";
+import { applyReview } from "@/lib/content/blog/refreshPropose";
+import { advanceReview, startReview, type ReviewDeps } from "@/lib/content/blog/refreshReview";
+import { changeByHandSaid, OWN_FIGURES_UNREAD, ownFigureEvidence } from "@/lib/content/blog/refreshOwnFigures";
+import { evidenceLine } from "@/lib/content/blog/refreshWords";
+import { readVersions, restoreVersion } from "@/lib/content/blog/versions";
+import { fillPlanNode } from "@/lib/content/create/fillPlan";
+import type { TenantContext } from "@/lib/tenant";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { FirestoreLike } from "@/lib/tenant/types";
+import type { ArticleReviewDoc } from "@/lib/types/articleRefresh";
+import type { BrandFigure } from "@/lib/types/brandFigure";
+import { BlogArticleMetaSchema, BlogBriefSchema, ContentPlanSchema, type BlogArticleMeta, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
+import { blogHubOf, keepArticleFigures } from "./articles";
+import { withdrawFigure } from "./store";
+import { acmeApp, ACME_APP, approvedFigure, FIGURES_NOW, madeUpBrand, seedFigure } from "./testing/product";
+
+/** An article that states a figure, from the day it is written: its check, its refresh, its versions and the figure's own list. */
+
+const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
+const OTHER: TenantContext = { ...ACME, tenantId: "ten_other" };
+const PLANS = "workspaces/ws_1/content_plans";
+const WS = { id: "ws_1", name: "Acme", audience: null };
+const NOV = "bfg_clinics_nov";
+const DEC = "bfg_clinics_dec";
+const SAID = "1,437 clinics took a booking (Acme's own data, November 2026).";
+const BODY = `# Do clinics need online booking?\n\nMost do. ${SAID} Few called.\n\n## What does it take?\n\n- Of those 1,437 clinics, most used [the web form](https://gone.example.com/form).\n\n${Array.from({ length: 120 }, (_, i) => `detail${i % 11}`).join(" ")}.`;
+const STATED = [{ id: NOV, said: "1,437" }];
+const live = { url: "https://acme.example/blog/booking", at: "2026-12-03T09:00:00.000Z", by: "check" as const, titleMatched: true, checkedAt: "2026-12-03T09:00:00.000Z" };
+
+let db: FakeFirestore;
+const now = () => FIGURES_NOW;
+const raw = (id: string) => db.raw("brand_figures", id) as unknown as BrandFigure;
+const hub = () => blogHubOf(db.raw(PLANS, "plan_1") as unknown as ContentPlan)!;
+
+function seedArticle(blog: Partial<BlogArticleMeta> = { ownFigures: STATED }, over: Partial<ContentNode> = {}): ContentPlan {
+  const plan = ContentPlanSchema.parse({
+    id: "plan_1", tenantId: "ten_acme", workspaceId: "ws_1", name: "Online booking",
+    strategy: { objective: "brand_visibility", hubUrl: live.url }, scope: { spark: "People want to book online." }, knowledge: { proofAssets: [] }, topology: { hubChannel: "blog" },
+    graph: { nodes: [{ id: "hub", type: "hub", channel: "blog", role: "Hub", position: { x: 0, y: 0 }, body: BODY, status: "generated", blog: { ...BlogArticleMetaSchema.parse({ metaTitle: "Booking" }), ...blog }, ...over }], edges: [] },
+    blog: BlogBriefSchema.parse({ primaryQuestion: "Do clinics need online booking?", publisherName: "Acme" }), createdAt: "2026-12-01T09:00:00.000Z", updatedAt: "2026-12-01T09:00:00.000Z",
+  });
+  db.seed(PLANS, plan.id, plan as unknown as Record<string, unknown>);
+  return plan;
+}
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  db.seed("tenants", "ten_acme", madeUpBrand("Acme"));
+  db.seed("workspaces", "ws_1", { id: "ws_1", tenantId: "ten_acme", name: "Acme" });
+  db.seed("product_connections", ACME_APP, acmeApp() as unknown as Record<string, unknown>);
+  for (const s of ["BRAND_FIGURES_ENABLED", "CREATE_BLOG_CITABLE_ENABLED", "BRAND_MAP_ENABLED", "BRAND_MAP_PAGES_ENABLED", "BLOG_DATES_ENABLED", "BLOG_FRESHNESS_ENABLED", "BLOG_REFRESH_ENABLED"]) vi.stubEnv(s, "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+const newerMonth = () => {
+  db.seed("brand_figures", NOV, { ...raw(NOV), status: "replaced", replacedBy: DEC } as unknown as Record<string, unknown>);
+  seedFigure(db, { id: DEC, value: 1502, period: { from: "2026-12-01", to: "2026-12-31" }, approvedAt: "2027-01-04T09:00:00.000Z" });
+};
+
+describe("a figure's list of articles", () => {
+  const listed = (id = NOV) => raw(id).articles.map((a) => [a.ref, a.title]);
+  const article = (body: string, ownFigures = STATED) => ({ body, blog: BlogArticleMetaSchema.parse({ ownFigures }) });
+
+  it("has an article while its words state the figure, once, under its name now", async () => {
+    seedFigure(db);
+    const plan = seedArticle();
+    await keepArticleFigures(ACME, { plan, before: null, after: article(BODY) }, { db, now });
+    await keepArticleFigures(ACME, { plan: { ...plan, name: "Booking online" }, before: article(BODY), after: article(BODY) }, { db, now });
+    expect(raw(NOV).articles).toEqual([{ ref: "ws_1/plan_1", title: "Booking online", at: FIGURES_NOW.toISOString() }]);
+    // Its record still names the figure, but a person took the words out.
+    await keepArticleFigures(ACME, { plan, before: article(BODY), after: article("Nothing now.") }, { db, now });
+    expect(listed()).toEqual([]);
+  });
+
+  it("loses a deleted one, keeps the newest 50, and is never another brand's to change", async () => {
+    seedFigure(db, { articles: Array.from({ length: 50 }, (_, i) => ({ ref: `ws_1/p${i}`, title: "T", at: "2026-12-01T09:00:00.000Z" })) });
+    const plan = seedArticle();
+    await keepArticleFigures(OTHER, { plan, before: null, after: article(BODY) }, { db, now });
+    expect(raw(NOV).articles).toHaveLength(50);
+    await keepArticleFigures(ACME, { plan, before: null, after: article(BODY) }, { db, now });
+    expect(listed()).toHaveLength(50);
+    expect(listed().at(-1)).toEqual(["ws_1/plan_1", "Online booking"]);
+    await keepArticleFigures(ACME, { plan, before: article(BODY), after: null }, { db, now });
+    expect(listed().at(-1)![0]).toBe("ws_1/p49");
+  });
+
+  it("never fails the article it is for", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const broken = { collection: () => ({ doc: () => ({}) }), runTransaction: async () => { throw new Error("down"); } } as unknown as FirestoreLike;
+    await keepArticleFigures(ACME, { plan: seedArticle(), before: null, after: article(BODY) }, { db: broken, now });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows an article as it is written and written again", async () => {
+    seedFigure(db);
+    const plan = seedArticle({}, { body: "", status: "empty" });
+    const write = (body: string, ownFigures?: typeof STATED) =>
+      fillPlanNode(ACME, { workspace: WS, plan: { ...plan, graph: { ...plan.graph, nodes: [hub()] } }, nodeId: "hub" }, {
+        db, preferences: async () => [], loadMap: async () => null,
+        generate: (async () => ({ body, placeholderValues: {}, status: "generated", warnings: [], format: "blog", blog: BlogArticleMetaSchema.parse({ ...(ownFigures ? { ownFigures } : {}) }) })) as never,
+      });
+    expect(await write(BODY, STATED)).toMatchObject({ ok: true, node: { blog: { ownFigures: STATED } } });
+    expect(listed()).toEqual([["ws_1/plan_1", "Online booking"]]);
+    expect(await write("# Again\n\nWith no figure.")).toMatchObject({ ok: true });
+    expect(hub().blog).not.toHaveProperty("ownFigures");
+    expect(listed()).toEqual([]);
+  });
+});
+
+describe("its fact check", () => {
+  const check = async (o: { answer?: string } = {}) => {
+    const generate = vi.fn(async (_prompt: string) => o.answer ?? "OK");
+    const plan = db.raw(PLANS, "plan_1") as unknown as ContentPlan;
+    const r = await checkPlanBlogFacts(ACME, { workspace: WS, plan, nodeId: "hub" }, { db, generate, retrieve: (async () => ({ formatted: "", chunks: [] })) as never, now });
+    return { r, prompt: String(generate.mock.calls[0]?.[0] ?? "") };
+  };
+
+  it("counts a figure the brand stands by as its own material, whatever its age, and the switch off", async () => {
+    seedFigure(db, { status: "replaced", period: { from: "2025-11-01", to: "2025-11-30" } });
+    seedArticle();
+    vi.stubEnv("BRAND_FIGURES_ENABLED", "false");
+    const { r, prompt } = await check();
+    expect(prompt).toContain("The brand's own figures, counted from its product and approved by its team:\n1,437 clinics took a booking");
+    expect(r).toMatchObject({ ok: true, node: { blog: { unsupportedFigures: [], ownFigures: STATED } } });
+  });
+
+  it("lists a withdrawn one's number to check, and lets it go once its sentences are out", async () => {
+    seedFigure(db, { articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
+    seedArticle();
+    await withdrawFigure(ACME, ACME_APP, NOV, { db, now });
+    const flagged = await check();
+    expect(flagged.prompt).not.toContain("The brand's own figures, counted");
+    expect(flagged.r).toMatchObject({ ok: true, node: { blog: { unsupportedFigures: [expect.stringContaining("1,437")], ownFigures: STATED } } });
+    const fixed = await check({ answer: [`OLD: ${SAID}`, "NEW: delete", "WHY: not given", "OLD: Of those 1,437 clinics, most used", "NEW: Most used", "WHY: not given"].join("\n") });
+    expect(fixed.r).toMatchObject({ ok: true, corrected: 2 });
+    expect(hub().body).not.toContain("1,437");
+    expect(hub().blog).not.toHaveProperty("ownFigures");
+    expect(raw(NOV).articles).toEqual([]);
+  });
+
+  it("says it couldn't run when they can't be read, rather than list approved numbers", async () => {
+    seedFigure(db);
+    seedArticle();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const open = db.collection.bind(db);
+    vi.spyOn(db, "collection").mockImplementation((name) => {
+      if (name === "brand_figures") throw new Error("down");
+      return open(name);
+    });
+    const { r, prompt } = await check();
+    expect(r).toEqual({ ok: false, status: 502, error: "check_unavailable" });
+    expect(prompt).toBe("");
+  });
+
+  it("reads as before for an article that states none", async () => {
+    seedFigure(db);
+    seedArticle({});
+    const { prompt } = await check();
+    expect(prompt).not.toContain("own figures, counted");
+    expect(hub().blog).not.toHaveProperty("ownFigures");
+  });
+});
+
+describe("its refresh review", () => {
+  const generate = vi.fn(async (_prompt: string) => JSON.stringify({ changes: [] }));
+  const deps = (over: Partial<ReviewDeps> = {}): ReviewDeps => ({
+    db, now, usage: NO_USAGE, brand: async () => ({ name: "Acme", sites: ["acme.example"] }), checkLink: async () => "ok", fetchPage: async () => null,
+    research: async (input) => ({ brief: input.plan.blog, searched: true, found: { questions: 0, links: 0, facts: 0, sources: 0, verifiedSources: 0 } }) as never,
+    openQuestions: async () => [], retrieve: async () => null, pageSearches: async () => ({ rows: [], note: null }), generate, ...over,
+  });
+  async function review(over: Partial<ReviewDeps> = {}): Promise<ArticleReviewDoc> {
+    const plan = db.raw(PLANS, "plan_1") as unknown as ContentPlan;
+    await startReview(ACME, { plan, by: "person" }, deps(over));
+    let r: ArticleReviewDoc | null = null;
+    for (let i = 0; i < 6; i++) r = (await advanceReview(ACME, "plan_1", { deadlineMs: Date.now() + 60_000 }, deps(over))) ?? r;
+    return r!;
+  }
+  const apply = (ids: string[]) => applyReview(ACME, { workspace: WS, planId: "plan_1", ids }, { db, now });
+  beforeEach(() => generate.mockClear());
+
+  it("swaps in a newer month everywhere, with no model, and Restore brings the old one back", async () => {
+    seedFigure(db, { articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
+    seedArticle({ ownFigures: STATED, live });
+    newerMonth();
+    const r = await review({ checkLink: async (url) => (url.includes("gone") ? "dead" : "ok") });
+    expect(generate).not.toHaveBeenCalled();
+    // The figure first, then the link in one of its sentences: both still fit when both are applied.
+    expect(r.proposals.map((p) => [p.id, p.kind, p.also?.length ?? 0, p.real, p.ticked])).toEqual([["p1", "own_newer", 1, true, true], ["p2", "dead_source", 0, false, true]]);
+    expect(evidenceLine(r.evidence.find((e) => e.kind === "own_figure")!)).toBe("Your figures: 1,502 clinics took a booking in December 2026, approved since this article was written");
+    expect(await apply(["p1", "p2"])).toMatchObject({ ok: true, applied: 2, skipped: 0, real: true });
+    expect(hub().body).toContain("Most do. 1,502 clinics took a booking (Acme's own data, December 2026). Few called.");
+    expect(hub().body).toContain("- Of those 1,502 clinics, most used the web form.");
+    expect(hub().body).not.toContain("1,437");
+    expect(hub().blog!.ownFigures).toEqual([{ id: DEC, said: "1,502" }]);
+    expect([raw(NOV).articles, raw(DEC).articles.map((a) => a.ref)]).toEqual([[], ["ws_1/plan_1"]]);
+
+    expect((await readVersions(ACME, "plan_1", { db }))!.versions[0]!.ownFigures).toEqual(STATED);
+    expect(await restoreVersion(ACME, { plan: db.raw(PLANS, "plan_1") as unknown as ContentPlan, nodeId: "hub", n: 1 }, { db, now })).toMatchObject({ ok: true });
+    expect(hub().blog!.ownFigures).toEqual(STATED);
+    expect([raw(NOV).articles.length, raw(DEC).articles.length]).toEqual([1, 0]);
+  });
+
+  it("takes a withdrawn one out, sentence by sentence", async () => {
+    seedFigure(db, { articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
+    seedArticle({ ownFigures: STATED, live });
+    await withdrawFigure(ACME, ACME_APP, NOV, { db, now });
+    const r = await review();
+    expect(r.proposals).toMatchObject([{ kind: "own_withdrawn", old: SAID, new: "", also: [{ new: "" }] }]);
+    expect(evidenceLine(r.evidence[0]!)).toBe("Your figures: 1,437 clinics took a booking in November 2026, withdrawn by your team");
+    expect(await apply(["p1"])).toMatchObject({ ok: true, applied: 1 });
+    expect(hub().body).toMatch(/^# Do clinics need online booking\?\n\nMost do\. Few called\.\n\n## What does it take\?\n\ndetail0/);
+    expect(hub().blog).not.toHaveProperty("ownFigures");
+    expect(raw(NOV).articles).toEqual([]);
+  });
+
+  it("makes every one of a figure's changes or none, and never beside a change of the model's to the same words", async () => {
+    seedFigure(db);
+    const plan = seedArticle({ ownFigures: STATED, live });
+    newerMonth();
+    generate.mockResolvedValueOnce(JSON.stringify({ changes: [{ kind: "product_fact", old: "Most do. 1,437 clinics took a booking", new: "Most do now. 1,437 clinics took a booking", after: null, evidence: ["e2"], why: "x" }, { kind: "product_fact", old: "Few called.", new: "Few of them called.", after: null, evidence: ["e2"], why: "x" }] }));
+    const r = await review({ retrieve: (async () => ({ formatted: "", chunks: [{ content: "Clinics can take calls too.", sourceUri: "", title: "Calls", heading: "" }] })) as never });
+    expect(String(generate.mock.calls[0]![0])).not.toContain("own_figure");
+    expect(r.proposals.map((p) => [p.kind, p.old])).toEqual([["own_newer", SAID], ["product_fact", "Few called."]]);
+    // A person changed one of the two places since: the number is never half changed.
+    const edited = hub().body.replace("Of those 1,437 clinics", "Of the 1,437 clinics");
+    db.seed(PLANS, "plan_1", { ...plan, graph: { ...plan.graph, nodes: [{ ...hub(), body: edited }] } } as unknown as Record<string, unknown>);
+    expect(await apply(["p1", "p2"])).toMatchObject({ ok: true, applied: 1, skipped: 1 });
+    expect(hub().body).toContain(SAID);
+    expect(hub().blog!.ownFigures).toEqual(STATED);
+  });
+
+  it("says so when a person must change it, or the figures can't be read, and is silent when nothing moved", async () => {
+    seedFigure(db);
+    expect(await ownFigureEvidence(ACME, { body: BODY, blog: BlogArticleMetaSchema.parse({ ownFigures: STATED }) }, { db, now })).toEqual({ evidence: [], notes: [] });
+    const heading = { body: "## Why 1,437 clinics book online\n\nThey like it.", blog: BlogArticleMetaSchema.parse({ ownFigures: STATED }) };
+    await withdrawFigure(ACME, ACME_APP, NOV, { db, now });
+    expect(await ownFigureEvidence(ACME, heading, { db, now })).toEqual({ evidence: [], notes: [changeByHandSaid("1,437 clinics took a booking in November 2026", true)] });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down = { collection: () => { throw new Error("down"); } } as unknown as FirestoreLike;
+    expect(await ownFigureEvidence(ACME, heading, { db: down, now })).toEqual({ evidence: [], notes: [OWN_FIGURES_UNREAD] });
+    // Off, or an article that states none: nothing is read.
+    expect(await ownFigureEvidence(ACME, { body: BODY, blog: BlogArticleMetaSchema.parse({}) }, { db: down, now })).toEqual({ evidence: [], notes: [] });
+    vi.stubEnv("BRAND_FIGURES_ENABLED", "");
+    expect(await ownFigureEvidence(ACME, heading, { db: down, now })).toEqual({ evidence: [], notes: [] });
+  });
+
+  it("leaves the second of two in one sentence for the next review", async () => {
+    seedFigure(db);
+    newerMonth();
+    seedFigure(db, { id: "bfg_shared_nov", event: "report_shared", label: "Report shared", words: "clinics shared a report", value: 1204, status: "replaced" });
+    seedFigure(db, { id: "bfg_shared_dec", event: "report_shared", label: "Report shared", words: "clinics shared a report", value: 1310, period: approvedFigure({ period: { from: "2026-12-01", to: "2026-12-31" } }).period });
+    const both = { body: "1,437 clinics took a booking and 1,204 clinics shared a report (Acme's own data, November 2026).", blog: BlogArticleMetaSchema.parse({ ownFigures: [...STATED, { id: "bfg_shared_nov", said: "1,204" }] }) };
+    const got = await ownFigureEvidence(ACME, both, { db, now });
+    expect(got.evidence.map((e) => e.figure!.swaps)).toEqual([[{ old: both.body, new: "1,502 clinics took a booking and 1,204 clinics shared a report (Acme's own data, December 2026, November 2026)." }]]);
+    expect(got.notes).toEqual([changeByHandSaid("1,204 clinics shared a report in November 2026", false)]);
+  });
+});

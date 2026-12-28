@@ -70,6 +70,13 @@ export async function usableFigures(ctx: TenantContext, deps: FigureDeps = {}): 
   return usable.sort((a, b) => a.approvedAt.localeCompare(b.approvedAt) || a.id.localeCompare(b.id)).slice(0, BRAND_FIGURE_LIMITS.MAX_APPROVED);
 }
 
+/** These figures as they are now, whatever their status or age: what an article that states them is checked against. */
+export async function figuresById(ctx: TenantContext, ids: readonly string[], deps: FigureDeps = {}): Promise<BrandFigure[]> {
+  const repo = forTenant(ctx, deps.db).brandFigures;
+  const rows = await Promise.all([...new Set(ids)].map((id) => repo.getById(id)));
+  return readable(rows.filter((r) => r !== null));
+}
+
 export type ApproveResult = { ok: true; figure: BrandFigure } | { ok: false; error: "too_many_figures" };
 
 /**

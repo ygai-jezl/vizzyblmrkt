@@ -58,6 +58,9 @@ export function periodWords(period: FigurePeriod, language?: string | null): str
   return new Intl.ListFormat(locale, { type: "conjunction" }).format(pair);
 }
 
+/** The names of the months a period starts and ends in. */
+export const monthNames = (p: FigurePeriod, language?: string | null): string[] => [...new Set([p.from, p.to].map((day) => dateWords(day, formatLocale(language), { month: "long" })))];
+
 /** The period's days for the admin's screens: "1 to 30 November 2026". */
 function daysWords(p: FigurePeriod): string {
   const long = (day: string) => dateWords(day, "en-GB", { day: "numeric", month: "long", year: "numeric" });

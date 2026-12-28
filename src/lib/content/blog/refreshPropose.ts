@@ -24,12 +24,17 @@ import { saveVersion } from "./versions";
 import { settledTheirPoints } from "./theirNewPoints";
 import { settledNewerSource } from "./newerSourceReason";
 import { recordDecision } from "./refreshRecords";
+import { figureProposals, ownFiguresAfter } from "./refreshOwnFigures";
+import { removeFrom, withoutEmptyTables } from "./removeText";
+import { keepArticleFigures } from "@/lib/brandFigures/articles";
+import { withStated } from "@/lib/brandFigures/stated";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
 /**
  * Article refresh's last step and what a person does with it (BLOG_REFRESH_ENABLED). One model
  * call proposes at most 8 changes, each tied to evidence the review found; code checks every one
- * and drops what fails. Dead and moved links are proposed by code alone. Apply changes the copy in
+ * and drops what fails. Dead and moved links, and the brand's own figures that moved on
+ * (refreshOwnFigures.ts), are proposed by code alone. Apply changes the copy in
  * code (no model rewrites the rest), keeps the copy it replaces as a version, adds new sources to
  * the brief and sends the article back for approval. The open article runs the fact check right
  * after, as its own request, so Apply answers in seconds. Only a change to the words is a real
@@ -63,6 +68,8 @@ const STANDS_ON: Record<ProposalKind, ReviewEvidence["kind"][]> = {
   note: ["note"],
   dead_source: ["dead_link"],
   source_link: ["source_moved"],
+  own_newer: ["own_figure"],
+  own_withdrawn: ["own_figure"],
 };
 /**
  * What the model is told about their points (REFRESH_THEIR_POINTS_ENABLED), filled into the prompt's
@@ -228,9 +235,17 @@ export function linkProposals(body: string, evidence: ReviewEvidence[], dismisse
   return out;
 }
 
+/** Found and changed by code alone, so the model isn't told. */
+const CODE_ONLY = new Set<ReviewEvidence["kind"]>(["dead_link", "source_moved", "own_figure"]);
+
+/** Whether two passages of the copy, each in it once, share any of its words. */
+function overlap(body: string, a: string, b: string): boolean {
+  const [x, y] = [body.indexOf(a), body.indexOf(b)];
+  return x >= 0 && y >= 0 && x < y + b.length && y < x + a.length;
+}
+
 const evidenceBlock = (evidence: ReviewEvidence[]) =>
   evidence
-    .filter((e) => e.kind !== "dead_link" && e.kind !== "source_moved")
     // Their point goes without who makes it: the model never sees a competitor's name.
     .map((e) => (e.kind === "their_point" ? `${e.id} [their_point] ${e.text}` : `${e.id} [${e.kind}] ${e.text}${e.url ? ` (URL: ${e.url})` : ""}${e.year ? ` (year: ${e.year})` : ""}${e.detail ? ` (${e.detail})` : ""}`))
     .join("\n");
@@ -262,15 +277,18 @@ export function readCandidates(raw: string | null): Candidate[] {
 }
 
 /**
- * The review's last step: code's link changes, then the model's, checked, within the growth cap.
+ * The review's last step: code's own changes, then the model's, checked, within the growth cap.
+ * A figure's come before a link's, so a link in a sentence whose number changes is still found.
  * Finding nothing worth changing counts as a check: the clock starts again and Updated stays.
  */
 export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, deadlineMs }, deps) => {
   const body = node.body;
   const dismissed = new Set(review.dismissed);
-  const proposals = linkProposals(body, review.evidence, dismissed, 0);
-  const forModel = review.evidence.filter((e) => e.kind !== "dead_link" && e.kind !== "source_moved");
-  if (forModel.length) {
+  const proposals = figureProposals(body, review.evidence, dismissed, fingerprintOf);
+  const ownSwaps = proposals.flatMap((p) => [p.old!, ...(p.also ?? []).map((s) => s.old)]);
+  proposals.push(...linkProposals(body, review.evidence, dismissed, proposals.length));
+  const forModel = review.evidence.filter((e) => !CODE_ONLY.has(e.kind));
+  if (forModel.length && proposals.length < PROPOSE.MAX) {
     const generate = deps.generate ?? generateTextWithDeadline;
     const prompt = renderPrompt("content.blog_refresh_propose", {
       brand_name: (plan.blog?.publisherName || plan.name).slice(0, 120),
@@ -291,6 +309,8 @@ export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, dead
       if (proposals.length >= PROPOSE.MAX) break;
       const p = checkProposal(body, c, byId, dismissed, `p${proposals.length + 1}`);
       if (!p || proposals.some((x) => x.fingerprint === p.fingerprint || (p.old && x.old === p.old))) continue;
+      // A sentence whose own figure code changes is code's: one change to it, not two.
+      if (p.old && ownSwaps.some((s) => overlap(body, s, p.old!))) continue;
       const adds = Math.max(0, words(p.new) - words(p.old ?? ""));
       if (grown + adds > cap) continue;
       grown += adds;
@@ -332,12 +352,17 @@ export function applyChanges(body: string, proposals: ReviewProposal[]): { body:
     if (p.old === null) {
       out = insertSection(out, p.new, p.after);
       applied.push(p);
-    } else if (occurrences(out, p.old) === 1) {
-      out = out.replace(p.old, () => p.new);
-      applied.push(p);
-    } else {
-      skipped.push(p);
+      continue;
     }
+    // Everywhere it is said, or nowhere: an article never gives two counts for one thing.
+    const swaps = [{ old: p.old, new: p.new }, ...(p.also ?? [])];
+    if (swaps.some((s) => occurrences(out, s.old) !== 1)) {
+      skipped.push(p);
+      continue;
+    }
+    for (const s of swaps) out = s.new ? out.replace(s.old, () => s.new) : removeFrom(out, out.indexOf(s.old), s.old.length);
+    if (swaps.some((s) => !s.new)) out = withoutEmptyTables(out).body.replace(/\n{3,}/g, "\n\n");
+    applied.push(p);
   }
   return { body: out, applied, skipped };
 }
@@ -405,13 +430,16 @@ export async function applyReview(
   if (brief) await updateContentPlan(ctx, plan.workspaceId, plan.id, { blog: brief }, deps.db);
   // The applied copy is the review's, grown from the article it changed (`root`).
   const { stamp } = await learnedFor(ctx, "blog_refresh", { promptId: "content.blog_refresh_propose", root: rootOf(node.made) });
-  const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, node.id, { body, status: "generated", made: stamp }, deps.db, {
+  // The brand's own figures it states move with the copy (BRAND_FIGURES_ENABLED).
+  const blog = node.blog?.ownFigures ? { blog: withStated(node.blog, ownFiguresAfter(body, node.blog.ownFigures, applied)) } : {};
+  const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, node.id, { body, status: "generated", made: stamp, ...blog }, deps.db, {
     ...(real ? { setDates: (stored) => (stored?.published ? { ...stored, updated: { at, source: "change" as const } } : stored) } : {}),
     setFreshness: (stored, current) => (stored ? freshnessAfter(stored, current, at, real, now) : stored),
   });
   if (!updated) return { ok: false, status: 404, error: "not_found" };
   await countMade(ctx, "blog_refresh", stamp, { type: "content_plan", db: deps.db });
   await leaveDueList(ctx, plan.id, at, deps);
+  await keepArticleFigures(ctx, { plan, before: node, after: updated }, { db: deps.db, now: deps.now });
   // The applied copy is the review's: it is the article's new AI original (the fact check below moves it on).
   await pinOriginal(
     ctx,

@@ -44,6 +44,13 @@ describe("the number and its note", () => {
     expect(render("In October and November 2026, {{F2}} finished setup and {{F1}} clinics took a booking.")).toContain("(Acme's own data, November 2026, 64 sign ups");
   });
 
+  it("finds the sentence it goes in when one starts with a number, or a stop ends no sentence", () => {
+    expect(render("Of {{F1}} clinics, few called. 12 of the rest wrote.")).toBe("Of 140 clinics, few called (Acme's own data, November 2026). 12 of the rest wrote.");
+    expect(render("{{F1}} clinics, approx. 9 a day, took a booking.")).toBe("140 clinics, approx. 9 a day, took a booking (Acme's own data, November 2026).");
+    expect(render("{{F1}} Praxen hatten am 3. November eine Buchung. Wenige riefen an.", { language: "de" })).toMatch(/^140 Praxen hatten am 3\. November eine Buchung \(.+\)\. Wenige riefen an\.$/);
+    expect(render("{{F1}} Praxen, z. B. 9 in Bonn, hatten eine Buchung. Mehr nicht.", { language: "de" })).toMatch(/hatten eine Buchung \(.+\)\. Mehr nicht\.$/);
+  });
+
   it("reads a reference however the writer spaced or marked it", () => {
     expect(render("{{ f1 }} clinics and `{{F1}}` again.")).toBe("140 clinics and 140 again (Acme's own data, November 2026).");
   });

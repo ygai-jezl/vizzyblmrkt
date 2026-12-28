@@ -1,4 +1,4 @@
-import type { Growth, GrowthSignals, SetupSignals, StageKey, StageView } from "@/lib/nav/growth";
+import { SITE_ON, type Growth, type GrowthSignals, type StageKey, type StageView } from "@/lib/nav/growth";
 import type { GrowthExtras } from "@/lib/nav/growthSignals";
 import { BUILDER_LIST, type Builder } from "@/lib/connect/builders";
 import { BASE44 } from "@/lib/connect/builders/base44";
@@ -76,9 +76,6 @@ export interface BuilderCardView {
 
 /** The facts a builder's card reads, all already loaded for Home. */
 type CardSignals = Pick<GrowthSignals & GrowthExtras, BuiltWithPlatform | "eventsReceived" | "firstLaunchId" | "setup">;
-
-/** The setup fact that says the brand map's site is on a builder's own host. */
-const SITE_ON = { base44: "siteOnBase44" } as const satisfies Record<BuiltWithPlatform, keyof SetupSignals>;
 
 const onItsHost = (builder: Builder, s: CardSignals) => s.setup?.[SITE_ON[builder.id]] === true;
 

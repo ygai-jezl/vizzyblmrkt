@@ -56,7 +56,7 @@ describe("POST /api/admin/connections with Built with Base44", () => {
   });
 
   it("400s for a builder it doesn't know", async () => {
-    const res = await POST(req("POST", { name: "Fernhill", kind: "custom", builtWith: "lovable" }));
+    const res = await POST(req("POST", { name: "Fernhill", kind: "custom", builtWith: "bolt" }));
     expect(res.status).toBe(400);
   });
 

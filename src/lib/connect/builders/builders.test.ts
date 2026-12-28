@@ -11,7 +11,7 @@ import { buildBuilderPrompt } from "./prompt";
 // switch, and a name this version doesn't know is an ordinary product.
 
 /** Each builder's own switch, spelled out: a new builder names its switch here too. */
-const SWITCHES = { base44: "BASE44_CONNECT_ENABLED" } as const satisfies Record<(typeof BUILT_WITH_PLATFORMS)[number], string>;
+const SWITCHES = { base44: "BASE44_CONNECT_ENABLED", lovable: "LOVABLE_CONNECT_ENABLED" } as const satisfies Record<(typeof BUILT_WITH_PLATFORMS)[number], string>;
 
 /** Every string in a builder's words, a function's with a sample place or time. */
 const strings = (v: unknown): string[] =>

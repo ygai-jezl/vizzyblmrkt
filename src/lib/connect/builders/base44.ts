@@ -6,6 +6,7 @@ import type { Builder } from "./types";
 export const BASE44: Builder = {
   id: "base44",
   label: "Base44",
+  icon: { light: "/marks/builders/base44/icon.svg", owner: "Base44" },
   appHost: "base44.app",
   secretName: BASE44_SECRET,
   guide: "base44",

@@ -68,7 +68,7 @@ describe("Built with Base44 when connecting a product", () => {
 
   it("refuses a builder it doesn't know", async () => {
     const db = new FakeFirestore();
-    const r = await createProductConnection(ctxA, { name: "App", kind: "custom", builtWith: "lovable" }, { origin, db });
+    const r = await createProductConnection(ctxA, { name: "App", kind: "custom", builtWith: "bolt" }, { origin, db });
     expect(r.status).toBe(400);
   });
 

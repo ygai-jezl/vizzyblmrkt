@@ -245,10 +245,11 @@ export const ConnectionHealthSchema = z.object({
 });
 
 /**
- * Which app builder a connected product is built with (Work task 34): today Base44 or nothing.
+ * Which app builder a connected product is built with (Work tasks 34 and 85), or nothing. Each has its
+ * entry in src/lib/connect/builders and its own switch.
  * src/lib/connect/builtWith.ts recognises it; `by` says how.
  */
-export const BUILT_WITH_PLATFORMS = ["base44"] as const;
+export const BUILT_WITH_PLATFORMS = ["base44", "lovable"] as const;
 export type BuiltWithPlatform = (typeof BUILT_WITH_PLATFORMS)[number];
 export const BUILT_WITH_BY = ["address", "chosen", "base44"] as const;
 export type BuiltWithBy = (typeof BUILT_WITH_BY)[number];
@@ -329,7 +330,7 @@ export const ProductConnectionSchema = z.object({
     })
     .nullable()
     .optional(),
-  /** The app builder it is built with (BASE44_CONNECT_ENABLED); absent or null = not known. */
+  /** The app builder it is built with; absent or null = not known. */
   builtWith: BuiltWithSchema.nullable().optional(),
   /**
    * What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): this product's own setting, off

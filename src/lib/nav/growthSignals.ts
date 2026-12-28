@@ -1,5 +1,5 @@
 import { readBrandMap } from "@/lib/brandMap/store";
-import { buildersOn, isBuilderOn } from "@/lib/connect/builders/on";
+import { buildersOn } from "@/lib/connect/builders/on";
 import { builderOfAddress } from "@/lib/connect/builtWith";
 import { forTenant } from "@/lib/tenant";
 import { getTenantById } from "@/lib/tenant/registry";
@@ -9,7 +9,7 @@ import { workspaceKind } from "@/lib/types/workspace";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { Tenant } from "@/lib/types/tenant";
-import type { GrowthSignals, SetupSignals } from "./growth";
+import { SITE_ON, type GrowthSignals, type SetupSignals } from "./growth";
 
 /**
  * Reads the facts behind the growth path and the Home metrics. Every query is
@@ -187,7 +187,7 @@ async function loadSetupSignals(ctx: TenantContext, opts: SetupOptions, db?: Fir
     brandMapSaved: map === null ? null : map.state === "ok" && isMapSaved(map.map),
     social: Object.values(tenant?.socialConnections ?? {}).length > 0,
     git: Object.values(tenant?.gitConnections ?? {}).length > 0,
-    ...(isBuilderOn("base44") ? { siteOnBase44: siteBuilder === "base44" } : {}),
+    ...Object.fromEntries(buildersOn().map((id) => [SITE_ON[id], siteBuilder === id])),
   };
 }
 

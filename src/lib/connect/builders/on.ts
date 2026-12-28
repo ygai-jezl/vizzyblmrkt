@@ -1,12 +1,12 @@
 import { BUILT_WITH_PLATFORMS, type BuiltWithPlatform } from "@/lib/types/productConnection";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 import { builderOf, type Builder, type BuilderFlags } from "./index";
 
 /**
  * Which app builders are on, each by its own switch (Work task 85). Read on the server only: a screen
  * is told (`BuilderFlags`), so a page never guesses from what it was built with.
  */
-const SWITCH: Readonly<Record<BuiltWithPlatform, () => boolean>> = { base44: isBase44ConnectEnabled };
+const SWITCH: Readonly<Record<BuiltWithPlatform, () => boolean>> = { base44: isBase44ConnectEnabled, lovable: isLovableConnectEnabled };
 
 export function isBuilderOn(id: BuiltWithPlatform): boolean {
   return SWITCH[id]();

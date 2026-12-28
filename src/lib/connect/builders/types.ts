@@ -1,4 +1,5 @@
 import type { AgentPromptInput } from "@/lib/connect/agentPrompt";
+import type { ConnectorIcon } from "@/lib/connectors/manifest";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 
 /**
@@ -11,6 +12,8 @@ export interface Builder {
   id: BuiltWithPlatform;
   /** Its name, as its owner writes it. */
   label: string;
+  /** Its owner's own logo, under public/marks/builders and listed in public/marks/NOTICE.md; never one drawn here. */
+  icon: ConnectorIcon;
   /** The host each of its apps gets one name on, such as fernhill.base44.app. */
   appHost: string;
   /** The name its apps keep YouGrow's secret under. */

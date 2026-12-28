@@ -1,5 +1,6 @@
 import { BUILT_WITH_PLATFORMS, type BuiltWithPlatform } from "@/lib/types/productConnection";
 import { BASE44 } from "./base44";
+import { LOVABLE } from "./lovable";
 import type { Builder } from "./types";
 
 /**
@@ -9,7 +10,7 @@ import type { Builder } from "./types";
  *
  * Plain data: a screen may import it. Which builders are on is the server's to say (./on.ts).
  */
-export const BUILDERS: Readonly<Record<BuiltWithPlatform, Builder>> = { base44: BASE44 };
+export const BUILDERS: Readonly<Record<BuiltWithPlatform, Builder>> = { base44: BASE44, lovable: LOVABLE };
 
 /** The builders in the order the screens list them. */
 export const BUILDER_LIST: readonly Builder[] = BUILT_WITH_PLATFORMS.map((id) => BUILDERS[id]);

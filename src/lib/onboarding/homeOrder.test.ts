@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeGrowth, type Growth, type GrowthSignals, type StageKey, type StageView } from "@/lib/nav/growth";
 import type { ProfileAnswers } from "@/lib/types/businessProfile";
-import { base44Card, nextActionOrder, nextActionStage, nextActionTitle } from "./homeOrder";
+import { base44Card, builderCard, nextActionOrder, nextActionStage, nextActionTitle } from "./homeOrder";
 
 const ALL: StageKey[] = ["ready", "launch", "grow", "product", "retain"];
 const LABEL: Record<StageKey, string> = { ready: "Get ready", launch: "Launch", grow: "Grow audience", product: "Launch product", retain: "Onboard & retain" };
@@ -144,5 +144,43 @@ describe("Home's Base44 card", () => {
 
   it("stays away from a brand with nothing built on Base44", () => {
     expect(base44Card({ ...base, base44: { productId: null, sent: false } }, SENDING)).toBeNull();
+  });
+});
+
+describe("Home's card for whichever builder it is (Work task 85)", () => {
+  const SENDING = { label: "Settings › Sending", href: "/admin/account" };
+  const SETUP = { domainVerified: false, senderDetails: false, logo: false, voice: false, emailStyle: null, knowledge: false, brandMapSaved: true, social: false, git: false };
+  const base = { eventsReceived: false, firstLaunchId: "c1", setup: SETUP };
+  const none = { productId: null, sent: false };
+
+  it("is Lovable's for a product built with it, in Lovable's words, until its first sign up", () => {
+    const view = builderCard({ ...base, lovable: { productId: "pcn_9", sent: false } }, SENDING)!;
+    expect(view.title).toBe("Grow your Lovable app");
+    expect(view.rows.map((r) => [r.key, r.href])).toEqual([
+      ["waitlist", "/admin/launches/c1/widget"],
+      ["signups", "/admin/products/pcn_9"],
+      ["welcome", null],
+    ]);
+    expect(JSON.stringify(view)).not.toContain("Base44");
+    expect(builderCard({ ...base, lovable: { productId: "pcn_9", sent: true } }, SENDING)).toBeNull();
+  });
+
+  it("is Lovable's for a brand map site on lovable.app, with where to add a domain", () => {
+    const s = { ...base, setup: { ...SETUP, siteOnLovable: true }, lovable: none };
+    expect(builderCard(s, SENDING)!.domain).toEqual({ text: "A lovable.app address can't send email. Add a domain you own in Settings › Sending so your emails come from you.", href: "/admin/account" });
+    expect(builderCard({ ...s, eventsReceived: true }, SENDING)).toBeNull();
+    // Lovable's switch off: the fact alone shows nothing.
+    expect(builderCard({ ...base, setup: { ...SETUP, siteOnLovable: true } }, SENDING)).toBeNull();
+  });
+
+  it("puts a product that is connected before an address, whichever builder each is", () => {
+    const s = { ...base, setup: { ...SETUP, siteOnBase44: true }, base44: none, lovable: { productId: "pcn_9", sent: false } };
+    expect(builderCard(s, SENDING)!.title).toBe("Grow your Lovable app");
+    expect(builderCard({ ...s, lovable: none }, SENDING)!.title).toBe("Grow your Base44 app");
+  });
+
+  it("is no one's with nothing built on either", () => {
+    expect(builderCard({ ...base, base44: none, lovable: none }, SENDING)).toBeNull();
+    expect(builderCard(base, SENDING)).toBeNull();
   });
 });

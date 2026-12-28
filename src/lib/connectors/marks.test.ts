@@ -3,12 +3,13 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { GOOGLE_SIGN_IN } from "@/components/admin/connectors/ConnectorTile";
+import { BUILDER_LIST } from "@/lib/connect/builders";
 import { iconFiles, parseManifest } from "./manifest";
 import { MANIFESTS } from "./manifests";
 
 /**
- * The third-party marks under public/marks: every file a manifest or the Google button names is
- * there, is what its extension says, is big enough to stay sharp, carries nothing that could run,
+ * The third-party marks under public/marks: every file a manifest, an app builder or the Google
+ * button names is there, is what its extension says, is big enough to stay sharp, carries nothing that could run,
  * and is listed in public/marks/NOTICE.md with its owner, source and SHA-256. Nothing else is there.
  */
 
@@ -52,12 +53,20 @@ function filesUnder(dir: string): string[] {
 const manifests = MANIFESTS.map((m) => parseManifest(m));
 const connectorFiles = manifests.flatMap((m) => (m.icon ? iconFiles(m.icon) : []));
 const googleFiles = [GOOGLE_SIGN_IN.light, GOOGLE_SIGN_IN.dark];
-const named = [...connectorFiles, ...googleFiles];
+const builderFiles = BUILDER_LIST.flatMap((b) => iconFiles(b.icon));
+const named = [...connectorFiles, ...builderFiles, ...googleFiles];
 
 describe("the connector marks", () => {
   it.each(manifests.map((m) => [m.id, m]))("%s has its icon files on disk, in its own folder", (id, m) => {
     for (const file of iconFiles(m.icon!)) {
       expect(file.startsWith(`/marks/connectors/${id}/`), file).toBe(true);
+      expect(statSync(join(PUBLIC, file)).isFile(), file).toBe(true);
+    }
+  });
+
+  it.each(BUILDER_LIST.map((b) => [b.id, b]))("%s, an app builder, has its icon files on disk, in its own folder", (id, b) => {
+    for (const file of iconFiles(b.icon)) {
+      expect(file.startsWith(`/marks/builders/${id}/`), file).toBe(true);
       expect(statSync(join(PUBLIC, file)).isFile(), file).toBe(true);
     }
   });
@@ -116,7 +125,7 @@ describe("the connector marks", () => {
     }
   });
 
-  it("are all named by a manifest or the Google button, so nothing sits there unused", () => {
+  it("are all named by a manifest, an app builder or the Google button, so nothing sits there unused", () => {
     const onDisk = filesUnder(MARKS).filter((f) => f !== "/marks/NOTICE.md");
     expect([...onDisk].sort()).toEqual([...new Set(named)].sort());
   });
@@ -127,12 +136,13 @@ describe("the connector marks", () => {
       expect(row, file).toBeTruthy();
       const cells = row!.split("|").map((c) => c.trim());
       const [, , , owner, source, sha] = cells;
-      expect(owner, file).toMatch(/^(?:Google LLC|Cloudflare, Inc\.|Vizzybl|Stripe, Inc\.|Papermark|Carta|Fund Momentum|ChartMogul)$/);
+      expect(owner, file).toMatch(/^(?:Google LLC|Cloudflare, Inc\.|Vizzybl|Stripe, Inc\.|Papermark|Carta|Fund Momentum|ChartMogul|Base44|Lovable)$/);
       // Downloaded from its owner's own server: a connector shows its owner's real mark, never one drawn here.
       expect(source, file).toMatch(/^https:\/\/[a-z0-9.-]+\//);
       expect(sha, file).toBe(`\`${createHash("sha256").update(bytesOf(file)).digest("hex")}\``);
     }
     for (const m of manifests) if (m.icon) expect(NOTICE, m.id).toContain(m.icon.owner);
+    for (const b of BUILDER_LIST) expect(NOTICE, b.id).toContain(`${b.label} and its mark belong to ${b.icon.owner}.`);
     // It says what the marks are, and what they are not.
     expect(NOTICE).toContain("not covered by the GNU AGPL version 3");
     expect(NOTICE).toContain("doesn't mean any of these companies endorses or sponsors YouGrow");

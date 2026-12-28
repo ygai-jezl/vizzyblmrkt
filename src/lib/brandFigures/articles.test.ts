@@ -6,7 +6,7 @@ import { NO_USAGE } from "@/lib/agents/gemini";
 import { checkPlanBlogFacts } from "@/lib/content/blog/hubActions";
 import { applyReview } from "@/lib/content/blog/refreshPropose";
 import { advanceReview, startReview, type ReviewDeps } from "@/lib/content/blog/refreshReview";
-import { changeByHandSaid, OWN_FIGURES_UNREAD, ownFigureEvidence } from "@/lib/content/blog/refreshOwnFigures";
+import { alsoSaid, changeByHandSaid, OWN_FIGURES_UNREAD, ownFigureEvidence } from "@/lib/content/blog/refreshOwnFigures";
 import { evidenceLine } from "@/lib/content/blog/refreshWords";
 import { readVersions, restoreVersion } from "@/lib/content/blog/versions";
 import { fillPlanNode } from "@/lib/content/create/fillPlan";
@@ -17,6 +17,7 @@ import type { ArticleReviewDoc } from "@/lib/types/articleRefresh";
 import type { BrandFigure } from "@/lib/types/brandFigure";
 import { BlogArticleMetaSchema, BlogBriefSchema, ContentPlanSchema, type BlogArticleMeta, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
 import { blogHubOf, keepArticleFigures } from "./articles";
+import type { OwnStated } from "./render";
 import { withdrawFigure } from "./store";
 import { acmeApp, ACME_APP, approvedFigure, FIGURES_NOW, madeUpBrand, seedFigure } from "./testing/product";
 
@@ -29,8 +30,13 @@ const WS = { id: "ws_1", name: "Acme", audience: null };
 const NOV = "bfg_clinics_nov";
 const DEC = "bfg_clinics_dec";
 const SAID = "1,437 clinics took a booking (Acme's own data, November 2026).";
-const BODY = `# Do clinics need online booking?\n\nMost do. ${SAID} Few called.\n\n## What does it take?\n\n- Of those 1,437 clinics, most used [the web form](https://gone.example.com/form).\n\n${Array.from({ length: 120 }, (_, i) => `detail${i % 11}`).join(" ")}.`;
-const STATED = [{ id: NOV, said: "1,437" }];
+const ITEM = "Of those 1,437 clinics, most used [the web form](https://gone.example.com/form).";
+const BODY = `# Do clinics need online booking?\n\nMost do. ${SAID} Few called.\n\n## What does it take?\n\n- ${ITEM}\n\n${Array.from({ length: 120 }, (_, i) => `detail${i % 11}`).join(" ")}.`;
+const inOne = (id: string, said: string, dates: string, lines: OwnStated["lines"]): OwnStated => ({ figures: [{ id, said, dates, ref: "F1" }], lines });
+const STATED = inOne(NOV, "1,437", "November 2026", [
+  { text: SAID, source: "{{F1}} clinics took a booking{{F1:note}}." },
+  { text: ITEM, source: "Of those {{F1}} clinics, most used [the web form](https://gone.example.com/form)." },
+]);
 const live = { url: "https://acme.example/blog/booking", at: "2026-12-03T09:00:00.000Z", by: "check" as const, titleMatched: true, checkedAt: "2026-12-03T09:00:00.000Z" };
 
 let db: FakeFirestore;
@@ -200,7 +206,10 @@ describe("its refresh review", () => {
     expect(hub().body).toContain("Most do. 1,502 clinics took a booking (Acme's own data, December 2026). Few called.");
     expect(hub().body).toContain("- Of those 1,502 clinics, most used the web form.");
     expect(hub().body).not.toContain("1,437");
-    expect(hub().blog!.ownFigures).toEqual([{ id: DEC, said: "1,502" }]);
+    expect(hub().blog!.ownFigures).toEqual(inOne(DEC, "1,502", "December 2026", [
+      { text: "1,502 clinics took a booking (Acme's own data, December 2026).", source: STATED.lines[0]!.source },
+      { text: "Of those 1,502 clinics, most used the web form.", source: "Of those {{F1}} clinics, most used the web form." },
+    ]));
     expect([raw(NOV).articles, raw(DEC).articles.map((a) => a.ref)]).toEqual([[], ["ws_1/plan_1"]]);
 
     expect((await readVersions(ACME, "plan_1", { db }))!.versions[0]!.ownFigures).toEqual(STATED);
@@ -236,12 +245,26 @@ describe("its refresh review", () => {
     expect(await apply(["p1", "p2"])).toMatchObject({ ok: true, applied: 1, skipped: 1 });
     expect(hub().body).toContain(SAID);
     expect(hub().blog!.ownFigures).toEqual(STATED);
+    // They ticked it, so it isn't dismissed: the next review looks at it again.
+    expect((db.raw("article_reviews", "ar_plan_1") as unknown as ArticleReviewDoc).dismissed).toEqual([]);
+  });
+
+  it("names the same number said about something else, and leaves it", async () => {
+    seedFigure(db, { value: 24 });
+    const body = "We answer within 24 hours.\n\n24 clinics took a booking (Acme's own data, November 2026).";
+    const blog = BlogArticleMetaSchema.parse({ ownFigures: inOne(NOV, "24", "November 2026", [{ text: "24 clinics took a booking (Acme's own data, November 2026).", source: "{{F1}} clinics took a booking{{F1:note}}." }]) });
+    newerMonth();
+    const got = await ownFigureEvidence(ACME, { body, blog }, { db, now });
+    expect(got.evidence.map((e) => e.figure!.swaps.length)).toEqual([1]);
+    expect(got.notes).toEqual([alsoSaid("24", ["We answer within 24 hours."])]);
+    expect(got.notes[0]).toBe("“24” is also in words this review leaves as they are. If you apply the change to your figure, check them: “We answer within 24 hours.”");
   });
 
   it("says so when a person must change it, or the figures can't be read, and is silent when nothing moved", async () => {
     seedFigure(db);
     expect(await ownFigureEvidence(ACME, { body: BODY, blog: BlogArticleMetaSchema.parse({ ownFigures: STATED }) }, { db, now })).toEqual({ evidence: [], notes: [] });
-    const heading = { body: "## Why 1,437 clinics book online\n\nThey like it.", blog: BlogArticleMetaSchema.parse({ ownFigures: STATED }) };
+    const title = "## Why 1,437 clinics book online";
+    const heading = { body: `${title}\n\nThey like it.`, blog: BlogArticleMetaSchema.parse({ ownFigures: inOne(NOV, "1,437", "November 2026", [{ text: title, source: "## Why {{F1}} clinics book online" }]) }) };
     await withdrawFigure(ACME, ACME_APP, NOV, { db, now });
     expect(await ownFigureEvidence(ACME, heading, { db, now })).toEqual({ evidence: [], notes: [changeByHandSaid("1,437 clinics took a booking in November 2026", true)] });
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -258,7 +281,12 @@ describe("its refresh review", () => {
     newerMonth();
     seedFigure(db, { id: "bfg_shared_nov", event: "report_shared", label: "Report shared", words: "clinics shared a report", value: 1204, status: "replaced" });
     seedFigure(db, { id: "bfg_shared_dec", event: "report_shared", label: "Report shared", words: "clinics shared a report", value: 1310, period: approvedFigure({ period: { from: "2026-12-01", to: "2026-12-31" } }).period });
-    const both = { body: "1,437 clinics took a booking and 1,204 clinics shared a report (Acme's own data, November 2026).", blog: BlogArticleMetaSchema.parse({ ownFigures: [...STATED, { id: "bfg_shared_nov", said: "1,204" }] }) };
+    const text = "1,437 clinics took a booking and 1,204 clinics shared a report (Acme's own data, November 2026).";
+    const ownFigures: OwnStated = {
+      figures: [...STATED.figures, { id: "bfg_shared_nov", said: "1,204", dates: "November 2026", ref: "F2" }],
+      lines: [{ text, source: "{{F1}} clinics took a booking and {{F2}} clinics shared a report{{F1,F2:note}}." }],
+    };
+    const both = { body: text, blog: BlogArticleMetaSchema.parse({ ownFigures }) };
     const got = await ownFigureEvidence(ACME, both, { db, now });
     expect(got.evidence.map((e) => e.figure!.swaps)).toEqual([[{ old: both.body, new: "1,502 clinics took a booking and 1,204 clinics shared a report (Acme's own data, December 2026, November 2026)." }]]);
     expect(got.notes).toEqual([changeByHandSaid("1,204 clinics shared a report in November 2026", false)]);

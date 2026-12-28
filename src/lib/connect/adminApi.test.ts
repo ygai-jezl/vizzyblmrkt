@@ -179,6 +179,9 @@ describe("connections admin API", () => {
     vi.stubEnv("BRAND_FIGURES_ENABLED", "true");
     try {
       expect([await has(live.connection.id), await has(staging.connection.id), await has(sandbox.connection.id)]).toEqual([true, false, false]);
+      // A figure approved while it was live can still be withdrawn.
+      db.seed("brand_figures", "bfg_1", { tenantId: "ten_A", connectionId: staging.connection.id, status: "approved" });
+      expect(await has(staging.connection.id)).toBe(true);
     } finally {
       vi.unstubAllEnvs();
     }

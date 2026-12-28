@@ -1197,15 +1197,15 @@ export const MEANINGS = {
     grain: "one person, or one thing, in one product and month",
     unit: "count",
     source: "the events the product sent, by when they happened",
-    caveat: "Only from 10 different people, only for a month the event was arriving before, and only up to 2,000 events of that name in the month.",
+    caveat: "Only from 10 different people, only for a month the event was arriving before, and only up to 10,000 events of that name in the month. People the product marks as excluded, such as staff, are left out.",
   },
   figureTimes: {
     name: "Times an event happened",
     definition: "Every event of one name one connected product sent for a whole month (UTC), repeats included.",
     grain: "one event",
     unit: "count",
-    source: "the events the product sent",
-    caveat: "Only with at least 10 different people behind it. Past 2,000 in a month it counts by when YouGrow got them.",
+    source: "the events the product sent, by when they happened",
+    caveat: "Only with at least 10 different people behind it, and only up to 10,000 in the month. People the product marks as excluded, such as staff, are left out.",
   },
   figureFirstWeek: {
     name: "Share who did it in their first week",
@@ -1214,7 +1214,7 @@ export const MEANINGS = {
     grain: "one product, over the people who signed up in 2 months",
     unit: "percent",
     source: "the product's user records: when each signed up and first did it",
-    caveat: "Only with at least 10 on both sides of the share, and only once everyone has had their 7 days. Counts people, not customers or teams.",
+    caveat: "Only with at least 10 on both sides of the share, only once everyone has had their 7 days, and only when YouGrow heard of the sign ups as they happened. People the product marks as excluded, such as staff, are left out. Counts people, not customers or teams.",
   },
   activationRate: {
     name: "Share who finished getting started",

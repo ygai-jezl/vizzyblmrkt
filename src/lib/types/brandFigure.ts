@@ -35,8 +35,8 @@ export type BrandFigureStatus = z.infer<typeof BrandFigureStatus>;
 export const BRAND_FIGURE_LIMITS = {
   /** Approved at once, per brand. */
   MAX_APPROVED: 20,
-  /** A runaway backstop on every record a brand holds, replaced and withdrawn ones too. */
-  MAX_STORED: 500,
+  /** The most records read at once, replaced and withdrawn ones too: 20 a month for 20 years. */
+  MAX_STORED: 5000,
   MIN_WORDS: 3,
   MAX_WORDS: 160,
   MAX_LABEL: 120,
@@ -83,9 +83,8 @@ export const BrandFigureSchema = z.object({
   /** A share's two counts: 24 of 64. */
   part: z.number().int().nonnegative().nullable(),
   base: z.number().int().nonnegative().nullable(),
-  /** The different people behind it, or with `atLeast`, those a sample of a big count showed. */
+  /** The different people behind it. */
   people: z.number().int().nonnegative(),
-  atLeast: z.boolean(),
   /** active only: the days without activity after which the product's people stop counting as active. */
   clockDays: z.number().int().positive().nullable(),
   period: FigurePeriodSchema,

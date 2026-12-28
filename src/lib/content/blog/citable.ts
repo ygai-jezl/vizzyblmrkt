@@ -162,12 +162,12 @@ function voiceItems(markdown: string, o: ArticleOutline, brief: BlogBrief, map: 
   const brand = (map?.identity.name || brief.publisherName).replace(/\s+/g, " ").trim();
   if (brand) {
     // The note code puts after one of the brand's own figures names it too; that isn't the article's doing.
-    const inOpening = countName(withoutOwnDataNotes(o.bluf), brand) > 0;
+    const inOpening = countName(withoutOwnDataNotes(o.bluf, brand), brand) > 0;
     const body = withoutOwnDataNotes([
       ...o.sections.flatMap((sec) => sec.blocks.map(blockPlain)),
       ...(o.nextStep ?? []).map(blockPlain),
       ...o.faq.map((f) => f.answer),
-    ].join("\n"));
+    ].join("\n"), brand);
     const n = countName(body, brand);
     add(
       "v_brand",

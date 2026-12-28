@@ -100,8 +100,13 @@ export interface SeededUser {
   /** Event to when they first did it. */
   first?: Record<string, string>;
   steps?: Record<string, string>;
-  /** Steps done at a clinic of theirs. */
+  /** Steps done at a clinic of theirs, or with `role` one they joined. */
   clinicSteps?: Record<string, string>;
+  role?: "owner" | "member" | "invited";
+  /** When YouGrow first heard of them, if not as they signed up. */
+  heardAt?: string;
+  /** The product's reason to leave them out: "staff". */
+  excluded?: string;
   status?: "active" | "deleted";
 }
 
@@ -117,9 +122,11 @@ export function seedUsers(db: FakeFirestore, rows: readonly SeededUser[], o: { t
       firstName: "Robin",
       status: u.status ?? "active",
       signedUpAt: u.signedUpAt === undefined ? "2026-10-10T09:00:00.000Z" : u.signedUpAt,
+      createdAt: u.heardAt ?? u.signedUpAt ?? "2026-10-10T09:00:00.000Z",
+      excluded: u.excluded ? { reason: u.excluded, at: "2026-10-10T09:00:00.000Z" } : null,
       milestones: Object.fromEntries(Object.entries(u.first ?? {}).map(([e, at]) => [e, { firstAt: at, lastAt: at, count: 1 }])),
       steps: done(u.steps),
-      ...(u.clinicSteps ? { entities: { [`clinic_${u.person}`]: { kind: "clinic", steps: done(u.clinicSteps) } } } : {}),
+      ...(u.clinicSteps ? { entities: { [`clinic_${u.person}`]: { kind: "clinic", role: u.role ?? null, steps: done(u.clinicSteps) } } } : {}),
       firstSeenAt: "2026-08-01T00:00:00.000Z",
       lastSeenAt: u.lastSeenAt ?? "2026-12-20T09:00:00.000Z",
     });
@@ -143,7 +150,6 @@ export const approvedFigure = (over: Partial<BrandFigure> = {}): BrandFigure => 
   part: null,
   base: null,
   people: 1923,
-  atLeast: false,
   clockDays: null,
   period: { from: "2026-11-01", to: "2026-11-30" },
   readAt: "2026-12-20T09:00:00.000Z",

@@ -92,5 +92,5 @@ export async function agentFigures(ctx: TenantContext, deps: FigureDeps = {}): P
     ...(live.length > read.length ? { moreProducts: AGENT_WORDS.moreProducts(live.length - read.length) } : {}),
     note: AGENT_WORDS.readOnly,
   };
-  return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) }, refs: lists.flatMap((l) => l.approved.map((f) => inputRef("fig", f.id))) };
+  return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) }, refs: lists.flatMap((l) => l.approved.flatMap((f) => inputRef("fig", f.id) ?? [])) };
 }

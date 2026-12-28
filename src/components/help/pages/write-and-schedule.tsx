@@ -390,14 +390,17 @@ export default function WriteAndScheduleHelp({
               <strong>Check facts</strong> knows a figure you approved. Change the number by hand and it becomes one to check,
               like any other.
             </li>
-            <li>Articles that fill a template, posts and emails don&apos;t use them.</li>
+            <li>
+              Articles that fill a template, posts and emails aren&apos;t given them. A post made from an article can repeat one the
+              article states, so check your posts when you withdraw a figure.
+            </li>
             {isBlogRefreshUiEnabled() ? (
               <li>
                 A <Open href="#refresh">refresh review</Open> looks at each one the article states.{" "}
                 <strong>{KIND_SAID.own_newer}</strong> swaps in a newer month your team approved, and{" "}
-                <strong>{KIND_SAID.own_withdrawn}</strong> takes out one they withdrew. Each changes every place the article says
-                it, and nothing changes until you apply. When YouGrow can&apos;t change every place safely, the review names the
-                figure for you to change yourself.
+                <strong>{KIND_SAID.own_withdrawn}</strong> takes out one they withdrew. Each changes every sentence and table row
+                YouGrow put the figure in, all together, and nothing changes until you apply. If you have edited one of them since,
+                or the change wouldn&apos;t read well, the review names the figure for you to change yourself.
               </li>
             ) : null}
           </UL>

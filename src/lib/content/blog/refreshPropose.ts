@@ -24,10 +24,9 @@ import { saveVersion } from "./versions";
 import { settledTheirPoints } from "./theirNewPoints";
 import { settledNewerSource } from "./newerSourceReason";
 import { recordDecision } from "./refreshRecords";
-import { figureProposals, ownFiguresAfter } from "./refreshOwnFigures";
-import { removeFrom, withoutEmptyTables } from "./removeText";
+import { figureProposals, swapsOf } from "./refreshOwnFigures";
 import { keepArticleFigures } from "@/lib/brandFigures/articles";
-import { withStated } from "@/lib/brandFigures/stated";
+import { statedAfter, stillStated, withStated, withSwaps } from "@/lib/brandFigures/stated";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 
 /**
@@ -285,7 +284,7 @@ export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, dead
   const body = node.body;
   const dismissed = new Set(review.dismissed);
   const proposals = figureProposals(body, review.evidence, dismissed, fingerprintOf);
-  const ownSwaps = proposals.flatMap((p) => [p.old!, ...(p.also ?? []).map((s) => s.old)]);
+  const ownSwaps = proposals.flatMap((p) => swapsOf(p).map((s) => s.old));
   proposals.push(...linkProposals(body, review.evidence, dismissed, proposals.length));
   const forModel = review.evidence.filter((e) => !CODE_ONLY.has(e.kind));
   if (forModel.length && proposals.length < PROPOSE.MAX) {
@@ -344,7 +343,7 @@ export function insertSection(body: string, section: string, after: string | nul
 }
 
 /** The copy with these changes made, and the ones that no longer fit it (the copy changed since). */
-export function applyChanges(body: string, proposals: ReviewProposal[]): { body: string; applied: ReviewProposal[]; skipped: ReviewProposal[] } {
+export function applyChanges(body: string, proposals: ReviewProposal[], language = "en"): { body: string; applied: ReviewProposal[]; skipped: ReviewProposal[] } {
   let out = body;
   const applied: ReviewProposal[] = [];
   const skipped: ReviewProposal[] = [];
@@ -354,15 +353,22 @@ export function applyChanges(body: string, proposals: ReviewProposal[]): { body:
       applied.push(p);
       continue;
     }
-    // Everywhere it is said, or nowhere: an article never gives two counts for one thing.
-    const swaps = [{ old: p.old, new: p.new }, ...(p.also ?? [])];
-    if (swaps.some((s) => occurrences(out, s.old) !== 1)) {
-      skipped.push(p);
+    if (p.figure) {
+      // Everywhere it is said, or nowhere: an article never gives two counts for one thing.
+      const changed = withSwaps(out, swapsOf(p), language);
+      if (changed === null) skipped.push(p);
+      else {
+        out = changed;
+        applied.push(p);
+      }
       continue;
     }
-    for (const s of swaps) out = s.new ? out.replace(s.old, () => s.new) : removeFrom(out, out.indexOf(s.old), s.old.length);
-    if (swaps.some((s) => !s.new)) out = withoutEmptyTables(out).body.replace(/\n{3,}/g, "\n\n");
-    applied.push(p);
+    if (occurrences(out, p.old) === 1) {
+      out = out.replace(p.old, () => p.new);
+      applied.push(p);
+    } else {
+      skipped.push(p);
+    }
   }
   return { body: out, applied, skipped };
 }
@@ -409,7 +415,8 @@ export async function applyReview(
   if (!plan || !node) return { ok: false, status: 404, error: "not_found" };
   if (node.distributionStatus || node.scheduledAt) return { ok: false, status: 409, error: "locked" };
 
-  const { body, applied, skipped } = applyChanges(node.body, chosen);
+  const language = node.blog?.language || "en";
+  const { body, applied, skipped } = applyChanges(node.body, chosen, language);
   if (!applied.length) return { ok: false, status: 409, error: "nothing_fits" };
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
@@ -431,7 +438,9 @@ export async function applyReview(
   // The applied copy is the review's, grown from the article it changed (`root`).
   const { stamp } = await learnedFor(ctx, "blog_refresh", { promptId: "content.blog_refresh_propose", root: rootOf(node.made) });
   // The brand's own figures it states move with the copy (BRAND_FIGURES_ENABLED).
-  const blog = node.blog?.ownFigures ? { blog: withStated(node.blog, ownFiguresAfter(body, node.blog.ownFigures, applied)) } : {};
+  const blog = node.blog?.ownFigures
+    ? { blog: withStated(node.blog, stillStated(body, statedAfter(node.blog.ownFigures, applied.map((p) => ({ swaps: swapsOf(p), figure: p.figure }))), language)) }
+    : {};
   const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, node.id, { body, status: "generated", made: stamp, ...blog }, deps.db, {
     ...(real ? { setDates: (stored) => (stored?.published ? { ...stored, updated: { at, source: "change" as const } } : stored) } : {}),
     setFreshness: (stored, current) => (stored ? freshnessAfter(stored, current, at, real, now) : stored),
@@ -447,8 +456,8 @@ export async function applyReview(
     { db: deps.db },
   ).catch(() => null);
 
-  // The rest are dismissed: none of them comes back on this article.
-  const left = review.proposals.filter((p) => !applied.includes(p)).map((p) => p.fingerprint);
+  // The rest are dismissed: none of them comes back on this article. A ticked figure whose words no longer fit isn't one of them.
+  const left = review.proposals.filter((p) => !applied.includes(p) && !(p.figure && skipped.includes(p))).map((p) => p.fingerprint);
   const after = await forTenant(ctx, deps.db)
     .articleReviews.claim(reviewId(plan.id), (cur) =>
       cur.reviewId === review.reviewId && cur.state === "ready" ? { state: "applied", dismissed: [...new Set([...cur.dismissed, ...left])].slice(-50), updatedAt: at } : null,

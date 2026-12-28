@@ -18,11 +18,17 @@ export interface FigureDeps {
 
 const nowOf = (deps: FigureDeps) => deps.now?.() ?? new Date();
 
-/** The same figure across months: what it counts, in one product. */
-export const figureKey = (f: TotalAsk & { connectionId: string }): string => [f.connectionId, f.kind, f.event ?? "", f.step ?? ""].join("|");
+/** What a figure asks of one product, whether it came out as people or as clinics. */
+export const askKey = (f: TotalAsk & { connectionId: string }): string => [f.connectionId, f.kind, f.event ?? "", f.step ?? ""].join("|");
+
+/**
+ * The same figure across months: what it counts, in one product. A month counted in people is not a
+ * newer month of one counted in clinics, so the brand's words never end up after the wrong number.
+ */
+export const figureKey = (f: TotalAsk & { connectionId: string; thing: string | null }): string => `${askKey(f)}|${f.thing ?? ""}`;
 
 /** One record per figure and period, so approving the same month twice is one record. */
-export function figureId(f: TotalAsk & { connectionId: string; period: FigurePeriod }): string {
+export function figureId(f: TotalAsk & { connectionId: string; thing: string | null; period: FigurePeriod }): string {
   return `bfg_${createHash("sha256").update(`${figureKey(f)}|${f.period.from}|${f.period.to}`).digest("hex").slice(0, 32)}`;
 }
 
@@ -63,11 +69,16 @@ async function usableOf(ctx: TenantContext, figures: readonly BrandFigure[], dep
   return inDate.filter((f) => live.has(f.connectionId));
 }
 
-/** The figures a new article may state, oldest approval first so their references stay put, at most MAX_APPROVED. */
+/** The figures a new article may state, oldest approval first so their references stay put. approveFigure keeps them to MAX_APPROVED. */
 export async function usableFigures(ctx: TenantContext, deps: FigureDeps = {}): Promise<BrandFigure[]> {
   const rows = await forTenant(ctx, deps.db).brandFigures.find({ where: [["status", "==", "approved"]], limit: BRAND_FIGURE_LIMITS.MAX_STORED });
   const usable = await usableOf(ctx, readable(rows), deps);
-  return usable.sort((a, b) => a.approvedAt.localeCompare(b.approvedAt) || a.id.localeCompare(b.id)).slice(0, BRAND_FIGURE_LIMITS.MAX_APPROVED);
+  return usable.sort((a, b) => a.approvedAt.localeCompare(b.approvedAt) || a.id.localeCompare(b.id));
+}
+
+/** Whether this product has a figure the brand still stands by, so it can be withdrawn whatever became of the product. */
+export async function holdsFigures(ctx: TenantContext, connectionId: string, deps: FigureDeps = {}): Promise<boolean> {
+  return (await forTenant(ctx, deps.db).brandFigures.find({ where: [["connectionId", "==", connectionId], ["status", "==", "approved"]], limit: 1 })).length > 0;
 }
 
 /** These figures as they are now, whatever their status or age: what an article that states them is checked against. */

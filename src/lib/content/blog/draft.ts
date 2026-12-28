@@ -40,7 +40,7 @@ import { focusedBrief, writerLinks } from "./focus";
 import { evidenceItems, outlineBlock } from "./outlineEvidence";
 import { asciiTablesToMarkdown } from "./asciiTables";
 import { figuresMaterial, ownFiguresBlock, renderFigures, roomForFigures, sentencesWithoutReferences, withoutReferences, type OwnFigures } from "@/lib/brandFigures/render";
-import { statedAs } from "@/lib/brandFigures/stated";
+import { numberIn } from "@/lib/brandFigures/stated";
 
 /**
  * The blog hub's writer. One call writes the article to the CITABLE structure from its
@@ -564,7 +564,7 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReferen
     ...(input.theirFigures?.length ? { theirFigures: input.theirFigures } : {}),
     ...(editorial ? { style: "editorial" } : {}),
     ...(isNotEnglish(language) ? { language } : {}),
-    ...(own && withFigures?.used.length ? { ownFigures: statedAs(withFigures.used, own.language) } : {}),
+    ...(withFigures?.stated ? { ownFigures: withFigures.stated } : {}),
     ...(input.outline ? { fromOutline: { format: input.outline.format, by: input.outline.by, at: input.outline.at } } : {}),
   });
   const report = evaluateCitable(body, { brief: input.brief, meta, pageUrl: input.plan.strategy.hubUrl, map: input.map ?? null, ...(input.press ? { press: true } : {}) });
@@ -636,6 +636,10 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
   const gaps = citableGaps({ ...best.report, items: best.report.items.filter((it) => it.id !== "a_figures") });
   if (best.meta.removedLinks.length) {
     gaps.unshift("You linked to pages that are not on the two lists. Use only the listed URLs, copied exactly.");
+  }
+  // The writer never sees a number, so a heading a gap quotes has its reference again.
+  for (const f of best.meta.ownFigures?.figures ?? []) {
+    gaps.forEach((g, i) => (gaps[i] = g.replace(/“[^”]*”/g, (quoted) => quoted.replace(numberIn(f.said), `{{${f.ref}}}`))));
   }
   if (best.madeUp.length) {
     gaps.unshift(`You used ${best.madeUp.map((r) => `{{${r}}}`).join(", ")}, which the brand has not given you. Use only the references listed, or make the point without a number.`);

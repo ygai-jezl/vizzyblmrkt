@@ -6,7 +6,7 @@ import { BRAND_FIGURE_LIMITS, type BrandFigure } from "@/lib/types/brandFigure";
 import { deleteFigure, getFigures, postFigure } from "./adminApi";
 import type { NoTotal } from "@/lib/metrics/productTotals";
 import { figuresHref, forgetTotals, whyNot, type FigureOffer, type FigureOffers } from "./offers";
-import { figureId, listFigures, usableFigures, usableUntil } from "./store";
+import { figureId, holdsFigures, listFigures, usableFigures, usableUntil } from "./store";
 import { ACME_APP, FIGURES_NOW, acmeApp, madeUpBrand, monthOf, seedEvents, seedUsers } from "./testing/product";
 
 const ADMIN: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -112,11 +112,13 @@ describe("what the tab lists", () => {
     expect(offered(await tab(), "who", "booking_made")!.value).toBe(30);
   });
 
-  it("is there only for a live product of this brand", async () => {
+  it("offers something only for a live product of this brand", async () => {
     expect((await getFigures(OTHER, ACME_APP, deps())).status).toBe(404);
     for (const over of [{ kind: "sandbox" as const }, { environment: "staging" as const }, { status: "revoked" as const }]) {
       db.seed("product_connections", ACME_APP, acmeApp(over) as unknown as Record<string, unknown>);
-      expect((await getFigures(ADMIN, ACME_APP, deps())).status).toBe(404);
+      const r = await getFigures(ADMIN, ACME_APP, deps());
+      if (over.kind) expect(r.status).toBe(404);
+      else expect(r).toMatchObject({ status: 200, body: { live: false, waiting: [], notYet: [], approved: [] } });
       expect((await postFigure(ADMIN, ACME_APP, { kind: "who", event: "booking_made", step: null, value: 24, part: null, base: null, thing: "clinics", from: "2026-11-01", to: "2026-11-30", words: "clinics took a booking" }, deps())).status).toBe(404);
     }
   });
@@ -138,8 +140,11 @@ describe("why a figure waits", () => {
       [{ kind: "active", seen: 0 }, "Nobody yet. YouGrow offers a figure from 10."],
       [{ gap: "not_whole", seen: null }, "YouGrow has nothing of it from before November 2026, so the month may not be whole."],
       [{ kind: "first_week", gap: "not_whole", period: cohort, seen: null }, "YouGrow has nothing of it from before October 2026, so the months may not be whole."],
-      [{ gap: "too_many", seen: null }, "Too many in November 2026 to count the people behind them."],
-      [{ gap: "sent_late", seen: null }, "Most of the ones that arrived in November 2026 happened in another month."],
+      [{ gap: "too_many", seen: null }, "More than 10,000 in November 2026, the most YouGrow counts."],
+      [{ kind: "first_week", gap: "few_left", period: cohort, seen: 3 }, "All but 3 of the people who signed up in October and November 2026 did it in their first week. YouGrow offers a share with 10 or more on each side, so it never gives away who didn't."],
+      [{ kind: "first_week", gap: "few_left", period: cohort, seen: 0 }, "Everyone who signed up in October and November 2026 did it in their first week. YouGrow offers a share with 10 or more on each side, so it never gives away who didn't."],
+      [{ kind: "first_week", gap: "under_1", period: cohort, seen: null }, "Fewer than 1 in 100 of the people who signed up in October and November 2026 did it in their first week."],
+      [{ kind: "first_week", gap: "sign_ups_late", period: cohort, seen: null }, null],
       // Said once in the notes, or as a failed read, never as a row of its own.
       [{ gap: "no_sign_up_date" }, null], [{ gap: "off" }, null], [{ gap: "unreadable" }, null],
     ];
@@ -212,6 +217,21 @@ describe("approving", () => {
   });
 });
 
+describe("a month counted in people after one counted in clinics", () => {
+  it("is a figure of its own: no newer month, no words of the other, and withdrawn apart", async () => {
+    await approve(offered(await tab(), "who", "booking_made")!, "clinics took a booking");
+    // One booking in December names no clinic, so December is counted in people.
+    seedEvents(db, [...monthOf("booking_made", "2026-12", 60).map((e) => ({ ...e, clinic: e.person % 12 })), { event: "booking_made", person: 70, clinic: null, at: "2026-12-09T09:00:00.000Z" }]);
+    now = new Date("2027-01-04T10:00:00.000Z");
+    const t = await tab();
+    expect(t.approved).toMatchObject([{ line: "24 clinics took a booking in November 2026", newer: null }]);
+    const people = offered(t, "who", "booking_made")!;
+    expect(people).toMatchObject({ value: 61, thing: null, line: "61 people did “Booking made” in December 2026" });
+    expect((await approve(people, "people took a booking")).status).toBe(200);
+    expect((await usableFigures(ADMIN, deps())).map((f) => [f.value, f.words])).toEqual([[24, "clinics took a booking"], [61, "people took a booking"]]);
+  });
+});
+
 describe("leaving new articles", () => {
   const approved = async (): Promise<BrandFigure> => {
     await approve(offered(await tab(), "who", "booking_made")!, "clinics took a booking");
@@ -237,7 +257,11 @@ describe("leaving new articles", () => {
     const f = await approved();
     db.seed("product_connections", ACME_APP, acmeApp({ status: "revoked" }) as unknown as Record<string, unknown>);
     expect(await usableFigures(ADMIN, deps())).toEqual([]);
+    const t = await tab();
+    expect(t).toMatchObject({ live: false, approved: [{ id: f.id, newer: null }], waiting: [], notes: ["Acme app isn't connected as your live product now, so new articles don't use its figures. You can still withdraw one."] });
+    expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(true);
     expect((await deleteFigure(ADMIN, ACME_APP, { id: f.id }, deps())).status).toBe(200);
+    expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(false);
   });
 
   it("12 months after its period", async () => {

@@ -1,4 +1,4 @@
-import type { BlogArticleDates } from "./contentPlan";
+import type { BlogArticleDates, BlogArticleMeta } from "./contentPlan";
 
 /**
  * Article refresh (BLOG_REFRESH_ENABLED): an article's earlier versions, its review, and the record
@@ -24,7 +24,7 @@ export interface ArticleVersion {
   /** The fact check's last run on this copy (null: not checked). */
   checkedAt: string | null;
   /** The brand's own figures this copy states (BRAND_FIGURES_ENABLED). Absent = none, or kept before them. */
-  ownFigures?: { id: string; said: string }[];
+  ownFigures?: BlogArticleMeta["ownFigures"];
   /** The article's Updated as it was with this copy, put back by Restore. */
   updated: BlogArticleDates["updated"] | null;
 }
@@ -90,7 +90,7 @@ export interface Swap {
 /** What an own_figure changes: the figure the article states, what it states after (null: taken out), and every place it says it. */
 export interface FigureChange {
   from: string;
-  to: { id: string; said: string } | null;
+  to: { id: string; said: string; dates: string } | null;
   swaps: Swap[];
 }
 

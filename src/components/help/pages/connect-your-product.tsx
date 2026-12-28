@@ -268,13 +268,22 @@ export default function ConnectYourProductHelp({
           </Steps>
           <UL>
             <li>
-              Every figure has at least 10 different people behind it, and no count in it is under 10. A smaller one shows{" "}
-              <strong>Too few</strong>, with how many there are so far. <strong>Not yet</strong> marks one YouGrow can&apos;t
-              count properly yet, with why.
+              Every figure has at least 10 different people behind it, and no count in it is under 10. A share has 10 or more on
+              each side, those who did it and those who didn&apos;t. A smaller one shows <strong>Too few</strong>, with how many
+              there are so far. <strong>Not yet</strong> marks one YouGrow can&apos;t count properly yet, with why.
             </li>
             <li>
               It counts the events and steps your <strong>Catalog</strong> tab names, by whole calendar months. A month is ready 2
-              days after it ends, and what people do in their first week 9 days after.
+              days after it ends, and what people do in their first week 9 days after. YouGrow counts up to 10,000 of one event
+              in a month, and offers no figure past that.
+            </li>
+            <li>
+              What people did leaves out anyone your app marks as excluded, such as staff and test accounts. How many people
+              signed up, and how many are active, are read on the day and count everyone your app sent.
+            </li>
+            <li>
+              A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later? Those
+              months aren&apos;t offered, and the tab says so.
             </li>
             <li>
               A yes covers that number for that month. When a newer month is ready the tab offers it, and articles keep using the
@@ -285,7 +294,8 @@ export default function ConnectYourProductHelp({
             <li>
               Changed your mind? Press <strong>Withdraw</strong>, then <strong>Withdraw it</strong>. New articles stop using it.
               The ones that state it stay as written, and their next fact check lists it as a number to check. The tab names
-              those articles.
+              those articles. Once you disconnect a product its tab stays while it has approved figures, so you can still
+              withdraw them.
             </li>
             <li>A staging copy of your product, or a sandbox, has no such tab.</li>
           </UL>
@@ -367,7 +377,7 @@ export default function ConnectYourProductHelp({
             ? ([
                 [
                   "The number changed since you opened this. Look at the new one before you approve it.",
-                  "More events arrived for that month. Read the new number on What we can say, then approve it.",
+                  "People were removed, the Catalog changed, or the count is read as of today. Read the new number on What we can say, then approve it.",
                 ],
                 [
                   "You have 20 approved figures, the most a brand can have. Withdraw one first.",

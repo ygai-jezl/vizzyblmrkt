@@ -11,7 +11,7 @@ import type { BrandFigure, BrandFigureKind, FigurePeriod } from "@/lib/types/bra
 /** What the words need of a figure. */
 export type FigureFacts = Pick<
   BrandFigure,
-  "kind" | "event" | "step" | "label" | "thing" | "value" | "unit" | "part" | "base" | "people" | "atLeast" | "clockDays" | "period" | "productName"
+  "kind" | "event" | "step" | "label" | "thing" | "value" | "unit" | "part" | "base" | "people" | "clockDays" | "period" | "productName"
 >;
 
 /** The locale numbers and dates are written in: British dates for English, as everywhere in YouGrow. */
@@ -58,8 +58,44 @@ export function periodWords(period: FigurePeriod, language?: string | null): str
   return new Intl.ListFormat(locale, { type: "conjunction" }).format(pair);
 }
 
-/** The names of the months a period starts and ends in. */
-export const monthNames = (p: FigurePeriod, language?: string | null): string[] => [...new Set([p.from, p.to].map((day) => dateWords(day, formatLocale(language), { month: "long" })))];
+const LETTER = "[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}]";
+const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const MONTH_WORDS = new Map<string, RegExp[]>();
+
+/**
+ * A language's twelve months as a text may write them: whole, short, or with another ending, so a
+ * long name is known by its first 4 letters, or by 3 on their own. It may find a month in a word that isn't one, never the
+ * other way round for a name written in full: whoever asks then leaves the change to a person.
+ */
+function monthWords(language: string | null | undefined): RegExp[] {
+  const locale = formatLocale(language);
+  const known = MONTH_WORDS.get(locale);
+  if (known) return known;
+  const all = Array.from({ length: 12 }, (_, i) => {
+    const day = `2026-${String(i + 1).padStart(2, "0")}-15`;
+    const names = new Set(
+      (["long", "short"] as const).flatMap((month) =>
+        [{ month }, { month, day: "numeric" } as const].flatMap((o) => new Intl.DateTimeFormat(locale, { ...o, timeZone: "UTC", numberingSystem: "latn" }).formatToParts(dayAt(day)).filter((p) => p.type === "month").map((p) => p.value.replace(/\.$/, ""))),
+      ),
+    );
+    const forms = [...names].filter(Boolean).map((name) => {
+      // "11月" is a number and a letter: never the end of a longer number.
+      if (/\p{N}/u.test(name)) return `(?<!\\p{N})${literal(name)}${/\p{N}$/u.test(name) ? "(?=\\s?[월月])" : ""}`;
+      if (!new RegExp(LETTER, "u").test(name)) return literal(name);
+      const exact = (n: string) => `(?<!${LETTER})${literal(n)}(?!${LETTER})`;
+      return name.length > 4 ? `(?<!${LETTER})${literal(name.slice(0, 4))}|${exact(name.slice(0, 3))}` : exact(name);
+    });
+    return new RegExp(forms.join("|"), "u");
+  });
+  MONTH_WORDS.set(locale, all);
+  return all;
+}
+
+/** Whether a text names a month: any of them, or one the period starts or ends in. */
+export function namesMonth(text: string, language?: string | null, period?: FigurePeriod): boolean {
+  const only = period ? [period.from, period.to].map((day) => Number(day.slice(5, 7)) - 1) : null;
+  return monthWords(language).some((m, i) => (!only || only.includes(i)) && m.test(text));
+}
 
 /** The period's days for the admin's screens: "1 to 30 November 2026". */
 function daysWords(p: FigurePeriod): string {
@@ -96,13 +132,13 @@ export function ownDataNotes(said: readonly { figure: NoteFacts; sayPeriod: bool
 /** What stands between a note's brackets, whosever data it is, in every language with words of ours. */
 const NOTES = new RegExp(
   ` ?\\((?:[^()]{1,20}: )?(?:${catalogLocales()
-    .map((l) => getMessage(l, "figures.ownData", { name: "\u0000" }).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("\u0000", "[^()]{1,120}"))
+    .map((l) => literal(getMessage(l, "figures.ownData", { name: "\u0000" })).replace("\u0000", "[^()]{1,120}"))
     .join("|")})[^()]*\\)`,
   "gu",
 );
 
-/** The article without the notes code adds after a figure, for a check that reads how it was written. */
-export const withoutOwnDataNotes = (markdown: string): string => markdown.replace(NOTES, "");
+/** The article without the notes code adds after a brand's figure, for a check that counts how often it is named. */
+export const withoutOwnDataNotes = (markdown: string, brand: string): string => markdown.replace(NOTES, (note) => (brand.trim() && note.toLowerCase().includes(brand.trim().toLowerCase()) ? "" : note));
 
 /** How an article could state it, as the approve box shows: the number, the admin's words and the note. */
 export function exampleSentence(f: FigureFacts, o: { words: string; brand: string; language?: string | null }): string {
@@ -111,6 +147,9 @@ export function exampleSentence(f: FigureFacts, o: { words: string; brand: strin
 
 const n = (value: number) => numberWords(value, "count");
 
+/** signed_up and active are the counts decks read, so unlike the other kinds they leave nobody out. */
+const COUNTS_ALL = "Staff and test accounts count too.";
+
 /** How it was counted, in one plain line for the admin's screens and Vizzy. */
 export function countedLine(f: FigureFacts): string {
   const days = daysWords(f.period);
@@ -118,15 +157,15 @@ export function countedLine(f: FigureFacts): string {
     case "who":
       return `Different ${f.thing ?? "people"} with a ${f.event} event, ${days}.`;
     case "often":
-      return `Times ${f.event} happened, ${days}, across ${f.atLeast ? "at least " : ""}${n(f.people)} people.`;
+      return `Times ${f.event} happened, ${days}, across ${n(f.people)} people.`;
     case "first_week": {
       const did = f.step ? `finished the step “${f.label}”` : `had a ${f.event} event`;
       return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} ${did} within 7 days.`;
     }
     case "signed_up":
-      return `Everyone who has signed up to ${f.productName}, read on ${days}.`;
+      return `Everyone ${f.productName} has sent YouGrow, read on ${days}. ${COUNTS_ALL} People it never sent are missing.`;
     case "active":
-      return `People active in ${f.productName}${f.clockDays ? ` in the last ${f.clockDays} days` : ""}, read on ${days}.`;
+      return `People active in ${f.productName}${f.clockDays ? ` in the last ${f.clockDays} days` : ""}, read on ${days}. ${COUNTS_ALL}`;
   }
 }
 

@@ -102,9 +102,12 @@ describe("an article's competitor numbers through saves", () => {
 
   it("a canvas Save keeps the brand's own figures the article states, and can't add or change one", async () => {
     const db = new FakeFirestore();
-    const ownFigures = [{ id: "bfg_clinics_nov", said: "1,437" }];
+    const ownFigures = {
+      figures: [{ id: "bfg_clinics_nov", said: "1,437", dates: "November 2026", ref: "F1" }],
+      lines: [{ text: "1,437 clinics did.", source: "{{F1}} clinics did." }],
+    };
     seed(db, [hub({ slug: "why", ownFigures })]);
-    for (const sent of [{ slug: "why-now" }, { slug: "why-now", ownFigures: [{ id: "bfg_other", said: "9" }] }]) {
+    for (const sent of [{ slug: "why-now" }, { slug: "why-now", ownFigures: { figures: [{ ...ownFigures.figures[0], id: "bfg_other", said: "9" }], lines: [] } }]) {
       await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub(sent)], edges: [] }) }, db);
       expect(stored(db)).toMatchObject({ blog: { slug: "why-now", ownFigures } });
     }

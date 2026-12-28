@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { productNameOf } from "@/lib/connect/environments";
 import { writingLanguageOf } from "@/lib/i18n/writingLanguage";
 import { liveProductConnections } from "@/lib/insights/overview";
-import { FIGURE_FLOOR, countableEvents, productTotals, type NoTotal, type ProductTotal, type TotalAnswer, type TotalAsk } from "@/lib/metrics/productTotals";
+import { FIGURE_FLOOR, TOTAL_LIMITS, countableEvents, productTotals, type NoTotal, type ProductTotal, type TotalAnswer, type TotalAsk } from "@/lib/metrics/productTotals";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_FIGURE_LIMITS, type BrandFigure, type FigureArticle } from "@/lib/types/brandFigure";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { isBrandFiguresEnabled } from "./flags";
-import { figureKey, isInDate, listFigures, usableUntil, type FigureDeps } from "./store";
+import { askKey, figureKey, isInDate, listFigures, usableUntil, type FigureDeps } from "./store";
 import { countedLine, defaultWords, exampleSentence, figureLine, figureNumber, ownDataNote, periodWords } from "./words";
 
 /**
@@ -87,6 +87,8 @@ export interface FigureOffers {
   notYet: NotYetRow[];
   /** What the product doesn't send, said once. */
   notes: string[];
+  /** A live product: a staging or a disconnected one only lists what can be withdrawn. */
+  live: boolean;
   /** Something couldn't be read this time, so the lists may be short. */
   failed: boolean;
   /** How many the whole brand has approved, of the most it may. */
@@ -187,10 +189,14 @@ export function whyNot(a: NoTotal): string | null {
     }
     case "not_whole":
       return `YouGrow has nothing of it from before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
-    case "sent_late":
-      return `Most of the ones that arrived in ${when} happened in another month.`;
+    case "few_left": {
+      const who = a.seen ? `All but ${a.seen} of the people` : "Everyone";
+      return `${who} who signed up in ${when} did it in their first week. YouGrow offers a share with ${FIGURE_FLOOR} or more on each side, so it never gives away who didn't.`;
+    }
+    case "under_1":
+      return `Fewer than 1 in 100 of the people who signed up in ${when} did it in their first week.`;
     case "too_many":
-      return a.kind === "first_week" ? null : `Too many in ${when} to count the people behind them.`;
+      return a.kind === "first_week" ? null : `More than ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} in ${when}, the most YouGrow counts.`;
     default:
       return null;
   }
@@ -204,17 +210,23 @@ function endOfMonth(day: string): string {
 /** What the product doesn't send, said once however many figures wait on it. */
 function notesOf(answers: readonly TotalAnswer[], product: string): string[] {
   const has = (test: (a: NoTotal) => boolean) => answers.some((a) => !a.ok && test(a));
+  const late = answers.find((a) => !a.ok && a.gap === "sign_ups_late");
   return [
     ...(has((a) => a.gap === "no_sign_up_date") ? [`${product} sends no sign up date, so YouGrow can't count what people do in their first week.`] : []),
+    ...(late?.period
+      ? [`YouGrow heard of many of the people who signed up to ${product} in ${periodWords(late.period)} long after, or with no sign up date. A share of them could be wrong, so none is offered for those months.`]
+      : []),
     ...(has((a) => a.gap === "no_activity_date") ? [`${product} sends no last active date, so YouGrow can't count how many people use it now.`] : []),
     ...(has((a) => a.gap === "too_many" && a.kind === "first_week") ? [`${product} has too many people for YouGrow to count what they do in their first week.`] : []),
   ];
 }
 
-/** The tab's lists for one live product. `nameOfMember` turns a user id into a name for the screen. */
+/** The tab's lists for one product. `nameOfMember` turns a user id into a name for the screen. */
 export async function figureOffers(ctx: TenantContext, product: ProductConnection, o: { nameOfMember: (ids: string[]) => Promise<(id: string) => string> }, deps: FigureDeps = {}): Promise<FigureOffers> {
   const now = deps.now?.() ?? new Date();
-  const [answers, all, brand] = await Promise.all([answersFor(ctx, product, deps), listFigures(ctx, deps), brandWords(ctx, deps)]);
+  // Nothing is counted for one that isn't live, but what the brand approved from it can still be taken back.
+  const live = liveProductConnections([product]).length === 1;
+  const [answers, all, brand] = await Promise.all([live ? answersFor(ctx, product, deps) : [], listFigures(ctx, deps), brandWords(ctx, deps)]);
   const mine = all.filter((f) => f.connectionId === product.id);
   const approved = mine.filter((f) => f.status === "approved");
   const nameOfUser = await o.nameOfMember(approved.map((f) => f.approvedBy));
@@ -243,6 +255,7 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
   });
 
   const taken = new Set(approved.map(figureKey));
+  const asked = new Set(approved.map(askKey));
   const waiting: FigureOffer[] = [];
   const notYet: Array<NotYetRow & { firstWeek: boolean }> = [];
   const shortEvents = new Set<string>();
@@ -252,15 +265,15 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
     if (a.ok) {
       // Everyone did it once: how often says nothing who did it doesn't.
       if (a.kind === "often") {
-        const who = totals.get(figureKey({ ...a, kind: "who", connectionId: product.id }));
-        if (who && who.value === a.value) continue;
+        const who = answers.find((x) => x.ok && x.kind === "who" && x.event === a.event);
+        if (who?.ok && who.value === a.value) continue;
       }
       // Words approved for an earlier month, then withdrawn, are still the brand's own words for it.
       const before = mine.find((f) => figureKey(f) === key);
       waiting.push(offerOf(a, brand, before?.words));
       continue;
     }
-    const why = whyNot(a);
+    const why = asked.has(askKey({ ...a, connectionId: product.id })) ? null : whyNot(a);
     if (!why) continue;
     // One line an event: too few people is why each of its figures waits.
     if (a.event && a.kind !== "first_week") {
@@ -276,7 +289,8 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
     waiting,
     // What happened, then what people do in their first week, each most frequent first.
     notYet: [...notYet.filter((r) => !r.firstWeek), ...notYet.filter((r) => r.firstWeek)].map(({ firstWeek: _f, ...r }) => r),
-    notes: notesOf(answers, productNameOf(product)),
+    notes: live ? notesOf(answers, productNameOf(product)) : [`${productNameOf(product)} isn't connected as your live product now, so new articles don't use its figures. You can still withdraw one.`],
+    live,
     failed: answers.some((a) => !a.ok && a.gap === "unreadable"),
     approvedCount: all.filter((f) => isInDate(f, now)).length,
     max: BRAND_FIGURE_LIMITS.MAX_APPROVED,

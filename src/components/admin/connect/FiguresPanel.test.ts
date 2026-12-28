@@ -15,11 +15,11 @@ const offer: FigureOffer = {
   note: "Acme's own data, 64 sign ups in October and November 2026",
 };
 const approved: ApprovedRow = {
-  id: "bfg_1", line: "140 clinics took a booking in November 2026", counted: "Different clinics with a booking_made event, 1 to 30 November 2026.", words: "clinics took a booking", period: "November 2026",
+  id: "bfg_1", kind: "who", value: 140, example: "140 clinics took a booking (Acme's own data, November 2026).", line: "140 clinics took a booking in November 2026", counted: "Different clinics with a booking_made event, 1 to 30 November 2026.", words: "clinics took a booking", period: "November 2026",
   approvedBy: "Sam Admin", approvedAt: "2026-12-02T10:00:00.000Z", until: "2027-11-30", tooOld: false, articles: [{ ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-03T10:00:00.000Z" }, { ref: "ws_1/cp_2", title: "No shows", at: "2026-12-04T10:00:00.000Z" }], newer: null,
 };
 const view = (over: Partial<FiguresView> = {}): FiguresView => ({
-  product: "Acme app", approved: [approved], waiting: [offer], notYet: [{ name: "“Waiting list opened”", tooFew: true, why: "Only 7 clinics in November 2026. YouGrow offers a figure from 10." }], notes: [], failed: false, approvedCount: 1, max: 20, canApprove: true, ...over,
+  product: "Acme app", approved: [approved], waiting: [offer], notYet: [{ name: "“Waiting list opened”", tooFew: true, why: "Only 7 clinics in November 2026. YouGrow offers a figure from 10." }], notes: [], live: true, failed: false, approvedCount: 1, max: 20, canApprove: true, ...over,
 });
 const text = (v: FiguresView) =>
   renderToStaticMarkup(createElement(FiguresLists, { view: v, connectionId: "pcn_1", onOpenCatalog: () => undefined, onChanged: async () => undefined }))

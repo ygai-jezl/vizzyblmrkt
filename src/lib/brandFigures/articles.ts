@@ -21,8 +21,9 @@ export async function keepArticleFigures(
   a: { plan: Pick<ContentPlan, "id" | "workspaceId" | "name" | "blog">; before: Article; after: Article },
   deps: FigureDeps = {},
 ): Promise<void> {
-  const after = new Set((a.after ? stillStated(a.after.body, a.after.blog?.ownFigures) : []).map((f) => f.id));
-  const ids = new Set([...(a.before?.blog?.ownFigures ?? []).map((f) => f.id), ...after]);
+  const now = a.after ? stillStated(a.after.body, a.after.blog?.ownFigures, a.after.blog?.language || "en") : null;
+  const after = new Set((now?.figures ?? []).map((f) => f.id));
+  const ids = new Set([...(a.before?.blog?.ownFigures?.figures ?? []).map((f) => f.id), ...after]);
   if (!ids.size) return;
   const ref = `${a.plan.workspaceId}/${a.plan.id}`;
   const title = (a.plan.name.trim() || a.plan.blog?.primaryQuestion.trim() || "An article").slice(0, BRAND_FIGURE_LIMITS.MAX_ARTICLE_TITLE);

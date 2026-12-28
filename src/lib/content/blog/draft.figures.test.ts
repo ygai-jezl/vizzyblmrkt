@@ -23,7 +23,7 @@ const plan = {
 
 const base = {
   ref: "F1", id: "bfg_1", key: "pcn_a|who|booking_made|", kind: "who", event: "booking_made", step: null, label: "Booking made", thing: "clinics", value: 1437, unit: "count",
-  part: null, base: null, people: 1923, atLeast: false, clockDays: null, period: { from: "2026-11-01", to: "2026-11-30" }, productName: "Acme app", words: "clinics took a booking", text: "",
+  part: null, base: null, people: 1923, clockDays: null, period: { from: "2026-11-01", to: "2026-11-30" }, productName: "Acme app", words: "clinics took a booking", text: "",
 } as WriterFigure;
 const OWN: OwnFigures = { brand: "Acme", language: "en", figures: [{ ...base, text: figureForWriter(base, base.words) }] };
 
@@ -53,6 +53,11 @@ describe("an article that states the brand's own figures", () => {
     for (const n of ["1437", "1,437", "1923", "1,923"]) expect(prompts[0]).not.toContain(n);
     expect(draft.body).toContain("1,437 clinics took a booking in November 2026 (Acme's own data).");
     expect(draft.body).not.toMatch(/\{\{/);
+    // What a newer month or a withdrawal changes later.
+    expect(draft.meta.ownFigures).toMatchObject({
+      figures: [{ id: "bfg_1", said: "1,437", ref: "F1" }],
+      lines: [{ text: "1,437 clinics took a booking in November 2026 (Acme's own data).", source: "{{F1}} clinics took a booking in {{F1:period}}{{F1:note}}." }],
+    });
     // Approved, so it is not a number to check.
     expect(draft.meta.unsupportedFigures.join(" ")).not.toContain("1,437");
   });
@@ -86,6 +91,14 @@ describe("an article that states the brand's own figures", () => {
     const kept = await write({ ownFigures: OWN, quick: false }, wrong, wrong);
     expect(kept.draft.body).not.toContain("called first");
     expect(kept.draft.body).toContain("1,437 clinics took a booking (Acme's own data, November 2026).");
+  });
+
+  it("asks about a heading with its reference in place of the number", async () => {
+    vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", "true");
+    const heading = "## Which tool should {{F1}} clinics choose?";
+    const { prompts } = await write({ ownFigures: OWN, quick: false }, reply(`${SAMPLE_ARTICLE}\n\n${heading}\n\nThe one that fits.`));
+    expect(prompts[1]).toContain("{{F1}} clinics choose");
+    expect(prompts[1]).not.toContain("1,437");
   });
 
   it("keeps one out of the title, the description and the address", async () => {

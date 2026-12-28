@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { productTotals } from "@/lib/metrics/productTotals";
+import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { memberLabel, teamMemberNames, type UserLookup } from "@/lib/team/names";
 import { BrandFigureKind, FigureWordsSchema } from "@/lib/types/brandFigure";
@@ -41,8 +42,9 @@ export const WithdrawBodySchema = z.object({ id: z.string().regex(/^bfg_[a-f0-9]
 const notFound: ApiResult = { status: 404, body: { error: "not_found" } };
 
 export async function getFigures(ctx: TenantContext, connectionId: string, deps: FigureApiDeps = {}): Promise<ApiResult> {
-  const product = await liveProduct(ctx, connectionId, deps);
-  if (!product) return notFound;
+  // Not liveProduct: figures approved from a product since disconnected are still there to withdraw.
+  const product = await forTenant(ctx, deps.db).productConnections.getById(connectionId);
+  if (!product || product.kind === "sandbox") return notFound;
   const nameOfMember = async (ids: string[]) => {
     const names = await teamMemberNames(ctx, ids, { db: deps.db, lookup: deps.lookup });
     return (id: string) => memberLabel(id, names);

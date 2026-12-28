@@ -923,11 +923,18 @@ export const BlogArticleMetaSchema = z.object({
   /** Which of the press's points the copy covers, as last written (PUBLISHER_SOURCES_ENABLED). The writer's: a canvas save keeps it. Absent = not checked. */
   pressPoints: BlogTheirPointsSchema.optional().catch(undefined),
   /**
-   * The brand's own approved figures it states (BRAND_FIGURES_ENABLED), each with its number as written,
-   * so a figure since withdrawn, or approved for a newer month, can be told. Set as it is written, checked,
-   * refreshed or restored: a canvas save keeps the stored ones. Absent = none.
+   * The brand's own approved figures it states (BRAND_FIGURES_ENABLED), each with its number and dates as
+   * written, and every line code wrote one in beside the same line with its references ({{F1}}), so a
+   * newer month or a withdrawn figure changes those lines and nothing is guessed. Set as it is written,
+   * checked, refreshed or restored: a canvas save keeps the stored ones. Absent = none.
    */
-  ownFigures: z.array(z.object({ id: z.string().min(1).max(80), said: z.string().min(1).max(40) })).max(20).optional().catch(undefined),
+  ownFigures: z
+    .object({
+      figures: z.array(z.object({ id: z.string().min(1).max(80), said: z.string().min(1).max(40), dates: z.string().min(1).max(120), ref: z.string().regex(/^F\d{1,3}$/) })).min(1).max(20),
+      lines: z.array(z.object({ text: z.string().min(1).max(20_000), source: z.string().min(1).max(20_000) })).max(120),
+    })
+    .optional()
+    .catch(undefined),
   /** When the fact check last ran on this copy (ISO); null = not yet. */
   checkedAt: z.string().nullable().default(null),
   /** What the fact check changed, for the operator to see. */

@@ -26,7 +26,7 @@ import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { OTHER_DATE_LINE } from "./labels";
 import { removeFrom, withoutEmptyTables } from "./removeText";
 import { figuresMaterial, type OwnFigures } from "@/lib/brandFigures/render";
-import { stillStated, withStated } from "@/lib/brandFigures/stated";
+import { statedAfter, stillStated, withStated } from "@/lib/brandFigures/stated";
 
 /**
  * The blog hub's fact check — a second reader whose only job is to find what the brand's
@@ -206,9 +206,10 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
   // Code keeps the last word on links and figures, whatever the corrections said.
   const allowed = allowedUrls(brief, [plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u) && !isDriveFileUrl(u))], { press: input.press });
   const linked = enforceLinks(corrected, allowed);
+  const ownFigures = current.ownFigures && stillStated(linked.body, statedAfter(current.ownFigures, applied.map((c) => ({ swaps: [{ old: c.before, new: c.after }] }))), current.language || "en");
   const meta = BlogArticleMetaSchema.parse({
     // A figure whose sentence the check took out is no longer one it states.
-    ...withStated(current, stillStated(linked.body, current.ownFigures)),
+    ...withStated(current, ownFigures),
     unsupportedFigures: unsupportedFigures(linked.body, reference, { ignoreYears: [year] })
       .slice(0, 20)
       .map((f) => f.slice(0, 60)),

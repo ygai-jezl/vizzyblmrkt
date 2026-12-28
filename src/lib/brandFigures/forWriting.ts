@@ -2,8 +2,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandFigure } from "@/lib/types/brandFigure";
 import { isBrandFiguresEnabled } from "./flags";
 import { brandWords } from "./offers";
-import type { OwnFigures, WriterFigure } from "./render";
-import type { StatedFigure } from "./stated";
+import type { OwnFigures, OwnStated, WriterFigure } from "./render";
 import { figureKey, figuresById, usableFigures, type FigureDeps } from "./store";
 import { figureForWriter } from "./words";
 
@@ -32,8 +31,8 @@ export async function figuresForWriting(ctx: TenantContext, deps: FigureDeps = {
  * listed to check. Read whatever the switch says, since the article states them already. Null when
  * it states none; throws when they can't be read, so a check never flags an approved number.
  */
-export async function figuresForCheck(ctx: TenantContext, article: { ownFigures?: readonly StatedFigure[]; language?: string | null }, deps: FigureDeps = {}): Promise<OwnFigures | null> {
-  if (!article.ownFigures?.length) return null;
-  const [figures, words] = await Promise.all([figuresById(ctx, article.ownFigures.map((f) => f.id), deps), brandWords(ctx, deps)]);
+export async function figuresForCheck(ctx: TenantContext, article: { ownFigures?: OwnStated; language?: string | null }, deps: FigureDeps = {}): Promise<OwnFigures | null> {
+  if (!article.ownFigures) return null;
+  const [figures, words] = await Promise.all([figuresById(ctx, article.ownFigures.figures.map((f) => f.id), deps), brandWords(ctx, deps)]);
   return { brand: words.brand, language: article.language || "en", figures: asWriterFigures(figures.filter((f) => f.status !== "withdrawn")) };
 }

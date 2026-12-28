@@ -40,7 +40,7 @@ function versionOf(node: ContentNode, reason: VersionReason, byUid: string | nul
     slug: blog?.slug ?? "",
     checkedAt: blog?.checkedAt ?? null,
     updated: blog?.dates?.updated ?? null,
-    ...(blog?.ownFigures?.length ? { ownFigures: blog.ownFigures } : {}),
+    ...(blog?.ownFigures ? { ownFigures: blog.ownFigures } : {}),
   };
 }
 
@@ -116,7 +116,7 @@ export async function restoreVersion(
   const kept = await saveVersion(ctx, { plan, node, reason: "restore" }, deps);
   const blog = BlogArticleMetaSchema.parse({
     // The brand's own figures that copy states come back with it (BRAND_FIGURES_ENABLED).
-    ...withStated(node.blog ?? {}, version.ownFigures ?? []),
+    ...withStated(node.blog ?? {}, version.ownFigures),
     metaTitle: version.metaTitle,
     metaDescription: version.metaDescription,
     slug: version.slug,

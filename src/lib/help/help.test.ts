@@ -1663,11 +1663,13 @@ describe("Search", () => {
     for (const words of ["Approve", "In an article", "Approve for articles", "Too few", "Not yet", "Too old for new articles", "Withdraw", "Withdraw it"]) expect(tab).toContain(`**${words}**`);
     // The limits the server keeps.
     expect(tab).toContain(`at least ${FIGURE_FLOOR} different people behind it, and no count in it is under ${FIGURE_FLOOR}`);
+    expect(tab).toContain(`A share has ${FIGURE_FLOOR} or more on each side`);
+    expect(tab).toContain(`counts up to ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} of one event in a month`);
     expect(tab).toContain(`${TOTAL_LIMITS.LATE_DAYS} days after it ends, and what people do in their first week ${TOTAL_LIMITS.LATE_DAYS + TOTAL_LIMITS.FIRST_DAYS} days after`);
     expect(tab).toContain(`After ${BRAND_FIGURE_LIMITS.MONTHS_USABLE} months`);
     expect(tab).toContain(`up to ${BRAND_FIGURE_LIMITS.MAX_APPROVED} approved figures`);
     // The figure and the note as the code writes them.
-    const clinics = { kind: "who", event: "booking.made", step: null, label: "Booking made", thing: "clinics", value: 140, unit: "count", part: null, base: null, people: 140, atLeast: false, clockDays: null, period: { from: "2026-11-01", to: "2026-11-30" }, productName: "Acme app" } as const;
+    const clinics = { kind: "who", event: "booking.made", step: null, label: "Booking made", thing: "clinics", value: 140, unit: "count", part: null, base: null, people: 140, clockDays: null, period: { from: "2026-11-01", to: "2026-11-30" }, productName: "Acme app" } as const;
     const line = figureLine(clinics, "clinics took a booking");
     expect(tab.replace(/\s+/g, " ")).toContain(`"${line}"`);
     const written = section(md("write-and-schedule"), "Your own figures in an article");

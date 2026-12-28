@@ -1,13 +1,14 @@
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { productNameOf } from "@/lib/connect/environments";
 import { liveProductConnections } from "@/lib/insights/overview";
+import { entitiesFor } from "@/lib/lifecycle/entities";
 import { forTenant } from "@/lib/tenant";
 import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandFigureKind, FigurePeriod } from "@/lib/types/brandFigure";
 import type { ProductConnection } from "@/lib/types/productConnection";
+import type { ProductEvent } from "@/lib/types/productEvent";
 import type { ProductUser } from "@/lib/types/productUser";
-import { countProductEventsExact } from "@/lib/work/counted";
 import { measureReader, readMeasure, type MeasureReader } from "./measureReader";
 import type { MeasureKey } from "./measures";
 
@@ -17,28 +18,31 @@ import type { MeasureKey } from "./measures";
  * own regional database.
  *
  * - The floor lives here, so no caller can skip it: every total has at least FIGURE_FLOOR different
- *   people behind it, and no count in it is under FIGURE_FLOOR (both parts of a share). Under it the
+ *   people behind it, and no count in it is under FIGURE_FLOOR. A share has that many on each side,
+ *   those who did it and those who didn't, since its two counts give the rest away. Under it the
  *   answer is a gap with why, never a number to publish.
  * - Totals only. No answer holds a name, an email or a user id.
  * - Months are whole calendar months in UTC, read once the month is over and its last events have
  *   had LATE_DAYS to arrive. An event or step nothing shows from before the period began is not
  *   counted: it may have started arriving part way through, and the total would be too low.
- * - who and often come from the month's events (kept 90 days). An event YouGrow got in the month but
- *   that happened in another one is left out. Past EVENT_ROWS events the people can't be counted,
- *   so only often is given, by an exact count of what arrived in the month, once a sample of
- *   EVENT_ROWS shows the floor is met and that the events weren't an old batch sent late.
+ * - who and often read every one of the month's events (kept 90 days), by when each happened. Past
+ *   EVENT_ROWS there is no figure: a sample can't tell a busy month from an old batch sent late.
  * - first_week comes from the product's users: those who signed up in the 2 newest whole months in
- *   which everyone has had their 7 days, and when each first did the thing.
- * - signed_up and active are the counts decks read (measureReader.ts), so an article and a deck
- *   never disagree.
+ *   which everyone has had their 7 days, and when each first did the thing. It is given only when
+ *   YouGrow heard of those sign ups as they happened: a product connected later sends the people
+ *   who came back, and a share of those says nothing about everyone.
+ * - Someone the product marks as excluded (staff, test accounts, invited teammates) is in none of
+ *   the three. signed_up and active are the counts decks read (measureReader.ts), so an article and
+ *   a deck never disagree, and they leave nobody out: countedLine says so.
  */
 
 /** The fewest different people, and the smallest count, a figure may have. */
 export const FIGURE_FLOOR = 10;
 
 export const TOTAL_LIMITS = {
-  /** The most events of one name whose people are counted for a month. */
-  EVENT_ROWS: 2000,
+  /** The most events of one name that are counted for a month. */
+  EVENT_ROWS: 10_000,
+  EVENT_PAGE: 1000,
   /** The most product users read for a first week. */
   USERS: 10_000,
   USER_PAGE: 1000,
@@ -46,8 +50,12 @@ export const TOTAL_LIMITS = {
   LATE_DAYS: 2,
   FIRST_DAYS: 7,
   COHORT_MONTHS: 2,
-  /** Past this share of a sample having happened outside the month, a big count is an old batch. */
+  /** Past this share of a cohort's sign ups heard of late, or with no date, the cohort isn't whole. */
   LATE_SHARE: 0.1,
+  /** The people looked up in one read, the most ids Firestore takes. */
+  IDS: 30,
+  /** Reads again for people seen while everyone was being read, before it gives up. */
+  CATCH_UPS: 5,
   /** The events offered, most frequent first. */
   EVENTS: 12,
 } as const;
@@ -65,9 +73,13 @@ export type TotalGap =
   | "too_few"
   /** Nothing of it from before the period, so the period may not be whole. */
   | "not_whole"
-  /** Mostly events that happened outside the month and were sent late. */
-  | "sent_late"
-  /** More events or people than are read to count who is behind them. */
+  /** Too few people outside a share; `seen` says how many. */
+  | "few_left"
+  /** A share that rounds to nothing. */
+  | "under_1"
+  /** Too many of the months' sign ups reached YouGrow long after they happened, or with no date. */
+  | "sign_ups_late"
+  /** More events or people than are read. */
   | "too_many"
   /** The product sends no sign up date. */
   | "no_sign_up_date"
@@ -97,8 +109,6 @@ export interface ProductTotal extends Named {
   part: number | null;
   base: number | null;
   people: number;
-  /** `people` came from a sample: there are at least that many. */
-  atLeast: boolean;
   clockDays: number | null;
   period: FigurePeriod;
 }
@@ -109,7 +119,7 @@ export type SeenOf = "events" | "people" | "things" | "sign_ups";
 export interface NoTotal extends Named {
   ok: false;
   gap: TotalGap;
-  /** too_few: how many there were, and of what. */
+  /** too_few and few_left: how many there were, and for too_few of what. */
   seen: number | null;
   seenOf: SeenOf | null;
   period: FigurePeriod | null;
@@ -156,8 +166,6 @@ interface EventMonth {
   people: number;
   /** Different entities, when every event names one. */
   things: number | null;
-  /** Every event was read, so the people are all of them. */
-  complete: boolean;
 }
 
 /** What the cohort's users came to, per event and step. */
@@ -169,7 +177,7 @@ interface FirstWeeks {
   did: Map<string, { part: number; earliest: number }>;
 }
 
-type UserField = "status" | "signedUpAt" | "milestones" | "steps" | "lastSeenAt" | "entities";
+type UserField = "status" | "excluded" | "signedUpAt" | "createdAt" | "milestones" | "steps" | "lastSeenAt" | "entities";
 type Dated = Record<string, { doneAt?: string }> | undefined;
 
 export interface ProductTotals {
@@ -188,12 +196,14 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
   const stepOf = (id: string | null) => (id ? catalog?.onboardingSteps.find((s) => s.id === id) : undefined);
 
   const months = new Map<string, Promise<EventMonth>>();
+  /** Person to the read that says whether they are excluded. */
+  const marked = new Map<string, Promise<Set<string>>>();
   let weeks: Promise<FirstWeeks> | null = null;
   let measures: MeasureReader | null = null;
 
   async function readMonth(event: string): Promise<EventMonth> {
     const period = wholeMonths(now, 1, TOTAL_LIMITS.LATE_DAYS);
-    const none = (gap: TotalGap, seen: number | null = null): EventMonth => ({ period, gap: { gap, seen, seenOf: seen === null ? null : "events" }, times: 0, people: 0, things: null, complete: true });
+    const none = (gap: TotalGap, seen: number | null = null): EventMonth => ({ period, gap: { gap, seen, seenOf: seen === null ? null : "events" }, times: 0, people: 0, things: null });
     const from = startOf(period.from);
     const to = endOf(period.to);
     const settled = endOf(isoDay(Date.parse(startOf(period.to)) + TOTAL_LIMITS.LATE_DAYS * DAY_MS));
@@ -202,33 +212,60 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     // Fewer events than the floor can't have the floor's people behind them: no rows are read.
     const n = await repo.productEvents.count(arrived);
     if (n < FIGURE_FLOOR) return none("too_few", n);
+    if (n > TOTAL_LIMITS.EVENT_ROWS) return none("too_many");
     const [earlier, rows] = await Promise.all([
       repo.productEvents.findFields(["receivedAt"], {
         where: [...ofEvent, ["receivedAt", "<", from]],
         orderBy: [["receivedAt", "asc"]],
         limit: 1,
       }),
-      repo.productEvents.findFields(["productUserId", "entityId", "timestamp"], {
-        where: arrived,
-        orderBy: [["receivedAt", "asc"]],
-        limit: TOTAL_LIMITS.EVENT_ROWS + 1,
-      }),
+      allEvents(arrived),
     ]);
     if (!earlier.length) return none("not_whole");
-    const complete = rows.length <= TOTAL_LIMITS.EVENT_ROWS;
     const [first, last] = [Date.parse(from), Date.parse(to)];
-    const mine = rows.filter((r) => {
+    const inMonth = rows.filter((r) => {
       const at = Date.parse(r.timestamp);
       return at >= first && at <= last;
     });
-    if (!complete && rows.length - mine.length > rows.length * TOTAL_LIMITS.LATE_SHARE) return none("sent_late");
+    const out = await leftOut(new Set(inMonth.map((r) => r.productUserId)));
+    const mine = inMonth.filter((r) => !out.has(r.productUserId));
     return {
       period,
-      times: complete ? mine.length : await countProductEventsExact(ctx, { connectionId: product.id, event, from, to }, deps.db),
+      times: mine.length,
       people: new Set(mine.map((r) => r.productUserId)).size,
       things: mine.length > 0 && mine.every((r) => !!r.entityId) ? new Set(mine.map((r) => r.entityId)).size : null,
-      complete,
     };
+  }
+
+  /** Every event these match, page by page. */
+  async function allEvents(where: WhereClause[]) {
+    const rows: Array<Pick<ProductEvent, "id" | "productUserId" | "entityId" | "timestamp">> = [];
+    let after: [string, string] | null = null;
+    for (;;) {
+      const page: Array<Pick<ProductEvent, "id" | "productUserId" | "entityId" | "timestamp" | "receivedAt">> = await repo.productEvents.findFields(["productUserId", "entityId", "timestamp", "receivedAt"], {
+        where,
+        orderBy: [["receivedAt", "asc"], ["__name__", "asc"]],
+        ...(after ? { startAfter: after } : {}),
+        limit: TOTAL_LIMITS.EVENT_PAGE,
+      });
+      rows.push(...page);
+      if (page.length < TOTAL_LIMITS.EVENT_PAGE) return rows;
+      const end = page[page.length - 1]!;
+      after = [end.receivedAt, end.id];
+    }
+  }
+
+  /** Of these people, the ones the product marks as excluded. Each is looked up once, whatever is asked. */
+  async function leftOut(ids: ReadonlySet<string>): Promise<Set<string>> {
+    const ask = [...ids].filter((id) => !marked.has(id));
+    for (let i = 0; i < ask.length; i += TOTAL_LIMITS.IDS) {
+      const some = ask.slice(i, i + TOTAL_LIMITS.IDS);
+      const found = repo.productUsers.findFields(["excluded"], { where: [["__name__", "in", some]] }).then((rows) => new Set(rows.filter((u) => u.excluded).map((u) => u.id)));
+      for (const id of some) marked.set(id, found);
+    }
+    const out = new Set<string>();
+    for (const id of ids) if ((await marked.get(id)!).has(id)) out.add(id);
+    return out;
   }
 
   async function readFirstWeeks(): Promise<FirstWeeks> {
@@ -237,48 +274,69 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     const from = startOf(period.from);
     const [first, last] = [Date.parse(from), Date.parse(endOf(period.to))];
     const events = (catalog?.events ?? []).map((e) => e.name).filter((e) => !STATE_EVENTS.has(e));
-    const steps = (catalog?.onboardingSteps ?? []).map((s) => s.id);
-    const perThing = (catalog?.onboardingSteps ?? []).some((s) => s.kind);
-    const fields: UserField[] = ["status", "signedUpAt", "milestones", "steps", "lastSeenAt", ...(perThing ? (["entities"] as const) : [])];
+    const steps = catalog?.onboardingSteps ?? [];
+    const fields: UserField[] = ["status", "excluded", "signedUpAt", "createdAt", "milestones", "steps", "lastSeenAt", ...(steps.some((s) => s.kind) ? (["entities"] as const) : [])];
     let dated = false;
-    let read = 0;
-    let after: [string, string] | null = null;
-    // Counted page by page, so ten thousand people are never held at once. Someone who signed up in
-    // the cohort was seen in it or since, so no one in it is missed.
-    for (;;) {
-      const page: Array<Pick<ProductUser, UserField | "id">> = await repo.productUsers.findFields(fields, {
-        where: [["connectionId", "==", product.id], ["lastSeenAt", ">=", from]],
-        orderBy: [["lastSeenAt", "desc"], ["__name__", "desc"]],
-        ...(after ? { startAfter: after } : {}),
-        limit: TOTAL_LIMITS.USER_PAGE,
-      });
-      read += page.length;
-      if (read > TOTAL_LIMITS.USERS) return { ...out, gap: "too_many" };
-      for (const u of page) {
-        if (u.status === "deleted") continue;
-        const signedUp = Date.parse(u.signedUpAt ?? u.milestones?.[RESERVED_EVENTS.signedUp]?.firstAt ?? "");
-        if (Number.isFinite(signedUp)) dated = true;
-        const inCohort = signedUp >= first && signedUp <= last;
-        if (inCohort) out.signedUp += 1;
-        const note = (key: string, at: number) => {
-          if (!Number.isFinite(at)) return;
-          const d = out.did.get(key) ?? { part: 0, earliest: Infinity };
-          d.earliest = Math.min(d.earliest, at);
-          if (inCohort && at <= signedUp + TOTAL_LIMITS.FIRST_DAYS * DAY_MS) d.part += 1;
-          out.did.set(key, d);
-        };
-        for (const e of events) note(`e:${e}`, Date.parse(u.milestones?.[e]?.firstAt ?? ""));
-        for (const s of steps) {
-          // A step done per clinic or workspace: the first of theirs to have it done.
-          const times = [u.steps as Dated, ...Object.values(u.entities ?? {}).map((x) => x.steps as Dated)].map((m) => Date.parse(m?.[s]?.doneAt ?? "")).filter(Number.isFinite);
-          note(`s:${s}`, times.length ? Math.min(...times) : NaN);
-        }
+    /** Sign ups of these months YouGrow heard of long after, and people first heard of in them with no sign up date. */
+    let late = 0;
+    let undated = 0;
+    const count = (u: Pick<ProductUser, UserField>) => {
+      if (u.status === "deleted" || u.excluded) return;
+      const signedUp = Date.parse(u.signedUpAt ?? u.milestones?.[RESERVED_EVENTS.signedUp]?.firstAt ?? "");
+      const heard = Date.parse(u.createdAt);
+      if (Number.isFinite(signedUp)) dated = true;
+      else if (heard >= first && heard <= last) undated += 1;
+      const inCohort = signedUp >= first && signedUp <= last;
+      if (inCohort) out.signedUp += 1;
+      if (inCohort && heard > signedUp + TOTAL_LIMITS.LATE_DAYS * DAY_MS) late += 1;
+      const note = (key: string, at: number) => {
+        if (!Number.isFinite(at)) return;
+        const d = out.did.get(key) ?? { part: 0, earliest: Infinity };
+        d.earliest = Math.min(d.earliest, at);
+        // A day's grace before, for a sign up sent as a date with no time. Earlier than that, it was done before they joined.
+        if (inCohort && at >= signedUp - DAY_MS && at <= signedUp + TOTAL_LIMITS.FIRST_DAYS * DAY_MS) d.part += 1;
+        out.did.set(key, d);
+      };
+      for (const e of events) note(`e:${e}`, Date.parse(u.milestones?.[e]?.firstAt ?? ""));
+      for (const s of steps) {
+        // A step done per clinic or workspace: the first of their own to have it done, never one they were invited to.
+        const own = entitiesFor(u, { kind: s.kind ?? null, includeJoined: false }).map((x) => x.entity.steps as Dated);
+        const times = [u.steps as Dated, ...own].map((m) => Date.parse(m?.[s.id]?.doneAt ?? "")).filter(Number.isFinite);
+        note(`s:${s.id}`, times.length ? Math.min(...times) : NaN);
       }
-      if (page.length < TOTAL_LIMITS.USER_PAGE) break;
-      const end = page[page.length - 1]!;
-      after = [end.lastSeenAt, end.id];
+    };
+    // Someone who signed up in the cohort was seen in it or since. Newest first, so anyone the product
+    // writes during the read moves ahead of it: they are read again from where it began, until nobody is new.
+    const read = new Set<string>();
+    let since = from;
+    for (let again = 0; ; again++) {
+      if (again > TOTAL_LIMITS.CATCH_UPS) throw new Error("people kept changing while they were read");
+      const had = read.size;
+      let newest: string | null = null;
+      let after: [string, string] | null = null;
+      for (;;) {
+        const page: Array<Pick<ProductUser, UserField | "id">> = await repo.productUsers.findFields(fields, {
+          where: [["connectionId", "==", product.id], ["lastSeenAt", ">=", since]],
+          orderBy: [["lastSeenAt", "desc"], ["__name__", "desc"]],
+          ...(after ? { startAfter: after } : {}),
+          limit: TOTAL_LIMITS.USER_PAGE,
+        });
+        newest ??= page[0]?.lastSeenAt ?? null;
+        for (const u of page) {
+          if (read.has(u.id)) continue;
+          read.add(u.id);
+          count(u);
+        }
+        if (read.size > TOTAL_LIMITS.USERS) return { ...out, gap: "too_many" };
+        if (page.length < TOTAL_LIMITS.USER_PAGE) break;
+        const end = page[page.length - 1]!;
+        after = [end.lastSeenAt, end.id];
+      }
+      if (read.size === had || !newest) break;
+      since = newest;
     }
-    return dated ? out : { ...out, gap: "no_sign_up_date" };
+    if (!dated) return { ...out, gap: "no_sign_up_date" };
+    return late + undated > (out.signedUp + undated) * TOTAL_LIMITS.LATE_SHARE ? { ...out, gap: "sign_ups_late" } : out;
   }
 
   async function answer(ask: TotalAsk): Promise<TotalAnswer> {
@@ -300,22 +358,25 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
         return none(v.why === "off" || v.why === "no_activity_date" ? v.why : "unreadable", null, period);
       }
       if (v.value < FIGURE_FLOOR) return none("too_few", v.value, period);
-      return { ok: true, ...named, value: v.value, unit: "count", part: null, base: null, people: v.value, atLeast: false, clockDays: v.clockDays ?? null, period };
+      return { ok: true, ...named, value: v.value, unit: "count", part: null, base: null, people: v.value, clockDays: v.clockDays ?? null, period };
     }
 
     if (ask.kind === "first_week") {
       // One or the other: an event done, or a step finished.
       if (!!event === !!step || (ask.event && !event) || (ask.step && !step)) return none("not_named");
       const w = await (weeks ??= readFirstWeeks());
-      if (w.gap) return none(w.gap, null, w.period);
+      if (w.gap && w.gap !== "sign_ups_late") return none(w.gap, null, w.period);
       if (w.signedUp < FIGURE_FLOOR) return none("too_few", w.signedUp, w.period, "sign_ups");
+      if (w.gap) return none(w.gap, null, w.period);
       const did = w.did.get(step ? `s:${step.id}` : `e:${event!.name}`);
       const part = did?.part ?? 0;
       if (part < FIGURE_FLOOR) return none("too_few", part, w.period);
       if (did!.earliest >= Date.parse(startOf(w.period.from))) return none("not_whole", null, w.period);
-      // 299 of 300 is not everyone.
-      const percent = part === w.signedUp ? 100 : Math.min(99, Math.round((part / w.signedUp) * 100));
-      return { ok: true, ...named, value: percent, unit: "percent", part, base: w.signedUp, people: part, atLeast: false, clockDays: null, period: w.period };
+      if (w.signedUp - part < FIGURE_FLOOR) return none("few_left", w.signedUp - part, w.period);
+      const percent = Math.round((part / w.signedUp) * 100);
+      if (percent < 1) return none("under_1", null, w.period);
+      // 2,990 of 3,000 is not everyone.
+      return { ok: true, ...named, value: Math.min(99, percent), unit: "percent", part, base: w.signedUp, people: part, clockDays: null, period: w.period };
     }
 
     if (!event || ask.step) return none("not_named");
@@ -328,12 +389,11 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     if (m.people < FIGURE_FLOOR) return none("too_few", m.people, m.period);
     if (ask.kind === "often") {
       if (m.times < FIGURE_FLOOR) return none("too_few", m.times, m.period, "events");
-      return { ok: true, ...named, value: m.times, unit: "count", part: null, base: null, people: m.people, atLeast: !m.complete, clockDays: null, period: m.period };
+      return { ok: true, ...named, value: m.times, unit: "count", part: null, base: null, people: m.people, clockDays: null, period: m.period };
     }
-    if (!m.complete) return none("too_many", null, m.period);
     const value = thing ? m.things! : m.people;
     if (value < FIGURE_FLOOR) return none("too_few", value, m.period, thing ? "things" : "people", thing);
-    return { ok: true, ...named, thing, value, unit: "count", part: null, base: null, people: m.people, atLeast: false, clockDays: null, period: m.period };
+    return { ok: true, ...named, thing, value, unit: "count", part: null, base: null, people: m.people, clockDays: null, period: m.period };
   }
 
   return {

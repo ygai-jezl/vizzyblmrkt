@@ -42,8 +42,8 @@ def _request(method: str, url: str, token: str, timeout: int = _TIMEOUT_SECONDS)
             return resp.status, resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode("utf-8", errors="replace")
-    except urllib.error.URLError as exc:
-        return 0, json.dumps({"error": "network_error", "detail": str(exc.reason)})
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return 0, json.dumps({"error": "network_error", "detail": str(exc)})
 
 
 def _json(body_text: str) -> dict:

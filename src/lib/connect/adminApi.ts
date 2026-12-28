@@ -44,6 +44,7 @@ import { isOwnOrVerifiedAddress } from "@/lib/lifecycle/policy";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { personAfterProductRevoked } from "@/lib/audience/personHooks";
 import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
+import { holdsFigures } from "@/lib/brandFigures/store";
 import { liveProductConnections } from "@/lib/insights/overview";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { productNewsletterOf } from "@/lib/newsletter/product";
@@ -161,6 +162,9 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
   const whatsNew = await brandHasWhatsNew(ctx, (tid) => getTenantById(tid, db));
   // The brand's one newsletter holds the section's heading now (Work task 57; null with its switch off).
   const newsletter = whatsNew && conn.kind === "custom" ? await productNewsletterOf(ctx, conn.id, db).catch(() => null) : null;
+  // What we can say: a live product, never a sandbox or a staging copy, whose people aren't real use.
+  // One that was live keeps the tab while the brand has a figure from it to take back.
+  const figures = isBrandFiguresEnabled() && conn.kind === "custom" && (liveProductConnections([conn]).length > 0 || (await holdsFigures(ctx, conn.id, { db }).catch(() => true)));
   return ok({
     connection: publicConnection(conn),
     diagnostics,
@@ -174,8 +178,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
       ...builderFlags(),
       whatsNew,
       ...(newsletter ? { newsletter } : {}),
-      // What we can say: never for a sandbox or a staging copy, whose people aren't real use.
-      ...(isBrandFiguresEnabled() && liveProductConnections([conn]).length ? { figures: true } : {}),
+      ...(figures ? { figures } : {}),
     },
   });
 }

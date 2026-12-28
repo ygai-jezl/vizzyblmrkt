@@ -72,7 +72,7 @@ export function FiguresLists({ view, connectionId, onOpenCatalog, onChanged }: {
   return (
     <Section
       title="Your figures"
-      description="Totals only, never a person. Articles use a figure only after an admin approves it. YouGrow puts in the number, so it is always the one you approved."
+      description="Totals only, never a person. What people did leaves out anyone your product marks as excluded, such as staff. Articles use a figure only after an admin approves it. YouGrow puts in the number, so it is always the one you approved."
     >
       {view.failed ? <Banner tone="err">Some figures couldn&apos;t be counted this time, so this list may be short. Open the tab again in a minute.</Banner> : null}
       {view.notes.map((n) => (
@@ -80,7 +80,7 @@ export function FiguresLists({ view, connectionId, onOpenCatalog, onChanged }: {
           {n}
         </Banner>
       ))}
-      {!view.approved.length && !view.waiting.length && !view.failed ? (
+      {view.live && !view.approved.length && !view.waiting.length && !view.failed ? (
         <p className="text-sm text-neutral-500 dark:text-neutral-400">
           Nothing to offer yet. YouGrow counts the things named in the{" "}
           <button type="button" onClick={onOpenCatalog} className="underline">

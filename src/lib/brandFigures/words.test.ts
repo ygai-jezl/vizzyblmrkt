@@ -9,7 +9,7 @@ const DAY = { from: "2026-12-28", to: "2026-12-28" };
 
 const clinics: FigureFacts = {
   kind: "who", event: "booking_made", step: null, label: "Booking made", thing: "clinics", value: 140, unit: "count",
-  part: null, base: null, people: 212, atLeast: false, clockDays: null, period: NOV, productName: "Acme app",
+  part: null, base: null, people: 212, clockDays: null, period: NOV, productName: "Acme app",
 };
 const week: FigureFacts = { ...clinics, kind: "first_week", thing: null, value: 38, unit: "percent", part: 24, base: 64, people: 24, period: OCT_NOV };
 
@@ -64,13 +64,12 @@ describe("how it was counted", () => {
   it("says it plainly for every kind", () => {
     expect(countedLine(clinics)).toBe("Different clinics with a booking_made event, 1 to 30 November 2026.");
     expect(countedLine({ ...clinics, kind: "often", value: 4310 })).toBe("Times booking_made happened, 1 to 30 November 2026, across 212 people.");
-    expect(countedLine({ ...clinics, kind: "often", value: 43_100, atLeast: true })).toBe("Times booking_made happened, 1 to 30 November 2026, across at least 212 people.");
     expect(countedLine(week)).toBe("24 of the 64 people who signed up in October and November 2026 had a booking_made event within 7 days.");
     expect(countedLine({ ...week, event: null, step: "add_clinic", label: "Add a clinic" })).toBe(
       "24 of the 64 people who signed up in October and November 2026 finished the step “Add a clinic” within 7 days.",
     );
-    expect(countedLine({ ...clinics, kind: "signed_up", period: DAY })).toBe("Everyone who has signed up to Acme app, read on 28 December 2026.");
-    expect(countedLine({ ...clinics, kind: "active", clockDays: 14, period: DAY })).toBe("People active in Acme app in the last 14 days, read on 28 December 2026.");
+    expect(countedLine({ ...clinics, kind: "signed_up", period: DAY })).toBe("Everyone Acme app has sent YouGrow, read on 28 December 2026. Staff and test accounts count too. People it never sent are missing.");
+    expect(countedLine({ ...clinics, kind: "active", clockDays: 14, period: DAY })).toBe("People active in Acme app in the last 14 days, read on 28 December 2026. Staff and test accounts count too.");
   });
 
   it("gives the figure in one line, with its month", () => {

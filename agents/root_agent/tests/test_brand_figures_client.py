@@ -42,6 +42,15 @@ def test_passes_errors_on_in_plain_words(monkeypatch):
     assert fc.get_brand_figures(STATE)["code"] == "not_connected"
 
 
+def test_a_slow_count_is_an_answer_not_a_crash(monkeypatch):
+    def slow(*_args, **_kwargs):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(fc.urllib.request, "urlopen", slow)
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
+    assert fc.get_brand_figures(STATE) == {"status": "error", "code": "network_error", "message": "I couldn't reach the app just now. Please try again."}
+
+
 def test_vizzy_states_only_approved_figures_and_approves_none():
     lines = [line for line in ROOT_SYSTEM_INSTRUCTION.split("\n") if line.startswith("- For **what the brand can say from its own data**")]
     assert len(lines) == 1

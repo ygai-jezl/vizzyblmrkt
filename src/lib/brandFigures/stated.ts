@@ -1,123 +1,229 @@
 import type { FigureChange, Swap } from "@/lib/types/articleRefresh";
-import type { BlogArticleMeta } from "@/lib/types/contentPlan";
-import { renderFigures, unitsOf, type WriterFigure } from "./render";
-import { figureNumber, monthNames, numberWords, ownDataNotes, periodWords, withoutOwnDataNotes } from "./words";
+import { cutPiece, HEADING, headingsAndQuestions, MARKER, piecesOf, STOP_END, subItemsEnd, withoutEmptied, type Piece } from "./pieces";
+import { filled, tokensIn, type OwnStated, type WriterFigure } from "./render";
+import { figureNumber, namesMonth, periodWords } from "./words";
 
 /**
- * The figures an article states, once it is written (BRAND_FIGURES_ENABLED): what its record keeps of
- * them, whether it still says them, and how its words change when one is withdrawn or approved for a
- * newer month. Only code changes a number. Pure and client safe.
+ * The figures an article states, once it is written (BRAND_FIGURES_ENABLED): whether it still says
+ * them, and how its words change when one is withdrawn or approved for a newer month. Its record holds
+ * every line code wrote a figure in, beside the same line with its references (render.ts), so nothing
+ * here guesses which number in an article is the figure: a line still there as written is filled again,
+ * and one a person has edited since is theirs to change. Pure and client safe.
  */
 
-/** A figure an article states: the approved record, and its number as written. */
-export type StatedFigure = NonNullable<BlogArticleMeta["ownFigures"]>[number];
+type Line = OwnStated["lines"][number];
 
-export const statedAs = (used: readonly WriterFigure[], language: string): StatedFigure[] => used.slice(0, 20).map((f) => ({ id: f.id, said: figureNumber(f, language) }));
+/** Whether a line says one of these figures' numbers, and not only its dates. */
+const statesNumber = (l: Line, refs: readonly string[]) => tokensIn(l.source).some((t) => (t.says === "" || t.says === "heading") && t.refs.some((r) => refs.includes(r)));
+const mentions = (l: Line, ref: string) => tokensIn(l.source).some((t) => t.refs.includes(ref));
+/** The line's own words, with no number, dates or note. */
+const plain = (l: Line) => tokensIn(l.source).reduceRight((text, t) => `${text.slice(0, t.at)} ${text.slice(t.at + t.length)}`, l.source);
+
+const count = (hay: string, needle: string) => (needle ? hay.split(needle).length - 1 : 0);
+const lineAround = (body: string, from: number, to: number) => {
+  const end = body.indexOf("\n", to);
+  return { from: body.lastIndexOf("\n", from - 1) + 1, to: end < 0 ? body.length : end };
+};
+
+/**
+ * Where a line stands in the article, exactly as code wrote it: once, and with nothing added before or
+ * after it in its sentence. Null otherwise.
+ */
+export function placeOf(body: string, text: string): number | null {
+  if (count(body, text) !== 1) return null;
+  const at = body.indexOf(text);
+  const { from, to } = lineAround(body, at, at + text.length);
+  const before = body.slice(from, at).replace(MARKER, "").trimEnd();
+  const after = body.slice(at + text.length, to).trim();
+  const row = text.startsWith("|") || HEADING.test(text);
+  const starts = !before || (!row && STOP_END.test(before));
+  const ends = !after || (!row && STOP_END.test(text));
+  return starts && ends ? at : null;
+}
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** What stands between a number's digits in one language or another. */
 const JOINS = ".,'’\u00a0\u202f";
-/** The number on its own: not part of a longer one or of a word, and not a share when it's a count. */
-const numberIn = (said: string) => new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}[${JOINS}])${escape(said)}(?!\\p{N}|[${JOINS}]\\p{N}|\\s?%)`, "gu");
-const says = (text: string, said: string) => numberIn(said).test(text);
+/** The number on its own: not part of a longer one or of a word, and not a share when it's a count. Japanese puts a number right after a word. */
+export const numberIn = (said: string) => new RegExp(`(?<![\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]|\\p{N}[${JOINS}])${escape(said)}(?!\\p{N}|[${JOINS}]\\p{N}|\\s?%)`, "gu");
+/** The words people read: no addresses, and no dates written in digits. */
+const read = (text: string) => text.replace(/\]\([^)\s]*(?:\s+"[^"]*")?\)|https?:\/\/[^\s)<>]+|\b\d{4}-\d{2}-\d{2}\b/g, " ");
+const says = (text: string, said: string) => numberIn(said).test(read(text));
 
-/** Those the article still says, once each: words taken out by a person, a check or a refresh go from its record too. */
-export const stillStated = (markdown: string, stated: readonly StatedFigure[] | null | undefined): StatedFigure[] =>
-  (stated ?? []).filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i && says(markdown, s.said));
+const grams = (text: string): Set<string> => {
+  const letters = (text.toLowerCase().match(/\p{L}+/gu) ?? []).join("");
+  return new Set(Array.from({ length: Math.max(0, letters.length - 2) }, (_, i) => letters.slice(i, i + 3)));
+};
+/** How much of the line's own words another text still has before it counts as the same line, edited. */
+const SAME = 0.4;
 
-/** An article's record with the figures it states, and no field at all when it states none. */
-export function withStated<B extends { ownFigures?: StatedFigure[] }>(blog: B, stated: readonly StatedFigure[]): B {
-  const { ownFigures: _was, ...rest } = blog;
-  return (stated.length ? { ...rest, ownFigures: [...stated] } : rest) as B;
+/** Finds the pieces of an article that are one of its lines, changed by a person since but with its number still in. */
+function editedIn(body: string, language: string, stated: OwnStated) {
+  const exact = new Set(stated.lines.map((l) => l.text));
+  let pieces: string[] | null = null;
+  return (l: Line): boolean => {
+    pieces ??= piecesOf(body, language).map((p) => body.slice(p.from, p.to)).filter((t) => !exact.has(t));
+    const numbers = stated.figures.filter((f) => statesNumber(l, [f.ref])).map((f) => f.said);
+    const own = [...grams(plain(l))];
+    return pieces.some((t) => {
+      if (!numbers.some((n) => says(t, n))) return false;
+      const has = grams(t);
+      return own.filter((g) => has.has(g)).length >= own.length * SAME;
+    });
+  };
 }
 
-const wordsIn = (text: string) => new Set((text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((w) => w.slice(0, 5)));
-/** Whether a sentence has a word of the figure's own, so "140 characters" is never taken for "140 clinics". */
-const sharesWords = (text: string, words: string) => {
-  const have = wordsIn(text);
-  return [...wordsIn(words)].some((w) => have.has(w));
-};
+/**
+ * What the article still states: a line taken out by a person, a check or a refresh goes from its
+ * record, and so does a figure left with no line that says it. Null when it states none.
+ */
+export function stillStated(markdown: string, stated: OwnStated | null | undefined, language: string): OwnStated | null {
+  if (!stated) return null;
+  const edited = editedIn(markdown, language, stated);
+  const lines = stated.lines.filter((l) => markdown.includes(l.text) || edited(l));
+  const figures = stated.figures.filter((f) => lines.some((l) => statesNumber(l, [f.ref])));
+  if (!figures.length) return null;
+  return { figures, lines: without(lines, stated.figures.filter((f) => !figures.includes(f))) };
+}
 
-const occurrences = (hay: string, needle: string) => (needle ? hay.split(needle).length - 1 : 0);
+/** The lines once these figures are gone from the article: dates that were theirs are only words. */
+const without = (lines: readonly Line[], gone: readonly OwnStated["figures"][number][]): Line[] =>
+  lines.map((l) => ({ ...l, source: gone.reduce((t, f) => t.replaceAll(`{{${f.ref}:period}}`, () => f.dates), l.source) })).filter((l) => tokensIn(l.source).length);
+
+/** An article's record with the figures it states, and no field at all when it states none. */
+export function withStated<B extends { ownFigures?: OwnStated }>(blog: B, stated: OwnStated | null | undefined): B {
+  const { ownFigures: _was, ...rest } = blog;
+  return (stated ? { ...rest, ownFigures: stated } : rest) as B;
+}
+
+/** The same words changed in an article and in its lines, so a line whose link went is still known. */
+const follow = (l: Line, change: Swap): Line =>
+  change.old && count(l.text, change.old) === 1 && count(l.source, change.old) === 1
+    ? { text: l.text.replace(change.old, () => change.new), source: l.source.replace(change.old, () => change.new) }
+    : l;
+
+/** The record once these words of the article changed, in this order; `figure` when a change was a figure's own. */
+export function statedAfter(stated: OwnStated, changes: readonly { swaps: readonly Swap[]; figure?: Omit<FigureChange, "swaps"> }[]): OwnStated {
+  return changes.reduce<OwnStated>((now, { swaps, figure }) => {
+    if (!figure) return { ...now, lines: now.lines.map((l) => swaps.reduce(follow, l)) };
+    const put = new Map(swaps.map((s) => [s.old, s.new]));
+    const lines = now.lines.flatMap((l) => (put.has(l.text) ? (put.get(l.text) ? [{ ...l, text: put.get(l.text)! }] : []) : [l]));
+    const to = figure.to;
+    if (!to) return { figures: now.figures.filter((f) => f.id !== figure.from), lines: without(lines, now.figures.filter((f) => f.id === figure.from)) };
+    return { figures: now.figures.map((f) => (f.id === figure.from ? { ...f, ...to } : f)), lines };
+  }, stated);
+}
+
+/** The piece a line is, where it stands. */
+const pieceAt = (body: string, at: number, text: string, language: string): Piece =>
+  piecesOf(body, language).find((p) => p.from === at && p.to === at + text.length) ?? { from: at, to: at + text.length, kind: "sentence", line: lineAround(body, at, at + text.length) };
+
+/** The article with a figure's lines changed, or null when one of them no longer stands as it was written: all of them, or none. */
+export function withSwaps(body: string, swaps: readonly Swap[], language: string): string | null {
+  let out = body;
+  for (const s of swaps) {
+    const at = placeOf(out, s.old);
+    if (at === null) return null;
+    out = s.new ? out.slice(0, at) + s.new + out.slice(at + s.old.length) : cutPiece(out, pieceAt(out, at, s.old, language));
+  }
+  return swaps.some((s) => !s.new) ? withoutEmptied(body, out) : out;
+}
 
 export interface ChangeAsk {
   brand: string;
   language: string;
-  /** What the article states now, and the record of each. */
-  stated: readonly StatedFigure[];
+  stated: OwnStated;
+  /** The approved record of each figure it states, by id. */
   records: ReadonlyMap<string, WriterFigure>;
-  /** The one to change, and what takes its place: null takes it out. */
-  from: StatedFigure;
+  /** The id of the one to change, and what takes its place: null takes it out. */
+  from: string;
   to: WriterFigure | null;
 }
 
 /**
- * Every place the article says a figure, with what it says instead. Null when code can't change them
- * all safely, such as a heading that would lose its number, a sentence that states another figure
- * beside a withdrawn one, or a month the sentence also says another way: a person changes it by hand.
+ * Every line that says a figure, with what it says instead. Null when code can't change them all
+ * safely, so a person does: a line edited since, a heading that would lose its number, a sentence that
+ * states another figure beside a withdrawn one, or an old month named in words that aren't code's.
  */
 export function figureSwaps(body: string, ask: ChangeAsk): FigureChange | null {
-  const { language, from, to, records } = ask;
-  const old = records.get(from.id);
-  if (!old) return null;
-  const words = [old.words, old.thing ?? ""].join(" ");
+  const { language, stated, records, to } = ask;
+  const was = stated.figures.find((f) => f.id === ask.from);
+  const old = records.get(ask.from);
+  if (!was || !old) return null;
   const dates = (f: WriterFigure) => periodWords(f.period, language);
   const moves = Boolean(to && dates(to) !== dates(old));
-  // A note in a language with no words of ours is known by its exact text.
-  const notes = [true, false].map((sayPeriod) => ` (${ownDataNotes([{ figure: old, sayPeriod }], ask)})`);
-  const withoutNote = (text: string) => withoutOwnDataNotes(notes.reduce((t, n) => t.replace(n, ""), text));
+  const byRef = new Map(stated.figures.map((f) => [f.ref, f]));
+  const edited = editedIn(body, language, stated);
   const swaps: Swap[] = [];
-  /** The rows of tables changed, by where they start: a row's cells change together. */
-  const rows = new Map<number, { swap: Swap; shift: number }>();
 
-  for (const u of unitsOf(body, language)) {
-    const text = body.slice(u.from, u.to).trimEnd();
-    if (!says(text, from.said)) continue;
-    const line = body.slice(u.line.from, u.line.to);
-    const bare = withoutNote(text);
-    const noted = bare !== text;
-    // Said only in a note, the one a heading's figure leaves beneath it.
-    if (!says(bare, from.said)) return null;
-    // In a table, the row says what the number is of.
-    if (!sharesWords(u.kind === "cell" ? line : text, words) && !(noted && text.includes(dates(old)))) continue;
-
-    const beside = ask.stated.filter((s) => s.id !== from.id && says(u.kind === "cell" && !to ? line : bare, s.said)).map((s) => ({ s, f: records.get(s.id) }));
-    let next = "";
-    if (to) {
-      // A note names every figure of its sentence, so each must still be as it was written.
-      if (noted && beside.some(({ s, f }) => !f || figureNumber(f, language) !== s.said)) return null;
-      // What a share was out of, still there once its note is off: a note this can't read.
-      if (old.base !== null && says(bare, numberWords(old.base, "count", language))) return null;
-      if (moves && bare.includes(dates(old))) {
-        // The sentence's dates are another figure's too, or part of a longer period.
-        if (beside.some(({ f }) => !f || dates(f) === dates(old))) return null;
-        if ([...records.values()].some((f) => dates(f) !== dates(old) && dates(f).includes(dates(old)) && bare.includes(dates(f)))) return null;
-      }
-      const marked = bare.replaceAll(dates(old), "{{F1:period}}");
-      // "In November" on its own would now sit beside another month's number.
-      const others: readonly string[] = marked.match(/\p{L}+/gu) ?? [];
-      if (moves && monthNames(old.period, language).some((m) => others.includes(m))) return null;
-      const figures = [{ ...to, ref: "F1" }, ...(noted ? beside.map(({ f }, i) => ({ ...f!, ref: `F${i + 2}` })) : [])];
-      const withRefs = (noted ? beside : []).reduce((t, { s }, i) => t.replace(numberIn(s.said), `{{F${i + 2}}}`), marked.replace(numberIn(from.said), "{{F1}}"));
-      next = renderFigures(withRefs, { brand: ask.brand, language, figures }, { notes: noted }).body;
-    } else if (u.kind === "bare" || beside.length) {
-      return null;
+  for (const l of stated.lines.filter((x) => mentions(x, was.ref))) {
+    const at = placeOf(body, l.text);
+    if (at === null) {
+      if (body.includes(l.text) || edited(l)) return null;
+      continue;
     }
-
-    if (u.kind === "cell") {
-      const row = rows.get(u.line.from) ?? { swap: { old: line, new: to ? line : "" }, shift: 0 };
-      if (to) {
-        const at = u.from - u.line.from + row.shift;
-        row.swap.new = row.swap.new.slice(0, at) + next + row.swap.new.slice(at + text.length);
-        row.shift += next.length - text.length;
-      }
-      if (!rows.has(u.line.from)) swaps.push(row.swap);
-      rows.set(u.line.from, row);
-    } else {
-      swaps.push({ old: text, new: next });
+    const all = tokensIn(l.source);
+    const others = [...new Set(all.flatMap((t) => t.refs))].filter((r) => r !== was.ref).map((r) => ({ said: byRef.get(r)?.said, f: records.get(byRef.get(r)?.id ?? "") }));
+    if (!to) {
+      const numbers = all.some((t) => t.says === "" && t.refs[0] === was.ref);
+      // Only its dates: words that stay true without it.
+      if (!all.some((t) => t.says !== "period" && t.refs.includes(was.ref))) continue;
+      const p = pieceAt(body, at, l.text, language);
+      if (!numbers || others.length || p.kind === "bare" || subItemsEnd(body, p.line) !== p.line.to) return null;
+      swaps.push({ old: l.text, new: "" });
+      continue;
     }
+    // The line is written whole, so every other figure in it must still be as it was.
+    if (others.some(({ said, f }) => !f || figureNumber(f, language) !== said)) return null;
+    // Dates the sentence says once, for this figure and another.
+    if (moves && all.some((t) => t.says === "period") && others.some(({ f }) => dates(f!) === dates(old))) return null;
+    const figures = stated.figures.flatMap((f) => (f.ref === was.ref ? [{ ...to, ref: f.ref }] : records.has(f.id) ? [{ ...records.get(f.id)!, ref: f.ref }] : []));
+    const next = filled(l.source, { brand: ask.brand, language, figures });
+    if (next !== l.text) swaps.push({ old: l.text, new: next });
   }
-  const changed = swaps.filter((s) => s.old !== s.new);
-  if (changed.some((s) => occurrences(body, s.old) !== 1)) return null;
-  return { from: from.id, to: to ? { id: to.id, said: figureNumber(to, language) } : null, swaps: changed };
+
+  const after = withSwaps(body, swaps, language);
+  if (after === null) return null;
+  // A heading or a question that would be left with nothing beneath it, and would go too.
+  if (!to && headingsAndQuestions(body).length !== headingsAndQuestions(after).length) return null;
+  if (moves && namesOldMonth(after, { stated, swaps, language, old, to: to! })) return null;
+  return { from: ask.from, to: to ? { id: to.id, said: figureNumber(to, language), dates: dates(to) } : null, swaps };
+}
+
+/**
+ * Whether the old month is still named round a changed line in words that aren't code's: in its
+ * paragraph, its list, its table, the heading above it or the title.
+ */
+function namesOldMonth(after: string, o: { stated: OwnStated; swaps: readonly Swap[]; language: string; old: WriterFigure; to: WriterFigure }): boolean {
+  const { from, to } = o.old.period;
+  const years = [from, to].map((d) => d.slice(0, 4)).filter((y) => ![o.to.period.from, o.to.period.to].some((d) => d.startsWith(y)));
+  const put = new Map(o.swaps.map((s) => [s.old, s.new]));
+  // A line code wrote says each figure's own dates: only the words round them are read.
+  const own = (text: string) => o.stated.lines.reduce((t, l) => t.replaceAll(put.get(l.text) ?? l.text, () => plain(l)), text);
+  const blocks = after.split(/\n[ \t]*\n/);
+  const headings = after.split("\n").filter((l) => HEADING.test(l));
+  let above = "";
+  for (const b of blocks) {
+    const mine = b.split("\n").filter((l) => HEADING.test(l));
+    const changed = o.swaps.some((s) => s.new && b.includes(s.new));
+    if (changed) {
+      const text = own(b);
+      if (namesMonth(text, o.language, o.old.period) || years.some((y) => numberIn(y).test(read(text)))) return true;
+      if (namesMonth(own([headings[0] ?? "", above].join("\n")), o.language, o.old.period)) return true;
+    }
+    above = mine.at(-1) ?? above;
+  }
+  return false;
+}
+
+/** Up to 2 other places the article has the same number, which a change to the figure leaves as they are. */
+export function saidElsewhere(body: string, stated: OwnStated, from: string, language: string): string[] {
+  const was = stated.figures.find((f) => f.id === from);
+  if (!was) return [];
+  const own = new Set(stated.lines.map((l) => l.text));
+  return piecesOf(body, language)
+    .map((p) => body.slice(p.from, p.to))
+    .filter((t) => !own.has(t) && says(t, was.said))
+    .slice(0, 2)
+    .map((t) => t.replace(/\s+/g, " "));
 }

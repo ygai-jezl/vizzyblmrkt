@@ -20,6 +20,7 @@ import { consentGate, noShadow, ShadowTally, signupGate } from "@/lib/email/cons
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
+import { launchJourneyName } from "@/lib/insights/names";
 import { linkTagging } from "@/lib/linkTags/load";
 import {
   resolveMailchimpConfig,
@@ -914,7 +915,10 @@ async function processJourneyStepJob(
     email: signup.email,
   });
   const footer = journeyFooterValues({ tenant, campaign, unsubscribeUrl: unsub.pageUrl });
-  const compiled = compileJourneyEmail(arm, { signup, campaign, rank, footer }, resolveEmailStyle(tenant));
+  // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED and its tick),
+  // before the footer goes in and before the person's own values do.
+  const tagger = await linkTagging(ctx, tenant, db)?.tagger({ kind: "journey", id: journey.id, step: node.id, title: launchJourneyName(campaign.waitlistName) }, [arm.body]);
+  const compiled = compileJourneyEmail(tagger ? { ...arm, body: tagger.body(arm.body) } : arm, { signup, campaign, rank, footer }, resolveEmailStyle(tenant));
 
   // Send once per job: if a prior attempt already dispatched (then failed during
   // the next-step enqueue), don't re-send — just continue to scheduling.

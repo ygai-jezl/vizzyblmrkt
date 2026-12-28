@@ -9,6 +9,7 @@ import {
   preheaderHtml,
   wrapLetter,
   layoutButtonLook,
+  htmlToText,
   FOOTER_MARKER,
 } from "./emailRender";
 import { contrastRatio, readableOn, resolveStoredStyle, type ResolvedEmailStyle } from "./emailStyle";
@@ -61,6 +62,23 @@ describe("isSafeHref", () => {
     expect(isSafeHref("/blog/post")).toBe(true);
     expect(isSafeHref("//evil.com")).toBe(false); // protocol-relative
     expect(isSafeHref("/\\evil.com")).toBe(false); // backslash → browser-normalized to //
+  });
+});
+
+describe("htmlToText", () => {
+  const page = "https://harbourkiln.example/classes";
+  const tag = "?utm_source=email&utm_medium=email&utm_campaign=first-visit&utm_content=yg-0123abcd";
+  const link = (href: string, words: string) => htmlToText(`<p>Book at <a href="${href.replaceAll("&", "&amp;")}" target="_blank">${words}</a>.</p>`);
+
+  it("prints a link's address after its words, or alone when the words are the address", () => {
+    expect(link(page, "our <b>site</b>")).toBe(`Book at our site (${page}).`);
+    expect(link(page, page)).toBe(`Book at ${page}.`);
+    expect(link(`${page}?utm_source=poster`, page)).toBe(`Book at ${page} (${page}?utm_source=poster).`);
+  });
+
+  it("prints an address once when all that was added to it is YouGrow's tag (LINK_TAGS_ENABLED)", () => {
+    expect(link(`${page}${tag}`, page)).toBe(`Book at ${page}${tag}.`);
+    expect(link(`${page}${tag}`, "our site")).toBe(`Book at our site (${page}${tag}).`);
   });
 });
 

@@ -24,6 +24,8 @@ import { journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
 import { resolveSender } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
+import { launchJourneyName } from "@/lib/insights/names";
+import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import { compileJourneyEmail } from "@/lib/agents/compiler";
 import { syncSignupToWeekly } from "@/lib/mailchimp";
 import { computeRanks } from "@/lib/waitlist/rank";
@@ -93,6 +95,7 @@ export class WaitlistRunCache {
   private readonly campaigns = new Map<string, Promise<Campaign | null>>();
   private readonly ranks = new Map<string, Promise<Map<string, number>>>();
   private readonly translations = new Map<string, Promise<Translation | null>>();
+  private linkTagsP?: Promise<LinkTagging | null>;
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
   readonly counts: CountBuffer;
@@ -136,6 +139,11 @@ export class WaitlistRunCache {
   /** One journey email in one language (ASSET_TRANSLATIONS_ENABLED), read once per tick. */
   translation(id: string) {
     return this.memo(this.translations, id, () => forTenant(this.ctx, this.db).translations.getById(id));
+  }
+  /** Tagging the brand's own links (LINK_TAGS_ENABLED), what it reads about the brand read once per tick. Null: the switch or its tick is off. */
+  linkTags(): Promise<LinkTagging | null> {
+    this.linkTagsP ??= this.tenant().then((t) => linkTagging(this.ctx, t, this.db));
+    return this.linkTagsP;
   }
 }
 
@@ -354,9 +362,13 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
     lang: versionLanguage(signup.locale, base, supportedLocalesFor(campaign, tenant)),
     load: (l) => s.cache.translation(translationIdOf(journey.id, d.pool.id, d.item.id, l)),
   });
+  // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED). Only an email that
+  // really goes to the person: a test or a practice run would count as something that went out.
+  const tagging = mode === "live" ? await s.cache.linkTags() : null;
+  const tagger = await tagging?.tagger({ kind: "journey", id: journey.id, step: d.nodeId, title: launchJourneyName(campaign.waitlistName) }, [d.item.body, reader.item.body]);
   const compile = (v: EmailVersion<typeof d.item>) =>
     compileJourneyEmail(
-      { subject: v.item.subject, body: v.item.body, heroImageUrl: v.item.heroImageUrl ?? null },
+      { subject: v.item.subject, body: tagger?.body(v.item.body) ?? v.item.body, heroImageUrl: v.item.heroImageUrl ?? null },
       { signup, campaign, rank: s.rank, footer },
       resolveJourneyEmailStyle(tenant, journey.emailStyle),
       undefined,

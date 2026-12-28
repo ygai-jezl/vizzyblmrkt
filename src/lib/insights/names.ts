@@ -3,6 +3,9 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 
+/** A launch's welcome journey, on either engine. */
+export const launchJourneyName = (launch: string): string => `Welcome & nurture · ${launch}`;
+
 /**
  * People-facing names for the email programmes behind a journey id (nav v2
  * phase 4): a launch's welcome journey (journey_{launch}, or lcjw_… once it
@@ -26,12 +29,12 @@ export async function emailNames(ctx: TenantContext, journeyIds: string[], db?: 
   const launchName = new Map(launches.filter(Boolean).map((c) => [c!.id, c!.waitlistName]));
   const gone = ideaWord(isIdeaWordsEnabled()).a;
   for (const id of journeyIds) {
-    if (id.startsWith("journey_")) out.set(id, `Welcome & nurture · ${launchName.get(id.slice(8)) ?? gone}`);
+    if (id.startsWith("journey_")) out.set(id, launchJourneyName(launchName.get(id.slice(8)) ?? gone));
     else if (id.startsWith("invite_")) out.set(id, `Product invite · ${launchName.get(id.slice(7)) ?? gone}`);
   }
   for (const j of journeys) {
     if (!j) continue;
-    out.set(j.id, j.audience?.kind === "waitlist" ? `Welcome & nurture · ${launchName.get(j.audience.campaignId) ?? gone}` : j.name);
+    out.set(j.id, j.audience?.kind === "waitlist" ? launchJourneyName(launchName.get(j.audience.campaignId) ?? gone) : j.name);
   }
   return out;
 }

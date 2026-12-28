@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Links tagged as an email leaves the delivery worker (LINK_TAGS_ENABLED): both kinds of newsletter,
- * through the real worker with Mailchimp stubbed. With the switch or the brand's tick off, Mailchimp
- * is handed exactly what the body makes on its own.
+ * and a launch's welcome journey on the original engine, through the real worker with Mailchimp and
+ * the sender stubbed. With the switch or the brand's tick off, what goes out is exactly what the
+ * body makes on its own.
  */
 const mc = vi.hoisted(() => ({
   lookupTagSegment: vi.fn(async () => ({ ok: true as const, id: 1 })),
@@ -22,7 +23,16 @@ vi.mock("@/lib/mailchimp/config", async (orig) => ({
   resolveMailchimpConfig: () => ({ ok: true, config: { apiKey: "made-up-test-key-us21", serverPrefix: "us21", audienceId: "abc123", source: "shared" } }),
 }));
 
-import { compileBroadcast } from "@/lib/agents";
+const outbox = vi.hoisted(() => ({ sent: [] as { to: string; subject: string; html: string; text?: string }[], fail: 0 }));
+vi.mock("@/lib/email", async (orig) => ({
+  ...(await orig<typeof import("@/lib/email")>()),
+  sendEmail: vi.fn(async (m: (typeof outbox.sent)[number]) => {
+    outbox.sent.push(m);
+    return outbox.fail-- > 0 ? { sent: false, provider: "mandrill", reason: "http_500" } : { sent: true, provider: "mandrill", id: "m_1" };
+  }),
+}));
+
+import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
 import { linkCode } from "@/lib/linkTags/tag";
 import { seedNewsletter } from "@/lib/newsletter/testing/seed";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -96,6 +106,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+  outbox.sent.length = 0;
+  outbox.fail = 0;
 });
 
 describe.each<Kind>(["a launch's", "the brand's"])("%s newsletter", (kind) => {
@@ -169,5 +181,102 @@ describe("a newsletter made again after a failed try", () => {
     expect(sentHtml()).toBe(asWritten("a launch's"));
     expect(db.raw("broadcasts", "bc_1")).toMatchObject({ status: "sent", mailchimpCampaignId: "mc_1" });
     expect(db.raw("broadcasts", "bc_1")).not.toHaveProperty("linkTag");
+  });
+});
+
+describe("a launch's welcome journey on the original engine", () => {
+  const PAGE = "https://launch.example/waitlist/cmp_a";
+  const code = linkCode("journey", "journey_cmp_a", "email1");
+  const journeyTag = `utm_source=email&utm_medium=email&utm_campaign=welcome-nurture-studio-opening&utm_content=${code}`;
+  const asHtml = (s: string) => s.replaceAll("&", "&amp;");
+  const HTML = `<p>Hi {{first_name}}, <a href="${CLASSES}">see the classes</a>.</p><p><a href="{{referral_link}}">Bring a friend</a> or <a href="https://glazesupply.example/blue">read this</a></p>`;
+  const signup = { campaignId: "cmp_a", status: "verified_active", verified: true, email: "ana@example.com", firstName: "Ana & co", referralLink: `${PAGE}?ref=ANA12`, metadata: { goal: "A mug\nand a bowl" } };
+  const campaign = { waitlistName: "Studio opening", productName: "Harbour Kiln" };
+
+  function join(body: string, { on = true } = {}): void {
+    seed("the brand's", { on });
+    db.seed("email_jobs", "broadcast:bc_1", { ...(db.raw("email_jobs", "broadcast:bc_1") as object), status: "done" });
+    db.seed("signups", "su_1", { tenantId: ctx.tenantId, ...signup });
+    db.seed("journeys", "journey_cmp_a", {
+      tenantId: ctx.tenantId,
+      campaignId: "cmp_a",
+      status: "active",
+      graph: {
+        nodes: [
+          { id: "trigger", type: "trigger", position: { x: 0, y: 0 }, data: {} },
+          { id: "email1", type: "email", position: { x: 0, y: 0 }, data: { subject: "Welcome, {{first_name}}", body } },
+        ],
+        edges: [{ id: "e0", source: "trigger", target: "email1", sourceHandle: null }],
+      },
+      createdAt: T,
+      updatedAt: T,
+    });
+    const key = "journey:journey_cmp_a:email1:su_1";
+    db.seed("email_jobs", key, { tenantId: ctx.tenantId, campaignId: "cmp_a", type: "journey_step", status: "pending", dedupeKey: key, scheduledAt: T, attempts: 0, claimedAt: null, emailSentAt: null, payload: { journeyId: "journey_cmp_a", nodeId: "email1", signupId: "su_1" }, lastError: null, createdAt: T, processedAt: null });
+  }
+  /** What this body makes for this person with none of this. */
+  function untagged(body: string) {
+    const { html } = outbox.sent.at(-1)!;
+    const unsubscribeUrl = /href="([^"]*)" mc:disable-tracking[^>]*>Unsubscribe</.exec(html)![1]!.replaceAll("&amp;", "&");
+    const merge = { signup: { id: "su_1", ...signup }, campaign: { id: "cmp_a", ...campaign }, rank: 1, footer: { brand: "Harbour Kiln", unsubscribeUrl, managePreferencesUrl: unsubscribeUrl, privacyUrl: PRIVACY } };
+    const made = compileJourneyEmail({ subject: "Welcome, {{first_name}}", body, heroImageUrl: null }, merge as unknown as Parameters<typeof compileJourneyEmail>[1], null);
+    return { subject: made.subject, html: made.html, text: made.text };
+  }
+  const sent = () => ({ subject: outbox.sent.at(-1)!.subject, html: outbox.sent.at(-1)!.html, text: outbox.sent.at(-1)!.text });
+
+  beforeEach(() => vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://launch.example"));
+
+  it("goes out with the brand's own links tagged, and nothing else changed", async () => {
+    join(HTML);
+    expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ done: 1, failed: 0 });
+    const plain = untagged(HTML);
+    expect(plain.html).toContain(`href="${PAGE}?ref=ANA12"`);
+    expect(plain.html).toContain(`href="${PRIVACY}"`);
+    expect(sent()).toEqual({
+      subject: "Welcome, Ana & co",
+      html: plain.html.replace(`"${CLASSES}"`, `"${CLASSES}?${asHtml(journeyTag)}"`),
+      text: plain.text!.replace(`(${CLASSES})`, `(${CLASSES}?${journeyTag})`),
+    });
+  });
+
+  it("tags an address in a plain text email, which still reads the same", async () => {
+    const body = `Hi {{first_name}} & all,\n\nBook at ${CLASSES}\nor join at ${PAGE}.\n\nYour link: {{referral_link}}`;
+    join(body);
+    await processEmailJobs(ctx, 25, db);
+    const plain = untagged(body);
+    const link = (address: string) => `<a href="${address}?${asHtml(journeyTag)}">${address}</a>`;
+    expect(sent()).toEqual({
+      subject: plain.subject,
+      html: plain.html.replace(`Book at ${CLASSES}<`, `Book at ${link(CLASSES)}<`).replace(`join at ${PAGE}.`, `join at ${link(PAGE)}.`),
+      text: plain.text!.replace(`Book at ${CLASSES}\n`, `Book at ${CLASSES}?${journeyTag}\n`).replace(`join at ${PAGE}.`, `join at ${PAGE}?${journeyTag}.`),
+    });
+  });
+
+  it("keeps the lines of a person's own answer", async () => {
+    const body = `You said: {{metadata.goal}}\n\nSee ${CLASSES}`;
+    join(body);
+    await processEmailJobs(ctx, 25, db);
+    expect(sent()).toEqual(untagged(`You said: {{metadata.goal}}\n\nSee ${CLASSES}?${journeyTag}`));
+    expect(sent().html).toContain("You said: A mug<br>and a bowl</p>");
+  });
+
+  it("carries the same tag when it is tried again", async () => {
+    join(HTML);
+    outbox.fail = 1;
+    expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ failed: 1 });
+    expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ done: 1, failed: 0 });
+    expect(outbox.sent).toHaveLength(2);
+    expect(outbox.sent.map((m) => m.html.match(/utm_content=[\w-]+/g))).toEqual([[`utm_content=${code}`], [`utm_content=${code}`]]);
+  });
+
+  it.each([
+    ["the switch is off", "", true],
+    ["the box isn't ticked", "true", false],
+  ])("is exactly what its body makes when %s", async (_, enabled, on) => {
+    vi.stubEnv("LINK_TAGS_ENABLED", enabled);
+    join(HTML, { on });
+    expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ done: 1, failed: 0 });
+    expect(sent()).toEqual(untagged(HTML));
+    expect(sent().html).not.toContain("utm_");
   });
 });

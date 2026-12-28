@@ -1,5 +1,6 @@
 import type { EmailLayout, EmailBlock, EmailBlockKind } from "@/lib/types/emailLayout";
 import { EMAIL_HEADER_IMAGE_LIMITS, EMAIL_STYLE_LIMITS } from "@/lib/types/tenant";
+import { isShownAddressTagged } from "@/lib/linkTags/code";
 import { socialIconDataUri } from "./socialIcons";
 import { FONT, WEB_FONT_CLASSES, fontFor, hasWebFonts, webFontHead } from "./emailFonts";
 import { layoutButtonRadius, themeTokens, type EmailThemeTokens } from "./emailThemes";
@@ -285,6 +286,8 @@ export function htmlToText(html: string): string {
     // and in-page (#) hrefs, and don't duplicate when label already IS the URL.
     .replace(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
       const label = inner.replace(/<[^>]+>/g, "").trim();
+      // An address shown as itself but for the tag we put on it is printed once, with the tag.
+      if (isShownAddressTagged(label, href)) return href;
       return href && !href.startsWith("#") && href !== label ? `${label} (${href})` : label;
     })
     .replace(/<\/(p|div|h\d|li)>/gi, "\n")

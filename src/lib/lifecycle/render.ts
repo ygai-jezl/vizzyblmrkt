@@ -17,6 +17,7 @@ import { fontFor } from "@/lib/email/emailFonts";
 import { themeTokens } from "@/lib/email/emailThemes";
 import { renderNewsletterHtml } from "@/lib/email/newsletterMarkdown";
 import type { FooterMergeValues } from "@/lib/email/mergeVars";
+import type { LinkTagger } from "@/lib/linkTags/tag";
 import type { PoolItem } from "@/lib/types/lifecycle";
 import type { TraitValue } from "@/lib/types/productUser";
 
@@ -229,7 +230,12 @@ interface RenderState {
   emailStyle: ResolvedEmailStyle | null;
   /** Sent in another language (ASSET_TRANSLATIONS_ENABLED): the blocks' fixed words in it. */
   language: EmailLanguage | null;
+  /** Tags the blocks' links to the brand's own pages (LINK_TAGS_ENABLED); null = as they are. */
+  links: LinkTags | null;
 }
+
+/** What puts the tags on (src/lib/linkTags/tag.ts, server only, so just its type is read here). */
+type LinkTags = Pick<LinkTagger, "html">;
 
 function renderTokens(
   template: string,
@@ -239,13 +245,14 @@ function renderTokens(
   st: RenderState,
 ): string {
   const missing = st.missing;
+  const tagged = (html: string) => st.links?.html(html) ?? html;
   return template.replace(TOKEN_RE, (_m, key: string, fallback?: string) => {
     if (key.startsWith("block.")) {
       if (mode === "text") return "";
-      if (key === "block.checklist") return checklistBlock(v.checklist, st.emailStyle);
-      if (key === "block.next_step") return nextStepBlock(v.nextStep, letter, st.emailStyle);
+      if (key === "block.checklist") return tagged(checklistBlock(v.checklist, st.emailStyle));
+      if (key === "block.next_step") return tagged(nextStepBlock(v.nextStep, letter, st.emailStyle));
       if (key === "block.entities") return entitiesBlock(v.entities, letter, st.emailStyle, st.language);
-      if (key === "block.whats_new") return whatsNewBlock(v.whatsNew, letter, st.emailStyle);
+      if (key === "block.whats_new") return tagged(whatsNewBlock(v.whatsNew, letter, st.emailStyle));
       if (key === "block.insight") {
         if (v.insight) st.insightUsed = true;
         return insightBlock(v.insight, letter, st.emailStyle);
@@ -259,6 +266,19 @@ function renderTokens(
       return "";
     }
     return mode === "html" ? escapeHtml(value) : value;
+  });
+}
+
+/** Written against one of these, a token is part of a longer address: one that holds a token isn't tagged. */
+const IN_AN_ADDRESS_RE = /[\w\-+/=?&%#@~$]/;
+
+/** `{{next_step.url}}` filled in ahead of the rest, so the tags read it in its place as the address it is. */
+function fillNextStepUrl(template: string, v: RenderValues): string {
+  return template.replace(TOKEN_RE, (token, key: string, fallback: string | undefined, at: number) => {
+    if (key !== "next_step.url" || [template[at - 1], template[at + token.length]].some((c) => c && IN_AN_ADDRESS_RE.test(c))) return token;
+    const value = valueFor(key, v) ?? fallback?.trim();
+    // None is left for the pass that reports it, and one that holds a token is never filled in twice.
+    return value === undefined || value.includes("{{") ? token : escapeHtml(value);
   });
 }
 
@@ -291,13 +311,19 @@ export function renderLifecycleEmail(input: {
    * and this its code, direction and the footer's and blocks' fixed words. Absent: as today.
    */
   language?: EmailLanguage | null;
+  /**
+   * Tags the links to the brand's own pages (LINK_TAGS_ENABLED), in an email that really goes to the
+   * person. Absent (a preview, a test, a practice run, or the brand's tick off): links as they are.
+   */
+  links?: LinkTags | null;
 }): RenderedEmail {
   const { item, values } = input;
   const letter = item.format === "letter";
   // Letters stay plain: no band, and the blocks keep today's colours.
   const style = letter ? null : (input.style ?? null);
   const language = input.language ?? null;
-  const st: RenderState = { missing: new Set<string>(), insightUsed: false, emailStyle: style, language };
+  const links = input.links ?? null;
+  const st: RenderState = { missing: new Set<string>(), insightUsed: false, emailStyle: style, language, links };
 
   const subject = renderTokens(item.subject, values, "text", letter, st).replace(/[\r\n]+/g, " ").trim();
 
@@ -307,6 +333,8 @@ export function renderLifecycleEmail(input: {
   const source = item.layout ? renderEmailLayout(item.layout, { style }) : item.body;
   let inner = looksHtml(source) ? source : paragraphize(escapeHtml(source));
   inner = inner.replace(/<p>\s*(\{\{\s*block\.[a-z_]+\s*\}\})\s*<\/p>/g, "$1");
+  // Before the footer goes in and before a person's own values do, so neither is ever tagged.
+  if (links) inner = links.html(fillNextStepUrl(inner, values));
   if (!hasFooter(inner)) inner += renderFooter(null, { withAddress: Boolean(values.footer.postalAddress), style, words: language?.footer });
 
   const body =

@@ -20,6 +20,7 @@ import {
 import { ISSUE_CLIPPINGS_MAX } from "@/lib/newsletter/clippings";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
+import { MAILCHIMP_CONNECT_ON } from "@/lib/mailchimp/testing/connectOn";
 
 /**
  * Write and schedule says how to make the brand's one newsletter and set it up only while
@@ -51,7 +52,7 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
     // Without the Mailchimp row there is nothing to connect, so the page asks whoever runs this YouGrow.
     expect(text).toContain(SETTINGS_WORDS.countsMailchimpMissing);
     expect(text).not.toContain(SETTINGS_WORDS.countsNoMailchimp);
-    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
+    for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
     const connectable = md("write-and-schedule");
     expect(connectable).toContain(SETTINGS_WORDS.countsNoMailchimp);
     expect(connectable).toContain(broadcastErrorText("mailchimp_config:not_connected"));

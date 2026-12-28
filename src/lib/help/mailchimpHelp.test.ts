@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { helpPageMarkdown } from "./agentFiles";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS, mailchimpConnectError } from "@/lib/mailchimp/connectWords";
+import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_FIX_BY_RUNNER, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS, mailchimpConnectError } from "@/lib/mailchimp/connectWords";
+import { MAILCHIMP_CONNECT_ON } from "@/lib/mailchimp/testing/connectOn";
 
 /** Connected accounts says how to connect Mailchimp only while MAILCHIMP_CONNECT_ENABLED is on. */
 const page = () => helpPageMarkdown("connected-accounts", "https://app.example.com")!;
 
-beforeEach(() => vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true"));
+beforeEach(() => {
+  for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Connected accounts: Connect Mailchimp", () => {
@@ -25,6 +28,8 @@ describe("Connected accounts: Connect Mailchimp", () => {
       ...[MAILCHIMP_UNSUBSCRIBE_WORDS.off, MAILCHIMP_UNSUBSCRIBE_WORDS.not_set_up],
       mailchimpConnectError("key_refused"),
       mailchimpConnectError("audience_in_use"),
+      MAILCHIMP_FIX_BY_RUNNER,
+      MAILCHIMP_WORDS.notSeen,
     ])
       expect(md).toContain(said);
     for (const line of md.split("\n")) {

@@ -7,7 +7,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "@/lib/work/flags";
 import { DELIVERY_WORDS, permissionLine } from "@/lib/work/delivery/words";
 import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
-import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS, mailchimpConnectError } from "@/lib/mailchimp/connectWords";
+import { MAILCHIMP_CHECK_WORDS, MAILCHIMP_FIX_BY_RUNNER, MAILCHIMP_UNSUBSCRIBE_WORDS, MAILCHIMP_WORDS, mailchimpConnectError } from "@/lib/mailchimp/connectWords";
 
 /** The GitHub row's line while an install hasn't accepted the delivery reads, for a made-up account. */
 const PERMISSION_EXAMPLE = permissionLine("acme");
@@ -259,8 +259,8 @@ export default function ConnectedAccountsHelp({
 
       {mailchimpConnect ? (
         <P>
-          Disconnecting Mailchimp makes YouGrow forget the key and the audience. Nobody is removed from your audience, and
-          nothing else in Mailchimp changes. To cancel the key as well, delete it in Mailchimp under Extras, then API keys.
+          Disconnecting Mailchimp makes YouGrow forget the key and the audience. Nobody is removed from your audience, but
+          YouGrow no longer hears about unsubscribes from the newsletters you already sent. To cancel the key as well, delete it in Mailchimp under Extras, then API keys.
         </P>
       ) : null}
 
@@ -373,7 +373,13 @@ function ConnectMailchimp() {
       <P>
         When you connect, YouGrow asks Mailchimp to tell it about unsubscribes in that audience, so someone who unsubscribes
         from a newsletter stops getting your other marketing emails too. The row says &quot;{MAILCHIMP_WORDS.hears}&quot; when
-        that works.
+        that works. It counts whether the person unsubscribes or someone on your team does it for them in Mailchimp. It
+        doesn&apos;t count people who unsubscribed before you connected, or whom another tool unsubscribed through
+        Mailchimp&apos;s API.
+      </P>
+      <P>
+        If you change the audience, disconnect, or paste a new key after a break, YouGrow brings Mailchimp up to date before
+        your next newsletter, so nobody who asked you to stop in the meantime gets it.
       </P>
     </>
   );
@@ -382,9 +388,12 @@ function ConnectMailchimp() {
 const MAILCHIMP_MESSAGES: Array<[string, ReactNode]> = [
   [MAILCHIMP_WORDS.notSetUp, "Whoever runs your YouGrow turns on MAILCHIMP_KEY_SEALED_ENABLED and sets MAILCHIMP_KEY_ENC_KEY. Until then it doesn't ask for a key."],
   [MAILCHIMP_WORDS.shared, "Your newsletters already send. Connect your own account if you want them to come from it instead."],
-  [MAILCHIMP_CHECK_WORDS.key_refused, "Make a new key in Mailchimp, press Change next to Mailchimp and paste it. Your audience stays picked if the new key can see it."],
+  [MAILCHIMP_CHECK_WORDS.key_refused, "Make a new key in the same Mailchimp account, press Change next to Mailchimp and paste it. Your audience is already picked."],
   [MAILCHIMP_CHECK_WORDS.audience_gone, "Someone deleted the audience in Mailchimp. Press Change, then Find audiences, and pick another."],
   [MAILCHIMP_CHECK_WORDS.key_locked, "Whoever runs your YouGrow changed the key that protects saved keys. Press Change and paste your Mailchimp key again."],
+  [MAILCHIMP_FIX_BY_RUNNER, "There is no Change button until MAILCHIMP_KEY_SEALED_ENABLED and MAILCHIMP_KEY_ENC_KEY are set. Don't disconnect: the saved key may open again once they are."],
+  [MAILCHIMP_WORDS.notSeen, "Your new key is from another Mailchimp account, or your audience was deleted. Check the key before you pick a different audience."],
+  [mailchimpConnectError("no_reply"), "The page lost its connection to YouGrow. The row says what was saved once you reload."],
   [MAILCHIMP_UNSUBSCRIBE_WORDS.off, "An admin presses Try again. If it stays, check that your Mailchimp plan and role let you add webhooks to the audience."],
   [MAILCHIMP_UNSUBSCRIBE_WORDS.not_set_up, "Whoever runs your YouGrow sets MAILCHIMP_WEBHOOK_KEY. Then an admin presses Try again on the Mailchimp row."],
   [mailchimpConnectError("key_refused"), "Copy the key again. Mailchimp shows it only when you make it, so make a new one if you no longer have it."],

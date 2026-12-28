@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailchimpWebhook } from "@/lib/mailchimp/client";
+import { MAILCHIMP_CONNECT_ON } from "@/lib/mailchimp/testing/connectOn";
 
 // The Mailchimp row on Settings › Connections: is the brand's own account connected and does it
 // still work, which audiences a key can see, connecting (PUT on the parent route) and disconnecting.
@@ -9,11 +10,19 @@ const session = vi.hoisted(() => ({ getAdminContext: vi.fn(), getAdminContextWit
 vi.mock("@/lib/auth/session", () => session);
 
 type Cfg = Record<string, unknown> | undefined;
-const store = vi.hoisted(() => ({ brands: new Map<string, { id: string; mailchimpConfig?: Record<string, unknown> }>() }));
+/** `between`: what another person does after the route read the settings and before it saves. */
+const store = vi.hoisted(() => ({ brands: new Map<string, { id: string; mailchimpConfig?: Record<string, unknown> }>(), between: null as null | (() => void) }));
 vi.mock("@/lib/tenant", () => ({
   getTenantById: async (id: string) => structuredClone(store.brands.get(id) ?? null),
   updateTenantConfig: async (id: string, patch: { mailchimpConfig: Record<string, unknown> }) => {
     store.brands.set(id, { ...store.brands.get(id)!, mailchimpConfig: structuredClone(patch.mailchimpConfig) });
+  },
+  changeMailchimpConfig: async (id: string, change: (now: Record<string, unknown> | undefined) => Record<string, unknown> | null) => {
+    store.between?.();
+    const next = change(structuredClone(store.brands.get(id)?.mailchimpConfig));
+    if (!next) return false;
+    store.brands.set(id, { ...store.brands.get(id)!, mailchimpConfig: JSON.parse(JSON.stringify(next)) });
+    return true;
   },
   getTenantsByMailchimpAudience: async (audienceId: string) => [...store.brands.values()].filter((t) => t.mailchimpConfig?.audienceId === audienceId),
 }));
@@ -84,9 +93,9 @@ beforeEach(() => {
   refused = new Set();
   calls.length = 0;
   vi.stubGlobal("fetch", vi.fn(mailchimp));
-  vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
-  vi.stubEnv("MAILCHIMP_KEY_SEALED_ENABLED", "true");
-  vi.stubEnv("MAILCHIMP_KEY_ENC_KEY", randomBytes(32).toString("base64"));
+  store.between = null;
+  for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
+  vi.stubEnv("MAILCHIMP_SHARED_AUDIENCE_TENANTS", "");
   vi.stubEnv("MAILCHIMP_WEBHOOK_KEY", "made-up-webhook-root");
   vi.stubEnv("MAILCHIMP_API_KEY", "");
   vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "");
@@ -181,6 +190,7 @@ describe("connecting", () => {
       connected: true,
       check: "ok",
       audience: { id: "bikes", name: "Bike shop news", people: 1204 },
+      audienceId: "bikes",
       unsubscribes: "on",
       shared: false,
     });
@@ -222,8 +232,9 @@ describe("connecting", () => {
 
   it("with the switch off, a settings save asks Mailchimp for no webhook and answers as before", async () => {
     vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "");
-    const res = await connect();
+    const res = await put({ requiresOwnApiKey: false, apiKey: KEY, serverPrefix: "us21", audienceId: "bikes" });
     expect(await res.json()).toEqual({ ok: true, requiresOwnApiKey: false });
+    expect(config()).not.toHaveProperty("stopsDue");
     expect(calls).toEqual(["GET us21.api.mailchimp.com/3.0/lists/bikes"]);
     expect(hooks).toEqual({});
   });
@@ -233,6 +244,8 @@ describe("a connection that stopped working", () => {
   it("says whether the key, the audience or Mailchimp is the trouble", async () => {
     const check = async () => {
       const v = await (await GET(req("GET"))).json();
+      // The audience saved is always there, so a new key starts from it.
+      expect(v.audienceId).toBe(config()!.audienceId);
       return [v.connected, v.check, v.audience, v.unsubscribes];
     };
     await connect("vip");
@@ -246,18 +259,21 @@ describe("a connection that stopped working", () => {
     expect(await check()).toEqual([true, "audience_gone", null, null]);
     vi.stubEnv("MAILCHIMP_KEY_ENC_KEY", randomBytes(32).toString("base64"));
     expect(await check()).toEqual([true, "key_locked", null, null]);
+    vi.stubEnv("MAILCHIMP_KEY_ENC_KEY", "");
+    expect(await check()).toEqual([true, "key_locked", null, null]);
+    expect(await (await GET(req("GET"))).json()).toMatchObject({ configured: false });
   });
 
   it("can still be disconnected when the key won't open or Mailchimp is down", async () => {
     await connect();
     down = true;
     expect((await DELETE(req("DELETE"))).status).toBe(200);
-    expect(config()).toEqual({ requiresOwnApiKey: false });
+    expect(config()).toEqual({ requiresOwnApiKey: false, stopsDue: expect.any(String) });
     down = false;
     await connect();
     vi.stubEnv("MAILCHIMP_KEY_ENC_KEY", randomBytes(32).toString("base64"));
     expect((await DELETE(req("DELETE"))).status).toBe(200);
-    expect(config()).toEqual({ requiresOwnApiKey: false });
+    expect(config()).toEqual({ requiresOwnApiKey: false, stopsDue: expect.any(String) });
   });
 });
 
@@ -267,7 +283,7 @@ describe("disconnecting", () => {
     await connect();
     hooks.bikes!.push({ id: "theirs", url: "https://crm.example.com/hook" });
     expect(await (await DELETE(req("DELETE"))).json()).toEqual({ ok: true });
-    expect(config()).toEqual({ requiresOwnApiKey: false });
+    expect(config()).toEqual({ requiresOwnApiKey: false, stopsDue: expect.any(String) });
     expect(hooks.bikes!.map((h) => h.id)).toEqual(["theirs"]);
     expect(await (await GET(req("GET"))).json()).toMatchObject({ connected: false, check: null, audience: null });
     expect(config("ten_B")).toEqual(other);
@@ -286,7 +302,100 @@ describe("disconnecting", () => {
     await put({ requiresOwnApiKey: true });
     expect(await (await GET(req("GET"))).json()).toMatchObject({ connected: true, shared: false });
     await DELETE(req("DELETE"));
-    expect(config()).toEqual({ requiresOwnApiKey: true });
+    expect(config()).toEqual({ requiresOwnApiKey: true, stopsDue: expect.any(String) });
     expect(await (await GET(req("GET"))).json()).toMatchObject({ connected: false, shared: false });
+  });
+});
+
+describe("people who asked to stop", () => {
+  it("are due in the account in use after any change of it, and only then", async () => {
+    await connect();
+    const due = () => config()!.stopsDue as string | undefined;
+    expect(due()).toEqual(expect.any(String));
+    const settled = () => store.brands.set("ten_A", { id: "ten_A", mailchimpConfig: { ...config(), stopsDue: undefined } });
+    settled();
+    await put({});
+    expect(due()).toBeUndefined();
+    await put({ apiKey: KEY, serverPrefix: "us21", audienceId: "bikes" });
+    expect(due()).toEqual(expect.any(String));
+    settled();
+    await put({ audienceId: "vip" });
+    expect(due()).toEqual(expect.any(String));
+    // Still due after a save that changes nothing, with the switch on or off.
+    await put({});
+    expect(due()).toEqual(expect.any(String));
+    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "");
+    await put({ requiresOwnApiKey: true });
+    expect(due()).toEqual(expect.any(String));
+  });
+
+  it("says so when unsubscribes in the shared account don't reach this brand", async () => {
+    vi.stubEnv("MAILCHIMP_API_KEY", "made-up-shared-key-us21");
+    vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "shared-list");
+    const hears = async () => (await (await GET(req("GET"))).json()).unsubscribes;
+    expect(await hears()).toBe("not_set_up");
+    vi.stubEnv("MAILCHIMP_SHARED_AUDIENCE_TENANTS", "ten_B, ten_A");
+    expect(await hears()).toBeNull();
+    vi.stubEnv("MAILCHIMP_WEBHOOK_KEY", "");
+    expect(await hears()).toBe("not_set_up");
+  });
+});
+
+describe("an audience others use", () => {
+  it("keeps its webhook when one brand leaves it: another brand's, or the one this copy shares", async () => {
+    await connect();
+    store.brands.set("ten_B", { id: "ten_B", mailchimpConfig: { requiresOwnApiKey: false, apiKey: "made-up-other-key-us3", audienceId: "bikes" } });
+    await DELETE(req("DELETE"));
+    expect(hooks.bikes).toHaveLength(1);
+
+    store.brands.set("ten_B", { id: "ten_B" });
+    await connect("vip");
+    vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "vip");
+    await put({ audienceId: "bikes" });
+    expect(config()).toMatchObject({ audienceId: "bikes" });
+    expect(hooks.vip).toHaveLength(1);
+  });
+});
+
+describe("two people at once", () => {
+  it("refuses a save that raced a disconnect, so a key someone was told is gone stays gone", async () => {
+    await connect();
+    store.between = () => store.brands.set("ten_A", { id: "ten_A", mailchimpConfig: { requiresOwnApiKey: false } });
+    const res = await put({ audienceId: "vip" });
+    expect([res.status, await res.json()]).toEqual([409, { error: "settings_changed" }]);
+    expect(config()).toEqual({ requiresOwnApiKey: false });
+    expect(hooks.vip ?? []).toEqual([]);
+  });
+
+  it("disconnects whatever is there when it saves, and leaves that audience", async () => {
+    await connect();
+    await put({ audienceId: "vip" });
+    const later = structuredClone(config());
+    store.brands.set("ten_A", { id: "ten_A", mailchimpConfig: { ...later, audienceId: "bikes" } });
+    store.between = () => store.brands.set("ten_A", { id: "ten_A", mailchimpConfig: later });
+    await DELETE(req("DELETE"));
+    expect(config()).not.toHaveProperty("apiKeyEnc");
+    expect(hooks.vip).toEqual([]);
+  });
+});
+
+describe("older settings", () => {
+  it("saves a padded audience id clean once a new key proves it, so the webhook finds the brand", async () => {
+    store.brands.set("ten_A", { id: "ten_A", mailchimpConfig: { requiresOwnApiKey: false, apiKey: KEY, audienceId: " bikes " } });
+    await put({ apiKey: KEY, serverPrefix: "us21", audienceId: "bikes" });
+    expect(config()).toMatchObject({ audienceId: "bikes" });
+  });
+
+  it("doesn't say a key saved without an audience sends from the shared account: it can't send at all", async () => {
+    vi.stubEnv("MAILCHIMP_API_KEY", "made-up-shared-key-us21");
+    vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "shared-list");
+    store.brands.set("ten_A", { id: "ten_A", mailchimpConfig: { requiresOwnApiKey: false, apiKey: KEY } });
+    expect(await (await GET(req("GET"))).json()).toMatchObject({ connected: false, shared: false });
+  });
+
+  it("with the switch off, still needs requiresOwnApiKey, as before", async () => {
+    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "");
+    const res = await put({ audienceId: "bikes" });
+    expect([res.status, await res.json()]).toEqual([400, { error: "invalid_input" }]);
   });
 });

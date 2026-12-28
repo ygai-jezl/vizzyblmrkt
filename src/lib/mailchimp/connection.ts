@@ -1,6 +1,6 @@
-import { getTenantById, updateTenantConfig } from "@/lib/tenant";
+import { changeMailchimpConfig, getTenantById, getTenantsByMailchimpAudience } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import type { Tenant } from "@/lib/types/tenant";
+import type { MailchimpTenantConfig, Tenant } from "@/lib/types/tenant";
 import { originFromHeaders } from "@/lib/http/origin";
 import { platformOrigin } from "@/lib/platform/origin";
 import { listAudiences, readAudience, type MailchimpAudience } from "./client";
@@ -8,8 +8,8 @@ import { deriveServerPrefix, resolveMailchimpConfig } from "./config";
 import { isMailchimpConnectable } from "./connectable";
 import { hasOwnMailchimpKey, readOwnMailchimpKey } from "./keyBox";
 import { isMailchimpServerPrefix } from "./serverPrefix";
-import type { MailchimpResult } from "./types";
-import { hearsUnsubscribes, stopHearingUnsubscribes, type HearsUnsubscribes } from "./unsubscribes";
+import type { MailchimpResult, ResolvedMailchimpConfig } from "./types";
+import { hearsUnsubscribes, sharedUnsubscribesReach, stopHearingUnsubscribes, type HearsUnsubscribes } from "./unsubscribes";
 
 /**
  * The brand's own Mailchimp account on Settings › Connections (MAILCHIMP_CONNECT_ENABLED, Work task
@@ -36,7 +36,12 @@ export interface MailchimpConnectionView {
   connected: boolean;
   check: MailchimpCheck | null;
   audience: MailchimpAudience | null;
-  /** Whether Mailchimp tells YouGrow about unsubscribes; null while it isn't connected or checked. */
+  /** The audience saved, whatever the check says, so a new key starts from the same one. */
+  audienceId: string | null;
+  /**
+   * Whether Mailchimp tells YouGrow about unsubscribes; null when it isn't known, or there is nothing
+   * to say. On the shared account it is only ever not_set_up, when they don't reach this brand.
+   */
   unsubscribes: HearsUnsubscribes | null;
   /** Without an account of its own, the brand's newsletters go out from the one this copy shares. */
   shared: boolean;
@@ -70,12 +75,13 @@ export async function mailchimpConnection(ctx: TenantContext, origin: string): P
     connected: false,
     check: null,
     audience: null,
+    audienceId: tenant?.mailchimpConfig?.audienceId?.trim() || null,
     unsubscribes: null,
     shared: sharesAccount(tenant),
   };
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) return cfg.reason === "own_key_unreadable" ? { ...view, connected: true, check: "key_locked" } : view;
-  if (cfg.config.source !== "tenant") return view;
+  if (!cfg.ok) return cfg.reason === "own_key_unreadable" ? { ...view, connected: true, check: "key_locked" } : { ...view, shared: false };
+  if (cfg.config.source !== "tenant") return { ...view, unsubscribes: sharedUnsubscribesReach(ctx.tenantId) ? null : "not_set_up" };
   const [read, hears] = await Promise.all([readAudience(cfg.config), hearsUnsubscribes(cfg.config, origin)]);
   const check = checkOf(read);
   return {
@@ -111,17 +117,39 @@ export async function mailchimpAudiences(ctx: TenantContext, pasted: string | un
     : { ok: false, error: "mailchimp_unreachable", status: 502 };
 }
 
+/** Whether two reads of a brand's Mailchimp settings hold the same account. */
+export function sameMailchimpAccount(a: MailchimpTenantConfig | undefined, b: MailchimpTenantConfig | undefined): boolean {
+  const of = (c: MailchimpTenantConfig | undefined) => JSON.stringify([c?.requiresOwnApiKey ?? false, c?.apiKey ?? null, c?.apiKeyEnc?.ct ?? null, c?.audienceId ?? null, c?.serverPrefix ?? null]);
+  return of(a) === of(b);
+}
+
 /**
- * Forget the brand's key and audience, then take YouGrow's webhook off the audience (best effort).
- * Nothing else in the Mailchimp account changes. A brand that must use its own account
- * (requiresOwnApiKey) still must.
+ * Stop hearing about unsubscribes in an audience the brand has left (best effort). The webhook is the
+ * audience's, not the brand's, so it stays while another brand uses it or this copy shares it.
+ * Call it after the save, so the brand itself no longer counts.
+ */
+export async function leaveAudience(cfg: ResolvedMailchimpConfig, origin: string): Promise<void> {
+  if (cfg.audienceId === process.env.MAILCHIMP_AUDIENCE_ID?.trim()) return;
+  const holders = await getTenantsByMailchimpAudience(cfg.audienceId).catch(() => null);
+  if (!holders || holders.length) return;
+  await stopHearingUnsubscribes(cfg, origin);
+}
+
+/**
+ * Forget the brand's key and audience, then take YouGrow's webhook off the audience. Nothing else in
+ * the Mailchimp account changes. A brand that must use its own account (requiresOwnApiKey) still
+ * must; any other sends from the shared account next, so its stops are due there (stopsDue).
  */
 export async function disconnectMailchimp(ctx: TenantContext, origin: string): Promise<{ ok: boolean }> {
   const tenant = await getTenantById(ctx.tenantId);
   if (!tenant) return { ok: false };
-  const was = resolveMailchimpConfig(tenant);
   if (!hasOwnMailchimpKey(tenant.mailchimpConfig) && !tenant.mailchimpConfig?.audienceId) return { ok: true };
-  await updateTenantConfig(ctx.tenantId, { mailchimpConfig: { requiresOwnApiKey: tenant.mailchimpConfig?.requiresOwnApiKey ?? false } });
-  if (was.ok && was.config.source === "tenant") await stopHearingUnsubscribes(was.config, origin);
+  let left: MailchimpTenantConfig | undefined;
+  await changeMailchimpConfig(ctx.tenantId, (now) => {
+    left = now;
+    return { requiresOwnApiKey: now?.requiresOwnApiKey ?? false, stopsDue: new Date().toISOString() };
+  });
+  const was = resolveMailchimpConfig({ ...tenant, mailchimpConfig: left });
+  if (was.ok && was.config.source === "tenant") await leaveAudience(was.config, origin);
   return { ok: true };
 }

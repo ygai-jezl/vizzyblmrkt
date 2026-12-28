@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAILCHIMP_CONNECT_ON } from "@/lib/mailchimp/testing/connectOn";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { AGENT_WORDS, agentNewsletter } from "./agentApi";
@@ -104,9 +105,7 @@ describe("get_newsletter", () => {
     expect(body.whoGetsIt).toMatchObject({ newsletterReach: null, counted: "no_mailchimp", countsNote: AGENT_WORDS.noMailchimp });
     expect((body.whoGetsIt.lists as Array<{ listPeople: unknown }>).every((l) => l.listPeople === null)).toBe(true);
     expect(Object.keys(body.meanings)).toContain("newsletterReach");
-    vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
-    vi.stubEnv("MAILCHIMP_KEY_SEALED_ENABLED", "true");
-    vi.stubEnv("MAILCHIMP_KEY_ENC_KEY", Buffer.alloc(32, 7).toString("base64"));
+    for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
     const connectable = (await agentNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } }))).body as { whoGetsIt: object };
     expect(connectable.whoGetsIt).toMatchObject({ countsNote: AGENT_WORDS.connectMailchimp });
   });

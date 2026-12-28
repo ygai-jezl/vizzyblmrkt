@@ -41,6 +41,7 @@ import {
 } from "@/lib/journey/conditions";
 import { allocateVariant, resolveArmContent } from "@/lib/journey/allocation";
 import { mailchimpConfigCode } from "@/lib/mailchimp/connectable";
+import { catchUpStops } from "@/lib/consent/mailchimpCatchUp";
 import { syncBroadcastStats } from "@/lib/mailchimp/reports";
 import { enqueueEmailJob } from "./jobs";
 import { recordEmailEvent } from "./events";
@@ -478,14 +479,18 @@ async function processBroadcastJob(
     return;
   }
 
-  const tenant = await getTenantById(ctx.tenantId).catch(() => null);
+  const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
   const cfg = resolveMailchimpConfig(tenant);
   if (!cfg.ok) throw new Error(mailchimpConfigCode(cfg.reason));
+  await catchUpStops(ctx, tenant, cfg.config, { db });
 
   // Reuse a campaign from a prior (interrupted) attempt instead of creating a
   // second one — a fresh createCampaign on each retry is what would double-send.
   // The id is persisted BEFORE dispatch, so any retry lands here with it set.
   let mcId = b.mailchimpCampaignId ?? null;
+  // A draft made for the audience the brand has since changed never went out: make it again for the
+  // one in use.
+  if (mcId && b.mailchimpAudienceId && b.mailchimpAudienceId !== cfg.config.audienceId && (await getCampaignStatus(cfg.config, mcId)) === "save") mcId = null;
   if (!mcId) {
     // Scope recipients to THIS launch's audience: the weekly-newsletter segment
     // for a weekly send, else the whole-launch waitlist segment. Fail safe: if
@@ -526,7 +531,7 @@ async function processBroadcastJob(
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     }
     mcId = created.data.id;
-    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId });
+    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId });
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -587,6 +592,7 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, db?:
   const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
   const cfg = resolveMailchimpConfig(tenant);
   if (!cfg.ok) throw new Error(mailchimpConfigCode(cfg.reason));
+  await catchUpStops(ctx, tenant, cfg.config, { db });
 
   let mcId = b.mailchimpCampaignId ?? null;
   // A campaign from an earlier try that Mailchimp still holds as a draft never went out: make a
@@ -615,7 +621,7 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, db?:
     });
     if (!created.ok || !created.data?.id) throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     mcId = created.data.id;
-    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, campaignIds: lists });
+    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, campaignIds: lists });
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -1006,6 +1012,7 @@ export async function enqueueBroadcast(
     // ("done") job is left untouched so a send already under way can't be re-armed.
     const existing = await forTenant(ctx, db).emailJobs.getById(dedupeKey);
     if (existing && (existing.status === "pending" || existing.status === "failed")) {
+      if (existing.status === "failed") await forgetOldAccountCampaign(ctx, broadcastId, existing.lastError ?? null, db);
       await forTenant(ctx, db).emailJobs.update(dedupeKey, {
         status: "pending",
         attempts: 0,
@@ -1017,6 +1024,21 @@ export async function enqueueBroadcast(
     }
   }
   return r;
+}
+
+/**
+ * A person sends a failed broadcast again after the brand changed its Mailchimp account: the
+ * campaign its tries made is in the old account, where this one can't reach it, so every new try
+ * would fail. Forget it, and the worker makes a fresh one. Kept when the last try got no answer from
+ * Mailchimp, since that one may have gone out.
+ */
+async function forgetOldAccountCampaign(ctx: TenantContext, broadcastId: string, lastError: string | null, db?: FirestoreLike): Promise<void> {
+  if (/^send:(timeout|request_error|http_5)/.test(lastError ?? "")) return;
+  const b = await forTenant(ctx, db).broadcasts.getById(broadcastId);
+  if (!b?.mailchimpCampaignId || !b.mailchimpAudienceId) return;
+  const cfg = resolveMailchimpConfig(await getTenantById(ctx.tenantId, db).catch(() => null));
+  if (!cfg.ok || cfg.config.audienceId === b.mailchimpAudienceId) return;
+  await forTenant(ctx, db).broadcasts.update(broadcastId, { mailchimpCampaignId: null, mailchimpAudienceId: null });
 }
 
 /**

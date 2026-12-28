@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
-import { sealTenantMailchimpKey } from "./control";
+import { changeMailchimpConfig, sealTenantMailchimpKey } from "./control";
 
 const BLOB = { ct: "Y3Q=", iv: "aXY=", tag: "dGFn" };
 
@@ -64,5 +64,23 @@ describe("sealTenantMailchimpKey", () => {
       requiresOwnApiKey: false,
       apiKey: "tk-us1",
     });
+  });
+});
+
+describe("changeMailchimpConfig", () => {
+  it("replaces the whole map from what is saved now, and keeps nothing left out", async () => {
+    const db = seeded({ requiresOwnApiKey: false, apiKeyEnc: BLOB, audienceId: "aud_1", serverPrefix: "us21" });
+    const did = await changeMailchimpConfig("ten_A", (now) => ({ requiresOwnApiKey: now!.requiresOwnApiKey, audienceId: undefined, stopsDue: "2026-12-28T10:00:00.000Z" }), db);
+    expect(did).toBe(true);
+    expect(db.raw("tenants", "ten_A")).toMatchObject({ tenantName: "Example Co" });
+    expect(db.raw("tenants", "ten_A")!.mailchimpConfig).toEqual({ requiresOwnApiKey: false, stopsDue: "2026-12-28T10:00:00.000Z" });
+  });
+
+  it("writes nothing when the change says no, or there is no such brand", async () => {
+    const db = seeded({ requiresOwnApiKey: false, audienceId: "aud_1" });
+    expect(await changeMailchimpConfig("ten_A", () => null, db)).toBe(false);
+    expect(db.raw("tenants", "ten_A")!.updatedAt).toBe("2026-09-01T00:00:00.000Z");
+    expect(await changeMailchimpConfig("ten_none", (now) => ({ requiresOwnApiKey: false, ...now }), db)).toBe(false);
+    expect(db.raw("tenants", "ten_none")).toBeUndefined();
   });
 });

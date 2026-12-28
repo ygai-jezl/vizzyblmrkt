@@ -12,6 +12,7 @@ export function broadcastErrorText(code: string | null | undefined, audienceMode
   if (c === "newsletter_nobody") return "Nobody is on the sign-up lists ticked in the newsletter's Settings yet, so nothing was sent.";
   if (c === "newsletter_missing") return "This newsletter is gone or archived, so nothing was sent.";
   if (c.startsWith("newsletter_audience:")) return "Mailchimp didn't answer while YouGrow gathered who gets the newsletter, so nothing was sent. Try again in a few minutes.";
+  if (c.startsWith("stop_catch_up:")) return "Mailchimp didn't answer while YouGrow brought unsubscribes up to date in the account you changed to, so nothing was sent. Try again in a few minutes.";
   if (c === "no_audience_segment_for_launch") {
     if (audienceMode === "weekly") {
       return ideas

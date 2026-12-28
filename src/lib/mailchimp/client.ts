@@ -135,7 +135,8 @@ export async function listWebhooks(cfg: ResolvedMailchimpConfig): Promise<Mailch
 
 /**
  * Ask Mailchimp to tell `url` when someone leaves the audience or their address hard bounces, by
- * their own choice or an admin's. Changes made over the API stay out, since those are YouGrow's own.
+ * their own choice or an admin's in Mailchimp. Changes made over the API stay out: YouGrow makes its own
+ * there (it archives people it removes), and those would come back as someone's unsubscribe.
  */
 export async function addWebhook(cfg: ResolvedMailchimpConfig, url: string): Promise<MailchimpResult<{ id: string }>> {
   return call<{ id: string }>(cfg, "POST", `/lists/${encodeURIComponent(cfg.audienceId)}/webhooks`, {

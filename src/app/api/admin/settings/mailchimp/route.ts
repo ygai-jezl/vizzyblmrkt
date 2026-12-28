@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
-import { getTenantById, getTenantsByMailchimpAudience, updateTenantConfig } from "@/lib/tenant";
+import { changeMailchimpConfig, getTenantById, getTenantsByMailchimpAudience, updateTenantConfig } from "@/lib/tenant";
 import {
   MAILCHIMP_KEY_UNCONFIGURED,
   hasOwnMailchimpKey,
@@ -12,9 +12,9 @@ import {
 } from "@/lib/mailchimp/keyBox";
 import { getAudience } from "@/lib/mailchimp/client";
 import { deriveServerPrefix, resolveMailchimpConfig } from "@/lib/mailchimp/config";
-import { mailchimpWebhookOrigin } from "@/lib/mailchimp/connection";
+import { leaveAudience, mailchimpWebhookOrigin, sameMailchimpAccount } from "@/lib/mailchimp/connection";
 import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
-import { hearUnsubscribes, stopHearingUnsubscribes } from "@/lib/mailchimp/unsubscribes";
+import { hearUnsubscribes } from "@/lib/mailchimp/unsubscribes";
 import { isMailchimpServerPrefix } from "@/lib/mailchimp/serverPrefix";
 import type { MailchimpTenantConfig } from "@/lib/types/tenant";
 
@@ -22,7 +22,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SettingsSchema = z.object({
-  // Omitted → keep existing (off when never set).
+  // Omitted → keep existing, where Settings › Connections has the row; without it, required.
   requiresOwnApiKey: z.boolean().optional(),
   // Omitted → keep existing; empty string → clear. Never echoed back.
   apiKey: z.string().optional(),
@@ -102,8 +102,10 @@ async function audienceClaimRefused(
  * centre (us21), because the key is sent to that host. Nothing is saved on any refusal.
  *
  * While an admin can connect Mailchimp on Settings › Connections (MAILCHIMP_CONNECT_ENABLED), a new
- * key must also be able to read an unchanged audience, and saving asks Mailchimp to tell YouGrow
- * about unsubscribes in it (`unsubscribes` in the answer), and to stop for an audience it replaces.
+ * key must also be able to read an unchanged audience; a save that raced another is refused
+ * (settings_changed); a change of account makes the brand's stops due there before its next
+ * broadcast (stopsDue); and saving asks Mailchimp to tell YouGrow about unsubscribes in the audience
+ * (`unsubscribes` in the answer), and to stop for one it replaces.
  */
 export async function PUT(req: Request) {
   const blocked = sameOriginGuard(req);
@@ -112,8 +114,9 @@ export async function PUT(req: Request) {
   if (!ctx) return fail("unauthorized", 401);
   if (ctx.role !== "admin") return fail("forbidden", 403);
 
+  const connecting = isMailchimpConnectEnabled();
   const parsed = SettingsSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) {
+  if (!parsed.success || (!connecting && parsed.data.requiresOwnApiKey === undefined)) {
     return fail("invalid_input", 400);
   }
 
@@ -123,7 +126,6 @@ export async function PUT(req: Request) {
   }
   const existing = tenant.mailchimpConfig;
   const requiresOwnApiKey = parsed.data.requiresOwnApiKey ?? existing?.requiresOwnApiKey ?? false;
-  const connecting = isMailchimpConnectEnabled();
 
   if (existing?.requiresOwnApiKey === true && !requiresOwnApiKey) {
     return fail("requires_own_key_locked", 403);
@@ -164,13 +166,22 @@ export async function PUT(req: Request) {
   const next = {
     requiresOwnApiKey,
     ...keyFields,
-    audienceId: audienceId === undefined || unchanged ? existing?.audienceId : audienceId,
+    // With a new key the audience has just been proved this brand's, so its id is saved clean.
+    audienceId: audienceId === undefined || (unchanged && !newKey) ? existing?.audienceId : audienceId,
     serverPrefix: serverPrefix ?? existing?.serverPrefix,
+    ...(existing?.stopsDue ? { stopsDue: existing.stopsDue } : {}),
   };
 
-  await updateTenantConfig(ctx.tenantId, { mailchimpConfig: next });
   const answer = { ok: true, requiresOwnApiKey: next.requiresOwnApiKey };
-  if (!connecting) return NextResponse.json(answer);
+  if (!connecting) {
+    await updateTenantConfig(ctx.tenantId, { mailchimpConfig: next });
+    return NextResponse.json(answer);
+  }
+  const moved = parsed.data.apiKey !== undefined || next.audienceId !== existing?.audienceId;
+  const saved = await changeMailchimpConfig(ctx.tenantId, (now) =>
+    sameMailchimpAccount(now, existing) ? { ...next, stopsDue: moved ? new Date().toISOString() : now?.stopsDue } : null,
+  );
+  if (!saved) return fail("settings_changed", 409);
 
   // After the save, because the webhook finds the brand by the audience id it holds.
   const origin = mailchimpWebhookOrigin(req);
@@ -179,7 +190,7 @@ export async function PUT(req: Request) {
   const own = now.ok && now.config.source === "tenant" ? now.config : null;
   const unsubscribes = own ? await hearUnsubscribes(own, origin) : null;
   if (was.ok && was.config.source === "tenant" && was.config.audienceId !== own?.audienceId) {
-    await stopHearingUnsubscribes(was.config, origin);
+    await leaveAudience(was.config, origin);
   }
   return NextResponse.json({ ...answer, unsubscribes });
 }

@@ -55,6 +55,12 @@ export async function hearUnsubscribes(cfg: ResolvedMailchimpConfig, origin: str
   return (await client.addWebhook(cfg, url)).ok ? "on" : "off";
 }
 
+/** Whether an unsubscribe in the account this copy shares reaches this brand (the webhook route's own list). */
+export function sharedUnsubscribesReach(tenantId: string): boolean {
+  const ids = (process.env.MAILCHIMP_SHARED_AUDIENCE_TENANTS ?? "").split(",").map((s) => s.trim());
+  return Boolean(process.env.MAILCHIMP_WEBHOOK_KEY) && ids.includes(tenantId);
+}
+
 /** Take YouGrow's webhook off an audience the brand no longer uses. Best effort. */
 export async function stopHearingUnsubscribes(cfg: ResolvedMailchimpConfig, origin: string, client: WebhookClient = mailchimp()): Promise<void> {
   const url = unsubscribeWebhookUrl(cfg.audienceId, origin);

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminDoorNote, mayNote } from "@/lib/http/adminDoor";
+import { adminDoorNote, doorOnlyNotes, mayNote } from "@/lib/http/adminDoor";
 
 /**
  * Collapse accidental leading slashes in the request path.
@@ -24,10 +24,14 @@ export function middleware(request: NextRequest) {
     url.pathname = pathname.replace(/^\/+/, "/");
     return NextResponse.redirect(url, 308);
   }
-  // The second lock on the admin: it takes notes, and refuses nothing yet.
+  // The second lock on the admin: a request from another address stops here.
   const note = adminDoorNote({ method: request.method, pathname, header: (n) => request.headers.get(n) });
-  if (note && mayNote(Date.now())) {
-    console.warn(JSON.stringify({ severity: "NOTICE", message: "[admin_door] asked for from another address", event: "admin_door_note", ...note }));
+  if (note) {
+    const refused = !doorOnlyNotes();
+    if (mayNote(Date.now())) {
+      console.warn(JSON.stringify({ severity: "NOTICE", message: "[admin_door] asked for from another address", event: "admin_door_note", refused, ...note }));
+    }
+    if (refused) return NextResponse.json({ error: "cross_site_forbidden" }, { status: 403, headers: { "cache-control": "no-store" } });
   }
   // The public site in another language (/es, /fr/loop/plan, ...): say so in a
   // header, since the shared root layout's <html lang> is English.

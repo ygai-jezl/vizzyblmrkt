@@ -47,7 +47,8 @@ export function isReservedHost(input: string): boolean {
   if (RESERVED_SUFFIXES.some((s) => host === s.slice(1) || host.endsWith(s))) return true;
   const self = platformHost();
   if (self && (host === self || host.endsWith(`.${self}`))) return true;
-  for (const d of envReservedDomains()) {
+  // Another brand's page can sit at any name under the pages host.
+  for (const d of [...envReservedDomains(), normalizeHost(process.env.SITES_PAGES_HOST ?? "")].filter(Boolean)) {
     if (host === d || host.endsWith(`.${d}`)) return true;
   }
   return false;

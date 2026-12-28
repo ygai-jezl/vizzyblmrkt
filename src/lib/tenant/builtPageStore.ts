@@ -59,6 +59,18 @@ export function newBuiltDraftId(): string {
   return `bp_${Array.from(randomBytes(20), (b) => BASE32[b % 32]).join("")}`;
 }
 
+/**
+ * Delete everything in a folder of a bucket. One that is gone already is no error, as when two people
+ * delete at once, which the library's own deleteFiles stops at.
+ */
+export async function emptyFolder(bucket: ReturnType<ReturnType<typeof getStorage>["bucket"]>, prefix: string): Promise<void> {
+  const [files] = await bucket.getFiles({ prefix, autoPaginate: true, fields: "items(name),nextPageToken" });
+  const left = files.map((f) => f.name);
+  await Promise.all(Array.from({ length: Math.min(20, left.length) }, async () => {
+    for (let name = left.shift(); name !== undefined; name = left.shift()) await bucket.file(name).delete({ ignoreNotFound: true });
+  }));
+}
+
 /** The folder everything kept for an idea sits in. */
 export function builtPageFolder(owner: Pick<BuiltPageOwner, "tenantId" | "campaignId">): string {
   if (!PART.test(owner.tenantId) || !PART.test(owner.campaignId)) throw new Error("[builtPageStore] bad folder");
@@ -76,7 +88,8 @@ export function draftBucketFor(region: Region): string | null {
   return (process.env[DRAFT_BUCKET_ENV[region]] ?? "").trim() || null;
 }
 
-function adminApp(): App {
+/** The app Cloud Storage is reached through: the runtime service account, or the emulators' own project. */
+export function adminStorageApp(): App {
   const existing = getApps()[0];
   if (existing) return existing;
   if (process.env.FIRESTORE_EMULATOR_HOST) return initializeApp({ projectId: process.env.GOOGLE_CLOUD_PROJECT ?? "demo-yougrow" });
@@ -90,7 +103,7 @@ export function gcsBuiltPageStore(): BuiltPageStore {
   const bucket = (region: Region) => {
     const name = draftBucketFor(region);
     if (!name) throw new Error("draft_bucket_unset");
-    return getStorage(adminApp()).bucket(name);
+    return getStorage(adminStorageApp()).bucket(name);
   };
   return {
     ready: (region) => draftBucketFor(region) !== null,
@@ -113,7 +126,7 @@ export function gcsBuiltPageStore(): BuiltPageStore {
       await bucket(owner.region).file(builtPageName(owner, draftId)).delete({ ignoreNotFound: true });
     },
     async removeAll(owner) {
-      await bucket(owner.region).deleteFiles({ prefix: builtPageFolder(owner) });
+      await emptyFolder(bucket(owner.region), builtPageFolder(owner));
     },
   };
 }

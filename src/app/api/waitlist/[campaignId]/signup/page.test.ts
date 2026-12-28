@@ -256,5 +256,14 @@ describe("a page taken down after a report", () => {
     expect(m.createSignup).toHaveBeenCalled();
     expect(m.isTakenDown).not.toHaveBeenCalled();
   });
+
+  it("stops one we host at the brand's own address, which someone may still have open", async () => {
+    vi.stubEnv("SITES_PAGES_HOST", new URL(ORIGIN).hostname.split(".").slice(1).join("."));
+    m.isTakenDown.mockResolvedValue(true);
+    const res = await POST(pageRequest("POST", { email: "maya@example.com", pageUrl: `${ORIGIN}/launch` }), params);
+    expect([res.status, (await res.json()).error]).toEqual([410, "page_taken_down"]);
+    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    expect(m.createSignup).not.toHaveBeenCalled();
+  });
 });
 

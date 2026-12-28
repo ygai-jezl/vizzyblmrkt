@@ -79,10 +79,10 @@ describe("deciding", () => {
     const { fake, deps } = world();
     const down = await handleDecidePageReport(req("POST", { action: "take_down" }), "prp_a", deps);
     expect(down.status).toBe(200);
-    expect(await down.json()).toEqual({ report: { id: "prp_a", state: "taken_down" } });
+    expect(await down.json()).toEqual({ report: { id: "prp_a", state: "taken_down", behind: false } });
     expect(fake.raw("page_takedowns", "ten_A~spring")).toMatchObject({ takenDownBy: "u_op", reportId: "prp_a" });
     const back = await handleDecidePageReport(req("POST", { action: "restore" }), "prp_a", deps);
-    expect(await back.json()).toEqual({ report: { id: "prp_a", state: "restored" } });
+    expect(await back.json()).toEqual({ report: { id: "prp_a", state: "restored", behind: false } });
     expect(fake.raw("page_takedowns", "ten_A~spring")).toBeUndefined();
   });
 

@@ -12,7 +12,7 @@
 // stops everything and saves the emulator data.
 //
 // Ports move with LOCAL_APP_PORT, LOCAL_FIRESTORE_PORT, LOCAL_AUTH_PORT, LOCAL_UI_PORT,
-// LOCAL_HUB_PORT, LOCAL_LOGGING_PORT and LOCAL_FIRESTORE_WS_PORT.
+// LOCAL_HUB_PORT, LOCAL_LOGGING_PORT, LOCAL_FIRESTORE_WS_PORT and LOCAL_PAGES_PORT.
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -27,6 +27,8 @@ import {
   LOCAL_PROJECT_ID,
   MIN_JAVA_MAJOR,
   PORT_SPECS,
+  localPagesHost,
+  pagesServerEnv,
   REPO_ROOT,
   SEED_ADMIN_EMAIL,
   SEED_TENANT_ID,
@@ -108,7 +110,7 @@ async function parent() {
   writeFileSync(join(LOCAL_DIR, FIREBASE_CONFIG_NAME), `${JSON.stringify(firebaseConfig(ports), null, 2)}\n`);
   // Values the child applies to the app, including secrets: a private file, not the
   // environment, so the firebase CLI never logs them.
-  writeFileSync(RUN_FILE, JSON.stringify({ env: settings.forced }), { mode: 0o600 });
+  writeFileSync(RUN_FILE, JSON.stringify({ env: settings.forced, pages: pagesServerEnv(ports) }), { mode: 0o600 });
 
   const fb = firebaseCommand();
   const importing = existsSync(EXPORT_METADATA);
@@ -260,7 +262,7 @@ function prepareSettings(ports) {
   }
 
   // Always: the emulators this run started, on the offline demo project.
-  const forced = { ...emulatorRunEnv(ports), LOCAL_APP_PORT: String(ports.app) };
+  const forced = { ...emulatorRunEnv(ports), LOCAL_APP_PORT: String(ports.app), SITES_PAGES_HOST: localPagesHost(ports) };
   if (settings.state === "unmarked") {
     Object.assign(forced, {
       ADMIN_ALLOWED_EMAILS: SEED_ADMIN_EMAIL,
@@ -374,19 +376,21 @@ function lastLines(file, n) {
 async function child() {
   process.chdir(REPO_ROOT);
   const mark = (line) => console.log(`${MARK}${line}`);
-  const { env: forced } = JSON.parse(readFileSync(RUN_FILE, "utf8"));
+  const { env: forced, pages } = JSON.parse(readFileSync(RUN_FILE, "utf8"));
   const env = { ...process.env, ...forced };
   const port = Number(forced.LOCAL_APP_PORT);
   const base = `http://localhost:${port}`;
   mark(`pid ${process.pid}`);
 
   let nextProc = null;
+  let pagesProc = null;
   let tickTimer = null;
   let stopping = false;
   const shutdown = async (code) => {
     if (stopping) return;
     stopping = true;
     if (tickTimer) clearInterval(tickTimer);
+    pagesProc?.kill("SIGTERM");
     if (nextProc && nextProc.exitCode === null && nextProc.signalCode === null) {
       try {
         process.kill(-nextProc.pid, "SIGTERM");
@@ -431,6 +435,12 @@ async function child() {
     mark(`error the app did not answer on ${base} within ${READY_TIMEOUT_MS / 60000} minutes`);
     return shutdown(1);
   }
+  // The server for pages people publish (workers/pages-server), with only its own settings. The app
+  // runs without it, so when it stops that is said in the log and nothing else ends.
+  pagesProc = spawn(process.execPath, [join("workers", "pages-server", "src", "index.mjs")], { env: { PATH: process.env.PATH, ...pages }, stdio: ["ignore", "inherit", "inherit"] });
+  pagesProc.on("exit", (code, signal) => {
+    if (!stopping) console.error(`The pages server stopped (${code ?? signal}). Published pages don't open until the next npm run local.`);
+  });
   mark("ready");
 
   // 3. Scheduled work: what Cloud Scheduler calls when deployed, every 2 minutes.

@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-137 types: 119 built and 18 planned.
+138 types: 120 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -138,21 +138,22 @@ One published version of an idea's page (SITES_PUBLISH_ENABLED): the blocks and 
 
 ### Page from an editor (`built_page`)
 
-A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.
+A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. An admin publishes a draft at the brand's own address (src/lib/sites/built/publish.ts): the record keeps the last 20 versions, which one is live and an open preview. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.
 
 - Status: built
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` is a user id and `upload.keyId` a Work key's id; read by id.
-  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it; no route serves one; a folder under .local/built-pages in npm run local.
-- Links: `idea` through built_pages.campaignId; `member` through draft.savedBy, as a user id
+  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` and `versions[].publishedBy` are user ids and `upload.keyId` a Work key's id; read by id, and by equality on isLive to build the brand's address.
+  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it, unless one of the last 20 published versions is made of it; no route serves one; a folder under .local/built-pages in npm run local.
+  - `live pages`, Cloud Storage, in `src/lib/tenant/livePageStore.ts`. What the pages server reads (workers/pages-server): a copy of each live page's and open preview's files, `f/{liveId}/…` with their list `m/{liveId}.json`, and what is live at each address, `h/{name}.json`, which holds the brand's id and its live ideas' ids. One private bucket for every region (SITES_LIVE_BUCKET), since all of it is public. Built from the records after every change and once a day (src/lib/tenant/liveAddresses.ts); a folder under .local/live-pages in npm run local.
+- Links: `idea` through built_pages.campaignId; `member` through draft.savedBy and versions[].publishedBy, as user ids (many)
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
   - Gap: no path deletes a whole brand and everything it holds
-  - Gap: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
-- Export: none. The brand's own page, with no one's personal data but the user id of who saved it.
-- Search: none. A draft is never searched.
+  - Gap: the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it
+- Export: none. The brand's own page, with no one's personal data but the user ids of who saved and published it.
+- Search: `page`
 - Numbers: none. No numbers an agent reads.
 - Made by: `built_page_checks` (see Learning)
 
@@ -2135,6 +2136,22 @@ One record per suggestion an agent makes for the brand: what it proposes and on 
 
 A rail beside the spine: the brand record, members, organisations and their plans, queues, limits, audit, search and outside providers.
 
+### Site address (`site_address`)
+
+The name of a brand's own address for the pages it built in an editor (SITES_HOSTING_ENABLED), such as fernhill in fernhill.pages.example.com, which its admin picks. A name used once belongs to that brand for good, so a link shared today never opens another brand's page. Not a kind of domain, which is a name the brand owns itself.
+
+- Status: built
+- Home: the control plane
+- Personal: no
+- Stores:
+  - `site_addresses`, control plane Firestore, in `src/lib/tenant/siteAddresses.ts`. One document per name ever used, with the name as its id and the brand it belongs to; read by id, never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction; residency gap: a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States.
+- Links: `brand` through site_addresses.tenantId
+- Erase: none. Kept on purpose, so the name is never given to another brand; it holds the brand's id and no one's personal data.
+- Export: none. A setting with no one's personal data.
+- Search: none. A setting, never searched.
+- Numbers: none. No numbers an agent reads.
+- Made by: `site_address_name` (see Learning)
+
 ### Usage meter (`usage_meter`)
 
 What a brand used of each paid resource this month, such as web searches for research, by the feature that used it, with AI model use by model and by token kind, and how many times each paid action finished (AI credits), with each organisation's part when the brand moved during the month.
@@ -2558,7 +2575,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
 - Page from an editor (`built_page`):
   - Erase: no path deletes a whole brand and everything it holds
-  - Erase: the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team
+  - Erase: the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):
@@ -2762,6 +2779,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 
 Stores that don't keep to the brand's region.
 
+- Site address: `site_addresses` in `src/lib/tenant/siteAddresses.ts`. A name is public and has to be unique across every brand, so the records sit in the control plane, in the United States.
 - Page report: `page_reports` in `src/lib/tenant/pageReports.ts`. Every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
 - Page take down: `page_takedowns` in `src/lib/tenant/pageTakedowns.ts`. Every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region.
 - Scrapbook clipping: `workspace/{tenantId}/{workspaceId}/{file}` in `src/lib/workspace/assetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
@@ -2797,11 +2815,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-160 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 73 none.
+161 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 74 none.
 
-209 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 99 none.
+210 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 100 none.
 
-Not learning: 153 of 209 call sites, under gap and none lines.
+Not learning: 154 of 210 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3195,6 +3213,8 @@ No line says this yet.
   - `src/lib/sites/pages/checks.ts`
 - `built_page_checks` (rule, What stops a page from your editor going live). What stops a page from your editor going live follows fixed rules about your waitlist, your privacy link, forms of its own and files that are missing or from other sites, which keep visitors safe and the page working, so it must never bend to sign-ups.
   - `src/lib/sites/built/checks.ts`
+- `site_address_name` (rule, Name offered for a brand's own address). The name offered for your pages' address is your brand's own name in plain letters, which you can change before you take it, and most brands pick one once, so there is nothing to learn from.
+  - `src/lib/sites/built/address.ts`
 - `page_draft_floor` (rule, What Vizzy may put on an idea page). Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.
   - `src/lib/sites/vizzy/floor.ts`
 - `whats_new_presort` (rule, Pull requests What's new leaves out first). Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.

@@ -152,6 +152,17 @@ describe("deleteLaunch", () => {
     expect(db.raw("page_takedowns", "ten_B~camp1")).toBeDefined();
   });
 
+  it("leaves a page down, with its reports, when the deletion fails half way", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, "ten_A", "camp1");
+    db.seed("page_reports", "prp_1", { tenantId: "ten_A", region: "us", campaignId: "camp1", reason: "scam", state: "taken_down", createdAt: "2026-12-14T01:00:00Z" });
+    db.seed("page_takedowns", "ten_A~camp1", { tenantId: "ten_A", campaignId: "camp1", reason: "scam", reportId: "prp_1", takenDownAt: "2026-12-14T02:00:00Z", takenDownBy: "u1" });
+    // Even at the last step before the idea is gone.
+    await expect(deleteLaunch(ctxAdmin, "camp1", {}, dbThatFailsDeletingFrom(db, "campaigns"), new FakeAuditSink())).rejects.toThrow(/forced delete failure/);
+    expect([db.raw("campaigns", "camp1"), db.raw("page_takedowns", "ten_A~camp1"), db.raw("page_reports", "prp_1")]).toEqual([expect.anything(), expect.anything(), expect.anything()]);
+    expect((await deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink())).deleted).toMatchObject({ pageReports: 1, pageTakedowns: 1 });
+  });
+
   it("also purges the launch's invites and invite waves, and counts them", async () => {
     const db = new FakeFirestore();
     seedLaunch(db, "ten_A", "camp1");

@@ -43,6 +43,8 @@ calls people make. The parts that bill:
 - **Gemini on Vertex AI**: per use, when someone writes or makes images with AI.
 - **Cloud KMS**: one HSM signing key, a small monthly charge.
 - **Cloud Scheduler**: three jobs.
+- **Hosting pages** (`addon:sites-hosting`), only if you add it: about $25 a month for the load
+  balancer and its request limit, however few people visit, plus traffic.
 
 Set a budget alert before you start: [Budgets and alerts](https://console.cloud.google.com/billing/budgets).
 An alert tells you; it doesn't stop spending
@@ -129,6 +131,7 @@ npm run selfhost -- --project <your-project-id> --apply addon:<name>
 | `addon:search` | Search that finds what a brand wrote by its words and its meaning, for people and Vizzy | Automated. Makes a Firestore Enterprise database per region you use, which bills by data read and written. Needs the `gcloud beta` component. Once its settings are rolled out, fill it with `npx tsx scripts/search-backfill.ts --settings apphosting.<env>.yaml --all-brands` |
 | `addon:recaptcha` | reCAPTCHA on waitlist sign-ups | Automated |
 | `addon:work-transcripts` | Full transcripts of your team's coding sessions, kept 180 days in each region's own private bucket, for the people who may open them | Automated. Makes a bucket a region you use, beside its database, with soft delete off and one rule that deletes each part at 180 days, and gives the app `roles/storage.objectUser` on each. Then each organisation's owners turn transcripts on, on Work keys. Needs `WORK_KEYS_ENABLED`; `npm run doctor -- --cloud` checks each bucket |
+| `addon:sites-hosting` | Pages people build in their own editor (Claude Code, Antigravity and others), published at an address of yours such as `acme.pages.example.com` | Automated. Asks for the name brands' addresses go under. Then you add two DNS records. About $25 a month while it is up. See [Host pages built in an editor](#host-pages-built-in-an-editor-optional) |
 | `addon:password` | Email and password sign-in for the people on your admin list, with up to three alerts (two on plain Firebase Authentication) | Automated. Needs an email provider (`addon:email`) for the confirmation codes. See [Email and password sign-in](#email-and-password-sign-in-optional) |
 
 **Reranking search results.** `SEARCH_RERANK_ENABLED` reorders a US brand's search results with
@@ -631,10 +634,84 @@ an address. When that entry is `other` (the visitor) on real traffic, set `TRUST
 it isn't 2, then `TRUSTED_CLIENT_IP_ENABLED` to `"true"`, and roll out. A CDN in front of your
 app adds its own hop: count it.
 
+**Requests for the admin from other addresses.** A page on another address, one under your own
+domain included, can't call the admin: the app answers 403 and logs
+`jsonPayload.event="admin_door_note"` with the area asked for, never whose page it was. Links in
+emails and the way back from signing in to another service still open. If something real is turned
+away, set `ADMIN_DOOR_MODE` to `"notes"` in your settings file and roll out: the lines keep
+coming and nothing is refused while you look into it.
+
 **Trying it on your laptop.** `npm run local` turns password sign-in on with the Auth emulator. No
 email is sent: the code is in the server log, `.local/local.log`, on a line that starts
 `[email:log]` with the subject `<code> is your YouGrow code`. Only addresses on the local admin
 list get a code: add one to `ADMIN_ALLOWED_EMAILS` in `.env.local` and restart `npm run local`.
+
+## Host pages built in an editor (optional)
+
+A brand can build a page in its own AI editor, save it to an idea in YouGrow and press Publish. The
+page then opens at the brand's own address under a name you pick, such as
+`acme.pages.example.com`. A published page is code someone else wrote, so it is served by a small
+server of its own that holds no keys, not by the app.
+
+```bash
+npm run selfhost -- --project <your-project-id> --apply addon:sites-hosting --pages-host pages.example.com
+```
+
+Pick a name under a domain you own that nothing else uses. The app can't be under it. The add-on
+makes these, all called `yougrow-pages` or starting with it:
+
+- a private bucket for the files of live pages, and one a region for drafts. A deleted file is gone
+  at once;
+- the pages server, on Cloud Run, with an identity that can read live pages and nothing else. Only
+  the load balancer can reach it, it stops when nobody visits, and at most 10 copies run;
+- one internet address, one certificate for every address under your name, and a load balancer that
+  sends `http` on to `https` and makes one visitor wait after 1,200 requests in a minute.
+
+To see every command first without running any, use the script the add-on runs:
+
+```bash
+node infra/sites-hosting/setup.mjs up --project <your-project-id> --pages-host pages.example.com --app-url https://<your-app> --dry-run
+```
+
+**Then add two DNS records** where your domain is looked after. The add-on prints them: a `CNAME`
+that proves the name is yours, and an `A` record for every address under it. Keep both: Google
+renews the certificate with the first. If your domain has `CAA` records, they have to allow
+`pki.goog`. The certificate can take up to an hour. See where it is up to with:
+
+```bash
+node infra/sites-hosting/setup.mjs verify --project <your-project-id>
+```
+
+Roll out the app, and Publish is there for admins on an idea's Page & widget tab.
+
+**Good to know.**
+
+- Run the add-on again after you update YouGrow: it builds the pages server again when its code
+  changed, and leaves the rest as it is. That is also how the server gets security updates to Node.
+- Before you open hosting to brands you don't know, ask for your pages name to be added to the
+  [Public Suffix List](https://publicsuffix.org/submit/). Browsers then keep each brand's cookies to
+  its own address. Without it a hostile page can set so many that your other pages, and the app where
+  it shares the domain, won't load for that visitor until they clear their cookies.
+- Turning `SITES_HOSTING_ENABLED` off stops new drafts and publishing. Pages that are live stay
+  live: take them offline first, or take hosting down.
+- The people on `LOOPS_OPERATOR_EMAILS` can take any page down from Page reports. It is gone within a
+  minute.
+- At most 10 copies of the server run, but what visitors download is billed too, and nothing caps
+  that. Set a [budget alert](https://cloud.google.com/billing/docs/how-to/budgets) on the project.
+- Cloud Run keeps a log of requests for 30 days, with each visitor's internet address. Your privacy
+  notice should say so.
+- The add-on lets your reCAPTCHA key work under the name too. If you made the key by hand, add the
+  name to its domains, or sign ups from hosted pages are refused.
+- To keep hosting for some brands only, set `GRANTED_ONLY_FEATURES` to `site_hosting` and grant
+  brands with `scripts/grant-feature.ts`.
+
+**Take it down** when you no longer want it. Every hosted page stops opening.
+
+1. Delete the `A` record. The script won't start while it still points here, because whoever Google
+   gives the internet address to next could show pages under your name.
+2. Run `node infra/sites-hosting/setup.mjs down --project <your-project-id>` (with `--dry-run` first
+   to see what goes). It removes everything but the buckets, which hold brands' files.
+3. Take `SITES_PAGES_HOST` out of your settings file and roll out.
 
 ## Your settings file
 
@@ -716,6 +793,11 @@ Google data on your own copy above. Run
 `FIRESTORE_DATABASES='(default)' bash infra/lifecycle/setup.sh ttl <id>` once more (with
 `signups-eu signups-asia` added for the regions add-on), for the sign in states' time to live; it
 is safe to run again.
+
+**Upgrading from a version before 25 December 2026.** The admin's cookies have new names
+(ADR-0052), and this version no longer reads the old ones. Everyone signs in once more, and anyone
+who works in several brands picks theirs again. To keep people signed in, roll out `main` at commit
+`53564d338` first, which reads both names, and the newest version 5 days later.
 
 **Upgrading to collected numbers.** `CONNECTORS_COLLECT_ENABLED` collects each connection's numbers
 once a day and keeps them 90 days (ADR-0012); `npm run selfhost` keeps it off. Before you turn it on:
@@ -1023,6 +1105,7 @@ npm run doctor -- --cloud --project <your-project-id>
 | "This workspace isn't set up yet." | `ADMIN_BOOTSTRAP_TENANT_ID` must name a workspace that exists (`npx tsx scripts/selfhost/create-workspace.ts --project <id> --list`) |
 | Emails go to the log, not to people | No provider yet (`addon:email`). Product journeys also need `LIFECYCLE_MODE_CEILING` set to `"live"` |
 | Scheduled jobs fail with 401 | The job's secret doesn't match the app's: `--apply scheduler`, then roll out |
+| A hosted page doesn't open | `node infra/sites-hosting/setup.mjs verify --project <id>` says which part isn't ready: a DNS record, the certificate or the server |
 | The backend doesn't read your settings file | Its environment name must match the file: App Hosting, your backend, Settings, Environment |
 | Work's delivery line stops at Merged on your own repo's pull requests | The build log's `[build] commit from` line says where the build found its commit: with `none`, see [Building from another repo](#building-from-another-repo). When the pull request says "This pull request is in another repository, not the one this copy runs, so its line ends at Merged.", the copy counts another repo as its own: set `LOOPS_SOURCE_REPO` to the repo your pull requests are in, as owner/name. Owners and admins see which repo and commit the copy runs under the line only on a pull request in the repo it counts as its own. A private repo stops at Merged, because GitHub compares its commits only with code access, which the line never asks for |
 

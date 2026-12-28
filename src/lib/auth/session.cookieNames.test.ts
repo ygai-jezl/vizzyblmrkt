@@ -133,24 +133,21 @@ describe("in production, what the browser is sent", () => {
     const b = browser({ [HOST.session]: "u1" });
     await b.request(() => destroySession());
     const cleared = b.sent().filter((h) => /^[^=]+=;/.test(h));
-    expect(cleared).toHaveLength(6);
+    expect(cleared).toHaveLength(3);
     for (const h of cleared) expect(h).not.toMatch(/max-age/i);
   });
 });
 
 describe("in production, signing out", () => {
-  it("leaves none of the six names behind", async () => {
-    const b = browser({
-      [HOST.session]: "u1", [HOST.brand]: "ten_second", [HOST.keptFor]: "u1",
-      [PLAIN.session]: "u1", [PLAIN.brand]: "ten_second", [PLAIN.keptFor]: "u1",
-    });
+  it("leaves none of its cookies behind", async () => {
+    const b = browser({ [HOST.session]: "u1", [HOST.brand]: "ten_second", [HOST.keptFor]: "u1" });
     await b.request(() => destroySession());
     expect(b.holds()).toEqual({});
     expect(await b.request(() => getHomeAdminContext())).toBeNull();
   });
 
-  it("going back to the home brand clears the brand under both names", async () => {
-    const b = browser({ [HOST.session]: "u1", [HOST.brand]: "ten_second", [PLAIN.brand]: "ten_third" });
+  it("going back to the home brand clears the brand", async () => {
+    const b = browser({ [HOST.session]: "u1", [HOST.brand]: "ten_second" });
     await b.request(() => clearActiveTenantCookie());
     expect(b.holds()).toEqual({ [HOST.session]: "u1" });
     expect((await b.request(() => getAdminContextWithHome()))?.ctx.tenantId).toBe("ten_home");
@@ -170,55 +167,25 @@ describe("in production, signing out", () => {
   });
 });
 
-describe("in production, someone signed in before the names changed", () => {
-  const before = { [PLAIN.session]: "u1", [PLAIN.brand]: "ten_second" };
+describe("in production, a plain cookie, which a page on a subdomain can plant", () => {
+  const planted = { [PLAIN.session]: "attacker", [PLAIN.brand]: "ten_attacker", [PLAIN.keptFor]: "attacker" };
 
-  it("stays signed in, in the brand they were in", async () => {
-    const b = browser(before);
-    const r = await b.request(() => getAdminContextWithHome());
-    expect(r).toMatchObject({ homeTenantId: "ten_home", ctx: { tenantId: "ten_second", userId: "u1" } });
-    expect(await b.request(() => sessionSignedInAt())).toMatchObject({ userId: "u1" });
-    expect((await b.request(() => adminContextForBrand(null)))?.home.userId).toBe("u1");
-    expect(b.holds()).toEqual(before);
-  });
-
-  it("moves to the new names as each is next written", async () => {
-    const b = browser(before);
-    await b.request(() => createSession("id-token"));
-    expect(b.holds()).toEqual({ [HOST.session]: "fresh", [PLAIN.brand]: "ten_second" });
-    await b.request(() => setActiveTenantCookie("ten_third"));
-    expect(b.holds()).toEqual({ [HOST.session]: "fresh", [HOST.brand]: "ten_third" });
-  });
-
-  it("can sign out, and Sign in again moves the brand over", async () => {
-    const out = browser(before);
-    await out.request(() => destroySession());
-    expect(out.holds()).toEqual({});
-
-    const again = browser(before);
-    await again.request(() => destroySession({ keepBrandFor: "u1" }));
-    expect(again.holds()).toEqual({ [HOST.brand]: "ten_second", [HOST.keptFor]: "u1" });
-  });
-
-  it("a brand kept just before the change still belongs to one account", async () => {
-    const kept = { [PLAIN.brand]: "ten_second", [PLAIN.keptFor]: "u1" };
-    const same = browser(kept);
-    await same.request(() => createSession("id-token"));
-    expect(same.holds()).toEqual({ [HOST.session]: "fresh", [PLAIN.brand]: "ten_second" });
-
-    const other = browser(kept);
-    verifyIdToken.mockResolvedValue({ uid: "u2" });
-    await other.request(() => createSession("id-token"));
-    expect(other.holds()).toEqual({ [HOST.session]: "fresh" });
-  });
-});
-
-describe("in production, a plain cookie next to a __Host- one", () => {
-  // What a page on a subdomain could plant: cookies of its own under the plain names.
-  const planted = { [HOST.session]: "u1", [HOST.brand]: "ten_second", [PLAIN.session]: "attacker", [PLAIN.brand]: "ten_attacker", [PLAIN.keptFor]: "attacker" };
-
-  it("never decides who is signed in, or the brand", async () => {
+  it("signs nobody in on its own", async () => {
     const b = browser(planted);
+    expect(await b.request(() => getAdminContextWithHome())).toBeNull();
+    expect(await b.request(() => getHomeAdminContext())).toBeNull();
+    expect(await b.request(() => sessionSignedInAt())).toBeNull();
+    expect(await b.request(() => adminContextForBrand(null))).toBeNull();
+    expect(verifySessionCookie).not.toHaveBeenCalled();
+  });
+
+  it("never picks a brand for someone who is signed in", async () => {
+    const b = browser({ [HOST.session]: "u1", ...planted });
+    expect(await b.request(() => getAdminContextWithHome())).toMatchObject({ homeTenantId: "ten_home", ctx: { tenantId: "ten_home", userId: "u1" } });
+  });
+
+  it("never wins over the cookies the app set", async () => {
+    const b = browser({ [HOST.session]: "u1", [HOST.brand]: "ten_second", ...planted });
     expect(await b.request(() => getAdminContextWithHome())).toMatchObject({ ctx: { tenantId: "ten_second", userId: "u1" } });
     expect(await b.request(() => sessionSignedInAt())).toMatchObject({ userId: "u1" });
     expect((await b.request(() => adminContextForBrand(null)))?.home.userId).toBe("u1");
@@ -226,9 +193,13 @@ describe("in production, a plain cookie next to a __Host- one", () => {
   });
 
   it("never decides whose brand Sign in again kept", async () => {
-    const b = browser({ [HOST.brand]: "ten_second", [HOST.keptFor]: "u1", [PLAIN.keptFor]: "attacker" });
-    await b.request(() => createSession("id-token"));
-    expect(b.holds()).toEqual({ [HOST.session]: "fresh", [HOST.brand]: "ten_second" });
+    const mine = browser({ [HOST.brand]: "ten_second", [HOST.keptFor]: "u1", ...planted });
+    await mine.request(() => createSession("id-token"));
+    expect(mine.holds()).toEqual({ [HOST.session]: "fresh", [HOST.brand]: "ten_second", ...planted });
+
+    const none = browser(planted);
+    await none.request(() => destroySession({ keepBrandFor: "u1" }));
+    expect(none.holds()).toEqual(planted);
   });
 });
 

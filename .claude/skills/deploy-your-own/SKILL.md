@@ -89,7 +89,9 @@ npm run selfhost -- --project <id> --apply addon:<name>
 ```
 
 Names: `email`, `vizzy`, `knowledge`, `github-app`, `linkedin`, `x`, `regions`, `bigquery`,
-`recaptcha`, `password`. Same rules: explain, get a yes, apply. `email`, `linkedin` and `x` ask for keys,
+`recaptcha`, `password`, `sites-hosting`. Same rules: explain, get a yes, apply. `sites-hosting`
+(pages built in an editor, at an address of theirs) costs about $25 a month while it is up, so say
+that before you ask, and give them the two DNS records it prints. `email`, `linkedin` and `x` ask for keys,
 so give the user the exact command to run in their own terminal. `password` (email and password
 sign-in) needs `email` first and changes the project's Identity Platform settings; its section in
 `docs/self-host.md` says what it sets. On a project still on plain Firebase Authentication it

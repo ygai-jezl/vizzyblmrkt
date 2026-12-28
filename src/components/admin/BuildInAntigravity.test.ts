@@ -44,7 +44,7 @@ describe("the key the sheet makes", () => {
 describe("the sheet", () => {
   it("shows its four steps, the prompt naming the launch, and what it can and can't do", () => {
     const out = renderToStaticMarkup(createElement(BuildInAntigravity, { open: true, onClose: () => {}, door, ideaWord: "idea" }));
-    for (const words of [EDITOR_DOOR_WORDS.keyTitle, EDITOR_DOOR_WORDS.setupTitle, EDITOR_DOOR_WORDS.askTitle, EDITOR_DOOR_WORDS.liveTitle, EDITOR_DOOR_WORDS.makeKey, "Make a key for Fernhill Plants.", "Build the page for my YouGrow idea “Spring plant swap”", "Publish or host anything for you"]) {
+    for (const words of [EDITOR_DOOR_WORDS.keyTitle, EDITOR_DOOR_WORDS.setupTitle, EDITOR_DOOR_WORDS.askTitle, EDITOR_DOOR_WORDS.liveTitle, EDITOR_DOOR_WORDS.makeKey, "Make a key for Fernhill Plants.", "Build the page for my YouGrow idea “Spring plant swap”", "Put a page live for you"]) {
       expect(out, words).toContain(words.replace(/'/g, "&#x27;"));
     }
     expect(out).toContain('href="/help/build-in-antigravity"');

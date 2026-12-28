@@ -1,4 +1,5 @@
 import { MAX_TAG_CLAIMS_KEPT, TAG_ORIGIN_RE } from "./pageTag";
+import { SiteAddressSchema } from "./siteAddress";
 import { SearchMarketSchema } from "./brandSignal";
 import { AutopilotSettingsSchema } from "./autopilot";
 import { z } from "zod";
@@ -896,6 +897,12 @@ export const TenantSchema = z.object({
   pageTagOrigins: z.array(z.string().max(270).regex(TAG_ORIGIN_RE)).max(MAX_TAG_CLAIMS_KEPT).optional().catch(undefined),
   /** Each address added on Page & widget, its token and its last check. Read through parsePageTagClaims. */
   pageTagClaims: z.array(z.unknown()).max(MAX_TAG_CLAIMS_KEPT * 2).optional().catch(undefined),
+  /**
+   * The name of the brand's own address for the pages it built (SITES_HOSTING_ENABLED,
+   * src/lib/types/siteAddress.ts), and the names it had before. Written only by
+   * src/lib/tenant/siteAddresses.ts, with the record that keeps a name to one brand for good.
+   */
+  siteAddress: SiteAddressSchema.optional().catch(undefined),
   /**
    * When a person last opened this brand's admin (ISO), written at most once a day by the admin
    * layout while AI_CREDITS_ENABLED is on (decision 37). It holds no member id. Scheduled trending

@@ -4,6 +4,32 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0057 · Pages people build themselves are served by a small server of their own, which knows nothing about YouGrow (2026-12-27)
+
+**Context.** People build a page in their own editor and want YouGrow to put it on the web. Such a page is code someone else wrote, and an app that serves it from its own address gives that code the reader's sign in. The app can't stop a page misbehaving by reading it first: the checks catch mistakes, not intent. Work task 28.
+
+**Decision.**
+- Published pages are never served by the app. `workers/pages-server` is a Cloud Run service of its own, on addresses of its own (`<name>.<pages host>/<idea>/`), behind a load balancer. It has no dependencies, no sign in, no database and no secret. Its identity can read one bucket and nothing else, so taking it over gives nothing but pages that are public already.
+- The app decides what is live and writes it down for the server: a copy of a version's files under a random id, and one small file for each address that lists what is live there. The server reads those two things. It has no way to name a draft.
+- That file is built whole from the records after every change, never edited, and written only over the one that was read. Two changes at once end with both in it. A change that couldn't reach it is kept on the record as unfinished, said on the card, and tried again once a day. The server reads the file again when it is 30 seconds old and shows nothing at all once it can't for 60, so a page taken down is gone within a minute.
+- Every answer carries rules for the browser: the page's own files and YouGrow's waitlist work, forms and other sites' code don't, and nobody can frame it.
+- A brand picks a name once. No other brand can ever have it, even after the first one leaves it, so an old link never opens a stranger's page.
+- Only an admin publishes, on the card. An editor's key saves drafts. The checks run again on every Publish and every Restore, on the files themselves. A Restore makes a new version, so the history only grows, up to the last 20.
+- A preview is a copy at an address nobody can guess, for a day. Sign ups there are tests. A page that asks for people's details itself, or runs other sites' code, gets none, since anyone with the link can open one.
+- The people who run a copy can take a page down after a report whatever its switches say, and it stays down until they restore it.
+- The app's side of the wall is ADR-0052 (cookies no subdomain can plant) and the second lock in `src/middleware.ts`: an admin address refuses what another site or a brand's address asked for. `ADMIN_DOOR_MODE=notes` puts the second one back to only writing down what it would refuse.
+- One switch, `SITES_HOSTING_ENABLED`, and two settings that say where: `SITES_PAGES_HOST` and `SITES_LIVE_BUCKET`. Without them a copy keeps drafts and offers no Publish. `infra/sites-hosting/setup.mjs` makes all of it, and takes it down.
+
+**Why not Firebase Hosting, or a bucket behind the balancer.** Both serve files with no code of ours. Neither can answer for a name nobody set up, send each page the rules above from one place, or stop serving within a minute without a purge that may fail. Firebase Hosting also takes a deploy for each publish and a limited number of domains.
+
+**Why not a separate domain.** It would put pages on another site altogether, which is the strongest wall there is. The hosted copy uses names under its own domain for now, so the two locks above carry that weight. A copy may use any host it owns, and one that lets brands bring their own domain should move to a separate one first.
+
+**Consequences.** Hosting costs about $25 a month before the first visitor, nearly all of it the balancer and the limit on requests, so a copy turns it on when it wants it. There is one more service to deploy, and its image only changes when its folder does. A page can't call other services or show other sites' content, which some pages people build will want.
+
+One thing the rules can't stop: a page can set so many cookies for the names above it that a visitor's browser sends more than a server takes, and other brands' pages, and the app where it shares the domain (ADR-0052), won't load for that visitor until they clear their cookies. It shows nobody anything, only reaches people who opened that page, and a take down ends it for everyone else. A listing of the pages host in the [Public Suffix List](https://publicsuffix.org/), which browsers follow, ends it for good, so a copy that opens hosting to brands it doesn't know asks for one first.
+
+---
+
 ## ADR-0056 · Rules learned from recorded chats: only what a person typed, borne out by 2 chats, and a person still keeps each one (2026-12-28)
 
 **Context.** ADR-0055 gives a team one list of rules for its coding agents, and says finding rules in recorded chats would come behind its own switch with its learning line. A hand count of 21 recorded chats showed people repeat themselves: the same request in up to 13 of them. Work task 68.
@@ -106,7 +132,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - A local run is http, where a browser refuses these names from most hosts, so it keeps the plain ones.
 - No switch. It is a fix, and choosing between two sets of names would be a new way to sign people out.
 
-**The move.** Production still reads a plain name when the `__Host-` one is missing, so nobody is signed out or loses their brand, and every write or clear drops the plain one. The gap stays open while it does. So the plain names must stop counting in production before any brand's page is served on a subdomain, and no sooner than 5 days, the life of a session, after this reached production.
+**The move.** For the first days production also read a plain name when the `__Host-` one was missing, so nobody was signed out or lost their brand. That stopped with Work task 28, more than 5 days (the life of a session) after the new names reached production. A plain name now means nothing there: it signs nobody in and picks no brand.
 
 **Consequences.** Undoing this signs most people out, and puts anyone who switched brand since back in their home brand, even in a tab they have open. A sign in, a sign out or a switch made while it is undone, or by the old version during a rollout, leaves the `__Host-` cookies behind, and they win later. So prefer a fix forward, and give them new names before trying again. A page on a subdomain can still set other cookies: a visitor's theme or language, or so many that the app won't load for them until they clear their cookies. Neither shows anyone anything.
 

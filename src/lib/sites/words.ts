@@ -244,7 +244,7 @@ export const EDITOR_DOOR_WORDS = {
   canTitle: "It can",
   can: ["Read this {one}, your look, voice and waitlist", "Connect your live page to this {one}", "Read visits and sign ups as totals"],
   cantTitle: "It can't",
-  cant: ["Publish or host anything for you", "See anyone's email address", "Send emails or posts"],
+  cant: ["Put a page live for you", "See anyone's email address", "Send emails or posts"],
   copy: "Copy",
   copied: "Copied",
   done: "Done",
@@ -719,14 +719,19 @@ export function sitePageLine(text: string, names: { n?: number; one?: string; ad
 /** Page reports, for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS). */
 export const PAGE_REPORT_WORDS = {
   title: "Page reports",
-  intro: "What visitors sent with Report this page, from every brand in this copy. Take a page down when it breaks the terms: its address then says it isn't available, and nobody can join from it until you restore it.",
+  intro: "What visitors sent with Report this page, from every brand in this copy. Take a page down when it breaks the terms: visitors can't see it any more, and nobody can join from it until you restore it.",
   open: "To look at",
   down: "Taken down",
   none: "No reports to look at.",
   noneDown: "No pages taken down.",
   view: "View the page",
+  /** A page built in an editor, at its brand's own address. */
+  viewHosted: "View it at the brand's address",
+  behind: "Visitors may still see this page at the brand's own address, or a preview of it: YouGrow couldn't take it off everywhere, or couldn't tell. Try again. YouGrow also tries once a day.",
+  restoreBehind: "Restored, but the page isn't back at the brand's own address yet. YouGrow tries again once a day.",
+  tryAgain: "Try again",
   takeDown: "Take the page down",
-  takeDownConfirm: "Take down {idea} for {brand}? Its address says the page isn't available and nobody can join from it until you restore it.",
+  takeDownConfirm: "Take down {idea} for {brand}? Visitors can't see the page any more, and nobody can join from it until you restore it.",
   dismiss: "Dismiss",
   restore: "Restore the page",
   restoreConfirm: "Put {idea} for {brand} back? Its address shows the page again and people can join.",
@@ -749,7 +754,6 @@ export const PAGE_REPORT_WORDS = {
 /** What a refused decision on a page report says, by the API's reason. */
 export const PAGE_REPORT_ERRORS = {
   not_open: "Someone already decided on this report. Reload to see it.",
-  already_taken_down: "This page is already taken down. Reload to see it.",
   not_taken_down: "This page isn't taken down any more. Reload to see it.",
   not_found: "That report isn't there any more. Reload to see the list.",
   failed: "That didn't work. Try again in a minute.",

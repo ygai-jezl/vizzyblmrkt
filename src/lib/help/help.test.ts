@@ -58,6 +58,8 @@ import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLIN
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { CHECK_WORDS, checkLine, PAGE_PICTURE_WORDS } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
+import { addressError, builtError } from "@/lib/sites/built/cardState";
+import { builtLine, CHECK_WORDS as BUILT_CHECK_WORDS, UPLOAD_WORDS } from "@/lib/sites/built/words";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
 import { helpMetadata } from "./metadata";
@@ -186,6 +188,9 @@ vi.hoisted(() => {
   process.env.VIZZY_SITES_ENABLED = "true";
   // Page addresses proven by a tag (Work task 34), on Put your waitlist on any page and Grow your Base44 app.
   process.env.SITES_TAG_VERIFY_ENABLED = "true";
+  // Pages from an editor (website builder 10), with an address to publish at: Publish a page you built.
+  process.env.SITES_HOSTING_ENABLED = "true";
+  process.env.SITES_PAGES_HOST = "pages.example.com";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -448,6 +453,10 @@ function isAppMessage(message: string): boolean {
     .replace(/&apos;|&#39;|\\'/g, "'")
     .replace(/&quot;|\\"/g, '"');
   if (appSource.includes(message)) return true;
+  // A page from an editor: the lines with a limit in them, filled as the card fills them.
+  if ([addressError("too_many"), addressError("too_short"), builtError("version_not_found")].includes(message)) return true;
+  // The same for saving one: the pass's minutes, and a check about a made-up field.
+  if ([UPLOAD_WORDS.passOver, builtLine(BUILT_CHECK_WORDS.ownForm, { names: "an email field in index.html" })].includes(message)) return true;
   // Built from a made-up task, as the app builds it from the real one.
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   // The delivery line's lines built from a made-up GitHub account, task and time (ADR-0038).

@@ -343,6 +343,8 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         const cur = store.get(docId);
         // As Firestore does: NOT_FOUND (gRPC code 5), never a create.
         if (!cur) throw Object.assign(new Error(`NOT_FOUND: update() on missing doc ${docId}`), { code: 5 });
+        // firebase-admin refuses this before it sends anything.
+        if (!Object.keys(data).length) throw new Error("At least one field must be updated.");
         store.set(docId, stripUndefined(applyUpdate(cur, data)));
         bump();
       },
@@ -367,6 +369,12 @@ export class FakeFirestore implements FirestoreLike {
    * abort/retry path (proves exactly-once). Cleared after it fires once.
    */
   onBeforeCommit?: () => Promise<void> | void;
+  /**
+   * TEST HOOK: the NEXT transaction that writes goes in and its answer is lost, so its function runs
+   * again and sees its own write, as firebase-admin does after UNKNOWN or UNAVAILABLE. What this
+   * runs, if anything, happens in between. Cleared after it fires once.
+   */
+  answerLost?: () => Promise<void> | void;
   /**
    * TEST HOOK: a plain (non-transactional) create() in a collection throws, as a write the
    * database turned down (UNAVAILABLE), whenever this says so for its collection and id.
@@ -462,10 +470,13 @@ export class FakeFirestore implements FirestoreLike {
           continue; // re-run the function against fresh state
         }
         for (const apply of writes) await apply();
-        return result;
+        if (!this.answerLost || !writes.length) return result;
       } finally {
         release();
       }
+      const between = this.answerLost;
+      this.answerLost = undefined;
+      await between();
     }
     throw lastConflict ?? Object.assign(new Error("ABORTED: transaction contention"), { code: 10 });
   }

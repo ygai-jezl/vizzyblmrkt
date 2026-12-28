@@ -5,16 +5,25 @@ import { LINK_TAGS_WORDS as W } from "@/lib/linkTags/words";
 
 /** Insights › Overview, "Content that brings signups": asked for by hand today, a tick with LINK_TAGS_ENABLED on. */
 
-const h = vi.hoisted(() => ({ role: "admin", campaigns: [] as { value: string; count: number }[], basis: "recent_signups", getTenantById: vi.fn() }));
+const h = vi.hoisted(() => ({
+  role: "admin",
+  campaigns: [] as { value: string; count: number }[],
+  links: [] as { value: string; count: number }[],
+  names: {} as Record<string, string>,
+  basis: "recent_signups",
+  getTenantById: vi.fn(),
+  nameLinkCodes: vi.fn(),
+}));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never) }));
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => ({ tenantId: "ten_A", region: "us", source: "session", userId: "usr_1", role: h.role }) }));
 vi.mock("@/lib/tenant", async (orig) => ({ ...(await orig<typeof import("@/lib/tenant")>()), getTenantById: h.getTenantById }));
+vi.mock("@/lib/linkTags/names", () => ({ nameLinkCodes: h.nameLinkCodes }));
 vi.mock("@/lib/insights/overview", async (orig) => ({
   ...(await orig<typeof import("@/lib/insights/overview")>()),
   loadInsightsOverview: async () => ({
     tiles: [],
     weeks: [],
-    sources: { rows: [], total: 0, contentCampaigns: h.campaigns, basis: h.basis, sampled: false },
+    sources: { rows: [], total: 0, contentCampaigns: h.campaigns, links: h.links, basis: h.basis, sampled: false },
     bestEmail: null,
     funnel: null,
   }),
@@ -32,6 +41,9 @@ const box = (html: string) => html.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0
 beforeEach(() => {
   h.role = "admin";
   h.campaigns = [];
+  h.links = [];
+  h.names = {};
+  h.nameLinkCodes.mockReset().mockImplementation(async (_ctx: unknown, rows: { value: string }[]) => rows.map((r) => (h.names[r.value] ? { ...r, label: h.names[r.value] } : r)));
   h.basis = "recent_signups";
   h.getTenantById.mockReset().mockResolvedValue({ id: "ten_A" });
 });
@@ -49,6 +61,7 @@ describe("Content that brings signups, with LINK_TAGS_ENABLED off", () => {
   it("lists the campaigns as it does today", async () => {
     h.campaigns = [{ value: "spring-classes", count: 12 }, { value: "glaze-week", count: 3 }];
     expect(await line()).toBe('<span class="font-medium">Content that brings signups: </span><span>“spring-classes” (12)</span><span>, “glaze-week” (3)</span>');
+    expect(h.nameLinkCodes).not.toHaveBeenCalled();
   });
 });
 
@@ -68,10 +81,17 @@ describe("Content that brings signups, with LINK_TAGS_ENABLED on", () => {
 
   it("shows it ticked, and keeps it in reach once there is content to list", async () => {
     h.getTenantById.mockResolvedValue({ id: "ten_A", linkTags: { on: true } });
-    h.campaigns = [{ value: "spring-classes", count: 12 }];
+    h.links = [{ value: "spring-classes", count: 12 }];
     const html = await line();
     expect(html).toContain("“spring-classes” (12)");
     expect(box(html)).toContain('checked=""');
+  });
+
+  it("names the three posts or emails that brought most, and shows any other tag as it is", async () => {
+    h.names = { "yg-7k2m9qab": "LinkedIn post “A team day in clay”" };
+    h.links = [{ value: "yg-7k2m9qab", count: 1200 }, { value: "glaze-week", count: 3 }, { value: "autumn-fair", count: 2 }, { value: "yg-c4d5e6f7", count: 1 }];
+    expect(await line()).toContain("<span>LinkedIn post “A team day in clay” (1,200)</span><span>, “glaze-week” (3)</span><span>, “autumn-fair” (2)</span><div");
+    expect(h.nameLinkCodes).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_A" }), h.links.slice(0, 3));
   });
 
   it("a member sees whether it is ticked and can't change it", async () => {

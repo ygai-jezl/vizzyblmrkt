@@ -8,6 +8,8 @@ import type { ProductConnection } from "@/lib/types/productConnection";
 import { loadWeekCounts } from "@/lib/nav/growthSignals";
 import type { Tile } from "@/lib/nav/homeTiles";
 import { loadFunnel, type Funnel } from "@/lib/invites/funnel";
+import { isLinkCode } from "@/lib/linkTags/code";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import { memo } from "./cache";
 import { bqSourceCaseSql, classifySignupSource, CONTENT_SOURCES, SOURCE_LABEL, type SourceClass } from "./sources";
 import { insightsTiles } from "./tiles";
@@ -48,6 +50,11 @@ export interface SignupSources {
   rows: SourceRow[];
   total: number;
   contentCampaigns: CountRow[];
+  /**
+   * The same signups by the link they came by (LINK_TAGS_ENABLED; absent while it is off): the code
+   * of the post or email when YouGrow tagged the link (nameLinkCodes names it), else utm_campaign.
+   */
+  links?: CountRow[];
   /** Where the numbers come from; "recent_signups" = the newest 5,000 in the window. */
   basis: "bigquery" | "recent_signups" | "none";
   sampled: boolean;
@@ -130,15 +137,16 @@ function sourceRows(counts: Map<string, number>): SourceRow[] {
 
 /** Signups in the last 30 days by estimated source: BigQuery when on, else the newest 5,000 signups. */
 export async function loadSignupSources(ctx: TenantContext, now: Date, db?: FirestoreLike): Promise<SignupSources> {
+  const linkCodes = isLinkTagsEnabled();
   const bq = db
     ? null
     : await memo(`sources:${ctx.tenantId}`, () =>
-        computeBqSignupSources(ctx, { days: 30, caseSql: bqSourceCaseSql(), contentKeys: [...CONTENT_SOURCES] }),
+        computeBqSignupSources(ctx, { days: 30, caseSql: bqSourceCaseSql(), contentKeys: [...CONTENT_SOURCES], linkCodes }),
       );
   if (bq) {
     const counts = new Map(bq.classes.map((c) => [c.value, c.count]));
     const rows = sourceRows(counts);
-    return { rows, total: rows.reduce((n, r) => n + r.count, 0), contentCampaigns: bq.contentCampaigns, basis: "bigquery", sampled: false };
+    return { rows, total: rows.reduce((n, r) => n + r.count, 0), contentCampaigns: bq.contentCampaigns, ...(bq.links ? { links: bq.links } : {}), basis: "bigquery", sampled: false };
   }
   const since = new Date(now.getTime() - 30 * DAY).toISOString();
   // Newest first, so a busy month is sampled from its latest signups (index:
@@ -151,18 +159,24 @@ export async function loadSignupSources(ctx: TenantContext, now: Date, db?: Fire
   if (!recent) return { rows: [], total: 0, contentCampaigns: [], basis: "none", sampled: false };
   const counts = new Map<string, number>();
   const campaigns = new Map<string, number>();
+  const links = new Map<string, number>();
   for (const s of recent) {
     if (s.status === "deleted") continue;
     const key = classifySignupSource(s);
     counts.set(key, (counts.get(key) ?? 0) + 1);
     const utmCampaign = s.utm?.campaign?.trim();
     if (CONTENT_SOURCES.has(key) && utmCampaign) campaigns.set(utmCampaign, (campaigns.get(utmCampaign) ?? 0) + 1);
+    const utmContent = s.utm?.content?.trim();
+    const link = utmContent && isLinkCode(utmContent) ? utmContent : utmCampaign;
+    if (CONTENT_SOURCES.has(key) && link) links.set(link, (links.get(link) ?? 0) + 1);
   }
   const rows = sourceRows(counts);
+  const top = (m: Map<string, number>) => [...m.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, 10);
   return {
     rows,
     total: rows.reduce((n, r) => n + r.count, 0),
-    contentCampaigns: [...campaigns.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count).slice(0, 10),
+    contentCampaigns: top(campaigns),
+    ...(linkCodes ? { links: top(links) } : {}),
     basis: "recent_signups",
     sampled: recent.length >= 5000,
   };

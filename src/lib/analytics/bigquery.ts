@@ -1,6 +1,7 @@
 import type { BigQuery } from "@google-cloud/bigquery";
 import type { Region } from "@/lib/types/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
+import { LINK_CODE_PATTERN } from "@/lib/linkTags/code";
 import type { CountRow } from "./analytics";
 
 /**
@@ -565,6 +566,8 @@ export interface BqSignupSources {
   classes: CountRow[];
   /** utm_campaign values of signups that came from content. */
   contentCampaigns: CountRow[];
+  /** With `linkCodes`: the same signups by the YouGrow code on the link they came by, else by utm_campaign. */
+  links?: CountRow[];
 }
 
 /**
@@ -574,37 +577,44 @@ export interface BqSignupSources {
  */
 export async function computeBqSignupSources(
   ctx: TenantContext,
-  opts: { days: number; caseSql: string; contentKeys: string[] },
+  opts: { days: number; caseSql: string; contentKeys: string[]; linkCodes?: boolean },
 ): Promise<BqSignupSources | null> {
   const target = resolveTarget(ctx.region);
   if (!target) return null;
   const table = fqtn(target.project, target.dataset, "signups_latest");
   const content = opts.contentKeys.filter((k) => /^[a-z_]+$/.test(k)).map((k) => `'${k}'`).join(", ") || "''";
+  // LINK_TAGS_ENABLED only: without it, the query is the one it has always been.
+  const link = opts.linkCodes
+    ? { select: `IF(src IN (${content}) AND REGEXP_CONTAINS(IFNULL(utm_content, ''), r'${LINK_CODE_PATTERN}'), utm_content, NULL) AS link, `, from: ", utm_content", group: ", link" }
+    : { select: "", from: "", group: "" };
   const sql = `
-    SELECT src, IF(src IN (${content}), utm_campaign, NULL) AS campaign, COUNT(*) AS count
+    SELECT src, IF(src IN (${content}), utm_campaign, NULL) AS campaign, ${link.select}COUNT(*) AS count
     FROM (
-      SELECT ${opts.caseSql} AS src, utm_campaign
+      SELECT ${opts.caseSql} AS src, utm_campaign${link.from}
       FROM ${table}
       WHERE tenant_id = @tenant_id
         AND created_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL ${safeDays(opts.days)} DAY)
         AND status IN ('verified_active', 'unverified', 'offboarded')
     )
-    GROUP BY src, campaign
+    GROUP BY src, campaign${link.group}
   `;
-  const rows = await runQuery<{ src: string; campaign: string | null; count: number | string }>(target, sql, {
+  const rows = await runQuery<{ src: string; campaign: string | null; link?: string | null; count: number | string }>(target, sql, {
     tenant_id: ctx.tenantId,
   });
   if (rows === null) return null;
   const classes = new Map<string, number>();
   const campaigns = new Map<string, number>();
+  const links = new Map<string, number>();
   for (const r of rows) {
     const n = Number(r.count);
     classes.set(r.src, (classes.get(r.src) ?? 0) + n);
     if (r.campaign) campaigns.set(r.campaign, (campaigns.get(r.campaign) ?? 0) + n);
+    const by = r.link || r.campaign;
+    if (by) links.set(by, (links.get(by) ?? 0) + n);
   }
   const sorted = (m: Map<string, number>) =>
     [...m.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count);
-  return { classes: sorted(classes), contentCampaigns: sorted(campaigns).slice(0, TOP_N) };
+  return { classes: sorted(classes), contentCampaigns: sorted(campaigns).slice(0, TOP_N), ...(opts.linkCodes ? { links: sorted(links).slice(0, TOP_N) } : {}) };
 }
 
 export interface BqEmailStat {

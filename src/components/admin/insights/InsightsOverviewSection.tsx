@@ -4,6 +4,7 @@ import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { isContentSteeringUiEnabled } from "@/lib/content/brandKit";
 import { isLinkTagsEnabled, linkTagsOn } from "@/lib/linkTags/flags";
+import { nameLinkCodes } from "@/lib/linkTags/names";
 import { getTenantById } from "@/lib/tenant";
 import { loadInsightsOverview, sourcesNote, type SignupSources } from "@/lib/insights/overview";
 import { WeeklyBars } from "@/components/admin/charts/WeeklyBars";
@@ -40,9 +41,10 @@ export async function InsightsOverviewSection() {
   const ctx = await requireAdminContext();
   const invites = isInvitesUiEnabled() && isInvitesEnabled();
   const o = await loadInsightsOverview(ctx, { lifecycle: isLifecycleEnabled(), invites });
-  const topContent = o.sources.contentCampaigns.slice(0, 3);
-  // The brand's tick (LINK_TAGS_ENABLED). A brand that couldn't be read is null, never "not ticked".
+  // With LINK_TAGS_ENABLED, by the link each came by: one YouGrow tagged is named after what it was in.
   const tagging = isLinkTagsEnabled();
+  const topContent = tagging ? await nameLinkCodes(ctx, (o.sources.links ?? []).slice(0, 3)) : o.sources.contentCampaigns.slice(0, 3);
+  // The brand's tick. A brand that couldn't be read is null, never "not ticked".
   const tenant = tagging ? await getTenantById(ctx.tenantId).catch(() => null) : null;
   const w = ideaWord(isIdeaWordsEnabled());
 
@@ -65,7 +67,7 @@ export async function InsightsOverviewSection() {
               topContent.map((c, i) => (
                 <span key={c.value}>
                   {i > 0 ? ", " : ""}
-                  “{c.value}” ({c.count.toLocaleString("en-GB")})
+                  {c.label ?? `“${c.value}”`} ({c.count.toLocaleString("en-GB")})
                 </span>
               ))
             ) : tagging ? (

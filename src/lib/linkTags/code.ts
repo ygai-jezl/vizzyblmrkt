@@ -11,7 +11,9 @@ export const CODE_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 export const CODE_LENGTH = 8;
 
 const CODE = `yg-[${CODE_ALPHABET}]{${CODE_LENGTH}}`;
-const CODE_RE = new RegExp(`^${CODE}$`);
+/** A whole code, as a pattern BigQuery reads too (letters, digits and plain regular expression signs only). */
+export const LINK_CODE_PATTERN = `^${CODE}$`;
+const CODE_RE = new RegExp(LINK_CODE_PATTERN);
 /** Our whole tag at the end of an address, before any `#part`, as text or as HTML writes it. */
 const OUR_TAG_RE = new RegExp(`[?&](?:amp;)?utm_source=[^#]*utm_content=${CODE}(?=#|$)`);
 

@@ -99,7 +99,7 @@ describe("docs as Markdown", () => {
       expect(md, page.path).toMatch(/^# \S/);
       for (const s of sections) expect(md, `${page.path}: ${s}`).toContain(`\n## ${s}\n`);
       // TypeScript's own undefined, in the code a page shows, isn't a hole in the page.
-      const typed = (code: string) => code.replace(/\| undefined\b|\) : undefined\b/g, "");
+      const typed = (code: string) => code.replace(/[|?] undefined\b|\) : undefined\b/g, "");
       expect(md.replace(/^```[\s\S]*?^```/gm, typed), page.path).not.toMatch(/\[object Object\]|undefined|NaN/);
     }
     expect(DOC_PAGES.find((p) => p.slug === "api")).toMatchObject({ path: "/developers/api", markdown: false });

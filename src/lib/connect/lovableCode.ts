@@ -54,9 +54,11 @@ async function stateOf(person: Person) {
   return {
     signedUpAt: new Date(person.created_at).toISOString(),
     email: person.email,
-    firstName: name ? name.trim().split(/\\s+/)[0] : null,
-    // Only if the app asks for marketing email: "consent" when they ticked it, "none" when they didn't.
-    // consent: marketingOk ? "consent" : "none",
+    // Left out when there is none, so YouGrow keeps a name it already has.
+    firstName: name?.trim().split(/\\s+/)[0],
+    // Only if the app asks for marketing email: "consent" when they ticked it, "none" when they didn't, and left
+    // out for anyone who was never asked, so YouGrow keeps an answer it already has.
+    // consent: marketingOk == null ? undefined : marketingOk ? "consent" : "none",
     updatedAt: new Date().toISOString(),
   };
 }

@@ -76,10 +76,12 @@ describe("Grow your Lovable app", () => {
 
   it("keeps the same product, and its journeys, for an app moved here that YouGrow already knew", () => {
     const text = md(() => GrowYourLovableAppHelp());
-    const moved = text.slice(text.indexOf("Moved the app to Lovable"), text.indexOf("## When your app sends"));
-    // A second product would start with no steps, no journeys and everyone in YouGrow twice.
-    for (const part of ["Keep the same product", "so its journeys carry on", "it sends the old ids", "stop there"]) expect(moved, part).toContain(part);
-    expect(moved).not.toMatch(/new product|revoke/i);
+    // Said before the first step, which would make a second product with everyone in YouGrow twice.
+    const connect = text.slice(text.indexOf("## Connect your Lovable app"), text.indexOf("**Connect a product**"));
+    expect(connect).toMatch(/YouGrow already knew it there\? Don't connect it again\. Start at \[Moved your app to Lovable\?\]/);
+    const moved = text.slice(text.indexOf("## Moved your app to Lovable?"), text.indexOf("## When your app sends"));
+    for (const part of ["keep the same product, so its journeys carry on", `choose **Lovable** under **${BUILT_WORDS.setting.label}**`, "it sends their old ones", "stop there", "**Allowed link domains**", "turn the old app off"]) expect(moved, part).toContain(part);
+    expect(moved).not.toMatch(/revoke|pause/i);
   });
 
   it("says who gets more than the welcome, and to test with an address that is sent", () => {

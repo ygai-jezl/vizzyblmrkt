@@ -77,19 +77,33 @@ describe("the Lovable prompt", () => {
     expect(step("The function", "New sign ups")).toContain("`created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for any of them who has none");
     // Without its own line, a careful reader could leave the date out for everyone, and no one new would be welcomed.
     expect(step("The function", "New sign ups")).toContain("Someone who signs up after the move keeps `created_at`.");
-    // A product YouGrow already knew holds each of them under the id they had there.
-    expect(step("The function", "New sign ups")).toContain("If they were, **ask me** whether YouGrow knew this app before the move. If it did, it knows each of those people by their old user id: use that as their `id` in every call");
-    expect(step("The function", "New sign ups")).toContain("If you can't tell whose old id is whose, stop and tell me.");
     // A mobile app is a project of its own beside the website: it can't call the website's server function.
     expect(step("New sign ups", "Consent")).toContain("If this project has a mobile app too, its screens never run this component. Give the website an API route that checks who is signed in on the server");
+  });
+
+  it("keeps an app YouGrow knew before a move to its own product and its people's old ids, and checks one of them", () => {
+    const p = buildLovablePrompt(input);
+    const step = (from: string, to?: string) => p.slice(p.indexOf(`. ${from}`), to ? p.indexOf(`. ${to}`) : undefined);
+    const fn = step("The function", "New sign ups");
+    // One line each, so none is read past. A new product would hold everyone a second time, with no error anywhere.
+    for (const line of [
+      "If they were, **ask me** whether YouGrow knew this app before the move. If it did:",
+      "- This prompt must come from that same product in YouGrow. If I connected the app again as a new one, stop:",
+      "- YouGrow knows each of those people by their old user id. Use that as their `id` in every call",
+      "- Take out any YouGrow code that came with the app",
+    ]) expect(fn.split("\n").some((l) => l.startsWith(line)), line).toBe(true);
+    expect(fn).toContain("If you can't tell whose old id is whose, stop and tell me.");
+    // Every answer looks right with the wrong id too, so the check looks for the person.
+    expect(step("New sign ups", "Consent")).toContain("Look up finds them by their old user id, and no one by the new one.");
+    expect(step("Hand off")).toContain("tell me to turn the old app off once this one is live, or take YouGrow out of it");
   });
 
   it("checks the function with an account that is sent, never the made up person of a draft", () => {
     const p = buildLovablePrompt(input);
     // Lovable's AI makes its own test accounts: a real address must be the owner's, never a stranger's.
-    expect(p).toContain('called with a test account signed in, it answers `{"ok":true}`. Ask me for an email address of mine for that account');
+    expect(p).toContain('called with a test account signed in, it answers `{"ok":true}`. Ask me for an email address of mine with no account here yet, and for another when a later step needs a new account');
     expect(p).toContain("sign in with a new test account at a real email address of mine");
-    expect(p).toContain("the made up people a draft starts with, at example.com, are never sent");
+    expect(p).toContain("made up people at example.com, such as the ones a draft starts with, are never sent");
   });
 
   it("never promises more than the welcome to people who weren't asked about marketing email, and offers to ask them", () => {
@@ -97,6 +111,8 @@ describe("the Lovable prompt", () => {
     const consent = p.slice(p.indexOf(". Consent"), p.indexOf(". Deleting an account"));
     expect(consent).toContain("people then get the welcome and nothing after it: the other emails in the journey YouGrow starts me with are marketing, and need their yes");
     expect(consent).toContain("**Ask me** whether to add an unticked box for it where people sign up.");
+    // The box is new, and a no for everyone who joined before it would take away a yes YouGrow already holds.
+    expect(consent).toContain("Leave `consent` out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.");
     // As the journey YouGrow starts a product with really is.
     const items = buildProductOnboardingDraft({ onboardingSteps: [], events: [], traits: [], facts: [] } as unknown as ConnectionCatalog).pools.flatMap((pool) => pool.items);
     expect(items.filter((i) => i.messageClass === "service").map((i) => i.id)).toEqual(["w"]);

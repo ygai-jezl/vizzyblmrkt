@@ -104,9 +104,11 @@ export default function LovableDocs() {
         who signs up after the move keeps <C>created_at</C>.
       </P>
       <P>
-        If YouGrow knew the app before that move, it knows each of those people by their old user id. Use that as their <C>id</C> in every
-        call on this page, or each of them would be in YouGrow twice. Lovable&apos;s own import links each new account to the old id. If
-        you can&apos;t tell whose old id is whose, stop there and send no one.
+        If YouGrow knew the app before that move, keep the same product: its key goes in this app, in place of any YouGrow code that
+        came with it. YouGrow knows each of those people by their old user id. Use that as their <C>id</C> in every call on this page, or
+        each of them would be in YouGrow twice. Lovable&apos;s own import links each new account to the old id. If you can&apos;t tell
+        whose old id is whose, stop there and send no one. Once this app is live, turn the old one off, or take YouGrow out of it: until
+        then it can bring back someone this one erased.
       </P>
 
       <H2 id="signups">New sign ups</H2>
@@ -132,7 +134,8 @@ export default function LovableDocs() {
         Only if the app asks people whether they want marketing email: keep the answer with the user in the database, read it in the
         server code, and send <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they
         didn&apos;t. When someone turns marketing email off later, send <C>subscribed: false</C>, and <C>subscribed: true</C> when
-        they turn it back on.
+        they turn it back on. Leave <C>consent</C> out for anyone who was never asked, such as people who joined before the app asked:
+        YouGrow keeps the answer it has.
       </P>
       <P>
         If the app never asks, leave both out. People then get the welcome and nothing after it: the other emails in the journey YouGrow
@@ -190,7 +193,7 @@ export default function LovableDocs() {
           product&apos;s name and environment, and holds no secret.
         </li>
         <li>
-          Journeys start in test mode, where only people on a journey&apos;s test list get email. Add your test accounts there
+          A new product&apos;s journeys start in test mode, where only people on a journey&apos;s test list get email. Add your test accounts there
           first.
         </li>
       </OL>

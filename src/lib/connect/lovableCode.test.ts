@@ -216,7 +216,35 @@ describe.each(Object.entries(STACKS))("the function in %s", (_name, stack) => {
     expect(w.fetch).not.toHaveBeenCalled();
     expect(logged).toEqual([]);
     expect(await stack(w, { ...SAM, email: "sam@example.company", user_metadata: null })()).toEqual({ ok: true });
-    expect(w.calls[0]!.body).toMatchObject({ firstName: null });
+    expect(w.calls[0]!.body).not.toHaveProperty("firstName");
+  });
+
+  it("leaves what YouGrow already knows alone when the app doesn't know it: a name, and an answer about marketing email", async () => {
+    // The guide's own line, with where this app keeps the answer.
+    const w = await yougrow((code) => {
+      const line = '// consent: marketingOk == null ? undefined : marketingOk ? "consent" : "none",';
+      expect(code).toContain(line);
+      return code.replace(line, line.slice(3)).replace("  return {\n    signedUpAt", "  const marketingOk = person.user_metadata?.marketing_ok;\n  return {\n    signedUpAt");
+    });
+    // A moved person, whom the app before this one sent with their name and its own basis for marketing email.
+    const before = new Request(`${ORIGIN}/api/v2/users/${SAM.id}`, {
+      method: "PATCH",
+      headers: { authorization: `Basic ${btoa(`${w.connection.keyId}:${w.secret}`)}`, "content-type": "application/json" },
+      body: JSON.stringify({ email: SAM.email, firstName: "Sam", consent: "soft_opt_in" }),
+    });
+    expect((await handlePatchUser(before, SAM.id, { db: w.db })).status).toBe(200);
+    const held = async () => (await w.users()).map((u) => [u.firstName, u.consent?.basis]);
+    const send = (user_metadata: Record<string, unknown> | null) => stack(w, { ...SAM, user_metadata })();
+    expect(await send(null)).toEqual({ ok: true });
+    expect(await held()).toEqual([["Sam", "soft_opt_in"]]);
+    const everyone = w.shared.sendEveryone as unknown as (secret: string, list: (page: number) => Promise<Person[]>) => Promise<{ sent: number }>;
+    expect(await everyone(w.secret, async (page) => (page === 1 ? [{ ...SAM, user_metadata: null, email_confirmed_at: SAM.created_at }] : []))).toMatchObject({ sent: 1 });
+    expect(await held()).toEqual([["Sam", "soft_opt_in"]]);
+    // Once asked, their own answer counts.
+    await send({ marketing_ok: false });
+    expect(await held()).toEqual([["Sam", "none"]]);
+    await send({ marketing_ok: true });
+    expect(await held()).toEqual([["Sam", "consent"]]);
   });
 
   it("takes a name only when it is text: people can write their own metadata", async () => {
@@ -224,10 +252,10 @@ describe.each(Object.entries(STACKS))("the function in %s", (_name, stack) => {
     for (const [user_metadata, firstName] of [
       [{ full_name: 7, name: "Robin Moss" }, "Robin"],
       [{ full_name: "  ", name: " Ada  Reed " }, "Ada"],
-      [{ full_name: { en: "Kim" }, name: ["Kim"] }, null],
+      [{ full_name: { en: "Kim" }, name: ["Kim"] }, undefined],
     ] as const) {
       expect(await stack(w, { ...SAM, user_metadata })()).toEqual({ ok: true });
-      expect(w.calls.at(-1)!.body).toMatchObject({ firstName });
+      expect((w.calls.at(-1)!.body as { firstName?: string }).firstName).toBe(firstName);
     }
     expect(logged).toEqual([]);
   });

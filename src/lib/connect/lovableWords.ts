@@ -27,7 +27,7 @@ export const LOVABLE_WORDS = {
     publish: {
       title: "Publish, then sign in with a test account",
       /** The code never sends the made up people a draft starts with, so a test account at example.com would wait here for ever. */
-      body: "Publish so the live app has the secret. Each sign in sends that person here. Give the test account a real email address: one at example.com isn't sent.",
+      body: "Publish so the live app has the secret. Each sign in sends that person here. Give the test account an email address of yours: one at example.com isn't sent.",
       waiting: "Waiting for your first sign in. This checks every few seconds.",
       connectedTitle: "Your app is connected",
       /** Lovable's AI tries the function before anything is published, so this can show while the live app still sends no one. */

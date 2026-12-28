@@ -66,6 +66,10 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
       </P>
 
       <H2 id="connect">Connect your Lovable app</H2>
+      <P>
+        Moved the app to Lovable from another tool, and YouGrow already knew it there? Don&apos;t connect it again. Start at{" "}
+        <Open href="/help/grow-your-lovable-app#moved">Moved your app to Lovable?</Open>
+      </P>
       <Steps>
         <li>
           On <Open href="/admin/products">Products</Open>, press <strong>Connect a product</strong>.
@@ -85,8 +89,8 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
           to use.
         </li>
         <li>
-          <strong>{CW.publish.title}</strong>: publish the app in Lovable, then sign in to it with a test account. Give it a real email
-          address: made up ones at <C>example.com</C> are never sent. Once a sign in arrives, the step says{" "}
+          <strong>{CW.publish.title}</strong>: publish the app in Lovable, then sign in to it with a test account. Give it an email
+          address of yours: made up ones at <C>example.com</C> are never sent. Once a sign in arrives, the step says{" "}
           <strong>{CW.publish.connectedTitle}</strong>. It can say so while Lovable&apos;s AI is still working, when it tries the
           function. Publish all the same: your live app sends people only after that. Then press <strong>{CW.done}</strong>.
         </li>
@@ -144,12 +148,35 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         <strong>{BUILT_WORDS.setting.label}</strong>, then press <strong>Save settings</strong>. Its Integration guide changes to the
         Lovable one, with the prompt. Its key and secret stay the same.
       </P>
+
+      <H2 id="moved">Moved your app to Lovable?</H2>
       <P>
-        Moved the app to Lovable from another tool, and YouGrow already knew it there? Keep the same product, so its journeys carry on,
-        and choose <strong>{LOVABLE}</strong> on it as above. The people you moved have new user ids in Lovable, but YouGrow knows them by
-        their old ones. Lovable&apos;s AI asks you about this: say YouGrow knew the app, and it sends the old ids. If it can&apos;t tell
-        whose old id is whose, stop there and tell whoever runs your copy of YouGrow. Otherwise each of them would be in YouGrow twice.
+        If YouGrow already knew the app in the tool you moved it from, keep the same product, so its journeys carry on. Connected again as
+        a new one, everyone you moved would be in YouGrow twice.
       </P>
+      <Steps>
+        <li>
+          On that product&apos;s <strong>Settings</strong> tab, choose <strong>{LOVABLE}</strong> under{" "}
+          <strong>{BUILT_WORDS.setting.label}</strong>, then press <strong>Save settings</strong>.
+        </li>
+        <li>
+          Copy the prompt from its <strong>Integration guide</strong>, and paste it into your app&apos;s chat in Lovable. When
+          Lovable&apos;s AI asks whether YouGrow knew the app, say yes. The people you moved have new user ids in Lovable, and it sends
+          their old ones, which YouGrow knows them by. If it can&apos;t tell whose old id is whose, stop there and tell whoever runs your
+          copy of YouGrow.
+        </li>
+        <li>
+          If your app&apos;s address changed, change your steps&apos; links on the <strong>Catalog</strong> tab, and add the new domain to{" "}
+          <strong>Allowed link domains</strong> on the <strong>Settings</strong> tab.
+        </li>
+        <li>
+          If your journeys use events or other details your old app sent, ask Lovable&apos;s AI to send those too.
+        </li>
+        <li>
+          Once your Lovable app is live, turn the old app off, or take YouGrow out of it. Until then it can bring back someone your new app
+          erased.
+        </li>
+      </Steps>
 
       <H2 id="when">When your app sends</H2>
       <P>

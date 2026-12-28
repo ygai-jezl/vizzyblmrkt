@@ -235,8 +235,10 @@ async function goLive(
   }
   const behind = !(await catchUp(ctx, campaign.id, change, deps));
   for (const zip of dropped) await dropZip(deps, ownerOf(ctx, campaign.id), zip);
-  // Taken offline, or published over, before this heard that it went in: what is there now is said.
-  if (!kept.isLive || kept.live?.liveId !== liveId) return ok({ page: kept, number: liveNumber(kept) || null, behind: Boolean(kept.behind), movedToTesting: false });
+  // Taken offline, or published over, before this heard that it went in.
+  if (!kept.isLive || kept.live?.liveId !== liveId) return fail(409, "publish_conflict");
+  // Taken down while it went live: it isn't there for anyone, and is once it's restored.
+  if (await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb)) return fail(409, "taken_down");
 
   let movedToTesting = false;
   if (campaign.idea?.status === "exploring") {

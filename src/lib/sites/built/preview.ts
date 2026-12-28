@@ -40,11 +40,8 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
   const nowMs = (deps.now?.() ?? new Date()).getTime();
   const open = (p: BuiltPagePreview): ServiceResult<OpenPreview> => ({ ok: true, value: { url: builtPageUrl(previewName(p.id), campaignId)!, expiresAt: p.expiresAt } });
   const had = page.preview;
-  if (had && had.zip === o.draft && Date.parse(had.expiresAt) - nowMs > WORTH_GIVING_MS) {
-    // It may never have been finished: a name with nothing there would open as Not found.
-    if (!(await livePageStoreOf(deps).readHost(previewName(had.id))).host) await writeHost(ctx, campaignId, had, deps);
-    return open(had);
-  }
+  // Only while its address is there: one that never opened, or is being closed now, isn't brought back.
+  if (had && had.zip === o.draft && Date.parse(had.expiresAt) - nowMs > WORTH_GIVING_MS && (await livePageStoreOf(deps).readHost(previewName(had.id))).host) return open(had);
 
   const giveBack = takeRoom(ctx.tenantId);
   if (!giveBack) return fail(503, "busy");
@@ -87,6 +84,8 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
     await writeHost(ctx, campaignId, preview, deps);
   } catch (err) {
     await undo();
+    // The one it was to take the place of isn't on the record any more, so nothing else would close it.
+    await forget(before, deps);
     throw err;
   }
   await forget(before, deps);
@@ -98,7 +97,13 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
   }
   if (await getPageTakedown(ctx.tenantId, campaignId, deps.controlDb)) {
     await clearPreview(ctx, campaignId, preview.id, deps);
+    await forget(preview, deps);
     return fail(409, "taken_down");
+  }
+  // Closed, or another one opened, before its address was there: then the record doesn't name it.
+  if ((await getBuiltPage(ctx, campaignId, deps))?.preview?.id !== preview.id) {
+    await forget(preview, deps);
+    return fail(409, "preview_conflict");
   }
   return open(preview);
 }

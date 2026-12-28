@@ -90,13 +90,14 @@ describe("taking a page down, dismissing and restoring", () => {
     expect((await getPageReport("prp_other", db))?.state).toBe("open");
   });
 
-  it("refuses a second take down, and a decision on a report already decided", async () => {
+  it("finishes a take down that stopped half way, and refuses a decision on a report already decided", async () => {
     const { db, deps } = world();
     const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
     const id = (one.ok && one.value.id) || "";
     await putPageTakedown({ tenantId: "ten_A", campaignId: "spring", reason: "spam", reportId: null, takenDownAt: "x", takenDownBy: "u" }, db);
-    expect(await takeDownPage(OP, id, deps)).toMatchObject({ ok: false, status: 409, error: "already_taken_down" });
-    expect(await dismissPageReport(OP, id, deps)).toMatchObject({ ok: true });
+    // The take down went in and its answer was lost, so its report still waits.
+    expect(await takeDownPage(OP, id, deps)).toMatchObject({ ok: true, value: { state: "taken_down" } });
+    expect((await getPageReport(id, db))?.state).toBe("taken_down");
     expect(await dismissPageReport(OP, id, deps)).toMatchObject({ ok: false, status: 409, error: "not_open" });
     expect(await takeDownPage(OP, "prp_missing", deps)).toMatchObject({ ok: false, status: 404 });
   });

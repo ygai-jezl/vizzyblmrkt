@@ -102,12 +102,17 @@ export async function clearLivePage(who: Who, campaignId: string, deps: LiveDeps
   await rebuildAddress(who, deps);
   if (page.preview) await store.removeHost(previewName(page.preview.id));
   for (const id of [page.live?.liveId, page.preview?.liveId]) if (id) await store.removeFiles(id);
-  await pages.claim(campaignId, (current) => ({
-    ...(current.behind === change ? { behind: null } : {}),
-    // Something published or previewed in the meantime stays.
-    ...(!current.isLive && current.live?.liveId === page.live?.liveId ? { live: null } : {}),
-    ...(current.preview?.id === page.preview?.id ? { preview: null } : {}),
-  }));
+  const closed = new Set([...(await clearPreviewsOf(who, campaignId, deps)), ...(page.preview ? [previewName(page.preview.id)] : [])]);
+  await pages.claim(campaignId, (current) => {
+    const left: Partial<BuiltPage> = {
+      ...(current.behind === change ? { behind: null } : {}),
+      // Something published or previewed in the meantime stays.
+      ...(current.live && !current.isLive && current.live.liveId === page.live?.liveId ? { live: null } : {}),
+      ...(current.preview && closed.has(previewName(current.preview.id)) ? { preview: null } : {}),
+    };
+    // Nothing left to say, as when two of these end together: an empty write is refused.
+    return Object.keys(left).length ? left : null;
+  });
   return true;
 }
 
@@ -125,20 +130,28 @@ export async function clearPreview(who: Who, campaignId: string, previewId: stri
   return Boolean(await pages.claim(campaignId, (current) => (current.preview?.id === previewId ? { preview: null } : null)));
 }
 
-/**
- * Close every preview of an idea, found by the brand's own previews and not by a record: for an idea
- * whose record went while one was being opened. Throws when it couldn't be done.
- */
-export async function clearPreviewsOf(who: Who, campaignId: string, deps: LiveDeps = {}): Promise<void> {
+/** An idea's previews as they are in storage, whatever its record names: one that couldn't be closed when a newer took its place is still open. */
+export async function previewsOf(who: Who, campaignId: string, deps: LiveDeps = {}): Promise<Array<{ name: string; liveId: string; expiresAt: string }>> {
   const store = livePageStoreOf(deps);
-  if (!store.ready()) return;
+  if (!store.ready()) return [];
+  const found = [];
   for (const name of await store.listHosts(previewNamesOf(who.tenantId))) {
     const { host } = await store.readHost(name);
     const page = host && host.tenant === who.tenantId && Object.hasOwn(host.pages, campaignId) ? host.pages[campaignId] : null;
-    if (!page) continue;
-    await store.removeHost(name);
-    await store.removeFiles(page.live);
+    if (page) found.push({ name, liveId: page.live, expiresAt: host?.expiresAt ?? "" });
   }
+  return found;
+}
+
+/** Close every preview of an idea that storage holds, and say which. The record isn't touched. Throws when it couldn't be done. */
+export async function clearPreviewsOf(who: Who, campaignId: string, deps: LiveDeps = {}): Promise<string[]> {
+  const store = livePageStoreOf(deps);
+  const open = await previewsOf(who, campaignId, deps);
+  for (const p of open) {
+    await store.removeHost(p.name);
+    await store.removeFiles(p.liveId);
+  }
+  return open.map((p) => p.name);
 }
 
 /** Files nothing points at are kept this long: a publish on its way has put them and not yet said so. */

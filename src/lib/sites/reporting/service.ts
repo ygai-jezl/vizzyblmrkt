@@ -2,13 +2,14 @@ import { z } from "zod";
 import {
   addPageReport,
   clearPreview,
+  clearPreviewsOf,
   forTenant,
   getPageReport,
   listPageReportsFor,
   liftPageTakedown,
   livePageStoreOf,
   movePageReportsFor,
-  previewName,
+  previewsOf,
   putPageTakedown,
   rebuildAddress,
   setPageReportState,
@@ -83,7 +84,7 @@ export type Decided = PageReportRecord & { behind: boolean };
 
 /**
  * Bring a page built in an editor in step with a take down or a restore (Work task 28): its brand's
- * address is built from the records again, and a take down closes its preview. Asked whatever the
+ * address is built from the records again, and a take down closes its previews. Asked whatever the
  * switches say now, since a page published before one went off is still out there. False when it
  * couldn't be done: the operator is told, and Try again or the daily pass finishes it.
  */
@@ -91,9 +92,10 @@ async function followAtAddress(report: PageReportRecord, down: boolean, deps: Re
   const who = { tenantId: report.tenantId, region: report.region };
   try {
     const page = await forTenant({ ...who, source: "system" }, deps.db).builtPages.getById(report.campaignId);
-    if (!page?.live && !page?.preview) return true;
-    await rebuildAddress(who, deps);
-    if (down && page.preview) await clearPreview(who, page.id, page.preview.id, deps);
+    if (page?.live || page?.preview) await rebuildAddress(who, deps);
+    if (down && page?.preview) await clearPreview(who, page.id, page.preview.id, deps);
+    // And any the record doesn't name, as when a newer one took its place and it couldn't be closed.
+    if (down) await clearPreviewsOf(who, report.campaignId, deps);
     return true;
   } catch (err) {
     console.error(JSON.stringify({ severity: "ERROR", message: "[live_pages] an address didn't follow a take down or a restore", ...who, campaignId: report.campaignId, down, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
@@ -102,20 +104,22 @@ async function followAtAddress(report: PageReportRecord, down: boolean, deps: Re
 }
 
 /**
- * Whether a page taken down may still be out there: its brand's address still lists it, or its
- * preview is still open. Read from what the pages server reads, so it's true after a reload too.
+ * Whether a page taken down may still be out there: its brand's address still lists it, or a
+ * preview of it is still open. Read from what the pages server reads, so it's true after a reload too.
  * True when that can't be read: the operator is told, never left to think it's gone.
  */
 export async function mayStillShow(who: Pick<TenantContext, "tenantId" | "region">, brand: { siteAddress?: unknown } | null, campaignId: string, deps: ReportDeps = {}): Promise<boolean> {
   try {
     const page = await forTenant({ ...who, source: "system" }, deps.db).builtPages.getById(campaignId);
-    if (!page?.live && !page?.preview) return false;
+    const nowMs = deps.nowMs ?? Date.now();
+    if ((await previewsOf(who, campaignId, deps)).some((p) => !(Date.parse(p.expiresAt) <= nowMs))) return true;
+    if (!page?.live) return false;
     if (!brand) return true;
     const store = livePageStoreOf(deps);
     const address = siteAddressOf(brand);
     // The names it had before too: one that hasn't heard of the new name yet still shows its pages.
-    for (const name of page.live && address ? [address.name, ...address.old] : []) if (Object.hasOwn((await store.readHost(name)).host?.pages ?? {}, campaignId)) return true;
-    return Boolean(page.preview && (await store.readHost(previewName(page.preview.id))).host);
+    for (const name of address ? [address.name, ...address.old] : []) if (Object.hasOwn((await store.readHost(name)).host?.pages ?? {}, campaignId)) return true;
+    return false;
   } catch {
     return true;
   }
@@ -124,18 +128,19 @@ export async function mayStillShow(who: Pick<TenantContext, "tenantId" | "region
 /**
  * Take an idea's page down for an open report: its address says the page isn't available and its
  * sign-ups are refused. A page built in an editor leaves its brand's address and its preview closes.
- * Every open report on that page is decided with it. 409 when it is already down.
+ * Every open report on that page is decided with it. When it is down already, as after an attempt
+ * that stopped half way, what is left of it is done and the answer is the same. The page goes before
+ * the reports are decided, so a failure there never leaves it up.
  */
 export async function takeDownPage(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<Decided>> {
   const report = await getPageReport(reportId, deps.controlDb);
   if (!report) return { ok: false, status: 404, error: "not_found" };
   if (report.state !== "open") return { ok: false, status: 409, error: "not_open" };
   const at = new Date(deps.nowMs ?? Date.now()).toISOString();
-  const put = await putPageTakedown({ tenantId: report.tenantId, campaignId: report.campaignId, reason: report.reason, reportId: report.id, takenDownAt: at, takenDownBy: op.userId }, deps.controlDb);
+  await putPageTakedown({ tenantId: report.tenantId, campaignId: report.campaignId, reason: report.reason, reportId: report.id, takenDownAt: at, takenDownBy: op.userId }, deps.controlDb);
   forgetTakedown(report.tenantId, report.campaignId);
-  if (!put) return { ok: false, status: 409, error: "already_taken_down" };
-  await movePageReportsFor(report.tenantId, report.campaignId, { from: "open", state: "taken_down", decidedAt: at, decidedBy: op.userId }, deps.controlDb);
   const behind = !(await followAtAddress(report, true, deps));
+  await movePageReportsFor(report.tenantId, report.campaignId, { from: "open", state: "taken_down", decidedAt: at, decidedBy: op.userId }, deps.controlDb);
   return { ok: true, value: { ...report, state: "taken_down", decidedAt: at, decidedBy: op.userId, behind } };
 }
 

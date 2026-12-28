@@ -754,7 +754,6 @@ export const PAGE_REPORT_WORDS = {
 /** What a refused decision on a page report says, by the API's reason. */
 export const PAGE_REPORT_ERRORS = {
   not_open: "Someone already decided on this report. Reload to see it.",
-  already_taken_down: "This page is already taken down. Reload to see it.",
   not_taken_down: "This page isn't taken down any more. Reload to see it.",
   not_found: "That report isn't there any more. Reload to see the list.",
   failed: "That didn't work. Try again in a minute.",

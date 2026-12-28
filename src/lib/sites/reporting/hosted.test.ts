@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addPageReport, forTenant, newLiveId, newPreviewId, previewName, takeSiteAddress } from "@/lib/tenant";
-import { FERN, LUMEN, T0, World } from "../built/testing/world";
+import { openPreview } from "../built/preview";
+import { FERN, LUMEN, ORIGIN, T0, World } from "../built/testing/world";
 import { pageReportLists } from "./admin";
 import { finishTakeDown, restoreTakenDownPage, takeDownPage } from "./service";
 
@@ -69,6 +70,24 @@ describe("a hosted page taken down", () => {
     expect(await w.publish(FERN, "spring")).toMatchObject({ ok: false, error: "taken_down" });
     expect(await restoreTakenDownPage(OP, reportId, deps())).toMatchObject({ ok: true, value: { state: "restored", behind: false } });
     expect(text()).toContain("<h1>Spring</h1>");
+  });
+
+  it("closes a preview no record names any more, and says a page may still show while one is open", async () => {
+    const draft = async () => (await w.page(FERN, "spring")).draft!.id;
+    const open = async () => openPreview(FERN, "spring", { draft: await draft(), origin: ORIGIN }, w.deps);
+    await open();
+    await w.save(FERN, "spring", "Newer");
+    // The newer one opens, and the one before it can't be closed.
+    w.livePages.failing.add("removeHost");
+    expect(await open()).toMatchObject({ ok: true });
+    const previews = () => [...w.livePages.hosts.keys()].filter((name) => name.startsWith("preview-"));
+    expect(previews()).toHaveLength(2);
+    expect(await takeDownPage(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: true } });
+    expect((await pageReportLists("https://app.example", deps())).down.map((r) => r.behind)).toEqual([true]);
+    w.livePages.failing.clear();
+    expect(await finishTakeDown(OP, reportId, deps())).toMatchObject({ ok: true, value: { behind: false } });
+    expect(previews()).toEqual([]);
+    expect((await pageReportLists("https://app.example", deps())).down.map((r) => r.behind)).toEqual([false]);
   });
 
   it("says when the address didn't follow, and Try again finishes it", async () => {

@@ -183,7 +183,7 @@ export const BUILT_CARD_WORDS = {
   offlineTitle: "Take the page offline?",
   offlineLine: "Within a minute visitors can't open it any more. Someone who has it open already can still join until they close it. An open preview closes too. Every version stays here, so you can restore one.",
   /** The same for a page that was taken down after a report. */
-  offlineDownLine: "Visitors can't open it now, since it was taken down. Taken offline, it also stays off once it's restored, until you publish it again. Every version stays here.",
+  offlineDownLine: "This page was taken down after a report. Taken offline, it also stays off once it's restored, until you publish it again. Every version stays here.",
   offlineDone: "The page is offline.",
   versions: "Versions ({n})",
   version: "Version {n}",
@@ -219,13 +219,14 @@ export const BUILT_ERRORS = {
   already_live: "That version is live already.",
   not_live: "Nothing of this page is public.",
   no_preview: "The preview is closed already.",
+  preview_conflict: "Someone else opened or closed a preview a moment ago. This card shows how it is now.",
   link_only: "A list with only a link has no page.",
   busy: "YouGrow is busy with other pages right now. Nothing changed. Try again in a few seconds.",
   forbidden: "Only your brand's admins can do this.",
   unauthorized: "You're signed out. Reload this page and sign in again.",
   behind: "The page's address hasn't caught up with the last change yet, so visitors may still see it as it was. Try again, or leave it: YouGrow looks again once a day.",
-  /** Something went wrong on the way, and the card was read again since. */
-  failed: "That didn't go through. This card shows the page as it is now, so look, then try again.",
+  /** Something went wrong on the way, or no answer came, and the card was read again since. It may have worked all the same. */
+  failed: "Something went wrong on the way. This card shows the page as it is now, so look, then try again.",
   /** The same, and the card couldn't be read again either. */
   unsure: "YouGrow can't tell whether that went through. Reload this page to see how it is now.",
 } as const;

@@ -77,13 +77,14 @@ describe("opening a preview", () => {
     const first = await opened();
     w.nowMs = T0 + 60_000;
     expect(await opened()).toEqual(first);
-    // One that was never finished is finished.
+    // One whose address isn't there, since it never opened or is being closed now, isn't brought back.
     w.livePages.hosts.delete(first.name);
-    expect(await opened()).toEqual(first);
-    expect(w.livePages.text(first.name, "spring")).toContain("Draft");
+    const again = await opened();
+    expect(again.name).not.toBe(first.name);
+    expect(w.livePages.text(again.name, "spring")).toContain("Draft");
     w.nowMs = T0 + DAY - 60_000;
     const later = await opened();
-    expect(later.name).not.toBe(first.name);
+    expect(later.name).not.toBe(again.name);
     await w.save(FERN, "spring", "Newer");
     const second = await opened();
     expect([...w.livePages.hosts.keys()]).toEqual([second.name]);
@@ -112,6 +113,31 @@ describe("a preview opened while something else goes on", () => {
     w.db.answerLost = () => {};
     const p = await opened();
     expect(w.livePages.text(p.name, "spring")).toContain("Draft");
+  });
+
+  it("closes the one it was to take the place of when it couldn't open itself", async () => {
+    await w.save(FERN, "spring", "Draft");
+    await opened();
+    await w.save(FERN, "spring", "Newer");
+    w.livePages.beforeWrite = async () => {
+      throw new Error("storage is slow");
+    };
+    await expect(open()).rejects.toThrow("storage is slow");
+    expect((await w.page(FERN, "spring")).preview).toBeNull();
+    nothing();
+  });
+
+  it("closes again when it was closed, or another was opened, before its address was there", async () => {
+    await w.live(FERN, "spring", "Live");
+    w.livePages.beforeWrite = () => takeBuiltPageOffline(FERN, "spring", w.deps);
+    expect(await open()).toMatchObject({ ok: false, status: 409, error: "preview_conflict" });
+    nothing();
+    let other: Awaited<ReturnType<typeof open>> | null = null;
+    w.livePages.beforeWrite = async () => void (other = await open());
+    expect(await open()).toMatchObject({ ok: false, error: "preview_conflict" });
+    expect(other).toMatchObject({ ok: true });
+    expect(previews()).toHaveLength(1);
+    expect(w.livePages.files.size).toBe(1);
   });
 
   it("closes again when its idea is deleted just before its address is written", async () => {

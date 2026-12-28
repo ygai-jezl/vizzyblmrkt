@@ -343,6 +343,8 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         const cur = store.get(docId);
         // As Firestore does: NOT_FOUND (gRPC code 5), never a create.
         if (!cur) throw Object.assign(new Error(`NOT_FOUND: update() on missing doc ${docId}`), { code: 5 });
+        // firebase-admin refuses this before it sends anything.
+        if (!Object.keys(data).length) throw new Error("At least one field must be updated.");
         store.set(docId, stripUndefined(applyUpdate(cur, data)));
         bump();
       },

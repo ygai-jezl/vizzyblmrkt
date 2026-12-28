@@ -3,6 +3,7 @@ import { forTenant, putPageTakedown } from "@/lib/tenant";
 import { deleteLaunch } from "@/lib/tenant/launchDeletion";
 import { loseNextAnswer } from "@/lib/tenant/testing/timing";
 import { BUILT_PAGE_LIMITS } from "@/lib/types/builtPage";
+import { openPreview } from "./preview";
 import { finishBuiltPage, publishBuiltPage, restoreBuiltPage, takeBuiltPageOffline } from "./publish";
 import { FERN, LUMEN, ORIGIN, T0, World } from "./testing/world";
 
@@ -165,9 +166,16 @@ describe("publishing a draft", () => {
     w.db.answerLost = async () => {
       expect(await takeBuiltPageOffline(FERN, "spring", w.deps)).toMatchObject({ ok: true, value: { behind: false } });
     };
-    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: true, value: { number: null, behind: false } });
+    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: false, error: "publish_conflict" });
     expect(at("fernhill", "spring")).toBeNull();
     expect((await w.page(FERN, "spring")).versions).toHaveLength(1);
+  });
+
+  it("doesn't say it's live when it was taken down as it went", async () => {
+    await w.save(FERN, "spring", "One");
+    w.livePages.beforeWrite = () => putPageTakedown({ tenantId: "ten_fernhill", campaignId: "spring", reason: "scam", reportId: "r1", takenDownAt: "x", takenDownBy: "u" }, w.db);
+    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: false, error: "taken_down" });
+    expect(await forTenant(FERN, w.db).campaigns.getById("spring")).toMatchObject({ idea: { status: "exploring" } });
   });
 
   it("says the draft changed, not that its files are gone, when an editor saves as it is read", async () => {
@@ -269,6 +277,23 @@ describe("taking a page offline", () => {
     expect(await takeBuiltPageOffline(FERN, "spring", w.deps)).toMatchObject({ ok: false, status: 409, error: "not_live" });
     expect(await restore(1, 0)).toMatchObject({ ok: true, value: { number: 2 } });
     expect(at("fernhill", "spring")).toContain("One");
+  });
+
+  it("says it's done when two people do it at once", async () => {
+    await w.live(FERN, "spring", "One");
+    const page = await w.page(FERN, "spring");
+    expect(await openPreview(FERN, "spring", { draft: page.draft!.id, origin: ORIGIN }, w.deps)).toMatchObject({ ok: true });
+    const remove = w.livePages.removeFiles.bind(w.livePages);
+    let once = true;
+    w.livePages.removeFiles = async (id) => {
+      if (once) {
+        once = false;
+        await takeBuiltPageOffline(FERN, "spring", w.deps);
+      }
+      return remove(id);
+    };
+    expect(await takeBuiltPageOffline(FERN, "spring", w.deps)).toMatchObject({ ok: true, value: { number: null, behind: false } });
+    expect(await w.page(FERN, "spring")).toMatchObject({ isLive: false, live: null, preview: null, behind: null });
   });
 
   it("works for a brand that may no longer host", async () => {

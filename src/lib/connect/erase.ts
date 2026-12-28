@@ -2,6 +2,7 @@ import { eraseHistory, forgetProductConsents, forTenant, type TenantContext } fr
 import { personIdOf } from "@/lib/audience/personSync";
 import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import { arrivalChange, recordArrivals, type Account } from "./arrivals";
 import { tombstoneOf } from "./profile";
 import { previousPersonKey } from "@/lib/audience/personHooks";
 import { forgetProductUserPeople, leftBehindPersonKeys, productUserPersonId } from "@/lib/ontology/erase";
@@ -47,9 +48,10 @@ const DELETED_MONTHS = 12;
 /**
  * Count a deleted account under the month YouGrow first heard of it, and nothing else about it
  * (BRAND_FIGURES_ENABLED). Its tombstone goes after 30 days, and a share of the people who signed up
- * 3 months ago has to know how many of them are gone (metrics/productTotals.ts). Never fails an erase.
+ * 3 months ago has to know how many of them are gone (metrics/productTotals.ts). What it had done no
+ * longer counts towards what is arriving (arrivals.ts). Never fails an erase.
  */
-export async function countDeleted(ctx: TenantContext, user: { connectionId: string; createdAt: string }, o: { db?: FirestoreLike; nowMs: number }): Promise<void> {
+export async function countDeleted(ctx: TenantContext, user: Account & { connectionId: string; createdAt: string }, o: { db?: FirestoreLike; nowMs: number }): Promise<void> {
   if (!isBrandFiguresEnabled()) return;
   const month = user.createdAt.slice(0, 7);
   const updatedAt = new Date(o.nowMs).toISOString();
@@ -66,6 +68,7 @@ export async function countDeleted(ctx: TenantContext, user: { connectionId: str
   } catch (err) {
     console.warn(`[connect] a deleted account wasn't counted for ${ctx.tenantId}/${user.connectionId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
   }
+  await recordArrivals(ctx, { id: user.connectionId }, [arrivalChange(user, null)], { db: o.db, now: updatedAt });
 }
 
 /**

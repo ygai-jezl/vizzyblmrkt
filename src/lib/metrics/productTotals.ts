@@ -41,8 +41,8 @@ import type { MeasureKey } from "./measures";
  *   A step or event the product began to send later is the same: whoever did it and never came back
  *   would count as someone who didn't, so it must have reached YouGrow from ARRIVED_FROM people before
  *   the months began. Each product keeps the day each one had (connect/arrivals.ts). For one that sent
- *   it before that was kept, records that hold it and were last written by then show it, and so does
- *   what the product sent before, while it is held. Accounts deleted since are missing too, so
+ *   it before that was kept, the day is found from when records that hold it were last written and
+ *   from what the product sent, while it is held. Accounts deleted since are missing too, so
  *   past LATE_SHARE of them there is no share either. Their records go 30 days after they do, so each
  *   product keeps how many of a month's accounts are gone (connect/erase.ts).
  * - Someone the product marks as excluded (staff, test accounts, invited teammates) is in none of
@@ -62,7 +62,7 @@ export const TOTAL_LIMITS = {
   USERS: 10_000,
   /** Of the people last seen before the months, how many are read for what was arriving by then. */
   EARLIER: 500,
-  /** Of what the product sent before the months and is still held, how many rows are read for an event, or for its steps. */
+  /** Of what the product sent and is still held, how many rows are read, the earliest first, for since when an event or its steps have been arriving. */
   SENT: 500,
   USER_PAGE: 1000,
   /** Days after a month ends before it is offered. */
@@ -205,8 +205,8 @@ interface FirstWeeks {
   period: FigurePeriod;
   gap?: TotalGap;
   signedUp: Set<string>;
-  /** By eventKey and stepKey: who did it in time, whose record says so and was last written before these months, and the last time anyone read did it. */
-  did: Map<string, { part: Set<string>; before: Set<string>; latest: number }>;
+  /** By eventKey and stepKey: who did it in time, when each person's record that says so was last written, and the last time anyone read did it. */
+  did: Map<string, { part: Set<string>; sent: Map<string, number>; latest: number }>;
   /** Since when each has been arriving, as kept beside the product. */
   arrivals: NonNullable<ConnectionDiagnostics["arrivals"]>;
 }
@@ -218,6 +218,12 @@ interface Someone {
   person: string;
   /** The product leaves this account out. */
   excluded: boolean;
+}
+
+/** Somebody who sent something, and when it had reached YouGrow. */
+interface Sent {
+  person: string;
+  at: number;
 }
 
 type UserField = "status" | "excluded" | "emailNormalized" | "signedUpAt" | "createdAt" | "updatedAt" | "milestones" | "steps" | "lastSeenAt" | "entities";
@@ -242,7 +248,7 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
   /** Account to the read that says who each of its accounts is. */
   const known = new Map<string, Promise<Map<string, Someone>>>();
   let weeks: Promise<FirstWeeks> | null = null;
-  let steps: Promise<ReadonlyMap<string, ReadonlySet<string>>> | null = null;
+  let steps: Promise<ReadonlyMap<string, Sent[]>> | null = null;
   let measures: MeasureReader | null = null;
 
   /** A date the product sent, or NaN for one that can't be right. */
@@ -304,48 +310,59 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     return false;
   }
 
-  /** Who had sent an event before this moment, as far as what is held says. Events are held for 90 days. */
-  async function sentBefore(event: string, from: string): Promise<ReadonlySet<string>> {
-    const rows: Array<Pick<ProductEvent, "id" | "productUserId" | "timestamp">> = await repo.productEvents.findFields(["productUserId", "timestamp"], {
-      where: [["connectionId", "==", product.id], ["event", "==", event], ["receivedAt", "<", from]],
+  /** Who sent an event and when it reached YouGrow, the earliest still held first. Events are held for 90 days. */
+  async function sendersOf(event: string): Promise<Sent[]> {
+    const rows: Array<Pick<ProductEvent, "id" | "productUserId" | "receivedAt">> = await repo.productEvents.findFields(["productUserId", "receivedAt"], {
+      where: [["connectionId", "==", product.id], ["event", "==", event]],
       orderBy: [["receivedAt", "asc"], ["__name__", "asc"]],
       limit: TOTAL_LIMITS.SENT,
     });
-    const who = await peopleOf(rows.filter((r) => Date.parse(r.timestamp) < Date.parse(from)).map((r) => r.productUserId));
-    return new Set([...who.values()].filter((w) => !w.excluded).map((w) => w.person));
+    const who = await peopleOf(rows.map((r) => r.productUserId));
+    return rows.map((r) => ({ ...who.get(r.productUserId)!, at: Date.parse(r.receivedAt) })).filter((r) => !r.excluded);
   }
 
-  /** Who had finished each step in what the product sent about people before this moment, as far as it is held. */
-  async function stepsBefore(from: string): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
-    const rows: Array<Pick<ProductEvent, "id" | "productUserId" | "payload">> = await repo.productEvents.findFields(["productUserId", "payload"], {
+  /** The same for each step, in what the product sent about people. One at a clinic or a workspace counts for whoever owns it. */
+  async function stepSenders(): Promise<ReadonlyMap<string, Sent[]>> {
+    const rows: Array<Pick<ProductEvent, "id" | "productUserId" | "payload" | "receivedAt">> = await repo.productEvents.findFields(["productUserId", "payload", "receivedAt"], {
       // A write about a person names no event.
-      where: [["connectionId", "==", product.id], ["event", "==", null], ["receivedAt", "<", from]],
+      where: [["connectionId", "==", product.id], ["event", "==", null]],
       orderBy: [["receivedAt", "asc"], ["__name__", "asc"]],
       limit: TOTAL_LIMITS.SENT,
     });
-    const sent = rows.flatMap((r) => (r.productUserId ? stepsSent(r.payload).map((step) => ({ step, by: r.productUserId })) : []));
-    const who = await peopleOf(sent.map((s) => s.by));
-    const out = new Map<string, Set<string>>();
-    for (const { step, by } of sent) {
-      const { person, excluded } = who.get(by)!;
-      if (!excluded) out.set(step, (out.get(step) ?? new Set()).add(person));
+    const sent = rows.flatMap((r) => (r.productUserId ? stepsSent(r.payload).map((s) => ({ ...s, by: r.productUserId, at: Date.parse(r.receivedAt) })) : []));
+    // A write needn't say again whose clinic it is: their record does.
+    const at = [...new Set(sent.filter((s) => s.entityId).map((s) => s.by))];
+    const some = Array.from({ length: Math.ceil(at.length / TOTAL_LIMITS.IDS) }, (_, i) => at.slice(i * TOTAL_LIMITS.IDS, (i + 1) * TOTAL_LIMITS.IDS));
+    const [who, held] = await Promise.all([
+      peopleOf(sent.map((s) => s.by)),
+      Promise.all(some.map((ids) => repo.productUsers.findFields(["entities"], { where: [["__name__", "in", ids]] }))),
+    ]);
+    const own = new Map(held.flat().map((u) => [u.id, new Set(entitiesFor(u, { kind: null, includeJoined: false }).map((x) => x.id))]));
+    const out = new Map<string, Sent[]>();
+    for (const s of sent) {
+      const { person, excluded } = who.get(s.by)!;
+      if (!excluded && (!s.entityId || own.get(s.by)?.has(s.entityId))) out.set(s.step, [...(out.get(s.step) ?? []), { person, at: s.at }]);
     }
     return out;
   }
 
   /**
    * Whether a step or an event was arriving before the cohort's months: by the day kept for it, or by
-   * ARRIVED_FROM people found to have sent it by then. What shows those goes in time, so it is kept.
+   * the day ARRIVED_FROM people are known to have sent it, from what is held. That goes in time, so
+   * the day it says is kept.
    */
   async function arrivedBefore(w: FirstWeeks, ask: { step: string } | { event: string }): Promise<boolean> {
-    const from = startOf(w.period.from);
     const key = "step" in ask ? stepKey(ask.step) : eventKey(ask.event);
     const day = w.arrivals[key]?.day;
     if (day && day < w.period.from) return true;
-    const sent = "step" in ask ? (await (steps ??= stepsBefore(from))).get(ask.step) : await sentBefore(ask.event, from);
-    if (new Set([...(w.did.get(key)?.before ?? []), ...(sent ?? [])]).size < ARRIVED_FROM) return false;
-    await keepArrival(ctx, product.id, key, isoDay(Date.parse(from) - DAY_MS), { db: deps.db, now: now.toISOString() });
-    return true;
+    const by = new Map(w.did.get(key)?.sent);
+    const sent = "step" in ask ? ((await (steps ??= stepSenders())).get(ask.step) ?? []) : await sendersOf(ask.event);
+    for (const { person, at } of sent) by.set(person, Math.min(at, by.get(person) ?? Infinity));
+    const last = [...by.values()].sort((a, b) => a - b)[ARRIVED_FROM - 1];
+    if (last === undefined) return false;
+    const found = isoDay(last);
+    if (!day || found < day) await keepArrival(ctx, product.id, key, found, { db: deps.db, now: now.toISOString() });
+    return found < w.period.from;
   }
 
   /** Whether one of these events happened then and is by someone who isn't excluded, the first to arrive first. */
@@ -442,10 +459,10 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
       const note = (key: string, times: readonly number[]) => {
         // A day's grace before, for a sign up sent as a date with no time. Earlier than that, it was done before they joined.
         const real = times.filter((at) => Number.isFinite(at) && !(at < signedUp - DAY_MS));
-        const d = out.did.get(key) ?? { part: new Set<string>(), before: new Set<string>(), latest: -Infinity };
+        const d = out.did.get(key) ?? { part: new Set<string>(), sent: new Map<string, number>(), latest: -Infinity };
         d.latest = Math.max(d.latest, ...real);
-        // Their record holds it and was last written then. The time it was done says less: a product takes that from its own database.
-        if (real.length && lastHeard < first) d.before.add(personOf(u));
+        // Their record holds it and was last written then, so it had arrived. The time it was done says less: a product takes that from its own database.
+        if (real.length) d.sent.set(personOf(u), Math.min(lastHeard, d.sent.get(personOf(u)) ?? Infinity));
         // The first time they did it at all, so what they did before they joined isn't done again after.
         const at = Math.min(...times.filter(Number.isFinite));
         if (inCohort && at >= signedUp - DAY_MS && at <= signedUp + TOTAL_LIMITS.FIRST_DAYS * DAY_MS) d.part.add(personOf(u));
@@ -499,7 +516,7 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     for (const u of earlier) if (!read.has(u.id)) count(u);
     if (!dated) return { ...out, gap: "no_sign_up_date" };
     if (!listening) return { ...out, gap: "heard_since" };
-    for (const who of [out.signedUp, ...[...out.did.values()].flatMap((d) => [d.part, d.before])]) for (const person of staff) who.delete(person);
+    for (const who of [out.signedUp, ...[...out.did.values()].flatMap((d) => [d.part, d.sent])]) for (const person of staff) who.delete(person);
     // Their records go in time, so how many of these months' accounts are gone is kept beside the product.
     const { deletedByMonth: gone = {}, arrivals = {} } = (await repo.connectionDiagnostics.getById(product.id)) ?? {};
     out.arrivals = arrivals;

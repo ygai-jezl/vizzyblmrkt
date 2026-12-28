@@ -327,7 +327,7 @@ describe("the first week", () => {
     expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
   });
 
-  it("finds what was arriving before its day was kept, from 10 people, and keeps it for when that is gone", async () => {
+  it("finds the day of the tenth person when none was kept, and keeps it for when that is gone", async () => {
     vi.stubEnv("BRAND_FIGURES_ENABLED", "true");
     const step = () => read({ kind: "first_week", step: "invite_team" });
     const event = () => read({ kind: "first_week", event: "report_shared" });
@@ -335,10 +335,12 @@ describe("the first week", () => {
     const joined = cohort(40, 24, "report_shared").map((u, i) => ({ ...u, ...(i < 24 ? { steps: { invite_team: "2026-11-11T09:00:00.000Z" } } : {}) }));
     const old = Array.from({ length: 12 }, (_, i): SeededUser => ({ person: 9100 + i, signedUpAt: "2026-06-01T09:00:00.000Z", ...both }));
     const none = { ok: false, gap: "not_whole" };
+    const found = (day: string) => expect(db.raw("connection_diagnostics", ACME_APP)).toMatchObject({ arrivals: { "s:invite_team": { accounts: 10, day }, "e:report_shared": { accounts: 10, day } } });
     db = new FakeFirestore();
     seedUsers(db, [{ ...newcomer, first: { report_shared: "2026-12-06T09:00:00.000Z" }, steps: { invite_team: "2026-12-06T09:00:00.000Z" } }, ...old, { person: 9005, excluded: "staff" }, ...joined]);
-    // What the product sent since holds both, and the days they were done say June.
+    // Their records hold both and were last written in December. The days they were done say June.
     for (const ask of [step, event]) expect(await ask()).toMatchObject(none);
+    found("2026-12-20");
     let n = 0;
     const sent = (person: number | null, payload: Record<string, unknown>, at = "2026-09-17T09:00:00.000Z") =>
       db.seed("product_events", `w${n++}`, { tenantId: "ten_acme", connectionId: ACME_APP, productUserId: person === null ? "" : `pu_ten_acme_${person}`, type: "identify", event: null, payload, timestamp: at, receivedAt: at, applied: true });
@@ -356,20 +358,23 @@ describe("the first week", () => {
     sent(9109, finished, "2026-10-01T00:00:00.000Z");
     seedEvents(db, [{ event: "report_shared", person: 9109, at: "2026-10-01T00:00:00.000Z" }]);
     for (const ask of [step, event]) expect(await ask()).toMatchObject(none);
-    expect(db.raw("connection_diagnostics", ACME_APP)).toBeUndefined();
-    // The tenth.
-    sent(9110, { entities: { clinic_1: { kind: "clinic", ...finished } } });
+    found("2026-10-01");
+    // A clinic she only joined says nothing of her. One she owns does, and she is the tenth.
+    sent(9110, { entities: { clinic_9110: { kind: "clinic", ...finished } } });
+    const hers = (role: "member" | "owner") => seedUsers(db, [{ ...old[10]!, clinicSteps: finished.steps, role }]);
+    hers("member");
+    expect(await step()).toMatchObject(none);
+    hers("owner");
     expect(await step()).toMatchObject({ ok: true, part: 24, base: 40 });
     expect(await event()).toMatchObject(none);
     seedEvents(db, [{ event: "report_shared", person: 9110, at: "2026-09-02T09:00:00.000Z" }]);
     expect(await event()).toMatchObject({ ok: true, part: 24, base: 40 });
-    const day = { accounts: 10, day: "2026-09-30" };
-    expect(db.raw("connection_diagnostics", ACME_APP)).toMatchObject({ arrivals: { "s:invite_team": day, "e:report_shared": day } });
+    found("2026-09-17");
     // Then what was sent is held no more, and nobody's record is that old.
     db = new FakeFirestore();
     seedUsers(db, [{ ...newcomer, first: { report_shared: "2026-12-06T09:00:00.000Z" }, steps: { invite_team: "2026-12-06T09:00:00.000Z" } }, ...old, ...joined]);
     expect(await step()).toMatchObject(none);
-    kept({ arrivals: { "s:invite_team": day } });
+    kept({ arrivals: { "s:invite_team": { accounts: 10, day: "2026-09-17" } } });
     expect(await step()).toMatchObject({ ok: true, part: 24, base: 40 });
   });
 

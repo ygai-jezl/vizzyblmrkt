@@ -45,7 +45,7 @@ describe("counting a deleted account", () => {
 
   it("keeps 12 months, and leaves the rest of the product's record alone", async () => {
     db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: { booking_made: { count: 3, lastAt: "x" } }, observedTraits: {}, recentRejections: [], updatedAt: "x" });
-    for (let i = 0; i < 14; i++) await countDeleted(ACME, { connectionId: ACME_APP, createdAt: new Date(Date.UTC(2025, 10 + i, 5)).toISOString() }, { db, nowMs: NOW });
+    for (let i = 0; i < 14; i++) await countDeleted(ACME, { status: "active", steps: {}, milestones: {}, connectionId: ACME_APP, createdAt: new Date(Date.UTC(2025, 10 + i, 5)).toISOString() }, { db, nowMs: NOW });
     expect(Object.keys(kept()!)).toHaveLength(12);
     expect(kept()).toMatchObject({ "2026-12": 1, "2026-01": 1 });
     expect(db.raw("connection_diagnostics", ACME_APP)).toMatchObject({ observedEvents: { booking_made: { count: 3 } } });

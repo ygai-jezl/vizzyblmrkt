@@ -1,4 +1,5 @@
 import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
+import { entitiesFor } from "@/lib/lifecycle/entities";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ConnectionCatalog, ProductConnection } from "@/lib/types/productConnection";
@@ -14,8 +15,9 @@ import type { ProductUser } from "@/lib/types/productUser";
  * (metrics/productTotals.ts).
  *
  * It takes ARRIVED_FROM different accounts: one or two can be the team trying it out before it is
- * live for everyone. Kept per name: how many it has come from so far, up to that, and the day it got
- * there. Nothing about anyone.
+ * live for everyone. Kept per name: how many have it so far, up to that, and the day it got there.
+ * Until then an account that loses it, is deleted or turns out to be staff is taken off again, so one
+ * that starts over every night is still one. Nothing about anyone.
  */
 
 /** How many different accounts a step or an event has come from before it counts as arriving. */
@@ -30,44 +32,46 @@ const MAX_ARRIVALS = 200;
 
 type Arrivals = NonNullable<ConnectionDiagnostics["arrivals"]>;
 type Product = Pick<ProductConnection, "id"> & { catalog?: Pick<ConnectionCatalog, "events" | "onboardingSteps"> };
+export type Account = Pick<ProductUser, "status" | "excluded" | "steps" | "milestones" | "entities">;
 
 const fields = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
-/** The steps finished in something that holds them, its own or a clinic's or a workspace's in it. */
-const stepsIn = (held: unknown, done: (v: unknown) => boolean): string[] => {
-  const of = (steps: unknown) => Object.entries(fields(steps)).filter(([, v]) => done(v)).map(([id]) => id);
-  const h = fields(held);
-  return [...new Set([...of(h.steps), ...Object.values(fields(h.entities)).flatMap((e) => of(fields(e).steps))])];
-};
 
-/** The steps a write says somebody finished. Read as sent, so anything else in it is passed over. */
-export const stepsSent = (patch: unknown): string[] => stepsIn(patch, (at) => typeof at === "string");
+/** The steps a write says somebody finished, and at which of their clinics or workspaces. Read as sent, so anything else in it is passed over. */
+export function stepsSent(patch: unknown): { step: string; entityId: string | null }[] {
+  const done = (held: unknown, entityId: string | null) =>
+    Object.entries(fields(fields(held).steps)).flatMap(([step, at]) => (typeof at === "string" ? [{ step, entityId }] : []));
+  return [...done(patch, null), ...Object.entries(fields(fields(patch).entities)).flatMap(([id, e]) => done(e, id))];
+}
 
-/** The steps somebody has now and didn't before a write. */
-export function newSteps(before: Pick<ProductUser, "steps" | "entities"> | null, after: Pick<ProductUser, "steps" | "entities">): string[] {
-  const had = new Set(stepsIn(before, Boolean));
-  return stepsIn(after, Boolean).filter((id) => !had.has(id));
+/** What an account has done that counts, as a first week's share counts it: nothing for one the product leaves out, and no step of a clinic or a workspace they only joined. */
+function doneBy(u: Account | null): Set<string> {
+  if (!u || u.status !== "active" || u.excluded) return new Set();
+  const own = entitiesFor(u, { kind: null, includeJoined: false }).map((x) => x.entity.steps);
+  return new Set([...[u.steps, ...own].flatMap((steps) => Object.keys(steps ?? {}).map(stepKey)), ...Object.keys(u.milestones ?? {}).map(eventKey)]);
+}
+
+/** What one account's write means for what is arriving: 1 for each thing it hadn't done before, -1 for each it has no longer. */
+export function arrivalChange(before: Account | null, after: Account | null): ReadonlyMap<string, number> {
+  const [had, has] = [doneBy(before), doneBy(after)];
+  return new Map([...[...has].filter((k) => !had.has(k)).map((k) => [k, 1] as const), ...[...had].filter((k) => !has.has(k)).map((k) => [k, -1] as const)]);
 }
 
 const failed = (ctx: TenantContext, connectionId: string, err: unknown) =>
   console.warn(`[connect] an arrival wasn't kept for ${ctx.tenantId}/${connectionId}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
 
-/** Counts what somebody did for the first time, unless the product leaves them out. Never fails a write. */
-export async function recordArrivals(
-  ctx: TenantContext,
-  connection: Product,
-  did: readonly { user: Pick<ProductUser, "excluded"> | null | undefined; keys: readonly string[] }[],
-  o: { db?: FirestoreLike; now: string },
-): Promise<void> {
+/** Counts the accounts each thing has come from. Never fails a write. */
+export async function recordArrivals(ctx: TenantContext, connection: Product, changes: readonly ReadonlyMap<string, number>[], o: { db?: FirestoreLike; now: string }): Promise<void> {
   if (!isBrandFiguresEnabled()) return;
-  const from = new Map<string, number>();
-  for (const { user, keys } of did) if (user && !user.excluded) for (const k of new Set(keys)) from.set(k, (from.get(k) ?? 0) + 1);
-  if (!from.size) return;
+  const sum = new Map<string, number>();
+  for (const change of changes) for (const [k, n] of change) sum.set(k, (sum.get(k) ?? 0) + n);
+  const more = [...sum].filter(([, n]) => n !== 0);
+  if (!more.length) return;
   const named = new Set([...(connection.catalog?.onboardingSteps ?? []).map((s) => stepKey(s.id)), ...(connection.catalog?.events ?? []).map((e) => eventKey(e.name))]);
   const counted = (was: Arrivals = {}): Arrivals => {
     const next = { ...was };
-    for (const [k, more] of from) {
-      if (next[k]?.day || (!next[k] && !named.has(k) && Object.keys(next).length >= MAX_ARRIVALS)) continue;
-      const accounts = Math.min(ARRIVED_FROM, (next[k]?.accounts ?? 0) + more);
+    for (const [k, n] of more) {
+      const accounts = Math.min(ARRIVED_FROM, Math.max(0, (next[k]?.accounts ?? 0) + n));
+      if (next[k]?.day || (!next[k] && (!accounts || (!named.has(k) && Object.keys(next).length >= MAX_ARRIVALS)))) continue;
       next[k] = { accounts, ...(accounts >= ARRIVED_FROM ? { day: o.now.slice(0, 10) } : {}) };
     }
     return next;
@@ -76,7 +80,7 @@ export async function recordArrivals(
     const diagnostics = forTenant(ctx, o.db).connectionDiagnostics;
     const was = (await diagnostics.getById(connection.id))?.arrivals;
     // Once each has its day there is nothing more to keep.
-    if ([...from.keys()].every((k) => was?.[k]?.day)) return;
+    if (more.every(([k, n]) => was?.[k]?.day || (n < 0 && !was?.[k]?.accounts))) return;
     await diagnostics.upsert(
       connection.id,
       () => ({ observedEvents: {}, observedTraits: {}, recentRejections: [], arrivals: counted(), updatedAt: o.now }),

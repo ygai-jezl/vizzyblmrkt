@@ -19,7 +19,8 @@ import {
   type PublishedRecords,
 } from "@/lib/email/senderDomains";
 import { isDomainRecordChecksEnabled } from "@/lib/email/flags";
-import { getTenantById } from "@/lib/tenant";
+import { sendingProof, sendingSettled, withOwnRecord } from "@/lib/domains/ownership";
+import { getTenantById, logDomainGrant } from "@/lib/tenant";
 import { updateTenantConfig } from "@/lib/tenant/control";
 import { deriveFaviconUrl } from "@/lib/tenant/favicon";
 import type { EmailSenderConfig, SenderDomain } from "@/lib/types/tenant";
@@ -184,6 +185,7 @@ export async function POST(req: Request) {
   let spfValid = false;
   let ownershipValid = false;
   let verifyTxtKey: string | undefined;
+  let answered = false;
   let status: SenderDomain["status"] = "pending";
   let detail: string | undefined;
   let published: PublishedRecords | undefined;
@@ -198,23 +200,33 @@ export async function POST(req: Request) {
     spfValid = checked.spfValid;
     ownershipValid = checked.ownershipValid;
     verifyTxtKey = checked.verifyTxtKey ?? added.verifyTxtKey;
+    answered = checked.ok;
     status = checked.status;
     detail = checked.detail;
   }
+  // The provider answers for every brand's account at once: a domain that is verified there already,
+  // or that another brand here has, isn't this brand's until its own record says so.
+  const proof = await sendingProof({ tenantId: ctx.tenantId, domain, entry: null, says: status });
 
   const entry: SenderDomain = {
     domain,
-    status,
+    status: status === "verified" && !proof.counts ? "pending" : status,
     dkimValid,
     spfValid,
-    records: applyRecordValidity(
-      senderDnsRecords(domain, verifyTxtKey),
-      { dkimValid, spfValid, ownershipValid },
-      published,
+    records: withOwnRecord(
+      applyRecordValidity(
+        senderDnsRecords(domain, verifyTxtKey),
+        { dkimValid, spfValid, ownershipValid },
+        published,
+      ),
+      domain,
+      proof,
     ),
     addedAt: now,
     ...(verifyTxtKey ? { verifyTxtKey } : {}),
-    ...(mandrillConfigured() ? { lastCheckedAt: now } : {}),
+    // Only when it answered: its first answer decides whether the domain was verified before this brand came.
+    ...(answered ? { lastCheckedAt: now } : {}),
+    ...(proof.ownRecord ? { ownRecord: proof.ownRecord, dnsTxtToken: proof.token } : {}),
     ...(detail ? { detail } : {}),
   };
 
@@ -243,11 +255,12 @@ export async function DELETE(req: Request) {
   }
   const domain = normalizeDomain(parsed.data.domain);
 
-  const config = await getSenderConfig(ctx.tenantId);
-  const next: EmailSenderConfig = {
-    ...config,
-    domains: config.domains.filter((d) => d.domain !== domain),
-  };
-  await saveSenderConfig(ctx.tenantId, next);
+  // A domain this brand could send from stays on the log as once its own, so that a brand which
+  // listed it meanwhile still has to show a record of its own (sendingProof).
+  const gone = (await getSenderConfig(ctx.tenantId)).domains.find((d) => d.domain === domain);
+  if (gone && sendingSettled(gone)) {
+    await logDomainGrant({ tenantId: ctx.tenantId, host: domain, action: "revoke", use: "sending", actorUid: ctx.userId, createdAt: new Date().toISOString() });
+  }
+  const next = await mutateSenderConfig(ctx.tenantId, (cur) => ({ ...cur, domains: cur.domains.filter((d) => d.domain !== domain) }));
   return NextResponse.json(present(next));
 }

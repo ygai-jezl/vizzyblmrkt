@@ -40,6 +40,8 @@ interface SenderDomain {
   detail?: string;
   capabilities?: DomainCapabilities;
   ownership?: { method: string };
+  /** This brand has to show a record of its own, the last row of `records` (src/lib/domains/ownership.ts). */
+  ownRecord?: "needed" | "unread" | "found";
 }
 
 interface ConfigResponse {
@@ -776,6 +778,13 @@ function DomainCard({
           {!domain.verifyTxtKey ? (
             <p className="text-xs text-neutral-400">
               Click Verify to fetch this domain&apos;s ownership record.
+            </p>
+          ) : null}
+          {domain.ownRecord === "needed" || domain.ownRecord === "unread" ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+              This domain was already added here, so it needs one more record to show it&apos;s yours too. It&apos;s the last
+              one in the list.
+              {domain.ownRecord === "unread" ? " We couldn't look it up just now. This page tries again by itself." : null}
             </p>
           ) : null}
           <DnsRecordsTable records={domain.records} recordChecks={recordChecks} />

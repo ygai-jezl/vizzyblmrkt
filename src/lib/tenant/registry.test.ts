@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import {
+  domainGrantedElsewhere,
   getTenantByOrigin,
   getTenantById,
   getTenantsForUser,
   getTenantMembership,
   listAllTenants,
+  sendingDomainHeldElsewhere,
 } from "./registry";
 
 function tenant(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -269,5 +271,37 @@ describe("tenant registry", () => {
 
     expect(await getTenantMembership("usr_1", "ten_B", db)).toBeNull();
     expect(await getTenantMembership("usr_2", "ten_A", db)).toBeNull();
+  });
+});
+
+describe("a sending domain another brand has, or had", () => {
+  const listing = (domain: string, status = "pending") => ({ emailSenderConfig: { domains: [{ domain, status }] } });
+
+  it("is seen whether it is verified or not, however it was typed, and a brand's own never counts", async () => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_A", tenant(listing("Mail.Fernhill.example.")));
+    db.seed("tenants", "ten_B", tenant(listing("mail.fernhill.example", "verified")));
+    expect(await sendingDomainHeldElsewhere(["mail.fernhill.example"], "ten_B", db)).toBe(true);
+    expect(await sendingDomainHeldElsewhere(["mail.fernhill.example"], "ten_C", db)).toBe(true);
+    expect(await sendingDomainHeldElsewhere(["fernhill.example"], "ten_B", db)).toBe(false);
+    await db.collection("tenants").doc("ten_A").delete();
+    expect(await sendingDomainHeldElsewhere(["mail.fernhill.example"], "ten_B", db)).toBe(false);
+  });
+
+  it("reads past brands with no domains, or a damaged list", async () => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_A", tenant());
+    db.seed("tenants", "ten_B", tenant({ emailSenderConfig: { domains: "none" } }));
+    db.seed("tenants", "ten_C", tenant({ emailSenderConfig: { domains: [null, {}, { domain: 7 }] } }));
+    expect(await sendingDomainHeldElsewhere(["mail.fernhill.example"], "ten_me", db)).toBe(false);
+  });
+
+  it("stays on the log after the brand is gone, over more names than one query takes", async () => {
+    const db = new FakeFirestore();
+    db.seed("domain_grants", "g1", { tenantId: "ten_gone", host: "fernhill.example", action: "revoke", createdAt: "2026-12-01T00:00:00Z" });
+    const deep = Array.from({ length: 40 }, (_, i) => `n${i}.fernhill.example`);
+    expect(await domainGrantedElsewhere([...deep, "fernhill.example"], "ten_me", db)).toBe(true);
+    expect(await domainGrantedElsewhere(["fernhill.example"], "ten_gone", db)).toBe(false);
+    expect(await domainGrantedElsewhere(deep, "ten_me", db)).toBe(false);
   });
 });

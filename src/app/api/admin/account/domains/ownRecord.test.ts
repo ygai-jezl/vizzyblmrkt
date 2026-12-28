@@ -1,0 +1,260 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { resolveSender } from "@/lib/email/sender";
+import type { SenderDomain } from "@/lib/types/tenant";
+
+// Two brands, one domain, through the real routes and the real rule. Every brand shares one account
+// at the email provider, so its "verified" is for all of them at once: a second brand can't send from
+// the domain, or claim its web address, until a DNS record of its own is found. The first keeps
+// sending. The provider and DNS are made up here; nothing leaves the test.
+
+const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
+vi.mock("@/lib/auth/session", () => session);
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: () => store.db,
+}));
+/** What the provider's one account says, for whichever brand asks, and what DNS holds. */
+const world = vi.hoisted(() => ({ provider: "pending" as "pending" | "verified" | "timeout", txt: [] as string[], dnsDown: false }));
+vi.mock("@/lib/email/senderDomains", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/senderDomains")>();
+  const answer = async () =>
+    world.provider === "timeout"
+      ? { ok: false, dkimValid: false, spfValid: false, ownershipValid: false, status: "pending" as const, detail: "timeout" }
+      : { ok: true, dkimValid: world.provider === "verified", spfValid: world.provider === "verified", ownershipValid: world.provider === "verified", verifyTxtKey: "KEY", status: world.provider };
+  return { ...real, mandrillConfigured: () => true, addSendingDomain: answer, checkSendingDomain: answer };
+});
+vi.mock("node:dns/promises", () => ({
+  Resolver: class {
+    async resolveTxt(): Promise<string[][]> {
+      if (world.dnsDown) throw Object.assign(new Error("slow"), { code: "ETIMEOUT" });
+      if (world.txt.length === 0) throw Object.assign(new Error("none"), { code: "ENOTFOUND" });
+      return world.txt.map((t) => [t]);
+    }
+  },
+}));
+vi.mock("@/lib/security/recaptcha", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/security/recaptcha")>()),
+  registerRecaptchaDomain: async () => ({ ok: true, skipped: true }),
+}));
+
+const domains = await import("./route");
+const verify = await import("./verify/route");
+const webRouting = await import("./web-routing/route");
+
+const DOMAIN = "mail.fernhill.example";
+const T0 = "2026-12-01T00:00:00.000Z";
+const who = (tenantId: string) => ({ tenantId, region: "us", source: "idtoken", userId: `usr_${tenantId}`, role: "admin", email: "owner@elsewhere.test", emailVerified: true });
+const as = (tenantId: string) => session.getAdminContext.mockResolvedValue(who(tenantId));
+
+const call = (handler: (req: Request) => Promise<Response>, method: string, body: unknown = { domain: DOMAIN }) =>
+  handler(new Request("https://yougrow.test/api/admin/account/domains", { method, headers: { "content-type": "application/json", host: "yougrow.test" }, body: JSON.stringify(body) }));
+const add = async (tenantId: string) => (as(tenantId), call(domains.POST, "POST"));
+const check = async (tenantId: string, background = true) => (as(tenantId), call(verify.POST, "POST", { domain: DOMAIN, background }));
+const remove = async (tenantId: string) => (as(tenantId), call(domains.DELETE, "DELETE"));
+const claimWeb = async (tenantId: string) => (as(tenantId), call(webRouting.POST, "POST"));
+
+let db: FakeFirestore;
+const brand = (id: string) => db.raw("tenants", id) as { emailSenderConfig?: { domains: SenderDomain[] }; allowedOrigins: string[] };
+const mineOf = (b: ReturnType<typeof brand>) => b.emailSenderConfig!.domains.find((d) => d.domain === DOMAIN)!;
+const mine = (id: string) => mineOf(brand(id));
+/** The From address an email from this brand would carry; undefined means the copy's own. */
+const from = (id: string) => resolveSender({ emailSenderConfig: { ...brand(id).emailSenderConfig, fromLocalPart: "hello", fromDomain: DOMAIN } } as never).fromEmail;
+const ownRow = (id: string) => mine(id).records.filter((r) => r.host === "_vizzybl-challenge.fernhill.example");
+const publishOwn = (id: string) => world.txt.push(ownRow(id)[0]!.value);
+const grants = () => db.dump("domain_grants").map((g) => [g.tenantId, g.action, g.use, g.method]);
+
+function seed(id: string, over: Record<string, unknown> = {}) {
+  db.seed("tenants", id, { tenantName: id, rootDomain: `${id.replace("_", "")}.test`, status: "active", region: "us", allowedOrigins: [], ownerId: `usr_${id}`, createdAt: T0, updatedAt: T0, ...over });
+}
+/** A domain as it was saved before this rule: no stamp, no record of its own. */
+const savedBefore = (over: Partial<SenderDomain> = {}) => ({
+  emailSenderConfig: { domains: [{ domain: DOMAIN, status: "verified", dkimValid: true, spfValid: true, records: [], addedAt: T0, lastCheckedAt: T0, verifyTxtKey: "KEY", ...over }] },
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+  db = new FakeFirestore();
+  store.db = db;
+  Object.assign(world, { provider: "pending", txt: [], dnsDown: false });
+  seed("ten_first");
+  seed("ten_second");
+});
+
+describe("one domain, two brands", () => {
+  it("a brand that has the domain to itself verifies it with the provider's records alone, as before", async () => {
+    await add("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending" });
+    expect(mine("ten_first").ownRecord).toBeUndefined();
+    expect(ownRow("ten_first")).toEqual([]);
+    world.provider = "verified";
+    await check("ten_first");
+    expect(mine("ten_first").status).toBe("verified");
+    expect(ownRow("ten_first")).toEqual([]);
+    expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
+    expect(grants()).toEqual([["ten_first", "grant", "sending", "mandrill_dns"]]);
+  });
+
+  it("the second brand can't send from it, or claim its web address, until its own record is there", async () => {
+    seed("ten_first", savedBefore());
+    world.provider = "verified"; // for the whole account
+    const added = await (await add("ten_second")).json();
+    expect(added.domains[0]).toMatchObject({ status: "pending", ownRecord: "needed" });
+    // The extra record is the last one in the list, and it isn't ticked.
+    expect(mine("ten_second").records.at(-1)).toMatchObject({ type: "TXT", host: "_vizzybl-challenge.fernhill.example", valid: false });
+
+    await check("ten_second");
+    await check("ten_second", false);
+    expect(mine("ten_second").status).toBe("pending");
+    expect(from("ten_second")).toBeUndefined();
+    const web = await (await claimWeb("ten_second")).json();
+    expect(web).toMatchObject({ ok: false, needsDns: true, record: { value: ownRow("ten_second")[0]!.value } });
+    expect(brand("ten_second").allowedOrigins).toEqual([]);
+    expect(grants()).toEqual([]);
+
+    // The first brand sends all along.
+    await check("ten_first");
+    expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
+    expect(ownRow("ten_first")).toEqual([]);
+
+    // Its own record, and only its own, opens it.
+    world.txt.push("vizzybl-site-verification=somebody-elses");
+    await check("ten_second");
+    expect(from("ten_second")).toBeUndefined();
+    publishOwn("ten_second");
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "verified", ownRecord: "found" });
+    expect(mine("ten_second").records.at(-1)).toMatchObject({ host: "_vizzybl-challenge.fernhill.example", valid: true });
+    expect(from("ten_second")).toBe(`hello@${DOMAIN}`);
+    expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
+    expect(grants()).toEqual([["ten_second", "grant", "sending", "dns_txt"]]);
+  });
+
+  it("a brand that listed the domain first can't ride on the owner's records either", async () => {
+    await add("ten_first"); // lists somebody else's domain, and waits
+    await add("ten_second"); // the owner, who sees one more record from the start
+    expect(mine("ten_second").ownRecord).toBe("needed");
+    world.provider = "verified"; // the owner published the provider's records
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    expect(from("ten_first")).toBeUndefined();
+    publishOwn("ten_second");
+    await check("ten_second");
+    expect(from("ten_second")).toBe(`hello@${DOMAIN}`);
+    await check("ten_first");
+    expect(from("ten_first")).toBeUndefined();
+  });
+
+  it("nor once the owner has taken the domain off, or the brand itself is gone", async () => {
+    await add("ten_first");
+    seed("ten_second", savedBefore()); // verified before this rule, so nothing is on the log yet
+    await remove("ten_second");
+    expect(grants()).toEqual([["ten_second", "revoke", "sending", undefined]]);
+    world.provider = "verified";
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    // The brand deleted, with only the log of grants left of it.
+    const [first, log] = [brand("ten_first"), db.dump("domain_grants")];
+    store.db = db = new FakeFirestore();
+    db.seed("tenants", "ten_first", { ...first, emailSenderConfig: { domains: [{ ...mineOf(first), ownRecord: undefined, dnsTxtToken: undefined }] } });
+    log.forEach((g, i) => db.seed("domain_grants", `g${i}`, g));
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    expect(from("ten_first")).toBeUndefined();
+  });
+
+  it("a domain above it counts as having it: the brand on fernhill.example is asked about mail.fernhill.example", async () => {
+    seed("ten_first", { emailSenderConfig: { domains: [{ ...savedBefore().emailSenderConfig.domains[0], domain: "fernhill.example" }] } });
+    await add("ten_second");
+    expect(mine("ten_second").ownRecord).toBe("needed");
+  });
+
+  it("a verified domain stays verified: another brand adding it, or a hiccup at the provider, never asks the first again", async () => {
+    seed("ten_first", savedBefore());
+    await add("ten_second");
+    world.provider = "timeout";
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "verified", dkimValid: true, detail: "timeout" });
+    // The provider sees the records gone for a while, then back.
+    world.provider = "pending";
+    await check("ten_first");
+    expect(from("ten_first")).toBeUndefined();
+    world.provider = "verified";
+    await check("ten_first");
+    expect(mine("ten_first").ownRecord).toBeUndefined();
+    expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
+  });
+
+  it("taking a verified domain off and adding it again asks for the record", async () => {
+    seed("ten_first", savedBefore());
+    world.provider = "verified";
+    await remove("ten_first");
+    await add("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+    publishOwn("ten_first");
+    await check("ten_first");
+    expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
+  });
+
+  it("a provider that didn't answer when the domain was added proves nothing: its first answer decides", async () => {
+    world.provider = "timeout";
+    await add("ten_first");
+    expect(mine("ten_first").lastCheckedAt).toBeUndefined();
+    world.provider = "verified"; // set up by hand at the provider, by whoever runs the copy
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+  });
+
+  it("says so when DNS can't be read, and keeps the same record to publish", async () => {
+    seed("ten_first", savedBefore());
+    world.provider = "verified";
+    await add("ten_second");
+    const value = ownRow("ten_second")[0]!.value;
+    world.dnsDown = true;
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "pending", ownRecord: "unread" });
+    expect(ownRow("ten_second").map((r) => r.value)).toEqual([value]);
+    world.dnsDown = false;
+    publishOwn("ten_second");
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "verified", ownRecord: "found" });
+  });
+
+  it("one record does for both: found for the web address, it is there for sending too", async () => {
+    seed("ten_first", savedBefore());
+    world.provider = "verified";
+    await add("ten_second");
+    publishOwn("ten_second");
+    expect(await (await claimWeb("ten_second")).json()).toMatchObject({ ok: true, domain: { ownership: { method: "dns_txt" }, ownRecord: "needed" } });
+    world.txt = []; // taken down again once it was found
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "verified", ownRecord: "found", capabilities: { webRouting: true } });
+  });
+
+  it("turning on the web address with a matching email doesn't change the record sending waits for", async () => {
+    seed("ten_first", savedBefore());
+    world.provider = "verified";
+    await add("ten_second");
+    const value = ownRow("ten_second")[0]!.value;
+    session.getAdminContext.mockResolvedValue({ ...who("ten_second"), email: "owner@fernhill.example" });
+    expect(await (await call(webRouting.POST, "POST")).json()).toMatchObject({ ok: true, domain: { ownership: { method: "email_match" } } });
+    await check("ten_second");
+    expect(mine("ten_second")).toMatchObject({ status: "pending", ownRecord: "needed", capabilities: { webRouting: true } });
+    expect(ownRow("ten_second").map((r) => r.value)).toEqual([value]);
+  });
+
+  it("nothing counts when the other brands can't be read", async () => {
+    await add("ten_first");
+    world.provider = "verified";
+    const real = db.collection.bind(db);
+    vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      const c = real(name);
+      return name === "tenants" ? Object.assign(Object.create(c), { select: () => ({ get: async () => { throw new Error("unavailable"); } }), doc: c.doc.bind(c) }) : c;
+    });
+    await expect(check("ten_first")).rejects.toThrow("unavailable");
+    vi.restoreAllMocks();
+    expect(mine("ten_first").status).toBe("pending");
+  });
+});

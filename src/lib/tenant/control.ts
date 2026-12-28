@@ -1672,14 +1672,18 @@ export async function removeAllowedOrigin(
 }
 
 /**
- * Append-only audit entry for a domain web-routing grant/revoke, in the flat
- * control-plane `domain_grants` collection. Every auto-grant (incl. the
- * email-match fast path) is recorded so a domain claim is always traceable.
+ * Append-only audit entry for a domain a brand was given or gave up, in the flat
+ * control-plane `domain_grants` collection: web routing (including the email-match
+ * fast path), a page address, or, with `use: "sending"`, a domain it may send
+ * email from. So a domain claim is always traceable, and a domain one brand had
+ * is known after it lets go of it (domainGrantedElsewhere in ./registry.ts).
  */
 export interface DomainGrantAudit {
   tenantId: string;
   host: string;
   action: "grant" | "revoke";
+  /** Set for a sending domain; absent for web routing and page addresses. */
+  use?: "sending";
   method?: string;
   actorUid?: string;
   recaptcha?: string;

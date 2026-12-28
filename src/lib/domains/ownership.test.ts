@@ -1,10 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   tryEmailFastPath,
   issueDnsTxtToken,
   dnsChallengeRecord,
   verifyDnsTxt,
   globalOriginConflict,
+  sendingProof,
+  withOwnRecord,
 } from "./ownership";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
@@ -107,5 +109,45 @@ describe("globalOriginConflict", () => {
     const db = new FakeFirestore();
     db.seed("tenants", "ten_other", tenant({ allowedOrigins: [], pageTagOrigins: ["https://fernhill.example"], pageTagClaims: [{ origin: "https://fernhill.example", token: "a".repeat(32), state: "proven", addedAt: "2026-12-15T10:00:00Z", provenAt: "2026-12-15T10:00:00Z" }] }));
     expect(await globalOriginConflict("https://fernhill.example", "ten_me", db)).toBe(false);
+  });
+});
+
+// The rule through the real routes, with two brands, is in
+// src/app/api/admin/account/domains/ownRecord.test.ts. Here: what only the rule itself knows.
+describe("sendingProof", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const ask = (domain: string, tenantId = "ten_other") => sendingProof({ tenantId, domain, entry: null, says: "pending" }, { db: new FakeFirestore() });
+
+  it("always asks for a record for the copy's own domains, except from its main brand", async () => {
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://app.copy.example");
+    vi.stubEnv("PLATFORM_RESERVED_DOMAINS", "reserved.example");
+    for (const from of ["Copy <hello@mail.sender.example>", "hello@mail.sender.example"]) {
+      vi.stubEnv("EMAIL_FROM", from);
+      for (const domain of ["app.copy.example", "mail.app.copy.example", "reserved.example", "mail.sender.example", "news.mail.sender.example"]) {
+        expect((await ask(domain)).ownRecord, `${from} ${domain}`).toBe("needed");
+        expect(await ask(domain, "ten_main"), `${from} ${domain}`).toEqual({ counts: true });
+      }
+      expect(await ask("fernhill.example")).toEqual({ counts: true });
+    }
+    // A copy that names no main brand hands its own domains to nobody on the provider's word.
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "");
+    expect((await ask("app.copy.example", "ten_main")).ownRecord).toBe("needed");
+  });
+
+  it("gives every ask its own token, and lists one own record at most", async () => {
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_first", { emailSenderConfig: { domains: [{ domain: "fernhill.example" }] } });
+    const one = await sendingProof({ tenantId: "ten_a", domain: "fernhill.example", entry: null, says: "pending" }, { db });
+    const two = await sendingProof({ tenantId: "ten_b", domain: "fernhill.example", entry: null, says: "pending" }, { db });
+    expect(one.token).toMatch(/^[0-9a-f]{48}$/);
+    expect(two.token).not.toBe(one.token);
+    const spf = { type: "TXT" as const, host: "fernhill.example", value: "v=spf1 ~all", valid: true };
+    const listed = withOwnRecord([spf], "fernhill.example", one);
+    expect(withOwnRecord(listed, "fernhill.example", { ownRecord: "found", token: one.token })).toEqual([
+      spf,
+      { ...dnsChallengeRecord("fernhill.example", one.token!), valid: true },
+    ]);
+    expect(withOwnRecord(listed, "fernhill.example", {})).toEqual([spf]);
   });
 });

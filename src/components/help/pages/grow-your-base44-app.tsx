@@ -4,16 +4,14 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warnin
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
 import { newBuildersOn } from "@/lib/connect/builders";
-import { builderFlags } from "@/lib/connect/builders/on";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
 import { ideaWord } from "@/lib/nav/terms";
-import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 
 /**
@@ -33,16 +31,16 @@ export const BASE44_PART = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 const CW = W.connect;
 const PW = W.panel;
 
-export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
-  const waitlist = isSitesPanelEnabled();
-  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
-  const tagAddresses = waitlist && isSitesTagVerifyEnabled();
-  // Built with on a product's Settings tab (Work task 44), there once a second builder is on; read on the server only.
-  const setting = newBuildersOn(builderFlags());
-  // Route 2, a key for Base44's AI (BASE44_MCP_ENABLED); read on the server only.
-  const ai = isBase44McpEnabled();
+  const waitlist = builders.anyPage;
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const tagAddresses = waitlist && builders.tagAddresses;
+  // Built with on a product's Settings tab (Work task 44), there once a second builder is on.
+  const setting = newBuildersOn(builders.on ?? {});
+  // Route 2, a key for Base44's AI (BASE44_MCP_ENABLED).
+  const ai = builders.base44Ai;
   return (
     <article>
       <H1>Grow your Base44 app</H1>
@@ -279,7 +277,18 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
           ...(ai
             ? ([
                 [PRODUCTS_WORDS.noProducts, <>Base44&apos;s AI has a key made for something else. Make one under {PW.ai.title}, as above.</>],
-                [PRODUCTS_WORDS.noApp, <>Connect the app as above, and choose {W.builtBase44} when asked how it&apos;s built.</>],
+                [
+                  PRODUCTS_WORDS.noApp,
+                  <>
+                    Connect the app as above, and choose {W.builtBase44} when asked how it&apos;s built.
+                    {setting ? (
+                      <>
+                        {" "}
+                        Already connected? Choose {W.builtBase44} under {BUILT_WORDS.setting.label} on its Settings tab.
+                      </>
+                    ) : null}
+                  </>,
+                ],
                 [PRODUCTS_WORDS.codeMapWaiting, <>Review the map on the product&apos;s Learn from repo tab, then ask Base44&apos;s AI again.</>],
                 [PRODUCTS_WORDS.learning, "Nothing to do: ask Base44's AI again once Learn from repo has finished."],
                 [PRODUCTS_WORDS.dailyCap, "Nothing to do: review the proposal that's waiting, or ask again tomorrow."],

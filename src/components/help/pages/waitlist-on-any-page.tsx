@@ -1,11 +1,11 @@
 import { Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { builderFlags } from "@/lib/connect/builders/on";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
-import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { EDITOR_DOOR_WORDS, MORE_EDITORS_WORDS, PAGE_ADDRESS_WORDS, PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
 
@@ -30,7 +30,7 @@ const STYLE = `yg-waitlist {
  * (src/lib/help/pages.ts). Every message a page can be refused with is quoted from
  * src/lib/sites/words.ts, as the form shows it.
  */
-export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled(), builders = builderFlags() }: HelpBodyProps = {}) {
+export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   // The brand's look gives the parts their button colours (SITES_LOOKS_ENABLED); read on the server only.
@@ -40,9 +40,9 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
   // Build in your editor in its place (SITES_MORE_EDITORS_ENABLED); read on the server only.
   const moreEditors = isSitesMoreEditorsEnabled();
   // Grow your Base44 app and Grow your Lovable app, each while its builder is on.
-  const { base44, lovable } = builders;
-  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
-  const tagAddresses = isSitesTagVerifyEnabled();
+  const { base44, lovable } = builders.on ?? {};
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const { tagAddresses } = builders;
   return (
     <article>
       <H1>Put your waitlist on any page</H1>

@@ -4,8 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { usePathname, useRouter } from "next/navigation";
 import { isInsightsHubEnabled, isNavV2Phase3Enabled, isNavV2Phase4Enabled } from "@/lib/nav/flags";
 import { breadcrumbsFor, type CrumbNames } from "@/lib/nav/model";
-import type { BuilderFlags } from "@/lib/connect/builders";
-import type { LearningHelpProps } from "@/lib/help/pages";
+import type { BuildersHelp, LearningHelpProps } from "@/lib/help/pages";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
 import { shellChatContext, vizzyPageLabel } from "@/lib/nav/vizzy";
 import { useDashboardChat, type CanvasCardData, type UseDashboardChatReturn } from "../chat/useDashboardChat";
@@ -162,8 +161,8 @@ interface Shell {
   mcpSignIn: boolean;
   /** An editor saves the page it built to YouGrow (isSitesHostingEnabled(), from the server), for the How to drawer. */
   sitesHosting: boolean;
-  /** Which app builders are on, by id (builderFlags(), from the server), for the How to drawer. */
-  builders: BuilderFlags;
+  /** What the help says about app builders (buildersHelp(), from the server), for the How to drawer. */
+  builders: BuildersHelp;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server), for the How to drawer. */
   onboarding: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server), for the How to drawer. */
@@ -233,7 +232,7 @@ const ShellContext = createContext<Shell | null>(null);
 const NO_LEARNING: LearningHelpProps = {};
 
 /** No app builder is on, until the server says so. */
-const NO_BUILDERS: BuilderFlags = {};
+const NO_BUILDERS: BuildersHelp = {};
 
 /** The nav v2 phase 2 shell, or null outside it (the chat then runs on its own). */
 export function useShell(): Shell | null {
@@ -491,7 +490,8 @@ export function ShellProvider({
   mcpSignIn?: boolean;
   /** An editor saves the page it built to YouGrow (isSitesHostingEnabled(), from the server): the How to drawer says so. */
   sitesHosting?: boolean;
-  builders?: BuilderFlags;
+  /** What the help says about app builders (buildersHelp(), from the server): the How to drawer says so. */
+  builders?: BuildersHelp;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server): the How to drawer says so. */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server): the How to drawer says so. */

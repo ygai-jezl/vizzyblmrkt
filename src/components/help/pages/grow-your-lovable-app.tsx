@@ -4,10 +4,10 @@ import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { LOVABLE_EVERYONE_FUNCTION, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS as W } from "@/lib/connect/lovableWords";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
 import { ideaWord } from "@/lib/nav/terms";
-import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 
 /**
@@ -29,12 +29,12 @@ const PW = W.panel;
 /** The builder's name in Connect a product and in Settings, as src/lib/connect/builders/lovable.ts has it. */
 const LOVABLE = "Lovable";
 
-export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
-  const waitlist = isSitesPanelEnabled();
-  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
-  const tagAddresses = waitlist && isSitesTagVerifyEnabled();
+  const waitlist = builders.anyPage;
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const tagAddresses = waitlist && builders.tagAddresses;
   return (
     <article>
       <H1>Grow your Lovable app</H1>
@@ -129,15 +129,23 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         </li>
       </UL>
       <P>
-        A Lovable product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. Revoke stays on
-        Settings. The same prompt is on the guide whenever you need it again.
+        A Lovable product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. The same prompt is
+        on the guide whenever you need it again.
       </P>
+      <Warning>
+        <strong>Revoke connection</strong> stays on Settings. Before you press it, ask Lovable&apos;s AI to take YouGrow out of your app, then
+        publish. Your app erases people here before it deletes their account, so without the key no one could delete theirs.
+      </Warning>
 
       <H2 id="built-with">Already connected your app?</H2>
       <P>
         On the product&apos;s <strong>Settings</strong> tab, choose <strong>{LOVABLE}</strong> under{" "}
         <strong>{BUILT_WORDS.setting.label}</strong>, then press <strong>Save settings</strong>. Its Integration guide changes to the
         Lovable one, with the prompt. Its key and secret stay the same.
+      </P>
+      <P>
+        Moved the app to Lovable from another tool? Its people have new user ids there, so connect it as a new product, then revoke the
+        old one. Otherwise each person is in YouGrow twice.
       </P>
 
       <H2 id="when">When your app sends</H2>
@@ -147,20 +155,26 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         their email, they arrive once they have. A send that failed is caught up the next time they open the app.
       </P>
       <P>
+        Does your project have a mobile app too? Lovable&apos;s AI adds the same call there, or tells you if it can&apos;t: people who
+        only use the mobile app then don&apos;t arrive.
+      </P>
+      <P>
         When someone deletes their account in your app, it erases them in YouGrow too. Someone you delete by hand in Lovable stays in
-        YouGrow, and so does a test user Lovable&apos;s AI makes and takes away: press <strong>Erase</strong> beside them on your
-        product&apos;s <strong>Users</strong> tab.
+        YouGrow, and so does a test user from a draft or one Lovable&apos;s AI makes and takes away: press <strong>Erase</strong>{" "}
+        beside them on your product&apos;s <strong>Users</strong> tab.
       </P>
 
       <H2 id="existing">People your app already has</H2>
       <P>
         The prompt asks you before sending them. The AI writes <C>{LOVABLE_EVERYONE_FUNCTION}</C> and gives you a button for it that
         only you see. Press it once, in the main version of your project and not in a draft, whose people are made up. It says how many
-        it sent, which should be close to the number of people in <strong>More → Users</strong>. Then tell the AI, so it takes both away.
+        it sent, which should be close to the number of people in <strong>More → Users</strong> with a confirmed email. Then tell the
+        AI, so it takes both away.
       </P>
       <P>
         It sends each person with their real sign up date, so no one gets a late welcome: sign up journeys only enrol people who signed
-        up inside their window. Anyone who hasn&apos;t confirmed their email is left out. If Lovable&apos;s AI says your app can&apos;t
+        up inside their window. People you moved from another tool go with the date in your old records, or with none. Anyone who
+        hasn&apos;t confirmed their email is left out. If Lovable&apos;s AI says your app can&apos;t
         list its people, skip this: each person arrives the next time they open your app.
       </P>
 
@@ -229,7 +243,7 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
 
       <H2 id="check">Check it worked</H2>
       <Checks>
-        <li>A test sign in to your app shows on your product&apos;s Events in YouGrow within a minute.</li>
+        <li>A new test account that signs in to your app shows on your product&apos;s Events in YouGrow within a minute.</li>
         <li>
           On the Integration guide, <strong>{PW.secret.title}</strong> says when a call last used it.
         </li>

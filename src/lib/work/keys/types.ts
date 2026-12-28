@@ -55,7 +55,8 @@ export function workKeyAppLabel(app: WorkKeyApp, moreEditors: boolean): string {
  * Work's MCP server and REST reads) and Sites (YouGrow's tools for building a page in a person's own
  * AI editor, at /api/mcp/sites). A key made before permissions holds none and opens Work only.
  * Products (Work task 34, BASE44_MCP_ENABLED) adds the Sites server's tools that read the brand's
- * product connections and propose their catalog; only a Base44 key opens it.
+ * product connections and propose their catalog. Only an app builder's AI opens it: a key made for
+ * Base44, or a connection Lovable signed in for (Work task 85, LOVABLE_MCP_ENABLED).
  */
 export const WORK_KEY_PERMISSIONS = ["work", "sites", "products"] as const;
 export type WorkKeyPermission = (typeof WORK_KEY_PERMISSIONS)[number];
@@ -246,6 +247,12 @@ export const WorkKeySchema = z.object({
       host: z.string().min(1).max(253).nullable(),
       /** Where YouGrow sends its person back: a host, or "localhost" for this computer. */
       back: z.string().min(1).max(253),
+      /**
+       * The app builder it was made for (Work task 85), when the sign in went back to that builder's own
+       * address (builderOfReturn). Set once, when the connection is made, and only a sign in that goes
+       * back there ever joins it, so every token it has went to that builder. Missing for any other app.
+       */
+      builder: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(),
       /**
        * How many times each server's tokens were ended while the connection lived on (the app
        * handed one back, or a code came back). A token made under a lower count is refused, so an

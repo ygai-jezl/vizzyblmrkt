@@ -1,5 +1,5 @@
 import type { FigureChange, FigureMove, Swap } from "@/lib/types/articleRefresh";
-import { cutPiece, cutsCleanly, HEADING, headingsAndQuestions, isDateLine, MARKER, piecesOf, ROW, STOP_END, subItemsEnd, withoutEmptied, type Piece } from "./pieces";
+import { cutPiece, cutsCleanly, HEADING, headingsAndQuestions, isDateLine, MARKER, piecesOf, ROW, STOP_END, subItemsEnd, withoutEmptied, withoutLinks, type Piece } from "./pieces";
 import { filled, tokensIn, type OwnStated, type WriterFigure } from "./render";
 import { figureNumber, hasOwnDataNote, namesMonth, periodWords } from "./words";
 
@@ -41,12 +41,20 @@ export function placeOf(body: string, text: string): number | null {
   return starts && ends ? at : null;
 }
 
+const digits = (said: string) => said.replace(/\P{Nd}/gu, "");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** What stands between a number's digits in one language or another. */
 const JOINS = ".,'’\u00a0\u202f";
+/** A number however its thousands are set apart, as code writes it or as a person may type it: "1,502", "1502", "1 502". Dates are only themselves. */
+const anyGrouping = (said: string): string => {
+  const [, sign, whole, end] = /^(%\s?)?([\p{Nd}.,'’\s]+?)(\s?%)?$/u.exec(said) ?? [];
+  if (!whole) return escape(said);
+  const grouped = digits(whole).replace(/\p{Nd}(?=(?:\p{Nd}{3})+$)/gu, `$&[${JOINS} ]?`);
+  return `${sign ? "%\\s?" : ""}(?:${escape(whole)}|${grouped})${end ? "\\s?%" : ""}`;
+};
 /** The number on its own: not part of a longer one or of a word, not money, and not a share when it's a count. Japanese puts a number right after a word. */
 export const numberIn = (said: string) =>
-  new RegExp(`(?<![\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]|\\p{N}[${JOINS}]|\\p{Sc}\\s?)${escape(said)}(?!\\p{N}|[${JOINS}]\\p{N}|\\s?[%\\p{Sc}])`, "gu");
+  new RegExp(`(?<![\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]|\\p{N}[${JOINS}]|\\p{Sc}\\s?)${anyGrouping(said)}(?!\\p{N}|[${JOINS}]\\p{N}|\\s?[%\\p{Sc}])`, "gu");
 /** What no reader takes for a number: an address, or a date written in digits. */
 const UNREAD = /\]\([^)\s]*(?:\s+"[^"]*")?\)|https?:\/\/[^\s)<>]+|\b\d{4}-\d{2}-\d{2}\b/g;
 const read = (text: string) => text.replace(UNREAD, (m) => " ".repeat(m.length));
@@ -67,7 +75,6 @@ const sameWords = (l: Line, text: string, share = SAME): boolean => {
   const has = grams(text);
   return own.filter((g) => has.has(g)).length >= own.length * share;
 };
-const digits = (said: string) => said.replace(/\P{Nd}/gu, "");
 /** How much of a line's words must stand beside its own number in a text for the number to be the figure's. A sentence that links to its source is likelier to give that one's. */
 const wordsWanted = (said: string, text: string): number =>
   digits(said).length > 3 && !/%/.test(said) ? 0 : (/%/.test(said) || digits(said).length === 3) && !/\]\(https?:/.test(text) ? SAME_SUBJECT : SAME;
@@ -88,6 +95,15 @@ function aboutIn(text: string, said: string) {
   const round = [1, 2].map((kept) => 10 ** Math.max(0, String(own).length - kept));
   return numbersIn(text).find(({ means }) => means.some((n) => Math.abs(n - own) <= own * 0.1 || round.some((r) => n === Math.floor(own / r) * r || n === Math.ceil(own / r) * r)));
 }
+/** The first number of a text that is this one rounded and nothing else: 1,500 or 1,600 near 1,560, never 1,520. A slip of the keys is not a rounding. */
+function roundedIn(text: string, said: string) {
+  const own = Number(digits(said));
+  const near = [[1, 0.1], [2, 0.05]].flatMap(([kept, off]) => {
+    const r = 10 ** Math.max(0, String(own).length - kept!);
+    return [Math.floor(own / r) * r, Math.ceil(own / r) * r].filter((n) => r > 1 && Math.abs(n - own) <= own * off!);
+  });
+  return numbersIn(text).find(({ means }) => means.some((n) => near.includes(n)));
+}
 
 /** The article's pieces that aren't one of its lines as code wrote it. */
 function piecesBeside(body: string, language: string, stated: OwnStated): string[] {
@@ -98,15 +114,15 @@ function piecesBeside(body: string, language: string, stated: OwnStated): string
 }
 
 /**
- * Finds the pieces of an article that are one of its lines, changed by a person since, and still say
+ * Finds the pieces of an article, `theirs`, that are one of its lines, changed by a person since, and still say
  * one of these figures: its own number, or most of the line's words with a number close to it
  * ("over 1,400") or with a note that says it is the brand's own data ("nearly fifteen hundred"). Another
  * number in the sentence is not the figure's.
  */
-function editedIn(body: string, language: string, stated: OwnStated) {
-  let pieces: string[] | null = null;
+function editedIn(theirs: () => readonly string[], stated: OwnStated) {
+  let pieces: readonly string[] | null = null;
   return (l: Line, refs?: readonly string[]): boolean => {
-    pieces ??= piecesBeside(body, language, stated);
+    pieces ??= theirs();
     const words = grams(plain(l)).size > 0;
     return stated.figures
       .filter((f) => (!refs || refs.includes(f.ref)) && statesNumber(l, [f.ref]))
@@ -193,7 +209,7 @@ export function respelled(body: string, stated: OwnStated, language: string): Ow
  */
 export function stillStated(markdown: string, stated: OwnStated | null | undefined, language: string): OwnStated | null {
   if (!stated) return null;
-  const edited = editedIn(markdown, language, stated);
+  const edited = editedIn(() => piecesBeside(markdown, language, stated), stated);
   const figures = stated.figures.filter((f) => stated.lines.some((l) => statesNumber(l, [f.ref]) && (markdown.includes(l.text) || edited(l, [f.ref]))));
   if (!figures.length) return null;
   const lines = stated.lines.filter((l) => markdown.includes(l.text) || edited(l, figures.map((f) => f.ref)));
@@ -209,34 +225,63 @@ const escaped = (l: Line, words: (t: ReturnType<typeof tokensIn>[number]) => str
   return all.map((t, i) => escape(l.source.slice(i ? all[i - 1]!.at + all[i - 1]!.length : 0, t.at)) + words(t)).join("") + escape(l.source.slice(all.length ? all.at(-1)!.at + all.at(-1)!.length : 0));
 };
 
+/** What code would write for a line, with these numbers and dates in it. One nobody gave can be anything. */
+const asWritten = (l: Line, of: (ref: string) => { said: string; dates: string } | undefined): RegExp => {
+  const say = (words: string | undefined) => (words === undefined ? ".*?" : escape(words));
+  return new RegExp(`^${escaped(l, (t) => (t.says === "" ? say(of(t.refs[0]!)?.said) : t.says === "period" ? say(of(t.refs[0]!)?.dates) : " \\([^()]*\\)"))}$`, "su");
+};
+
+/** How like a line a text is, with this figure moved to this month: 1 and over when it is word for word what code would write. */
+function likeness(l: Line, text: string, ref: string, now: { said: string; dates: string }): number {
+  const [own, has] = [grams(plain(l)), grams(text)];
+  const both = [...own].filter((g) => has.has(g)).length;
+  return both / (own.size + has.size - both || 1) + (asWritten(l, (r) => (r === ref ? now : undefined)).test(text) ? 1 : 0);
+}
+
 /**
  * The record once a person has moved a figure to another of its months themselves, as a review asks
  * them to when code can't: `months` holds each figure's other months, newest first. The sentence they
  * wrote is the record's from then on, so no review asks for it again and a check knows its number.
- * One that still gives the old number or the old dates isn't done. A number they rounded counts beside
- * the new month's own dates.
+ * The new number beside its own dates or its note is the figure in whatever words, and one rounded
+ * counts beside the new dates. Each line is one sentence of theirs, the likest. One that still gives
+ * the old number or the old dates isn't done.
  */
 export function movedByHand(body: string, stated: OwnStated, language: string, months: ReadonlyMap<string, readonly WriterFigure[]>): OwnStated {
   const theirs = piecesBeside(body, language, stated);
-  const edited = editedIn(body, language, stated);
+  const digitsOf = theirs.map(digits);
   const states = (m: WriterFigure) => ({ id: m.id, said: figureNumber(m, language), dates: periodWords(m.period, language) });
   const moved = new Map<string, OwnStated["figures"][number]>();
-  const written = new Map<Line, string>();
+  /** Which of their sentences each line is now. */
+  const written = new Map<Line, number>();
   for (const f of stated.figures) {
     const lines = stated.lines.filter((l) => statesNumber(l, [f.ref]));
     if (lines.some((l) => body.includes(l.text))) continue;
     for (const m of (months.get(f.id) ?? []).map(states)) {
-      const done = (l: Line) =>
-        theirs.find((t) => {
-          // The sentence may state another figure that keeps those dates.
-          const kept = m.dates === f.dates || stated.figures.some((o) => o !== f && o.dates === f.dates && !moved.has(o.ref) && statesNumber(l, [o.ref]) && says(t, o.said));
-          const rounded = m.dates !== f.dates && t.includes(m.dates) && !!aboutIn(t, m.said);
-          return (says(t, m.said) || rounded) && sameWords(l, t) && (m.said === f.said ? t.includes(m.dates) : !says(t, f.said)) && (kept || !t.includes(f.dates));
-        });
-      const found = lines.map((l) => [l, done(l)] as const);
-      if (!found.some(([, t]) => t) || found.some(([l, t]) => !t && edited(l, [f.ref]))) continue;
+      // The few that could be its lines now: a long article is read against a year of months.
+      const near = theirs.flatMap((t, i) => (digitsOf[i]!.includes(digits(m.said)) || t.includes(m.dates) ? [i] : []));
+      if (!near.length) continue;
+      const done = (l: Line, t: string): boolean => {
+        // The sentence may state another figure that keeps those dates.
+        const kept = m.dates === f.dates || stated.figures.some((o) => o !== f && o.dates === f.dates && !moved.has(o.ref) && statesNumber(l, [o.ref]) && says(t, o.said));
+        const theirDates = t.includes(m.dates);
+        // A source's number may stand beside its dates too, so a sentence that links to one is known by its words.
+        const named = (theirDates || hasOwnDataNote(t)) && !/\]\(https?:/.test(t) && sameWords(l, t, digits(m.said).length > 2 || /%/.test(m.said) ? 0 : SAME_SUBJECT);
+        const gives = says(t, m.said) ? named || sameWords(l, t) : m.dates !== f.dates && theirDates && sameWords(l, t) && !!roundedIn(t, m.said);
+        return gives && (m.said === f.said ? theirDates : !says(t, f.said)) && (kept || !t.includes(f.dates));
+      };
+      const found = new Map<Line, number>();
+      const taken = new Set(written.values());
+      const free = (l: Line, i: number) => (written.has(l) ? written.get(l) === i : !taken.has(i));
+      const pairs = lines.flatMap((l) => near.filter((i) => free(l, i) && done(l, theirs[i]!)).map((i) => ({ l, i, like: likeness(l, theirs[i]!, f.ref, m) })));
+      for (const { l, i } of pairs.sort((a, b) => b.like - a.like)) {
+        if (found.has(l) || !free(l, i)) continue;
+        found.set(l, i);
+        taken.add(i);
+      }
+      const edited = editedIn(() => theirs.filter((_, i) => !taken.has(i)), stated);
+      if (!found.size || lines.some((l) => !found.has(l) && edited(l, [f.ref]))) continue;
       moved.set(f.ref, { ...m, ref: f.ref });
-      for (const [l, t] of found) if (t) written.set(l, t);
+      for (const [l, i] of found) written.set(l, i);
       break;
     }
   }
@@ -244,13 +289,13 @@ export function movedByHand(body: string, stated: OwnStated, language: string, m
   const figures = stated.figures.map((f) => moved.get(f.ref) ?? f);
   const byRef = new Map(figures.map((f) => [f.ref, f]));
   const lines = stated.lines.flatMap((l): Line[] => {
-    const text = written.get(l);
+    const text = theirs[written.get(l) ?? -1];
     // Its dates, in a line nobody changed, are only words now.
-    if (!text) return without([l], stated.figures.filter((f) => moved.has(f.ref)));
+    if (text === undefined) return without([l], stated.figures.filter((f) => moved.has(f.ref)));
     // Word for word what code would write: code can change it again. Else only its numbers are known.
-    const same = new RegExp(`^${escaped(l, (t) => (t.says === "" ? escape(byRef.get(t.refs[0]!)?.said ?? "") : t.says === "period" ? escape(byRef.get(t.refs[0]!)?.dates ?? "") : " \\([^()]*\\)"))}$`, "u").test(text);
+    const same = asWritten(l, (ref) => byRef.get(ref)).test(text);
     const put = (t: string, f: OwnStated["figures"][number]) => {
-      const about = says(t, f.said) ? undefined : aboutIn(t, f.said);
+      const about = says(t, f.said) ? undefined : roundedIn(t, f.said);
       if (about) return `${t.slice(0, about.at)}{{${f.ref}}}${t.slice(about.at + about.said.length)}`;
       return t.replace(new RegExp(`(${UNREAD.source})|${numberIn(f.said).source}`, "gu"), (all: string, skip?: string) => (skip ? all : `{{${f.ref}}}`));
     };
@@ -357,7 +402,7 @@ export function figureSwaps(body: string, ask: ChangeAsk): FigureChange | null {
     return o.ref !== ref && was && a && b && dates(was) === dates(changed.get(ref)!.old) && dates(a) !== dates(b) && saidTogether(body, stated, ref, o.ref);
   };
   if (first.to && [...changed.keys()].some((ref) => stated.figures.some((o) => parted(ref, o)))) return null;
-  const edited = editedIn(body, language, stated);
+  const edited = editedIn(() => piecesBeside(body, language, stated), stated);
   const swaps: (Swap & { refs: string[] })[] = [];
 
   for (const l of stated.lines) {
@@ -375,12 +420,12 @@ export function figureSwaps(body: string, ask: ChangeAsk): FigureChange | null {
     }
     if (!first.to) {
       const p = pieceAt(body, at, l.text, language);
-      if (!all.some((t) => t.says === "") || refs.length > 1 || p.kind === "bare" || subItemsEnd(body, p.line) !== p.line.to || !cutsCleanly(body, p)) return null;
+      if (!all.some((t) => t.says === "") || refs.length > 1 || piecesOf(l.source, language).some((x) => x.unsure) || p.kind === "bare" || subItemsEnd(body, p.line) !== p.line.to || !cutsCleanly(body, p)) return null;
       swaps.push({ old: l.text, new: "", refs: mine });
       continue;
     }
     // A number a person rounded ("over 1,900") is theirs to say again.
-    if (mine.some((r) => statesNumber(l, [r]) && !l.text.includes(byRef.get(r)!.said))) return null;
+    if (mine.some((r) => statesNumber(l, [r]) && !l.text.includes(byRef.get(r)!.said) && !says(l.text, byRef.get(r)!.said))) return null;
     // The line is written whole, so every other figure in it must still be as it was.
     const said = refs.map((r) => ({ was: byRef.get(r), before: records.get(byRef.get(r)?.id ?? ""), after: figures.find((f) => f.ref === r), changes: changed.has(r) }));
     if (said.some((s) => !s.was || !s.before || !s.after || (!s.changes && figureNumber(s.before, language) !== s.was.said))) return null;
@@ -418,6 +463,9 @@ function besideCut(body: string, cuts: readonly Swap[], language: string): Map<s
   );
 }
 
+/** A link that cites a source, "[NHS Digital, November 2026](…)": its date is the source's own. */
+const CITED = /\[[^\]\n]*,\s[^\],\n]{0,20}(?:19|20)\d{2}\]\([^()\s]*\)/g;
+
 /** Whether a text names a month of the period in digits: "11/2026", "30.11.2026", "2026-11-30". */
 function namesInDigits(text: string, period: WriterFigure["period"]): boolean {
   return [period.from, period.to].some((day) => {
@@ -436,7 +484,7 @@ function namesOldMonth(after: string, o: { stated: OwnStated; swaps: readonly Sw
   const put = new Map(o.swaps.map((s) => [s.old, s.new]));
   // A line code wrote says each figure's own dates: only the words round them are read, and never when the article was updated.
   const own = (text: string) =>
-    o.stated.lines.reduce((t, l) => t.replaceAll(put.get(l.text) ?? l.text, () => plain(l)), text).split("\n").filter((l) => !isDateLine(l)).join("\n");
+    o.stated.lines.reduce((t, l) => t.replaceAll(put.get(l.text) ?? l.text, () => plain(l)), text).replace(CITED, " ").split("\n").filter((l) => !isDateLine(l)).join("\n");
   const names = (text: string) => namesMonth(text, o.language, o.old.period) || namesInDigits(text, o.old.period);
   const blocks = after.split(/\n[ \t]*\n/);
   const title = after.split("\n").find((l) => HEADING.test(l)) ?? "";
@@ -449,7 +497,8 @@ function namesOldMonth(after: string, o: { stated: OwnStated; swaps: readonly Sw
     }
     if (!o.round.some((s) => s.new && b.includes(s.new))) return false;
     const text = own(b);
-    return years.some((y) => numberIn(y).test(read(text))) || [text, ...[blocks[i - 1] ?? "", blocks[i + 1] ?? "", title, ...over].map(own)].some(names);
+    // A year in a link's words is part of a source's or a page's name.
+    return years.some((y) => numberIn(y).test(read(withoutLinks(text)))) || [text, ...[blocks[i - 1] ?? "", blocks[i + 1] ?? "", title, ...over].map(own)].some(names);
   });
 }
 

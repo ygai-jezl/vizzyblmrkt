@@ -20,6 +20,8 @@ export interface Piece extends Span {
   line: Span;
   /** A row's cells. */
   cells?: Span[];
+  /** A sentence with a stop in it that may have ended one: "in the U.S. Midwest". */
+  unsure?: true;
 }
 
 const FENCE = /^\s*(?:```|~~~)/;
@@ -35,15 +37,50 @@ export const STOP_END = /[.!?。！？…:;।॥؟۔]+(?:["”’»)\]*_]|\[\^?
 /** The line that says when the article was last updated, in any language with words of ours. */
 export const isDateLine = (line: string): boolean => /^\W*last\s+updated\b/i.test(line) || OTHER_DATE_LINE.test(line);
 
-/** A full stop that ends a title or a short form, not a sentence: "approx. 140", "z. B. 140", "Nov. 3". */
-const SHORT_FORM =
-  /(?:^|[\s(])(?:Dr|Mr|Mrs|Ms|M|Mme|Sr|Sra|Sig|sig|Prof|St|vs|Inc|Ltd|Co|[Aa]pprox|[Aa]prox|e\.g|i\.e|cf|c|ca|Ca|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|pp?|[Mm]ax|[Mm]in|[Mm]ind|Nr|nr|np|lt|[Ii]nkl|[Ee]vtl|bijv|[Nn]úm|bzw|z|z\.\s?B|p\.\s?ex|p\.\s?ej|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.\s*$/;
+/** A full stop that ends a title or a short form, not a sentence: "approx. 140", "z. B. 140", "Nov. 3", "ul. Długiej". */
+const SHORT_FORM = new RegExp(
+  `(?:^|[\\s(])(?:${[
+    "Dr|Dra|Mr|Mrs|Ms|M|MM|Mme|Mlle|Sr|Sra|Srta|Sig|sig|Dott|dott|Prof|St|Ste|Hr|Fr|dhr|mevr|vs|e\\.g|i\\.e|cf|c|ca|Ca|pp?|lt",
+    "[Aa]pprox|[Aa]prox|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|[Mm]ax|[Mm]in|[Mm]ind|[Ii]ncl|[Ee]xcl|[Ii]nkl|[Ee]xkl|[Ee]kskl|[Nn]úm|pág|págs|pag|Avda|Nr|nr|al|resp",
+    "[Ee]vtl|[Vv]gl|[Gg]gf|einschl|zzgl|sog|insb|insbes|bzw|z|z\\.\\s?[BT]|d\\.\\s?h|[uv]\\.\\s?a|i\\.\\s?d\\.\\s?R|Std|Tel|Str",
+    "p\\.\\s?ex|p\\.\\s?ej|ad\\s?es|bijv|zgn|o\\.a|m\\.n|[dt]\\.w\\.z|i\\.v\\.m|m\\.b\\.t|bl\\.a|f\\.eks|t\\.ex|dvs|np|tj|tzn|tzw|godz|ul|św|např|tzv|örn|Cad|Sok|Mah|ул|напр|см|т\\.\\s?[ек]",
+    "Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec",
+  ].join("|")})\\.\\s*$`,
+);
+/**
+ * A stop that may end a sentence or not, and only what follows says which: "in the U.S. Midwest" and
+ * "in the U.S. Few called.", "J. Smith", "Acme Inc.", "8 a.m.", "de EE. UU.", "w 2026 r.".
+ */
+const MAYBE_STOP = /(?:(?<![\p{L}\p{M}\p{N}'’])(?:\p{L}|(\p{Lu})\1\.\s?(\p{Lu})\2|Inc|Ltd|Co|Corp|Bros|Jr|im|им|ok))\.\s*$/u;
+/** A sentence that ends with a short form, whose stop belongs to it: "in the U.S.", "Acme Inc.", "etc." */
+export const ENDS_SHORT = /(?:(?<![\p{L}\p{M}\p{N}'’])(?:(?:\p{L}\.\s?)+\p{L}|(\p{Lu})\1\.\s?(\p{Lu})\2|Inc|Ltd|Co|Corp|Bros|Jr|etc|usw|osv|atd|itd))\.$/u;
+/** "EE. UU.": the first half never ends one. */
+const DOUBLED = /(?<![\p{L}\p{M}])(\p{Lu})\1\.\s*$/u;
+/** "in der 1. Woche": the stop makes the number an ordinal, in the languages that write one so. After an article or "am" it is nothing else. */
+const ORDINALS = /^(?:de|tr|da|nb|nn|no|fi|et|lv|cs|sk|sl|hr|sr|bs|pl|hu|is)\b/;
+const ORDINAL = /(?:^|[\s(])\d{1,2}\.\s*$/;
+const SURE_ORDINAL = /(?:^|[\s(])(?:der|die|das|de[mns]|am|im|zu[mr]|vom|beim|ab|bis|seit|jede[mnrs]?|(?:ihr|sein|unser|mein|ein)(?:e[mnrs]?)?)\s+\d{1,2}\.\s*$/i;
+/** What a sentence after such a stop starts with, in the languages most articles are in. Any other word runs on from it. */
+const STARTERS = new Set(
+  [
+    "The A An This That These Those It Its He She They We You I In On At By For From With Of To As And But Or So If When While Where What Why How Who Which Most Many Some Few All Each Every Both One Two Three No Not Only Our Your Their His Her My There Here Then Now Yet Still Even Also After Before Since Until During Because Although Though However Once Over Under Another Others Other Nobody Nothing Everyone Such More Less Half Today Almost Nearly About",
+    "El La Los Las Un Una Unos Unas Lo En De Del Al Por Para Con Sin Es Son Y O Pero Si Cuando Como Cada Muchos Muchas Pocos Pocas Algunos Algunas Casi Más Todos Todas Este Esta Estos Estas Esto Eso Su Sus Hay Ya También Según Tras Después Antes Entre Otros Otras Solo Sólo Así Además",
+    "Le Les Une Des Du Dans Sur Sous Pour Par Avec Sans Et Ou Mais Quand Comme Chaque Beaucoup Peu Certains Certaines Tous Toutes Tout Ce Cet Cette Ces Cela Il Elle Ils Elles On Nous Vous Je Son Sa Ses Leur Leurs Notre Nos Votre Vos Selon Après Avant Depuis Plus Moins Aucun Aucune Presque Ainsi Puis",
+    "Der Die Das Den Dem Ein Eine Einen Einem Einer Im Am Auf Aus Bei Beim Mit Nach Von Vom Vor Zu Zum Zur Für Über Unter Und Oder Aber Wenn Als Wie Was Wer Wo Warum Viele Wenige Einige Manche Alle Jede Jeder Jedes Diese Dieser Dieses Es Er Sie Wir Ihr Ich Man Ihre Unsere Kein Keine Nicht Nur Auch Noch Schon Da Dann Dort Hier Heute Fast Seit Während Weil Mehr Weniger Andere",
+    "Gli Uno Di Nel Nella Su Per Tra Fra E Ma Se Quando Come Ogni Molti Molte Pochi Poche Alcuni Alcune Tutti Tutte Questo Questa Questi Queste Non Anche Secondo Dopo Prima Quasi Più È",
+    "Os As Um Uma Em Na Nas Do Dos Das Com Sem Mas Muitos Muitas Poucos Poucas Alguns Algumas Isso Isto Não Já Também Segundo Após Quase Mais É",
+    "Het Een Op Aan Met Van Voor Door Uit Onder Maar Wanneer Hoe Wat Wie Waar Waarom Veel Weinig Sommige Elke Elk Deze Dit Dat Er Hij Zij Ze Wij Jij Ik Hun Onze Geen Niet Alleen Ook Nog Dan Daar Toch Bijna Meer Minder Volgens",
+  ].flatMap((words) => words.split(" ")),
+);
+const startsAnother = (next: string) => STARTERS.has(/^[*_"“«‹„]*(\p{L}+)/u.exec(next.trimStart())?.[1] ?? "");
 /** What opens before a sentence's first number: bold, a quote, a bracket, a money sign, or Turkish's percent. */
 const OPENS = "[*_\"“«‹(%\\p{Sc}]{0,4}";
 const STARTS_WITH_NUMBER = new RegExp(`^${OPENS}[\\d{]`, "u");
 const NUMBER_AFTER_STOP = new RegExp(`([.!?…]["”’»)\\]*_]*\\s+${OPENS})(\\p{Nd})`, "gu");
-/** Short forms only with a number after them: "in the U.S. 140 clinics", "stand No. 5". "No." alone is an answer. */
-const BEFORE_NUMBER = /(?:\b(?:U\.S|U\.S\.A|U\.K|E\.U)|\p{L}\s+[Nn]o)\.\s*$/u;
+/** A short form only with a number after it: "stand No. 5". "No." alone is an answer. */
+const NUMBERED = /\p{L}\s+[Nn]o\.\s*$/u;
+/** A letter alone before a stop: a number after it starts a sentence, unlike one after "in the U.S.". */
+const LETTER = /(?:^|[^.\p{L}\p{M}])\p{L}\.\s*$/u;
 /** "am 3. November": the stop after a day belongs to the date, in the languages that write one there. */
 const DAY = /(?:^|\s)\d{1,2}\.\s*$/;
 
@@ -84,28 +121,43 @@ export function piecesOf(text: string, language: string): Piece[] {
     const s = text.slice(from, to);
     return s.trim() ? { from: from + s.length - s.trimStart().length, to: from + s.trimEnd().length } : null;
   };
-  const add = (kind: Piece["kind"], from: number, to: number, line: Span, cells?: Span[]) => {
+  const add = (kind: Piece["kind"], from: number, to: number, line: Span, more: Pick<Piece, "cells" | "unsure"> = {}) => {
     const at = trimmed(from, to);
-    if (at) out.push({ ...at, kind, line, ...(cells ? { cells } : {}) });
+    if (at) out.push({ ...at, kind, line, ...more });
+  };
+  /** Whether a sentence runs on past the stop `said` ends with into `next`, and whether that is only likely. */
+  const runsOn = (said: string, next: string, number: boolean): "yes" | "maybe" | null => {
+    if (SHORT_FORM.test(said) || (number && NUMBERED.test(said)) || (DAY.test(said) && dayMonths(lang).some((m) => next.startsWith(m)))) return "yes";
+    if (DOUBLED.test(said) && /^(\p{Lu})\1\./u.test(next)) return "yes";
+    if (MAYBE_STOP.test(said)) {
+      // A bracket after it is part of the same sentence: the note code adds.
+      if (next.startsWith("(")) return "yes";
+      return startsAnother(next) || (number && LETTER.test(said)) ? null : "maybe";
+    }
+    if (number || !ORDINALS.test(lang) || !ORDINAL.test(said) || startsAnother(next)) return null;
+    return lang.startsWith("de") && SURE_ORDINAL.test(said) ? "yes" : "maybe";
   };
   const sentences = (from: number, to: number) => {
     const start = from + (MARKER.exec(text.slice(from, to))?.[0].length ?? 0);
     const parts = [...segmenter.segment(masked(text.slice(start, to)))];
     let open = start;
     let said = "";
+    let unsure = false;
     parts.forEach((p, i) => {
       said += p.segment;
       const next = parts[i + 1];
       if (next) {
-        const number = STARTS_WITH_NUMBER.test(text.slice(start + next.index).trimStart());
-        if (SHORT_FORM.test(said) || (number && BEFORE_NUMBER.test(said)) || (DAY.test(said) && dayMonths(lang).some((m) => next.segment.startsWith(m)))) return;
+        const on = runsOn(said, next.segment, STARTS_WITH_NUMBER.test(text.slice(start + next.index).trimStart()));
+        unsure ||= on === "maybe";
+        if (on) return;
       }
       const stop = start + p.index + p.segment.length;
       // Bold or a quote that closes right after the stop belongs to the sentence it closes.
       const end = Math.max(open, stop + (/^["”’»)\]*_]+(?=\s|$)/.exec(text.slice(stop, to))?.[0].length ?? 0));
-      add("sentence", open, end, { from, to });
+      add("sentence", open, end, { from, to }, unsure ? { unsure } : {});
       open = end;
       said = "";
+      unsure = false;
     });
   };
   const row = (from: number, to: number) => {
@@ -117,7 +169,7 @@ export function piecesOf(text: string, language: string): Piece[] {
       if (cell) cells.push(cell);
       start = m.index + 1;
     }
-    add("row", from, to, { from, to }, cells);
+    add("row", from, to, { from, to }, { cells });
   };
 
   const lines = text.split("\n");
@@ -182,14 +234,20 @@ export function subItemsEnd(text: string, line: Span): number {
   return end;
 }
 
+/** The bold label words start with: "**Answer:** ", "**Speed**: ". */
+const LABEL = /^\*\*[^*{}\n]{1,40}(?:[:：]\*\*|\*\*[:：])\s*/;
+
 /**
  * The text without one piece. A row goes whole, a list item left with nothing takes what is beneath
- * it, and bold that ran past the sentence still opens or closes.
+ * it, a label stays while it has other words after it, and bold that ran past the sentence still
+ * opens or closes.
  */
 export function cutPiece(text: string, p: Piece): string {
   if (p.kind === "row") return removeFrom(text, p.line.from, p.line.to - p.line.from);
   const first = !text.slice(p.line.from, p.from).replace(MARKER, "").trim();
   const last = !text.slice(p.to, p.line.to).trim();
+  const label = first && !last ? LABEL.exec(text.slice(p.from, p.to))?.[0].length : 0;
+  if (label) return cutPiece(text, { ...p, from: p.from + label });
   if (first && last) return removeFrom(text, p.from, subItemsEnd(text, p.line) - p.from);
   const before = text.slice(0, p.from);
   const after = text.slice(p.to);
@@ -210,7 +268,8 @@ const MAX_CUT = 400;
 /**
  * Whether what is left reads once this piece is out. False sends it to a person: it leads into what
  * follows or follows a lead, it answers a question, in its paragraph or right above it, that others
- * stand after, a mark opens in it and closes outside, it runs on into the next quoted line, only its label or its footnote would stay, or it may not be the whole sentence.
+ * stand after, a mark opens in it and closes outside, it runs on into the next quoted line, only its
+ * label or its footnote would stay, or it may not be one whole sentence.
  */
 export function cutsCleanly(text: string, p: Piece): boolean {
   if (p.kind === "row") return true;
@@ -222,11 +281,12 @@ export function cutsCleanly(text: string, p: Piece): boolean {
   if (pairs.some(([a, b]) => times(a) !== times(b)) || times(/"/g) % 2 || times(/(?<!\*)\*(?!\*)/g) % 2 || times(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu) % 2) return false;
   const before = text.slice(p.line.from, p.from).replace(MARKER, "").trim();
   const last = !text.slice(p.to, p.line.to).trim();
-  if (MAYBE_SHORT.test(unmarked(before)) || (!last && asks(before)) || (last && (/^\*\*[^*]+\*\*[:.]?$/.test(before) || /[:：]$/.test(unmarked(before))))) return false;
+  if (MAYBE_SHORT.test(unmarked(before)) || (!last && (asks(before) || MAYBE_SHORT.test(unmarked(said)))) || (last && (/^\*\*[^*]+\*\*[:.]?$/.test(before) || /[:：]$/.test(unmarked(before))))) return false;
   const next = text.slice(p.line.to + 1).split("\n", 1)[0]!;
-  const above = text.slice(0, p.line.from).trimEnd().split("\n").at(-1)!;
+  const over = text.slice(0, p.line.from).split("\n").filter((l) => l.trim() && !BOX_GAP.test(l));
+  const above = over.at(-1) ?? "";
   // The first words under "How many clinics book online?" are its answer: the ones after them would be taken for it.
-  if (!before && !LIST_ITEM.test(line) && asks(above)) return false;
+  if (!before && !LIST_ITEM.test(line) && asks((/^\s*>/.test(line) ? over.findLast((l) => !BOX_LABEL.test(l)) : above) ?? "")) return false;
   if (/^\s*>/.test(line)) {
     // An item of a list starts words of its own.
     const runsOn = (a: string, b: string) => !LIST_ITEM.test(b) && /^\s*>\s*[^\s>]/.test(a) && /^\s*>\s*[^\s>]/.test(b) && !STOP_END.test(a.trim());
@@ -241,8 +301,9 @@ const unmarked = (line: string) => line.trim().replace(/[*_"”’»]+$/, "");
 const asks = (line: string) => /[?？؟]$/.test(unmarked(line));
 const LIST_ITEM = /^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)])\s/;
 const inBox = (line: string) => /^\s*>/.test(line);
-/** A line of a box with nothing on it. */
+/** A line of a box with nothing on it, and one with only its label. */
 const BOX_GAP = /^\s*(?:>\s*)+$/;
+const BOX_LABEL = /^\s*(?:>\s*)+\*\*[^*]+\*\*:?\s*$/;
 /** How far in a line's own words start, its box aside. */
 const depth = (line: string) => /^\s*/.exec(line.replace(/^\s*(?:>\s?)+/, ""))![0].length;
 
@@ -257,7 +318,7 @@ function emptyLeads(all: readonly string[]): number[] {
     const next = at[i + 1] === undefined ? undefined : all[at[i + 1]!]!;
     if (level(l)) return !next || (level(next) > 0 && level(next) <= level(l));
     if (asks(l)) return !next || level(next) > 0 || (/^\s*\*\*/.test(next) && asks(next));
-    if (inBox(l) && /^\s*(?:>\s*)+\*\*[^*]+\*\*:?\s*$/.test(l)) return !next || !inBox(next);
+    if (BOX_LABEL.test(l)) return !next || !inBox(next);
     // A list item that leads into the ones beneath it, not the one after it.
     if (LIST_ITEM.test(l) && /[:：]$/.test(unmarked(l))) return !next || (LIST_ITEM.test(next) && depth(next) <= depth(l)) || !/^\s|^>/.test(next);
     return /[:：]$/.test(unmarked(l)) && (!next || !/^\s*(?:[-*+>|]|\d{1,3}[.)]\s|```|~~~|\*\*)/.test(next));

@@ -251,6 +251,16 @@ describe("a newer month", () => {
     expect(change("Мало кто звонит. {{F1}} клиник.", may, june, { language: "ru", figures: [may] }).got).not.toBeNull();
   });
 
+  it("isn't stopped by the date of a source cited beside it", () => {
+    const jan = approvedFigure({ id: "bfg_clinics_jan", value: 1560, period: { from: "2027-01-01", to: "2027-01-31" } });
+    const cited = (link: string) => change(`Most patients do now: 62% of them book online ${link}. In {{F1:period}}, {{F1}} clinics took a booking. Few called.`, clinics, jan).after;
+    for (const link of ["[NHS Digital, 2026](https://nhs.example/r)", "[NHS Digital, November 2026](https://nhs.example/r)", "[our 2026 report](https://a.example/r)"]) {
+      expect(cited(link)).toBe(`Most patients do now: 62% of them book online ${link}. In January 2027, 1,560 clinics took a booking (Acme's own data). Few called.`);
+    }
+    // Words of the article's own still are.
+    for (const link of ["in 2026", "([see November](https://a.example/r))"]) expect(cited(link)).toBeNull();
+  });
+
   it("is a person's to make when the year typed beside it is no longer its own", () => {
     const jan = approvedFigure({ id: "bfg_clinics_jan", value: 1600, period: { from: "2027-01-01", to: "2027-01-31" } });
     expect(change("In 2026, {{F1}} clinics took a booking.", clinics, jan).got).toBeNull();
@@ -369,6 +379,17 @@ describe("a withdrawn figure", () => {
     expect(after("> **Tip**\n\nMost do. {{F1}} clinics booked.")).toBe("> **Tip**\n\nMost do.");
   });
 
+  it("leaves a label with the words after it, and an answer to the question above its box to a person", () => {
+    const after = (md: string) => change(md, clinics, null).after;
+    expect(after("## Booking online\n\n> **Tip:** {{F1}} clinics took a booking. Put the form on your home page.")).toBe("## Booking online\n\n> **Tip:** Put the form on your home page.");
+    expect(after("- **Speed**: {{F1}} clinics took a booking. A form takes a minute.\n- **Cost**: It is free.")).toBe("- **Speed**: A form takes a minute.\n- **Cost**: It is free.");
+    expect(after("Most do.\n\n> **Tip:** {{F1}} clinics took a booking.\n\nNext.")).toBe("Most do.\n\nNext.");
+    for (const box of ["> **Answer:** {{F1}} clinics took a booking. Most of them used the form.", "> **Answer**\n>\n> {{F1}} clinics took a booking. Most of them used the form."]) {
+      expect(change(`## How many book online?\n\n${box}`, clinics, null).got).toBeNull();
+      expect(change(`## Booking online\n\n${box}`, clinics, null).after).toMatch(/^## Booking online\n\n> \*\*Answer:?\*\*[>\s]+Most of them used the form\.$/);
+    }
+  });
+
   it("leaves words that only have its dates", () => {
     const r = change("{{F1}} clinics took a booking. Few called.\n\nWe opened a second office in {{F1:period}}, and {{F2}} finished setup.", clinics, null);
     expect(r.after).toContain("We opened a second office in November 2026, and 38% finished setup");
@@ -404,6 +425,11 @@ describe("a withdrawn figure", () => {
     expect(by(`${"คลินิกส่วนใหญ่รับจองออนไลน์ ".repeat(18)}{{F1}} คลินิกรับจอง`, { language: "th" })).toBeNull();
     // A quote or a bracket that holds the whole sentence goes with it.
     expect(change("Most do. ({{F1}} clinics booked.) Few called.", clinics, null).after).toBe("Most do. Few called.");
+    // A stop in the middle that may have ended a sentence. One that never does is no reason to ask.
+    expect(by("Most do. {{F1}} clinics across the U.S. Midwest took a booking. Few called.")).toBeNull();
+    expect(by("Most do. {{F1}} clinics took a booking. Of those {{F1}}, most are in the U.S. Few called.")).toBeNull();
+    expect(change("Most do. {{F1}} clinics, incl. NHS ones, took a booking. Few called.", clinics, null).after).toBe("Most do. Few called.");
+    expect(change("Kurz. {{F1}} Praxen buchten in der 1. Woche. Wenige riefen an.", clinics, null, { language: "de" }).after).toBe("Kurz. Wenige riefen an.");
     // So does its label.
     expect(change("Most do.\n\n- **Bookings:** {{F1}} clinics took one.\n- Two", clinics, null).after).toBe("Most do.\n\n- Two");
   });
@@ -462,6 +488,33 @@ describe("a figure a person moved to another month themselves", () => {
     // The month after is theirs to say again: "over 1,612" would be wrong.
     const jan = approvedFigure({ id: "bfg_clinics_jan", value: 1612, period: { from: "2027-01-01", to: "2027-01-31" } });
     expect(figureSwaps(`${text} Few called.`, { brand: "Acme", language: "en", stated: r!, records: new Map(asWriterFigures([clinicsDec]).map((f) => [f.id, f])), changes: [{ from: "bfg_clinics_dec", to: asWriterFigures([jan])[0]! }] })).toBeNull();
+  });
+
+  it("takes no slip of the keys for a rounded number", () => {
+    const from = (typed: string, now = clinicsDec) => move("In {{F1:period}}, {{F1}} clinics took a booking. Few called.", (b) => b.replace("1,437", typed).replace("November", "December"), [[clinics, [now]]])!.figures[0]!.id;
+    for (const typed of ["1,502", "1502", "1 502", "1.502", "about 1,500", "1.5k"]) expect([typed, from(typed)]).toEqual([typed, "bfg_clinics_dec"]);
+    for (const typed of ["1,520", "1,602", "1,402", "1,600", "2,000"]) expect([typed, from(typed)]).toEqual([typed, "bfg_clinics_nov"]);
+    expect(from("nearly 2,000", approvedFigure({ id: "bfg_clinics_dec", value: 1960, period: DEC }))).toBe("bfg_clinics_dec");
+  });
+
+  it("is known by its number beside its dates or its note, in whatever words", () => {
+    const of = (text: string, now = clinicsDec) => move("In {{F1:period}}, {{F1}} clinics took a booking. Few called.", (b) => b.replace(/^.*?\)\./, text), [[clinics, [now]]])?.figures.map((f) => f.id);
+    expect(of("In December 2026, 1,502 practices had an appointment made online.")).toEqual(["bfg_clinics_dec"]);
+    expect(of("Our app saw 1,502 of them move online (Acme's own data).")).toEqual(["bfg_clinics_dec"]);
+    // A source may give the same number for the same month, and 31 may be days.
+    expect(of("In December 2026, 1,502 trains ran late, says [the rail office](https://rail.example/late).")).toBeUndefined();
+    expect(of("In December 2026 we were open 31 days.", smallDec)).toBeUndefined();
+  });
+
+  it("keeps two lines that say it nearly alike apart", () => {
+    const md = "> **Key facts**\n> - {{F1}} clinics took a booking online in {{F1:period}}\n> - A form takes a minute\n\nMost book late. In {{F1:period}}, {{F1}} clinics took a booking online. Few called.";
+    const all = (b: string) => b.replaceAll("1,437", "1,502").replaceAll("November", "December");
+    expect(move(md, all)!.lines).toEqual([
+      { text: "1,502 clinics took a booking online in December 2026 (Acme's own data)", source: "{{F1}} clinics took a booking online in {{F1:period}}{{F1:note}}" },
+      { text: "In December 2026, 1,502 clinics took a booking online.", source: "In {{F1:period}}, {{F1}} clinics took a booking online." },
+    ]);
+    // With one of them put wrong, it isn't done.
+    expect(move(md, (b) => all(b).replace("In December 2026, 1,502", "In December 2026, 1,437"))!.figures[0]!.id).toBe("bfg_clinics_nov");
   });
 
   it("can be changed by code again when they wrote what code would have", () => {

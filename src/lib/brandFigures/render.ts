@@ -1,5 +1,5 @@
 import type { BlogArticleMeta } from "@/lib/types/contentPlan";
-import { cutPiece, isDateLine, masked, piecesOf, ROW, STOP_END, withoutEmptied, type Piece } from "./pieces";
+import { cutPiece, ENDS_SHORT, isDateLine, masked, piecesOf, ROW, STOP_END, withoutEmptied, type Piece } from "./pieces";
 import { exampleSentence, figureNumber, ownDataNotes, periodWords, type FigureFacts } from "./words";
 
 /**
@@ -110,10 +110,11 @@ export function sentencesWithoutReferences(text: string, language: string): stri
     .join(" ");
 }
 
-/** Where a note goes in a sentence or a cell: before the stop that ends it, outside any bold the stop is inside. */
-function noteAt(text: string, u: { from: number; to: number }): number {
+/** A note in its place in a sentence or a cell: before the stop that ends it, outside any bold the stop is inside. A short form keeps its own: "in the U.S. (…)." */
+function noteIn(text: string, u: { from: number; to: number }, note: string): { at: number; length: number; put: string } {
   const body = masked(text.slice(u.from, u.to));
-  return u.from + (STOP_END.exec(body)?.index ?? body.length);
+  if (ENDS_SHORT.test(body)) return { at: u.to, length: 0, put: `${note}.` };
+  return { at: u.from + (STOP_END.exec(body)?.index ?? body.length), length: 0, put: note };
 }
 
 const splice = (text: string, edits: { at: number; length: number; put: string }[]): string => {
@@ -187,7 +188,7 @@ function placed(markdown: string, own: OwnFigures): { source: string; used: Writ
         waiting.push(...fresh.filter((f) => !waiting.some((w) => w.figure === f)).map((figure) => ({ figure, heading: p })));
         continue;
       }
-      edits.push({ at: noteAt(text, u), length: 0, put: `{{${fresh.map((f) => f.ref).join(",")}:note}}` });
+      edits.push(noteIn(text, u, `{{${fresh.map((f) => f.ref).join(",")}:note}}`));
       for (const f of fresh) noted.add(f.ref);
     }
   }
@@ -195,7 +196,7 @@ function placed(markdown: string, own: OwnFigures): { source: string; used: Writ
   // Stated in a heading and nowhere else: the first full sentence beneath it says whose number it is.
   for (const { figure, heading } of waiting.filter((w) => !noted.has(w.figure.ref))) {
     const under = pieces.find((p) => p.from > heading.to && carriesNote(text, p)) ?? pieces.filter((p) => p.kind === "sentence").at(-1);
-    if (under) edits.push({ at: noteAt(text, under), length: 0, put: `{{${figure.ref}:heading}}` });
+    if (under) edits.push(noteIn(text, under, `{{${figure.ref}:heading}}`));
   }
   // Dates of a figure the article never states are only dates.
   const source = splice(text, edits).replace(TOKEN, (token, ref: string, says?: string) => (says === "period" && !used.some((f) => f.ref === ref) ? periodWords(byRef.get(ref)!.period, own.language) : token));

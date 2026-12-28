@@ -70,6 +70,38 @@ describe("the number and its note", () => {
     expect(render("{{F1}} Praxen, z. B. 9 in Bonn, hatten eine Buchung. Mehr nicht.", { language: "de" })).toMatch(/hatten eine Buchung \(.+\)\. Mehr nicht\.$/);
   });
 
+  it("tells a short form in a sentence from one that ends it", () => {
+    const note = "(Acme's own data, November 2026)";
+    for (const [says, next] of [
+      ["{{F1}} clinics across the U.S. Midwest took a booking", "Few called."],
+      ["{{F1}} U.K. NHS clinics took a booking", "In Leeds few did."],
+      ["{{F1}} clinics, incl. NHS ones, took a booking", "Few called."],
+      ["{{F1}} clinics had one by 8 a.m. Monday", "Few called."],
+      ["{{F1}} clinics booked, says J. Smith of Acme", "Few called."],
+      ["{{F1}} clinics booked with Bright Smiles Ltd. Leeds", "Few called."],
+    ] as const) expect(render(`Most do. ${says}. ${next}`)).toBe(`Most do. ${says.replace("{{F1}}", "140")} ${note}. ${next}`);
+    // One that ends the sentence keeps its own stop, and the note its place.
+    for (const says of ["{{F1}} clinics took a booking in the U.S.", "{{F1}} clinics booked with Bright Smiles Inc.", "{{F1}} clinics had one by 8 a.m.", "{{F1}} clinics, shops, etc."]) {
+      for (const rest of [" Few called.", ""]) expect(render(`Most do. ${says}${rest}`)).toBe(`Most do. ${says.replace("{{F1}}", "140")} ${note}.${rest}`);
+    }
+    expect(render("{{F1}} clinics went with plan B. Few called.")).toBe(`140 clinics went with plan B ${note}. Few called.`);
+    for (const [language, says, next] of [
+      ["es", "{{F1}} clínicas de EE. UU. recibieron una reserva", "Pocas llamaron."],
+      ["de", "{{F1}} Praxen buchten in der 1. Woche", "Wenige riefen an."],
+      ["de", "{{F1}} Praxen, u. a. Zahnärzte, buchten", "Wenige riefen an."],
+      ["nl", "{{F1}} klinieken kregen een boeking, o.a. Tandartsen", "Weinig belden."],
+      ["pl", "{{F1}} klinik w ul. Długiej przyjęło rezerwację", "Mało kto dzwonił."],
+      ["tr", "{{F1}} klinik 2. Haftada randevu aldı", "Az kişi aradı."],
+      // A letter after a mark is the end of a word, not a word of its own.
+      ["ar", "تلقت {{F1}} عيادة حجزًا", "القليل اتصل."],
+    ] as const) {
+      const [before, after] = says.split("{{F1}}");
+      const got = render(`${says}. ${next}`, { language });
+      expect(got.startsWith(before!)).toBe(true);
+      expect(got.slice(got.indexOf(after!))).toMatch(new RegExp(`^${after!.replace(/\./g, "\\.")} \\([^()]+\\)\\. ${next.replace(/\./g, "\\.")}$`));
+    }
+  });
+
   it("reads a reference however the writer spaced or marked it", () => {
     expect(render("{{ f1 }} clinics and `{{F1}}` again.")).toBe("140 clinics and 140 again (Acme's own data, November 2026).");
     for (const dates of ["{{F1:period}}", "{{F1.period}}", "{{F1 period}}", "{{F1:dates}}", "{F1:month}", "{{ F01 : Period }}"]) {

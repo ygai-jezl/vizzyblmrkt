@@ -3,6 +3,8 @@ import { parseSituation } from "@/lib/brandMap/situations";
 import { listCompetitors } from "@/lib/competitors/store";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { brandCanUse } from "@/lib/plans/brandAccess";
+import { isBrandResultEnabled } from "@/lib/results/flags";
+import { goalBy } from "@/lib/results/goal";
 import { getTenantById, isRateLimited, type TenantContext } from "@/lib/tenant";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -256,6 +258,8 @@ export async function agentBrandStrategy(
   const accepted = s.isNotProposals.filter((x) => x.state === "accepted").map((x) => x.text);
   // How it went (STRATEGY_RESULTS_ENABLED): the latest month, and what can be measured now.
   const months = isStrategyResultsEnabled() ? await strategyMonthsView(ctx, { db: deps.db, now: () => now, catalog: deps.catalog }).catch(() => null) : null;
+  // How they'll know is the brand's one number, once it has picked one (BRAND_RESULT_ENABLED).
+  const goal = isBrandResultEnabled() ? goalBy(s.goal, await load(ctx.tenantId)) : s.goal;
   const body = {
     approved: { at: s.at },
     changedSinceApproved: Boolean(doc?.draft && !sameStrategy(doc.draft, s, isStrategyCompetitorsEnabled())),
@@ -278,7 +282,7 @@ export async function agentBrandStrategy(
       proof: c.proof ? { kind: c.proof.kind, url: c.proof.url } : null,
     })),
     whatYouAreNot: accepted,
-    goal: s.goal ? { text: s.goal.text, measure: s.goal.measure, setAt: s.goal.setAt || null } : null,
+    goal: goal ? { text: goal.text, measure: goal.measure, setAt: goal.setAt || null } : null,
     askGoal: !s.goal || daysSince(s.goal.setAt, now) > GOAL_ASK_DAYS,
     ...(checkOn ? { againstCompetitors: againstCompetitors(doc?.check ?? null, now.toISOString(), canWatch && canRead) } : {}),
     ...(months ? { howItWent: howItWent(months), measuring: measuring(months) } : {}),

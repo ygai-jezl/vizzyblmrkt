@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "@/lib/tenant";
+import { BOOKINGS, seedKiln } from "@/lib/results/testing/kiln";
+import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
-import type { TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { situationKey } from "@/lib/brandMap/keys";
 import { brandStrategyDocId, BRAND_STRATEGY_LIMITS, competitorsOf, emptyStrategy, groupsOf, StrategySchema, type StrategyClaim } from "@/lib/types/brandStrategy";
 import {
@@ -94,6 +96,32 @@ describe("the brand strategy's record", () => {
     vi.stubEnv("BRAND_STRATEGY_ENABLED", "true");
     vi.stubEnv("BRAND_MAP_ENABLED", "false");
     expect(await readBrandStrategy(A, { db })).toBeNull();
+  });
+
+  it("gives the brand's one number as how they'll know, once it has picked one, and what somebody typed until then", async () => {
+    const db = new FakeFirestore();
+    const pick = { ...BOOKINGS, at: "2026-11-25T09:00:00.000Z" };
+    seedKiln(db, {}, "ten_A");
+    seedKiln(db, { resultPick: pick }, "ten_B");
+    const made = await saveProposal(A, proposal(), { db, ...at(T0) });
+    await approveStrategy(A, { baseRev: made.ok ? made.value.rev : 0 }, { db, ...at(T0 + 1000) });
+    const goal = async (from = db as FirestoreLike) => (await readBrandStrategy(A, { db: from }))?.goal;
+    const typed = await goal();
+    expect(typed).toMatchObject({ text: "200 sign-ups from search by March", measure: "sign-ups" });
+    // Off, the pick changes nothing, and the brand's record isn't even read.
+    seedKiln(db, { resultPick: pick }, "ten_A");
+    const reads = db.collectionCalls("tenants");
+    expect(await goal()).toEqual(typed);
+    expect(db.collectionCalls("tenants")).toBe(reads);
+    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    expect(await goal()).toEqual({ ...typed, measure: "Workshop bookings", measureKey: null });
+    // What was typed stays on the record, for the switch to be turned off again.
+    expect((await readBrandStrategyDoc(A, { db }))?.approved?.goal).toEqual(typed);
+    // Another brand's pick is not this one's, and a record that can't be read leaves the goal as it was typed.
+    seedKiln(db, {}, "ten_A");
+    expect(await goal()).toEqual(typed);
+    seedKiln(db, { resultPick: pick }, "ten_A");
+    expect(await goal(failingDocReads(db, "tenants", ["ten_A"]))).toEqual(typed);
   });
 
   it("keeps the last 5 approved, newest first, and the draft as approved", async () => {

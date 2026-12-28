@@ -4,7 +4,7 @@ import type { WeekItem } from "./cameFrom";
 import type { WeekMissing } from "./count";
 import type { NextWeek } from "./view";
 import type { WentOutKind } from "./wentOut";
-import { RESULT_WORDS as W } from "./words";
+import { OUR_NAME, RESULT_WORDS as W } from "./words";
 
 /**
  * A week in words (BRAND_RESULT_ENABLED), for the card on Insights, for Home and for Vizzy. Pure:
@@ -47,6 +47,9 @@ export function changeInWords(change: number, currency?: string | null): string 
   if (change === 0) return "The same as the week before";
   return `${valueInWords(Math.abs(change), currency)} ${change > 0 ? "more" : currency ? "less" : "fewer"} than the week before`;
 }
+
+/** "Counted by YouGrow" or "From Stripe". */
+export const sourceInWords = (source: string): string => (source === OUR_NAME ? W.countedByUs : W.from(source));
 
 const KIND: Record<WentOutKind, string> = { linkedin: "LinkedIn post", x: "X post", newsletter: "Newsletter", broadcast: "Broadcast", article: "Article", journey: "Journey" };
 const CONFIRMS: Partial<Record<WentOutKind, string>> = { linkedin: "LinkedIn", x: "X" };

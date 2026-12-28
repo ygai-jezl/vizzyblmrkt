@@ -29,6 +29,7 @@ import { OPEN_PLAN_TAB, PLAN_TAB_POINTER } from "./contentPlanMessages";
 import { BrandMapHowItWent } from "./BrandMapHowItWent";
 import { SuggestNotNow } from "@/components/admin/review/SuggestNotNow";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
+import { RESULT_WORDS as RW } from "@/lib/results/words";
 import { CompetitorGroupPicker } from "./CompetitorGroupPicker";
 import { FLAG_TEXT } from "./CompetitorCoverage";
 
@@ -85,6 +86,21 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
       </div>
       {children}
     </section>
+  );
+}
+
+/** How we'll know (BRAND_RESULT_ENABLED): the one number Insights shows each week, picked there and never typed here. */
+function GoalNumber({ number, canEdit }: { number: { name: string; source: string } | null; canEdit: boolean }) {
+  const pick = canEdit ? (
+    <Link href="/admin/analytics?number=change" className="font-medium underline">
+      {number ? RW.change : RW.goalPick}
+    </Link>
+  ) : null;
+  if (!number) return pick ? <p className="text-sm">{RW.goalKnow}: {pick}</p> : null;
+  return (
+    <p className="text-sm">
+      {RW.goalKnow}: {number.name} <span className="text-neutral-500">· {number.source}</span> {pick}
+    </p>
   );
 }
 
@@ -554,7 +570,9 @@ export function BrandMapStrategy({
         {goalEdit ? (
           <div className="space-y-2">
             <input aria-label="The goal" className={inputClass} maxLength={L.goalText} placeholder="200 waitlist sign-ups from organic search by March" value={goalEdit.text} onChange={(e) => setGoalEdit({ ...goalEdit, text: e.target.value })} />
-            <input aria-label="How we'll know" className={inputClass} maxLength={L.measureText} placeholder="How we'll know, such as sign-ups" value={goalEdit.measure} onChange={(e) => setGoalEdit({ ...goalEdit, measure: e.target.value })} />
+            {view.goalNumber === undefined ? (
+              <input aria-label="How we'll know" className={inputClass} maxLength={L.measureText} placeholder="How we'll know, such as sign-ups" value={goalEdit.measure} onChange={(e) => setGoalEdit({ ...goalEdit, measure: e.target.value })} />
+            ) : null}
             <span className="flex gap-2">
               <Button
                 tone="primary"
@@ -568,11 +586,12 @@ export function BrandMapStrategy({
           </div>
         ) : draft?.goal ? (
           <p className="text-sm">
-            &ldquo;{draft.goal.text}&rdquo;{draft.goal.measure ? <span className="text-neutral-500"> · measure: {draft.goal.measure}</span> : null}
+            &ldquo;{draft.goal.text}&rdquo;{draft.goal.measure && !view.goalNumber ? <span className="text-neutral-500"> · measure: {draft.goal.measure}</span> : null}
           </p>
         ) : (
           <p className="text-xs text-neutral-500">No goal yet.</p>
         )}
+        {view.goalNumber === undefined ? null : <GoalNumber number={view.goalNumber} canEdit={canEdit} />}
         {!draft?.goal && (view.goalStart.want || view.goalStart.goals.length) ? (
           <p className="text-[11px] text-neutral-500">
             It starts from what you told Vizzy: {[view.goalStart.want, ...view.goalStart.goals].filter(Boolean).join("; ")}.

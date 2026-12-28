@@ -11,6 +11,9 @@ import { CHECK_NOT_INCLUDED, agentBrandStrategy } from "./agentApi";
 import { freshCheck } from "./checkRules";
 import { approveStrategy, saveFound, saveProposal, saveStrategyDraft } from "./store";
 import { allConnectors } from "@/lib/connectors/catalog";
+import { BOOKINGS } from "@/lib/results/testing/kiln";
+import type { ResultPick } from "@/lib/types/brandResult";
+import type { Tenant } from "@/lib/types/tenant";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_a", role: "admin" };
 const T0 = Date.parse("2026-11-25T10:00:00.000Z");
@@ -72,6 +75,21 @@ describe("Vizzy's get_brand_strategy", () => {
     expect(((await agentBrandStrategy(A, { db })).body as { changedSinceApproved: boolean }).changedSinceApproved).toBe(true);
     // Another brand reads nothing of it.
     expect((await agentBrandStrategy({ ...A, tenantId: "ten_B" }, { db })).body).toMatchObject({ approved: null });
+  });
+});
+
+describe("Vizzy's get_brand_strategy with one number (BRAND_RESULT_ENABLED)", () => {
+  it("says how they'll know by the brand's own number, once it has picked one", async () => {
+    const db = new FakeFirestore();
+    await approved(db);
+    let resultPick: ResultPick | undefined = { ...BOOKINGS, at: "2026-11-25T09:00:00.000Z" };
+    const goal = async () => ((await agentBrandStrategy(A, { db, ...at(T0 + 3000), loadTenant: async () => ({ tenantId: "ten_A", resultPick }) as unknown as Tenant })).body as { goal: unknown }).goal;
+    const typed = { text: "200 sign-ups by March", measure: "sign-ups", setAt: "2026-11-25T10:00:00.000Z" };
+    expect(await goal()).toEqual(typed);
+    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    expect(await goal()).toEqual({ ...typed, measure: "Workshop bookings" });
+    resultPick = undefined;
+    expect(await goal()).toEqual(typed);
   });
 });
 

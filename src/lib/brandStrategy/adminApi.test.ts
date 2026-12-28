@@ -11,6 +11,7 @@ import { monitorCompetitor, removeCompetitor, updateCompetitor } from "@/lib/com
 import { agentBrandStrategy } from "./agentApi";
 import { approveFromRequest, isNotFromRequest, notCompetitorFromRequest, saveFromRequest, sameStrategy, strategyView } from "./adminApi";
 import { noteMonitored, readBrandStrategyDoc, saveFound, saveProposal, type ProposedStrategy } from "./store";
+import { BOOKINGS } from "@/lib/results/testing/kiln";
 import { forTenant } from "@/lib/tenant";
 import { brandStrategyDocId, type StrategySuggestion } from "@/lib/types/brandStrategy";
 
@@ -60,6 +61,17 @@ describe("the Strategy tab's view", () => {
     expect(v.goalStart).toEqual({ want: "Test demand and a waitlist", goals: ["200 sign-ups by March"] });
     expect((await strategyView(MEMBER, view(db))).goalStart.goals).toEqual([]);
     expect(v.finder).toMatchObject({ on: false, granted: false });
+  });
+
+  it("shows the brand's one number as how they'll know, to members too, and says when none is picked (BRAND_RESULT_ENABLED)", async () => {
+    const { db } = await brand();
+    const as = (tenant: Partial<Tenant>) => ({ ...view(db), loadTenant: async () => ({ ...TENANT, ...tenant }) as Tenant });
+    const picked = { resultPick: { ...BOOKINGS, at: "2026-11-25T09:00:00.000Z" } };
+    // Off, the tab is told nothing of it: the goal says what somebody typed.
+    expect(JSON.parse(JSON.stringify(await strategyView(A, as(picked))))).not.toHaveProperty("goalNumber");
+    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    for (const who of [A, MEMBER]) expect((await strategyView(who, as(picked))).goalNumber).toEqual({ name: "Workshop bookings", source: "From Kiln Club" });
+    expect((await strategyView(A, as({}))).goalNumber).toBeNull();
   });
 
   it("refuses focus on a situation the brand doesn't have, and reads approved, then changed", async () => {

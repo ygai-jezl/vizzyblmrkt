@@ -60,7 +60,9 @@ export const RESULT_WORDS = {
   askVizzy: "What should we do this week?",
   // Home and the quarter's goal.
   homePick: "Pick one number",
-  homePickHint: "See it here every week",
+  homePickHint: "See it here every week, with what you did to move it",
+  homeUnread: "We couldn't read this just now",
+  goalKnow: "How we'll know",
   goalPick: "Pick your one number",
   /** What went out with no name of its own. */
   untitled: "Untitled",

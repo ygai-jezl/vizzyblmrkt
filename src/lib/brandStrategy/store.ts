@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { forTenant } from "@/lib/tenant";
+import { isBrandResultEnabled } from "@/lib/results/flags";
+import { goalBy } from "@/lib/results/goal";
+import { forTenant, getTenantById } from "@/lib/tenant";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Competitor } from "@/lib/types/competitor";
@@ -108,7 +110,10 @@ export async function readBrandStrategyDoc(ctx: TenantContext, deps: StrategyDep
 export async function readBrandStrategy(ctx: TenantContext, deps: { db?: FirestoreLike } = {}): Promise<Strategy | null> {
   if (!isBrandStrategyEnabled()) return null;
   const doc = await readBrandStrategyDoc(ctx, deps).catch(() => null);
-  return doc?.approved ?? null;
+  const approved = doc?.approved ?? null;
+  // How they'll know is the brand's one number, once it has picked one (BRAND_RESULT_ENABLED).
+  if (!approved?.goal || !isBrandResultEnabled()) return approved;
+  return { ...approved, goal: goalBy(approved.goal, await getTenantById(ctx.tenantId, deps.db).catch(() => null)) };
 }
 
 function emptyDoc(tenantId: string, now: string) {

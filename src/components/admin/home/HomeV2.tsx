@@ -17,6 +17,7 @@ import { ideaWord } from "@/lib/nav/terms";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { loadGrowthSignals, loadWeekCounts } from "@/lib/nav/growthSignals";
 import { homeTiles } from "@/lib/nav/homeTiles";
+import { numberTile } from "@/lib/results/homeTile";
 import { homePrompts } from "@/lib/nav/vizzy";
 import { loadReview, type ReviewItem } from "@/lib/review/summary";
 import { DashboardChat } from "../chat/DashboardChat";
@@ -26,6 +27,7 @@ import { BuilderCard } from "./BuilderCard";
 
 const LABEL = "text-[11px] font-semibold uppercase tracking-wider text-shell-muted";
 const CARD = "rounded-xl border border-shell-line bg-shell-card p-4";
+const TILE = "rounded-xl border border-shell-line bg-shell-card px-4 py-3";
 
 function GrowthTrack({ stages }: { stages: StageView[] }) {
   return (
@@ -235,12 +237,15 @@ export async function HomeV2() {
   const ctx = await requireAdminContext();
   const lifecycle = isLifecycleEnabled();
   const guide = isSetupGuideEnabled();
-  const [signals, week, tenant, review] = await Promise.all([
+  const brand = getTenantById(ctx.tenantId).catch(() => null);
+  const [signals, week, tenant, review, number] = await Promise.all([
     // The same reads Your next action hashes (homeSignalOptions), so Home and its route agree.
     loadGrowthSignals(ctx, homeSignalOptions()),
     loadWeekCounts(ctx, { lifecycle }),
-    getTenantById(ctx.tenantId).catch(() => null),
+    brand,
     loadReview(ctx, { lifecycle, includeContent: false }).catch(() => ({ aiLines: 0, items: [] as ReviewItem[] })),
+    // The one number they want more of (BRAND_RESULT_ENABLED), first of the tiles. Null while it is off.
+    brand.then((b) => numberTile(ctx, b)),
   ]);
   // A new brand's first admin meets Vizzy first. Home only redirects: the welcome marks itself shown
   // when it renders (markWelcomeShown), so a redirect lost to a racing refresh comes back on the next
@@ -339,13 +344,24 @@ export async function HomeV2() {
           This week
         </h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {homeTiles(growth.firstRun && !guide ? "launch" : growth.current, signals, week, new Date(), { ideas }).map((t) => (
-            <div key={t.label} className="rounded-xl border border-shell-line bg-shell-card px-4 py-3">
-              <p className="text-xs text-shell-muted">{t.label}</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">{t.value}</p>
-              <p className="text-xs text-shell-faint">{t.hint}</p>
-            </div>
-          ))}
+          {homeTiles(growth.firstRun && !guide ? "launch" : growth.current, signals, week, new Date(), { ideas, number }).map((t) => {
+            const figure = (
+              <>
+                <p className="text-xs text-shell-muted">{t.label}</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums">{t.value}</p>
+                <p className="text-xs text-shell-faint">{t.hint}</p>
+              </>
+            );
+            return t.href ? (
+              <Link key={t.label} href={t.href} className={`${TILE} hover:bg-shell-hover`}>
+                {figure}
+              </Link>
+            ) : (
+              <div key={t.label} className={TILE}>
+                {figure}
+              </div>
+            );
+          })}
         </div>
       </section>
 

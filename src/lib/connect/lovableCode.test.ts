@@ -205,10 +205,13 @@ describe.each(Object.entries(STACKS))("the function in %s", (_name, stack) => {
     expect(await w.users()).toEqual([]);
   });
 
-  it("leaves out a guest with no email, and sends a person with no name", async () => {
+  it("leaves out a guest with no email and the made up person of a draft, and sends a person with no name", async () => {
     const w = await yougrow();
     expect(await stack(w, { id: "guest", created_at: SAM.created_at })()).toEqual({ ok: false });
+    // Lovable signs its owner in to a draft as a new Demo User each time, and a draft can hold the live secret.
+    expect(await stack(w, { ...SAM, id: "draft-1", email: "demo@example.com", user_metadata: { full_name: "Demo User" } })()).toEqual({ ok: false });
     expect(w.fetch).not.toHaveBeenCalled();
+    expect(logged).toEqual([]);
     expect(await stack(w, { ...SAM, user_metadata: null })()).toEqual({ ok: true });
     expect(w.calls[0]!.body).toMatchObject({ firstName: null });
   });
@@ -321,9 +324,16 @@ describe("the people a Lovable app already has", () => {
 
   it("are all sent when one of them has a name that isn't text, or an address YouGrow can't use", async () => {
     const w = await yougrow();
-    const people: Person[] = [OWNER, { ...OWNER, id: "odd", email: "odd@example.com", user_metadata: { full_name: 7 } }, { ...OWNER, id: "last", email: "last@example.com" }];
-    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 3, failed: 0 });
-    expect((await w.users()).map((u) => u.externalUserId).sort()).toEqual(["last", "odd", OWNER.id]);
+    const people: Person[] = [
+      OWNER,
+      { ...OWNER, id: "odd-name", email: "odd@example.com", user_metadata: { full_name: 7 } },
+      { ...OWNER, id: "odd-address", email: "robin at example.com" },
+      { ...OWNER, id: "last", email: "last@example.com" },
+    ];
+    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 4, failed: 0 });
+    const kept = await w.users();
+    expect(kept.map((u) => u.externalUserId).sort()).toEqual(["last", "odd-address", "odd-name", OWNER.id]);
+    expect(kept.find((u) => u.externalUserId === "odd-address")?.email ?? null).toBeNull();
   });
 
   it("say why in the log, with no one's details, when YouGrow refuses someone", async () => {

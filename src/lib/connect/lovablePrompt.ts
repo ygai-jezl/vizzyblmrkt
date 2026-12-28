@@ -64,8 +64,9 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       "",
       "The person must always come from the server's own check of who is signed in. Never take a user id, an email or a name from the call: anyone can call a function's address.",
       "If this app checks who is signed in another way, as apps with Lovable's new user accounts may, keep the shared file and use the check its other server code uses, with that person's id, email, name and sign up date. **If the server can't tell you who is signed in, or when they really signed up, stop and tell me.** Don't work around it, and never send today's date in its place.",
+      "If this app's people were moved here from another tool, `created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for anyone who has none, so no one gets a late welcome.",
     ],
-    'called while I\'m signed in, it answers `{"ok":true}`. Called with no one signed in, it is refused and sends nothing.',
+    'called with a test account signed in, it answers `{"ok":true}`. Called with no one signed in, it is refused and sends nothing.',
   );
   step(
     "New sign ups",
@@ -74,6 +75,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       ...ts(lovableSignInCode()),
       "",
       "If this app has no such event, as with Lovable's new user accounts, call `send()` once from where the app first knows someone is signed in.",
+      "If this project has a mobile app too, its screens never run this component: make the same call there, where it knows someone is signed in. If you can't, tell me, because people who only use the mobile app won't arrive.",
       "Sending the same person again is harmless, and a call that failed is caught up the next time they open the app.",
     ],
     `a new test account, signed in to the preview, shows in YouGrow → Products → ${p.productName} → **Events** within a minute.`,
@@ -111,13 +113,13 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       "If the server can't list the app's users, build nothing here and tell me: each person arrives the next time they open the app.",
       "Sign up journeys only enrol people inside their window, so no one gets a late welcome.",
     ],
-    'it answered `"failed":0`, with `"sent"` close to the number of people in More → Users, and the button and the function are gone.',
+    'it answered `"failed":0`, with `"sent"` close to the number of people in More → Users with a confirmed email, and the button and the function are gone.',
   );
 
   step(
     "Hand off",
     [
-      "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a test account.",
+      "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a new test account.",
       "Journeys start in **test** mode, where only people on a journey's test list get email. **Ask me** to add our test accounts there.",
     ],
     "all of that is in your reply.",

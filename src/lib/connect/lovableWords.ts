@@ -63,6 +63,7 @@ export const LOVABLE_WORDS = {
       shownOnce: `Copy it now: YouGrow shows it once. Replace ${LOVABLE_SECRET} in Lovable's Secrets with it, then publish.`,
     },
     settings: "This product's app secret is on its Integration guide.",
+    revoke: "First ask Lovable's AI to take YouGrow out of your app, then publish. Without the key, no one can delete their account there.",
     openGuide: "Open the Integration guide",
   },
 

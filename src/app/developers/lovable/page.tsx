@@ -98,6 +98,10 @@ export default function LovableDocs() {
         the check the app&apos;s other server code uses. If the server can&apos;t tell who is signed in, or when they really signed
         up, stop there and send no one: today&apos;s date in its place would welcome people who joined long ago.
       </P>
+      <P>
+        If the app&apos;s people were moved to Lovable from another tool, <C>created_at</C> is the day they moved, not the day they
+        joined. Send the date from their old records in its place, and leave <C>signedUpAt</C> out for anyone who has none.
+      </P>
 
       <H2 id="signups">New sign ups</H2>
       <P>
@@ -109,6 +113,10 @@ export default function LovableDocs() {
         Sending the same state again is harmless, and a call that failed is caught up the next time they open the app. If the app asks
         people to confirm their email, they arrive once they have. An app with no such event, as one with Lovable&apos;s new user
         accounts may be, calls <C>send()</C> once from where it first knows someone is signed in.
+      </P>
+      <P>
+        A project with a mobile app too needs the same call there. Its screens are its own and never run this component, so people who
+        only use the mobile app wouldn&apos;t arrive.
       </P>
 
       <H2 id="consent">Consent and opt outs</H2>
@@ -129,6 +137,10 @@ export default function LovableDocs() {
       <P>
         Someone you delete by hand in Lovable stays in YouGrow. Erase them there too, on the product&apos;s <strong>Users</strong> tab.
       </P>
+      <P>
+        Before you revoke the product&apos;s key, take this code out of the app and publish. Without the key{" "}
+        <C>removePerson</C> fails, so no one could delete their account.
+      </P>
 
       <H2 id="everyone">People you already have</H2>
       <P>
@@ -144,15 +156,15 @@ export default function LovableDocs() {
       <Code title={`A newer app: ${LOVABLE_FILES.everyone.newer}`}>{lovableEveryoneCode("newer")}</Code>
       <Code title={`An older app: ${LOVABLE_FILES.everyone.older}`}>{lovableEveryoneCode("older")}</Code>
       <P>
-        It answers with how many it <C>sent</C>, which should be close to the number of people in <strong>More → Users</strong>, and how
-        many <C>failed</C>. It starts with the newest, so if an app with many thousands of people runs out of time, the rest arrive the
+        It answers with how many it <C>sent</C>, which should be close to the number of people in <strong>More → Users</strong> with a
+        confirmed email, and how many <C>failed</C>. It starts with the newest, so if an app with many thousands of people runs out of time, the rest arrive the
         next time they open the app. If the server can&apos;t list the app&apos;s people, leave this out: everyone arrives that way.
       </P>
 
       <H2 id="check">Check it works</H2>
       <OL>
         <li>
-          Publish, then sign in to the live app with a test account. It shows in YouGrow under <strong>Products</strong>, your product,{" "}
+          Publish, then sign in to the live app with a new test account. It shows in YouGrow under <strong>Products</strong>, your product,{" "}
           <strong>Events</strong>, within a minute.
         </li>
         <li>

@@ -161,7 +161,8 @@ export function ConnectionSettings({
   }
 
   async function revoke() {
-    if (!window.confirm(`Revoke “${connection.name}”? Its key stops working immediately. This can't be undone.`)) return;
+    const first = panel?.revoke ? ` ${panel.revoke}` : "";
+    if (!window.confirm(`Revoke “${connection.name}”? Its key stops working immediately. This can't be undone.${first}`)) return;
     const r = await api(`/api/admin/connections/${connection.id}`, { method: "DELETE" });
     if (!r.ok) return setMsg({ tone: "err", text: errorText(r.data) });
     router.push("/admin/products");

@@ -119,10 +119,26 @@ describe("changing how the app is built while Create is running", () => {
   });
 });
 
+/** A product's Settings tab, with both builders on. */
+const showSettings = (builtWith: BuiltWithPlatform | null) =>
+  act(async () => root.render(createElement(ConnectionSettings, { connection: conn(builtWith), canEdit: true, base44: true, lovable: true, onOpenGuide: () => {}, onSaved: () => {} })));
+
+describe("Revoke connection", () => {
+  it.each(["lovable", "base44", null] as const)("asks first, with what an app built with %s needs done before, and leaves the key alone on Cancel", async (builtWith) => {
+    const confirm = vi.fn((_question: string) => false);
+    vi.stubGlobal("confirm", confirm);
+    await showSettings(builtWith);
+    await click(button("Revoke connection"));
+    const first = builtWith ? BUILDERS[builtWith].words.panel.revoke : undefined;
+    // A Lovable app erases people here before it deletes their account: with the key gone, no one could.
+    expect(Boolean(first)).toBe(builtWith === "lovable");
+    expect(confirm.mock.calls).toEqual([[`Revoke “Fernhill Plant Care”? Its key stops working immediately. This can't be undone.${first ? ` ${first}` : ""}`]]);
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+  });
+});
+
 describe("Built with in Settings, when it changed somewhere else since", () => {
-  const both = { base44: true, lovable: true };
-  const show = (builtWith: BuiltWithPlatform | null) =>
-    act(async () => root.render(createElement(ConnectionSettings, { connection: conn(builtWith), canEdit: true, ...both, onOpenGuide: () => {}, onSaved: () => {} })));
+  const show = showSettings;
   const list = () => [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "lovable"))!;
   const saved = () => calls.filter((c) => c.method === "PATCH").map((c) => c.body!);
 

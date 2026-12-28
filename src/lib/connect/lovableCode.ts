@@ -75,7 +75,8 @@ async function callYouGrow(secret: string | undefined, method: string, path: str
 
 // Sends one person. Never throws, so YouGrow can't break a sign up: the next time they open the app sends them again.
 export async function sendPerson(secret: string | undefined, person: Person): Promise<boolean> {
-  if (!person.email) return false; // A guest with no email: no one to write to.
+  // No one to write to: a guest with no email, or the made up person Lovable signs in to a new draft.
+  if (!person.email || person.email === "demo@example.com") return false;
   try {
     await callYouGrow(secret, "PATCH", encodeURIComponent(person.id), await stateOf(person));
     return true;

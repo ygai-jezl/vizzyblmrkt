@@ -68,6 +68,18 @@ describe("the Lovable prompt", () => {
     expect(p).toContain("If this app has no such event, as with Lovable's new user accounts, call `send()` once");
   });
 
+  it("asks for the date people really joined when they were moved to Lovable, and for the same call in a mobile app", () => {
+    const p = buildLovablePrompt(input);
+    const step = (from: string, to: string) => p.slice(p.indexOf(`. ${from}`), p.indexOf(`. ${to}`));
+    // Moved accounts are made the day they move: that date would welcome people who joined long ago.
+    expect(step("The function", "New sign ups")).toContain("`created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for anyone who has none");
+    expect(step("New sign ups", "Consent")).toContain("If this project has a mobile app too, its screens never run this component: make the same call there");
+  });
+
+  it("checks the function with an account that is sent, never the made up person of a draft", () => {
+    expect(buildLovablePrompt(input)).toContain('called with a test account signed in, it answers `{"ok":true}`');
+  });
+
   it("asks for nothing that needs the app published before the hand off, which asks for it", () => {
     const p = buildLovablePrompt(input);
     const handOff = p.indexOf("Hand off");
@@ -90,7 +102,7 @@ describe("the Lovable prompt", () => {
     expect(step).toContain("remove the button and the function");
     // A draft in Lovable has made up accounts but the live secret, and an empty list answers with nothing failed.
     expect(step).toContain("in the main version of the project, never in a draft");
-    expect(step).toContain('it answered `"failed":0`, with `"sent"` close to the number of people in More → Users');
+    expect(step).toContain('it answered `"failed":0`, with `"sent"` close to the number of people in More → Users with a confirmed email');
   });
 
   it("lists the catalog's ids, marks proposals, and leaves the step out with no catalog", () => {

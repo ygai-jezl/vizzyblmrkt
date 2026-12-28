@@ -102,6 +102,8 @@ export interface BuilderWords {
     ai?: Titled & { where: string; note: string; setUp: string; hide: string };
     /** The product's Settings tab, pointing here in place of Rotate secret. */
     settings: string;
+    /** Added to the question Revoke connection asks, for a builder whose apps need something done first. */
+    revoke?: string;
     openGuide: string;
   };
 

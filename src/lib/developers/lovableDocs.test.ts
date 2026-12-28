@@ -82,6 +82,14 @@ describe("Apps built with Lovable", () => {
     expect(md).not.toMatch(/ygs_/);
   });
 
+  it("covers people moved from another tool, a mobile app, and taking the code out before the key is revoked", () => {
+    const md = guide();
+    const section = (title: string) => md.slice(md.indexOf(`\n## ${title}\n`)).split("\n## ")[1]!;
+    expect(section("The function")).toMatch(/moved to Lovable from another tool, `created_at` is the day they moved/);
+    expect(section("New sign ups")).toMatch(/mobile app too needs the same call there/);
+    expect(section("Deleting an account")).toMatch(/Before you revoke the product's key, take this code out of the app and publish/);
+  });
+
   it("shows the waitlist only while page components are on, for a newer app and an older one", () => {
     expect(guide()).not.toContain("## A waitlist on your pages");
     vi.stubEnv("SITES_COMPONENTS_ENABLED", "true");

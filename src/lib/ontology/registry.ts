@@ -1770,6 +1770,32 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
   },
   {
+    id: "brand_figure",
+    name: "Your figure",
+    description:
+      "A total YouGrow counted from what the brand's own product sends, such as how many clinics took a booking in a month, that an admin approved for the brand's articles. Every figure has at least 10 different people behind it and names none of them.",
+    place: "content",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "team",
+    stores: [
+      regional("brand_figures", "one record per figure and period, at most 20 approved at once; `approvedBy` and `withdrawnBy` are user ids, never an address, and no person of the product is in it"),
+    ],
+    links: [
+      { to: "product", via: "connectionId", many: false },
+      { to: "content_plan", via: "the articles that state it", many: true },
+      { to: "member", via: "approvedBy and withdrawnBy", many: false },
+    ],
+    events: [],
+    erase: {
+      gap: "a withdrawn figure is kept, so an article that states it can be flagged, and no path removes a team member's user id in `approvedBy` or `withdrawnBy` when they leave the team; it stays an id and shows as Former team member",
+    },
+    export: { gap: "team member ids in `approvedBy` and `withdrawnBy` stay as ids, with no export by team member" },
+    search: { none: "a short list read whole on the product's page, not searched" },
+    numbers: { gap: "its numbers reach Vizzy with their own words and how each was counted (get_brand_figures), in a later commit" },
+  },
+  {
     id: "brand_note",
     name: "What we've seen note",
     description: "A first hand note from the brand's team about what they have seen, or an open question asked of the team. A note may name a customer.",

@@ -17,6 +17,7 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { LINKEDIN_MAX_CHARS } from "@/lib/distribute/preview/linkedin";
 import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
+import { publishesPages } from "@/lib/sites/built/hosts";
 import { isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
@@ -900,7 +901,8 @@ export default function WriteAndScheduleHelp({
             </li>
             <li>
               Only links to your own pages get a tag: your website, your YouGrow page
-              {isSitesTagVerifyEnabled() ? ", the page addresses you connected" : ""} and your connected apps. Your website is the{" "}
+              {isSitesTagVerifyEnabled() ? ", the page addresses you connected" : ""}
+              {publishesPages() ? ", the pages you published from your editor" : ""} and your connected apps. Your website is the{" "}
               <strong>Primary domain</strong> in <Open href="/admin/account">Settings › Sending</Open>.
             </li>
             <li>

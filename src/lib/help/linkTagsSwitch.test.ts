@@ -52,6 +52,11 @@ describe("the link tags help switch", { timeout: 30_000 }, () => {
     expect(write).toContain("your website, your YouGrow page and your connected apps.");
     for (const on of ["SITES_PAGE_KEYS_ENABLED", "SITES_TAG_VERIFY_ENABLED"]) vi.stubEnv(on, "true");
     expect(text(page("write-and-schedule", { linkTags: true }))).toContain("your YouGrow page, the page addresses you connected and your connected apps.");
+    // So do pages published from an editor at the brand's own address, once this copy has one to give.
+    for (const on of ["SITES_HOSTING_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_LOOKS_ENABLED", "SITES_PAGES_ENABLED", "SITES_COMPONENTS_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(on, "true");
+    expect(text(page("write-and-schedule", { linkTags: true }))).not.toContain("from your editor and your connected apps.");
+    vi.stubEnv("SITES_PAGES_HOST", "pages.example.com");
+    expect(text(page("write-and-schedule", { linkTags: true }))).toContain("the page addresses you connected, the pages you published from your editor and your connected apps.");
     // A site key's sign-ups have no field for a tag (siteSignupContract.ts), and the page says so where they are on.
     expect(write).not.toContain("can't send the tag yet");
     vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", "true");

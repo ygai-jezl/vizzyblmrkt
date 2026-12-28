@@ -17,6 +17,9 @@ const provenClaim = (origin: string) => {
   return { origin, token: "a".repeat(32), state: "proven", addedAt: at, provenAt: at, lastFoundAt: at };
 };
 
+/** What publishing at the brand's own address needs on. */
+const HOSTING = ["SITES_HOSTING_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_LOOKS_ENABLED", "SITES_PAGES_ENABLED", "SITES_COMPONENTS_ENABLED", "SITES_PAGE_KEYS_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
+
 let db: FakeFirestore;
 /** Every read of the brand's data, as the repository makes them. */
 const watchReads = () => ({ find: vi.spyOn(TenantCollection.prototype, "find"), getById: vi.spyOn(TenantCollection.prototype, "getById") });
@@ -95,6 +98,18 @@ describe("linkTagging", () => {
     for (const on of ["SITES_PAGE_KEYS_ENABLED", "SITES_TAG_VERIFY_ENABLED"]) vi.stubEnv(on, "true");
     expect(await tagged(`${origin}/visit`, connected)).toBe(true);
     expect(await tagged("https://summer.lovable.app/visit", connected)).toBe(false);
+  });
+
+  it("knows a page the brand published at its own address here, and not its neighbour's or a preview", async () => {
+    const page = "https://harbour-kiln.pages.example/cmp_clay/";
+    const hosted = kiln({ siteAddress: { name: "harbour-kiln", old: ["kiln"], since: "2026-12-28T10:00:00Z" } });
+    vi.stubEnv("SITES_PAGES_HOST", "pages.example");
+    expect(await tagged(page, hosted)).toBe(false);
+    for (const on of HOSTING) vi.stubEnv(on, "true");
+    expect(await tagged(page, hosted)).toBe(true);
+    // The name it had before sends visitors on, with what is after the question mark.
+    expect(await tagged("https://kiln.pages.example/cmp_clay/", hosted)).toBe(true);
+    for (const other of ["https://someone-else.pages.example/cmp_other/", "https://preview-abc.pages.example/cmp_clay/", "https://pages.example/"]) expect(await tagged(other, hosted), other).toBe(false);
   });
 
   it("knows the copy's address from where its emails link, when nothing else says it", async () => {

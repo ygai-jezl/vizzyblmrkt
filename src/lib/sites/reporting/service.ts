@@ -4,6 +4,7 @@ import {
   clearPreview,
   clearPreviewsOf,
   decidePageReport,
+  deletePageReportsFor,
   forTenant,
   getPageReport,
   getPageTakedown,
@@ -181,6 +182,7 @@ export async function finishTakeDown(_op: Operator, reportId: string, deps: Repo
 /**
  * Put a taken down page back: the take down is lifted and the reports it came from say restored. A
  * page built in an editor is back at its address as it was, unless its brand took it offline since.
+ * When the idea is gone, its report stayed only for this (deleteLaunch), so now it goes too.
  */
 export async function restoreTakenDownPage(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<Decided>> {
   const report = await getPageReport(reportId, deps.controlDb);
@@ -190,5 +192,16 @@ export async function restoreTakenDownPage(op: Operator, reportId: string, deps:
   forgetTakedown(report.tenantId, report.campaignId);
   await othersFollow(report, change, deps);
   const behind = !(await followAtAddress(report, false, deps));
+  await clearIfIdeaGone(report, deps);
   return { ok: true, value: { ...report, ...decided(change), behind } };
+}
+
+/** The page is back by now, so what can't be read or cleared is only said in the log. */
+async function clearIfIdeaGone({ tenantId, region, campaignId }: PageReportRecord, deps: ReportDeps): Promise<void> {
+  try {
+    const idea = await forTenant({ tenantId, region, source: "system" }, deps.db).campaigns.getById(campaignId);
+    if (!idea) await deletePageReportsFor(tenantId, campaignId, deps.controlDb);
+  } catch (err) {
+    console.warn(JSON.stringify({ severity: "WARNING", message: "[page_reports] a deleted idea's report may be left behind", tenantId, campaignId, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
+  }
 }

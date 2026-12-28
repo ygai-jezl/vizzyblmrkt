@@ -752,6 +752,7 @@ export const PAGE_REPORT_WORDS = {
   noDetails: "No details given.",
   sent: "Sent {when}",
   takenDownOn: "Taken down {when}",
+  ideaGone: "This idea was deleted. If the brand makes it again, its page stays down until you restore it.",
   reviewOne: "1 page report to look at",
   reviewMany: "{n} page reports to look at",
   reviewDetail: "From Report this page, across every brand in this copy",

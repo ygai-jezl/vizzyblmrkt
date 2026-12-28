@@ -10,7 +10,8 @@ import type { Region } from "@/lib/types/tenant";
  * plane, `page_reports/{id}`: the people who run this copy (LOOPS_OPERATOR_EMAILS) read them across
  * every brand, so they can't live in one brand's region. A report keeps the brand, the idea, the
  * reason, the visitor's words, its state and times. Never the visitor's name, address, IP or
- * browser: the form asks them to leave personal details out. Erased with the idea.
+ * browser: the form asks them to leave personal details out. Erased with the idea, but for the one
+ * its page was taken down for, which stays as long as the take down does (./pageTakedowns.ts).
  */
 
 const COLLECTION = "page_reports";
@@ -176,13 +177,23 @@ export async function movePageReportsFor(tenantId: string, campaignId: string, c
   return moved;
 }
 
-/** Erase every one of an idea's reports, with the idea, round by round. Returns how many went. */
+/**
+ * Erase an idea's reports, with the idea, round by round. The one its page is down for stays, since
+ * the page is restored from it; each is erased together with a look at the take down, so one made in
+ * the same moment keeps its row too. Returns how many went.
+ */
 export async function deletePageReportsFor(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb()): Promise<number> {
+  const down = pageTakedownRef(tenantId, campaignId, db);
+  const erase = (id: string) =>
+    db.runTransaction(async (txn) => {
+      if ((await txn.get(down)).data()?.reportId === id) return false;
+      txn.delete(db.collection(COLLECTION).doc(id));
+      return true;
+    });
   let gone = 0;
   for (let round = 0; round < ROUNDS; round++) {
     const rows = await listPageReportsFor(tenantId, campaignId, db);
-    await Promise.all(rows.map((r) => db.collection(COLLECTION).doc(r.id).delete()));
-    gone += rows.length;
+    gone += (await Promise.all(rows.map((r) => erase(r.id)))).filter(Boolean).length;
     if (rows.length < PAGE_REPORTS_LISTED) break;
   }
   return gone;

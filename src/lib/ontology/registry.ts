@@ -429,7 +429,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [{ to: "idea", via: "page_reports.tenantId and campaignId", many: false }],
     events: [],
     states: ["open", "dismissed", "taken_down", "restored"],
-    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")] },
+    erase: {
+      paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")],
+      gaps: ["the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too", "no path deletes a whole brand and everything it holds"],
+    },
     export: { none: "a visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept" },
     search: { none: "read only by the people who run the copy, on Page reports" },
     numbers: { none: "Review counts the open ones for the people who run the copy; never a number for a brand" },
@@ -457,7 +460,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "page_report", via: "page_takedowns.reportId", many: false },
     ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE, brandPath("liftPageTakedown", "src/lib/tenant/pageTakedowns.ts")] },
+    erase: {
+      paths: [brandPath("decidePageReport", "src/lib/tenant/pageReports.ts", "the people who run this copy restore the page")],
+      gaps: ["it stays when its idea is deleted, or the brand could bring the page back by making the idea again", "no path deletes a whole brand and everything it holds"],
+    },
     export: { none: "a decision by the people who run the copy, with no one's personal data" },
     search: { none: "a decision, never searched" },
     numbers: { none: NO_NUMBERS },

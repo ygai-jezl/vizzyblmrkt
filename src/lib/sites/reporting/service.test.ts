@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getPageReport, getPageTakedown, liftPageTakedown, listPageReports, putPageTakedown } from "@/lib/tenant";
+import { deleteLaunch } from "@/lib/tenant/launchDeletion";
 import { pageReportLists } from "./admin";
 import { dismissPageReport, finishTakeDown, OPEN_REPORTS_PER_PAGE, restoreTakenDownPage, sendPageReport, takeDownPage } from "./service";
 import { __resetTakedowns, isTakenDown, TAKEDOWN_TTL_MS } from "./takedowns";
@@ -135,6 +136,50 @@ describe("Try again", () => {
     fake.getFails = (collection, id) => collection === "page_takedowns" && fake.raw(collection, id) !== undefined;
     expect(await takeDownPage(OP, (one.ok && one.value.id) || "", deps)).toMatchObject({ ok: true, value: { state: "taken_down" } });
     expect((await pageReportLists("https://app.example", deps)).down).toHaveLength(1);
+  });
+});
+
+describe("a page taken down whose idea is deleted", () => {
+  async function takenDownThenDeleted() {
+    const w = world();
+    const one = await sendPageReport(A, "spring", { reason: "scam" }, w.deps);
+    await sendPageReport(A, "spring", { reason: "spam" }, w.deps);
+    const id = (one.ok && one.value.id) || "";
+    await takeDownPage(OP, id, w.deps);
+    await deleteLaunch({ ...A, role: "admin", userId: "u_brand" }, "spring", {}, w.db, { put: async () => {} });
+    expect(w.fake.raw("campaigns", "spring")).toBeUndefined();
+    __resetTakedowns();
+    return { ...w, id };
+  }
+
+  it("is still down when the idea is made again, and comes back only from Page reports", async () => {
+    const { fake, db, deps, id } = await takenDownThenDeleted();
+    fake.seed("campaigns", "spring", { tenantId: "ten_A", waitlistName: "Spring again" });
+    expect(await isTakenDown("ten_A", "spring", { db })).toBe(true);
+    expect(await sendPageReport(A, "spring", { reason: "scam" }, deps)).toMatchObject({ ok: false, status: 410 });
+    // One row to restore it from: the report it came down for. The brand's other reports went with the idea.
+    expect((await listPageReports("taken_down", db)).map((r) => r.id)).toEqual([id]);
+    expect(await restoreTakenDownPage(OP, id, deps)).toMatchObject({ ok: true, value: { state: "restored" } });
+    expect(await isTakenDown("ten_A", "spring", { db })).toBe(false);
+    expect((await getPageReport(id, db))?.state).toBe("restored");
+  });
+
+  it("leaves nothing behind once it is restored and the idea is still gone", async () => {
+    const { fake, db, deps, id } = await takenDownThenDeleted();
+    expect(await restoreTakenDownPage(OP, id, deps)).toMatchObject({ ok: true, value: { state: "restored", behind: false } });
+    expect(await getPageTakedown("ten_A", "spring", db)).toBeNull();
+    expect(fake.dump("page_reports")).toEqual([]);
+  });
+
+  it("is restored all the same while the idea can't be read, and its report stays", async () => {
+    const { fake, db, deps, id } = await takenDownThenDeleted();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    fake.getFails = (collection) => collection === "campaigns";
+    expect(await restoreTakenDownPage(OP, id, deps)).toMatchObject({ ok: true, value: { state: "restored" } });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expect(await isTakenDown("ten_A", "spring", { db })).toBe(false);
+    expect((await getPageReport(id, db))?.state).toBe("restored");
   });
 });
 

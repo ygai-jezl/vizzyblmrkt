@@ -57,9 +57,8 @@ export interface LaunchDeletionCounts {
   sitePageVersions?: number;
   /** Its page built in an editor (SITES_HOSTING_ENABLED), files and all; only when present. */
   builtPages?: number;
-  /** What visitors reported about its page, and a take down (SITES_PUBLISH_ENABLED); only when present. */
+  /** What visitors reported about its page (SITES_PUBLISH_ENABLED), but for the report a standing take down names; only when present. */
   pageReports?: number;
-  pageTakedowns?: number;
   /** The AI drafts of its emails kept beside the team's (AI_DRAFTS_KEPT_ENABLED); only when present. */
   aiDrafts?: number;
   /** The idea's event history and the agent actions about it; only when present. */

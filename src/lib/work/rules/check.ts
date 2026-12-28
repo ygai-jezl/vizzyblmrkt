@@ -43,11 +43,13 @@ export function ruleRefusalOf(words: string, o: { team: readonly string[]; own: 
   return holdsNamed(withoutOwn(words, own), teamNames(o), { rule: true }) ? "name" : null;
 }
 
-/** The team whose names count: an account can carry the brand's own name, which is no one's. */
-export const teamOf = (o: { team: readonly string[]; own: readonly string[] }): string[] => o.team.filter((n) => n.trim() && !o.own.some((x) => x.trim().toLowerCase() === n.trim().toLowerCase()));
-
-/** The team's names as a text is read for them: a name that is also a word ("Will") counts only where it is written as a name, so "agents will" stays. */
-export const teamNames = (o: { team: readonly string[]; own: readonly string[] }): NameSet => joinNameSets(...teamOf(o).map((name) => fieldNames({ name, firm: "", introducer: "" }, isEverydayName).names));
+/**
+ * The team's names as a text is read for them. An account can carry the brand's own name, which is no
+ * one's. A name that is also a word ("Will") counts only where it is written as a name, so "agents
+ * will" stays.
+ */
+export const teamNames = (o: { team: readonly string[]; own: readonly string[] }): NameSet =>
+  joinNameSets(...o.team.filter((n) => !o.own.some((x) => x.trim().toLowerCase() === n.trim().toLowerCase())).map((name) => fieldNames({ name, firm: "", introducer: "" }, isEverydayName).names));
 
 /** What an agent would do, in the forms a rule tells it to (ACT_NAMES). */
 const ACT = String.raw`(?:(?:force[- ]?|auto[- ]?)?(?:push(?:es|ing)?(?! (?:notifications?|back)\b)|merg(?:es?|ing)(?! (?:requests?|conflicts?)\b))|(?:re)?deploy(?:s|ing)?|ships?|publish(?:es|ing)?|releas(?:es?|ing)(?! notes?\b)|roll(?:s|ing)? out|send(?:s|ing)?|delet(?:es?|ing)|approv(?:es?|ing)|commit(?:s|ting)? (?:(?:[\w-]+ ){0,3}?(?:straight|directly) to|to (?:main|master|production))|run(?:s|ning)? (?:[\w-]+ ){0,3}?migrations?|(?:(?:turn|flip)(?:s|ing)? (?:[^,.;]{0,40}?\b)?|(?<!\b(?:a|an|the|its|our|your|each|every|one) )switch(?:es|ing)? (?:(?:it|them|the|this)\b[^,.;]{0,40}?\b)?)(?:on|off))`;

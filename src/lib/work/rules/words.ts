@@ -86,8 +86,9 @@ export function confirmLine(acts: readonly string[]): string {
 
 const DAY_MS = 86_400_000;
 
-/** "Said again in 1 of 6 chats since.", or "in 1 of 24 chats Work read." when there were more since than it read. */
-export const againWords = (again: { chats: number; of: number; whole: boolean }): string => `Said again in ${again.chats} of ${plural(again.of, "chat", "chats")} ${again.whole ? "since" : "Work read"}.`;
+/** "Said again in 1 of 6 chats since.", or "in 1 of 24 chats Work read." when there were more since than it read. `changed`: the day its words changed after it was kept, which the count starts from. */
+export const againWords = (again: { chats: number; of: number; whole: boolean }, changed: string | null = null): string =>
+  `Said again in ${again.chats} of ${plural(again.of, "chat", "chats")} ${again.whole ? (changed ? `since its words changed on ${changed}` : "since") : "Work read"}.`;
 
 /** "Seen in 7 of 21 chats, from 1 person." */
 export const seenWords = (seen: NonNullable<WorkRule["seen"]>): string => `Seen in ${seen.chats} of ${plural(seen.of, "chat", "chats")}, from ${plural(seen.people, "person", "people")}.`;
@@ -103,13 +104,13 @@ export const seenWords = (seen: NonNullable<WorkRule["seen"]>): string => `Seen 
  * Null while nothing is learned here.
  */
 export function ruleAbout(
-  rule: Pick<WorkRule, "state" | "from" | "keyId" | "offeredAt" | "kept" | "seen" | "again">,
+  rule: Pick<WorkRule, "state" | "from" | "keyId" | "offeredAt" | "kept" | "edited" | "seen" | "again">,
   o: { me: string; names: Readonly<Record<string, string>>; keys: Readonly<Record<string, KeyWho>>; timeZone: string; now?: Date | null },
 ): string {
   const learned = rule.from === "learner";
   const agent = learned ? "" : whoInline({ kind: "coding_agent", id: rule.keyId }, o.me, o.names, o.keys);
   if (rule.state !== "kept" || !rule.kept) return learned ? (rule.seen ? seenWords(rule.seen) : "Learned from your coding sessions.") : `Offered on ${dayOf(rule.offeredAt, o.timeZone)} by ${agent}.`;
-  const again = o.now && rule.again?.of && isFresh(rule.again.at, o.now) ? ` ${againWords(rule.again)}` : "";
+  const again = o.now && rule.again?.of && isFresh(rule.again.at, o.now) ? ` ${againWords(rule.again, settledAt(rule) === rule.kept.at ? null : dayOf(settledAt(rule)!, o.timeZone))}` : "";
   return `Kept on ${dayOf(rule.kept.at, o.timeZone)} by ${whoInline({ kind: "person", id: rule.kept.by }, o.me, o.names)}. ${learned ? "Learned from your coding sessions." : `Offered by ${agent}.`}${again}`;
 }
 
@@ -203,7 +204,7 @@ export function toRepoTask(words: string, held: boolean): { title: string; descr
     description: [
       "Put this rule from Work in the repo, as a line in its guide for coding agents (such as AGENTS.md) or as a test that checks it:",
       words,
-      `${held ? "Your team has kept it for 4 weeks, and Work found nobody saying it again in the chats it read. " : ""}Once the change is merged, press In the repo beside the rule on Work's Log, and Work stops sending it.`,
+      `${held ? "Work has read 4 weeks of chats since your team kept it, and found nobody saying it again. " : ""}Once the change is merged, press In the repo beside the rule on Work's Log, and Work stops sending it.`,
     ].join("\n\n"),
   };
 }

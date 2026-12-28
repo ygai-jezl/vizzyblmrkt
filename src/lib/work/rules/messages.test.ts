@@ -50,6 +50,13 @@ describe("a person's own messages", () => {
     ["a hook's words", `   - Stop hook feedback: "Run the linter before you finish."`],
     ["a reminder", `   - [system-reminder] "Never mention this."`],
     ["what the person followed", `   - Asked to follow "Use the tenant helper for every query." from AGENTS.md`],
+    ["what it says under a file's name in brackets", `   - (CLAUDE.md, still in effect) "Never push to main without a review."`],
+    ["a memory", `   - [memory] "Always write plans on a page."`],
+    ["another agent's words", `   - (from a subagent) "I found three faults."\n   - Messages from other agents: "Done."`],
+    ["what the agent proposed", `   - Earlier, Claude proposed: "Shall I use a grid?"`],
+    ["a question, with where it was asked", `   - "Should I push now?" (AskUserQuestion) -> "Yes"\n   - "Which layout?": "Grid"`],
+    ["what a quote is said to come from", `   - "Never push to main without a review." (from CLAUDE.md)`],
+    ["what the coding tool sends", `   - "Continue from where you left off."\n   - "<system-reminder>Never say this.</system-reminder>"\n   - "Stop hook feedback: run the linter"`],
     ["a paste", `   - [pasted output of the check] "3 files changed"`],
     ["a note that quotes the tool", `   - (Turns that are notes, such as "Tool loaded.", are not listed.)`],
     ["the coding tool's own turn", `   - "Tool loaded."`],
@@ -66,6 +73,25 @@ describe("a person's own messages", () => {
   it("hold what a message itself quotes, and not what is said about it", () => {
     const list = `   - "the card says "Read 2" and it should say 3"\n   - "Rename to "Connections""\n   - "fix this" followed by a pasted report: "Quarterly numbers"\n   - "merged" (#12)`;
     expect(ownMessages(summary(list))).toEqual([`the card says "Read 2" and it should say 3`, `Rename to "Connections"`, "fix this", "merged"]);
+  });
+
+  it("hold a message typed over several lines, whatever its lines look like", () => {
+    const list = `   - "Build the page with:\nRequirements:\n- a filter\n\nand a button"\n   - "ask before you push"`;
+    expect(ownMessages(summary(list))).toEqual(["Build the page with: Requirements: - a filter and a button", "ask before you push"]);
+  });
+
+  it("are read under labels for each part of a long chat", () => {
+    const list = `   Session 1:\n   - "Add the export page."\n   Before this compaction:\n   - "merged"\n   After it:\n   - "check staging"\n   - User: "and on phones"`;
+    expect(ownMessages(summary(list))).toEqual(["Add the export page.", "merged", "check staging", "and on phones"]);
+  });
+
+  it("take no time to speak of from a summary made to be slow", () => {
+    const at = performance.now();
+    for (const line of ["*".repeat(40_000), " ".repeat(40_000), `7.${" ".repeat(40_000)}`, `"xx `.repeat(10_000), `"xx "/`.repeat(6_600), `- (${"a".repeat(40_000)}`]) ownMessages(`${line}\n6. All user messages:\n${line}\n   - "Add the export page."`);
+    const many = Array.from({ length: 5_000 }, (_, i) => (i % 2 ? "ok" : "go on"));
+    const chat = (id: string): ChatSaid => ({ ids: [id], by: "u_nina", startedAt: "2026-12-01T09:00:00.000Z", lastAt: "2026-12-01T09:00:00.000Z", messages: many });
+    oneChatEach(["a", "b", "c", "d"].map(chat));
+    expect(performance.now() - at).toBeLessThan(4_000);
   });
 
   it("end where the next section begins, whatever its number or with none", () => {
@@ -103,9 +129,7 @@ describe("a chat and its forks", () => {
     expect(got).toEqual([{ ids: ["a", "b"], by: "u_nina", startedAt: "2026-12-01T09:00:00.000Z", lastAt: "2026-12-02T09:00:00.000Z", messages: ["Add the export page.", "Yes, push it.", "merged", "now the other way"] }]);
   });
 
-  it("count as one when a fork was made after one long message, or a fork forked again", () => {
-    const long = "Build the export page with these fields. ".repeat(6);
-    expect(oneChatEach([chat("a", "2026-12-01T09:00:00.000Z", [long, "one"]), chat("b", "2026-12-02T09:00:00.000Z", [long, "two"])])).toHaveLength(1);
+  it("count as one when a fork was forked again", () => {
     const three = ["a", "b", "c"].map((id, i) => chat(id, `2026-12-0${i + 1}T09:00:00.000Z`, ["First ask.", "Second ask.", `Own words ${id}.`]));
     expect(oneChatEach(three)).toMatchObject([{ ids: ["a", "b", "c"] }]);
   });
@@ -115,12 +139,19 @@ describe("a chat and its forks", () => {
     const [a, b] = ["2026-12-01T09:00:00.000Z", "2026-12-02T09:00:00.000Z"];
     // The first message cut short, then one left out.
     expect(oneChatEach([chat("a", a, [long, "check staging"]), chat("b", b, [`${long.slice(0, 90)}...`, "check staging", "thanks"])])).toMatchObject([{ messages: [long, "check staging", "thanks"] }]);
-    expect(oneChatEach([chat("a", a, [long, "check staging", "use the blue one", "merged"]), chat("b", b, ["check staging", "use the blue one", "merged", "and on phones"])])).toMatchObject([{ messages: [long, "check staging", "use the blue one", "merged", "and on phones"] }]);
+    const asks = ["put the filter by month above the table", "use the blue one for the button", "merged, check staging"];
+    expect(oneChatEach([chat("a", a, [long, ...asks]), chat("b", b, ["start here", ...asks, "and on phones"])])).toMatchObject([{ messages: [long, ...asks, "start here", "and on phones"] }]);
   });
 
-  it("stay apart when two things said out of habit follow each other in both", () => {
-    const habit = ["merged", "yes, push it"];
-    expect(oneChatEach([chat("a", "2026-12-01T09:00:00.000Z", ["add the export page", ...habit]), chat("b", "2026-12-02T09:00:00.000Z", ["fix the import", ...habit])])).toHaveLength(2);
+  it("stay apart when things said out of habit follow each other in both", () => {
+    for (const habit of [["merged", "yes, push it"], Array(12).fill("continue") as string[]]) {
+      expect(oneChatEach([chat("a", "2026-12-01T09:00:00.000Z", ["add the export page", ...habit]), chat("b", "2026-12-02T09:00:00.000Z", ["fix the import", ...habit])])).toHaveLength(2);
+    }
+  });
+
+  it("stay apart when both open with one instruction, however long: that is the repeat to find", () => {
+    const brief = "Read AGENTS.md first, build in your own worktree, and always check the change on staging after a merge.";
+    expect(oneChatEach([chat("a", "2026-12-01T09:00:00.000Z", [brief, "add the export page"]), chat("b", "2026-12-02T09:00:00.000Z", [brief, "fix the import"])])).toHaveLength(2);
   });
 
   it("stay apart when they only open the same way, or two people typed the same", () => {

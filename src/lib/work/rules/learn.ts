@@ -145,12 +145,13 @@ const idsOf = (chats: readonly ShownChat[]): string[] => [...chats].reverse().fl
 
 /** A kept rule's new count, over the chats that began after it got the words it has now. `reach`: every chat with a summary that was active since then was read. */
 function againFor(rule: WorkRule, settled: string, said: ReadonlySet<number>, { chats, reach, now }: { chats: readonly ShownChat[]; reach: string; now: Date }): NonNullable<WorkRule["again"]> {
-  const since = chats.flatMap((c, i) => (c.startedAt > settled ? [{ said: said.has(i), lastAt: c.lastAt }] : []));
-  const again = since.filter((c) => c.said).map((c) => c.lastAt);
+  const since = chats.flatMap((c, i) => (c.startedAt > settled ? [said.has(i)] : []));
+  // A chat that began before and went on after may have said it since: nobody knows when, so it counts against the time it held.
+  const lately = chats.flatMap((c, i) => (said.has(i) && c.lastAt > settled ? [c.lastAt] : []));
   const from = reach > settled ? reach : settled;
   // A read that didn't reach back to the count before it leaves a gap, and nobody knows what was said in one.
   const joined = rule.again && reach <= rule.again.at ? rule.again.clear : from;
-  return { chats: again.length, of: since.length, whole: reach <= settled, at: now.toISOString(), clear: again.sort().at(-1) ?? joined };
+  return { chats: since.filter(Boolean).length, of: since.length, whole: reach <= settled, at: now.toISOString(), clear: lately.sort().at(-1) ?? joined };
 }
 
 /**

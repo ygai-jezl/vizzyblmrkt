@@ -51,12 +51,14 @@ describe("what people read", () => {
     const at = "2026-12-21T09:00:00.000Z";
     const o = { me: "uid_nina", names: {}, keys: {}, timeZone: "UTC", now: new Date("2026-12-22T09:00:00.000Z") };
     const seen = { chats: 7, of: 21, people: 1 };
-    const learned = { state: "suggested" as const, from: "learner" as const, seen, again: null, keyId: null, offeredAt: "2026-12-07T09:00:00.000Z", kept: null };
+    const learned = { state: "suggested" as const, from: "learner" as const, seen, again: null, keyId: null, offeredAt: "2026-12-07T09:00:00.000Z", kept: null, edited: null };
     expect(ruleAbout(learned, o)).toBe("Seen in 7 of 21 chats, from 1 person.");
     const count = { chats: 1, of: 6, whole: true, at, clear: at };
     const kept = { ...learned, state: "kept" as const, kept: { by: "uid_nina", at: "2026-12-07T10:00:00.000Z" }, again: count };
     expect(ruleAbout(kept, o)).toBe("Kept on 7 Dec by you. Learned from your coding sessions. Said again in 1 of 6 chats since.");
     expect(ruleAbout({ ...kept, from: "agent" }, o)).toBe("Kept on 7 Dec by you. Offered by a coding agent. Said again in 1 of 6 chats since.");
+    // The only other day on the line is the keep's, so a count that starts later says from when.
+    expect(ruleAbout({ ...kept, edited: { by: "uid_nina", at: "2026-12-14T10:00:00.000Z" } }, o)).toBe("Kept on 7 Dec by you. Learned from your coding sessions. Said again in 1 of 6 chats since its words changed on 14 Dec.");
     // More chats since than one read takes: it never says "since" of the ones it didn't read.
     expect(ruleAbout({ ...kept, again: { ...count, of: 24, whole: false } }, o)).toBe("Kept on 7 Dec by you. Learned from your coding sessions. Said again in 1 of 24 chats Work read.");
     // Not learned here, a count from too long ago, or none.
@@ -93,7 +95,7 @@ describe("what people read", () => {
   it("fills in a task with the rule, inside a title's length, and says it held only when it did", () => {
     const task = toRepoTask("Write plans on a page.", true);
     expect(task.title).toBe("Put a rule in the repo: Write plans on a page.");
-    expect(task.description).toContain("\n\nWrite plans on a page.\n\nYour team has kept it for 4 weeks, and Work found nobody saying it again in the chats it read. Once the change is merged,");
+    expect(task.description).toContain("\n\nWrite plans on a page.\n\nWork has read 4 weeks of chats since your team kept it, and found nobody saying it again. Once the change is merged,");
     expect(toRepoTask("Write plans on a page.", false).description).toContain("\n\nWrite plans on a page.\n\nOnce the change is merged,");
     expect(toRepoTask("x".repeat(RULE_LIMITS.chars), true).title).toHaveLength(WORK_LIMITS.title);
   });

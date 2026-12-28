@@ -1,12 +1,12 @@
+import { isEverydayName } from "@/lib/audience/identityScrubber";
 import { articleNames, articleNamesSomeone, cleanLine, said, withoutOwn, type ArticleNames } from "@/lib/loops/editLoops/articleText";
 import { foldWord, isPlainWord, joinNameSets } from "@/lib/raise/said/introNames";
 import { FIGURE } from "@/lib/raise/said/introPairs";
-import { ruleRefusalOf, teamNames, teamOf, type RuleRefusal } from "./check";
+import { ruleRefusalOf, teamNames, type RuleRefusal } from "./check";
 
 /**
  * What the rules learner shows the model of what people typed, and the check on what comes back
- * (Work task 68). Teammates' names go as [person]; every other name, link, address and figure goes
- * too. What stays is the brand's own names, Work's own words and the names of common tools: people
+ * (Work task 68). Teammates' names go, and every other name, link, address and figure. What stays is the brand's own names, Work's own words and the names of common tools: people
  * write "GitHub" or "Review" with a capital, and taken for someone's name they would lose the rules
  * that say them. Pure: the caller reads the team and the brand map.
  */
@@ -25,7 +25,7 @@ const TOOLS = [
 /**
  * The names the chats also write in lower case, as people do when they type fast ("we told marcus"):
  * a word read as a name and written with a capital at least as often as without. One mostly in lower
- * case is a word ("index", "request"), and stays: taken for names, the words of "Cloud Run" or "Pull
+ * case is a word ("index", "request"), and stays, as does a name that is one ("will", "mark"): taken for names, the words of "Cloud Run" or "Pull
  * Request" would go from every rule. So does a name people mostly type in lower case, which is one
  * more reason a person reads each rule before it is kept.
  */
@@ -33,7 +33,7 @@ function typedSmall(texts: readonly string[], named: ReadonlySet<string>): Set<s
   const seen = new Map<string, { capital: number; small: number }>();
   for (const [word] of texts.join("\n").matchAll(/\p{L}[\p{L}\p{M}]*/gu)) {
     const f = foldWord(word);
-    if (!named.has(f) || isPlainWord(f)) continue;
+    if (!named.has(f) || isPlainWord(f) || isEverydayName(f)) continue;
     const n = seen.get(f) ?? { capital: 0, small: 0 };
     if (/^\p{Lu}/u.test(word)) n.capital += 1;
     else n.small += 1;
@@ -46,16 +46,23 @@ function typedSmall(texts: readonly string[], named: ReadonlySet<string>): Set<s
 export function chatNames(chats: ReadonlyArray<readonly string[]>, o: { team: readonly string[]; own: readonly string[] }): ArticleNames {
   // Each message is read as a sentence of its own, so its first word's capital proves nothing.
   const texts = chats.map((messages) => messages.map((m) => said("message", m)).join("\n"));
-  const names = articleNames(texts, [...o.own, ...WORK_WORDS, ...TOOLS], teamOf(o));
-  // The team by its whole names as [person], and by any part of one, in any script and with or without its accents.
+  const names = articleNames(texts, [...o.own, ...WORK_WORDS, ...TOOLS], []);
+  // The team by any part of a name, in any script and with or without its accents, as the check on a rule reads them.
   return { ...names, named: joinNameSets({ ...names.named, any: typedSmall(texts, names.named.cap) }, teamNames(o)) };
 }
 
 /** Whose computer a path is on: /Users/marcuswebb/plans, C:\Users\marcuswebb. */
 const HOME = /((?:\/|\b)(?:Users|home)[\\/])[^\s\\/"'`:;,)]+/gi;
 
+/** A word with a digit or two of its own, which is no figure: e2e, S3, UTF-8, OAuth2. */
+const DIGIT_WORD = /(?<![^\s([{"'`“‘])\p{L}[\p{L}-]*\d{1,2}\p{L}*(?=[.,;:!?)\]}"'`”’]*(?:\s|$))/gu;
+const FULL_WIDTH = 0xff10 - 0x30;
+/** The text with those words' digits written full width, where nothing reads them as a figure, and back again. */
+const keepDigits = (text: string): string => text.replace(DIGIT_WORD, (w) => w.replace(/\d/g, (d) => String.fromCharCode(d.charCodeAt(0) + FULL_WIDTH)));
+const backDigits = (text: string): string => text.replace(/[\uff10-\uff19]/g, (d) => String.fromCharCode(d.charCodeAt(0) - FULL_WIDTH));
+
 /** One message as the model sees it, on one line. */
-export const cleanMessage = (message: string, names: ArticleNames): string => cleanLine(message.replace(HOME, "$1[person]"), names, message.length + 200);
+export const cleanMessage = (message: string, names: ArticleNames): string => backDigits(cleanLine(keepDigits(message.replace(HOME, "$1[name]")), names, message.length + 200));
 
 /** What stands in a message where something was taken out. */
 const PLACEHOLDER = /\[(?:person|name|link|email|address|handle|phone|figure)\]/i;
@@ -64,7 +71,7 @@ const PLACEHOLDER = /\[(?:person|name|link|email|address|handle|phone|figure)\]/
 export function foundRefusalOf(words: string, names: ArticleNames, o: { team: readonly string[]; own: readonly string[] }): RuleRefusal | null {
   const refused = ruleRefusalOf(words, o);
   if (refused) return refused;
-  const bare = withoutOwn(words, names.own);
+  const bare = keepDigits(withoutOwn(words, names.own));
   if (PLACEHOLDER.test(bare) || bare.replace(FIGURE, "") !== bare) return "shape";
   return articleNamesSomeone(words, names) ? "name" : null;
 }

@@ -43,7 +43,7 @@ describe("the question", () => {
   it("is open: no list of what to look for, and no example rule", () => {
     const t = template.replace(NO_DASHES, "").replace(AI_TELLS.map((x) => `"${x}"`).join(", "), "").toLowerCase();
     for (const steer of ["for example", "e.g.", "push", "merge", "deploy", "test", "branch", "plan", "review", "tone", "commit", "pull request"]) expect(t, steer).not.toContain(steer);
-    expect(t.match(/such as [^.\n]*/g)).toEqual(["such as [person], [link] and [figure]"]);
+    expect(t.match(/such as [^.\n]*/g)).toEqual(["such as [name], [link] and [figure]"]);
     expect(t.match(/\{"rules":.*/g)).toEqual(['{"rules":[{"text":"...","same":0,"acts":false,"said":[{"chat":1,"message":2}]}]}']);
     expect(t).toContain("nobody knows in advance what that will be");
   });
@@ -128,7 +128,7 @@ describe("what the chats bear out", () => {
 describe("close words", () => {
   it.each([
     ["Ask before you push.", "ask before you push the branch", true],
-    ["Write plans on a page and save its link.", "Save its link and write plans on a page", true],
+    ["Write plans on a page and save its link.", "Write plans on a page and always save its link", true],
     ["Ask before you push.", "Never ask before you push.", false],
     ["Don't merge without a review.", "Merge without a review.", false],
     ["Keep replies short.", "Keep plans short.", false],
@@ -138,6 +138,9 @@ describe("close words", () => {
     // The same words the other way round are another rule.
     ["Use tabs, not spaces.", "Use spaces, not tabs.", false],
     ["Plan before you build.", "Build before you plan.", false],
+    ["Prefer tabs to spaces.", "Prefer spaces to tabs.", false],
+    ["Merge staging to main.", "Merge main to staging.", false],
+    ["Push to staging.", "Push only to staging.", false],
     ["Plan before you build.", "Always plan before you build.", true],
   ])("%s / %s", (a, b, close) => expect(closeWords(a, b)).toBe(close));
 });
@@ -214,7 +217,15 @@ describe("what a found rule does", () => {
   it("kept: counts from its last edit, as nobody could say its new words again before it had them", async () => {
     const edited = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: "2026-11-01T09:00:00.000Z" }, edited: { by: "uid_priya", at: "2026-11-21T12:00:00.000Z" } }));
     await run([found(STAGING, [[1, 1], [2, 1]])]);
-    expect(stored(edited.id).again).toMatchObject({ chats: 0, of: 1, clear: "2026-11-21T12:00:00.000Z" });
+    expect(stored(edited.id).again).toMatchObject({ chats: 0, of: 1, clear: "2026-11-21T18:00:00.000Z" });
+    await run([]);
+    expect(stored(edited.id).again).toMatchObject({ chats: 0, of: 1, clear: "2026-11-21T18:00:00.000Z" });
+  });
+
+  it("kept: a chat that began before and went on after counts against the time it held, and is never one since", async () => {
+    const kept = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: "2026-11-21T12:00:00.000Z" } }));
+    await run([found(STAGING, [[2, 1]])]);
+    expect(stored(kept.id).again).toMatchObject({ chats: 0, of: 1, clear: "2026-11-21T18:00:00.000Z" });
   });
 
   it("kept: carries on the time nobody said it only while each read reaches the count before it", async () => {

@@ -122,7 +122,7 @@ describe("a run", () => {
     await learn();
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain("Chat 1\n1. build the plant finder\n2. merged, check it on staging\n\nChat 2\n");
-    expect(asked[0]).toContain("now look at staging and tell [person]");
+    expect(asked[0]).toContain("now look at staging and tell [name]");
     for (const never of ["Marcus", "Webb", "Rosa", "Priya", "Never push to main", "Primary Request", "Build the plant finder."]) expect(asked[0], never).not.toContain(never);
   });
 

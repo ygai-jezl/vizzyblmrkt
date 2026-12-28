@@ -93,7 +93,8 @@ async function openToAll(ctx: TenantContext, sessions: readonly WorkSession[], w
 /**
  * What each chat's person typed, from its newest summary, and how many of `open` have one it can't be
  * read from. The others are read only to know their forks by: a chat that shares its words with one
- * not everyone sees is left out with it. A read that fails throws, and it looks again tomorrow.
+ * not everyone sees is left out with it, where that one's summary is among these. A read that fails
+ * throws, and it looks again tomorrow.
  */
 async function readChats(organisationId: string, sessions: readonly WorkSession[], open: ReadonlySet<string>, region: TenantContext["region"], work: WorkDeps): Promise<{ chats: ChatSaid[]; unread: number }> {
   let unread = 0;

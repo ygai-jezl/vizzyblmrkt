@@ -19,29 +19,54 @@ const COPIED = /constraint|standing|security|still in (?:effect|force)|\brules?\
 /** A label that opens a block, rather than a few words about one message. */
 const OPENS_A_BLOCK = /[:(]|in (?:force|effect)|\bapply\b/i;
 /** A label that says when the messages after it were sent, or what came with them, and nothing else about them. */
-const WHEN = /\b(?:earlier|before|previous|prior|since|then|later|latest|(?:most )?recent|mid-?turn|messages?|screenshots?|(?:this|the last) (?:chat|part|portion|segment|session|stretch|task|window))\b/i;
-/** A note in brackets that says the quote after it is not the person's: a question put to them, or what a tool, a hook or a paste says. */
-const NOT_THEIRS = /question|answer|hook|system|reminder|automatic|notification|output|paste|\btool\b|\bagent\b|\bassistant\b/i;
+const WHEN = /\b(?:earlier|before|after|previous(?:ly)?|prior|since|then|later|latest|(?:most )?recent|mid-?turn|messages?|screenshots?|(?:session|day|part) \d+|(?:this|the last) (?:chat|part|portion|segment|session|stretch|task|window))\b/i;
+/** What is said about a quote that is not the person's: a question put to them, or what an agent, a tool or a hook wrote. */
+const BY_OTHERS = /question|answer|hook|system|reminder|automatic|tool|agent|assistant|claude|teammate|skill|hand-?off/i;
+/** And before one, a paste too. */
+const PASTED = /notification|output|paste/i;
 /** What a coding tool sends in a person's place, which a summary lists among their messages. */
-const SENT_BY_TOOL = /^(?:tool loaded\.?\s*)+$/i;
+const SENT_BY_TOOL = /^(?:(?:tool loaded\.?\s*)+$|continue from where you left off\.?$|this session is being continued|stop hook feedback|base directory for this skill|caveat: the messages below|\[(?:request interrupted|system)|<\/?[a-z]+-[a-z-]+>)/i;
 const LABEL_CHARS = 200;
+/** As far into a line as a heading or a label can reach. Anyone with a Work key can send a summary, so nothing here reads one long line again and again. */
+const START_CHARS = 300;
+/** Messages on one line, and lines in one message, that are read. */
+const LINE_QUOTES = 40;
+const MESSAGE_LINES = 60;
 /** How many sections on from this one a heading's number may be: a summary can leave one out. */
 const NEXT_SECTIONS = [1, 2, 3];
 
 /** The lines of the section that lists the person's messages, or null when the summary has none. */
 function sectionOf(summary: string): string[] | null {
   const lines = summary.split(/\r?\n/);
-  const at = lines.findIndex((l) => HEADING.test(l));
+  const starts = lines.map((l) => l.slice(0, START_CHARS));
+  const at = starts.findIndex((l) => HEADING.test(l));
   if (at < 0) return null;
-  const [, indent = "", hashes, number] = HEADING.exec(lines[at]!)!;
+  const [, indent = "", hashes, number] = HEADING.exec(starts[at]!)!;
   // The next section carries a number just past this one's, or is a heading as high as this one. A
   // message that starts with a number is further in, or in quotes.
   const next = number ? new RegExp(`^[ \\t]{0,${indent.length}}(?:#{1,6}[ \\t]+)?\\**(?:${NEXT_SECTIONS.map((n) => Number(number) + n).join("|")})[.)][ \\t]*\\**[ \\t]*[^\\s"“”*]`) : null;
   const higher = hashes ? new RegExp(`^[ \\t]*#{1,${hashes.trim().length}}[ \\t]+\\S`) : null;
+  let end = at + 1;
+  while (end < lines.length && !next?.test(starts[end]!) && !higher?.test(starts[end]!)) end += 1;
+  return lines.slice(at + 1, end);
+}
+
+const ITEM = /^\s*(?:[-*•]|\d{1,3}[.)])\s/;
+const quotes = (line: string): number => line.match(/["“”]/g)?.length ?? 0;
+
+/** The section's lines, with a message that goes on over several put on one. One whose quote never closes before the next item stays as it is. */
+function itemsOf(section: readonly string[]): string[] {
   const out: string[] = [];
-  for (const line of lines.slice(at + 1)) {
-    if (next?.test(line) || higher?.test(line)) break;
-    out.push(line);
+  for (let i = 0; i < section.length; i++) {
+    const line = section[i]!;
+    let end = i;
+    if (quotes(line) === 1) {
+      let to = i + 1;
+      while (to < section.length && to - i < MESSAGE_LINES && !quotes(section[to]!)) to += 1;
+      if (to < section.length && quotes(section[to]!) % 2 === 1 && !ITEM.test(section[to]!)) end = to;
+    }
+    out.push(section.slice(i, end + 1).join(" "));
+    i = end;
   }
   return out;
 }
@@ -64,14 +89,15 @@ function endOfQuote(line: string, at: number): number {
 function quotedIn(line: string): string[] {
   const out: string[] = [];
   let rest = line;
-  while (rest && QUOTE.test(rest[0]!)) {
+  for (let n = 0; n < LINE_QUOTES && rest && QUOTE.test(rest[0]!); n++) {
     const end = endOfQuote(rest, 0);
     if (end < 0) break;
     const said = rest.slice(1, end).replace(/\s+/g, " ").trim();
-    if (said.length > 1 && !SENT_BY_TOOL.test(said)) out.push(said);
     rest = rest.slice(end + 1).trim();
     // A question the agent asked and the answer picked from its choices: neither is typed.
-    if (/^(?:->|→|=>?)/.test(rest)) return [];
+    if (/^(?:[([][^()[\]]{0,200}[)\]]\s*)?(?:->|→|=>?|:)/.test(rest)) return [];
+    const about = rest.slice(0, LABEL_CHARS).split(QUOTE)[0]!;
+    if (said.length > 1 && !SENT_BY_TOOL.test(said) && !BY_OTHERS.test(about) && !COPIED.test(about)) out.push(said);
     const more = /^(?:\([^()"“”]*\)\s*)?(?:[;,/+]|and\b|then\b)\s*(?=["“])/i.exec(rest);
     if (!more) break;
     rest = rest.slice(more[0].length);
@@ -79,10 +105,13 @@ function quotedIn(line: string): string[] {
   return out;
 }
 
-/** Whether a line's words before its first quote only say when it was said, or what the person did as they said it: "(mid-turn)", "Earlier:". */
+/** Whether a line's words before its first quote only say when it was said, or what the person did as they said it: "(mid-turn)", "(ran /model)", "Earlier:". */
 function onlyIntroduces(label: string): boolean {
-  if (/^[([][^()[\]]*[)\]]$/.test(label)) return !NOT_THEIRS.test(label);
-  return label.endsWith(":") && WHEN.test(label) && !COPIED.test(label) && !NOT_THEIRS.test(label);
+  if (label.length > LABEL_CHARS) return false;
+  const bracketed = /^[([][^()[\]]*[)\]]$/.test(label);
+  if (bracketed && /^.ran \//i.test(label)) return true;
+  if (COPIED.test(label) || BY_OTHERS.test(label) || PASTED.test(label)) return false;
+  return bracketed || (label.endsWith(":") && (WHEN.test(label) || /^user:$/i.test(label)));
 }
 
 /**
@@ -95,7 +124,7 @@ export function ownMessages(summary: string): string[] | null {
   const out: string[] = [];
   /** How far in the label of a block being passed over stands: what is under it stands further in. */
   let under: number | null = null;
-  for (const raw of section) {
+  for (const raw of itemsOf(section)) {
     if (!raw.trim()) continue;
     const indent = raw.search(/\S/);
     if (under !== null && indent > under) continue;
@@ -117,10 +146,12 @@ export function ownMessages(summary: string): string[] | null {
       out.push(...quotedIn(line.slice(quote)));
       continue;
     }
+    // A note in brackets is about its own quote.
+    if (quote > 0 && /^[([]/.test(label)) continue;
     // Everything after a block of somebody else's words opens is theirs, quoted or not.
     if (label.length < LABEL_CHARS && COPIED.test(label) && OPENS_A_BLOCK.test(label)) break;
-    if (quote > 0 || (WHEN.test(line) && !NOT_THEIRS.test(line))) continue;
-    if (/^\s*(?:[-*•]|\d{1,3}[.)])\s/.test(raw)) {
+    if (quote > 0 || (WHEN.test(label) && !BY_OTHERS.test(label))) continue;
+    if (ITEM.test(raw)) {
       if (line.endsWith(":")) under = indent;
     } else if (line.endsWith(":") || /^\s*(?:\*\*|#)/.test(raw)) break;
   }
@@ -142,38 +173,38 @@ export interface ChatSaid {
 
 const folded = (m: string) => m.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-/** A message this long is a brief, and two chats that open with the same one are a chat and its fork. */
-const BRIEF_CHARS = 80;
-/** Messages in a row two chats share that no two chats have by habit; two do when they say this much. */
-const SHARED_RUN = 3;
-const SHARED_RUN_CHARS = 80;
-
-/** Whether two chats open with the same brief, whole or as each summary cut it short. */
-const sameBrief = (a: string, b: string): boolean => a.length >= BRIEF_CHARS && b.length >= BRIEF_CHARS && a.slice(0, BRIEF_CHARS) === b.slice(0, BRIEF_CHARS);
+/** Two messages that agree for this long are the same one, which a summary can cut short. */
+const LONG_CHARS = 80;
+/** How much two chats' messages in a row have to say, each counted once, before sharing them is no habit. */
+const SHARED_CHARS = 80;
+/** The messages of a chat that are looked at for it: a fork shares the ones it opens with. */
+const COMPARED = 200;
 
 /** Two folded messages, one of which a summary may have cut short. */
-const same = (a: string, b: string): boolean => a === b || sameBrief(a, b);
+const same = (a: string, b: string): boolean => a === b || (a.length >= LONG_CHARS && b.length >= LONG_CHARS && a.slice(0, LONG_CHARS) === b.slice(0, LONG_CHARS));
 
 /**
- * Where a fork's own words begin, or null when it is no fork of this chat. A fork opens with every
- * message of the chat it came from, but each chat's summary is written on its own, and can cut a
- * long one short or leave the first out. So they are one chat when they open with the same brief,
- * or with the same two messages, or share a longer run anywhere. One short message in common, or
- * two said out of habit ("merged", "yes, push it"), is a person repeating themselves, which is what
- * is counted.
+ * The messages a chat shares with one it was forked from, as where they start and how many, or null
+ * when it is no fork of it. A fork opens with every message of the chat it came from, but each
+ * chat's summary is written on its own, and can cut a long one short or leave the first out. So they
+ * are one chat when they open with the same two messages, or share a run anywhere that says enough.
+ * One message in common, however long, or a few said out of habit ("merged", "yes, push it"), is a
+ * person repeating themselves, which is what is counted.
  */
-function forkedAt(parent: readonly string[], chat: readonly string[]): number | null {
-  let best = { from: 0, of: 0 };
-  for (let i = 0; i < parent.length; i++) {
-    for (let j = 0; j < chat.length; j++) {
+function sharedWith(parent: readonly string[], chat: readonly string[]): { from: number; of: number } | null {
+  let best: { from: number; of: number } | null = null;
+  for (let i = 0; i < Math.min(parent.length, COMPARED); i++) {
+    for (let j = 0; j < Math.min(chat.length, COMPARED); j++) {
+      // Inside a run already measured from its start.
+      if (i > 0 && j > 0 && same(parent[i - 1]!, chat[j - 1]!)) continue;
       let n = 0;
       while (i + n < parent.length && j + n < chat.length && same(parent[i + n]!, chat[j + n]!)) n += 1;
-      const opening = i === 0 && j === 0 && (n >= 2 || (n === 1 && sameBrief(parent[0]!, chat[0]!)));
-      const run = n >= SHARED_RUN || (n === 2 && chat[j]!.length + chat[j + 1]!.length >= SHARED_RUN_CHARS);
-      if ((opening || run) && n > best.of) best = { from: j, of: n };
+      if (n < 2 || n <= (best?.of ?? 0)) continue;
+      const says = [...new Set(chat.slice(j, j + n))].join("").length;
+      if ((i === 0 && j === 0) || says >= SHARED_CHARS) best = { from: j, of: n };
     }
   }
-  return best.of ? best.from + best.of : null;
+  return best;
 }
 
 /**
@@ -184,16 +215,16 @@ export function oneChatEach(chats: readonly ChatSaid[]): ChatSaid[] {
   const out: Array<{ chat: ChatSaid; parts: string[][] }> = [];
   for (const chat of [...chats].sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.ids[0]!.localeCompare(b.ids[0]!))) {
     const words = chat.messages.map(folded);
-    let own: number | null = null;
-    const parent = out.find((o) => o.chat.by === chat.by && o.parts.some((p) => (own = forkedAt(p, words)) !== null));
-    if (!parent) {
+    const [fork] = out.flatMap((parent) => (parent.chat.by === chat.by ? parent.parts.flatMap((p) => sharedWith(p, words) ?? []).slice(0, 1).map((shared) => ({ parent, shared })) : []));
+    if (!fork) {
       out.push({ chat: { ...chat, ids: [...chat.ids], messages: [...chat.messages] }, parts: [words] });
       continue;
     }
+    const { parent, shared } = fork;
     parent.parts.push(words);
     parent.chat.ids.push(...chat.ids);
     if (chat.lastAt > parent.chat.lastAt) parent.chat.lastAt = chat.lastAt;
-    parent.chat.messages.push(...chat.messages.slice(own ?? 0));
+    parent.chat.messages.push(...chat.messages.filter((_, i) => i < shared.from || i >= shared.from + shared.of));
   }
   return out.map((o) => o.chat);
 }

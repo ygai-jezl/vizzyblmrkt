@@ -17,7 +17,7 @@ describe("what the model sees of a message", () => {
   it("holds no person, contact or figure", () => {
     const all = seen.join("\n");
     for (const gone of ["Priya", "Marcus", "marcus", "Webb", "020", "7946", "example.com", "https", " 3 "]) expect(all, gone).not.toContain(gone);
-    expect(all).toContain("ask [person] before you change the prices");
+    expect(all).toContain("ask [name] before you change the prices");
     expect(all).toContain("[link]");
   });
 
@@ -36,12 +36,26 @@ describe("what the model sees of a message", () => {
 
   it("takes out a teammate with or without accents, and in a script without spaces", () => {
     const n = chatNames([["ask josé please", "ask jose please", "李小龙说可以"]], { team: ["José Ruiz", "李小龙"], own: [] });
-    for (const m of ["ask josé please", "ask jose please"]) expect(cleanMessage(m, n)).toMatch(/^ask \[(?:person|name)\] please$/);
+    for (const m of ["ask josé please", "ask jose please"]) expect(cleanMessage(m, n)).toBe("ask [name] please");
     expect(cleanMessage("李小龙说可以", n)).not.toContain("李小龙");
   });
 
+  it("keeps a word that is also a teammate's name, except where it is written as one", () => {
+    const o = { team: ["Will Dyson", "May Page"], own: [] };
+    const chats = [["say what will change", "ask Will first", "write plans on a page", "it may break"]];
+    const n = chatNames(chats, o);
+    expect(chats[0]!.map((m) => cleanMessage(m, n))).toEqual(["say what will change", "ask [name] first", "write plans on a page", "it may break"]);
+    for (const rule of ["Say what will change before you build.", "Write plans on a page."]) expect(foundRefusalOf(rule, n, o)).toBeNull();
+  });
+
+  it("keeps a word with a digit of its own, and takes out a count, an amount and an address with one", () => {
+    const n = chatNames([["run the tests"]], { team: [], own: [] });
+    for (const m of ["run the e2e tests", "save it as UTF-8, in S3", "use OAuth2"]) expect(cleanMessage(m, n)).toBe(m);
+    expect(cleanMessage("write to nina2@example.com about 40 seats at £5k", n)).toBe("write to [email] about [figure] seats at [figure]");
+  });
+
   it("takes out whose computer a path is on", () => {
-    expect(cleanMessage("look in /Users/marcuswebb/projects/finder", names)).toBe("look in /Users/[person]/projects/finder");
+    expect(cleanMessage("look in /Users/marcuswebb/projects/finder", names)).toBe("look in /Users/[name]/projects/finder");
     expect(cleanMessage("look in C:\\Users\\grace\\finder", names)).not.toContain("grace");
   });
 
@@ -61,6 +75,7 @@ describe("a rule the model found", () => {
     "Review small pieces once.",
     "Say which Firestore index a query needs before you build it.",
     "Name Potting Pal as the product, never as the app.",
+    "Run the e2e tests before you open a pull request.",
   ])("passes: %s", (words) => expect(refusal(words)).toBeNull());
 
   it.each([

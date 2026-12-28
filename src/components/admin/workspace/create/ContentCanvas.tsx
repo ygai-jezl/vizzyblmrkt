@@ -29,7 +29,7 @@ import { isBlogCitableUiEnabled } from "@/lib/content/blog/flags";
 import { CITE_TAG, isCiteSourcesUiEnabled } from "@/lib/knowledge/cite";
 import { isBlogHeroUiEnabled } from "@/lib/content/imageStyle/flags";
 import { EMPTY_BLOG_BRIEF } from "@/lib/content/blog/brief";
-import { isFreshOutline } from "@/lib/content/blog/outlineEvidence";
+import { isFreshOutline, type FigureEvidence } from "@/lib/content/blog/outlineEvidence";
 import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
 import {
   HubNode,
@@ -153,6 +153,7 @@ export function ContentCanvas({
   barOn = false,
   outlineOn = false,
   outlineHeld = false,
+  ownFigures,
   theirPointsOn = false,
   pressOn = false,
   newerSourceOn = false,
@@ -204,6 +205,8 @@ export function ContentCanvas({
   outlineOn?: boolean;
   /** The autopilot or a refresh review was working on the article when the page opened: its outline is only shown. */
   outlineHeld?: boolean;
+  /** The brand's own approved figures a section can stand on (BRAND_FIGURES_ENABLED, with outlineOn). */
+  ownFigures?: readonly FigureEvidence[];
   /** Keep up with them (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows a competitor's new points. */
   theirPointsOn?: boolean;
   /** What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles). */
@@ -1311,6 +1314,7 @@ export function ContentCanvas({
             ? {
                 outline: {
                   proofAssets: initial.knowledge.proofAssets,
+                  ...(ownFigures?.length ? { figures: ownFigures } : {}),
                   ...(outlineHeld ? { held: true } : {}),
                   onMake: () => void onMakeOutline(),
                   onSave: onSaveOutline,

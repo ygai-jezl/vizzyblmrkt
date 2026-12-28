@@ -137,7 +137,7 @@ async function answersFor(ctx: TenantContext, product: ProductConnection, deps: 
 /** The brand as an article names it, and the language its articles are written in. */
 export async function brandWords(ctx: TenantContext, deps: FigureDeps = {}): Promise<{ brand: string; language: string }> {
   const tenant = await getTenantById(ctx.tenantId, deps.db);
-  return { brand: tenant?.tenantName?.trim() || "Our", language: writingLanguageOf(tenant) };
+  return { brand: tenant?.tenantName?.trim() || "The brand", language: writingLanguageOf(tenant) };
 }
 
 /** A total as an offer, with the brand's own words for this figure when it has approved it before. */

@@ -67,19 +67,39 @@ function daysWords(p: FigurePeriod): string {
 }
 
 /** Everything a language says about a figure between its brackets, without the period when the sentence already says it. */
-export function ownDataNote(f: Pick<FigureFacts, "kind" | "base" | "period">, o: { brand: string; language?: string | null; sayPeriod: boolean }): string {
+export const ownDataNote = (f: NoteFacts, o: { brand: string; language?: string | null; sayPeriod: boolean }): string => ownDataNotes([{ figure: f, sayPeriod: o.sayPeriod }], o);
+
+type NoteFacts = Pick<FigureFacts, "kind" | "base" | "period">;
+
+/** One note for every figure a sentence states: whose data it is once, then each base and period once. */
+export function ownDataNotes(said: readonly { figure: NoteFacts; sayPeriod: boolean }[], o: { brand: string; language?: string | null }): string {
   const lang = normalizeLocale(o.language) ?? "en";
-  const period = periodWords(f.period, lang);
-  const share = f.kind === "first_week" && f.base !== null;
-  // A language with no words of ours: the name, the base the way surveys give it, and the dates.
-  if (!catalogLocales().includes(lang)) {
-    return [o.brand, ...(share ? [`n = ${numberWords(f.base!, "count", lang)}`] : []), ...(o.sayPeriod ? [period] : [])].join(", ");
-  }
-  const own = getMessage(lang, "figures.ownData", { name: o.brand });
+  // A language with no words of ours gets the name, the base the way surveys give it, and the dates.
+  const known = catalogLocales().includes(lang);
+  const shares = said.filter(({ figure: f }) => f.kind === "first_week" && f.base !== null);
   // A share says who it is out of, and when they signed up, whatever its sentence says.
-  if (share) return getMessage(lang, "figures.joined", { a: own, b: getMessage(lang, "figures.signUps", { count: numberWords(f.base!, "count", lang), period }) });
-  return o.sayPeriod ? getMessage(lang, "figures.joined", { a: own, b: period }) : own;
+  const bases = shares.flatMap(({ figure: f, sayPeriod }) => {
+    const count = numberWords(f.base!, "count", lang);
+    const period = periodWords(f.period, lang);
+    return known ? [getMessage(lang, "figures.signUps", { count, period })] : [`n = ${count}`, ...(sayPeriod ? [period] : [])];
+  });
+  const covered = new Set(shares.map(({ figure: f }) => periodWords(f.period, lang)));
+  const periods = said.map(({ figure: f, sayPeriod }) => (sayPeriod ? periodWords(f.period, lang) : "")).filter((p) => p && !covered.has(p));
+  const extras = [...new Set([...periods, ...bases])];
+  if (!known) return [o.brand, ...extras].join(", ");
+  return extras.reduce((a, b) => getMessage(lang, "figures.joined", { a, b }), getMessage(lang, "figures.ownData", { name: o.brand }));
 }
+
+/** What stands between a note's brackets, whosever data it is, in every language with words of ours. */
+const NOTES = new RegExp(
+  ` ?\\((?:[^()]{1,20}: )?(?:${catalogLocales()
+    .map((l) => getMessage(l, "figures.ownData", { name: "\u0000" }).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace("\u0000", "[^()]{1,120}"))
+    .join("|")})[^()]*\\)`,
+  "gu",
+);
+
+/** The article without the notes code adds after a figure, for a check that reads how it was written. */
+export const withoutOwnDataNotes = (markdown: string): string => markdown.replace(NOTES, "");
 
 /** How an article could state it, as the approve box shows: the number, the admin's words and the note. */
 export function exampleSentence(f: FigureFacts, o: { words: string; brand: string; language?: string | null }): string {
@@ -147,3 +167,23 @@ export function roughSize(f: Pick<FigureFacts, "value" | "unit">): string {
   if (f.value < 100_000) return "tens of thousands";
   return f.value < 1_000_000 ? "hundreds of thousands" : "millions";
 }
+
+/** How it was counted, with no number of its own in it, for the writer: "different clinics, November 2026". */
+function countsWhat(f: FigureFacts): string {
+  const period = periodWords(f.period);
+  switch (f.kind) {
+    case "who":
+      return `how many different ${f.thing ?? "people"} did it in ${period}`;
+    case "often":
+      return `how many times it happened in ${period}`;
+    case "first_week":
+      return `the share of the people who signed up in ${period} who did it in their first week`;
+    case "signed_up":
+      return `everyone who had signed up by ${period}`;
+    case "active":
+      return `the people active on ${period}`;
+  }
+}
+
+/** A figure as a writer is told it: the brand's words, what they count, and roughly how big it is. Never its number. */
+export const figureForWriter = (f: FigureFacts, words: string): string => `“${words}”, ${countsWhat(f)}: ${roughSize(f)}`;

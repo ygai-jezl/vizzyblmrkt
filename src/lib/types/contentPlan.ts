@@ -589,7 +589,7 @@ export type OutlineBy = z.infer<typeof OutlineBy>;
  * longer on the brief is left out wherever it's read.
  */
 export const OutlineEvidenceSchema = z.object({
-  kind: z.enum(["source", "proof", "note"]),
+  kind: z.enum(["source", "proof", "note", "figure"]),
   ref: z.string().min(1).max(2000),
 });
 export type OutlineEvidence = z.infer<typeof OutlineEvidenceSchema>;

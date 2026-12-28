@@ -23,9 +23,8 @@ import { unsupportedFigures } from "./figures";
 import { blogCheckerThinkingBudget } from "./flags";
 import { mapMaterial, type ArticleMap } from "./articleMap";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
-import { dropLeadIn } from "@/lib/newsletter/blankLinks";
-import { readTable } from "../markdownTable";
 import { OTHER_DATE_LINE } from "./labels";
+import { removeFrom, withoutEmptyTables } from "./removeText";
 
 /**
  * The blog hub's fact check — a second reader whose only job is to find what the brand's
@@ -106,45 +105,6 @@ export function parseCorrections(raw: string): Proposed[] {
   }
   push();
   return out.slice(0, MAX_CORRECTIONS);
-}
-
-/** Where a list item or a table row starts, so taking its text out takes the whole line. */
-function removeFrom(body: string, at: number, length: number): string {
-  const lineStart = body.lastIndexOf("\n", at - 1) + 1;
-  const lineEnd = body.indexOf("\n", at + length);
-  const end = lineEnd === -1 ? body.length : lineEnd;
-  const before = body.slice(lineStart, at);
-  const after = body.slice(at + length, end);
-  // The text was the whole line (bar a list marker, a box's ">" or a row's outer pipes): drop the line.
-  if (/^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)]|\|)?\s*$/.test(before) && /^\s*\|?\s*$/.test(after)) {
-    return body.slice(0, lineStart) + body.slice(lineEnd === -1 ? body.length : lineEnd + 1);
-  }
-  // One sentence of several: take it out and close the gap.
-  return (body.slice(0, at).replace(/[ \t]+$/, "") + " " + body.slice(at + length).replace(/^[ \t]+/, "")).replace(
-    / ([.,;:!?])/g,
-    "$1",
-  );
-}
-
-const FENCE = /^\s*(?:```|~~~)/;
-
-/**
- * A table with every row taken out is a heading row over nothing. It goes, with a sentence that only
- * led to it ("Here is how they compare:"), and so does one an earlier check left behind.
- */
-function withoutEmptyTables(body: string): { body: string; removed: string[] } {
-  const lines = body.split("\n");
-  const kept: string[] = [];
-  const removed: string[] = [];
-  let inCode = false;
-  for (let i = 0; i < lines.length; ) {
-    if (FENCE.test(lines[i]!)) inCode = !inCode;
-    const table = inCode ? null : readTable(lines, i);
-    if (table && !table.rows.length) removed.push([dropLeadIn(kept), lines[i]!.trim()].filter(Boolean).join("\n"));
-    else kept.push(...lines.slice(i, table?.next ?? i + 1));
-    i = table?.next ?? i + 1;
-  }
-  return { body: kept.join("\n"), removed };
 }
 
 /**

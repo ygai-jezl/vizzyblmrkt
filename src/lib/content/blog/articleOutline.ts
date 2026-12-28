@@ -2,6 +2,7 @@ import { z } from "zod";
 import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { fencedContext } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
@@ -45,12 +46,17 @@ const MAX_EVIDENCE = 4;
 /** One proof asset or note in the prompt, at most (the brief keeps up to 4,000 characters of proof). */
 const ITEM_CHARS = 800;
 
-const TAG: Record<OutlineEvidence["kind"], string> = { source: "S", proof: "P", note: "N" };
+const TAG: Record<OutlineEvidence["kind"], string> = { source: "S", proof: "P", note: "N", figure: "F" };
 const KIND_SAID: Record<OutlineEvidence["kind"], string> = {
   source: "a source the article may cite",
   proof: "the brand's own proof",
   note: "what the brand's team has seen first hand",
+  figure: "the brand's own figure, counted from its product",
 };
+
+/** Said to the maker only when the brand has figures approved (BRAND_FIGURES_ENABLED). */
+const FIGURES_NOTE =
+  ' A row such as F1 is one of the brand\'s own figures: no other article has it, so name it for the section it bears on. Its number is left out here and goes into the article later, so say what it shows in words, never guess the number, and leave "missing" empty for that section.';
 
 export interface OutlineDeps {
   db?: FirestoreLike;
@@ -79,15 +85,15 @@ async function planKind(ctx: TenantContext, brief: BlogBrief, deps: OutlineDeps)
   return kind && FORMAT_OF_KIND[kind] ? kind : null;
 }
 
-/** The material as numbered rows (S1, P1, N1), and which row is which. */
+/** The material as numbered rows (S1, P1, F1, N1), and which row is which. */
 export function numbered(items: readonly EvidenceItem[]): { text: string; byTag: Map<string, EvidenceItem> } {
   const byTag = new Map<string, EvidenceItem>();
-  const counts = { source: 0, proof: 0, note: 0 };
+  const counts = { source: 0, proof: 0, note: 0, figure: 0 };
   const untag = (s: string) => s.replace(/<\/?\s*material[^>]*>/gi, " ").replace(/\s+/g, " ").trim();
   const lines = items.map((item) => {
     const tag = `${TAG[item.kind]}${++counts[item.kind]}`;
     byTag.set(tag, item);
-    const what = [KIND_SAID[item.kind], untag(item.name)].filter(Boolean).join(", ");
+    const what = [KIND_SAID[item.kind], item.kind === "figure" ? "" : untag(item.name)].filter(Boolean).join(", ");
     return `${tag} (${what}): ${untag(item.text).slice(0, ITEM_CHARS)}`;
   });
   return { text: lines.join("\n"), byTag };
@@ -143,13 +149,13 @@ export function readOutline(raw: string | null, args: { byTag: ReadonlyMap<strin
     const key = textKey(heading);
     if (!key || headings.has(key) || (noChoosing && isChoosingHeading(heading))) return [];
     headings.add(key);
-    const tags = Array.isArray(row.evidence) ? row.evidence.flatMap((t) => (typeof t === "string" ? (t.toUpperCase().match(/\b[SPN]\d{1,2}\b/g) ?? []) : [])) : [];
+    const tags = Array.isArray(row.evidence) ? row.evidence.flatMap((t) => (typeof t === "string" ? (t.toUpperCase().match(/\b[SPNF]\d{1,2}\b/g) ?? []) : [])) : [];
     const evidence = tags.flatMap((t) => {
       const item = args.byTag.get(t);
       return item ? [{ kind: item.kind, ref: item.ref }] : [];
     });
     const kept = keptEvidence(evidence, items).slice(0, MAX_EVIDENCE);
-    const hasFigure = kept.some((e) => (textOf.get(evidenceKey(e)) ?? []).some(statesFigure));
+    const hasFigure = kept.some((e) => e.kind === "figure" || (textOf.get(evidenceKey(e)) ?? []).some(statesFigure));
     return [{ heading, claim: line(row.claim, 240), evidence: kept, missing: hasFigure ? "" : line(row.missing, 160) }];
   });
   if (sections.length < MIN_SECTIONS) return null;
@@ -191,8 +197,8 @@ export async function outlinePrompt(
   const question = whole.primaryQuestion.trim() || plan.scope.spark.trim() || plan.name;
   const brief = editorial ? focusedBrief(whole, question) : whole;
   const onQuestion = editorial && !isChoosingQuestion(question);
-  const [coverage, kind] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps)]);
-  const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial }));
+  const [coverage, kind, own] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps), figuresForWriting(ctx, { db: deps.db, now: deps.now })]);
+  const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial, ...(own ? { figures: own.figures } : {}) }));
   const entities = formatEntities(brief.entities);
   const hub = plan.graph.nodes.find((n) => n.type === "hub");
   const prompt = renderPrompt("content.blog_outline", {
@@ -210,6 +216,7 @@ export async function outlinePrompt(
     formats: OUTLINE_FORMATS.map((f) => `- ${f}: ${FORMAT_MEANS[f]}`).join("\n"),
     format_hint: kind ? `\nThe brand's content plan has this down as a ${PAGE_KIND_LABEL[kind]}: use "${FORMAT_OF_KIND[kind]}" unless the question clearly needs another.` : "",
     sections: editorial ? SECTIONS_WANTED.editorial : SECTIONS_WANTED.standard,
+    figures_note: own ? FIGURES_NOTE : "",
     stay_on_question: onQuestion ? STAY_ON_QUESTION : "",
   });
   return { prompt, byTag: material.byTag, question, onQuestion };

@@ -39,6 +39,7 @@ import { mapMaterial, writerMapBlock, type ArticleMap } from "./articleMap";
 import { focusedBrief, writerLinks } from "./focus";
 import { evidenceItems, outlineBlock } from "./outlineEvidence";
 import { asciiTablesToMarkdown } from "./asciiTables";
+import { figuresMaterial, ownFiguresBlock, renderFigures, roomForFigures, sentencesWithoutReferences, withoutReferences, type OwnFigures } from "@/lib/brandFigures/render";
 
 /**
  * The blog hub's writer. One call writes the article to the CITABLE structure from its
@@ -49,6 +50,8 @@ import { asciiTablesToMarkdown } from "./asciiTables";
  *    and reported; the words stay.
  *  - FIGURES: every figure is looked up in what the writer was given. One that appears
  *    nowhere is reported for a person to check.
+ *  - THE BRAND'S OWN FIGURES (BRAND_FIGURES_ENABLED): the writer names one by reference; the
+ *    approved number and the note saying whose data it is go in here (renderFigures).
  *  - DATE: the "Last updated" line is stamped from the server's clock.
  *  - CHECK: the article is read against the CITABLE checklist. If it fails an item, the
  *    writer gets ONE second pass, told exactly which gaps to close; the better of the
@@ -112,6 +115,12 @@ export interface BlogDraftInput {
    * figure is checked against. Absent: as before, whatever the brief holds.
    */
   outline?: BlogOutline | null;
+  /**
+   * The brand's own approved figures it may state (BRAND_FIGURES_ENABLED), from figuresForWriting. The
+   * writer is given each by reference and never its number: code puts the number, and whose data it
+   * is, in afterwards. Absent: as before.
+   */
+  ownFigures?: OwnFigures | null;
   /** The brand's usage: every pass's tokens are counted. */
   usage: AiUsage;
 }
@@ -449,7 +458,8 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
   const entities = formatEntities(brief.entities);
   const sources = usableSources(brief, { press: input.press });
   const byline = editorial ? bylineOf(brief) : "";
-  const outline = outlineBlock(input.outline, input.outline ? evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: input.press, notes: editorial }) : []);
+  const outline = outlineBlock(input.outline, input.outline ? evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: input.press, notes: editorial, ...(input.ownFigures ? { figures: input.ownFigures.figures } : {}) }) : []);
+  const ownFigures = ownFiguresBlock(input.ownFigures);
   return renderPrompt(editorial ? "content.blog_draft_editorial" : "content.blog_draft", {
     brand_name: input.brandName.replace(/["\n]/g, " ").slice(0, 120),
     primary_question: primary,
@@ -469,6 +479,7 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
     // describe how the product is built, and a prompt rule alone did not hold (live runs, 2026-10-18).
     knowledge_context: editorial ? withoutSources(input.knowledgeContext, isCodeHostUrl) : input.knowledgeContext,
     proof_assets: input.proofBlock,
+    own_figures: ownFigures ? `\n\n${ownFigures}` : "",
     sources: formatSources(sources),
     sources_note: sourcesNote(sources, ownHosts(brief, [plan.strategy.hubUrl])),
     links: formatLinks(editorial ? writerLinks(brief.links) : brief.links),
@@ -489,8 +500,24 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
   });
 }
 
+/**
+ * The writer's answer with no reference to a figure in its header lines: a title and an address can't
+ * say whose number it is, and neither can a description, so a sentence of it that holds one goes. A
+ * line left with nothing goes too.
+ */
+function withoutHeaderReferences(raw: string, language: string): string {
+  return raw.replace(/^([ \t]*\**(META_TITLE|META_DESCRIPTION|SLUG)\**[ \t]*:\**[ \t]*)(.*)$/gim, (line, key: string, name: string, text: string) => {
+    const kept = name.toUpperCase() === "META_DESCRIPTION" ? sentencesWithoutReferences(text, language) : withoutReferences(text);
+    return kept === text.trim() ? line : kept && key + kept;
+  });
+}
+
 interface Checked {
   body: string;
+  /** The copy as the writer wrote it, with its references to the brand's own figures: what a second pass revises. */
+  source: string;
+  /** References to figures it was never given. */
+  madeUp: string[];
   meta: BlogArticleMeta;
   report: CitableReport;
   cut: boolean;
@@ -498,7 +525,8 @@ interface Checked {
 
 /** Everything code decides about a draft: the date, the links, the figures, the check. */
 function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReference, today: string, editorial = false, language = "en"): Checked | null {
-  const parsed = parseDraft(raw);
+  const own = input.ownFigures?.figures.length ? input.ownFigures : null;
+  const parsed = parseDraft(own ? withoutHeaderReferences(raw, language) : raw);
   if (parsed.body.length < 200) return null;
   // A draft that forgot its title still has the question it was asked to answer.
   if (!/^#\s+\S/m.test(parsed.body)) {
@@ -517,15 +545,18 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReferen
   const linked = enforceLinks(dated, allowed);
   // The author box goes on after the links are checked (it holds none) and after the fit, so it is never cut.
   const box = editorial ? authorBox(input.brief, language) : "";
-  const fitted = fitBody(linked.body, box ? box.length + 2 : 0);
-  if (box) fitted.body = `${fitted.body}\n\n${box}`;
+  const fitted = fitBody(linked.body, (box ? box.length + 2 : 0) + (own ? roomForFigures(linked.body, own) : 0));
+  // The brand's own numbers go in last, so nothing the writer or a check does can change one.
+  const withFigures = own ? renderFigures(fitted.body, own) : null;
+  const withBox = (copy: string) => (box ? `${copy}\n\n${box}` : copy);
+  const body = withBox(withFigures?.body ?? fitted.body);
   const year = Number(today.slice(0, 4));
   const meta = BlogArticleMetaSchema.parse({
     metaTitle: parsed.metaTitle,
     metaDescription: parsed.metaDescription,
     slug: parsed.slug,
     lastUpdated: today,
-    unsupportedFigures: unsupportedFigures(fitted.body, reference, { ignoreYears: [year] })
+    unsupportedFigures: unsupportedFigures(body, reference, { ignoreYears: [year] })
       .slice(0, 20)
       .map((f) => f.slice(0, 60)),
     removedLinks: linked.removed,
@@ -534,13 +565,13 @@ function checkDraft(raw: string, input: BlogDraftInput, reference: FigureReferen
     ...(isNotEnglish(language) ? { language } : {}),
     ...(input.outline ? { fromOutline: { format: input.outline.format, by: input.outline.by, at: input.outline.at } } : {}),
   });
-  const report = evaluateCitable(fitted.body, { brief: input.brief, meta, pageUrl: input.plan.strategy.hubUrl, map: input.map ?? null, ...(input.press ? { press: true } : {}) });
-  return { body: fitted.body, meta, report, cut: fitted.cut };
+  const report = evaluateCitable(body, { brief: input.brief, meta, pageUrl: input.plan.strategy.hubUrl, map: input.map ?? null, ...(input.press ? { press: true } : {}) });
+  return { body, source: withBox(fitted.body), madeUp: withFigures?.madeUp ?? [], meta, report, cut: fitted.cut };
 }
 
 /** Lower is better: figures nobody can trace matter most, then the checklist. */
 function badness(c: Checked): number {
-  return c.meta.unsupportedFigures.length * 1000 + c.meta.removedLinks.length * 100 + (100 - c.report.score);
+  return (c.meta.unsupportedFigures.length + c.madeUp.length) * 1000 + c.meta.removedLinks.length * 100 + (100 - c.report.score);
 }
 
 /** Kept back from a deadline for checking and saving. */
@@ -587,7 +618,7 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
     knowledgeContext: input.knowledgeContext,
     proofBlock: input.proofBlock,
     // An editorial article may also draw on the brand's notes; otherwise the reference is as before.
-    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : ""].filter(Boolean).join("\n"),
+    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : "", input.ownFigures ? figuresMaterial(input.ownFigures) : ""].filter(Boolean).join("\n"),
     theirFigures: input.theirFigures,
     press: input.press,
   });
@@ -604,6 +635,9 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
   if (best.meta.removedLinks.length) {
     gaps.unshift("You linked to pages that are not on the two lists. Use only the listed URLs, copied exactly.");
   }
+  if (best.madeUp.length) {
+    gaps.unshift(`You used ${best.madeUp.map((r) => `{{${r}}}`).join(", ")}, which the brand has not given you. Use only the references listed, or make the point without a number.`);
+  }
   const firstPassMs = clock().getTime() - started;
   // With a deadline, a second pass only when it fits (it takes about as long as the first).
   const timeForRepair = !deadline || deadline - clock().getTime() > firstPassMs + SAVE_MS;
@@ -611,7 +645,7 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
     const repair = renderPrompt("content.blog_repair", {
       draft_task: task,
       gaps: gaps.map((g) => `- ${g}`).join("\n"),
-      draft: best.body.replace(/<\/?\s*draft\s*>/gi, " "),
+      draft: best.source.replace(/<\/?\s*draft\s*>/gi, " "),
     });
     const second = await generate(compose(repair), thinking).catch(() => null);
     const revised = second ? checkDraft(second, input, reference, today, editorial, language) : null;

@@ -1,4 +1,5 @@
 import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { BrandFigure } from "@/lib/types/brandFigure";
 import type { ProductConnection } from "@/lib/types/productConnection";
 
 /**
@@ -124,3 +125,41 @@ export function seedUsers(db: FakeFirestore, rows: readonly SeededUser[], o: { t
     });
   }
 }
+
+/** An approved figure as it is stored: 1,437 clinics took a booking in November 2026. */
+export const approvedFigure = (over: Partial<BrandFigure> = {}): BrandFigure => ({
+  id: "bfg_clinics_nov",
+  tenantId: "ten_acme",
+  connectionId: ACME_APP,
+  productName: "Acme app",
+  kind: "who",
+  event: "booking_made",
+  step: null,
+  label: "Booking made",
+  thing: "clinics",
+  words: "clinics took a booking",
+  value: 1437,
+  unit: "count",
+  part: null,
+  base: null,
+  people: 1923,
+  atLeast: false,
+  clockDays: null,
+  period: { from: "2026-11-01", to: "2026-11-30" },
+  readAt: "2026-12-20T09:00:00.000Z",
+  status: "approved",
+  approvedBy: "usr_admin",
+  approvedAt: "2026-12-20T09:00:00.000Z",
+  withdrawnBy: null,
+  withdrawnAt: null,
+  replacedBy: null,
+  articles: [],
+  updatedAt: "2026-12-20T09:00:00.000Z",
+  ...over,
+});
+
+export const seedFigure = (db: FakeFirestore, over: Partial<BrandFigure> = {}): BrandFigure => {
+  const f = approvedFigure(over);
+  db.seed("brand_figures", f.id, f as unknown as Record<string, unknown>);
+  return f;
+};

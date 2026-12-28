@@ -1383,7 +1383,7 @@ function OutlineForm({ start, onSave, onClose }: { start: OutlineEdit; onSave: O
 export function OutlineBox({ brief, controls, press, busy, note }: { brief: BlogBrief; controls: OutlineControls; press: boolean; busy: boolean; note: string | null }) {
   const [editing, setEditing] = useState(false);
   const { outline } = brief;
-  const items = evidenceItems(brief, controls.proofAssets, { press });
+  const items = evidenceItems(brief, controls.proofAssets, { press, figures: controls.figures });
   const fresh = isFreshOutline(brief);
   const question = outlineQuestion(brief);
   const missing = outline ? outlineMissing(outline) : "";

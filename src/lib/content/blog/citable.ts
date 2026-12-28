@@ -12,6 +12,7 @@ import { isBlogDatesUiEnabled } from "@/lib/brandMap/flags";
 import { hasAsciiTable } from "./asciiTables";
 import { fold } from "@/lib/brandMap/changes";
 import { isNotEnglish } from "@/lib/i18n/writingLanguage";
+import { withoutOwnDataNotes } from "@/lib/brandFigures/words";
 
 /**
  * The CITABLE check — a blog article read against the seven things that make a page
@@ -160,12 +161,13 @@ function voiceItems(markdown: string, o: ArticleOutline, brief: BlogBrief, map: 
 
   const brand = (map?.identity.name || brief.publisherName).replace(/\s+/g, " ").trim();
   if (brand) {
-    const inOpening = countName(o.bluf, brand) > 0;
-    const body = [
+    // The note code puts after one of the brand's own figures names it too; that isn't the article's doing.
+    const inOpening = countName(withoutOwnDataNotes(o.bluf), brand) > 0;
+    const body = withoutOwnDataNotes([
       ...o.sections.flatMap((sec) => sec.blocks.map(blockPlain)),
       ...(o.nextStep ?? []).map(blockPlain),
       ...o.faq.map((f) => f.answer),
-    ].join("\n");
+    ].join("\n"));
     const n = countName(body, brand);
     add(
       "v_brand",

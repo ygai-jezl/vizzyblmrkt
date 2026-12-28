@@ -78,6 +78,7 @@ export function sectionChips(section: Pick<BlogOutlineSection, "evidence" | "mis
   return [
     ...(sources ? [{ label: plural(sources, "source", "sources") }] : []),
     ...(kept.some((e) => e.kind === "proof") ? [{ label: "Your proof" }] : []),
+    ...(kept.some((e) => e.kind === "figure") ? [{ label: "Your figure" }] : []),
     ...(kept.some((e) => e.kind === "note") ? [{ label: "What you've seen" }] : []),
     ...(section.missing.trim() ? [{ label: "Missing figure", missing: true }] : []),
   ];

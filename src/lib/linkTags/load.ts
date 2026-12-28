@@ -1,6 +1,8 @@
 import { platformHost } from "@/lib/platform/origin";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { getContentPlan } from "@/lib/tenant/workspaceContent";
+import type { ScheduledPost } from "@/lib/types/scheduledPost";
 import type { Tenant } from "@/lib/types/tenant";
 import { linkTagsOn } from "./flags";
 import { makeLinkTagger, ownPages, type LinkTagger, type TaggedSend } from "./tag";
@@ -91,4 +93,10 @@ function orAsWritten(tagger: LinkTagger): LinkTagger {
     }
   };
   return { code: tagger.code, text: safely(tagger.text), html: safely(tagger.html), body: safely(tagger.body) };
+}
+
+/** What a post is called: its content plan's name, the only title it has, else its own first line. */
+export async function postTitle(ctx: TenantContext, post: Pick<ScheduledPost, "workspaceId" | "contentPlanId" | "body">, db?: FirestoreLike): Promise<string> {
+  const plan = await getContentPlan(ctx, post.workspaceId, post.contentPlanId, db).catch(() => null);
+  return plan?.name.trim() || (post.body.trim().split("\n", 1)[0] ?? "");
 }

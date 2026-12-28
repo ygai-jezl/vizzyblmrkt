@@ -6,6 +6,8 @@ import { cpLength, cutAtWord, type Truncation } from "./text";
  * the native desktop cutoff.
  */
 
+/** The most characters LinkedIn takes in one post. */
+export const LINKEDIN_MAX_CHARS = 3_000;
 export const LINKEDIN_SEE_MORE_CHARS = 210;
 export const LINKEDIN_SEE_MORE_LINES = 3;
 

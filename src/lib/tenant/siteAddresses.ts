@@ -47,9 +47,11 @@ export async function takeSiteAddress(
     if (!brand.exists) return { ok: false, error: "no_brand" };
     const parsed = SiteAddressSchema.safeParse((brand.data() ?? {}).siteAddress);
     const current = parsed.success ? parsed.data : null;
+    // Already so: someone picked it a moment ago, or this very write went in with its answer lost and
+    // the database runs it again.
+    if (current?.name === input.name) return { ok: true, address: current, changed: current.since === input.now };
     if ((current?.name ?? null) !== input.expect) return { ok: false, error: "changed" };
     if (held.exists && (held.data() ?? {}).tenantId !== tenantId) return { ok: false, error: "taken" };
-    if (current?.name === input.name) return { ok: true, address: current, changed: false };
     const old = [...new Set([...(current?.old ?? []), ...(current ? [current.name] : [])])].filter((n) => n !== input.name);
     if (old.length + 1 > SITE_ADDRESSES_A_BRAND) return { ok: false, error: "too_many" };
     const address: SiteAddress = { name: input.name, old, since: input.now };

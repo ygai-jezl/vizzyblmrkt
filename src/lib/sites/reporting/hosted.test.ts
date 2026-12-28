@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPageReport, forTenant, newLiveId, newPreviewId, previewName } from "@/lib/tenant";
+import { addPageReport, forTenant, newLiveId, newPreviewId, previewName, takeSiteAddress } from "@/lib/tenant";
 import { FERN, LUMEN, T0, World } from "../built/testing/world";
 import { pageReportLists } from "./admin";
 import { finishTakeDown, restoreTakenDownPage, takeDownPage } from "./service";
@@ -44,6 +44,13 @@ describe("the list of reports", () => {
     w.livePages.failing.clear();
     await finishTakeDown(OP, reportId, deps());
     expect(await down()).toEqual([[false, null]]);
+  });
+
+  it("says so too while a name the brand had before still shows it", async () => {
+    await takeSiteAddress("ten_fernhill", { name: "ferns", expect: "fernhill", now: "2026-06-01T11:00:00.000Z" }, w.db);
+    w.livePages.failing.add("writeHost");
+    await takeDownPage(OP, reportId, deps());
+    expect((await pageReportLists("https://app.example", deps())).down.map((r) => r.behind)).toEqual([true]);
   });
 });
 

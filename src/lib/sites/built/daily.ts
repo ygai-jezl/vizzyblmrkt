@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import { keepAddress, livePageStoreOf, type LiveDeps } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { Tenant } from "@/lib/types/tenant";
-import { siteAddressOf } from "@/lib/types/siteAddress";
 import { isSitesHostingEnabled } from "../flags";
 
 /**
  * The daily pass over brands' addresses (Work task 28, SITES_HOSTING_ENABLED), a part of the
- * scheduled tick's page lane. Once a day, at a tick of its own that its id picks, each brand with an
- * address has it built from its records again: that finishes a publish or a take down that didn't,
- * closes previews past their day, and clears copies of files nothing names. So whatever went wrong
+ * scheduled tick's page lane. Once a day, at a tick of its own that its id picks, each brand's address
+ * is built from its records again: that finishes a publish or a take down that didn't, closes
+ * previews past their day, and clears copies of files nothing names. A brand with no address yet is
+ * looked at too, since it can open previews. So whatever went wrong
  * at the time, what is public matches the records within a day. A suspended brand is done too: that
  * is how its pages leave its address.
  *
@@ -41,7 +41,7 @@ export async function runAddressPass(opts: { deadlineMs: number }, deps: LiveDep
   if (!isSitesHostingEnabled() || !livePageStoreOf(deps).ready()) return result;
   const clock = deps.clock ?? Date.now;
   const tick = Math.floor(clock() / ADDRESS_PASS.TICK_MS) % ADDRESS_PASS.TICKS;
-  const due = (await (deps.listTenants ?? listAllTenants)()).filter((t) => siteAddressOf(t) && tickOf(t.id) === tick);
+  const due = (await (deps.listTenants ?? listAllTenants)()).filter((t) => tickOf(t.id) === tick);
   for (const t of due) {
     if (opts.deadlineMs - clock() < ADDRESS_PASS.MIN_LEFT_MS) {
       console.warn(JSON.stringify({ severity: "WARNING", message: "[live_pages] the daily pass ran out of time", left: due.length - result.brands }));

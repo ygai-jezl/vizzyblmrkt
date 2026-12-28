@@ -22,7 +22,7 @@ import { join } from "node:path";
  */
 
 export const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const LIVE_ID = /^lp_[a-z2-7]{28}$/;
+export const LIVE_ID = /^lp_[a-z2-7]{36}$/;
 const READ_MS = 10_000;
 
 /** @param {string} liveId */

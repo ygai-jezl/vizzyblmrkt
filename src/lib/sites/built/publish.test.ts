@@ -32,11 +32,11 @@ describe("publishing a draft", () => {
     expect(at("fernhill", "spring")).toContain("<h1>Spring box</h1>");
     expect(at("fernhill", "spring", "assets/a.css")).toBe("h1{color:red}");
     const live = w.livePages.hosts.get("fernhill")!.host;
-    expect(live).toEqual({ v: 1, tenant: "ten_fernhill", pages: { spring: { live: expect.stringMatching(/^lp_[a-z2-7]{28}$/) } } });
+    expect(live).toEqual({ v: 1, tenant: "ten_fernhill", pages: { spring: { live: expect.stringMatching(/^lp_[a-z2-7]{36}$/) } } });
     expect(w.livePages.files.get(live.pages.spring!.live)!.get("img/b.svg")!.type).toBe("image/svg+xml; charset=utf-8");
     const page = await w.page(FERN, "spring");
     expect(page).toMatchObject({ isLive: true, behind: null, lastNumber: 1, live: { number: 1, since: new Date(T0).toISOString() }, draft: { id: draft } });
-    expect(page.versions).toEqual([{ number: 1, zip: draft, files: 3, bytes: 100, title: "Spring box", savedWith: "claude_code", publishedAt: new Date(T0).toISOString(), publishedBy: "uid_nina", restoredFrom: null }]);
+    expect(page.versions).toEqual([{ number: 1, zip: draft, files: 3, bytes: 100, title: "Spring box", savedWith: "claude_code", publishedAt: new Date(T0).toISOString(), publishedBy: "uid_nina", restoredFrom: null, liveId: live.pages.spring!.live }]);
     expect(await forTenant(FERN, w.db).campaigns.getById("spring")).toMatchObject({ idea: { status: "testing" } });
   });
 
@@ -145,6 +145,43 @@ describe("publishing a draft", () => {
     loseNextAnswer(w.db, async () => {});
     expect(await w.publish(FERN, "spring")).toMatchObject({ ok: true, value: { number: 1, behind: false } });
     expect(at("fernhill", "spring")).toContain("One");
+  });
+
+  it("stays live when the database runs its write again because the answer was lost", async () => {
+    await w.live(FERN, "spring", "One");
+    await w.save(FERN, "spring", "Two");
+    w.db.answerLost = () => {};
+    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: true, value: { number: 2, behind: false } });
+    expect(at("fernhill", "spring")).toContain("Two");
+    expect((await w.page(FERN, "spring")).versions).toHaveLength(2);
+    // The same for a restore.
+    w.db.answerLost = () => {};
+    expect(await restore(1, 2)).toMatchObject({ ok: true, value: { number: 3 } });
+    expect(at("fernhill", "spring")).toContain("One");
+  });
+
+  it("never puts a page back that someone took offline before the answer was heard", async () => {
+    await w.save(FERN, "spring", "One");
+    w.db.answerLost = async () => {
+      expect(await takeBuiltPageOffline(FERN, "spring", w.deps)).toMatchObject({ ok: true, value: { behind: false } });
+    };
+    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: true, value: { number: null, behind: false } });
+    expect(at("fernhill", "spring")).toBeNull();
+    expect((await w.page(FERN, "spring")).versions).toHaveLength(1);
+  });
+
+  it("says the draft changed, not that its files are gone, when an editor saves as it is read", async () => {
+    await w.save(FERN, "spring", "One");
+    const read = w.builtPages.read.bind(w.builtPages);
+    let once = true;
+    w.builtPages.read = async (owner, id) => {
+      if (once) {
+        once = false;
+        await w.save(FERN, "spring", "Two");
+      }
+      return read(owner, id);
+    };
+    expect(await w.publish(FERN, "spring")).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
   });
 
   it("leaves nothing public of an idea deleted while it went live", async () => {

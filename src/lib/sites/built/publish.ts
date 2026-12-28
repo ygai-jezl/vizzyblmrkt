@@ -96,7 +96,11 @@ export async function readyToOpen(ctx: TenantContext, campaignId: string, deps: 
 export async function openForLive(ctx: TenantContext, brand: Tenant, campaignId: string, zip: string, origin: string, deps: PublishDeps): Promise<ServiceResult<{ files: Map<string, Uint8Array>; checked: Checked }>> {
   const packed = await builtPageStoreOf(deps).read(ownerOf(ctx, campaignId), zip);
   const opened = packed ? await unpackPage(packed) : null;
-  if (!opened?.ok) return fail(409, "files_gone");
+  if (!opened?.ok) {
+    // An editor that saved meanwhile took this draft's place, and its files away.
+    const after = await getBuiltPage(ctx, campaignId, deps);
+    return fail(409, after?.draft?.id === zip || versionsOf(after).some((v) => v.zip === zip) ? "files_gone" : "draft_changed");
+  }
   const checked = await (deps.check ?? checkPage)(ctx, brand, campaignId, opened.page.files, origin, deps);
   return ok({ files: opened.page.files, checked });
 }
@@ -168,7 +172,8 @@ async function goLive(
   let files: Map<string, Uint8Array>;
   try {
     const opened = await openForLive(ctx, brand, campaign.id, from.zip, o.origin, deps);
-    if (!opened.ok) return opened;
+    // An earlier version only goes as newer ones are published.
+    if (!opened.ok) return restoredFrom !== null && opened.error === "draft_changed" ? fail(409, "publish_conflict") : opened;
     ({ checked, files } = opened.value);
     if (checked.checks.some((c) => c.result === "stops")) return fail(422, "checks_failed", checked.checks);
     liveId = await putLive(ctx, files, deps);
@@ -183,16 +188,19 @@ async function goLive(
   let kept: BuiltPage | null = null;
   try {
     kept = await forTenant(ctx, deps.db).builtPages.claim(campaign.id, (current) => {
-      // A retried transaction runs this again on the fresher record.
+      const versions = versionsOf(current);
+      // The database runs this again when the answer to its write was lost too. The version is there
+      // then, so it went in: refusing it now would delete the files of the page that just went live.
+      if (versions.some((v) => v.liveId === liveId)) return { updatedAt: now };
+      // Someone else wrote first: all of it again, on the fresher record.
       refused = null;
       dropped = [];
-      const versions = versionsOf(current);
       if (liveNumber(current) !== o.expectVersion) refused = fail(409, "publish_conflict");
       else if (restoredFrom === null && current.draft?.id !== from.zip) refused = fail(409, "draft_changed");
       else if (restoredFrom !== null && !versions.some((v) => v.number === restoredFrom)) refused = fail(404, "version_not_found");
       if (refused) return null;
       const number = (current.lastNumber ?? 0) + 1;
-      const version: BuiltPageVersion = { number, zip: from.zip, files: from.files, bytes: from.bytes, title: checked.title, savedWith: from.savedWith, ...(from.savedByApp ? { savedByApp: from.savedByApp } : {}), publishedAt: now, publishedBy: ctx.userId ?? null, restoredFrom };
+      const version: BuiltPageVersion = { number, zip: from.zip, files: from.files, bytes: from.bytes, title: checked.title, savedWith: from.savedWith, ...(from.savedByApp ? { savedByApp: from.savedByApp } : {}), publishedAt: now, publishedBy: ctx.userId ?? null, restoredFrom, liveId };
       const next = [version, ...versions].slice(0, BUILT_PAGE_LIMITS.versions);
       const used = new Set([current.draft?.id, ...next.map((v) => v.zip)]);
       dropped = [...new Set(versions.map((v) => v.zip))].filter((zip) => !used.has(zip));
@@ -227,6 +235,8 @@ async function goLive(
   }
   const behind = !(await catchUp(ctx, campaign.id, change, deps));
   for (const zip of dropped) await dropZip(deps, ownerOf(ctx, campaign.id), zip);
+  // Taken offline, or published over, before this heard that it went in: what is there now is said.
+  if (!kept.isLive || kept.live?.liveId !== liveId) return ok({ page: kept, number: liveNumber(kept) || null, behind: Boolean(kept.behind), movedToTesting: false });
 
   let movedToTesting = false;
   if (campaign.idea?.status === "exploring") {
@@ -236,8 +246,8 @@ async function goLive(
     });
     movedToTesting = Boolean(moved?.ok && moved.changed);
   }
-  indexBuiltPage(ctx, campaign.id, kept.live!.number, checked.title, files);
-  return ok({ page: { ...kept, behind: behind ? change : null }, number: kept.live!.number, behind, movedToTesting });
+  indexBuiltPage(ctx, campaign.id, kept.live.number, checked.title, files);
+  return ok({ page: { ...kept, behind: behind ? change : null }, number: kept.live.number, behind, movedToTesting });
 }
 
 /** Build the brand's address from its records, and say on the page's record that it caught up. False when it couldn't. */

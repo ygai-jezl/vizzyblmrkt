@@ -22,15 +22,19 @@ import { adminStorageApp } from "./builtPageStore";
  * local, .local/live-pages. In tests, src/lib/tenant/testing/fakeLivePageStore.ts.
  */
 
-const LIVE_ID = /^lp_[a-z2-7]{28}$/;
+const LIVE_ID = /^lp_[a-z2-7]{36}$/;
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
 /** 20 random characters: 100 bits, so nobody can guess one. */
 export const randomName = (): string => letters(randomBytes(20));
 const letters = (bytes: Uint8Array) => Array.from(bytes, (b) => BASE32[b % 32]).join("");
-/** Eight characters made from a brand's id. Every id of the brand's starts with them, so the daily pass finds what is the brand's and nothing else. */
-const brandMark = (tenantId: string): string => letters(createHash("sha256").update(`live-pages:${tenantId}`).digest().subarray(0, 8));
+/**
+ * Sixteen characters made from a brand's id. Every id of the brand's starts with them, so the daily
+ * pass finds what is the brand's and nothing else. It deletes by them, and a brand's id comes from
+ * the name someone picked, so they are 80 bits: too many to find another brand's by trying names.
+ */
+const brandMark = (tenantId: string): string => letters(createHash("sha256").update(`live-pages:${tenantId}`).digest().subarray(0, 16));
 /** What the ids of a brand's copies start with. */
 export const liveIdsOf = (tenantId: string): string => `lp_${brandMark(tenantId)}`;
 /** A new id for a copy of a page's files. */
@@ -178,7 +182,7 @@ export function gcsLivePageStore(): LivePageStore {
     },
     async listFiles(start) {
       return (await names(`m/${start}`)).flatMap((f) => {
-        const liveId = /^m\/(lp_[a-z2-7]{28})\.json$/.exec(f.name)?.[1];
+        const liveId = /^m\/(lp_[a-z2-7]{36})\.json$/.exec(f.name)?.[1];
         return liveId ? [{ liveId, at: Date.parse(String(f.metadata.timeCreated ?? "")) || 0 }] : [];
       });
     },
@@ -230,7 +234,7 @@ export function localLivePageStore(root: string): LivePageStore {
       await fsp.rm(at(hostName(name)), { force: true });
     },
     async listFiles(start) {
-      const lists = (await list("m")).filter((n) => n.startsWith(start) && /^lp_[a-z2-7]{28}\.json$/.test(n));
+      const lists = (await list("m")).filter((n) => n.startsWith(start) && /^lp_[a-z2-7]{36}\.json$/.test(n));
       return Promise.all(lists.map(async (n) => ({ liveId: n.slice(0, -5), at: (await fsp.stat(at(`m/${n}`))).mtimeMs })));
     },
     async listHosts(start) {

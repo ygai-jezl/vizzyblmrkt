@@ -188,7 +188,9 @@ export async function saveDraft(ctx: TenantContext, campaignId: string, o: { has
   let kept: BuiltPage | null;
   try {
     kept = await forTenant(ctx, deps.db).builtPages.claim(campaignId, (current) => {
-      // A retried transaction runs this again on the fresher record.
+      // The database runs this again when someone wrote first, and when the answer to its own write was
+      // lost. The draft is there then, with the pass used up.
+      if (current.draft?.id === draft.id) return { updatedAt: draft.savedAt };
       if (!passStillWorks(current, o.hash, now)) return null;
       const old = current.draft?.id ?? null;
       before = current.versions?.some((v) => v.zip === old) ? null : old;

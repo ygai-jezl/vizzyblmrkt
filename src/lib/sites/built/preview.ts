@@ -64,6 +64,8 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
   // The record first, so whatever happens next the preview is found by it and closed.
   const kept = await forTenant(ctx, deps.db)
     .builtPages.claim(campaignId, (current) => {
+      // It went in with its answer lost, and the database runs this again.
+      if (current.preview?.id === preview.id) return { preview };
       if (current.draft?.id !== o.draft) return null;
       before = current.preview ?? null;
       return { preview };
@@ -89,7 +91,11 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
   }
   await forget(before, deps);
   // Its idea deleted, or its page taken down, while this ran: then it closes again.
-  if (await ideaGone(ctx, campaignId, deps)) return fail(404, "not_found");
+  if (await ideaGone(ctx, campaignId, deps)) {
+    // Its record may have gone before this was written, so it is closed by its own name.
+    await forget(preview, deps);
+    return fail(404, "not_found");
+  }
   if (await getPageTakedown(ctx.tenantId, campaignId, deps.controlDb)) {
     await clearPreview(ctx, campaignId, preview.id, deps);
     return fail(409, "taken_down");
@@ -97,16 +103,16 @@ export async function openPreview(ctx: TenantContext, campaignId: string, o: { d
   return open(preview);
 }
 
-/** The preview a newer one took the place of. */
-async function forget(before: BuiltPagePreview | null, deps: PublishDeps): Promise<void> {
-  if (!before) return;
+/** Close a preview its record doesn't name: one a newer took the place of, or whose idea is gone. */
+async function forget(p: BuiltPagePreview | null, deps: PublishDeps): Promise<void> {
+  if (!p) return;
   try {
-    await livePageStoreOf(deps).removeHost(previewName(before.id));
+    await livePageStoreOf(deps).removeHost(previewName(p.id));
   } catch (err) {
-    console.warn(JSON.stringify({ severity: "WARNING", message: "[live_pages] an earlier preview wasn't closed", error: words(err) }));
+    console.warn(JSON.stringify({ severity: "WARNING", message: "[live_pages] a preview wasn't closed", error: words(err) }));
     return;
   }
-  await dropLive(before.liveId, deps);
+  await dropLive(p.liveId, deps);
 }
 
 /** Close the page's preview now, before its day is over. Throws when it couldn't be, and it can be tried again. */

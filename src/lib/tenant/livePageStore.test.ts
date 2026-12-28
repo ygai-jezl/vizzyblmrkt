@@ -19,13 +19,23 @@ afterEach(async () => {
 describe("ids", () => {
   it("are random, and a brand's own start the same", () => {
     const [a, b] = [newLiveId("ten_a"), newLiveId("ten_a")];
-    expect(a).toMatch(/^lp_[a-z2-7]{28}$/);
+    expect(a).toMatch(/^lp_[a-z2-7]{36}$/);
     expect(a).not.toBe(b);
     expect([a, b].every((id) => id.startsWith(liveIdsOf("ten_a")))).toBe(true);
     expect(newLiveId("ten_b").startsWith(liveIdsOf("ten_a"))).toBe(false);
     expect(`preview-${newPreviewId("ten_a")}`.startsWith(previewNamesOf("ten_a"))).toBe(true);
     // A name in front of a host is at most 63 characters.
     expect(`preview-${newPreviewId("ten_a")}`.length).toBeLessThanOrEqual(63);
+  });
+});
+
+describe("a brand's mark", () => {
+  it("is long enough that no name someone picks can share another brand's: the daily pass deletes by it", () => {
+    // Two made up ids whose marks begin with the same eight letters.
+    const [one, other] = [liveIdsOf("ten_brand-b4xq"), liveIdsOf("ten_brand-e1uz")];
+    expect(one.slice(0, 11)).toBe(other.slice(0, 11));
+    expect(one).not.toBe(other);
+    expect([one, previewNamesOf("ten_brand-b4xq")]).toEqual([expect.stringMatching(/^lp_[a-z2-7]{16}$/), expect.stringMatching(/^preview-[a-z2-7]{16}$/)]);
   });
 });
 
@@ -45,7 +55,7 @@ describe("the local store", () => {
 
   it("writes a host file only over the one that was read", async () => {
     const store = localLivePageStore(root);
-    const host = (n: number): LiveHost => ({ v: 1, tenant: "ten_a", pages: { spring: { live: `lp_${"a".repeat(27)}${n}` } } });
+    const host = (n: number): LiveHost => ({ v: 1, tenant: "ten_a", pages: { spring: { live: `lp_${"a".repeat(35)}${n}` } } });
     const none = await store.readHost("fernhill");
     expect(none).toEqual({ host: null, generation: "0" });
     expect(await store.writeHost("fernhill", host(2), none.generation)).toBe(true);

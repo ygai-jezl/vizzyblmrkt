@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { putPageTakedown } from "@/lib/tenant";
+import { deleteLaunch } from "@/lib/tenant/launchDeletion";
 import { __resetPageOriginCache, checkPageRequest } from "../cors";
 import { __resetPageKeyCaches, makePageKey } from "../pageKeys";
 import { closePreview, openPreview } from "./preview";
@@ -37,7 +38,7 @@ describe("opening a preview", () => {
     await w.live(FERN, "spring", "Live");
     await w.save(FERN, "spring", "Draft");
     const p = await opened();
-    expect(p.url).toMatch(/^https:\/\/preview-[a-z2-7]{28}\.pages\.example\.com\/spring\/$/);
+    expect(p.url).toMatch(/^https:\/\/preview-[a-z2-7]{36}\.pages\.example\.com\/spring\/$/);
     expect(p.expiresAt).toBe(new Date(T0 + DAY).toISOString());
     expect(w.livePages.text(p.name, "spring")).toContain("Draft");
     expect(w.livePages.hosts.get(p.name)!.host).toMatchObject({ tenant: "ten_fernhill", expiresAt: p.expiresAt });
@@ -98,6 +99,43 @@ describe("opening a preview", () => {
     w.livePages.beforeWrite = () => putPageTakedown({ tenantId: "ten_fernhill", campaignId: "spring", reason: "scam", reportId: "r1", takenDownAt: "x", takenDownBy: "u" }, w.db);
     expect(await open()).toMatchObject({ ok: false, error: "taken_down" });
     expect([w.livePages.files.size, w.livePages.hosts.size]).toEqual([0, 0]);
+  });
+});
+
+describe("a preview opened while something else goes on", () => {
+  const previews = () => [...w.livePages.hosts.keys()].filter((name) => name.startsWith("preview-"));
+  const nothing = () => expect([previews(), w.livePages.files.size]).toEqual([[], 0]);
+  const gone = () => deleteLaunch(FERN, "spring", { builtPages: w.builtPages, livePages: w.livePages }, w.db, { put: async () => {} });
+
+  it("opens when only the answer of its write was lost, with its files there", async () => {
+    await w.save(FERN, "spring", "Draft");
+    w.db.answerLost = () => {};
+    const p = await opened();
+    expect(w.livePages.text(p.name, "spring")).toContain("Draft");
+  });
+
+  it("closes again when its idea is deleted just before its address is written", async () => {
+    await w.save(FERN, "spring", "Draft");
+    w.livePages.beforeWrite = gone;
+    expect(await open()).toMatchObject({ ok: false, status: 404 });
+    nothing();
+  });
+
+  it("is closed by the deletion when that ends last, though its record went before it was open", async () => {
+    await w.save(FERN, "spring", "Draft");
+    // The deletion looked for a preview and found none, then this one opens, then its record goes.
+    const remove = w.builtPages.removeAll.bind(w.builtPages);
+    let once = true;
+    w.builtPages.removeAll = async (owner) => {
+      if (once) {
+        once = false;
+        expect(await open()).toMatchObject({ ok: true });
+        expect(previews()).toHaveLength(1);
+      }
+      return remove(owner);
+    };
+    await gone();
+    nothing();
   });
 });
 

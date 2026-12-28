@@ -10,7 +10,7 @@ import {
 import { gcsAuditSink, type AuditObjectSink } from "./auditSink";
 import { TenantIsolationError } from "./errors";
 import { builtPageStoreOf, type BuiltPageStores } from "./builtPageStore";
-import { clearLivePage, rebuildAddress } from "./liveAddresses";
+import { clearLivePage, clearPreviewsOf, rebuildAddress } from "./liveAddresses";
 import { livePageStoreOf, type LivePageStores } from "./livePageStore";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
@@ -243,6 +243,8 @@ async function clearLateBuiltPage(ctx: TenantContext, campaignId: string, stores
     if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
     const had = (await forTenant(ctx, db).builtPages.deleteWhere([["campaignId", "==", campaignId]])) > 0;
     if (livePageStoreOf(stores).ready()) await rebuildAddress(ctx, live);
+    // A preview opened meanwhile, whose record went with the rest.
+    await clearPreviewsOf(ctx, campaignId, live);
     return had;
   } catch (err) {
     console.error(JSON.stringify({ severity: "ERROR", message: "[built_pages] a deleted idea's page wasn't looked for once more", tenantId: ctx.tenantId, campaignId, error: errorMessage(err).slice(0, 200) }));

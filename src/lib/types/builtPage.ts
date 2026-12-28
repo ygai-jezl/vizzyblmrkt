@@ -105,6 +105,8 @@ export interface BuiltPageVersion {
   /** Who published it: a user id, never an address. */
   publishedBy: string | null;
   restoredFrom: number | null;
+  /** The copy of its files that went live with it: which publish made it, as two can be at once. */
+  liveId: string;
 }
 
 /** The version that is live, and the copy of its files the pages server reads. */

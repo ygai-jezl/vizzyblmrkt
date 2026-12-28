@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tenant } from "@/lib/types/tenant";
 import { ADDRESS_PASS, runAddressPass, tickOf } from "./daily";
-import { FERN, LUMEN, World } from "./testing/world";
+import { openPreview } from "./preview";
+import { FERN, LUMEN, ORIGIN, World } from "./testing/world";
 
 // Each brand's address is looked at once a day, at a tick of its own, and one brand's trouble stays its own.
 
@@ -37,6 +38,14 @@ describe("the daily pass", () => {
     w.db.raw("tenants", "ten_fernhill")!.status = "suspended";
     expect(await run(tickOf("ten_fernhill"))).toMatchObject({ brands: 1, rebuilt: 1, failed: 0 });
     expect(w.livePages.text("fernhill", "spring")).toBeNull();
+  });
+
+  it("looks at a brand with no address too, whose previews nothing else would clear", async () => {
+    delete w.db.raw("tenants", "ten_fernhill")!.siteAddress;
+    const draft = await w.save(FERN, "spring", "Spring");
+    expect(await openPreview(FERN, "spring", { draft, origin: ORIGIN }, w.deps)).toMatchObject({ ok: true });
+    expect(await run(tickOf("ten_fernhill"))).toMatchObject({ brands: 1, finished: 1, failed: 0 });
+    expect([w.livePages.hosts.size, w.livePages.files.size]).toEqual([0, 0]);
   });
 
   it("says when it failed for a brand, and does nothing with the switch off or nowhere to publish", async () => {

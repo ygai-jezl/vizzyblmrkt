@@ -26,14 +26,26 @@ async function preview(ctx: typeof FERN, idea: string, expiresAt: number) {
 }
 
 describe("a brand's address", () => {
-  it("holds its own live pages only, and writes nothing when nothing changed", async () => {
+  it("holds its own live pages only, and counts nothing as changed when nothing was", async () => {
     await w.live(FERN, "spring", "Spring");
     await w.live(LUMEN, "ride", "Rides");
     expect(Object.keys(host("fernhill")!.pages)).toEqual(["spring"]);
     expect(Object.keys(host("lumen")!.pages)).toEqual(["ride"]);
-    const writes = w.livePages.writes;
+    const before = structuredClone(host("fernhill"));
     expect(await rebuildAddress(FERN, w.deps)).toBe(0);
-    expect(w.livePages.writes).toBe(writes);
+    expect(host("fernhill")).toEqual(before);
+  });
+
+  it("a take down that finds nothing to change still stops a publish that read the records before it", async () => {
+    await w.live(FERN, "fern", "Ferns");
+    await w.save(FERN, "spring", "Spring");
+    // The publish has read the records and is about to write. The address doesn't list the page yet.
+    w.livePages.beforeWrite = async () => {
+      await down("spring");
+      expect(await rebuildAddress(FERN, w.deps)).toBe(0);
+    };
+    await w.publish(FERN, "spring");
+    expect(Object.keys(host("fernhill")!.pages)).toEqual(["fern"]);
   });
 
   it("leaves out a page taken down, and has it back when that's lifted", async () => {
@@ -125,6 +137,35 @@ describe("the daily pass over a brand", () => {
     expect(await keepAddress(FERN, T0 + 2 * DAY, w.deps)).toMatchObject({ cleared: 1 });
     expect([...w.livePages.files.keys()].filter((id) => orphans.includes(id))).toEqual([orphans[1]]);
     expect(w.livePages.text("fernhill", "spring")).toContain("Spring");
+  });
+
+  it("leaves old copies while a change made since is on its way: the address may still name one", async () => {
+    const first = (await w.live(FERN, "spring", "Spring")).live!.liveId;
+    await w.save(FERN, "spring", "Spring two");
+    // Someone publishes after the pass built the address, and the address hasn't heard yet.
+    const list = w.livePages.listFiles.bind(w.livePages);
+    w.livePages.listFiles = async (start) => {
+      const found = await list(start);
+      const write = w.livePages.writeHost.bind(w.livePages);
+      w.livePages.writeHost = async (...a) => {
+        const done = await write(...a);
+        w.livePages.writeHost = async () => {
+          throw new Error("storage is slow");
+        };
+        await w.publish(FERN, "spring");
+        return done;
+      };
+      return found;
+    };
+    await keepAddress(FERN, T0 + 3 * DAY, w.deps);
+    expect(host("fernhill")!.pages.spring!.live).toBe(first);
+    expect(w.livePages.text("fernhill", "spring")).toContain("Spring");
+    // The next pass, once the address is right, clears it.
+    delete (w.livePages as { writeHost?: unknown }).writeHost;
+    delete (w.livePages as { listFiles?: unknown }).listFiles;
+    await keepAddress(FERN, T0 + 4 * DAY, w.deps);
+    expect(w.livePages.text("fernhill", "spring")).toContain("Spring two");
+    expect(w.livePages.files.has(first)).toBe(false);
   });
 
   it("keeps the files of a page that is taken down, so it can be restored", async () => {

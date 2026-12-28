@@ -6,7 +6,7 @@ import { FakeFirestore } from "./testing/fakeFirestore";
 // Made up brands.
 const NOW = "2026-06-01T10:00:00.000Z";
 let db: FakeFirestore;
-const take = (tenantId: string, name: string, expect: string | null = null) => takeSiteAddress(tenantId, { name, expect, now: NOW }, db);
+const take = (tenantId: string, name: string, expect: string | null = null, now = NOW) => takeSiteAddress(tenantId, { name, expect, now }, db);
 const address = (tenantId: string) => db.raw("tenants", tenantId)?.siteAddress;
 
 beforeEach(() => {
@@ -47,7 +47,15 @@ describe("a brand's address name", () => {
 
   it("taken again as it is changes nothing", async () => {
     await take("ten_a", "fernhill");
-    expect(await take("ten_a", "fernhill", "fernhill")).toMatchObject({ ok: true, changed: false, address: { old: [] } });
+    const later = "2026-06-01T10:05:00.000Z";
+    expect(await take("ten_a", "fernhill", "fernhill", later)).toMatchObject({ ok: true, changed: false, address: { old: [], since: NOW } });
+    // A colleague picked the very name this person is picking: nothing is wrong, and nothing changes.
+    expect(await take("ten_a", "fernhill", null, later)).toMatchObject({ ok: true, changed: false });
+  });
+
+  it("is taken when only the answer of the write was lost", async () => {
+    db.answerLost = () => {};
+    expect(await take("ten_a", "fernhill")).toMatchObject({ ok: true, changed: true, address: { name: "fernhill" } });
   });
 
   it("a brand holds a few at most", async () => {

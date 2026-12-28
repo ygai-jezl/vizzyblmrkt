@@ -113,7 +113,8 @@ export async function mayStillShow(who: Pick<TenantContext, "tenantId" | "region
     if (!brand) return true;
     const store = livePageStoreOf(deps);
     const address = siteAddressOf(brand);
-    if (page.live && address && Object.hasOwn((await store.readHost(address.name)).host?.pages ?? {}, campaignId)) return true;
+    // The names it had before too: one that hasn't heard of the new name yet still shows its pages.
+    for (const name of page.live && address ? [address.name, ...address.old] : []) if (Object.hasOwn((await store.readHost(name)).host?.pages ?? {}, campaignId)) return true;
     return Boolean(page.preview && (await store.readHost(previewName(page.preview.id))).host);
   } catch {
     return true;

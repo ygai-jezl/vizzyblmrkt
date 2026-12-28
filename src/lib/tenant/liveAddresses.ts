@@ -15,6 +15,8 @@ import type { FirestoreLike, TenantContext } from "./types";
  *
  * The host file is read before the records, and written only over the one read. So of two changes at
  * once, the one that read older records can't write last: it finds the file changed and starts again.
+ * That is why it is written even when it says the right thing already: a publish may have read the
+ * records before a take down and be about to write, and only a write stops it.
  */
 
 type Who = Pick<TenantContext, "tenantId" | "region">;
@@ -49,6 +51,7 @@ async function hostNow(who: Who, name: string, deps: LiveDeps): Promise<LiveHost
   return { v: 1, tenant: who.tenantId, pages: Object.fromEntries(Object.entries(pages).sort(([a], [b]) => (a < b ? -1 : 1))) };
 }
 
+/** Write one name's host file from the records. Whether it said something else before. */
 async function rebuildName(who: Who, name: string, deps: LiveDeps): Promise<boolean> {
   const store = livePageStoreOf(deps);
   for (let i = 0; i < TRIES; i++) {
@@ -56,8 +59,7 @@ async function rebuildName(who: Who, name: string, deps: LiveDeps): Promise<bool
     const host = await hostNow(who, name, deps);
     // Never written over another brand's: a name belongs to one brand for good, so this can't be.
     if (!host || (read.host && read.host.tenant !== who.tenantId)) return false;
-    if (read.host && JSON.stringify(read.host) === JSON.stringify(host)) return false;
-    if (await store.writeHost(name, host, read.generation)) return true;
+    if (await store.writeHost(name, host, read.generation)) return JSON.stringify(read.host) !== JSON.stringify(host);
     await new Promise((r) => setTimeout(r, 20 + Math.random() * 60 * (i + 1)));
   }
   throw new Error("address_busy");
@@ -123,6 +125,22 @@ export async function clearPreview(who: Who, campaignId: string, previewId: stri
   return Boolean(await pages.claim(campaignId, (current) => (current.preview?.id === previewId ? { preview: null } : null)));
 }
 
+/**
+ * Close every preview of an idea, found by the brand's own previews and not by a record: for an idea
+ * whose record went while one was being opened. Throws when it couldn't be done.
+ */
+export async function clearPreviewsOf(who: Who, campaignId: string, deps: LiveDeps = {}): Promise<void> {
+  const store = livePageStoreOf(deps);
+  if (!store.ready()) return;
+  for (const name of await store.listHosts(previewNamesOf(who.tenantId))) {
+    const { host } = await store.readHost(name);
+    const page = host && host.tenant === who.tenantId && Object.hasOwn(host.pages, campaignId) ? host.pages[campaignId] : null;
+    if (!page) continue;
+    await store.removeHost(name);
+    await store.removeFiles(page.live);
+  }
+}
+
 /** Files nothing points at are kept this long: a publish on its way has put them and not yet said so. */
 const LEFT_OVER_MS = 2 * 24 * 60 * 60_000;
 
@@ -167,7 +185,10 @@ export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}):
     await store.removeHost(name);
     done.cleared += 1;
   }
-  for (const c of copies.filter((f) => !used.has(f.liveId) && !gone.has(f.liveId) && nowMs - f.at >= LEFT_OVER_MS)) {
+  // While a change made since is on its way, the address may still name the files it takes the place
+  // of: they wait for the next pass.
+  const settled = !now.some((p) => p.behind);
+  for (const c of copies.filter((f) => settled && !used.has(f.liveId) && !gone.has(f.liveId) && nowMs - f.at >= LEFT_OVER_MS)) {
     await store.removeFiles(c.liveId);
     done.cleared += 1;
   }

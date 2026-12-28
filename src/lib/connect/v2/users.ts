@@ -431,8 +431,13 @@ export async function deleteUser(
       if (!(err instanceof TenantIsolationError)) throw err; // created meanwhile: fine
     });
   } else if (user.status === "active") {
-    const deleted = await repo.productUsers.claim(id, (cur) => (cur.status === "deleted" ? null : tombstoneOf(cur, nowMs)));
-    if (deleted) await countDeleted(ctx, user, { db: deps.db, nowMs });
+    // As the claim found them: a write may have landed since they were read.
+    let was = user;
+    const deleted = await repo.productUsers.claim(id, (cur) => {
+      was = cur;
+      return cur.status === "deleted" ? null : tombstoneOf(cur, nowMs);
+    });
+    if (deleted) await countDeleted(ctx, was, { db: deps.db, nowMs });
   }
   await eraseProductUserHistory(ctx, id, deps.db);
   if (user?.status === "active" && user.emailNormalized) await scrubSuppressionEmails(ctx, user.emailNormalized, deps.db);

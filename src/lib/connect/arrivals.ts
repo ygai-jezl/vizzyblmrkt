@@ -50,10 +50,15 @@ function doneBy(u: Account | null): Set<string> {
   return new Set([...[u.steps, ...own].flatMap((steps) => Object.keys(steps ?? {}).map(stepKey)), ...Object.keys(u.milestones ?? {}).map(eventKey)]);
 }
 
-/** What one account's write means for what is arriving: 1 for each thing it hadn't done before, -1 for each it has no longer. */
+/** What one account's write means for what is arriving: 1 for each thing it hadn't done before, -1 for each it has no longer. Never fails a write or an erase: a record it can't read says nothing. */
 export function arrivalChange(before: Account | null, after: Account | null): ReadonlyMap<string, number> {
-  const [had, has] = [doneBy(before), doneBy(after)];
-  return new Map([...[...has].filter((k) => !had.has(k)).map((k) => [k, 1] as const), ...[...had].filter((k) => !has.has(k)).map((k) => [k, -1] as const)]);
+  if (!isBrandFiguresEnabled()) return new Map();
+  try {
+    const [had, has] = [doneBy(before), doneBy(after)];
+    return new Map([...[...has].filter((k) => !had.has(k)).map((k) => [k, 1] as const), ...[...had].filter((k) => !has.has(k)).map((k) => [k, -1] as const)]);
+  } catch {
+    return new Map();
+  }
 }
 
 const failed = (ctx: TenantContext, connectionId: string, err: unknown) =>

@@ -27,10 +27,13 @@ export async function eraseProductUser(
   const personKey = previousPersonKey(user);
   // The people they left behind on a move, read before their moves are erased with their history.
   const leftBehind = await leftBehindPersonKeys(ctx, productUserId, personKey, { db });
-  const deleted = await repo.productUsers.claim(productUserId, (cur) =>
-    cur.status === "deleted" ? null : tombstoneOf(cur, nowMs),
-  );
-  if (deleted) await countDeleted(ctx, user, { db, nowMs });
+  // As the claim found them: a write may have landed since they were read.
+  let was = user;
+  const deleted = await repo.productUsers.claim(productUserId, (cur) => {
+    was = cur;
+    return cur.status === "deleted" ? null : tombstoneOf(cur, nowMs);
+  });
+  if (deleted) await countDeleted(ctx, was, { db, nowMs });
   await eraseProductUserHistory(ctx, productUserId, db);
   // Their product's consent leaves their person (piece F), whatever any switch says: its events went
   // with their history above; the hashed opt-out rows stay.

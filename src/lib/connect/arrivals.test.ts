@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACME_APP, acmeApp } from "@/lib/brandFigures/testing/product";
 import type { TenantContext } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { keepArrival, recordArrivals, stepsSent } from "./arrivals";
+import { arrivalChange, keepArrival, recordArrivals, stepsSent } from "./arrivals";
+import { productUserDocId } from "./profile";
 import { deleteUser, patchBatch, patchUser, recordUserEvent } from "./v2/users";
 
 const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "api_key", userId: "usr_admin", role: "admin" };
@@ -79,6 +80,32 @@ describe("since when a step or an event has been arriving", () => {
     expect(count()).toEqual({ accounts: 10, day: "2026-10-15" });
     await deleteUser(ACME, product, "user-2", { db, nowMs: day(16) });
     expect(count()).toEqual({ accounts: 10, day: "2026-10-15" });
+  });
+
+  it("takes off a step that landed while its account was being deleted", async () => {
+    await patchUser(ACME, product, "user-1", { signedUpAt: iso(1) }, { db, nowMs: day(1) });
+    const real = db.collection.bind(db);
+    let landed = false;
+    // The delete reads who they moved from between reading them and claiming them.
+    const spy = vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "person_moves" && !landed) {
+        landed = true;
+        const id = productUserDocId(ACME_APP, "user-1");
+        db.seed("product_users", id, { ...(db.raw("product_users", id) as Record<string, unknown>), steps: { invite_team: { doneAt: iso(1) } } });
+        db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: iso(1), arrivals: { "s:invite_team": { accounts: 1 } } });
+      }
+      return real(name);
+    });
+    await deleteUser(ACME, product, "user-1", { db, nowMs: day(2) });
+    spy.mockRestore();
+    expect(landed).toBe(true);
+    expect(kept()).toEqual({ "s:invite_team": { accounts: 0 } });
+  });
+
+  it("passes over a record it can't read", () => {
+    const odd = { status: "active", steps: {}, milestones: {}, entities: { clinic_1: null } } as never;
+    expect(arrivalChange(null, odd).size).toBe(0);
+    expect(arrivalChange(odd, null).size).toBe(0);
   });
 
   it("counts a clinic's step for whoever owns it, not for everyone who joined", async () => {

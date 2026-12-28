@@ -3,9 +3,6 @@ import LovableDocs from "@/app/developers/lovable/page";
 import { GET as lovableMarkdown } from "@/app/developers/lovable.md/route";
 import { buildLovablePrompt } from "@/lib/connect/lovablePrompt";
 import {
-  LOVABLE_FILES,
-  LOVABLE_NEWER_PACKAGE,
-  LOVABLE_SECRET,
   lovableDeleteCode,
   lovableEveryoneCode,
   lovableNewerCode,
@@ -13,6 +10,7 @@ import {
   lovableSharedCode,
   lovableSignInCode,
 } from "@/lib/connect/lovableCode";
+import { LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";

@@ -1,16 +1,7 @@
 import { API_RULES, catalogLines, HOW_TO_FOLLOW, promptLines } from "./builders/promptParts";
 import type { BuilderPromptInput } from "./builders/types";
-import {
-  LOVABLE_EVERYONE_EDGE_FUNCTION,
-  LOVABLE_EVERYONE_FUNCTION,
-  LOVABLE_FILES,
-  LOVABLE_NEWER_PACKAGE,
-  LOVABLE_SECRET,
-  lovableNewerCode,
-  lovableOlderCode,
-  lovableSharedCode,
-  lovableSignInCode,
-} from "./lovableCode";
+import { lovableNewerCode, lovableOlderCode, lovableSharedCode, lovableSignInCode } from "./lovableCode";
+import { LOVABLE_EVERYONE_EDGE_FUNCTION, LOVABLE_EVERYONE_FUNCTION, LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "./lovableNames";
 import { V2_PATHS } from "./v2/contract";
 
 /**
@@ -18,7 +9,8 @@ import { V2_PATHS } from "./v2/contract";
  * app's chat in Lovable. One prompt for both of Lovable's stacks: the first step finds out which this
  * app is on, and the code says what sends a person in one shared file with a short function per stack.
  * The function only ever sends the person signed in on the server, and the prompt tells Lovable's AI to
- * stop when the server can't say who that is, as an app with Lovable's new user accounts may not.
+ * stop when the server can't say who that is, as an app with Lovable's new user accounts may not. The
+ * product's own steps and facts come before the people the app already has, so those are sent with them.
  *
  * Server side only, and no secrets: only the secret's name and the public key id. The checks are ones
  * the person can see in YouGrow (Events, Users → Look up).
@@ -71,54 +63,56 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       ...ts(lovableOlderCode()),
       "",
       "The person must always come from the server's own check of who is signed in. Never take a user id, an email or a name from the call: anyone can call a function's address.",
-      "If this app checks who is signed in another way, as apps with Lovable's new user accounts may, keep the shared file and use the check its other server code uses, with that person's id, email, name and sign up date. **If the server can't tell you who is signed in, stop and tell me.** Don't work around it.",
+      "If this app checks who is signed in another way, as apps with Lovable's new user accounts may, keep the shared file and use the check its other server code uses, with that person's id, email, name and sign up date. **If the server can't tell you who is signed in, or when they really signed up, stop and tell me.** Don't work around it, and never send today's date in its place.",
     ],
     'called while I\'m signed in, it answers `{"ok":true}`. Called with no one signed in, it is refused and sends nothing.',
   );
   step(
     "New sign ups",
     [
-      "Call it from the app after someone signs up, and each time they sign in:",
+      "Call it from the app for whoever is signed in: right after they sign up or sign in, and when they open the app already signed in.",
       ...ts(lovableSignInCode()),
       "",
-      "Sending the same person again is harmless, and each sign in catches up a call that failed.",
+      "If this app has no such event, as with Lovable's new user accounts, call `send()` once from where the app first knows someone is signed in.",
+      "Sending the same person again is harmless, and a call that failed is caught up the next time they open the app.",
     ],
-    `once I've published, a new test account shows in YouGrow → Products → ${p.productName} → **Events** within a minute.`,
+    `a new test account, signed in to the preview, shows in YouGrow → Products → ${p.productName} → **Events** within a minute.`,
   );
   step(
     "Consent",
     [
-      "Only if the app asks people whether they want marketing email: keep their answer with the user in the database, read it in the server code, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, send `subscribed: false`.",
+      "Only if the app asks people whether they want marketing email: keep their answer with the user in the database, read it in the server code, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, send `subscribed: false`, and `subscribed: true` when they turn it back on.",
       "If the app never asks, leave both out. Welcome and getting started emails need no consent.",
     ],
-    "a test account that said yes shows consent in YouGrow → Users → Look up, by its user id.",
+    `a test account that said yes shows consent in YouGrow → Products → ${p.productName} → **Users** → Look up, by its user id, or you've told me the app never asks.`,
   );
   step(
     "Deleting an account",
     [
-      `When the app deletes an account, call \`removePerson\` from the shared file (\`DELETE ${user}\`) in the same server code, after the account is gone.`,
+      `When the app deletes an account, call \`removePerson\` from the shared file (\`DELETE ${user}\`) in the same server code, just before the account is deleted. If it throws, don't delete the account: say it didn't work and to try again, so no one stays in YouGrow by mistake.`,
       "If people can't delete their own account in this app, build nothing here.",
     ],
     "a deleted test account is gone from Users → Look up, or you've told me the app has no account deletion.",
-  );
-  step(
-    "People you already have",
-    [
-      `**Ask me** before this step, and ask me for my own user id in this app, from More → Users. Write \`${LOVABLE_EVERYONE_FUNCTION}\` in a newer app, or the edge function \`${LOVABLE_EVERYONE_EDGE_FUNCTION}\` in an older one${p.docs ? ", as the guide shows" : ""}: on the server it refuses everyone but my user id, reads the app's users a page at a time and passes them to \`sendEveryone\` from the shared file, each with their real sign up date. Give me a button for it that only I see. When I've pressed it, remove the button and the function.`,
-      "If the server can't list the app's users, build nothing here and tell me: each person arrives the next time they sign in.",
-      "Sign up journeys only enrol people inside their window, so no one gets a late welcome.",
-    ],
-    'it answered `"failed":0`, and the button and the function are gone.',
   );
 
   const catalog = catalogLines(p);
   if (catalog.length) {
     step(
       "Getting started steps and facts",
-      ["Add these to `stateOf` in the shared file, worked out on the server from the app's data, and call the function again where each one changes.", ...catalog],
+      ["Add these to `stateOf` in the shared file, read on the server from the app's data, and call the function again where each one changes.", ...catalog],
       "a test account's steps and facts change in Users → Look up as it uses the app.",
     );
   }
+
+  step(
+    "People you already have",
+    [
+      `**Ask me** before this step, and ask me for my own user id in this app, from More → Users (I sign up in the app first if I'm not there). Do it in the main version of the project, never in a draft: a draft's people are made up. Write \`${LOVABLE_EVERYONE_FUNCTION}\` in a newer app, or the edge function \`${LOVABLE_EVERYONE_EDGE_FUNCTION}\` in an older one${p.docs ? ", as the guide shows" : ""}: on the server it refuses everyone but my user id, reads the app's users a page at a time and passes them to \`sendEveryone\` from the shared file, each with their real sign up date. Give me a button for it that only I see. When I've pressed it, remove the button and the function.`,
+      "If the server can't list the app's users, build nothing here and tell me: each person arrives the next time they open the app.",
+      "Sign up journeys only enrol people inside their window, so no one gets a late welcome.",
+    ],
+    'it answered `"failed":0`, with `"sent"` close to the number of people in More → Users, and the button and the function are gone.',
+  );
 
   step(
     "Hand off",

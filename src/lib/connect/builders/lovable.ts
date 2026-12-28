@@ -1,4 +1,4 @@
-import { LOVABLE_SECRET } from "@/lib/connect/lovableCode";
+import { LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import type { Builder } from "./types";
 

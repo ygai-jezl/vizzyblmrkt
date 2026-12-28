@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOVABLE } from "@/lib/connect/builders/lovable";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
-import { LOVABLE_SECRET, lovableHeadCode } from "@/lib/connect/lovableCode";
+import { lovableHeadCode } from "@/lib/connect/lovableCode";
+import { LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";

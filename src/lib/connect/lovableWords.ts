@@ -1,6 +1,6 @@
 import type { BuilderWords } from "./builders/types";
 import { SECRET_ROW_WORDS } from "./builders/words";
-import { LOVABLE_SECRET } from "./lovableCode";
+import { LOVABLE_SECRET } from "./lovableNames";
 
 /**
  * Built with Lovable (LOVABLE_CONNECT_ENABLED, Work task 85): the words people see in Connect a product,
@@ -29,7 +29,9 @@ export const LOVABLE_WORDS = {
       body: "Publish so the live app has the secret. Each sign in sends that person here.",
       waiting: "Waiting for your first sign in. This checks every few seconds.",
       connectedTitle: "Your app is connected",
-      connected: (time: string) => `A sign in arrived at ${time}. The secret is hidden now: make a new one any time on the product's Integration guide.`,
+      /** Lovable's AI tries the function before anything is published, so this can show while the live app still sends no one. */
+      connected: (time: string) =>
+        `A sign in arrived at ${time}. Not published yet? Publish now: your live app sends people only after that. The secret is hidden now: make a new one any time on the product's Integration guide.`,
       wrongTitle: "The secret didn't match",
       wrong: (time: string) =>
         `A call at ${time} used this product's key id with a different secret. If that was your app, copy the secret again, replace ${LOVABLE_SECRET} in Lovable's Secrets, publish, then sign in again.`,

@@ -5,7 +5,7 @@ import { BETA_LABEL } from "@/components/admin/connectors/words";
 import { BUILDERS } from "@/lib/connect/builders";
 import type { BuilderOffer } from "@/lib/connect/builders/offers";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
-import { LOVABLE_SECRET } from "@/lib/connect/lovableCode";
+import { LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { PublicConnection } from "./api";
@@ -132,6 +132,8 @@ describe("Connect your Lovable app", () => {
     expect(render("waiting")).toContain(C.publish.waiting);
     expect(render("connected")).toContain(C.publish.connectedTitle);
     expect(render("connected")).not.toContain(C.publish.copyAgain);
+    // The preview can send the first one, so it says what publishing is still for.
+    expect(render("connected")).toContain("Not published yet? Publish now: your live app sends people only after that.");
     const wrong = render("wrong_secret");
     expect(wrong).toContain(C.publish.wrongTitle);
     expect(wrong).toContain(`replace ${LOVABLE_SECRET} in Lovable's Secrets, publish, then sign in again`);

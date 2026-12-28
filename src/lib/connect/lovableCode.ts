@@ -1,9 +1,15 @@
+import {
+  LOVABLE_EDGE_FUNCTION,
+  LOVABLE_EVERYONE_FUNCTION,
+  LOVABLE_FUNCTION,
+  LOVABLE_SECRET,
+} from "./lovableNames";
 import { V2_LIMITS } from "./v2/contract";
 
 /**
- * Built with Lovable (LOVABLE_CONNECT_ENABLED, Work task 85): the names and code a Lovable app uses to
- * send its users to YouGrow. One place, so the prompt for Lovable's AI and the /developers/lovable guide
- * always show the same files, the same secret name and the same calls.
+ * Built with Lovable (LOVABLE_CONNECT_ENABLED, Work task 85): the code a Lovable app uses to send its
+ * users to YouGrow. One place, so the prompt for Lovable's AI and the /developers/lovable guide always
+ * show the same files, the same secret name and the same calls (./lovableNames.ts has the names).
  *
  * Lovable apps come on two stacks (docs.lovable.dev/features/projects/overview). Newer ones, on TanStack
  * Start, run server code inside the app as server functions. Older ones, on React + Vite, run it as edge
@@ -12,29 +18,9 @@ import { V2_LIMITS } from "./v2/contract";
  * a function's address can call it. It uses `fetch`, so there is no package to add on either stack.
  */
 
-/** The secret's name in Lovable's Secrets. Lovable refuses names that start with VITE_, SUPABASE_ or LOVABLE_. */
-export const LOVABLE_SECRET = "YOUGROW_SECRET";
-/** What sends one signed in person: a server function on a newer app, an edge function on an older one. */
-export const LOVABLE_FUNCTION = "sendToYouGrow";
-export const LOVABLE_EDGE_FUNCTION = "send-to-yougrow";
-/** What sends the people the app already has, once, for its owner. */
-export const LOVABLE_EVERYONE_FUNCTION = "sendEveryoneToYouGrow";
-export const LOVABLE_EVERYONE_EDGE_FUNCTION = "send-everyone-to-yougrow";
-/** How a person or Lovable's AI tells the stacks apart: package.json lists this on a newer app. */
-export const LOVABLE_NEWER_PACKAGE = "@tanstack/react-start";
-
 /** Sending everyone reads this many people at a time, and stops after this many pages whatever it's given. */
 const EVERYONE_PAGE = 500;
 const EVERYONE_PAGES = 100;
-
-/** Where each file goes, on each stack. */
-export const LOVABLE_FILES = {
-  shared: { newer: "src/lib/yougrow.server.ts", older: "supabase/functions/_shared/yougrow.ts" },
-  send: { newer: "src/lib/yougrow.functions.ts", older: `supabase/functions/${LOVABLE_EDGE_FUNCTION}/index.ts` },
-  everyone: { newer: "src/lib/yougrow.functions.ts", older: `supabase/functions/${LOVABLE_EVERYONE_EDGE_FUNCTION}/index.ts` },
-  /** What goes in every page's head: the waitlist's script, and the tag that proves a page address. */
-  head: { newer: "src/routes/__root.tsx", older: "index.html" },
-} as const;
 
 export interface LovableCodeInput {
   /** This YouGrow, e.g. `https://app.example.com`. */
@@ -57,18 +43,23 @@ export interface Person {
   email?: string | null;
   email_confirmed_at?: string | null;
   created_at: string;
-  user_metadata?: { full_name?: string; name?: string } | null;
+  user_metadata?: Record<string, unknown> | null;
 }
 
-// One person's state, as YouGrow keeps it.
-const stateOf = (person: Person) => ({
-  signedUpAt: new Date(person.created_at).toISOString(),
-  email: person.email,
-  firstName: (person.user_metadata?.full_name ?? person.user_metadata?.name ?? "").trim().split(/\\s+/)[0] || null,
-  // Only if the app asks for marketing email: "consent" when they ticked it, "none" when they didn't.
-  // consent: marketingOk ? "consent" : "none",
-  updatedAt: new Date().toISOString(),
-});
+// One person's state, as YouGrow keeps it. Read what else it needs from this app's database here.
+async function stateOf(person: Person) {
+  // People can write their own metadata, so only text counts as a name.
+  const names = [person.user_metadata?.full_name, person.user_metadata?.name];
+  const name = names.find((n): n is string => typeof n === "string" && n.trim() !== "");
+  return {
+    signedUpAt: new Date(person.created_at).toISOString(),
+    email: person.email,
+    firstName: name ? name.trim().split(/\\s+/)[0] : null,
+    // Only if the app asks for marketing email: "consent" when they ticked it, "none" when they didn't.
+    // consent: marketingOk ? "consent" : "none",
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 async function callYouGrow(secret: string | undefined, method: string, path: string, body?: unknown) {
   if (!secret) throw new Error("${LOVABLE_SECRET} is not set");
@@ -82,11 +73,11 @@ async function callYouGrow(secret: string | undefined, method: string, path: str
   return res;
 }
 
-// Sends one person. Never throws, so YouGrow can't break a sign up: the next sign in sends them again.
+// Sends one person. Never throws, so YouGrow can't break a sign up: the next time they open the app sends them again.
 export async function sendPerson(secret: string | undefined, person: Person): Promise<boolean> {
   if (!person.email) return false; // A guest with no email: no one to write to.
   try {
-    await callYouGrow(secret, "PATCH", encodeURIComponent(person.id), stateOf(person));
+    await callYouGrow(secret, "PATCH", encodeURIComponent(person.id), await stateOf(person));
     return true;
   } catch (err) {
     console.error("YouGrow", err instanceof Error ? err.message : err);
@@ -98,25 +89,34 @@ export async function sendPerson(secret: string | undefined, person: Person): Pr
 export async function sendEveryone(secret: string | undefined, list: (page: number) => Promise<Person[]>) {
   let sent = 0;
   let failed = 0;
-  for (let page = 1; page <= ${EVERYONE_PAGES}; page += 1) {
-    const people = await list(page);
-    if (!people.length) break;
-    // Someone who hasn't confirmed their email yet arrives when they first sign in.
-    const users = people.filter((p) => p.email && p.email_confirmed_at).map((p) => ({ userId: p.id, ...stateOf(p) }));
-    const calls: Promise<Response>[] = [];
-    for (let i = 0; i < users.length; i += ${V2_LIMITS.maxBatch}) {
-      calls.push(callYouGrow(secret, "POST", "batch", { users: users.slice(i, i + ${V2_LIMITS.maxBatch}) }));
-    }
-    for (const res of await Promise.all(calls)) {
-      const result = await res.json();
+  // One call. If it fails, its people count as failed and the rest still go.
+  const sendBatch = async (people: Person[]) => {
+    try {
+      const users = await Promise.all(people.map(async (p) => ({ userId: p.id, ...(await stateOf(p)) })));
+      const result = await (await callYouGrow(secret, "POST", "batch", { users })).json();
       sent += result.applied;
       failed += result.failed;
+      if (result.failed) console.error("YouGrow", JSON.stringify(result.results).slice(0, 300));
+    } catch (err) {
+      failed += people.length;
+      console.error("YouGrow", err instanceof Error ? err.message : err);
     }
+  };
+  for (let page = 1; page <= ${EVERYONE_PAGES}; page += 1) {
+    const everyone = await list(page);
+    if (!everyone.length) break;
+    // Someone who hasn't confirmed their email yet arrives when they first sign in.
+    const people = everyone.filter((p) => p.email && p.email_confirmed_at);
+    const calls: Promise<void>[] = [];
+    for (let i = 0; i < people.length; i += ${V2_LIMITS.maxBatch}) calls.push(sendBatch(people.slice(i, i + ${V2_LIMITS.maxBatch})));
+    await Promise.all(calls);
+    if (failed && !sent) break; // Nothing gets through, such as with a wrong secret: the log says why.
   }
   return { sent, failed };
 }
 
-// Erases one person. Call it after this app has deleted their account.
+// Erases one person. Call it just before this app deletes their account. If it throws, stop there, so they
+// can try again and no one stays in YouGrow by mistake.
 export async function removePerson(secret: string | undefined, id: string) {
   await callYouGrow(secret, "DELETE", encodeURIComponent(id));
 }`;
@@ -141,10 +141,11 @@ export const ${LOVABLE_FUNCTION} = createServerFn({ method: "POST" })
 const edgeHead = (imports: string) => `import { createClient } from "npm:@supabase/supabase-js@2";
 import { ${imports} } from "../_shared/yougrow.ts";
 
-const CORS = {
+// The headers to allow are the ones asked for: they differ between versions of the Supabase client.
+const cors = (req: Request) => ({
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+  "Access-Control-Allow-Headers": req.headers.get("Access-Control-Request-Headers") ?? "authorization, content-type",
+});
 const tokenOf = (req: Request) => (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");`;
 
 /** An older app: an edge function, on the built-in backend. */
@@ -153,11 +154,12 @@ export function lovableOlderCode(): string {
 
 // Sends the signed in person, and only them: it takes nothing from the call but their own sign in.
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  const headers = cors(req);
+  if (req.method === "OPTIONS") return new Response("ok", { headers });
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
   const { data } = await supabase.auth.getUser(tokenOf(req));
-  if (!data.user) return Response.json({ error: "sign_in_first" }, { status: 401, headers: CORS });
-  return Response.json({ ok: await sendPerson(Deno.env.get("${LOVABLE_SECRET}"), data.user) }, { headers: CORS });
+  if (!data.user) return Response.json({ error: "sign_in_first" }, { status: 401, headers });
+  return Response.json({ ok: await sendPerson(Deno.env.get("${LOVABLE_SECRET}"), data.user) }, { headers });
 });`;
 }
 
@@ -167,24 +169,32 @@ export const LOVABLE_CALL = {
   older: `(await supabase.functions.invoke("${LOVABLE_EDGE_FUNCTION}")).data?.ok === true`,
 } as const;
 
-/** In the app, once: calls the function after a sign up and at each sign in. The first line is the only one that differs. */
+/**
+ * In the app, once: calls the function for whoever is signed in, right after they sign in and when they
+ * open the app already signed in. Supabase says SIGNED_IN only to code that is already listening, so an
+ * app that starts listening after a confirm link was read hears INITIAL_SESSION alone. The first line is
+ * the only one that differs between the stacks.
+ */
 export function lovableSignInCode(): string {
   return `// A newer app:
 const send = async () => ${LOVABLE_CALL.newer};
 // An older app:
 // const send = async () => ${LOVABLE_CALL.older};
 
+// Who has been sent since the page loaded.
+let sentFor = "";
+
 // Once, in the component that wraps the whole app.
 useEffect(() => {
   const { data } = supabase.auth.onAuthStateChange((event, session) => {
-    if (event !== "SIGNED_IN" || !session) return;
-    // This event also comes when a browser tab wakes up: once a visit is enough.
-    const key = \`yougrow:\${session.user.id}\`;
-    if (sessionStorage.getItem(key)) return;
-    sessionStorage.setItem(key, "sent");
+    // They just signed in, or opened the app already signed in. SIGNED_IN also comes when a browser tab wakes up.
+    if (!session || (event !== "SIGNED_IN" && event !== "INITIAL_SESSION")) return;
+    const { id } = session.user;
+    if (sentFor === id) return;
+    sentFor = id;
     // After this callback has ended: Supabase holds back other calls until then.
     setTimeout(async () => {
-      if (!(await send().catch(() => false))) sessionStorage.removeItem(key);
+      if (!(await send().catch(() => false))) sentFor = "";
     }, 0);
   });
   return () => data.subscription.unsubscribe();
@@ -216,24 +226,25 @@ export const ${LOVABLE_EVERYONE_FUNCTION} = createServerFn({ method: "POST" })
   return `${edgeHead("sendEveryone")}
 ${owner}
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  const headers = cors(req);
+  if (req.method === "OPTIONS") return new Response("ok", { headers });
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data: me } = await admin.auth.getUser(tokenOf(req));
-  if (me.user?.id !== OWNER_ID) return Response.json({ error: "owner_only" }, { status: 403, headers: CORS });
+  if (me.user?.id !== OWNER_ID) return Response.json({ error: "owner_only" }, { status: 403, headers });
 
   try {
     const result = await sendEveryone(Deno.env.get("${LOVABLE_SECRET}"), ${list("admin")});
-    return Response.json(result, { headers: CORS });
+    return Response.json(result, { headers });
   } catch (err) {
     console.error("YouGrow", err instanceof Error ? err.message : err);
-    return Response.json({ error: "not_sent" }, { status: 502, headers: CORS });
+    return Response.json({ error: "not_sent" }, { status: 502, headers });
   }
 });`;
 }
 
-/** Erasing a person: in the server code that deletes their account. */
+/** Erasing a person: in the server code that deletes their account, before it does. */
 export function lovableDeleteCode(): string {
-  return `// After the account is deleted in this app, in the same server code:
+  return `// Just before this app deletes the account, in the same server code. If it throws, stop: they can try again.
 await removePerson(process.env.${LOVABLE_SECRET}, userId); // An older app: Deno.env.get("${LOVABLE_SECRET}")`;
 }
 

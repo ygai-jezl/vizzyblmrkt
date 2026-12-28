@@ -1,17 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { BuilderPromptInput } from "./builders/types";
-import {
-  LOVABLE_EVERYONE_EDGE_FUNCTION,
-  LOVABLE_EVERYONE_FUNCTION,
-  LOVABLE_FILES,
-  LOVABLE_NEWER_PACKAGE,
-  LOVABLE_SECRET,
-  lovableNewerCode,
-  lovableOlderCode,
-  lovableSharedCode,
-  lovableSignInCode,
-} from "./lovableCode";
+import { lovableNewerCode, lovableOlderCode, lovableSharedCode, lovableSignInCode } from "./lovableCode";
+import { LOVABLE_EVERYONE_EDGE_FUNCTION, LOVABLE_EVERYONE_FUNCTION, LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "./lovableNames";
 import { buildLovablePrompt } from "./lovablePrompt";
 import { LOVABLE_WORDS } from "./lovableWords";
 
@@ -54,7 +45,7 @@ describe("the Lovable prompt", () => {
     expect(p).toContain(`PATCH ${ORIGIN}/api/v2/users/{userId}`);
   });
 
-  it("puts the steps in order: the kind of app, secret, function, sign ups, consent, deletion, existing people, catalog, hand off", () => {
+  it("puts the steps in order, with the product's own steps and facts before the people it already has, so they are sent with them", () => {
     expect(titles(buildLovablePrompt(input))).toEqual([
       "Which kind of app this is",
       "The secret",
@@ -62,8 +53,8 @@ describe("the Lovable prompt", () => {
       "New sign ups",
       "Consent",
       "Deleting an account",
-      "People you already have",
       "Getting started steps and facts",
+      "People you already have",
       "Hand off",
     ]);
   });
@@ -71,17 +62,35 @@ describe("the Lovable prompt", () => {
   it("only ever sends who the server says is signed in, and stops when it can't tell", () => {
     const p = buildLovablePrompt(input);
     expect(p).toContain("Never take a user id, an email or a name from the call");
-    expect(p).toContain("**If the server can't tell you who is signed in, stop and tell me.** Don't work around it.");
+    expect(p).toContain("**If the server can't tell you who is signed in, or when they really signed up, stop and tell me.** Don't work around it, and never send today's date in its place.");
     expect(p).toContain("Called with no one signed in, it is refused and sends nothing.");
+    // Lovable's new user accounts have no Supabase event to wait for.
+    expect(p).toContain("If this app has no such event, as with Lovable's new user accounts, call `send()` once");
+  });
+
+  it("asks for nothing that needs the app published before the hand off, which asks for it", () => {
+    const p = buildLovablePrompt(input);
+    const handOff = p.indexOf("Hand off");
+    expect(p.slice(0, handOff)).not.toMatch(/publish/i);
+    expect(p.slice(handOff)).toContain("Tell me to publish, since the live app has the secret and the new code only after that");
+    expect(p).toContain("a new test account, signed in to the preview, shows in YouGrow");
+  });
+
+  it("erases a person in YouGrow before the app deletes them, and keeps the account when that fails", () => {
+    const p = buildLovablePrompt(input);
+    expect(p).toContain("in the same server code, just before the account is deleted. If it throws, don't delete the account");
   });
 
   it("asks before sending the people the app already has, lets only its owner, and removes it after", () => {
     const p = buildLovablePrompt(input);
-    const step = p.slice(p.indexOf("People you already have"), p.indexOf("Getting started steps and facts"));
+    const step = p.slice(p.indexOf("People you already have"), p.indexOf("Hand off"));
     expect(step).toContain("**Ask me** before this step");
     expect(step).toContain(`\`${LOVABLE_EVERYONE_FUNCTION}\` in a newer app, or the edge function \`${LOVABLE_EVERYONE_EDGE_FUNCTION}\` in an older one, as the guide shows`);
     expect(step).toContain("it refuses everyone but my user id");
     expect(step).toContain("remove the button and the function");
+    // A draft in Lovable has made up accounts but the live secret, and an empty list answers with nothing failed.
+    expect(step).toContain("in the main version of the project, never in a draft");
+    expect(step).toContain('it answered `"failed":0`, with `"sent"` close to the number of people in More → Users');
   });
 
   it("lists the catalog's ids, marks proposals, and leaves the step out with no catalog", () => {

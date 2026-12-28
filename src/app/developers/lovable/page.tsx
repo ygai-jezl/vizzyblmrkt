@@ -4,9 +4,6 @@ import { C, Code, H1, H2, Lead, Note, OL, P, UL } from "@/components/developers/
 import { docsOrigin } from "@/lib/developers/flags";
 import { isLovableConnectEnabled } from "@/lib/connect/flags";
 import {
-  LOVABLE_FILES,
-  LOVABLE_NEWER_PACKAGE,
-  LOVABLE_SECRET,
   lovableDeleteCode,
   lovableEveryoneCode,
   lovableHeadCode,
@@ -15,6 +12,7 @@ import {
   lovableSharedCode,
   lovableSignInCode,
 } from "@/lib/connect/lovableCode";
+import { LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
@@ -76,7 +74,8 @@ export default function LovableDocs() {
       </P>
       <P>
         The key id and the YouGrow address aren&apos;t secret, so the code holds them as they are. After you add or change the
-        secret, publish the app again so the live app has it.
+        secret, publish the app again so the live app has it. An app on your own Supabase project keeps its secrets and its users in
+        Supabase, not under <strong>More</strong>.
       </P>
 
       <H2 id="function">The function</H2>
@@ -96,25 +95,40 @@ export default function LovableDocs() {
       <Code title={`An older app: ${LOVABLE_FILES.send.older}`}>{lovableOlderCode()}</Code>
       <P>
         If the app checks who is signed in another way, as one with Lovable&apos;s new user accounts may, keep the shared file and use
-        the check the app&apos;s other server code uses. If the server can&apos;t tell who is signed in, stop there and send no one.
+        the check the app&apos;s other server code uses. If the server can&apos;t tell who is signed in, or when they really signed
+        up, stop there and send no one: today&apos;s date in its place would welcome people who joined long ago.
       </P>
 
       <H2 id="signups">New sign ups</H2>
-      <P>The app calls the function right after someone signs up, and each time they sign in:</P>
+      <P>
+        The app calls the function for whoever is signed in: right after they sign up or sign in, and when they open the app already
+        signed in.
+      </P>
       <Code title="In the component that wraps the whole app">{lovableSignInCode()}</Code>
-      <P>Sending the same state again is harmless, and each sign in catches up anything a failed call missed.</P>
+      <P>
+        Sending the same state again is harmless, and a call that failed is caught up the next time they open the app. If the app asks
+        people to confirm their email, they arrive once they have. An app with no such event, as one with Lovable&apos;s new user
+        accounts may be, calls <C>send()</C> once from where it first knows someone is signed in.
+      </P>
 
       <H2 id="consent">Consent and opt outs</H2>
       <P>
         Only if the app asks people whether they want marketing email: keep the answer with the user in the database, read it in the
         server code, and send <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they
-        didn&apos;t. When someone turns marketing email off later, send <C>subscribed: false</C>. If the app never asks, leave both
-        out: welcome and getting started emails need no consent.
+        didn&apos;t. When someone turns marketing email off later, send <C>subscribed: false</C>, and <C>subscribed: true</C> when
+        they turn it back on. If the app never asks, leave both out: welcome and getting started emails need no consent.
       </P>
 
       <H2 id="deletion">Deleting an account</H2>
-      <P>When the app deletes an account, erase the person in YouGrow too, in the same server code:</P>
+      <P>
+        When the app deletes an account, erase the person in YouGrow first, in the same server code. If that fails, stop and ask them
+        to try again, so no one stays in YouGrow by mistake. If the app&apos;s own delete then fails, they come back the next time they
+        open the app, without the history YouGrow had.
+      </P>
       <Code title="TypeScript">{lovableDeleteCode()}</Code>
+      <P>
+        Someone you delete by hand in Lovable stays in YouGrow. Erase them there too, on the product&apos;s <strong>Users</strong> tab.
+      </P>
 
       <H2 id="everyone">People you already have</H2>
       <P>
@@ -124,12 +138,15 @@ export default function LovableDocs() {
       </P>
       <P>
         Only the app&apos;s owner can run it. Put their own user id in it, from <strong>More → Users</strong> in Lovable, and give them
-        a button for it that no one else sees. Once it has run, remove the button and the function.
+        a button for it that no one else sees. Run it in the main version of the project, never in a draft, whose people are made up.
+        Once it has run, remove the button and the function.
       </P>
       <Code title={`A newer app: ${LOVABLE_FILES.everyone.newer}`}>{lovableEveryoneCode("newer")}</Code>
       <Code title={`An older app: ${LOVABLE_FILES.everyone.older}`}>{lovableEveryoneCode("older")}</Code>
       <P>
-        If the server can&apos;t list the app&apos;s people, leave this out. Each person arrives the next time they sign in.
+        It answers with how many it <C>sent</C>, which should be close to the number of people in <strong>More → Users</strong>, and how
+        many <C>failed</C>. It starts with the newest, so if an app with many thousands of people runs out of time, the rest arrive the
+        next time they open the app. If the server can&apos;t list the app&apos;s people, leave this out: everyone arrives that way.
       </P>
 
       <H2 id="check">Check it works</H2>

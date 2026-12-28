@@ -7,7 +7,7 @@ import { createProductConnection, getConnectionDetail, patchConnection } from ".
 import { __resetConnectionCaches } from "./connectionAuth";
 import { buildIntegrationGuide } from "./integrationGuide";
 import { rotateConnectionSecret } from "./keys";
-import { LOVABLE_SECRET } from "./lovableCode";
+import { LOVABLE_SECRET } from "./lovableNames";
 import { handlePatchUser } from "./v2/http";
 import { __resetWrongSecretNotes } from "./wrongSecret";
 

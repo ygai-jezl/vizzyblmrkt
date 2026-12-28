@@ -8,8 +8,6 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { __resetConnectionCaches } from "./connectionAuth";
 import { createConnection } from "./keys";
 import {
-  LOVABLE_EDGE_FUNCTION,
-  LOVABLE_SECRET,
   lovableDeleteCode,
   lovableEveryoneCode,
   lovableHeadCode,
@@ -18,6 +16,7 @@ import {
   lovableSharedCode,
   lovableSignInCode,
 } from "./lovableCode";
+import { LOVABLE_EDGE_FUNCTION, LOVABLE_SECRET } from "./lovableNames";
 import { BatchRequestSchema, UserPatchSchema } from "./v2/contract";
 import { handleBatch, handleDeleteUser, handlePatchUser } from "./v2/http";
 
@@ -30,7 +29,7 @@ interface Person {
   email?: string | null;
   email_confirmed_at?: string | null;
   created_at: string;
-  user_metadata?: { full_name?: string; name?: string } | null;
+  user_metadata?: Record<string, unknown> | null;
 }
 
 const ORIGIN = "https://yougrow.test";
@@ -69,8 +68,8 @@ const createServerFn = () => {
   return builder;
 };
 
-/** One brand's product in YouGrow, and `fetch` answered by its API. */
-async function yougrow() {
+/** One brand's product in YouGrow, and `fetch` answered by its API. `edit` changes the shared file as Lovable's AI would. */
+async function yougrow(edit: (code: string) => string = (code) => code, host: Record<string, unknown> = {}) {
   const db = new FakeFirestore();
   const { connection, secret } = await createConnection(ctx, { name: "Fernhill Plant Care", kind: "custom" }, db);
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
@@ -82,7 +81,7 @@ async function yougrow() {
     if (path === "batch") return handleBatch(req, { db });
     return init.method === "DELETE" ? handleDeleteUser(req, decodeURIComponent(path), { db }) : handlePatchUser(req, decodeURIComponent(path), { db });
   });
-  const shared = run(lovableSharedCode({ origin: ORIGIN, keyId: connection.keyId }), {}, { fetch });
+  const shared = run(edit(lovableSharedCode({ origin: ORIGIN, keyId: connection.keyId })), {}, { fetch, ...host });
   const users = () => forTenant(ctx, db).productUsers.find({ limit: 1000 });
   return { db, connection, secret, calls, fetch, shared, users };
 }
@@ -124,8 +123,8 @@ function edgeFunction(code: string, shared: Exports, secret: string | null, peop
     { "npm:@supabase/supabase-js@2": { createClient }, "../_shared/yougrow.ts": shared },
     { Deno: { serve: (h: typeof handler) => void (handler = h), env: { get: (name: string) => env[name] } } },
   );
-  return (token: string | null, body?: unknown) =>
-    handler(new Request(`https://db.example.com/functions/v1/${LOVABLE_EDGE_FUNCTION}`, { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: body === undefined ? undefined : JSON.stringify(body) }));
+  return (token: string | null, body?: unknown, init: RequestInit = {}) =>
+    handler(new Request(`https://db.example.com/functions/v1/${LOVABLE_EDGE_FUNCTION}`, { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: body === undefined ? undefined : JSON.stringify(body), ...init }));
 }
 
 let logged: string[];
@@ -213,6 +212,36 @@ describe.each(Object.entries(STACKS))("the function in %s", (_name, stack) => {
     expect(await stack(w, { ...SAM, user_metadata: null })()).toEqual({ ok: true });
     expect(w.calls[0]!.body).toMatchObject({ firstName: null });
   });
+
+  it("takes a name only when it is text: people can write their own metadata", async () => {
+    const w = await yougrow();
+    for (const [user_metadata, firstName] of [
+      [{ full_name: 7, name: "Robin Moss" }, "Robin"],
+      [{ full_name: "  ", name: " Ada  Reed " }, "Ada"],
+      [{ full_name: { en: "Kim" }, name: ["Kim"] }, null],
+    ] as const) {
+      expect(await stack(w, { ...SAM, user_metadata })()).toEqual({ ok: true });
+      expect(w.calls.at(-1)!.body).toMatchObject({ firstName });
+    }
+    expect(logged).toEqual([]);
+  });
+});
+
+describe("an older app's functions, called from the browser", () => {
+  it("allow whichever headers this app's Supabase client asks to send, before anyone is signed in", async () => {
+    const w = await yougrow();
+    for (const code of [lovableOlderCode(), lovableEveryoneCode("older")]) {
+      const call = edgeFunction(code, w.shared, w.secret, {});
+      const ask = "authorization,x-client-info,apikey,content-type,x-supabase-client-platform,traceparent";
+      const preflight = await call(null, undefined, { method: "OPTIONS", headers: { "Access-Control-Request-Headers": ask } });
+      expect(preflight.status).toBe(200);
+      expect(preflight.headers.get("Access-Control-Allow-Headers")).toBe(ask);
+      expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      // The page can read a refusal too.
+      expect((await call("anon")).headers.get("Access-Control-Allow-Origin")).toBe("*");
+    }
+    expect(w.fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("the people a Lovable app already has", () => {
@@ -265,13 +294,45 @@ describe("the people a Lovable app already has", () => {
     expect(w.fetch).not.toHaveBeenCalled();
   });
 
-  it.each(Object.entries(stacks))("say it broke in %s when the app can't list them or YouGrow is away", async (_name, stack) => {
+  it.each(Object.entries(stacks))("say it broke in %s when the app can't list them", async (_name, stack) => {
     const w = await yougrow();
     const list = listUsersOf(everyone).mockResolvedValue({ data: { users: [] }, error: new Error("not allowed") });
     expect(await stack(w, OWNER, list)()).toBe("broke");
     expect(w.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(Object.entries(stacks))("are counted as failed from %s when a call fails, and the rest still go", async (_name, stack) => {
+    const w = await yougrow();
+    const reachable = everyone.filter((p) => p.email && p.email_confirmed_at).length;
+    w.fetch.mockRejectedValueOnce(new Error("The operation was aborted due to timeout"));
+    expect(await stack(w, OWNER)()).toEqual({ sent: reachable - 100, failed: 100 });
+    expect(logged).toEqual(["YouGrow The operation was aborted due to timeout"]);
+  }, 20_000);
+
+  it.each(Object.entries(stacks))("stop after the first page from %s when nothing gets through", async (_name, stack) => {
+    const w = await yougrow();
+    const list = listUsersOf(everyone);
     w.fetch.mockRejectedValue(new Error("offline"));
-    expect(await stack(w, OWNER)()).toBe("broke");
+    const answer = (await stack(w, OWNER, list)()) as { sent: number; failed: number };
+    expect(answer.sent).toBe(0);
+    expect(answer.failed).toBeGreaterThan(0);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it("are all sent when one of them has a name that isn't text, or an address YouGrow can't use", async () => {
+    const w = await yougrow();
+    const people: Person[] = [OWNER, { ...OWNER, id: "odd", email: "odd@example.com", user_metadata: { full_name: 7 } }, { ...OWNER, id: "last", email: "last@example.com" }];
+    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 3, failed: 0 });
+    expect((await w.users()).map((u) => u.externalUserId).sort()).toEqual(["last", "odd", OWNER.id]);
+  });
+
+  it("say why in the log, with no one's details, when YouGrow refuses someone", async () => {
+    // A step id YouGrow doesn't take, as an edited stateOf might send for one person.
+    const w = await yougrow((code) => code.replace("updatedAt:", 'steps: person.id === "odd" ? { "Not An Id": "2026-12-06T10:15:00Z" } : {},\n    updatedAt:'));
+    const people: Person[] = [OWNER, { ...OWNER, id: "odd", email: "odd@example.com" }];
+    expect(await stacks["a newer app"]!(w, OWNER, listUsersOf(people))()).toEqual({ sent: 1, failed: 1 });
+    expect(logged).toEqual([expect.stringMatching(/^YouGrow \[\{"index":1,"userId":"odd","status":"failed"/)]);
+    expect(logged[0]).not.toContain("odd@example.com");
   });
 
   it("never read for ever: a list that ignores the page stops", async () => {
@@ -282,20 +343,59 @@ describe("the people a Lovable app already has", () => {
   });
 });
 
+describe("a product's own steps and facts, read from the app's database", () => {
+  const steps = { first_plant: "2026-12-07T09:00:00.000Z" };
+  const edit = (code: string) => code.replace("updatedAt:", "steps: await stepsOf(person.id),\n    updatedAt:");
+
+  it("go with one person and with everyone, waited for in both", async () => {
+    const w = await yougrow(edit, { stepsOf: async () => steps });
+    expect(await STACKS["a newer app"](w, SAM)()).toEqual({ ok: true });
+    expect(w.calls.at(-1)!.body).toMatchObject({ email: SAM.email, steps });
+    const sendEveryone = w.shared.sendEveryone as unknown as (secret: string, list: (page: number) => Promise<Person[]>) => Promise<unknown>;
+    expect(await sendEveryone(w.secret, async (page) => (page === 1 ? [{ ...SAM, email_confirmed_at: SAM.created_at }] : []))).toEqual({ sent: 1, failed: 0 });
+    expect(w.calls.at(-1)!.body).toMatchObject({ users: [{ userId: SAM.id, email: SAM.email, steps }] });
+  });
+
+  it("never break a sign in when the database can't be read", async () => {
+    const w = await yougrow(edit, {
+      stepsOf: async () => {
+        throw new Error("permission denied for table plants");
+      },
+    });
+    expect(await STACKS["a newer app"](w, SAM)()).toEqual({ ok: false });
+    expect(logged).toEqual(["YouGrow permission denied for table plants"]);
+  });
+});
+
 describe("erasing a person", () => {
-  it("deletes them in YouGrow after the app has", async () => {
+  it("erases them in YouGrow just before the app deletes them, and stops the app there when it can't", async () => {
     const w = await yougrow();
     await STACKS["a newer app"](w, SAM)();
-    await (w.shared.removePerson as unknown as (s: string, id: string) => Promise<void>)(w.secret, SAM.id);
+    const removePerson = w.shared.removePerson as unknown as (secret: string | undefined, id: string) => Promise<void>;
+    w.fetch.mockRejectedValueOnce(new Error("offline"));
+    await expect(removePerson(w.secret, SAM.id)).rejects.toThrow("offline");
+    await expect(removePerson(undefined, SAM.id)).rejects.toThrow(LOVABLE_SECRET);
+    expect((await w.users()).filter((u) => u.email)).toHaveLength(1);
+    await removePerson(w.secret, SAM.id);
     expect(w.calls.at(-1)).toEqual({ method: "DELETE", path: SAM.id, body: undefined });
     expect((await w.users()).filter((u) => u.email)).toEqual([]);
-    expect(lovableDeleteCode()).toContain("await removePerson(");
+    expect(lovableDeleteCode()).toMatch(/^\/\/ Just before this app deletes the account.*\nawait removePerson\(/);
+  });
+
+  it("lets them come back with their first sign up date when the app then keeps them", async () => {
+    const w = await yougrow();
+    const send = STACKS["a newer app"](w, SAM);
+    await send();
+    await (w.shared.removePerson as unknown as (secret: string, id: string) => Promise<void>)(w.secret, SAM.id);
+    await new Promise((r) => setTimeout(r, 5)); // a write as old as the erasure is ignored
+    expect(await send()).toEqual({ ok: true });
+    expect((await w.users()).filter((u) => u.email)).toMatchObject([{ externalUserId: SAM.id, signedUpAt: "2026-12-06T10:15:00.123Z" }]);
   });
 });
 
 describe("the call in the app", () => {
-  /** The wrapper component, with a browser tab's storage and Supabase's sign in events. */
-  function tab(send: () => Promise<{ ok: boolean }>, store = new Map<string, string>()) {
+  /** One page load: the wrapper component runs, and Supabase tells it about sign ins. It is given no storage: a browser may refuse it. */
+  function pageLoad(send: () => Promise<{ ok: boolean }>) {
     let listener: (event: string, session: { user: { id: string } } | null) => void = () => {};
     let stopped = false;
     const auth = { onAuthStateChange: (l: typeof listener) => ((listener = l), { data: { subscription: { unsubscribe: () => void (stopped = true) } } }) };
@@ -304,7 +404,6 @@ describe("the call in the app", () => {
       useEffect: (effect: () => () => void) => void (stop = effect()),
       supabase: { auth },
       sendToYouGrow: send,
-      sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) },
       setTimeout: globalThis.setTimeout,
     });
     return { event: (name: string, id: string | null = SAM.id) => listener(name, id ? { user: { id } } : null), stop: () => stop(), stopped: () => stopped };
@@ -312,10 +411,12 @@ describe("the call in the app", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
-  it("sends after a sign in, once a visit, and never inside Supabase's own callback", async () => {
+  it("sends after a sign in, once, and never inside Supabase's own callback", async () => {
     const send = vi.fn(async () => ({ ok: true }));
-    const t = tab(send);
-    for (const other of ["INITIAL_SESSION", "TOKEN_REFRESHED", "SIGNED_OUT"]) t.event(other, other === "SIGNED_OUT" ? null : SAM.id);
+    const t = pageLoad(send);
+    t.event("INITIAL_SESSION", null); // no one is signed in yet
+    for (const other of ["TOKEN_REFRESHED", "USER_UPDATED", "PASSWORD_RECOVERY"]) t.event(other);
+    t.event("SIGNED_OUT", null);
     await vi.runAllTimersAsync();
     expect(send).not.toHaveBeenCalled();
     t.event("SIGNED_IN");
@@ -332,9 +433,22 @@ describe("the call in the app", () => {
     expect(t.stopped()).toBe(true);
   });
 
-  it("sends again at the next sign in after a call that failed", async () => {
+  it("sends someone who opens the app already signed in, once each time the page loads", async () => {
+    // What an app hears that starts listening after Supabase read a confirm link, or after the page changed as they signed in.
+    const send = vi.fn(async () => ({ ok: true }));
+    const first = pageLoad(send);
+    first.event("INITIAL_SESSION");
+    first.event("SIGNED_IN"); // and both, when it was listening in time
+    await vi.runAllTimersAsync();
+    expect(send).toHaveBeenCalledTimes(1);
+    pageLoad(send).event("INITIAL_SESSION");
+    await vi.runAllTimersAsync();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("tries again at the next event after a call that failed", async () => {
     const send = vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValueOnce({ ok: false }).mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ok: true });
-    const t = tab(send);
+    const t = pageLoad(send);
     for (let i = 0; i < 4; i += 1) {
       t.event("SIGNED_IN");
       await vi.runAllTimersAsync();

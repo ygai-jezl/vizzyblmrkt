@@ -275,7 +275,7 @@ function BrandPill({ brand }: { brand: UsageBrandRow }) {
       <span className="text-neutral-500 dark:text-neutral-400">{REGION[brand.region] ?? brand.region}</span>
       {brand.isThis ? <span className="rounded bg-blue-50 px-1 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300">This brand</span> : null}
       {brand.status === "suspended" ? (
-        <span className="rounded bg-amber-50 px-1 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">Suspended</span>
+        <span className="rounded bg-amber-50 px-1 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">Stopped</span>
       ) : null}
     </li>
   );

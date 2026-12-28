@@ -800,7 +800,9 @@ organisation it shares stays with its other brands, and the brand takes its own 
 
 **If it stops half way**, it says where and why. What is gone is gone, and the brand can't be started
 again. Put right what it names and run the same command: it carries on from there. Run it once more
-whenever you like, to take anything that came in since, such as a late bounce.
+whenever you like, to take anything that came in since, such as a late bounce. The audit log keeps a
+line for each run, with what that run deleted: add them up for the whole. A run that was cut off left
+only that it began, so what it had deleted by then is in no line.
 
 **Afterwards**, an unsubscribe link in an old email says the sender's account has been deleted. If the
 brand was in `MAILCHIMP_SHARED_AUDIENCE_TENANTS` or `WAITLIST_ENGINE_PILOT_TENANTS` in your settings

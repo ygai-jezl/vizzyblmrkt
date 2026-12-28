@@ -56,7 +56,7 @@ import type { BlogHubControls, OutlineControls } from "./types";
 import { MapSubjectSearch } from "@/components/admin/brand-kit/MapSubjectSearch";
 import { BRAND_KIT_NOTES_ROUTE } from "@/lib/content/brandKit";
 import { BRAND_NOTE_LIMITS } from "@/lib/types/brandNote";
-import { restDate } from "@/lib/brandNotes/rest";
+import { restDate, tookItOut } from "@/lib/brandNotes/rest";
 import type { AnswerSave, SeenAnswers } from "./useSeenAnswers";
 import { GetFromGoogle } from "@/components/admin/signals/GetFromGoogle";
 
@@ -857,8 +857,9 @@ function QuestionCard({
   );
 }
 
-/** Why a note that fits rests, in a line: used up, written into another article lately, or held by another draft. */
+/** Why a note that fits rests, in a line: taken out of other articles, used up, written into another article lately, or held by another draft. */
 function whyResting(n: BlogSeenResting, ref: string | null): string {
+  if (n.takenOut) return `${tookItOut(n.takenOut)} · goes in only when you add it`;
   if (n.reason === "used_up") return `Used in ${n.usedIn ?? 0} articles · goes in only when you add it`;
   const title = n.byTitle ? `“${n.byTitle}”` : "another article";
   if (n.reason === "held") return `In the draft ${title}, not written yet`;
@@ -998,7 +999,7 @@ function SeenBox({
         </p>
       ) : !notes.length && resting.length ? (
         <p className="text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
-          The notes that fit this question were used recently, so they rest.{" "}
+          {resting.some((n) => n.takenOut) ? "The notes that fit this question are resting." : "The notes that fit this question were used recently, so they rest."}{" "}
           {questions.length ? "Answer a question below, or use one anyway." : "Use one anyway, or write what you’ve seen below."}
         </p>
       ) : !notes.length ? (

@@ -6,10 +6,11 @@ import { LOOP_RULES } from "@/lib/loops/registry";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
+import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
-import { isBlogHeroUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
+import { isBlogHeroUiEnabled, isImagePicksLearningOn, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
+import { STYLE_OFFER_WORDS } from "@/lib/content/imageStyle/offerWords";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { PUBLISHER_ARTICLE_LIMITS } from "@/lib/types/publisher";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
@@ -41,13 +42,17 @@ import {
  * article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`) Brand voice also
  * says what Vizzy learns from how the team changes article drafts, and where the card is; with
  * angle learning (ANGLE_LEARNING_ENABLED, Work task 54, `angleLearning`) it points to the card for
- * angles, which Write and schedule explains.
+ * angles, which Write and schedule explains. With image style learning (IMAGE_PICKS_LEARNING_ENABLED,
+ * Work task 54, `imagePicks`) it says when Image style offers a style the team keeps picking, and
+ * with notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
  */
 export default function YourBrandHelp({
   ideaWords = isIdeaWordsEnabled(),
   articleLearning = isArticleLearningOn(),
   angleLearning = isAngleLearningOn(),
-}: HelpBodyProps & { articleLearning?: boolean; angleLearning?: boolean } = {}) {
+  imagePicks = isImagePicksLearningOn(),
+  notesRemovedRest = isNotesRemovedRestOn(),
+}: HelpBodyProps = {}) {
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
   const coverage = isCompetitorCoverageEnabled();
@@ -202,6 +207,16 @@ export default function YourBrandHelp({
         <strong>Partner lockup</strong> (your logo and a partner&apos;s name) or a <strong>Report cover</strong>. The
         picture is a painted scene: never a person, and never a partner&apos;s logo.
       </P>
+      {imagePicks ? (
+        <P>
+          When your team picks the same other style for {LOOP_RULES.picksFloor.same} of the last {LOOP_RULES.picksFloor.picks} images it
+          chose a style for in one channel, and on at least {LOOP_RULES.picksFloor.days} different days, the page asks if new images
+          there should start from it, such as <strong>{STYLE_OFFER_WORDS.title("Line art", "LinkedIn")}</strong> Press{" "}
+          <strong>{STYLE_OFFER_WORDS.take("Line art")}</strong>, or keep the one you have and it won&apos;t ask about that channel again for{" "}
+          {LOOP_RULES.quietDays} days. Nothing changes until an admin presses one. Only a style someone picked for an image counts, and
+          each image counts once.
+        </P>
+      ) : null}
 
       <H2 id="voice">Write your brand voice</H2>
       <P>
@@ -280,7 +295,13 @@ export default function YourBrandHelp({
             <P>
               Each note says how many articles used it and when. Once an article uses a note, it rests: other articles leave it
               out for 30 days, and after 3 articles it goes in only when someone adds it, so the same story doesn&apos;t spread
-              across your blog. Change both numbers under <strong>How often a note goes in</strong>. Press{" "}
+              across your blog. Change both numbers under <strong>How often a note goes in</strong>.{" "}
+              {notesRemovedRest ? (
+                <>
+                  A note your team takes out of {LOOP_RULES.noteTakenOut} articles rests too, until someone uses it in one again.{" "}
+                </>
+              ) : null}
+              Press{" "}
               <strong>Ready</strong>, <strong>Resting</strong> or <strong>Used up</strong> to see those notes, and{" "}
               <strong>Where it was used</strong> on a note to see its articles.
             </P>

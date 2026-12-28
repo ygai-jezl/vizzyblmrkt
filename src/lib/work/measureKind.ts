@@ -1,3 +1,4 @@
+import type { Habit } from "@/lib/loops/picks/rule";
 import { ideaWord } from "@/lib/nav/terms";
 import type { CompanyStage } from "./stages";
 import type { KindRule, MeasureKind, ProposedKind, TypedLink } from "./types";
@@ -5,8 +6,7 @@ import type { KindRule, MeasureKind, ProposedKind, TypedLink } from "./types";
 /**
  * The suggested kind of win (work_measure_kind in src/lib/loops/registry.ts): whenever a person
  * sets how the team will know a task worked, this rule proposes a kind with its reason, with no
- * model call, and the person confirms or changes it. Both the proposal and the choice are kept, so
- * the kinds people pick over it can teach it later.
+ * model call, and the person confirms or changes it. Both the proposal and the choice are kept.
  *
  * First match wins:
  * 1. Done is the win: a Set up or a Billing and tax task, or legal and compliance work.
@@ -16,9 +16,15 @@ import type { KindRule, MeasureKind, ProposedKind, TypedLink } from "./types";
  *    Connected to). In a one brand organisation every task counts as the brand's.
  * Otherwise nothing is proposed.
  *
+ * Where the team keeps setting another kind for the tasks one of these matches
+ * (WORK_KIND_LEARNING_ENABLED), that kind is proposed in its place, with how often as its reason.
+ *
  * Pure: the add page and the task page run it as the person types, and the server runs it again
  * on save, so the proposal never comes from a request.
  */
+
+/** What a brand's team keeps setting over the rule, by the rule that matched (src/lib/work/kindHabits.ts). */
+export type KindHabits = Partial<Record<KindRule, Habit<MeasureKind>>>;
 
 export interface MeasureKindInput {
   title: string;
@@ -31,6 +37,8 @@ export interface MeasureKindInput {
   oneBrand?: boolean;
   /** This copy calls a launch an idea (isIdeaWordsEnabled()): the reason uses its word. */
   ideaWords?: boolean;
+  /** What the team of the brand the task counts for keeps setting; none while learning is off. */
+  habits?: KindHabits;
 }
 
 /** Words that make a task legal or compliance work. */
@@ -41,8 +49,26 @@ const RUNS = /\b(?:bugs?|crash(?:es|ing)?|errors?|exceptions?|memory|oom|leaks?|
 
 const has = (re: RegExp, input: MeasureKindInput) => re.test(`${input.title}\n${input.description ?? ""}`);
 
+interface KindSuggestion {
+  kind: MeasureKind;
+  reason: string;
+  rule: KindRule;
+}
+
+/** Why a kind the team keeps setting is proposed: how often they did. The help page quotes it. */
+export const teamsKindReason = (habit: { times: number; of: number }): string => `Your team picked it for ${habit.times} of the last ${habit.of} tasks like this.`;
+
 /** The kind to propose for a task, with its reason and which rule matched; null when none did. */
-export function suggestMeasureKind(input: MeasureKindInput): { kind: MeasureKind; reason: string; rule: KindRule } | null {
+export function suggestMeasureKind(input: MeasureKindInput): KindSuggestion | null {
+  const s = matchedRule(input);
+  const habit = s && input.habits?.[s.rule];
+  // The same kind as the rule's: the rule's reason says more about this task than a count does.
+  if (!s || !habit || habit.picked === s.kind) return s;
+  return { rule: s.rule, kind: habit.picked, reason: teamsKindReason(habit) };
+}
+
+/** The first rule that matches, with its own kind and reason. */
+function matchedRule(input: MeasureKindInput): KindSuggestion | null {
   if (input.stage === "set_up") return { rule: "set_up", kind: "done", reason: "Set up work is finished once it is done, so there is nothing to look at after." };
   if (input.stage === "billing_tax") return { rule: "billing_tax", kind: "done", reason: "Billing and tax work is finished once it is done, so there is nothing to look at after." };
   if (has(LEGAL, input)) return { rule: "legal", kind: "done", reason: "It reads like legal or compliance work, which is finished once it is done." };

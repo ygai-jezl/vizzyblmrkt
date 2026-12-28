@@ -19,8 +19,11 @@ today:
 - `gap(why, revisit)`: it should learn and doesn't yet, with a date to look again at most 6
   months ahead.
 - `none(why)`: it should never learn. A real reason makes this a good answer.
-- `learns(...)` and `fleetOnly(...)` come once the loops stamp and count what YouGrow makes
-  (ADR-0017 in `docs/DECISIONS.md`).
+- `counted(switch, how)`: it suggests from a short list and follows what people keep picking
+  there, counted each time with no model, behind its own switch (ADR-0054 in
+  `docs/DECISIONS.md`).
+- `learns(...)`: it learns from votes or edits through a loop that keeps versions, behind its own
+  switch (ADR-0017). `fleetOnly(...)` comes in a later step.
 
 The reason is one plain sentence about this choice that a brand owner could read. A new AI
 purpose goes in `src/lib/plans/resources.ts` with its label, a new rule in `RULE_DECISIONS`, and a

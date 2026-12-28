@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Eye, Plus, Trash2 } from "lucide-react";
 import type { ContentPool, PoolItem } from "@/lib/types/lifecycle";
 import type { ConnectionCatalog } from "@/lib/types/productConnection";
@@ -132,6 +132,7 @@ export function PoolsEditor({
   readOnly,
   focusPoolId,
   onFocusPool,
+  openItemId = null,
   onChange,
   waitlist = false,
   translations = null,
@@ -150,6 +151,8 @@ export function PoolsEditor({
   readOnly: boolean;
   focusPoolId: string | null;
   onFocusPool: (id: string | null) => void;
+  /** The email of the shown pool a link asked for: open in place of the first, at its AI line. */
+  openItemId?: string | null;
   onChange: (pools: ContentPool[]) => void;
   /** A launch's welcome journey (engine move): `productName` is then the launch's name. */
   waitlist?: boolean;
@@ -159,6 +162,8 @@ export function PoolsEditor({
   whatsNewBlock?: boolean;
 }) {
   const current = pools.find((p) => p.id === focusPoolId) ?? pools[0] ?? null;
+  // An email's id is unique only inside its pool, so it is looked for in the pool that was asked for.
+  const asked = (current?.id === focusPoolId && current?.items.find((i) => i.id === openItemId)?.id) || null;
   const w = ideaWord(useWords().ideas);
   const offerWhatsNew = whatsNewBlock && !waitlist;
   const values = useMemo(() => sampleValues(catalog, productName, brand, postalAddress, offerWhatsNew), [catalog, productName, brand, postalAddress, offerWhatsNew]);
@@ -266,12 +271,15 @@ export function PoolsEditor({
               and are eligible for.
             </p>
           )}
-          <ol className="space-y-3">
+          {/* By pool: two pools can hold emails of the same id, and one open in the first says nothing about the second. */}
+          <ol key={current.id} className="space-y-3">
             {current.items.map((item, i) => (
               <li key={item.id}>
                 <ItemEditor
                   item={item}
                   index={i}
+                  startsOpen={asked ? item.id === asked : i === 0}
+                  asked={item.id === asked}
                   count={current.items.length}
                   fields={fields}
                   values={values}
@@ -356,6 +364,8 @@ function blankItem(id: string): PoolItem {
 function ItemEditor({
   item,
   index,
+  startsOpen,
+  asked,
   count,
   fields,
   values,
@@ -372,6 +382,10 @@ function ItemEditor({
 }: {
   item: PoolItem;
   index: number;
+  /** Whether it is open when it is first shown. */
+  startsOpen: boolean;
+  /** A link asked for this email: its AI line setting takes the focus. */
+  asked: boolean;
   count: number;
   fields: FieldOption[];
   values: RenderValues;
@@ -388,7 +402,11 @@ function ItemEditor({
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
 }) {
-  const [open, setOpen] = useState(index === 0);
+  const [open, setOpen] = useState(startsOpen);
+  const aiLine = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (asked) aiLine.current?.focus();
+  }, [asked]);
   const [preview, setPreview] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const set = (patch: Partial<PoolItem>) => onChange({ ...item, ...patch });
@@ -486,7 +504,7 @@ function ItemEditor({
                 </select>
               </Field>
               <Field label="AI line">
-                <select className={inputClass} value={item.personalization} disabled={readOnly} onChange={(e) => set({ personalization: e.target.value as PoolItem["personalization"] })}>
+                <select ref={aiLine} className={inputClass} value={item.personalization} disabled={readOnly} onChange={(e) => set({ personalization: e.target.value as PoolItem["personalization"] })}>
                   <option value="none">Off</option>
                   <option value="ai_line">Reviewed</option>
                 </select>

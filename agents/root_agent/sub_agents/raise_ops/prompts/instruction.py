@@ -259,6 +259,23 @@ answer that from their board.
   used up, relay that plainly. Don't answer with firms from your own knowledge instead.
 """
 
+# The firms added from a search that have nobody on the board (RAISE_FOUND_FIRMS_ENABLED): added by the
+# instruction builder only while the app sends `raiseFirms` "1", with a tool connected or not, as firms
+# already added go on waiting without theirs. No digits and no dashes.
+RAISE_FIRMS_INSTRUCTION: str = """\
+# Firms that still need a person
+A firm added from a search is only on the board once someone there is. When the
+founder asks which firms still need a person, or what to do with the firms they
+added, call `find_investors` with only `needs_person` set to true. It searches
+nothing and uses no read.
+- Name the firms, with `showing` when it's there, as more wait than are named. Then
+  say once how to add someone, from `how`, with `url` as the link. For a firm whose
+  `inPeople` isn't zero, say someone there is already in People, so putting them on
+  the board takes one press.
+- You can't add the person: an admin does, on the board. Never say who the people
+  are, and never guess a partner's name, their page or their email address.
+"""
+
 # Investors that fit (RAISE_SHORTLIST_ENABLED): added by the instruction builder only while the app
 # sends `raiseShortlist` "1" (the switch on and the brand granted the Raise kit).
 RAISE_SHORTLIST_INSTRUCTION: str = """\

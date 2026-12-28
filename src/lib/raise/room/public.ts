@@ -13,11 +13,13 @@ import { readLinkQuestions, roomLinkIdOf } from "./chat/store";
 import type { SourceKind } from "./chat/types";
 import { isRoomQuestionsEnabled } from "./chat/flags";
 import { answeredByLabel, handoffName, roomAskNote, sourceLabel } from "./chat/words";
-import { isRaiseRoomLinksEnabled, isRoomDriveEnabled } from "./flags";
+import { isRaiseRoomLinksEnabled, isRoomDriveEnabled, isRoomStoryEnabled } from "./flags";
 import { roomTokenHash, tokenMatchesHash } from "./links";
 import { roomBusyHtml, roomGoneHtml, roomPageHtml } from "./pageHtml";
 import { roomPageView, type RoomAskView } from "./pageView";
 import { roomDocId } from "./store";
+import { storyShown } from "./story/types";
+import { storyPageView } from "./story/view";
 import { ROOM_TOKEN, RoomDocSchema, type RoomDoc, type RoomLink } from "./types";
 
 /**
@@ -32,6 +34,9 @@ import { ROOM_TOKEN, RoomDocSchema, type RoomDoc, type RoomLink } from "./types"
  * Rate limited per visitor address before anything is read. The visitor's address can be made up
  * while TRUSTED_CLIENT_IP_ENABLED is off, so a real link also has its own cap, whatever the address:
  * checked only once the routing table knows the link, so an unknown token never learns from it.
+ *
+ * With Your story (RAISE_ROOM_STORY_ENABLED) on, the brand's own short introduction sits above the
+ * files, the same on every link (src/lib/raise/room/story/).
  *
  * With Ask the room (ROOM_CHAT_ENABLED) on for the brand and for this link, the page also has a box:
  * the link's own questions and replies, newest last, and a plain form that posts a question to the
@@ -137,6 +142,10 @@ export async function roomPage(token: string, req: { ip: string; note?: string |
   const name = [str(person.firstName), str(person.lastName)].filter(Boolean).join(" ") || null;
   const view = roomPageView({ kit: v.room.kit, items: v.room.items, custom: v.room.custom, updatedAt: v.room.updatedAt }, { brand: tenant.tenantName, logo, name, firm }, { files: isRoomDriveEnabled() });
 
+  // The brand's own introduction, the same for every investor (RAISE_ROOM_STORY_ENABLED).
+  const told = isRoomStoryEnabled() ? storyShown(v.room) : null;
+  const story = told ? storyPageView(told, tenant.tenantName, deps.now?.() ?? new Date()) : null;
+
   let ask: RoomAskView | null = null;
   if (open) {
     const brand = tenant.tenantName;
@@ -155,7 +164,7 @@ export async function roomPage(token: string, req: { ip: string; note?: string |
       passOn,
     };
   }
-  return { status: 200, html: roomPageHtml({ ...view, ask }) };
+  return { status: 200, html: roomPageHtml({ ...view, ask, story }) };
 }
 
 /**

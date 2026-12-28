@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import * as words from "@/lib/oauth/words";
 import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
 
 // Sign in with YouGrow's page in its four states (website builder 9). Made up brands, people and
 // apps; every address is example data.
@@ -68,6 +69,12 @@ describe("Allow for an app YouGrow can check", () => {
     expect(h).toContain(ALLOW_WORDS.brand("Fernhill Plants"));
     expect(h).not.toContain(ALLOW_WORDS.whichBrand);
     expect(h).toContain(ALLOW_WORDS.connected("Sites", "Work"));
+  });
+
+  it("says an app that writes to Work may suggest a rule for coding agents, only while brands keep them (WORK_RULES_ENABLED)", () => {
+    const line = KEY_CAN_RULES_WORDS.write;
+    expect(html({ server: "work", rules: true })).toContain(line);
+    for (const over of [{ server: "work" }, { server: "sites", rules: true }, { server: "work", rules: true, brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: true, connected: [], access: null }] }]) expect(html(over)).not.toContain(line);
   });
 
   it("starts access at what the app's connection has, since one access covers both servers", () => {

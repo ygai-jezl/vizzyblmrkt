@@ -16,6 +16,7 @@ import {
 } from "@/lib/content/create/socialImage";
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
 import { keepStylePick } from "@/lib/content/imageStyle/picks";
+import { laidOverArt } from "@/lib/content/imageStyle/resolve";
 import { countBrandAssetsUpTo } from "@/lib/admin/brandAssets";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
@@ -307,11 +308,8 @@ export async function POST(req: Request, { params }: RouteParams) {
   if (!paintBrief) return NextResponse.json({ error: "invalid_input", message: "Describe the image first." }, { status: 400 });
 
   // A painted style: the brand's headline and logo go over the art when it asked for them.
-  const saved = choice.enabled && resolved.engine === "model" ? tenant?.imageStyle : undefined;
-  const overlay =
-    saved && (saved.headlineOnSocial !== false || saved.logoOnSocial !== false)
-      ? { showHeadline: saved.headlineOnSocial !== false && !!words, showLogo: saved.logoOnSocial !== false }
-      : null;
+  const over = laidOverArt(choice.enabled && resolved.engine === "model" ? tenant?.imageStyle : null);
+  const overlay = over.headline || over.logo ? { showHeadline: over.headline && !!words, showLogo: over.logo } : null;
 
   const learnBucket = choice.enabled ? canonicalStyleId(choice.model.styleId) : null;
   // What was learned for this image's style (learning loops step 4, learnedFor): with image style

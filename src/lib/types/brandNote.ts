@@ -79,6 +79,8 @@ export const NotesRestSchema = z.object({
   maxUses: MaxUses.default(NOTES_REST_DEFAULTS.maxUses),
 });
 export type NotesRest = z.infer<typeof NotesRestSchema>;
+/** The same as the rules read it: with NOTES_REMOVED_REST_ENABLED on, a note also rests once a person took it out of `takenOut` articles since it was last used. The code's own number, never stored. */
+export type NotesRestRules = NotesRest & { takenOut?: number };
 /** As a person saves it: both numbers, so a Save never falls back to a default they didn't see. */
 export const NotesRestInputSchema = z.object({ restDays: RestDays, maxUses: MaxUses }).strict();
 
@@ -126,7 +128,7 @@ export interface BrandNote {
   usedBy: string[];
   /** The same with dates, and the drafts holding it (BRAND_NOTES_REST_ENABLED), newest last, capped. */
   uses?: NoteUse[];
-  /** The articles YouGrow put it in and a person took it out of (PICKS_KEPT_ENABLED), newest last, capped. Nothing reads it yet. */
+  /** The articles YouGrow put it in and a person took it out of (PICKS_KEPT_ENABLED), newest last, capped. With NOTES_REMOVED_REST_ENABLED on, 2 since its last use make it rest (src/lib/brandNotes/rest.ts). */
   takenOutOf?: NoteTakenOut[];
   /** The question it answers, when an article asked its team (source `question`). */
   question?: string | null;

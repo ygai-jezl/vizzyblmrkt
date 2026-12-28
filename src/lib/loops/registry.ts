@@ -16,6 +16,8 @@ import type { LoopSwitch } from "./switches";
  * - none(why): it should never learn;
  * - learns(...): it learns for each brand through the loops, behind its own switch
  *   (src/lib/loops/switches.ts). The image kinds are the first, from step 4, then intros;
+ * - counted(...): it learns for each brand too, behind its own switch, by counting what people pick
+ *   from a short list (ADR-0054): no model, no version and no check of its own;
  * - fleetOnly(...): it is counted for every brand and improved by pull request. No line does yet.
  *
  * A new AI purpose, canvas or connector rule, or a new key in RULE_DECISIONS or UNMETERED_CALLS,
@@ -72,6 +74,7 @@ export const RULE_DECISIONS = {
   find_suggest: { label: "When the board suggests a tool that finds investors", file: "src/lib/raise/find/find.ts" },
   look_results: { label: "Which deck look does better", file: "src/lib/raise/said/lookResults.ts" },
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
+  room_story_fill: { label: "What a data room's story starts from", file: "src/lib/raise/room/story/fill.ts" },
   room_decline: { label: "Investor questions Ask the room turns down", file: "src/lib/raise/room/chat/declines.ts" },
   room_asked_three: { label: "The same question from three investors", file: "src/lib/raise/room/chat/questions.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
@@ -145,7 +148,9 @@ export const LEARNED_STORES = {
 export type LearnedStore = keyof typeof LEARNED_STORES;
 
 /** How a loop learns. A new learner is a platform change, never one per feature. */
-export type Learner = "edits" | "votes";
+export type Learner = "edits" | "votes" | "picks";
+/** The learners that keep versions, each checked against a number. Counting picks keeps none (ADR-0054). */
+export type VersionedLearner = Exclude<Learner, "picks">;
 
 /** A day as YYYY-MM-DD. */
 export type Day = `${number}-${number}-${number}`;
@@ -153,7 +158,7 @@ export type Day = `${number}-${number}-${number}`;
 export interface Loop {
   /** In the switch list (src/lib/switches/switches.json) and read only in src/lib/loops/switches.ts. */
   switch: LoopSwitch;
-  learner: Learner;
+  learner: VersionedLearner;
   /** Where it learns (channels or style ids), each 40 characters at most. */
   scopes: readonly string[];
   /** The fast number judged per brand; its Meaning.better gives the direction. */
@@ -170,8 +175,16 @@ export interface Loop {
   pool?: string;
 }
 
+/** A suggestion that follows what a team keeps picking, counted each time it is shown (src/lib/loops/picks/rule.ts). */
+export interface Counted {
+  /** In the switch list and read only in src/lib/loops/switches.ts, as a loop's is. */
+  switch: LoopSwitch;
+  learner: Extract<Learner, "picks">;
+}
+
 export type Decision =
   | { loop: Loop }
+  | { counted: Counted; how: string }
   | ({ fleet: string } & Pick<Loop, "check" | "guard" | "band" | "results">)
   | { own: LearnedStore; why: string }
   | { none: string }
@@ -181,7 +194,7 @@ export type DecisionKind = "learns" | "fleet" | "own" | "none" | "gap";
 
 /** Which of the five a line says. */
 export function decisionKind(d: Decision): DecisionKind {
-  if ("loop" in d) return "learns";
+  if ("loop" in d || "counted" in d) return "learns";
   if ("fleet" in d) return "fleet";
   if ("own" in d) return "own";
   if ("none" in d) return "none";
@@ -192,12 +205,14 @@ export function decisionKind(d: Decision): DecisionKind {
 export const BY_LEARNER = {
   edits: { check: "editShare", guard: "unusedShare", band: 0.1, mode: "suggest" },
   votes: { check: "likedShare", guard: "remadeShare", band: 0.15, mode: "suggest" },
-} as const satisfies Record<Learner, Pick<Loop, "check" | "guard" | "band" | "mode">>;
+} as const satisfies Record<VersionedLearner, Pick<Loop, "check" | "guard" | "band" | "mode">>;
 
 /** Learns for each brand through the one writer, behind its own switch. */
-export const learns = (sw: LoopSwitch, learner: Learner, scopes: readonly string[], more: Partial<Omit<Loop, "switch" | "learner" | "scopes">> = {}): { loop: Loop } => ({
+export const learns = (sw: LoopSwitch, learner: VersionedLearner, scopes: readonly string[], more: Partial<Omit<Loop, "switch" | "learner" | "scopes">> = {}): { loop: Loop } => ({
   loop: { switch: sw, learner, scopes, ...BY_LEARNER[learner], ...more },
 });
+/** Learns for each brand by counting what people pick, behind its own switch, and how: what is counted and what the count changes. */
+export const counted = (sw: LoopSwitch, how: string): { counted: Counted; how: string } => ({ counted: { switch: sw, learner: "picks" }, how });
 /** Stamped and counted for every brand, and improved only by a pull request the owner merges. */
 export const fleetOnly = (why: string, how: Pick<Loop, "check" | "guard" | "band" | "results">) => ({ fleet: why, ...how });
 /** Learned from people before the loops, in its own store, where the switches for that learning are on: shown, not checked. */
@@ -282,8 +297,6 @@ const PAGES_BY = "2027-06-16";
  * them with the edit loops yet (Work task 55): each line says what is missing first.
  */
 const EDITS_LATER = "2027-06-23";
-/** Places that keep what people pick beside what was suggested (Work task 54) and learn from it next: by reading the choices or by counting them. */
-const PICKS_NEXT = "2027-03-23";
 /** Places that keep what people pick and need more of it, or a rule's cut offs to move, before they can learn. */
 const PICKS_LATER = "2027-06-24";
 /** Outlines wait for the format test (Work task 72), which adds how each format did. */
@@ -335,9 +348,9 @@ export const LOOPS = {
   email_layout: gap("With drafts kept, a layout keeps its blocks until the email is approved, and the blocks your team kept, changed, moved, added or removed are counted, but the next layout does not follow them yet.", LATER),
   email_copy: own("broadcast", "Email assist reads the open and click rates of the launch's last five one off emails with a report before it writes, though invite wave copy reads none."),
   journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),
-  lifecycle_lines: gap(
-    "Each AI line in a journey is written for one person, so no learner may read its words, and with picks kept each journey email keeps only whether its lines were approved, edited, swapped for the standard version or skipped, which no learner reads yet.",
-    PICKS_NEXT,
+  lifecycle_lines: counted(
+    "LIFECYCLE_PICKS_LEARNING_ENABLED",
+    "Once your team swapped or skipped 8 of the last 10 AI lines it decided for a journey email, Review asks an admin whether that email should have one, and no line is ever read.",
   ),
   translation: gap(
     "A person's save replaces the AI's translation, so nothing keeps what the AI wrote beside what was approved, and the edit loops have no pair to learn from until the AI's text is kept.",
@@ -442,9 +455,9 @@ export const LOOPS = {
   journey_shape: gap("The templates start from default email counts and days between emails that a person or Vizzy can change, and how earlier journeys did never moves those defaults.", LATER),
   insight_pick: gap("Each email features the product's highest weighted insight not used yet, and whether emails with that insight got clicks never changes the pick.", LATER),
   autopilot_cadence: none("The brand chooses the weekday and how many articles a week, and the autopilot keeps to that pace rather than setting its own."),
-  notes_rest: gap(
-    "With picks kept, a note keeps the articles your team took it out of, but taking it out again and again never makes it rest yet, so it can go straight into the next one.",
-    PICKS_NEXT,
+  notes_rest: counted(
+    "NOTES_REMOVED_REST_ENABLED",
+    "A note your team took out of 2 articles since it was last used rests, and goes into no other article by itself until someone uses it again.",
   ),
   next_up_order: own("learned", "Questions the team skipped in the last 30 days are left out of the shortlist, read from the Learned list, and where turned on a subject counts by its size as well as its share answered."),
   repeat_match: own("learned", "A question your team wrote anyway, added to an article or unlinked is kept on the Learned list and not matched that way again, though the closeness cut offs never move."),
@@ -466,9 +479,9 @@ export const LOOPS = {
   ),
   strategy_month: none("How it went adds up plain counts anyone can check, each from a source it names, and chooses nothing for the brand, so it has nothing to learn."),
   strategy_suggest: own("brand_strategy", "A suggestion your team put off with Not now stays away 60 days, or 90 for one about connecting a tool, and the reason they gave is kept with the strategy."),
-  image_style_pick: gap(
-    "With picks kept, the style your team chose for an image is kept beside the one YouGrow would have used, but which style the next image uses is still the brand's pick or a fixed preset for its surface.",
-    IMAGES_BY,
+  image_style_pick: counted(
+    "IMAGE_PICKS_LEARNING_ENABLED",
+    "The style your team picked 4 of the last 5 times it chose one for a channel, and on at least 3 different days, is offered on Image style as that channel's own, and an admin decides.",
   ),
   pattern_holdout: none("A fixed share of posts is written without the learned patterns so their effect can be measured, and that share must not drift with results."),
   waitlist_rank: none("The waitlist order is the rule promised to people who signed up: referrals, any bonus for finishing the voice chat and a teammate's Move up, then sign up time, so it must never shift on its own."),
@@ -488,9 +501,9 @@ export const LOOPS = {
     "Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.",
   ),
   work_ship_path: own("work_ship_path", "Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next."),
-  work_measure_kind: gap(
-    "With picks kept, the kind of win your team set is kept beside the one suggested and the rule that suggested it, but the rule goes on suggesting the same kind.",
-    PICKS_NEXT,
+  work_measure_kind: counted(
+    "WORK_KIND_LEARNING_ENABLED",
+    "The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.",
   ),
   investor_quiet: gap(
     "With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.",
@@ -515,6 +528,10 @@ export const LOOPS = {
     LATER,
   ),
   room_gap: gap("A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.", LATER),
+  room_story_fill: gap(
+    "A story starts from the deck's own headlines and its traction or sales numbers, picked the same way for every brand, and what an admin then changes in the words, or which numbers they untick, never changes how the next one starts.",
+    LATER,
+  ),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),
   list_templates: none("A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making."),
@@ -618,12 +635,18 @@ export const LOOP_RULES = {
   quietDays: 30,
   /** A thing YouGrow made that is still unused 14 days later counts as unused, the guard for the edits learner. */
   unusedAfterDays: 14,
-  /** A situation keeps its newest 10 choices, twice what a suggestion needs, so a change of mind shows within a few picks and older habits drop out. */
-  picksKept: 10,
+  /** A situation keeps its newest 20 choices, enough for four sittings of 5, so a team that picks in batches still shows it on 3 days; only the newest 5 say what it picks, so a change of mind shows as fast. */
+  picksKept: 20,
   /** A rule over collected numbers keeps its newest 50 answers, because moving a cut off needs answers on both sides of it, not a run of the same one. */
   signalPicksKept: 50,
   /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
   picksDays: 400,
+  /** A suggestion moves to what a team picks once 4 of its last 5 choices agree and it was picked on 3 different days, so one odd pick never moves it, and one busy afternoon alone never starts it. */
+  picksFloor: { picks: 5, days: 3, same: 4 },
+  /** A note rests once a person took it out of 2 different articles, since one says as much about that article as about the note. */
+  noteTakenOut: 2,
+  /** A journey email's AI lines are questioned once 8 of the last 10 a person decided were swapped or skipped, so an email whose lines work now and then keeps them. */
+  linesTurnedDown: { of: 10, down: 8 },
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,
   /** Or once it stays there 28 days, whichever comes first: the stages' own window, so a quiet brand's stall still shows. */

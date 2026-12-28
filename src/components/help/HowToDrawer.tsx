@@ -26,9 +26,11 @@ const slugOf = (path: string | undefined) => (path ? (parseHelpPath(path)?.slug 
  * What a help body in the drawer is told: every switch the admin shell was given by the server
  * (the drawer renders in the browser, where server switches read off), so a page says the same in
  * the drawer as on /help. Sharing, the join, Work, Vizzy's Work tools, ideas and their words, and
- * getting to know a new brand are server switches too, so they come this way.
+ * getting to know a new brand are server switches too, so they come this way. What is learned and
+ * kept comes as one object (src/lib/help/learning.ts).
  */
 export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<HelpBodyProps> {
+  const learning = shell?.learning;
   return {
     people: shell?.people ?? false,
     fields: shell?.fields ?? false,
@@ -45,10 +47,14 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     roomVizzy: shell?.roomVizzy ?? false,
     roomDrive: shell?.roomDrive ?? false,
     roomViews: shell?.roomViews ?? false,
+    roomStory: shell?.roomStory ?? false,
+    roomPath: shell?.roomPath ?? false,
     roomViewsPerson: shell?.roomViewsPerson ?? false,
     raiseCapTable: shell?.raiseCapTable ?? false,
     applicationsCapTable: shell?.applicationsCapTable ?? false,
     findInvestors: shell?.findInvestors ?? false,
+    foundFirms: shell?.foundFirms ?? false,
+    staleIntros: shell?.staleIntros ?? false,
     knowledgeDrive: shell?.knowledgeDrive ?? false,
     applicationsVizzy: shell?.applicationsVizzy ?? false,
     vizzySites: shell?.vizzySites ?? false,
@@ -79,6 +85,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     workDelivery: shell?.workDelivery ?? false,
     workSignals: shell?.workSignals ?? false,
     workShipPath: shell?.workShipPath ?? false,
+    workRules: shell?.workRules ?? false,
     sitesKeys: shell?.sitesKeys ?? false,
     moreEditors: shell?.moreEditors ?? false,
     mcpSignIn: shell?.mcpSignIn ?? false,
@@ -112,6 +119,18 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     vizzyTrace: shell?.vizzyTrace ?? false,
     stampInputs: shell?.stampInputs ?? false,
     loopsRetro: shell?.loopsRetro ?? false,
+    introLearning: learning?.introLearning ?? false,
+    articleLearning: learning?.articleLearning ?? false,
+    whatsNewLearning: learning?.whatsNewLearning ?? false,
+    workLearning: learning?.workLearning ?? false,
+    angleLearning: learning?.angleLearning ?? false,
+    whatsNewPicksLearning: learning?.whatsNewPicksLearning ?? false,
+    kindLearning: learning?.kindLearning ?? false,
+    imagePicks: learning?.imagePicks ?? false,
+    notesRemovedRest: learning?.notesRemovedRest ?? false,
+    linesTurnedDown: learning?.linesTurnedDown ?? false,
+    draftsKept: learning?.draftsKept ?? false,
+    picksKept: learning?.picksKept ?? false,
   };
 }
 

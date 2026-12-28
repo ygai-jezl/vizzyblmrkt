@@ -1,5 +1,6 @@
 import { isConnectorPersonalDataEnabled, isGoogleDriveConnectorEnabled, isMcpConnectorsEnabled, isPapermarkConnectorEnabled } from "@/lib/connectors/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
+import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 
 /**
  * The data room (RAISE_ROOM_ENABLED): a checklist on Content › Raise kit of what investors or lenders
@@ -27,6 +28,29 @@ export function isRaiseRoomEnabled(): boolean {
  */
 export function isRaiseRoomLinksEnabled(): boolean {
   return isRaiseRoomEnabled() && process.env.RAISE_ROOM_LINKS_ENABLED === "true";
+}
+
+/**
+ * Your story (RAISE_ROOM_STORY_ENABLED): a short introduction above the files on every investor's room
+ * page, filled from a deck's own headlines and numbers and changed by an admin, with no AI. One per
+ * brand, off until an admin turns it on. Needs data room links, as only their pages show it.
+ *
+ * Off, the Room tab has no story card, every room page is as it was, Ask the room and Vizzy don't
+ * read it, and a story already written stays kept for when it is on again.
+ */
+export function isRoomStoryEnabled(): boolean {
+  return isRaiseRoomLinksEnabled() && process.env.RAISE_ROOM_STORY_ENABLED === "true";
+}
+
+/**
+ * Get your room ready (RAISE_ROOM_PATH_ENABLED): one card at the top of Raise kit's Decks tab that says
+ * what comes next, from the deck to the first investor's private link, each step ticked from what is
+ * there. Needs data room links and the board, as a link is made only for someone on it.
+ *
+ * Off, there is no card and Vizzy's read of the room says nothing of it. Nothing is stored either way.
+ */
+export function isRoomPathEnabled(): boolean {
+  return isRaiseRoomLinksEnabled() && isRaisePipelineEnabled() && process.env.RAISE_ROOM_PATH_ENABLED === "true";
 }
 
 /**

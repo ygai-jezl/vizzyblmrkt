@@ -28,6 +28,7 @@ from .prompts.instruction import (
     RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION,
     RAISE_CAP_TABLE_INSTRUCTION,
     RAISE_FIND_INSTRUCTION,
+    RAISE_FIRMS_INSTRUCTION,
     RAISE_OPS_INSTRUCTION,
     RAISE_OPS_INSTRUCTION_DECK_LANGUAGES,
     RAISE_REASONS_INSTRUCTION,
@@ -95,6 +96,11 @@ def find_on(state: "dict | None") -> bool:
     return (state or {}).get("raiseFind") == "1"
 
 
+def firms_on(state: "dict | None") -> bool:
+    """An admin can hear which firms added from a search have nobody on the board: `raiseFirms` "1", or "" once not."""
+    return (state or {}).get("raiseFirms") == "1"
+
+
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     """ADK invokes this each turn."""
     state = getattr(ctx, "state", None) if ctx else None
@@ -112,6 +118,8 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
         parts.append(RAISE_SHORTLIST_INSTRUCTION)
     if find_on(state):
         parts.append(RAISE_FIND_INSTRUCTION)
+    if firms_on(state):
+        parts.append(RAISE_FIRMS_INSTRUCTION)
     if room_questions_on(state):
         parts.append(RAISE_ROOM_QUESTIONS_INSTRUCTION)
     if room_on(state):

@@ -974,6 +974,7 @@ export function MeasureCard({ screen, task, page, busy, onSave }: { screen: Task
         word={options.brands.find((b) => b.id === screen.measureBrand?.id)?.word ?? null}
         oneBrand={screen.oneBrand}
         ideaWords={screen.ideaWords}
+        kindHabits={screen.kindHabits}
         from={screen.workDelivery && screen.delivery ? screen.delivery.measureFrom : "done"}
       />
       {/* The weekly retro's reading shows in the check's banner once it is due; until then, here. */}

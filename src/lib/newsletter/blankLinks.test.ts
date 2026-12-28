@@ -28,6 +28,18 @@ describe("no blank links in an issue", () => {
     expect(left("\u3053\u3093\u306b\u3061\u306f\u3002\u7d9a\u304d\u306f {{hub_url}}\u3002")).toBe("\u3053\u3093\u306b\u3061\u306f\u3002");
   });
 
+  it("takes the words that only led to the link on the next line", () => {
+    const left = (body: string) => withoutBlankLinks(body, {}).body;
+    expect(left("We tested 40 loaves. Read the full guide here:\n\n{{hub_url}}\n\n#baking")).toBe("We tested 40 loaves.\n\n#baking");
+    expect(left("We tested 40 loaves.\n\nFull guide \u{1F447}\n[The guide]({{hub_url}})")).toBe("We tested 40 loaves.");
+    expect(left("We tested 40 loaves.\n\n**Full guide:**\n\u{1F449} {{hub_url}}")).toBe("We tested 40 loaves.");
+    // A line that isn't about the link, a heading, and a list that still has items all stay.
+    expect(left("We tested 40 loaves.\n{{hub_url}}")).toBe("We tested 40 loaves.");
+    expect(left("## The guide:\n\n{{hub_url}}")).toBe("## The guide:");
+    expect(left("Three ways to start:\n- {{hub_url}}\n- Weigh the flour.")).toBe("Three ways to start:\n- Weigh the flour.");
+    expect(left("Three ways to start:\nRead it at {{hub_url}}.\nWeigh the flour.")).toBe("Three ways to start:\nWeigh the flour.");
+  });
+
   it("never leaves half of a bold pair", () => {
     expect(withoutBlankLinks("**It shipped.** Read **more** at {{hub_url}}.", {}).body).toBe("**It shipped.**");
     expect(withoutBlankLinks("**It shipped. Read more at {{hub_url}}.**", {}).body).toBe("It shipped.");

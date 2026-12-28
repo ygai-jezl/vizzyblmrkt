@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { setTenantNotesRest } from "./control";
 import { getTenantById } from "./registry";
@@ -23,6 +23,8 @@ function seeded(over: Record<string, unknown> = {}): FakeFirestore {
 }
 const A = { tenantId: "ten_A", region: "us", source: "idtoken" } as const;
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("how often a brand's notes go into articles by themselves", () => {
   it("is the defaults until the brand sets it, and a damaged value reads as the defaults", async () => {
     expect(await readNotesRest(A, { db: seeded() })).toEqual({ restDays: 30, maxUses: 3 });
@@ -38,6 +40,16 @@ describe("how often a brand's notes go into articles by themselves", () => {
     expect(raw.brandVoice).toEqual({ summary: "Warm" });
     expect((await getTenantById("ten_A", db))?.brandNotesRest).toEqual({ restDays: 14, maxUses: 5 });
     expect(await readNotesRest(A, { db })).toEqual({ restDays: 14, maxUses: 5 });
+  });
+
+  it("comes with the 2 articles a note is taken out of only while that rests a note, and never stores them", async () => {
+    for (const v of ["BRAND_NOTES_ENABLED", "BRAND_NOTES_QUESTIONS_ENABLED", "BRAND_NOTES_REST_ENABLED", "PICKS_KEPT_ENABLED", "NOTES_REMOVED_REST_ENABLED"]) vi.stubEnv(v, "true");
+    const db = seeded({ brandNotesRest: { restDays: 14, maxUses: 5, takenOut: 9 } });
+    expect(await readNotesRest(A, { db })).toEqual({ restDays: 14, maxUses: 5, takenOut: 2 });
+    expect(await setTenantNotesRest("ten_A", { restDays: 7, maxUses: 5 }, db)).toEqual({ restDays: 7, maxUses: 5 });
+    expect(db.raw("tenants", "ten_A")!.brandNotesRest).toEqual({ restDays: 7, maxUses: 5 });
+    vi.stubEnv("NOTES_REMOVED_REST_ENABLED", "");
+    expect(await readNotesRest(A, { db })).toEqual({ restDays: 7, maxUses: 5 });
   });
 
   it("refuses numbers out of range", async () => {

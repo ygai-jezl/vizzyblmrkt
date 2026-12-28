@@ -427,6 +427,8 @@ export { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "./deliveryCo
 // How you ship (WORK_SHIP_PATH_ENABLED): one learned path per organisation and repo, beside its tasks, and the daily run's bookmark.
 export { WORK_SHIP_PATHS, workShipPathId, getWorkShipPath, listWorkShipPaths, writeWorkShipPath } from "./workShipPaths";
 export type { WorkShipPathRead } from "./workShipPaths";
+// Rules for a brand's coding agents (WORK_RULES_ENABLED): one document a rule, in the brand's region.
+export { WORK_RULES, listWorkRules, changeWorkRule } from "./workRules";
 export { WORK_REFS, IMPORT_HOLD_MS, allocateWorkRefs, raiseWorkRefs, peekWorkRefs, peekImportRefs, claimImportRefs, releaseImportRefs, deleteWorkRefs } from "./workRefs";
 export type { ImportRefsPeek } from "./workRefs";
 // Who may act for an organisation, read live.

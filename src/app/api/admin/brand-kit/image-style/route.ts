@@ -4,9 +4,10 @@ import { clearTenantImageStyle, setTenantImageStyle } from "@/lib/tenant/control
 import { getTenantById } from "@/lib/tenant";
 import { ImageStyleInputSchema } from "@/lib/types/imageStyle";
 import { imageStyleAdmin, imageStyleMember } from "@/lib/content/imageStyle/admin";
+import { keepUndone } from "@/lib/content/imageStyle/offers";
 import { keepStyleSuggestion } from "@/lib/content/imageStyle/picks";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
-import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
+import { isImagePicksLearningOn, isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { seedBrand } from "@/lib/loops/seed";
 import { closeStyle, memberOf } from "@/lib/agentRecord/record";
 import { imageStylePrint } from "@/lib/agentRecord/fingerprints";
@@ -37,7 +38,8 @@ export async function GET() {
 /**
  * Save the image style. Admin-only. Writes only `tenant.imageStyle` (keeping what was learned
  * per style and the fonts found on the website), and, with `fromSuggestion`, clears the
- * suggestion it applies if it's still the pending one.
+ * suggestion it applies if it's still the pending one. With image style learning on, a style used
+ * from an offer and undone here isn't offered again for a while.
  */
 export async function PUT(req: Request) {
   const g = await imageStyleAdmin(req);
@@ -53,12 +55,14 @@ export async function PUT(req: Request) {
     );
   }
   const { fromSuggestion, ...style } = parsed.data;
-  // The styles Vizzy suggested, read before the save clears them (PICKS_KEPT_ENABLED).
-  const suggested = fromSuggestion && isPicksKeptEnabled() ? ((await getTenantById(g.ctx.tenantId).catch(() => null))?.imageStyleSuggestion ?? null) : null;
+  // Read before the save: the styles Vizzy suggested, which it clears (PICKS_KEPT_ENABLED), and what each channel had.
+  const before = (fromSuggestion && isPicksKeptEnabled()) || isImagePicksLearningOn() ? await getTenantById(g.ctx.tenantId).catch(() => null) : null;
+  const suggested = fromSuggestion ? before?.imageStyleSuggestion : null;
   const imageStyle = await setTenantImageStyle(g.ctx.tenantId, style, undefined, {
     updatedBy: g.ctx.userId,
     ...(fromSuggestion ? { clearSuggestionAt: fromSuggestion } : {}),
   });
+  if (before) await keepUndone(g.ctx, before.imageStyle ?? null, imageStyle);
   // Saved from Vizzy's suggestion: applied by this admin, edited if it changed first (agent record).
   if (fromSuggestion) {
     await closeStyle(g.ctx, "image_style.suggest", fromSuggestion, { to: "acted", by: memberOf(g.ctx), fingerprint: imageStylePrint(imageStyle) });
@@ -83,12 +87,13 @@ const RESET_SEED_FAILED_MESSAGE = "Couldn't keep what YouGrow learned before res
 export async function DELETE(req: Request) {
   const g = await imageStyleAdmin(req);
   if (!g.ok) return g.response;
+  // What each channel had, for keepUndone.
+  const before = isImagePicksLearningOn() ? await getTenantById(g.ctx.tenantId).catch(() => null) : null;
   if (isImageStyleVersionsOn()) {
     const seeded = await seedBrand(g.ctx, await getTenantById(g.ctx.tenantId));
     if (!seeded.ok) return NextResponse.json({ error: "seed_failed", message: RESET_SEED_FAILED_MESSAGE }, { status: 503 });
     await clearTenantImageStyle(g.ctx.tenantId, undefined, { learnedBrandLook: true });
-    return NextResponse.json({ ok: true });
-  }
-  await clearTenantImageStyle(g.ctx.tenantId);
+  } else await clearTenantImageStyle(g.ctx.tenantId);
+  if (before) await keepUndone(g.ctx, before.imageStyle ?? null, null);
   return NextResponse.json({ ok: true });
 }

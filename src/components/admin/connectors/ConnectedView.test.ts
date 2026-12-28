@@ -333,6 +333,20 @@ describe("Connected's panel stays on the connection acted on", () => {
       expect(shown).not.toContain("No property chosen yet");
     }
   });
+
+  it("leads from a tool that finds investors to its search on the board, while it works and only where there is one", () => {
+    const fm = (over: Parameters<typeof connectionView>[0] = {}) =>
+      connectionView({ connectorId: "fund-momentum", connectorName: "Fund Momentum", label: "Fund Momentum", gives: "firms", ...over, details: { account: "fund-momentum", ...over.details } });
+    const findPath = "/admin/crm?tab=investors&find=1";
+    const leads = (connection: ConnectionView, over: Partial<Parameters<typeof render>[0]> = {}) => render({ connections: [connection], findPath, ...over }).includes('href="/admin/crm?tab=investors&amp;find=1"');
+    expect(leads(fm())).toBe(true);
+    expect(leads(fm(), { findPath: null })).toBe(false);
+    expect(leads(fm(), { isAdmin: false })).toBe(false);
+    expect(leads(fm({ details: { pausedAt: "2026-11-21T09:00:00.000Z" } }))).toBe(false);
+    expect(leads(fm({ connectorOn: false }))).toBe(false);
+    expect(leads(fm({ health: { state: "broken", lastOkAt: null, lastCheckedAt: null, message: null, pausedUntil: null } }))).toBe(false);
+    expect(leads(CF)).toBe(false);
+  });
 });
 
 type ElProps = { children?: ReactNode; onClick?: () => void; [k: string]: unknown };

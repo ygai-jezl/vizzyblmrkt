@@ -69,4 +69,15 @@ describe("the suggested kind of win", () => {
     // Each names the rule that matched (Work task 54): the first two stages, then legal, runs, switch, idea twice and brand.
     expect(inputs.map((i) => proposedByRule(i)!.rule)).toEqual(["set_up", "billing_tax", "legal", "runs", "switch", "idea", "idea", "brand"]);
   });
+
+  it("is the kind the team keeps setting for the rule that matched, with how often as its reason", () => {
+    const habits = { runs: { picked: "done", times: 4, of: 5 }, brand: { picked: "moves", times: 5, of: 5 } } as const;
+    const learned = proposedByRule({ title: "Fix a bug", brandId: "b", habits })!;
+    expect(learned).toEqual({ by: "rule", rule: "runs", kind: "done", reason: "Your team picked it for 4 of the last 5 tasks like this." });
+    expect(learned.reason.length).toBeLessThanOrEqual(WORK_LIMITS.proposedReason);
+    expect(reasonProblems(learned.reason)).toEqual([]);
+    expect(ProposedKindSchema.safeParse(learned).success).toBe(true);
+    // The same kind as the rule's keeps the rule's own reason, and a rule nobody settled is as before.
+    for (const input of [{ title: "Weekly tips email", brandId: "b" }, { title: "Trademark" }, { title: "Saturday stall" }]) expect(suggestMeasureKind({ ...input, habits })).toEqual(suggestMeasureKind(input));
+  });
 });

@@ -5,6 +5,7 @@
  * switches were retired on 2026-12-16.
  */
 import { isBlogCitableEnabled, isBlogCitableUiEnabled } from "@/lib/content/blog/flags";
+import { isCountedOn } from "@/lib/loops/picks/flags";
 import { LOOP_SWITCHES } from "@/lib/loops/switches";
 
 /** Server: every blog article gets a hero image (needs the CITABLE blog). */
@@ -38,4 +39,13 @@ export function isSiteFontsUiEnabled(): boolean {
  */
 export function isImageStyleVersionsOn(): boolean {
   return LOOP_SWITCHES.IMAGE_STYLE_VERSIONS_ENABLED();
+}
+
+/**
+ * Server: image style learning (IMAGE_PICKS_LEARNING_ENABLED, Work task 54). A style the team keeps
+ * picking for a channel is offered as that channel's own on Brand › Image style, counted from the
+ * choices picks keep, with no model. Off: nothing is offered, and images start as they do today.
+ */
+export function isImagePicksLearningOn(): boolean {
+  return isCountedOn("IMAGE_PICKS_LEARNING_ENABLED");
 }

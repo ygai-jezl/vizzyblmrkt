@@ -3,7 +3,7 @@ import { changeWorkTask, findWorkTaskByRef, getWorkTask, isRateLimited, listTask
 import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { LIST_KEY_TOOLS, type ListKeyToolName } from "@/lib/lists/keyTools";
@@ -19,7 +19,7 @@ import { filtersOf, LogEntryBodySchema, LIST_STATUSES } from "./inputs";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isSignInConnection, keyPermissions, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
 import { reserveKeyDay } from "./keys/service";
-import { KEY_CALL_MESSAGES, KEY_CAN, keyExpiresNotice, keyNote, keyOpensLine, keySeesLine, keyWaitsLine, SIGNED_IN_LINE, signInEndsNotice, type KeyCallRefusal } from "./keys/words";
+import { KEY_CALL_MESSAGES, KEY_CAN, KEY_CAN_RULES, keyExpiresNotice, keyNote, keyOpensLine, keySeesLine, keyWaitsLine, SIGNED_IN_LINE, signInEndsNotice, type KeyCallRefusal } from "./keys/words";
 import { addLogEntry, logDay, shipForNow } from "./log";
 import { partsLeftWords, partWords, textPart } from "./parts";
 import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plans";
@@ -30,6 +30,9 @@ import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, entryShipWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
+import { checkOffer, keptRules, offerRule, type Known } from "./rules/service";
+import { RULE_LIMITS } from "./rules/types";
+import { keptInOtherWords, numberedRules, OFFER_SAYS, RULE_NOTE, RULES_UNREAD_AGENT } from "./rules/words";
 import { shipPathsFor } from "./shipPath/read";
 import { SHIP_LIMITS } from "./shipPath/types";
 import { SHIP_AGENT_NOTE, shipMoreLine, shipPathLine } from "./shipPath/words";
@@ -84,9 +87,12 @@ import { opensSession } from "./sessions/who";
  * - While Work learns how each repo ships (WORK_SHIP_PATH_ENABLED), get_task's `next` names what
  *   usually follows a merge and who takes it, and whoami says each repo's whole path in a line.
  *   Both inform: neither is an OK to take a step.
+ * - While a brand keeps rules for its coding agents (WORK_RULES_ENABLED, Work task 68), suggest_rule
+ *   offers one. It waits on Work's Log, and no agent reads it until a person keeps it. whoami and
+ *   get_task give the kept ones.
  * - Caps (plan section 5): list reads 60 an hour a key and 120 an organisation; writes 10 a minute
  *   and 120 an hour a key; a day, a key, 100 log entries, 20 suggestions, 20 decision drafts and 40
- *   plan versions; 10 suggestions and 10 drafted decisions from coding agents waiting a brand.
+ *   plan versions, and 20 rules, with 20 waiting a brand; 10 suggestions and 10 drafted decisions from coding agents waiting a brand.
  *
  * Coding sessions (decisions S4, S5 and S16): get_session reads one, link_session links this chat's
  * session to a task (or marks it as not task work) and save_session_note keeps a progress or
@@ -210,7 +216,7 @@ const PEOPLES_FIELDS = ["must_have", "mustHave"];
 // --- The tools ---------------------------------------------------------------------------------
 
 export const KEY_READ_TOOLS = ["whoami", "list_tasks", "get_task", "get_plan", "get_log", "list_decisions", "get_session", "read_transcript"] as const;
-export const KEY_WRITE_TOOLS = ["add_log_entry", "suggest_task", "save_plan", "ask_plan_approval", "link_pull_request", "draft_decision", "link_session", "save_session_note"] as const;
+export const KEY_WRITE_TOOLS = ["add_log_entry", "suggest_task", "save_plan", "ask_plan_approval", "link_pull_request", "draft_decision", "link_session", "save_session_note", "suggest_rule"] as const;
 export type KeyReadTool = (typeof KEY_READ_TOOLS)[number] | ListKeyToolName;
 export type KeyToolName = KeyReadTool | (typeof KEY_WRITE_TOOLS)[number];
 
@@ -222,6 +228,8 @@ export interface KeyTool {
   /** A list read, counted against the list limits. */
   list: boolean;
   input: z.ZodType<Record<string, unknown>>;
+  /** For a tool behind its own switch: while this says no, it is neither listed nor answered. */
+  on?: () => boolean;
   /** Refused before the arguments are read, with its own words. */
   first?: (args: Record<string, unknown>) => KeyToolRefusal | null;
   run(call: KeyToolCall, input: Record<string, unknown>): Promise<KeyToolAnswer>;
@@ -252,13 +260,26 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
     brands: scope.brands.map((b) => b.name),
     waits: keyWaitsLine(brand.tenantName),
     writes: access === "write" ? "This key may write back: it suggests and records, and people decide." : KEY_CALL_MESSAGES[access],
-    canDo: access === "write" ? [...KEY_CAN.read, ...KEY_CAN.write] : [...KEY_CAN.read],
-    neverDoes: [...KEY_CAN.never],
+    canDo: access === "write" ? [...KEY_CAN.read, ...KEY_CAN.write, ...(isWorkRulesEnabled() ? [KEY_CAN_RULES.write] : [])] : [...KEY_CAN.read],
+    neverDoes: [...KEY_CAN.never, ...(isWorkRulesEnabled() ? [KEY_CAN_RULES.never] : [])],
     loops: KEY_CAN.loops,
     sessions: keySessionWords(key, call.sessionState ?? { ok: true, session: null, ambiguous: false }, access),
     transcripts: await keyTranscriptWords(call, access),
     ...(await shipsWords(call)),
+    ...(await rulesWords(call)),
   });
+}
+
+/**
+ * The rules the key's brand keeps for its coding agents, for whoami and get_task
+ * (WORK_RULES_ENABLED): each one's words, which a person kept, and that none lifts a limit. Left
+ * out with none kept; when they can't be read, it says so rather than leave them out.
+ */
+async function rulesWords(call: KeyToolCall): Promise<{ rules?: { kept?: string[]; note: string } }> {
+  if (!isWorkRulesEnabled()) return {};
+  const kept = await keptRules(call.scope, call.deps).catch(() => null);
+  if (!kept) return { rules: { note: RULES_UNREAD_AGENT } };
+  return kept.length ? { rules: { kept: numberedRules(kept.map((r) => r.words)), note: RULE_NOTE } } : {};
 }
 
 /**
@@ -369,7 +390,7 @@ async function listTasksTool(call: KeyToolCall, input: z.output<typeof ListInput
     view: scope.view === "organisation" ? "every task in the organisation" : `${scope.session.name}'s tasks only`,
     tasks: gated.map(({ v, gate }) => ({
       ...splitWords(v.task, taskLine(v, { multiBrand: multiBrand(scope), timeZone: tz, today, description: 200, names: n.names, plans: decisions.has(v.task.id) ? planStatesOf(v.task, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() }), n),
-      next: nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(scope, v.task) }),
+      next: nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(scope, v.task), rules: isWorkRulesEnabled() }),
     })),
     ...(candidates.length > head.length ? { more: "More tasks match than one answer gives. Narrow the filters to see the rest." } : {}),
     ...(regionsDown.length ? { regionsDown } : {}),
@@ -417,12 +438,13 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
   const now = nowOf(deps);
   const tz = page.timeZone;
   const today = dayIn(now, tz);
-  const [reads, entries, versions, drafts, sessions] = await Promise.all([
+  const [reads, entries, versions, drafts, sessions, rules] = await Promise.all([
     listTaskLog(scope.organisationId, t.region, t.id, { kind: "check" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
     listTaskLog(scope.organisationId, t.region, t.id, { kind: "entry" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
     listWorkPlans(scope.organisationId, t.region, t.id, {}, deps).catch(() => ({ rows: [] })),
     openDraftsFor(call, t.id),
     sessionsOfTask(scope, t, deps).catch(() => ({ sessions: [], more: 0, regionsDown: [] })),
+    rulesWords(call),
   ]);
   const rows = entries.rows.filter((x): x is WorkLogRowOf<"entry"> => x.kind === "entry");
   const fromOthers = (e: WorkLogRowOf<"entry">) => e.source.who.kind === "coding_agent" && e.source.who.id !== call.key.id;
@@ -461,6 +483,7 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
     ...(sessions.more ? { moreSessions: `${sessions.more} older ${sessions.more === 1 ? "session" : "sessions"} left out.` } : {}),
     // get_task never links: it only says how, when this call's session has no task yet.
     ...(call.sessionState?.session && !call.sessionState.guessed && !call.sessionState.session.linkedAny ? { thisSession: SESSION_AGENT_LINES.notLinked(t.ref) } : {}),
+    ...rules,
     link: `/admin/work/${t.ref}`,
     ...(page.regionsDown.length ? { regionsDown: page.regionsDown.map((d) => d.name) } : {}),
   });
@@ -754,7 +777,7 @@ async function nextFor(call: KeyToolCall, task: WorkTask): Promise<string> {
   const decisions = [...(await listTaskDecisions(call.scope.organisationId, task.region, task.id, call.deps))].sort(decisionOrder);
   const gate = gateFor(call.scope, task, decisions);
   const n = await namerFor(call, [], [gate.plan?.decided?.by, gate.buildPlan?.decided?.by]);
-  return nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(call.scope, task) });
+  return nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(call.scope, task), rules: isWorkRulesEnabled() });
 }
 
 async function savePlanTool(call: KeyToolCall, input: z.output<typeof SavePlanInput>): Promise<KeyToolAnswer> {
@@ -1079,6 +1102,34 @@ async function saveNoteTool(call: KeyToolCall, input: z.output<typeof SessionNot
   );
 }
 
+// suggest_rule ----------------------------------------------------------------------------------
+
+const RuleInput = z
+  .object({
+    words: Line(RULE_LIMITS.chars).min(1).describe(`The rule: one line of up to ${RULE_LIMITS.chars} characters that says what every coding agent on this brand's Work keys should do. No links, addresses, handles, phone numbers, keys or names of people.`),
+    acts_without_asking: z
+      .boolean()
+      .describe("true when the rule would let an agent do something without asking a person first, such as push, merge, publish, delete or send. Say true when you aren't sure: the person who keeps it sees it."),
+  })
+  .strict();
+
+async function suggestRule(call: KeyToolCall, input: z.output<typeof RuleInput>): Promise<KeyToolAnswer> {
+  const { scope, deps } = call;
+  // Kept in words a person changed: those are the ones to follow, never the ones just offered.
+  const known = (has: Known, now?: string | null) => done({ outcome: has, message: has === "kept" && now ? keptInOtherWords(now) : OFFER_SAYS[has] });
+  const found = await checkOffer(scope, input.words, deps);
+  if (!found.ok) return refusedBy(found);
+  if (found.value.has === "full") return refuse("rules_waiting", 409);
+  if (found.value.has) return known(found.value.has, found.value.now);
+  const full = await reserve(call, "rules", "rules_full_key");
+  if (full) return full;
+  const r = await offerRule(scope, { words: input.words, acts: input.acts_without_asking }, deps);
+  // Another agent offered the same words a moment before.
+  if (r.offered !== "suggested") return known(r.offered, r.now);
+  forgetReviewCount(scope.ctx.tenantId);
+  return done({ outcome: "suggested", message: `${OFFER_SAYS.suggested}${r.acts ? ` ${OFFER_SAYS.acts}` : ""}` });
+}
+
 // --- The list ----------------------------------------------------------------------------------
 
 /**
@@ -1269,14 +1320,28 @@ export const KEY_TOOLS: readonly KeyTool[] = [
     },
     run: saveNoteTool,
   }),
+  tool({
+    name: "suggest_rule",
+    title: "Suggest a rule for coding agents",
+    description:
+      "Suggest a short rule for every coding agent on this brand's Work keys, such as one your person has given you before or one from your own notes. It waits on Work's Log until an admin or an owner keeps, edits or drops it, and no agent reads it before then. It never lifts a limit in Work's steps or a repo's own guide.",
+    kind: "write",
+    list: false,
+    input: RuleInput,
+    on: isWorkRulesEnabled,
+    run: suggestRule,
+  }),
 ];
+
+/** The Work tools this copy has now: one behind its own switch only while that is on. */
+export const keyToolsNow = (): readonly KeyTool[] => KEY_TOOLS.filter((t) => t.on?.() !== false);
 
 /** The tools a key sees: the reads, and the writes when it may write back now. read_transcript only while this copy keeps transcripts. */
 export async function keyToolsFor(call: Pick<KeyToolCall, "access">): Promise<readonly KeyTool[]> {
   const writes = (await call.access()) === "write";
   const transcripts = isWorkTranscriptsEnabled();
   // Lists' reads (LISTS_API_ENABLED, piece E): listed only while their switch is on.
-  return [...KEY_TOOLS.filter((t) => (t.kind === "read" || writes) && (t.name !== "read_transcript" || transcripts)), ...(isListsApiEnabled() ? LIST_KEY_TOOLS : [])];
+  return [...keyToolsNow().filter((t) => (t.kind === "read" || writes) && (t.name !== "read_transcript" || transcripts)), ...(isListsApiEnabled() ? LIST_KEY_TOOLS : [])];
 }
 
 /** A tool's input as the JSON Schema MCP's tools/list gives (Work's tools and the Sites tools). */
@@ -1313,7 +1378,7 @@ function sessionNoticeOf(cs: Extract<CallSession, { ok: true }>): string | null 
  * and the notice once the key has 7 days or fewer left. Unknown names answer null.
  */
 export async function runKeyTool(call: KeyToolCall, name: string, args: Record<string, unknown>): Promise<KeyToolAnswer | null> {
-  const t = KEY_TOOLS.find((x) => x.name === name) ?? (isListsApiEnabled() ? LIST_KEY_TOOLS.find((x) => x.name === name) : undefined);
+  const t = keyToolsNow().find((x) => x.name === name) ?? (isListsApiEnabled() ? LIST_KEY_TOOLS.find((x) => x.name === name) : undefined);
   if (!t) return null;
   if (t.kind === "write") {
     const access = await call.access();

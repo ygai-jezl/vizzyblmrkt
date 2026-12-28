@@ -42,22 +42,25 @@ export async function agentImageStyle(ctx: TenantContext, db?: FirestoreLike, le
     : undefined;
   if (!tenant) return { status: 404, body: { error: "tenant_not_found" } };
   const saved = tenant.imageStyle;
+  const channels = Object.fromEntries(Object.entries(saved?.channels ?? {}).filter(([, v]) => v));
   const pending = tenant.imageStyleSuggestion;
   // Each learned look shown, by scope and version (STAMP_INPUTS_ENABLED); the rest is in the reply's own hash.
   const refs = inputsWanted() ? (learned?.looks ?? []).map((l) => inputRef("lv", l.scope, l.version)).filter((r): r is string => r !== null) : null;
   return {
     status: 200,
     body: {
-      // null = the brand hasn't picked: images look as they always did.
-      current: saved?.defaultStyleId
-        ? {
-            defaultStyleId: saved.defaultStyleId,
-            defaultLabel: label(saved.defaultStyleId),
-            channels: Object.fromEntries(Object.entries(saved.channels ?? {}).filter(([, v]) => v)),
-            logoOnSocial: saved.logoOnSocial !== false,
-            headlineOnSocial: saved.headlineOnSocial !== false,
-          }
-        : null,
+      // null = the brand hasn't picked: images look as they always did. With a style for a channel
+      // and no default, only that channel's images have changed.
+      current:
+        saved && (saved.defaultStyleId || Object.keys(channels).length)
+          ? {
+              defaultStyleId: saved.defaultStyleId,
+              defaultLabel: label(saved.defaultStyleId),
+              channels,
+              // Nobody has said yet while all there is came from an offer: a drawn image carries both, a painted one neither.
+              ...(saved.bareArt ? {} : { logoOnSocial: saved.logoOnSocial !== false, headlineOnSocial: saved.headlineOnSocial !== false }),
+            }
+          : null,
       pending: pending
         ? { defaultStyleId: pending.defaultStyleId, defaultLabel: label(pending.defaultStyleId), channels: pending.channels ?? {}, reason: pending.reason }
         : null,

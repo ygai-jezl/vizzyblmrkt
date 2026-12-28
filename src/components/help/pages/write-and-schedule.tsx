@@ -1,6 +1,6 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
-import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
+import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled, isBlogOutlineEnabled } from "@/lib/content/blog/flags";
 import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
@@ -16,7 +16,8 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
-import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { POST_GAP_WORDS } from "@/lib/content/create/postGapWords";
+import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, ISSUES_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
@@ -41,13 +42,15 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
  * The How to drawer passes the server's switches (connectorSignals, ideaWords): it can't read them
  * itself. With ideas in the words a launch is called an idea; "about our launch" is the general
  * sense and stays. With angle learning on (ANGLE_LEARNING_ENABLED, Work task 54, `angleLearning`) it
- * says what is learned from the angles a team turns down or changes in the Create wizard.
+ * says what is learned from the angles a team turns down or changes in the Create wizard, and with
+ * notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
   ideaWords = isIdeaWordsEnabled(),
   angleLearning = isAngleLearningOn(),
-}: HelpBodyProps & { angleLearning?: boolean } = {}) {
+  notesRemovedRest = isNotesRemovedRestOn(),
+}: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -136,7 +139,9 @@ export default function WriteAndScheduleHelp({
           On the canvas, press <strong>Generate hub</strong>. Click the hub, read it, then press <strong>Approve</strong>.
         </li>
         <li>
-          Press <strong>Generate spokes &amp; promos</strong>. Read each one and approve the ones you&apos;ll use.
+          Press <strong>Generate spokes &amp; promos</strong>. Read each one and approve the ones you&apos;ll use. Set the
+          hub&apos;s web address first if you want them to link to it. Written before that, they have no link, and the canvas
+          says so.
         </li>
       </Steps>
       {isOneNewsletterEnabled() ? (
@@ -155,7 +160,9 @@ export default function WriteAndScheduleHelp({
       ) : null}
       <P>
         For a <strong>Blog (SEO/GEO)</strong> hub, <strong>Generate hub</strong> first researches what buyers ask on the web
-        and in your cite sources, then writes the article and checks its facts. It leaves out any figure from two or more
+        and in your cite sources, then writes the article and checks its facts. A statement your material doesn&apos;t
+        support is reworded or taken out, with any table left without rows, and{" "}
+        <strong>Changed by the fact check</strong> lists each one. It leaves out any figure from two or more
         years ago, so a new article doesn&apos;t start out due a refresh. It follows your brand map once the map is saved.
         Under <strong>Export</strong>, press <strong>Copy Markdown</strong> or <strong>Copy HTML</strong> to put it on
         your site.
@@ -282,8 +289,8 @@ export default function WriteAndScheduleHelp({
             <>
               {isBrandNotesRestUiEnabled() ? (
                 <>
-                  A note another article used lately rests: it is listed apart with the reason, and <strong>Use anyway</strong>{" "}
-                  adds it. Every article also asks your team three new questions, so each one can say something your other
+                  A note another article used lately{notesRemovedRest ? `, or your team took out of ${LOOP_RULES.noteTakenOut},` : ""} rests:
+                  it is listed apart with the reason, and <strong>Use anyway</strong> adds it. Every article also asks your team three new questions, so each one can say something your other
                   articles don&apos;t.
                 </>
               ) : (
@@ -618,7 +625,8 @@ export default function WriteAndScheduleHelp({
           <P>
             Your brand has one newsletter. It sits first on <Open href="/admin/workspace">Content</Open>, and every issue starts
             from its Settings, so writing one asks nothing. In your newsletter, the <strong>Drafts</strong> tab is called{" "}
-            <strong>Issues</strong>.
+            <strong>{ISSUES_WORDS.title}</strong>. It lists every issue, and <strong>{ISSUES_WORDS.newDraft}</strong> there starts
+            any other draft, such as a blog article.
           </P>
           <Steps>
             <li>
@@ -835,6 +843,9 @@ export default function WriteAndScheduleHelp({
               ] as Array<[string, string]>)
             : []),
           ["That item isn't generated yet", "Open it in Drafts and generate it first."],
+          [POST_GAP_WORDS.post_link_left_out, "Nothing is broken: the post was written without its link. Blog hubs have Article address. For any other, add the link to the post yourself."],
+          [POST_GAP_WORDS.post_detail_left_out, "Read the post. It is complete without that sentence."],
+          [POST_GAP_WORDS.promo_missing_link, "Read the post before you schedule it, as its job is to send people to the hub."],
           [
             "Connect LinkedIn in Settings › Connections first",
             "Ask an admin to connect it in Settings › Connections, then press Schedule again.",

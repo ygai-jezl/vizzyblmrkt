@@ -1,6 +1,7 @@
 import { escapeHtml } from "@/lib/email/emailRender";
 import { ROOM_ASK_WORDS as A } from "./chat/words";
 import type { RoomAskView, RoomPageView } from "./pageView";
+import type { RoomStoryView } from "./story/view";
 import { ROOM_PAGE_WORDS as W, ROOM_WORDS } from "./words";
 
 /**
@@ -70,8 +71,37 @@ button{justify-self:end;font:inherit;border:0;border-radius:8px;padding:6px 14px
 .ask .foot a{color:var(--accent)}
 `;
 
-const htmlPage = (title: string, body: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+/** The story's own style, on the page only when a story shows. */
+const STORY_STYLE = `
+.story{padding:16px 14px;display:grid;gap:14px}
+.story h2{padding:0;font-size:15px;letter-spacing:0;text-transform:none;color:var(--ink)}
+.story h3{margin:0 0 2px;font-size:12px;font-weight:600;color:var(--faint)}
+.story p{margin:0;overflow-wrap:anywhere}
+.story .what{font-size:17px;line-height:1.45}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:4px}
+.nums li{display:block;padding:10px 12px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.nums b{display:block;font-size:20px;line-height:1.25}
+.nums span{display:block;font-size:13px;color:var(--muted)}
+.nums small{display:block;margin-top:2px;font-size:12px;color:var(--faint)}
+@media(max-width:531px){.nums li:last-child:nth-child(odd){grid-column:1/-1}}
+`;
+
+const htmlPage = (title: string, body: string, style = "") =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}${style}</style></head><body><main>${body}</main></body></html>`;
+
+/** The brand's story: its opening line, then each part under its heading, with the numbers in their place. */
+function storyHtml(s: RoomStoryView): string {
+  // The brand's words may be in another language than the page; its headings are the page's own.
+  const own = s.lang ? ` lang="${escapeHtml(s.lang)}" dir="${s.dir === "rtl" ? "rtl" : "ltr"}"` : ' dir="auto"';
+  const blocks = s.blocks
+    .map((b) =>
+      "numbers" in b
+        ? `<div><h3>${escapeHtml(b.head)}</h3><ul class="nums"${own}>${b.numbers.map((n) => `<li><b>${escapeHtml(n.display)}</b><span>${escapeHtml(n.words)}</span><small>${escapeHtml(n.from)}</small></li>`).join("")}</ul></div>`
+        : `<div><h3>${escapeHtml(b.head)}</h3><p${own}>${escapeHtml(b.text)}</p></div>`,
+    )
+    .join("");
+  return `<section class="story" aria-labelledby="story-h"><h2 id="story-h">${escapeHtml(s.title)}</h2>${s.what ? `<p class="what"${own}>${escapeHtml(s.what)}</p>` : ""}${blocks}</section>`;
+}
 
 /** Ask the room's box: the link's questions and replies, a note when the last post was refused, the form and the notice. */
 function askHtml(a: RoomAskView): string {
@@ -110,12 +140,12 @@ export function roomPageHtml(v: RoomPageView): string {
           .join("")}</ul></section>`,
     )
     .join("");
-  const body = `<header>${logo}<div><h1>${escapeHtml(W.title(v.brand))}</h1><div class="who">${escapeHtml(W.sharedWith(v.name, v.firm))}</div></div></header>
+  const body = `<header>${logo}<div><h1>${escapeHtml(W.title(v.brand))}</h1><div class="who">${escapeHtml(W.sharedWith(v.name, v.firm))}</div></div></header>${v.story ? `\n${storyHtml(v.story)}` : ""}
 <div class="progress"><strong>${escapeHtml(ROOM_WORDS.progress(v.ready, v.counted))}</strong><span class="bar"><i style="width:${pct}%"></i></span></div>
 ${sections}
 ${v.ask ? askHtml(v.ask) : ""}
 <p class="foot">${escapeHtml(v.ask?.passOn ? W.footAsk(v.brand) : W.foot(v.brand))}</p>`;
-  return htmlPage(W.title(v.brand), body);
+  return htmlPage(W.title(v.brand), body, v.story ? STORY_STYLE : "");
 }
 
 /** The same page for a link that is unknown, switched off, another brand's or no longer allowed. */

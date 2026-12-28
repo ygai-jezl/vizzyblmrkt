@@ -5,7 +5,7 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, type PickPlace } from "@/lib/types/loopPicks";
-import { countFollowUpPick, keepPick, pickHash, readPicks } from "./keep";
+import { countFollowUpPick, keepPick, pickHash, readKept, readPicks, sayNo } from "./keep";
 
 // Keeping what people pick (PICKS_KEPT_ENABLED). Made-up brands Hearth and Lumen.
 const hearth: TenantContext = { tenantId: "ten_hearth", region: "eu", source: "idtoken", userId: "usr_h", role: "admin", email: "admin@example.com" };
@@ -138,6 +138,45 @@ describe("keeping what people pick", () => {
     const good = { offered: "done", picked: "moves", piece: task(1), on: "2026-12-01" };
     db.seed(LOOP_DAYS, "lp:ten_hearth:work_measure_kind:legal", { tenantId: "ten_hearth", d: { picks: [{ offered: "gone", picked: "moves", piece: task(2), on: "2026-12-01" }, good, "x"] } });
     expect(await readPicks(hearth, "work_measure_kind", ["legal"], db)).toEqual([[good]]);
+  });
+});
+
+describe("saying no to what the choices suggest", () => {
+  it("keeps the day beside the choices, through the next choice, and moves nothing else", async () => {
+    const db = new FakeFirestore();
+    const pick = (n: number) => keepPick(hearth, "image_style_pick", "linkedin", { offered: "line_art", picked: "soft_3d", piece: task(n) }, { db, now: day(n) });
+    await pick(1);
+    await pick(2);
+    await sayNo(hearth, "image_style_pick", "linkedin", { db, now: day(9) });
+    const id = "lp:ten_hearth:image_style_pick:linkedin";
+    const choice = (n: number) => ({ offered: "line_art", picked: "soft_3d", piece: task(n), on: `2026-12-0${n}` });
+    // Gone 400 days after the last choice still, not after the no.
+    expect(db.raw(LOOP_DAYS, id)).toEqual({ tenantId: "ten_hearth", ttlAt: picksTtlAt(day(2)), d: { picks: [choice(1), choice(2)], saidNo: "2026-12-09" } });
+    await pick(3);
+    expect(await readKept(hearth, "image_style_pick", ["linkedin", "x"], db)).toEqual([
+      { picks: [choice(1), choice(2), choice(3)], saidNo: "2026-12-09" },
+      { picks: [], saidNo: null },
+    ]);
+  });
+
+  it("has nothing to hold back with no choices kept, and never reaches another brand's", async () => {
+    const db = new FakeFirestore();
+    await keepPick(lumen, "image_style_pick", "x", { offered: null, picked: "soft_3d", piece: task(1) }, { db, now: day(1) });
+    const theirs = db.dump(LOOP_DAYS);
+    await sayNo(hearth, "image_style_pick", "x", { db, now: day(2) });
+    expect(db.dump(LOOP_DAYS)).toEqual(theirs);
+  });
+
+  it("throws when it can't be saved, as a person pressed a button for it, and on a situation no list has", async () => {
+    const down = failingFirestore(new FakeFirestore(), { collections: [LOOP_DAYS] });
+    await expect(sayNo(hearth, "image_style_pick", "x", { db: down })).rejects.toThrow();
+    await expect(sayNo(hearth, "image_style_pick", "Sam Rivers" as never, { db: new FakeFirestore() })).rejects.toThrow();
+  });
+
+  it("reads a day that isn't one as no answer", async () => {
+    const db = new FakeFirestore();
+    db.seed(LOOP_DAYS, "lp:ten_hearth:lifecycle_lines:0123456789ab", { tenantId: "ten_hearth", d: { picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: "soon" } });
+    expect(await readKept(hearth, "lifecycle_lines", ["0123456789ab"], db)).toEqual([{ picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: null }]);
   });
 });
 

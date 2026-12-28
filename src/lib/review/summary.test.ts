@@ -110,6 +110,23 @@ describe("per-source rules", () => {
     expect(contentHubItem(ws, plan("generated", "  ") as never)).toBeNull();
   });
 
+  it("content: says what waits on the hub, and never spokes a plan doesn't have", () => {
+    const ws = { id: "w1", name: "Acme weekly" };
+    const plan = (...rest: string[]) => ({
+      id: "p1",
+      name: "Acme weekly, week of 21 Dec 2026",
+      graph: { nodes: [{ id: "h", type: "hub", status: "generated", body: "Hello" }, ...rest.map((type, i) => ({ id: `n${i}`, type, status: "empty", body: "" }))], edges: [] },
+    });
+    const said = (...rest: string[]) => {
+      const item = contentHubItem(ws, plan(...rest) as never)!;
+      return [item.title, item.detail];
+    };
+    expect(said("promo_pre", "spoke")).toEqual(["Approve the hub of “Acme weekly, week of 21 Dec 2026”", "Acme weekly · its spokes are waiting"]);
+    expect(said("promo_pre", "promo_post")).toEqual(["Approve the hub of “Acme weekly, week of 21 Dec 2026”", "Acme weekly · its promos are waiting"]);
+    // An issue of the newsletter is only its hub.
+    expect(said()).toEqual(["Approve “Acme weekly, week of 21 Dec 2026”", "Acme weekly · written, not approved yet"]);
+  });
+
   it("failed posts say what to fix", () => {
     const post = { id: "sp1", workspaceId: "w1", channel: "linkedin" as const, scheduledAt: "2026-09-22T08:00:00Z" };
     expect(failedPostItem({ ...post, lastError: "linkedin_not_connected" }, "Weekly")).toMatchObject({
@@ -900,8 +917,9 @@ describe("the choices each Review section shows", () => {
     }
     // From your coding agents holds an outside coding agent's requests through a person's Work key
     // (and their keys about to expire), not a choice YouGrow made.
+    // A rule for coding agents that waits is words an outside coding agent offered.
     // A skill waiting for an admin is words a person wrote. A publisher whose feed can't be read is health too. A page report is something a visitor sent.
-    expect(none.sort()).toEqual(["brand_skill", "connection", "data_source", "failed_post", "page_report", "publisher_news", "work_agent"]);
+    expect(none.sort()).toEqual(["brand_skill", "connection", "data_source", "failed_post", "page_report", "publisher_news", "work_agent", "work_rules"]);
     // Sections whose rows come from more than one choice name each one.
     expect(REVIEW_SECTIONS.content_refresh.from).toEqual(["blog_refresh", "refresh_due", "freshness_clock"]);
     expect(REVIEW_SECTIONS.next_article.from).toEqual(["next_up", "autopilot", "judge", "seen_notes"]);
@@ -1319,7 +1337,7 @@ describe("Work and the board's follow-ups together (WORK_ENABLED and RAISE_FOLLO
       expect(items.filter((i) => i.followUp).map((i) => i.kind)).toEqual(["raise_followup"]);
       expect(items.filter((i) => i.work).map((i) => i.kind).sort()).toEqual(["work_check", "work_ready", "work_suggestion"]);
     }
-    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_agent", "work_ready", "work_suggestion", "work_retro", "raise_followup"]);
+    expect(REVIEW_ORDER.filter((k) => k === "raise_followup" || k.startsWith("work_"))).toEqual(["work_check", "work_agent", "work_ready", "work_suggestion", "work_retro", "work_rules", "raise_followup"]);
     expect(await countReview(nina, { lifecycle: false, now: 1_000 }, db)).toBe(4);
     expect(await countReview(theo, { lifecycle: false, now: 1_000 }, db)).toBe(4);
   });

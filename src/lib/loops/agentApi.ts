@@ -33,6 +33,7 @@ import { keyWords, kindLabel, reasonWords, unstampedWords } from "./reasonWords"
 import { decisionKind, IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type DecisionKind, type LoopKind } from "./registry";
 import { EDIT_LOOP_FACTS } from "./editLoops/facts";
 import { editLoopOfKind, editLoopsOn } from "./editLoops/registry";
+import { isCountedOn } from "./picks/flags";
 import { IMAGE_POOL, looksInUse, looksOfRow, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, type LookInUse, type RowWeek, type Stage, type StuckStep } from "./stages";
 import { tallyByKind, unusedForWeek } from "./tally";
 import { unansweredWhy } from "./unanswered";
@@ -91,6 +92,8 @@ export const POOL_HOW = "Learns a look for each painted image style from your te
 const LEARNS_HOW = "Learns for this brand from what your team does with it, and checks each change.";
 /** An edit loop's learns line while it is off in this copy (its own switch, drafts kept or the loops): it would learn, and doesn't here. */
 const LEARNS_OFF_HOW = "Can learn for this brand from what your team does with it, but that learning is switched off in this copy.";
+/** The same for a line that learns by counting what people pick (ADR-0054). */
+const COUNTED_OFF_HOW = "Can learn for this brand by counting what your team picks, but that learning is switched off in this copy.";
 
 /** How far learning got for a kind in these weeks, in words. */
 export const STATUS_WORDS = {
@@ -101,7 +104,8 @@ export const STATUS_WORDS = {
     gap: "Made. It doesn't learn from your team yet, as its line says.",
     none: "Made. It never learns from people, as its line says.",
     fleet: "Made. It is improved for every brand at once, never for one brand.",
-  } satisfies Record<DecisionKind, string>,
+    counted: "Made. It learns by counting what your team picks, as its line says.",
+  } satisfies Record<DecisionKind | "counted", string>,
   signalled: "Your team kept, changed, turned down or voted on some of it, and nothing was learned from that in these weeks.",
   learning: "Learning: something was learned in these weeks, or a learned look is in use.",
   checked: "Checked: a check has read a learned look in use.",
@@ -228,8 +232,8 @@ export function rowOfName(name: string): string | null {
   return BY_NAME.get(name.trim().toLowerCase()) ?? null;
 }
 
-/** A row's line: which of the five, how it learns or why not, and a gap's date to look again. */
-function lineOf(row: string): { line: DecisionKind; how: string; revisit?: string } {
+/** A row's line: which of the five, how it learns or why not, a gap's date to look again, and for one that learns by counting which words say how it stands: a gap's while its switch is off. */
+function lineOf(row: string): { line: DecisionKind; how: string; revisit?: string; madeWords?: "counted" | "gap" } {
   if (row === IMAGE_POOL || !isLoopKind(row)) return { line: "learns", how: POOL_HOW };
   const d = LOOPS[row] as Decision;
   const line = decisionKind(d);
@@ -237,6 +241,7 @@ function lineOf(row: string): { line: DecisionKind; how: string; revisit?: strin
   if ("none" in d) return { line, how: d.none };
   if ("gap" in d) return { line, how: d.gap, revisit: d.revisit };
   if ("fleet" in d) return { line, how: d.fleet };
+  if ("counted" in d) return isCountedOn(d.counted.switch) ? { line, how: d.how, madeWords: "counted" } : { line, how: COUNTED_OFF_HOW, madeWords: "gap" };
   const edits = editLoopOfKind(row);
   return { line, how: edits && !edits.isOn() ? LEARNS_OFF_HOW : LEARNS_HOW };
 }
@@ -531,7 +536,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     const reached: Stage | null = rowStage(row, shownRows.map((m) => m.get(row)), rowLooks, now).reached;
     const st = rowStage(row, stuckRows.map((m) => m.get(row)), rowLooks, lastClosedEnd);
     const status = reached ?? "nothing_made";
-    const statusWords = reached === null ? STATUS_WORDS.nothing_made : reached === "stamped" ? STATUS_WORDS.stamped[line.line] : STATUS_WORDS[reached];
+    const statusWords = reached === null ? STATUS_WORDS.nothing_made : reached === "stamped" ? STATUS_WORDS.stamped[line.madeWords ?? line.line] : STATUS_WORDS[reached];
     const counts: Record<string, number> = { made: Math.max(0, t.made) };
     for (const s of PERSON_SIGNALS) if ((t.out[s] ?? 0) > 0) counts[s] = t.out[s]!;
     const words = !pool && !isImageKind(row);

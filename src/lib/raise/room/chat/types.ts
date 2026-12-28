@@ -57,7 +57,7 @@ export const DECLINE_KINDS = ["terms", "returns", "future", "advice", "other_inv
 export type DeclineKind = (typeof DECLINE_KINDS)[number];
 
 /** Where an answer's words came from. */
-export const SOURCE_KINDS = ["deck", "faq", "room", "brand"] as const;
+export const SOURCE_KINDS = ["deck", "faq", "room", "brand", "story"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 /** An FAQ question's id, as src/lib/raise/said/faq.ts makes it (kept here so this file stays client safe; questions.test.ts checks they match). */

@@ -1,3 +1,5 @@
+import { isCountedOn } from "@/lib/loops/picks/flags";
+
 /**
  * Flags for What we've seen (Brand › What we've seen): the brand's own first-hand notes,
  * which blog articles draw on when one matches their question strongly. Each is off unless
@@ -40,6 +42,11 @@ export function isBrandNotesQuestionsUiEnabled(): boolean {
  */
 export function isBrandNotesRestEnabled(): boolean {
   return isBrandNotesQuestionsEnabled() && process.env.BRAND_NOTES_REST_ENABLED === "true";
+}
+
+/** A note a person took out of 2 articles rests too (Work task 54; needs notes resting, and picks being kept). Screens get it with the rest setting. */
+export function isNotesRemovedRestOn(): boolean {
+  return isBrandNotesRestEnabled() && isCountedOn("NOTES_REMOVED_REST_ENABLED");
 }
 
 /** Client mirror (build-time), for the help pages only: screens get the server value as a prop. */

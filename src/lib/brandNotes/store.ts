@@ -14,8 +14,10 @@ import {
   type NoteArticle,
   NotesRestSchema,
   type NoteUse,
-  type NotesRest,
+  type NotesRestRules,
 } from "@/lib/types/brandNote";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { isNotesRemovedRestOn } from "./flags";
 import { suggestKind } from "./prompts";
 import { noteRest, usesOf } from "./rest";
 
@@ -154,10 +156,16 @@ export async function removeNote(ctx: TenantContext, id: string, deps: NotesDeps
   return { ok: true, value: null };
 }
 
-/** The brand's rest setting (BRAND_NOTES_REST_ENABLED): the defaults when it has none, or it can't be read. */
-export async function readNotesRest(ctx: TenantContext, deps: NotesDeps = {}): Promise<NotesRest> {
+/** When a brand's notes rest: its own setting, as stored, and with NOTES_REMOVED_REST_ENABLED on, once taken out of LOOP_RULES.noteTakenOut articles too. */
+export const notesRestRules = (stored?: unknown): NotesRestRules => ({
+  ...NotesRestSchema.parse(stored ?? {}),
+  ...(isNotesRemovedRestOn() ? { takenOut: LOOP_RULES.noteTakenOut } : {}),
+});
+
+/** The brand's rest rules (BRAND_NOTES_REST_ENABLED): the default setting when it has none, or it can't be read. */
+export async function readNotesRest(ctx: TenantContext, deps: NotesDeps = {}): Promise<NotesRestRules> {
   const tenant = await getTenantById(ctx.tenantId, deps.db).catch(() => null);
-  return NotesRestSchema.parse(tenant?.brandNotesRest ?? {});
+  return notesRestRules(tenant?.brandNotesRest);
 }
 
 /** A note's uses with one for an article put in its place: one per article, newest last, capped. */
@@ -198,8 +206,8 @@ export async function markNotesUsed(
 
 /**
  * A draft takes these notes (BRAND_NOTES_REST_ENABLED): each kept note gets a hold for the
- * article, dated now, unless it rests for that article (written recently, used up, or another
- * draft took it first) and a person didn't choose it (`force`). One the article was already
+ * article, dated now, unless it rests for that article (written recently, used up, taken out of
+ * others, or another draft took it first) and a person didn't choose it (`force`). One the article was already
  * written with keeps its written use. Each claim reads the note fresh, so of two drafts taking the
  * same note at once only one holds it. The ids the article holds, in the order asked.
  */
@@ -207,7 +215,7 @@ export async function holdNotes(
   ctx: TenantContext,
   ids: string[],
   article: NoteArticle,
-  opts: { rest?: Partial<NotesRest> | null; force?: boolean } = {},
+  opts: { rest?: Partial<NotesRestRules> | null; force?: boolean } = {},
   deps: NotesDeps = {},
 ): Promise<string[]> {
   const notes = notesOf(ctx, deps);
@@ -253,7 +261,7 @@ export async function releaseHolds(ctx: TenantContext, ids: string[], ref: strin
 /**
  * A person took these notes out of an article, or put them back (PICKS_KEPT_ENABLED, Work task 54):
  * each note keeps the articles it was taken out of, once each, with when it first was. One put back
- * lets that article go. The rest rules read none of it yet.
+ * lets that article go. With NOTES_REMOVED_REST_ENABLED on, enough of them make the note rest (./rest.ts).
  */
 export async function keepTakenOut(ctx: TenantContext, change: { out: readonly string[]; back: readonly string[] }, ref: string, deps: NotesDeps = {}): Promise<void> {
   const notes = notesOf(ctx, deps);

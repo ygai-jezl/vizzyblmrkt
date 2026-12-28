@@ -312,6 +312,21 @@ describe("the add page's form", () => {
     expect(html).toContain("Up to 4,000 characters. Put a command in `backticks` to show it as code.");
   });
 
+  it("suggests the kind the team keeps setting for the brand the task starts with, and not another brand's", () => {
+    const kindHabits = { ten_lumen: { brand: { picked: "used", times: 4, of: 5 } }, "ten_lumen-eu": {} } as const;
+    const drawn = (defaultBrandId: string) => renderToStaticMarkup(createElement(TaskForm, { screen: { ...screen, kindHabits, defaultBrandId } }));
+    expect(drawn("ten_lumen")).toContain("Suggested: Used. Your team picked it for 4 of the last 5 tasks like this.");
+    expect(drawn("ten_lumen-eu")).toContain("Suggested: Moves a number. It is for the brand, so the win is a number that moves for the brand.");
+  });
+
+  it("suggests for a whole business task the kind the team of the brand the person works in keeps setting", () => {
+    const kindHabits = { ten_lumen: { runs: { picked: "done", times: 4, of: 5 } }, "ten_lumen-eu": { runs: { picked: "used", times: 5, of: 5 } } } as const;
+    const suggestion = { actionId: `aa_${"2".repeat(40)}` as const, rev: 1, title: "Find the errors in the nightly export", description: "", stage: null, brandId: null, typedLinks: [], proposed: null, measure: null, from: "from today's log" };
+    const drawn = (sessionBrand: { id: string; name: string }) => renderToStaticMarkup(createElement(TaskForm, { screen: { ...screen, kindHabits, sessionBrand }, suggestion }));
+    expect(drawn({ id: "ten_lumen", name: "Lumen Notes" })).toContain("Suggested: Done is the win. Your team picked it for 4 of the last 5 tasks like this.");
+    expect(drawn({ id: "ten_lumen-eu", name: "Lumen Europe" })).toContain("Suggested: Used. Your team picked it for 5 of the last 5 tasks like this.");
+  });
+
   it("says nothing about code in the description for a brand with no repo", () => {
     const html = renderToStaticMarkup(createElement(TaskForm, { screen: { ...screen, defaultBrandId: "ten_lumen-eu" } }));
     expect(html).toContain("Up to 4,000 characters.");

@@ -149,7 +149,7 @@ export function mixedTools(blocks: readonly Pick<MetricBlock, "meaning" | "value
 const normal = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
 
 /** The headline only names its section, or says too little to make a point. Another language: too few words, by Intl's count. */
-function onlyLabel(slide: Slide, lang = "en"): boolean {
+export function onlyLabel(slide: Slide, lang = "en"): boolean {
   if (slide.section === "cover") return false;
   if (lang !== "en") return countWords(renderText(slide.headline, slide.blocks), lang) < 3;
   const h = normal(renderText(slide.headline, slide.blocks));

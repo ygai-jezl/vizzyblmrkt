@@ -214,6 +214,12 @@ describe("POST post-image", () => {
       expect(out.mimeType).toBe("image/png");
     });
 
+    it("not while all the brand has is a style for the channel, used from an offer (Work task 54)", async () => {
+      tenantMod.getTenantById.mockResolvedValueOnce({ imageStyle: { defaultStyleId: null, channels: { linkedin: "soft_3d" }, bareArt: true } });
+      await POST(req({ brief: "A desk", aspect: "1:1", styleId: "brand" }), params);
+      expect(lastCall()).not.toHaveProperty("finish");
+    });
+
     it("not when both are switched off, nor before the brand saved a style", async () => {
       tenantMod.getTenantById.mockResolvedValueOnce({ imageStyle: { defaultStyleId: "soft_3d", headlineOnSocial: false, logoOnSocial: false } });
       await POST(req({ brief: "A desk", aspect: "1:1", styleId: "brand" }), params);

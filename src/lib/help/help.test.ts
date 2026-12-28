@@ -82,7 +82,8 @@ import {
 } from "@/lib/onboarding/words";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
-import { FIND_MESSAGES, FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
+import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
+import { INTRO_WORDS, PRIVACY_LINE } from "@/lib/raise/said/words";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -92,6 +93,8 @@ import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { STYLE_OFFER_WORDS } from "@/lib/content/imageStyle/offerWords";
+import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
@@ -128,6 +131,10 @@ import { nextShipWords, SHIP_AGENT_NOTE, SHIP_COPY, shipSourceLine } from "@/lib
 import { DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
+import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
+import { actNames, letsAgentsAct } from "@/lib/work/rules/check";
+import { RULE_LIMITS } from "@/lib/work/rules/types";
+import { confirmLine, foldedWords, OFFER_SAYS, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT } from "@/lib/work/rules/words";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
@@ -265,6 +272,8 @@ vi.hoisted(() => {
   process.env.WORK_DELIVERY_ENABLED = "true";
   // How you ship (Work task 63): its section on Work, and the lines that link it, are checked too.
   process.env.WORK_SHIP_PATH_ENABLED = "true";
+  // Rules for a brand's coding agents (Work task 68): their section on Work and the messages it quotes.
+  process.env.WORK_RULES_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -2464,6 +2473,129 @@ describe("Choices that teach (Work task 54)", () => {
       for (const text of [both.drafts, both.picks, ticks.picks, angles.picks]) plain(text);
     }
   });
+
+  /** The places that learn by counting, each with the prop that is its switch and what its line starts with. */
+  const COUNTED = {
+    kindLearning: "The kind of win for a task.",
+    imagePicks: "The style of an image.",
+    notesRemovedRest: "Your team's notes.",
+    linesTurnedDown: "AI lines in journey emails.",
+  } as const;
+  const REPEATS = "Choices your team repeats";
+  const only = (...on: Array<keyof typeof COUNTED>) => Object.fromEntries(Object.keys(COUNTED).map((k) => [k, on.includes(k as keyof typeof COUNTED)]));
+  const everywhere = only("kindLearning", "imagePicks", "notesRemovedRest", "linesTurnedDown");
+
+  it("says on What YouGrow learned what is learned by counting, a line for each place that is on, in both layouts", () => {
+    for (const layout of LAYOUTS) {
+      const page = (props: Record<string, boolean>) => section(md("what-yougrow-learned", { ...layout, ...props }), REPEATS);
+      expect(page(only()), JSON.stringify(layout)).toBe("");
+      for (const place of Object.keys(COUNTED) as Array<keyof typeof COUNTED>) {
+        const one = page(only(place));
+        expect(one).toContain("by counting what your team picks, with no AI");
+        expect(one).toContain("Only the newest choices count");
+        for (const [other, line] of Object.entries(COUNTED)) expect(one.includes(`**${line}**`), `${place}: ${line}`).toBe(other === place);
+        // Kinds and notes move by themselves; a setting never does.
+        expect(one.includes("A setting never changes by itself")).toBe(place === "imagePicks" || place === "linesTurnedDown");
+        plain(one);
+      }
+      const all = page(everywhere);
+      const { picks, days, same } = LOOP_RULES.picksFloor;
+      expect(all.split(`${same} of the last ${picks}`).length - 1).toBe(2);
+      expect(all.split(`at least ${days} different days`).length - 1).toBe(2);
+      expect(all).toContain(`takes out of ${LOOP_RULES.noteTakenOut} articles`);
+      expect(all).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of the last ${LOOP_RULES.linesTurnedDown.of} your team decided for an email were swapped`);
+      expect(all).toContain(`**${TURNED_DOWN_WORDS.section}**`);
+    }
+  });
+
+  it("links each of them to the section that says more, and that is there", () => {
+    const hrefs = (props: Record<string, boolean>) => elements(HELP_BODIES["what-yougrow-learned"]!({ loops: true, imageVersions: true, ...props })).map((e) => String(e.props.href ?? ""));
+    const before = new Set(hrefs(only()));
+    const added = hrefs(everywhere).filter((h) => h.startsWith("/") && !before.has(h));
+    expect(added).toEqual(["/help/work#measure", "/help/your-brand#image-style", "/help/your-brand#seen", "/help/review-and-approvals#ai-lines"]);
+    for (const href of added) expectHelpPath(href, "/help/what-yougrow-learned");
+  });
+
+  it("names, under what your team picks, the choices that are counted beside the ones Vizzy learns from", () => {
+    for (const layout of LAYOUTS) {
+      const kept = (props: Record<string, boolean>) => section(md("what-yougrow-learned", { ...layout, picksKept: true, draftsKept: true, angleLearning: false, whatsNewPicksLearning: false, ...only(), ...props }), "What your team picks");
+      expect(kept(only("notesRemovedRest"))).toContain("YouGrow counts the notes your team takes out, as above. Nothing learns from the other choices yet.");
+      const all = kept({ ...everywhere, angleLearning: true, whatsNewPicksLearning: true });
+      expect(all).toContain(
+        "Vizzy learns from the pull requests your team ticks and the angles your team turns down or changes, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
+      );
+      expect(all).not.toContain("Nothing learns from these choices yet.");
+      plain(all);
+    }
+  });
+
+  it("says on Work when it suggests the kind of win a team keeps setting, in the screen's own words, only with the switch on", () => {
+    const measure = (kindLearning: boolean) => section(md("work", { workVizzy: true, kindLearning }), "How we'll know it worked");
+    const on = measure(true);
+    expect(on).toContain('Work suggests that kind instead and says how often, such as "Your team picked it for 4 of the last 5 tasks like this."');
+    expect(on).toContain("with no AI");
+    plain(on);
+    expect(measure(false)).not.toContain("Your team picked it");
+    // The rest of the section reads the same.
+    expect(on.split("\n").filter((line) => !line.includes("Your team picked it"))).toEqual(measure(false).split("\n"));
+  });
+
+  it("says on Your brand when Image style offers a style, what each button does and what counts, only with the switch on", () => {
+    const style = (imagePicks: boolean) => section(md("your-brand", { imagePicks }), "Pick your image style");
+    const on = style(true);
+    expect(on).toContain(`**${STYLE_OFFER_WORDS.title("Line art", "LinkedIn")}**`);
+    expect(on).toContain(`**${STYLE_OFFER_WORDS.take("Line art")}**`);
+    expect(on).toContain(`won't ask about that channel again for ${LOOP_RULES.quietDays} days`);
+    expect(on).toContain("Nothing changes until an admin presses one.");
+    expect(on).toContain("Only a style someone picked for an image counts");
+    plain(on);
+    expect(style(false)).not.toContain("asks if new images there");
+  });
+
+  it("says on Your brand and Write and schedule that a note taken out rests too, only with the switch on", () => {
+    const says = (notesRemovedRest: boolean) => ({
+      brand: section(md("your-brand", { notesRemovedRest }), "Add what your team has seen"),
+      write: md("write-and-schedule", { notesRemovedRest }),
+    });
+    const on = says(true);
+    expect(on.brand).toContain(`A note your team takes out of ${LOOP_RULES.noteTakenOut} articles rests too, until someone uses it in one again. Press **Ready**`);
+    expect(on.write).toContain(`A note another article used lately, or your team took out of ${LOOP_RULES.noteTakenOut}, rests: it is listed apart with the reason, and **Use anyway** adds it.`);
+    plain(on.brand);
+    const off = says(false);
+    expect(off.brand).toContain("**How often a note goes in**. Press **Ready**");
+    expect(off.write).toContain("A note another article used lately rests: it is listed apart with the reason, and **Use anyway** adds it.");
+  });
+
+  it("lists on Review and approvals the emails whose AI lines are turned down, where Review draws them, with what each button does", () => {
+    const review = (linesTurnedDown: boolean) => md("review-and-approvals", { work: true, workVizzy: true, linesTurnedDown });
+    const on = review(true);
+    const what = section(on, "What lands in Review");
+    const at = (title: string) => what.indexOf(`**${title}**`);
+    expect(REVIEW_SECTIONS.lines_turned_down.title).toBe(TURNED_DOWN_WORDS.section);
+    expect(what.split(`**${TURNED_DOWN_WORDS.section}**`).length - 1).toBe(1);
+    expect(REVIEW_ORDER.indexOf("lines_turned_down")).toBeLessThan(REVIEW_ORDER.indexOf("failed_post"));
+    expect(at(REVIEW_SECTIONS.work_ready.title)).toBeLessThan(at(TURNED_DOWN_WORDS.section));
+    expect(at(TURNED_DOWN_WORDS.section)).toBeLessThan(at(REVIEW_SECTIONS.failed_post.title));
+    expect(what).toContain("Only admins see these");
+    const lines = section(on, "Approve AI lines");
+    for (const w of [TURNED_DOWN_WORDS.open, TURNED_DOWN_WORDS.notNow, TURNED_DOWN_WORDS.section]) expect(lines).toContain(`**${w}**`);
+    expect(lines).toContain(`When ${LOOP_RULES.linesTurnedDown.down} of the last ${LOOP_RULES.linesTurnedDown.of} AI lines your team decided for an email`);
+    expect(lines).toContain(`doesn't list it again for ${LOOP_RULES.quietDays} days`);
+    expect(lines).toContain("until an admin publishes the journey with its AI line off");
+    // A person part way through stays on the version they started on, line and all.
+    expect(lines).toContain("People already in the journey stay on their version, so lines for them can still come after that.");
+    plain(on);
+    expect(review(false)).not.toContain(TURNED_DOWN_WORDS.section);
+  });
+
+  it("says on Onboarding journeys where an email's AI line is and that Review lists one nobody uses, only with the switch on", () => {
+    const build = (linesTurnedDown: boolean) => section(md("onboarding-journeys", { linesTurnedDown }), "Build it from the 7-day template");
+    expect(build(true)).toContain("set its **AI line** to **Reviewed**");
+    expect(build(true)).toContain(`**${TURNED_DOWN_WORDS.section}**`);
+    expect(build(true)).toContain("/help/review-and-approvals");
+    plain(build(true));
+    expect(build(false)).not.toContain("AI line");
+  });
 });
 
 describe("Work drafts you change (WORK_DRAFT_LEARNING_ENABLED)", () => {
@@ -2874,6 +3006,68 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
       expect(find(p)).not.toContain("Find seed funds");
     }
     for (const line of on.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+  });
+
+  it("says how to add a person at each firm found only while that is on as well, quoting the list and its messages", () => {
+    const all: HelpBodyProps = { raiseFollowUps: true, paste: true, findInvestors: true, foundFirms: true };
+    const page = (p: HelpBodyProps) => docToMarkdown(HELP_BODIES[SLUG]!({ ...all, ...p }), "https://app.example.com");
+    const on = page({});
+    expect(on).toMatch(/^## A person at each firm$/m);
+    const ids = elements(HELP_BODIES[SLUG]!(all)).filter((e) => e.type === H2).map((e) => String(e.props.id));
+    expect(ids).toEqual(["set-up", "board", "find-investors", "a-person-at-each-firm", "passed", "follow-ups", "vizzy", "check", "messages"]);
+    for (const w of [FIND_WORDS.addPeople, FIND_WORDS.profile, FIND_WORDS.lookOnLinkedIn, FIND_WORDS.addToBoard, FIND_WORDS.draftIntro, FIND_WORDS.putOnBoard, FIND_WORDS.someoneElse]) {
+      expect(on).toContain(`**${w}**`);
+    }
+    for (const w of [
+      nobodyLine(3),
+      startLine("Research"),
+      worksThere("Jo Example"),
+      placedLine("placed", "Jo Example", "Research"),
+      elsewhereLine("Jo Example", "Teal Ventures", "Stage"),
+      FIND_MESSAGES.bad_reach,
+      FIND_MESSAGES.company_page,
+      FIND_MESSAGES.not_in_everyone,
+      FIND_MESSAGES.not_placed,
+      FIND_MESSAGES.firms_not_loaded,
+    ]) {
+      expect(on).toContain(`"${w}"`);
+    }
+    expect(on).toContain(`${FOUND_DAYS} days after you added it`);
+    expect(on).toContain("Which firms still need a person?");
+    expect(on).toContain(`Press ${FIND_WORDS.tryAgain}, next to the message.`);
+    for (const line of on.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+
+    // Off, the page is what it was; and with no search, or no Paste a list to add firms with, there is no firm to add anyone at.
+    for (const p of [{ foundFirms: false }, { paste: false }, { findInvestors: false }]) {
+      expect(page(p)).not.toMatch(/person at each firm$|Add a person at each|still need a person|nobody on the board|Look on LinkedIn/m);
+    }
+    expect(page({ foundFirms: false })).toContain(`"${NEXT_LINE}"`);
+
+    const intros = (foundFirms: boolean) => docToMarkdown(HELP_BODIES["investor-intros"]!({ foundFirms }), "https://app.example.com");
+    expect(intros(true)).toContain("starts ticked for people from a pasted list, and for anyone you added at a firm a tool found.");
+    for (const [atFirm, where] of [[false, "in a list of investors"], [true, "while looking for investors"]] as const) {
+      expect(PRIVACY_LINE("Acme", atFirm)).toContain(`I found your details ${where}.`);
+      expect(intros(true)).toContain(where);
+    }
+    expect(intros(false)).toContain("starts ticked for people from a pasted list. Ask your lawyer about its wording.");
+
+    expect(drawerBodyProps({ foundFirms: true } as never).foundFirms).toBe(true);
+    expect(drawerBodyProps(null as never).foundFirms).toBe(false);
+  });
+
+  it("says what happens to an intro when its deck's numbers change, on both pages, only while that is on", () => {
+    const page = (slug: "investor-intros" | "investors-and-funding", staleIntros: boolean) => docToMarkdown(HELP_BODIES[slug]!({ staleIntros }), "https://app.example.com");
+    const intros = page("investor-intros", true);
+    expect(intros).toMatch(/^## When your deck's numbers change$/m);
+    expect(intros).toContain(INTRO_WORDS.oldNumber("People on the waitlist", "1,100", "1,240"));
+    for (const w of [INTRO_WORDS.oldNumbersBoard(2), INTRO_WORDS.numbersUnchecked, INTRO_WORDS.boardUnchecked]) expect(intros).toContain(w);
+    const board = page("investors-and-funding", true);
+    expect(board).toContain(`"${INTRO_WORDS.oldNumbersBoard(2)}"`);
+    expect(board).toContain("/help/investor-intros");
+    for (const line of [...intros.split("\n"), ...board.split("\n")]) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+    for (const slug of ["investor-intros", "investors-and-funding"] as const) expect(page(slug, false)).not.toMatch(/old one|numbers change|has changed since|numbers weren't checked/);
+    expect(drawerBodyProps({ staleIntros: true } as never).staleIntros).toBe(true);
+    expect(drawerBodyProps(null as never).staleIntros).toBe(false);
   });
 
   it("puts Follow-ups from your board on Review and approvals only while they are on", () => {
@@ -3307,7 +3501,7 @@ describe("Delivery on Work's help (WORK_DELIVERY_ENABLED, ADR-0038)", () => {
   const md = (workDelivery: boolean, workKeys = true) => docToMarkdown(HELP_BODIES.work!({ workDelivery, workKeys }), "https://app.example.com");
   const section = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
   const ids = (workDelivery: boolean, workKeys = true) =>
-    elements(HELP_BODIES.work!({ workDelivery, workKeys, workShipPath: false }))
+    elements(HELP_BODIES.work!({ workDelivery, workKeys, workShipPath: false, workRules: false }))
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
   const hrefs = (workDelivery: boolean) =>
@@ -3940,7 +4134,7 @@ describe("How you ship (WORK_SHIP_PATH_ENABLED, Work task 63)", () => {
   });
 
   it("has its section after Delivery, before Check it worked", () => {
-    const ids = elements(HELP_BODIES.work!({ ...props, workShipPath: true }))
+    const ids = elements(HELP_BODIES.work!({ ...props, workShipPath: true, workRules: false }))
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
     expect(ids.slice(ids.indexOf("delivery"), ids.indexOf("check") + 1)).toEqual(["delivery", "how-you-ship", "check"]);
@@ -3949,5 +4143,74 @@ describe("How you ship (WORK_SHIP_PATH_ENABLED, Work task 63)", () => {
   it("follows what the How to drawer is told", () => {
     expect(drawerBodyProps({ workShipPath: true } as never).workShipPath).toBe(true);
     expect(drawerBodyProps(null as never).workShipPath).toBe(false);
+  });
+});
+
+describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () => {
+  const props = { work: true, workKeys: true };
+  const md = (slug: string, over: HelpBodyProps) => docToMarkdown(HELP_BODIES[slug]!({ ...props, ...over }), "https://app.example.com");
+  const ACTS = "Push once the checks pass, without asking.";
+
+  it("says what the card shows, who decides, what a rule never lifts and what agents read, only with the switch on", () => {
+    const words: Record<string, string[]> = {
+      work: [
+        `**${RULES_COPY.title}**, above Today`,
+        `"${foldedWords(2, 9)}"`,
+        RULES_COPY.optional,
+        RULES_COPY.member,
+        `"${RULES_COPY.dropped}"`,
+        `up to ${RULE_LIMITS.kept} rules, and up to ${RULE_LIMITS.waiting} wait`,
+        `${RULE_LIMITS.chars} characters`,
+        `"${ACTS}"`,
+        `"${confirmLine(actNames(ACTS))}"`,
+        RULES_COPY.limitsStay,
+        `"${RULE_NOTE}"`,
+        `"${RULES_UNREAD_AGENT}"`,
+        RULES_COPY.unread,
+        ...Object.entries(WORK_MESSAGES).filter(([code]) => /^rules?_/.test(code) && code !== "rule_confirm").map(([, message]) => message),
+      ],
+      "work-keys": [KEY_CAN_RULES_WORDS.write, KEY_CAN_RULES_WORDS.never, "`suggest_rule`", `"${OFFER_SAYS.suggested}"`, "20 suggested a day a key", KEY_CALL_MESSAGES.rules_waiting, KEY_CALL_MESSAGES.rules_full_key],
+      "review-and-approvals": [`**${RULES_COPY.title}**`, "No agent reads one until you keep it"],
+      "connect-an-ai-app": [KEY_CAN_RULES_WORDS.write],
+    };
+    for (const [slug, quotes] of Object.entries(words)) {
+      const [on, off] = [md(slug, { workRules: true }), md(slug, { workRules: false })];
+      for (const q of quotes) {
+        expect(on, slug).toContain(q);
+        expect(off, slug).not.toContain(q);
+      }
+      for (const line of on.split("\n").filter((l) => !off.includes(l))) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+    }
+  });
+
+  it("asks once more about a rule the code reads as letting agents act", () => {
+    expect(letsAgentsAct(ACTS, false)).toBe(true);
+    expect(letsAgentsAct("Write plans on a page.", false)).toBe(false);
+  });
+
+  it("isn't there without Work keys, whose agents read them", () => {
+    for (const slug of ["work", "review-and-approvals"]) expect(md(slug, { workRules: true, workKeys: false }), slug).not.toContain(RULES_COPY.title);
+  });
+
+  it("has its section after How you ship, before Check it worked", () => {
+    const ids = elements(HELP_BODIES.work!({ ...props, workShipPath: true, workRules: true }))
+      .filter((e) => e.type === H2)
+      .map((e) => String(e.props.id));
+    expect(ids.slice(ids.indexOf("how-you-ship"), ids.indexOf("check") + 1)).toEqual(["how-you-ship", "rules", "check"]);
+  });
+
+  it("follows Drafts from Vizzy on Review and approvals, as Review draws it", () => {
+    const text = md("review-and-approvals", { workRules: true, assetTranslations: true });
+    const at = [REVIEW_SECTIONS.agent_draft.title, REVIEW_SECTIONS.work_rules.title, REVIEW_SECTIONS.translation_check.title].map((t) => text.indexOf(`**${t}**: `));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workRules: true } as never).workRules).toBe(true);
+    expect(drawerBodyProps(null as never).workRules).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ import { useShell } from "@/components/admin/nav/ShellProvider";
 import { DrivePicker } from "@/components/admin/connectors/DrivePicker";
 import { CAP_TABLE_COPY, type CapTableItemLines } from "@/lib/raise/capTable/words";
 import { ROOM_API, ROOM_CAP_TABLE_API } from "@/lib/raise/room/paths";
+import type { RoomStoryRead } from "@/lib/raise/room/story/api";
 import type { WaitingRoomChange } from "@/lib/raise/room/suggestions";
 import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
 import {
@@ -25,6 +26,7 @@ import {
   shortDay,
   viewsItemLines,
 } from "@/lib/raise/room/words";
+import { RoomStoryCard } from "./RoomStoryCard";
 
 /**
  * Content › Raise kit › Room (RAISE_ROOM_ENABLED): the brand's data room checklist, grouped, with how
@@ -39,6 +41,9 @@ import {
  * connection picks a file for an item in Google's Picker; the server keeps what Drive says. Under an
  * item with a picked file: its name, kind and edit date, when it was last checked (Check again for
  * admins), and what the check found (who can open it, the trash, or gone).
+ *
+ * With RAISE_ROOM_STORY_ENABLED (`story`), the brand's own introduction to the room page sits above the
+ * list (RoomStoryCard).
  *
  * With RAISE_ROOM_VIEWS_ENABLED, under an item whose link is one of the brand's Papermark links: how
  * often and by how many people it was opened, and with personal data on the brand's own people who
@@ -168,6 +173,7 @@ export function RoomView({
   views = false,
   viewsPeople = false,
   capTable = false,
+  story,
 }: {
   initial: Room;
   granted: boolean;
@@ -186,6 +192,8 @@ export function RoomView({
   viewsPeople?: boolean;
   /** The cap table's lines under the Cap table, Option pool and Earlier rounds items (isRoomCapTableEnabled), read after the tab opens. */
   capTable?: boolean;
+  /** Your story above the list (isRoomStoryEnabled): absent with it off, or when it couldn't be read. */
+  story?: RoomStoryRead;
 }) {
   const shell = useShell();
   const [room, setRoom] = useState(initial);
@@ -292,6 +300,8 @@ export function RoomView({
         <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.line}</p>
       </div>
       {!granted ? <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">{W.notIncluded}</p> : null}
+
+      {story ? <RoomStoryCard initial={story} isAdmin={isAdmin} kit={room.kit} /> : null}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <b className="tabular-nums">{W.progress(room.ready, room.counted)}</b>

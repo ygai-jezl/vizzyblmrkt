@@ -9,16 +9,19 @@ import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { loadOverview } from "@/lib/raise/updates/adminApi";
 import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { RaiseKitList } from "@/components/admin/raise-deck/RaiseKitList";
+import { RoomReadyCard } from "@/components/admin/raise-deck/RoomReadyCard";
+import { readRoomPath } from "@/lib/raise/ready/read";
 import { RaiseTabs } from "@/components/admin/raise-updates/RaiseTabs";
 import { UpdatesView } from "@/components/admin/raise-updates/UpdatesView";
 import { FaqCard, type FaqRow } from "@/components/admin/raise-deck/FaqCard";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { faqRead } from "@/lib/raise/said/faqApi";
-import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { ownFilesConnections } from "@/lib/connectors/files";
 import { roomRead, type RoomRead } from "@/lib/raise/room/api";
 import { roomView } from "@/lib/raise/room/types";
 import { RoomView } from "@/components/admin/raise-room/RoomView";
+import { roomStoryRead, type RoomStoryRead } from "@/lib/raise/room/story/api";
 import { isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { lookResultsFor } from "@/lib/raise/said/lookResults";
 import { LookResultsCard } from "@/components/admin/raise-deck/LookResultsCard";
@@ -43,8 +46,11 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * once for all three (kept docs only, so no tool is called). With RAISE_UPDATES_ENABLED, a second
  * tab (?tab=updates) holds investor updates; with RAISE_ROOM_ENABLED, a Room tab (?tab=room) holds
  * the data room, and with ROOM_CHAT_ENABLED its Ask the room panel under it; with
- * RAISE_ROOM_VIZZY_ENABLED, Vizzy's suggestions wait under their items. With
+ * RAISE_ROOM_VIZZY_ENABLED, Vizzy's suggestions wait under their items; with
+ * RAISE_ROOM_STORY_ENABLED, Your story sits above them. With
  * RAISE_APPLICATIONS_ENABLED, an Applications tab (?tab=applications) holds application drafts.
+ * With RAISE_ROOM_PATH_ENABLED, the Decks tab starts with Get your room ready until the first private
+ * room link exists.
  * With RAISE_INTRO_LEARNING_ENABLED, the Decks tab shows what Vizzy learned from the team's intro
  * edits (#learned-intros), between Which looks land and Your FAQ.
  */
@@ -79,13 +85,14 @@ export default async function RaiseKitPage({ searchParams }: Props) {
     const chatOn = isRoomChatEnabled();
     // Pick from Drive: the admin's own Google Drive and Slides connections, the ones they may pick with.
     const driveOn = isRoomDriveEnabled();
-    const [read, chat, tenant, mine] = await Promise.all([
+    const [read, chat, tenant, mine, story] = await Promise.all([
       roomRead(ctx, { checkFiles: true })
         .catch(() => null)
         .then((r) => (r?.body as RoomRead | undefined) ?? { room: roomView(null), granted: false }),
       chatOn ? roomChatRead(ctx).then((r) => (r.status === 200 ? (r.body as RoomChatRead) : null)).catch(() => null) : Promise.resolve(null),
       chatOn ? getTenantById(ctx.tenantId).catch(() => null) : Promise.resolve(null),
       driveOn && ctx.role === "admin" ? ownFilesConnections(ctx, ctx.userId ?? "").catch(() => []) : Promise.resolve([]),
+      isRoomStoryEnabled() ? roomStoryRead(ctx).then((r) => (r.status === 200 ? (r.body as RoomStoryRead) : undefined)).catch(() => undefined) : Promise.resolve(undefined),
     ]);
     return (
       <div className="max-w-4xl space-y-6">
@@ -101,17 +108,21 @@ export default async function RaiseKitPage({ searchParams }: Props) {
           views={isRoomViewsEnabled()}
           viewsPeople={isRoomViewsPeopleEnabled()}
           capTable={isRoomCapTableEnabled()}
+          story={story}
         />
         {chat ? <RoomChatPanel initial={chat} isAdmin={ctx.role === "admin"} brand={tenant?.tenantName ?? ""} /> : null}
       </div>
     );
   }
-  const [docs, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => []), canUseRaiseKit(ctx).catch(() => false)]);
+  const [read, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => null), canUseRaiseKit(ctx).catch(() => false)]);
+  const docs = read ?? [];
   const canMake = ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks;
-  const evidence = canMake ? await newDeckEvidence(ctx) : null;
+  // RAISE_ROOM_PATH_ENABLED: what comes next, up to the brand's first private room link (null once it has one).
+  const [evidence, path] = await Promise.all([canMake ? newDeckEvidence(ctx) : null, granted ? readRoomPath(ctx, { decks: read }).catch(() => null) : null]);
   // RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row, from the brand's languages.
   const languages = canMake && isRaiseDeckLanguagesEnabled() ? deckLanguageChoices(await getTenantById(ctx.tenantId).catch(() => null)) : null;
-  const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} languages={languages} />;
+  const ready = path ? <RoomReadyCard read={path} isAdmin={ctx.role === "admin"} /> : null;
+  const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} languages={languages} ready={ready} />;
   // RAISE_REASONS_ENABLED: the questions investors asked, under the decks.
   const faq = isRaiseReasonsEnabled() ? ((await faqRead(ctx).catch(() => ({ body: { questions: [] } }))).body as { questions: FaqRow[] }).questions : null;
   // RAISE_LOOK_RESULTS_ENABLED: which looks land, between the decks and the FAQ (null when off, not granted or no board;

@@ -6,9 +6,12 @@ import { LINKEDIN_NOTE_MAX } from "./links";
  * as punctuation, none of the AI tells. The help page quotes some of them (/help/investor-intros).
  */
 
-/** The privacy line on by default for people from a pasted list (decision 4). Wording for the brand's lawyer. */
-export const PRIVACY_LINE = (brand: string) =>
-  `I found your details in a list of investors. If you'd rather not hear from ${brand || "us"}, just say so and I won't contact you again.`;
+/** Someone typed in by hand at a firm a tool found (RAISE_FOUND_FIRMS_ENABLED): only they have where the firm came from. */
+export const typedAtFirm = (addedBy: { via?: unknown; source?: unknown } | null | undefined): boolean => addedBy?.via === "form" && !!addedBy.source;
+
+/** The privacy line on by default for people from a pasted list (decision 4), and for someone typed in at a firm, who was on no list. Wording for the brand's lawyer. */
+export const PRIVACY_LINE = (brand: string, atFirm = false) =>
+  `I found your details ${atFirm ? "while looking for investors" : "in a list of investors"}. If you'd rather not hear from ${brand || "us"}, just say so and I won't contact you again.`;
 
 export const INTRO_WORDS = {
   title: "Intro",
@@ -83,6 +86,18 @@ export const INTRO_WORDS = {
   otherCompany: (firm: string, company: string) => `Their Firm says ${firm}, and Companies has them at ${company}. A new draft goes by their Firm and leaves out what Companies has on ${company}.`,
   /** The draft on screen still names that company: kept from before they moved, or made with that fund's deck. */
   namesOther: (company: string) => `This draft names ${company}. Check it before you send it.`,
+  /** Intros written before the numbers changed (RAISE_STALE_INTROS_ENABLED): one line for each figure the draft still says. */
+  oldNumber: (name: string, was: string, now: string | null, deck: string | null = null) => (now ? `${name}: this says ${was}, and ${deck ? `"${deck}"` : "your deck"} says ${now} now.` : `${name}: this says ${was}, and ${deck ? `"${deck}"` : "your deck"} doesn't show it any more.`),
+  oldNumbersFix: "Change it here, or draft it again.",
+  /** The deck it was written from, or their fund's own copy, is gone or can't be read just now. */
+  numbersUnchecked: "The deck this goes with couldn't be read, so its numbers weren't checked. Check them yourself before you send it.",
+  /** The investor board, for admins: whose drafts say an old figure. Their names follow. */
+  oldNumbersBoard: (n: number) => (n === 1 ? "1 draft says a number your deck has changed since:" : `${n} drafts say a number your deck has changed since:`),
+  /** The board: whose drafts were written from a deck that was deleted since. Their names follow. */
+  goneBoard: (n: number) => (n === 1 ? "1 draft has numbers from a deck you deleted, so check them yourself:" : `${n} drafts have numbers from a deck you deleted, so check them yourself:`),
+  oldNumbersMore: (n: number) => `Show ${n} more`,
+  oldNumbersFewer: "Show fewer",
+  boardUnchecked: "Some drafts couldn't be checked against your decks just now. Reload the page to try again.",
   never: "YouGrow never sends this. You send it yourself, so replies come to you.",
   deckSentNow: "Deck sent",
   outline: "Vizzy couldn't write it just now, so this is a short starting point. Change it before you send it.",

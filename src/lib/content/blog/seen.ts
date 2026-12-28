@@ -17,7 +17,7 @@ import {
   type BlogSeenResting,
   type ContentPlan,
 } from "@/lib/types/contentPlan";
-import { BRAND_NOTE_LIMITS, type BrandNote, type NoteArticle, type NotesRest } from "@/lib/types/brandNote";
+import { BRAND_NOTE_LIMITS, type BrandNote, type NoteArticle, type NotesRestRules } from "@/lib/types/brandNote";
 import {
   addAskedFor,
   alreadyOnFile,
@@ -116,7 +116,8 @@ const asSeen = (n: BrandNote, why: string, r?: NoteRestState | null): BlogSeenNo
 });
 const asResting = (n: BrandNote, r: NoteRestState): BlogSeenResting => ({
   ...asSeen(n, "", r),
-  reason: r.reason ?? "held",
+  // One taken out says so in `takenOut` (BlogSeenRestingSchema has why).
+  ...(r.reason === "taken_out" ? { reason: "used_up" as const, takenOut: r.takenOut } : { reason: r.reason ?? "held" }),
   until: r.until,
   byTitle: r.by?.title.slice(0, 200) ?? null,
   byAt: r.by?.at ?? null,
@@ -179,8 +180,8 @@ export async function matchSeen(
     audience?: string | null;
     /** The article (`<workspaceId>/<planId>` and its name): with it, its questions are kept as open questions. */
     article?: NoteArticle;
-    /** The brand's rest setting: with it and the article (BRAND_NOTES_REST_ENABLED), notes rest after use. */
-    rest?: NotesRest | null;
+    /** The brand's rest rules: with them and the article (BRAND_NOTES_REST_ENABLED), notes rest after use. */
+    rest?: NotesRestRules | null;
   },
   deps: SeenDeps = {},
 ): Promise<BlogSeen> {
@@ -372,7 +373,7 @@ async function articleQuestions(
     question: string;
     spark: string;
     audience: string;
-    rest?: NotesRest | null;
+    rest?: NotesRestRules | null;
     have?: string[];
   },
   deps: SeenDeps,

@@ -13,6 +13,7 @@ import {
   createNote,
   getNote,
   holdNotes,
+  keepTakenOut,
   listNotes,
   markNotesUsed,
   nearestNotes,
@@ -353,6 +354,21 @@ describe("What we've seen: drafts holding notes, and dated uses (BRAND_NOTES_RES
     await holdNotes(A, [id], P1, {}, d);
     expect(await holdNotes(A, [id], P2, { force: true }, d)).toEqual([id]);
     expect((await getNote(A, id, d))?.uses?.map((u) => u.ref)).toEqual(["ws1/p1", "ws1/p2"]);
+  });
+
+  it("a note taken out of 2 articles is turned away from a third, and a person choosing it holds it anyway", async () => {
+    const d = deps();
+    const id = await made(d);
+    for (const ref of ["ws1/p8", "ws1/p9"]) await keepTakenOut(A, { out: [id], back: [] }, ref, d);
+    const rest = { restDays: 30, maxUses: 3, takenOut: 2 };
+    expect(await holdNotes(A, [id], P1, { rest }, d)).toEqual([]);
+    expect(await holdNotes(A, [id], P1, { rest, force: true }, d)).toEqual([id]);
+    await releaseHolds(A, [id], P1.ref, d);
+    // Put back in one of the two, it is free again. So it is with the switch off, when the rules leave the number out.
+    expect(await holdNotes(A, [id], P1, { rest: { restDays: 30, maxUses: 3 } }, d)).toEqual([id]);
+    await releaseHolds(A, [id], P1.ref, d);
+    await keepTakenOut(A, { out: [], back: [id] }, "ws1/p9", d);
+    expect(await holdNotes(A, [id], P1, { rest }, d)).toEqual([id]);
   });
 
   it("writing the article turns its hold into a dated use that a later check never moves", async () => {

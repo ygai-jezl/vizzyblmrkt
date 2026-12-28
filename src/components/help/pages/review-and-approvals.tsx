@@ -15,10 +15,14 @@ import { LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { CHAT_CHOICE_COPY } from "@/lib/work/draft";
-import { isWorkEnabled, isWorkKeysEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkEnabled, isWorkKeysEnabled, isWorkRulesEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { APPROVE_REASON_LABEL, SIGNAL_COPY } from "@/lib/work/words";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { isLinesTurnedDownOn } from "@/lib/lifecycle/flags";
+import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
+import { RULES_COPY } from "@/lib/work/rules/words";
 import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { isSitesEditorEnabled, isSitesPublishEnabled } from "@/lib/sites/flags";
@@ -52,6 +56,11 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * From the weekly retro follows Tasks Vizzy suggests, for the people who run the copy only.
  * While Work's signals are on (WORK_SIGNALS_ENABLED, `workSignals` from the shell too), Answer your
  * coding agents names the optional reasons to approve and Record it, and what skipping each costs.
+ * While a brand keeps rules for its coding agents (WORK_RULES_ENABLED, `workRules` from the shell
+ * too), Rules for your coding agents follows Drafts from Vizzy, for those who can keep one.
+ * While AI lines a team keeps turning down are counted (LIFECYCLE_PICKS_LEARNING_ENABLED, Work task
+ * 54, `linesTurnedDown`), admins also see the emails they were for, and Approve AI lines says what
+ * each button does.
  */
 export default function ReviewAndApprovalsHelp({
   vizzyFields = isVizzyFieldsEnabled(),
@@ -63,6 +72,7 @@ export default function ReviewAndApprovalsHelp({
   workVizzy = isWorkVizzyEnabled(),
   workKeys = isWorkKeysEnabled(),
   workSignals = isWorkSignalsEnabled(),
+  workRules = isWorkRulesEnabled(),
   onboarding = isOnboardingEnabled(),
   agentRecord = isAgentRecordEnabled(),
   agentRecordDecks = isAgentRecordDecksEnabled(),
@@ -73,6 +83,7 @@ export default function ReviewAndApprovalsHelp({
   assetTranslations = isAssetTranslationsEnabled(),
   pageLanguages = isPageLanguagesEnabled(),
   loopsRetro = isLoopsRetroOn(),
+  linesTurnedDown = isLinesTurnedDownOn(),
 }: HelpBodyProps = {}) {
   const numbers = connectorsCollect && connectorSignals;
   const agents = work && workKeys;
@@ -138,6 +149,12 @@ export default function ReviewAndApprovalsHelp({
             </li>
           </>
         ) : null}
+        {linesTurnedDown ? (
+          <li>
+            <strong>{TURNED_DOWN_WORDS.section}</strong>: journey emails whose AI lines your team mostly swaps for the standard version or
+            skips. Only admins see these (<Open href="/help/review-and-approvals#ai-lines">Approve AI lines</Open>).
+          </li>
+        ) : null}
         <li>
           <strong>Posts that need you</strong>: scheduled posts that couldn&apos;t publish.
         </li>
@@ -195,6 +212,13 @@ export default function ReviewAndApprovalsHelp({
             ? " Admins also see an email or image style Vizzy suggested, which opens Brand › Email style or Brand › Image style, and one row for the notes Vizzy suggested in your chats, which opens What we've seen."
             : ""}
         </li>
+        {agents && workRules ? (
+          <li>
+            <strong>{RULES_COPY.title}</strong>: one row while rules a coding agent offered wait, for the brand&apos;s admins and your
+            organisation&apos;s owners. <strong>Read them</strong> opens them on Work&apos;s Log, to keep, edit or drop there. No
+            agent reads one until you keep it, so leaving them is fine (<Open href="/help/work#rules">{RULES_COPY.title}</Open>).
+          </li>
+        ) : null}
         {assetTranslations ? (
           <li>
             <strong>Emails in other languages</strong>: translations of your journey emails, one row per journey. Open shows each
@@ -464,6 +488,16 @@ export default function ReviewAndApprovalsHelp({
         standard version sends. If a line is marked <strong>backfill</strong>, nothing sends to that person unless you approve
         it or choose the standard version.
       </P>
+      {linesTurnedDown ? (
+        <P>
+          When {LOOP_RULES.linesTurnedDown.down} of the last {LOOP_RULES.linesTurnedDown.of} AI lines your team decided for an email were
+          swapped for the standard version or skipped, Review lists that email under <strong>{TURNED_DOWN_WORDS.section}</strong>. Press{" "}
+          <strong>{TURNED_DOWN_WORDS.open}</strong> to reach its <strong>AI line</strong> on the Content tab, turn it off and publish the
+          journey. Or press <strong>{TURNED_DOWN_WORDS.notNow}</strong>, and Review doesn&apos;t list it again for {LOOP_RULES.quietDays}{" "}
+          days. The email keeps asking for lines until an admin publishes the journey with its AI line off. People already in the
+          journey stay on their version, so lines for them can still come after that.
+        </P>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>

@@ -18,6 +18,8 @@ vi.mock("@/lib/agentRecord/record", () => record);
 
 const picks = vi.hoisted(() => ({ keepPick: vi.fn(async () => true) }));
 vi.mock("@/lib/loops/picks/keep", async (original) => ({ ...(await original<typeof import("@/lib/loops/picks/keep")>()), keepPick: picks.keepPick }));
+const offers = vi.hoisted(() => ({ keepUndone: vi.fn(async () => undefined) }));
+vi.mock("@/lib/content/imageStyle/offers", async (original) => ({ ...(await original<typeof import("@/lib/content/imageStyle/offers")>()), keepUndone: offers.keepUndone }));
 
 const { GET, PUT, DELETE } = await import("./route");
 const suggestion = await import("./suggestion/route");
@@ -97,6 +99,33 @@ describe("/api/admin/brand-kit/image-style", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "seed_failed", message: "Couldn't keep what YouGrow learned before resetting, so nothing changed. Try again." });
     expect(control.clearTenantImageStyle).not.toHaveBeenCalled();
+  });
+
+  it("Save and Reset say what the brand had before, so a style used from an offer and undone isn't offered again (Work task 54)", async () => {
+    const had = { defaultStyleId: "illustration", channels: { linkedin: "soft_3d" } };
+    tenants.getTenantById.mockResolvedValue({ imageStyle: had });
+    await PUT(req("PUT", style));
+    await DELETE(req("DELETE"));
+    expect(offers.keepUndone).not.toHaveBeenCalled();
+    for (const sw of ["PICKS_KEPT_ENABLED", "IMAGE_PICKS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    await PUT(req("PUT", style));
+    expect(offers.keepUndone).toHaveBeenLastCalledWith(admin, had, expect.objectContaining(style));
+    await DELETE(req("DELETE"));
+    expect(offers.keepUndone).toHaveBeenLastCalledWith(admin, had, null);
+    vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
+    seed.seedBrand.mockResolvedValue({ ok: true, seeded: true, scopes: [], refused: [] });
+    await DELETE(req("DELETE"));
+    expect(offers.keepUndone).toHaveBeenCalledTimes(3);
+    // A brand with no style yet had today's presets.
+    tenants.getTenantById.mockResolvedValue({});
+    await PUT(req("PUT", style));
+    expect(offers.keepUndone).toHaveBeenLastCalledWith(admin, null, expect.objectContaining(style));
+    // A read that fails, or a save that isn't one, says nothing, and the save itself goes through.
+    offers.keepUndone.mockClear();
+    tenants.getTenantById.mockRejectedValueOnce(new Error("down"));
+    expect((await PUT(req("PUT", style))).status).toBe(200);
+    expect((await PUT(req("PUT", { defaultStyleId: "nope" }))).status).toBe(400);
+    expect(offers.keepUndone).not.toHaveBeenCalled();
   });
 
   it("Dismiss clears the suggestion the admin saw", async () => {

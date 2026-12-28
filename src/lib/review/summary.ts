@@ -9,7 +9,9 @@ import { readyToWrite, recentRuns, runsWrittenElsewhere } from "@/lib/autopilot/
 import { MAX_PER_WEEK, type AutopilotRun } from "@/lib/types/autopilot";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { listContentPlans } from "@/lib/tenant/workspaceContent";
-import { countWaitingApprovals } from "@/lib/lifecycle/approvals";
+import { countWaitingApprovals, emailPickKey } from "@/lib/lifecycle/approvals";
+import { emailSettingHref, turnedDownEmails, type JourneyEmailRef, type TurnedDownEmail } from "@/lib/lifecycle/turnedDown";
+import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { listRepoAnalyses, readMap } from "@/lib/connect/repoAnalysis";
 import type { ContentPlan } from "@/lib/types/contentPlan";
 import type { Journey } from "@/lib/types/journey";
@@ -83,6 +85,7 @@ import { pageReportReviewItems } from "@/lib/sites/reporting/review";
 import { PAGE_REPORT_WORDS } from "@/lib/sites/words";
 import { workReviewItems } from "@/lib/work/review";
 import { WORK_REVIEW_COPY, type WorkReviewPayload } from "@/lib/work/reviewCards";
+import { RULES_COPY } from "@/lib/work/rules/words";
 import { isStrategyCheckEnabled, isStrategySuggestEnabled } from "@/lib/brandStrategy/flags";
 import { readBrandStrategyDoc } from "@/lib/brandStrategy/store";
 import { reasonLine } from "@/lib/brandStrategy/checkRules";
@@ -131,6 +134,7 @@ export type ReviewKind =
   | "work_retro"
   | "page_report"
   | "work_agent"
+  | "work_rules"
   | "raise_followup"
   | "raise_three_alike"
   | "raise_room_gap"
@@ -143,6 +147,7 @@ export type ReviewKind =
   | "business_fact"
   | "translation_check"
   | "learned"
+  | "lines_turned_down"
   | "page_translation"
   | "brand_skill";
 
@@ -183,6 +188,8 @@ export interface ReviewItem {
   roomQuestion?: { id: string };
   /** The same question from three investors (ROOM_QUESTIONS_ENABLED): Ask Vizzy for a new version, on its newest question by id, once, and Not now (admins only). `askedAt`: when it was asked. */
   roomThree?: { id: string; rev: number; questionId: string | null; askedAt: string | null };
+  /** A journey email whose AI lines the team keeps turning down (LIFECYCLE_PICKS_LEARNING_ENABLED): Not now beside the link that opens its setting (admins only). */
+  turnedDown?: JourneyEmailRef;
   /** A journey's translations to check (ASSET_TRANSLATIONS_ENABLED): Approve all languages beside the link (admins only). */
   approveLanguages?: { endpoint: string; revs: Record<string, number> };
 }
@@ -224,7 +231,7 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
   },
   content_hub: {
     title: "Content waiting for approval",
-    description: "Approve a hub to let its spokes be written.",
+    description: "Written, and yours to approve. A plan's other pieces are written once its hub is approved.",
     from: ["content_hub", "blog_write", "ebook", "blog_refresh"],
   },
   failed_post: {
@@ -322,6 +329,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     // an outside coding agent's request through a person's Work key, not a choice YouGrow made
     from: null,
   },
+  work_rules: {
+    title: RULES_COPY.title,
+    description: "Short rules offered for every coding agent on this brand's Work keys to follow. No agent reads one until you keep it, and leaving them here is fine.",
+    // WORK_RULES_ENABLED: words an outside coding agent offered through a person's Work key, not a choice YouGrow made
+    from: null,
+  },
   raise_followup: {
     title: REVIEW_WORDS.title,
     description: REVIEW_WORDS.description,
@@ -382,6 +395,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: "Looks YouGrow learned that did worse than the look before. Nothing goes back on its own, and a card goes after 14 days.",
     from: ["loop_learn"],
   },
+  lines_turned_down: {
+    title: TURNED_DOWN_WORDS.section,
+    description: TURNED_DOWN_WORDS.sectionLine,
+    // LIFECYCLE_PICKS_LEARNING_ENABLED: counted from the team's answers on AI lines, admins only.
+    from: ["lifecycle_lines"],
+  },
   brand_skill: {
     title: "Skills",
     description: "Skills your team wrote or changed, waiting for an admin to turn them on. Nothing uses the new words until then.",
@@ -402,6 +421,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "work_agent",
   "work_ready",
   "learned",
+  "lines_turned_down",
   "failed_post",
   "connection",
   "data_source",
@@ -413,6 +433,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "page_report",
   "agent_draft",
   "brand_skill",
+  "work_rules",
   "translation_check",
   "page_translation",
   "person_suggestion",
@@ -504,6 +525,20 @@ export function agentLaunchJourneyItem(
     detail: "Drafted by Vizzy · not turned on",
     href: `/admin/launches/${j.campaignId}/journey`,
     action: "Open",
+  };
+}
+
+/** A journey email whose AI lines the team keeps turning down: its count, and the way to its setting. No line and no person. */
+export function turnedDownItem(e: TurnedDownEmail): ReviewItem {
+  const ref = { journeyId: e.journeyId, poolId: e.poolId, itemId: e.itemId };
+  return {
+    id: REVIEW_IDS.turnedDown(emailPickKey(ref)),
+    kind: "lines_turned_down",
+    title: TURNED_DOWN_WORDS.title(e.itemLabel, e.journeyName),
+    detail: TURNED_DOWN_WORDS.why(e),
+    href: emailSettingHref(ref),
+    action: TURNED_DOWN_WORDS.open,
+    turnedDown: ref,
   };
 }
 
@@ -629,17 +664,22 @@ async function agentRecordItems(ctx: TenantContext, db?: FirestoreLike): Promise
   ].filter((i): i is ReviewItem => !!i);
 }
 
-/** A hub-and-spoke plan whose hub is written but not approved (its spokes wait on it). */
+/**
+ * A plan whose hub is written but not approved, with what waits on it: its spokes, else its promos.
+ * One that is only its hub, as a newsletter issue is, has nothing waiting and says so.
+ */
 export function contentHubItem(
   workspace: { id: string; name: string },
   plan: Pick<ContentPlan, "id" | "name" | "graph">,
 ): ReviewItem | null {
   if (!hubWaiting(plan)) return null;
+  const rest = plan.graph.nodes.filter((n) => n.type !== "hub");
+  const waiting = rest.some((n) => n.type === "spoke") ? "its spokes are waiting" : rest.length ? "its promos are waiting" : "written, not approved yet";
   return {
     id: REVIEW_IDS.contentHub(workspace.id, plan.id),
     kind: "content_hub",
-    title: `Approve the hub of “${plan.name}”`,
-    detail: `${workspace.name} · its spokes are waiting`,
+    title: rest.length ? `Approve the hub of “${plan.name}”` : `Approve “${plan.name}”`,
+    detail: `${workspace.name} · ${waiting}`,
     href: `/admin/workspace/${workspace.id}/create/${plan.id}`,
     action: "Review",
   };
@@ -1347,6 +1387,8 @@ export async function loadReview(
   const numberSuggestions = isConnectorSignalsEnabled() && ctx.role === "admin" ? await soft("number suggestions", signalReviewItems(ctx, { db }), [] as ReviewItem[]) : [];
   // Go back cards for learned image looks (IMAGE_STYLE_VERSIONS_ENABLED): admins act, members see them.
   const learned = isImageStyleVersionsOn() ? await soft("learned looks", learnedReviewItems(ctx, { db }), [] as ReviewItem[]) : [];
+  // Journey emails whose AI lines the team keeps turning down (LIFECYCLE_PICKS_LEARNING_ENABLED): admins only, who decide the lines and change the journey.
+  const turnedDown = opts.lifecycle && ctx.role === "admin" ? await soft("lines turned down", turnedDownEmails(ctx, { db }), [] as TurnedDownEmail[]) : [];
   // Work (WORK_ENABLED): checks due, tasks ready to start and Vizzy's task suggestions, for members
   // too, as Work's view shows them. One fake database stands for every database in tests.
   const work = isWorkEnabled()
@@ -1367,6 +1409,7 @@ export async function loadReview(
       .sort((a, b) => (b.scheduledAt ?? "").localeCompare(a.scheduledAt ?? ""))
       .map((p) => failedPostItem(p, workspaceNames.get(p.workspaceId))),
     ...learned,
+    ...turnedDown.map(turnedDownItem),
     ...connections.map(connectionItem),
     ...dataSources,
     ...agentJourneys.map((j) => agentJourneyItem(j, j.audience?.kind === "waitlist" ? launchNames.get(j.audience.campaignId) : undefined)),

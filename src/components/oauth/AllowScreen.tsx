@@ -19,6 +19,7 @@ import {
   type AllowRefusal,
   type PageRefusal,
 } from "@/lib/oauth/words";
+import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
 
 /**
  * Sign in with YouGrow's page (website builder 9), in its four states: Allow for an app YouGrow
@@ -44,6 +45,8 @@ export interface AllowScreenProps {
   /** Where Allow sends the person back: a host, and whether it is this computer. */
   back: { host: string; local: boolean };
   server: SignInServer;
+  /** Brands here keep rules for their coding agents (WORK_RULES_ENABLED), and an app that writes to Work may suggest one. */
+  rules?: boolean;
   brands: AllowBrand[];
   request: string;
   /** Who is signed in, as their address. */
@@ -181,7 +184,7 @@ export function AllowScreen(props: AllowScreenProps) {
       <section className={BOX} aria-label={ALLOW_WORDS.itCan}>
         <p className="mb-2 font-medium">{ALLOW_WORDS.itCan}</p>
         <ul className="space-y-1">
-          {[...can.read, ...(access === "read_write" ? can.write : [])].map((line) => (
+          {[...can.read, ...(access === "read_write" ? [...can.write, ...(server === "work" && props.rules ? [KEY_CAN_RULES_WORDS.write] : [])] : [])].map((line) => (
             <li key={line}>✓ {line}</li>
           ))}
         </ul>

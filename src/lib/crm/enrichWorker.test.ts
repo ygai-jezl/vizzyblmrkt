@@ -40,9 +40,9 @@ function enrichJob(): EmailJob {
   } as EmailJob;
 }
 
-async function seedContact(db: FakeFirestore) {
+async function seedContact(db: FakeFirestore, over: Record<string, unknown> = {}, key = "jo@acme.com") {
   const repo = forTenant(ctx, db);
-  const id = deterministicContactId(ctx.tenantId, "jo@acme.com");
+  const id = deterministicContactId(ctx.tenantId, key);
   await repo.contacts.create(id, {
     contactKey: "jo@acme.com",
     email: "jo@acme.com",
@@ -61,6 +61,7 @@ async function seedContact(db: FakeFirestore) {
     firstSeenAt: "t0",
     updatedAt: "t0",
     createdAt: "t0",
+    ...over,
   } as never);
   return id;
 }
@@ -100,6 +101,22 @@ describe("processContactEnrichJob", () => {
     expect(contact?.companyId).toBe(companyId);
     expect(contact?.enrichment.status).toBe("enriched");
     expect(contact?.enrichment.confidence).toBe(0.9);
+  });
+
+  it("leaves someone linked to another company there, and counts everyone linked to this one", async () => {
+    const db = new FakeFirestore();
+    const jo = await seedContact(db);
+    // At a firm an admin added them to, though their address is on this domain.
+    const lee = await seedContact(db, { contactKey: "lee@acme.com", email: "lee@acme.com", companyId: "co_firm", enrichment: { status: "none", companyId: "co_firm", domain: DOMAIN } }, "lee@acme.com");
+    // Linked by hand, and known only by their LinkedIn page.
+    for (const key of ["li:kim-sample", "li:ana-demo"]) await seedContact(db, { contactKey: key, email: null, emailDomain: null, companyId, enrichment: { status: "none", companyId, domain: null } }, key);
+    getTenantById.mockResolvedValue(tenantWith({ enrichmentEnabled: true } as never));
+    enrichCompany.mockResolvedValue({ profile: { name: "Acme Inc", industry: "SaaS", confidence: 0.9 }, source: "agent1", model: "gemini-3.8-flash", groundingUsed: true });
+    await processContactEnrichJob(ctx, enrichJob(), db);
+    const repo = forTenant(ctx, db);
+    expect(await repo.contacts.getById(jo)).toMatchObject({ companyId, enrichment: { status: "enriched", companyId } });
+    expect(await repo.contacts.getById(lee)).toMatchObject({ companyId: "co_firm", enrichment: { status: "none", companyId: "co_firm" } });
+    expect((await repo.companies.getById(companyId))?.contactCount).toBe(3);
   });
 
   it("puts the company back in line at the month's web search cap", async () => {

@@ -5,7 +5,8 @@ import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkKindLearningOn, isWorkQuickEditEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { teamsKindReason } from "@/lib/work/measureKind";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { planLinkStates } from "@/lib/work/buildGate";
@@ -19,6 +20,8 @@ import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { APPROVE_REASON_LABEL, CARRIED_NOTE, countedLine, dayOf, IMAGES_OFF_LINE, LOOPS_COUNT_NOTE, OPERATOR_COUNT_LINE, SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { checksWords, DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { copyLine, DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
+import { RULE_LIMITS } from "@/lib/work/rules/types";
+import { confirmLine, foldedWords, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT } from "@/lib/work/rules/words";
 import { SHIP_LIMITS, type ShipGithubWhy, type ShipPathStep } from "@/lib/work/shipPath/types";
 import { nextShipWords, SHIP_COPY, shipEndWords, shipSeenWords, shipSourceLine, shipStepWords, shipWhoWords } from "@/lib/work/shipPath/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -33,6 +36,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * business named is made up, and the words it quotes are the app's own.
  * With Work draft learning (WORK_DRAFT_LEARNING_ENABLED, Work task 55, `workLearning`) it says what
  * Vizzy learns from the tasks and Log notes a team changes, what is taken out first, and where the card is.
+ * With kind of win learning (WORK_KIND_LEARNING_ENABLED, Work task 54, `kindLearning`) Suggested says
+ * when Work suggests the kind a team keeps setting in place of its own rule's.
  * With quick edit on (WORK_QUICK_EDIT_ENABLED, a server switch passed the same way), Your tasks
  * says how a task opens in place on the list and how each field saves there. While the agent record
  * is on (AGENT_RECORD_ENABLED, passed as `agentRecord`), The Log says what Drafts from Vizzy lists
@@ -49,6 +54,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * While Work learns how each repo ships (WORK_SHIP_PATH_ENABLED, passed as `workShipPath`, Work task
  * 63), #how-you-ship says what the card on the Log shows, where each step comes from, that it informs
  * and never acts, and what Work keeps of it, and the messages add the lines under a path.
+ * While a brand keeps rules for its coding agents (WORK_RULES_ENABLED, passed as `workRules`, Work
+ * task 68), #rules says what the card on the Log shows, who keeps, edits and drops one, what a rule
+ * never lifts and what agents read, and the messages add what the card can answer.
  * With the weekly retro on (LOOPS_RETRO_ENABLED, passed as `loopsRetro`, ADR-0042), Work in Review
  * says a copy's own weekly retro can suggest tasks there, and links /help/weekly-retro.
  */
@@ -131,11 +139,15 @@ export default function WorkHelp({
   workDelivery = isWorkDeliveryEnabled(),
   workSignals = isWorkSignalsEnabled(),
   workShipPath = isWorkShipPathEnabled(),
+  workRules = isWorkRulesEnabled(),
   loopsRetro = isLoopsRetroOn(),
   workLearning = isWorkDraftLearningOn(),
-}: HelpBodyProps & { workLearning?: boolean } = {}) {
+  kindLearning = isWorkKindLearningOn(),
+}: HelpBodyProps = {}) {
   const word = ideaWord(ideaWords);
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
+  // The rules are for the agents on Work keys, so there are none without keys.
+  const rules = workKeys && workRules;
   return (
     <article>
       <H1>Work</H1>
@@ -405,6 +417,14 @@ export default function WorkHelp({
           better; a switch, Used; and a task for a brand or {word.a} (the one it became, or one under Connected to), Moves a number. On a task from Vizzy it says <strong>Vizzy suggests</strong>.
           The suggested kind is kept beside the one you pick.
         </li>
+        {kindLearning ? (
+          <li>
+            When your team sets the same other kind for {LOOP_RULES.picksFloor.same} of the last {LOOP_RULES.picksFloor.picks} tasks
+            like it, and on at least {LOOP_RULES.picksFloor.days} different days, Work suggests that kind instead and says how often,
+            such as &quot;{teamsKindReason({ times: LOOP_RULES.picksFloor.same, of: LOOP_RULES.picksFloor.picks })}&quot; It counts the kinds
+            people set, for each brand, with no AI, and suggests its own again when your team goes back to it.
+          </li>
+        ) : null}
       </UL>
       <H3>Did it work?</H3>
       <P>
@@ -606,6 +626,12 @@ export default function WorkHelp({
           <li>
             <strong>{SHIP_COPY.title}</strong>, above Today, shows the steps your team&apos;s work takes to the people who use it,
             once Work has learned them (<Open href="/help/work#how-you-ship">{SHIP_COPY.title}</Open>).
+          </li>
+        ) : null}
+        {rules ? (
+          <li>
+            <strong>{RULES_COPY.title}</strong>, above Today, lists the rules your team keeps for them, and those waiting for you (
+            <Open href="/help/work#rules">{RULES_COPY.title}</Open>).
           </li>
         ) : null}
         <li>
@@ -958,6 +984,7 @@ export default function WorkHelp({
       ) : null}
 
       {workShipPath ? <HowYouShip workDelivery={workDelivery} workKeys={workKeys} /> : null}
+      {rules ? <Rules /> : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>
@@ -1105,6 +1132,22 @@ export default function WorkHelp({
                 [SHIP_COPY.logOnly, "Whoever runs your copy of YouGrow can turn on WORK_DELIVERY_ENABLED, and Work then reads pull requests on GitHub too."],
               ] as Array<[string, ReactNode]>)
             : []),
+          ...(rules
+            ? ([
+                [RULES_COPY.unread, "Refresh the page. Your rules are still there, and coding agents are told the same until Work can read them again."],
+                [WORK_MESSAGES.rule_admins, "Ask an admin of the brand or an owner of your organisation."],
+                [WORK_MESSAGES.rule_changed, "Someone else changed it first. The card shows it as it is now: read it, then press again. If you were editing, Edit still has the words you typed."],
+                [WORK_MESSAGES.rule_missing, "Refresh the page. If you switched brand in another tab, switch back first."],
+                [WORK_MESSAGES.rules_full, "Drop a rule your agents no longer need, or put two into one with Edit, then keep this one."],
+                [WORK_MESSAGES.rule_same, "Drop one of the two, or change the words."],
+                [WORK_MESSAGES.rule_shape, "Shorten it to one line, or drop it and ask your agent to offer two rules."],
+                [WORK_MESSAGES.rule_hidden, "Type the words again rather than paste them. If your agent offered it, ask it where it got them."],
+                [WORK_MESSAGES.rule_contact, "Say it without the link or address, such as the help page about refunds."],
+                [WORK_MESSAGES.rule_secret, "Take the key out and save again. If it was a real key, make a new one where it came from and turn the old one off."],
+                [WORK_MESSAGES.rule_name, "Say it by their part, such as an owner or whoever is on call."],
+                [WORK_MESSAGES.rule_names_unread, "Nothing to fix. Work never saves a rule it couldn't check."],
+              ] as Array<[string, ReactNode]>)
+            : []),
         ]}
       />
 
@@ -1199,6 +1242,79 @@ function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKey
         numbers of the pull requests and the ids of the tasks and Log entries they come from. Never a title, a note or code, and
         who took a step only as an agent or a person, never by name. You see a repo&apos;s steps only when one of your brands has
         the repo.
+      </P>
+    </>
+  );
+}
+
+/** A made-up team's rule that lets agents act, and what keeping it asks. */
+const RULE_ACTS_WORDS = "Push once the checks pass, without asking.";
+const RULE_ASKS = confirmLine(["push"]);
+
+/** Rules for your coding agents (Work task 68): what the card on the Log shows, who decides, what a rule never lifts, and what agents read. */
+function Rules() {
+  return (
+    <>
+      <H2 id="rules">{RULES_COPY.title}</H2>
+      <P>
+        Tell one coding agent how your team works, and the next chat starts without it. A rule keeps it for all of them: every
+        coding agent on a Work key made in this brand reads it when a chat starts. Hearth Bakery keeps &quot;Write plans on a
+        page.&quot;, so every agent there does. The card is on the <Open href="/admin/work/log">Log</Open>, above Today, and its
+        line says how many there are, such as &quot;{foldedWords(2, 9)}&quot;.
+      </P>
+      <Steps>
+        <li>
+          Ask your coding agent to offer the rules it already follows, or one you just gave it. Each waits under{" "}
+          <strong>{RULES_COPY.suggested}</strong> with who offered it. {RULES_COPY.optional}
+        </li>
+        <li>
+          Read it, then press <strong>{RULES_COPY.keep}</strong>, <strong>{RULES_COPY.edit}</strong> to change its words first, or{" "}
+          <strong>{RULES_COPY.drop}</strong>. {RULES_COPY.member} Everyone in the brand can read them.
+        </li>
+        <li>
+          Kept rules sit under <strong>{RULES_COPY.kept}</strong>, with who kept each one and when. Agents read a change to them
+          from their next chat, or as soon as they call whoami or read a task.
+        </li>
+      </Steps>
+      <UL>
+        <li>
+          <strong>{RULES_COPY.drop}</strong> says &quot;{RULES_COPY.dropped}&quot; Press <strong>{RULES_COPY.undo}</strong> to put
+          the rule back as it was. Undo stays until you leave the page or load it again.
+        </li>
+        <li>
+          A brand keeps up to {RULE_LIMITS.kept} rules, and up to {RULE_LIMITS.waiting} wait. A rule is one line of up to{" "}
+          {RULE_LIMITS.chars} characters, with no link, address, handle, phone number, key or teammate&apos;s name in it.
+        </li>
+        <li>Rules are one brand&apos;s. An agent on another brand&apos;s key never reads them.</li>
+        <li>
+          While any wait, Review has one line that opens the card, for the people who can keep them (
+          <Open href="/help/review-and-approvals#what">What lands in Review</Open>).
+        </li>
+      </UL>
+
+      <H3>{RULES_COPY.acts}</H3>
+      <P>
+        A rule can tell agents to do something they would ask you about first, such as &quot;{RULE_ACTS_WORDS}&quot; It carries the
+        label <strong>{RULES_COPY.acts}</strong>, and <strong>{RULES_COPY.keepAsk}</strong> asks once more: &quot;{RULE_ASKS}&quot;
+        Press <strong>{RULES_COPY.confirmKeep}</strong> if that&apos;s what you want.
+      </P>
+      <UL>
+        <li>{RULES_COPY.limitsStay}</li>
+        <li>
+          The label is there when the agent says the rule needs it, or when Work reads it in the words. Work reads those in English
+          only. It can miss one, or label a rule that needs no label, so read each rule yourself before you keep it.
+        </li>
+      </UL>
+
+      <H3>What agents read</H3>
+      <P>
+        Kept rules only, with &quot;{RULE_NOTE}&quot; A chat recorded in Work gets them in its first lines, and again each time
+        Claude Code sums the chat up. When they don&apos;t all fit there, the lines say how many more there are. Any agent on a key
+        reads all of them with whoami, and with each task. When Work can&apos;t read them, the agent is told: &quot;
+        {RULES_UNREAD_AGENT}&quot;
+      </P>
+      <P>
+        Work keeps each rule&apos;s words, which key and chat offered it, and who kept, changed or dropped it and when.
       </P>
     </>
   );

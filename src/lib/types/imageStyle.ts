@@ -93,6 +93,11 @@ export const StoredImageStyleSchema = z.object({
   logoOnSocial: z.boolean().optional().catch(undefined),
   /** Social images carry the post's headline (template styles and type laid over art). */
   headlineOnSocial: z.boolean().optional().catch(undefined),
+  /**
+   * All the brand has saved is a style for a channel, used from an offer (Work task 54), so neither
+   * goes over its painted images, as before it. Save drops this: the two above then say.
+   */
+  bareArt: z.literal(true).optional().catch(undefined),
   siteFonts: SiteFontsSchema.optional().catch(undefined),
   learned: z.record(z.string(), LearnedStyleSchema).optional().catch(undefined),
   updatedAt: z.string().max(40).optional().catch(undefined),

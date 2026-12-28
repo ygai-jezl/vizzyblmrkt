@@ -76,6 +76,7 @@ export function PasteListSheet({
   onClose,
   onAdded,
   onNext,
+  atFirms = false,
   notice = null,
   batchId = null,
   openPublicList = false,
@@ -88,8 +89,10 @@ export function PasteListSheet({
   open: boolean;
   onClose: () => void;
   onAdded?: (firms: string[]) => void;
-  /** After adding firms a tool found: Open Companies, or Paste a list. Without it the last screen has only Done. */
-  onNext?: (next: "companies" | "paste") => void;
+  /** After adding firms a tool found: what its last screen opens. Without it that screen has only Done. */
+  onNext?: (next: ToolNext) => void;
+  /** A person at each firm found is on (RAISE_FOUND_FIRMS_ENABLED): the last screen opens that, not Companies. */
+  atFirms?: boolean;
   /** Said over the list it opens on: firms ticked that the tool no longer gives. */
   notice?: string | null;
   /** A waiting list to open on, by its id (?paste=). */
@@ -336,7 +339,7 @@ export function PasteListSheet({
             <Button onClick={startAgain}>{PASTE_WORDS.pasteAgain}</Button>
           </div>
         ) : phase === "done" && result && view?.tool ? (
-          <ToolDone result={result} source={view.source} onDone={close} onNext={onNext ? (next) => leave(() => onNext(next)) : undefined} />
+          <ToolDone result={result} source={view.source} atFirms={atFirms} onDone={close} onNext={onNext ? (next) => leave(() => onNext(next)) : undefined} />
         ) : phase === "done" && result ? (
           <PasteDone result={result} onDone={close} />
         ) : view?.keep ? (
@@ -472,6 +475,9 @@ export function PastePreview({
   );
 }
 
+/** What the last screen of a tool's list opens: Companies, an empty box to paste into, or a person at each firm. */
+export type ToolNext = "companies" | "paste" | "people";
+
 /**
  * After adding firms a tool found: where they went, and that the board shows people, so a person at
  * each firm comes next. Without it the board would look as if nothing happened. Exported for its test.
@@ -479,15 +485,19 @@ export function PastePreview({
 export function ToolDone({
   result,
   source,
+  atFirms = false,
   onDone,
   onNext,
 }: {
   result: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved" | "keep">;
   source: string;
+  atFirms?: boolean;
   onDone: () => void;
-  onNext?: (next: "companies" | "paste") => void;
+  onNext?: (next: ToolNext) => void;
 }) {
   const n = result.added.companies;
+  // With none added there may be no firm to name anyone at, so Companies is still where they are.
+  const first: ToolNext = atFirms && n ? "people" : "companies";
   const [, ...rest] = addedLines(result);
   return (
     <div className="space-y-3">
@@ -501,8 +511,8 @@ export function ToolDone({
       <div className="flex flex-wrap items-center gap-2">
         {onNext ? (
           <>
-            <Button tone="primary" onClick={() => onNext("companies")}>
-              {FIND_WORDS.openCompanies}
+            <Button tone="primary" onClick={() => onNext(first)}>
+              {first === "people" ? FIND_WORDS.addPeople : FIND_WORDS.openCompanies}
             </Button>
             <Button onClick={() => onNext("paste")}>{FIND_WORDS.pasteAList}</Button>
           </>

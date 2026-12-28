@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHubs } from "./createHub";
-import { CREATE_WORDS } from "./words";
+import { CREATE_WORDS, ISSUES_WORDS } from "./words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const NL = { id: "ws_nl", name: "Acme weekly" };
@@ -38,7 +38,7 @@ describe("createHubs", () => {
   });
 
   it("keeps the house style in its words", () => {
-    const words = [CREATE_WORDS.elsewhere("Acme weekly"), CREATE_WORDS.noNewsletter, CREATE_WORDS.fromSettings, CREATE_WORDS.blogOrEbook, CREATE_WORDS.openThisWeek, CREATE_WORDS.goToContent];
+    const words = [CREATE_WORDS.elsewhere("Acme weekly"), CREATE_WORDS.noNewsletter, CREATE_WORDS.fromSettings, CREATE_WORDS.blogOrEbook, CREATE_WORDS.openThisWeek, CREATE_WORDS.goToContent, ...Object.values(ISSUES_WORDS)];
     for (const w of words) {
       expect(dashesIn(w)).toEqual([]);
       expect(aiTellsIn(w)).toEqual([]);

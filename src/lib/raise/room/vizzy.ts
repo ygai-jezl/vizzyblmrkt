@@ -5,12 +5,19 @@ import { learnedFor } from "@/lib/loops/read";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import type { SectionKey } from "@/lib/raise/docs/types";
-import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import { getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
+import type { Tenant } from "@/lib/types/tenant";
+import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
+import { readRoomPath } from "@/lib/raise/ready/read";
+import { roomPathForVizzy, type RoomPathForVizzy } from "@/lib/raise/ready/words";
 import { withViewerNames } from "./papermark";
 import { ROOM_HREF } from "./paths";
 import { readRoomChecked } from "./store";
+import { readRoomWithStory } from "./story/store";
+import { STORY_PARTS, storyShown, type RoomStory } from "./story/types";
+import { storyNumberView } from "./story/view";
+import { STORY_PART_WORDS } from "./story/words";
 import { ROOM_SUGGEST_STATUSES, openRoomSuggestions, roomItemHref, suggestRoomChange, type SuggestRoomError } from "./suggestions";
 import { ROOM_ITEM_ID, ROOM_LIMITS as L, driveAnsweredAt, roomView, type RoomItemView, type RoomKit, type RoomStatus } from "./types";
 import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, fileCheckLines, fileKind, viewsLines } from "./words";
@@ -24,8 +31,9 @@ import { ROOM_GROUP_WORDS, ROOM_STATUS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS
  * fixed list) and whether it has a link, never the link itself, and never who changed what. With
  * Drive on, an item's picked file gives its name, kind, edit date, when it was checked and the
  * check's warning or information line, from the kept check (Vizzy never calls Drive), never its link
- * or ids. A suggestion is for admins and waits for one to confirm it on the Room tab
- * (./suggestions.ts).
+ * or ids. With RAISE_ROOM_STORY_ENABLED it gives the brand's story too, and whether investors see it,
+ * and with RAISE_ROOM_PATH_ENABLED the steps left before the first private link. A suggestion is for
+ * admins and waits for one to confirm it on the Room tab (./suggestions.ts).
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -43,6 +51,7 @@ export interface RoomVizzyDeps {
   rateLimited?: (subject: string, config: RateLimitConfig) => Promise<boolean>;
   /** Review's count, forgotten after a suggestion is saved (tests pass their own). */
   forget?: (tenantId: string) => void;
+  loadTenant?: (id: string) => Promise<Tenant | null>;
 }
 
 /** Review's sidebar count is cached: a new row should show on the next poll. Never throws. */
@@ -132,6 +141,17 @@ export interface RoomGapForVizzy {
   draftAs: SectionKey | null;
 }
 
+/** The brand's story on the room page (RAISE_ROOM_STORY_ENABLED), as the Room tab labels it. */
+export interface RoomStoryForVizzy {
+  /** Investors see it on their room page now. */
+  shown: boolean;
+  /** It was written for the room's other list (an investor round, or a loan or a grant), so it can't show on this one. */
+  forOtherList?: true;
+  parts: Array<{ part: string; text: string }>;
+  /** What each number is and when it is for, its figure, and where it came from with its day. */
+  numbers: Array<{ name: string; figure: string; from: string }>;
+}
+
 export interface RoomForVizzy {
   kit: string;
   ready: number;
@@ -145,8 +165,24 @@ export interface RoomForVizzy {
   nextGap: { id: string; name: string; hint: string | null } | null;
   /** Whether this person may suggest a change (an admin): a member is told what's missing only. */
   canSuggest: boolean;
+  /** The brand's story above the files, or null when none is written. Left out while the switch is off. */
+  story?: RoomStoryForVizzy | null;
+  /** Get your room ready, as Raise kit's Decks tab says it: null once a private room link exists, or when it can't be read. Left out while the switch is off. */
+  path?: RoomPathForVizzy | null;
   roomHref: string;
   note: string;
+}
+
+/** The story for Vizzy, on investors' pages or not, so it can say what it says and whether anyone sees it yet. */
+export function storyForVizzy(room: { kit: RoomKit; story: RoomStory | null }, brand: string, now: Date): RoomStoryForVizzy | null {
+  const s = room.story;
+  if (!s) return null;
+  return {
+    shown: !!storyShown({ kit: room.kit, story: s }),
+    ...(s.kit !== room.kit ? { forOtherList: true as const } : {}),
+    parts: STORY_PARTS[s.kit].flatMap((k) => (s.parts[k] ? [{ part: STORY_PART_WORDS[k], text: s.parts[k] }] : [])),
+    numbers: s.numbers.map((n) => storyNumberView(n, brand, now, s.language)).map((n) => ({ name: n.words, figure: n.display, from: n.from })),
+  };
 }
 
 /**
@@ -163,7 +199,10 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
   // Named with hidden items too, as the tab does, so anyone gone is swept off those as well.
   const named = people ? await withViewerNames(ctx, { items: [...shown.items, ...shown.hidden] }, deps.db) : null;
   const v = named ? { ...shown, items: named.items.slice(0, shown.items.length), hidden: named.items.slice(shown.items.length) } : shown;
-  const nowMs = (deps.now ?? (() => new Date()))().getTime();
+  const now = (deps.now ?? (() => new Date()))();
+  const nowMs = now.getTime();
+  const story = isRoomStoryEnabled() ? await readStoryForVizzy(ctx, now, deps) : undefined;
+  const path = isRoomPathEnabled() ? await readRoomPath(ctx, { db: deps.db }).catch(() => null) : undefined;
   const byItem = new Map(waiting.map((w) => [w.itemId, w] as const));
   const items: RoomItemForVizzy[] = v.items.map((i) => {
     const w = byItem.get(i.id);
@@ -195,10 +234,20 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
     gaps,
     nextGap: first ? { id: first.id, name: first.name, hint: first.hint } : null,
     canSuggest: ctx.role === "admin",
+    ...(story !== undefined ? { story } : {}),
+    ...(path !== undefined ? { path: path?.state === "path" ? roomPathForVizzy(path.path) : null } : {}),
     roomHref: ROOM_HREF,
     note: ROOM_VIZZY_WORDS.readNote,
   };
   return { status: 200, body };
+}
+
+/** The story as kept, or null when none is written or it can't be read now. The brand's name only when there is one to word. */
+async function readStoryForVizzy(ctx: TenantContext, now: Date, deps: RoomVizzyDeps): Promise<RoomStoryForVizzy | null> {
+  const kept = await readRoomWithStory(ctx, { db: deps.db }).catch(() => null);
+  if (!kept?.room || !kept.story) return null;
+  const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  return storyForVizzy({ kit: kept.room.kit, story: kept.story }, tenant?.tenantName ?? "", now);
 }
 
 function fileForVizzy(f: NonNullable<RoomItemView["file"]>): RoomFileForVizzy {

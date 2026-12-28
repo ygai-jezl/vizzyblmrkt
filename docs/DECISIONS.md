@@ -4,6 +4,48 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0055 · Rules for a team's coding agents: a person keeps each one, and none lifts a limit (2026-12-27)
+
+**Context.** People tell a coding agent how their team works in one chat, and the next chat starts without it. Some of it belongs in the repo's own guide, but much is said by people who never open a repo, and a team with several tools or repos has no one place for it. Work already reaches every coding agent on its keys. Work task 68.
+
+**Decision.**
+- A rule is one line of up to 200 characters, kept for one brand in its region (`work_rules`). A coding agent offers one with `suggest_rule`, and only an admin of the brand or an owner of its organisation keeps, edits or drops it, on Work's Log. No agent reads a rule until then.
+- A dropped rule stays, so the same words are never offered again. A rule's id is worked out from its brand and the words it was offered in, so two agents offering the same one at once make one rule. Offered again after a person changed it, the agent is told the words they kept.
+- A brand keeps 20 at most and 20 wait at most: an agent reads all of them in every chat, and a longer list is one nobody follows or tidies.
+- Agents read the kept ones in a recorded chat's first lines (as many as fit in 1,400 characters, then how many more there are), in `whoami` and in `get_task`. When they can't be read, all three say so. Left out in silence, an agent would take it that there are none.
+- A rule adds to Work's steps and the repo's own guide, and never lifts a limit in either. Work's gates are code: whatever a rule says, the tools can't approve, merge, deploy or turn a switch on, and Agent can build stays a person's tick. Asking before a push is the one step a kept rule can answer for, since that is a person's yes and they gave it; a repo's guide that says to ask still wins.
+- A rule that would let agents act without asking, such as to push or merge, carries a label, and keeping it asks once more with what they would stop asking about. The agent says so when it offers one, and code reads the words too: either puts the label on, and only a person's own edit takes the agent's word off. A yes to something else ("once the plan is approved, push") is not asking. The confirm names what Work's own steps forbid as unchanged, so it never promises a merge. The code leans towards yes, because a label put on by mistake costs one tap and one left off hides what is being allowed. It reads English only, so the help tells people to read each rule themselves.
+- Words are refused, never cleaned: a link, an address, a handle, a phone number, a key or a teammate's name stops the save and says which. So does a character that can't be seen: an agent would read it and the person deciding wouldn't. A person then always decides on the words as they were offered. When the team's names can't be read nothing is saved, since a rule can't be checked without them.
+- Every change carries the rule as the person saw it, so nobody keeps words that changed under them.
+- One switch, `WORK_RULES_ENABLED`, which needs Work keys.
+
+**Why not write them into the repo's guide.** An agent could open a pull request that adds a line to AGENTS.md. That needs a repo, works for one repo at a time and puts the decision in front of whoever merges, who may not be the person whose way of working it is. A rule that belongs in the repo can still go there, and has a state for it (`in_repo`).
+
+**Why no choice of ours is involved yet.** The card shows words an outside agent offered through a person's key, so its section in Review names no line in the learning registry. Finding rules in recorded chats is YouGrow's own choice: it comes behind its own switch, with its line.
+
+**Consequences.** Any key in the brand can put words in front of an admin, 20 a day at most, and each waits until someone answers. Rules are words an agent is asked to follow, not something Work can enforce, so what must never happen stays in the gates.
+
+---
+
+## ADR-0054 · A suggestion from a short list learns by counting what a team picks, with no model (2026-12-25)
+
+**Context.** The loops learn from edits and from votes: a model reads what people did, keeps a version and is checked against a number. Much of what YouGrow suggests needs neither. A fixed rule picks from a short list: the kind of win a task aims for, the style an image starts in, whether a note is offered to the next article, whether a journey email gets AI lines. Since `PICKS_KEPT_ENABLED` (Work task 54) what a team picks there is kept beside what was suggested, and nothing read it back.
+
+**Decision.**
+- A third learner, `picks`. One pure rule (`src/lib/loops/picks/rule.ts`) reads the newest choices each time a suggestion is shown. Its numbers are in `LOOP_RULES`, each with its reason: an option becomes the suggestion once 4 of the last 5 choices agree and it was picked on 3 different days, a note rests once it was taken out of 2 different articles, and a journey email's AI lines are questioned once 8 of the last 10 a person decided were swapped or skipped.
+- The count is said in words where the suggestion shows ("Your team picked it for 4 of the last 5 tasks like this"), so anyone can check it.
+- It changes only what is suggested. A default a person set, a journey's settings and anything already saved change when a person presses a button, never by themselves. A no is kept as a day beside the choices and holds for 30 days (`quietDays`).
+- Only a person's choice counts, and one piece of work counts once, as its last choice.
+- Nothing is stored but the choices, so there is no version, stamp, holdback, check or Go back card. When a team stops picking something the count drops it, which is what those are for.
+- So its line in `LOOPS` is `counted(switch, how)` and not a loop: it says it learns, names its own switch and says in one sentence what is counted. Settings › Loops lists these lines on their own: they keep no version, so no stage past Stamped could count one.
+- A counted line is on only while picks are kept too (`isCountedOn`). With keeping off, a count would stand still and go on suggesting what a team has stopped picking.
+
+**Why not the edits learner.** It would cost a model call a week to find what counting shows, in words nobody can check against the choices, and it needs a check of its own to be trusted. It stays for places where the suggestion is itself written by a model.
+
+**Consequences.** A small team answers a suggestion like these a few times a month, so counts move slowly, and a brand that answers rarely sees today's rule. The numbers are judgement, not measured, and sit in one place. Counts stay in the brand's region and never cross brands. A choice made in a hurry counts as much as a careful one, which is why an option must have been picked on 3 different days. The days are counted over every choice kept (the newest 20), not over the last 5: a team that plans its week in one sitting makes all 5 in an afternoon, and would never teach it anything.
+
+---
+
 ## ADR-0053 · Subscription numbers from ChartMogul: its own API with a Read-only key, and churn and net retention as one figure for the last finished month (2026-12-25)
 
 **Context.** Investors in a company that sells subscriptions ask for ARR, customer churn and net revenue retention. A payments tool such as Stripe gives none of the three, so ARR could only be typed into a deck and the other two had no place at all. ChartMogul counts them. Work task 60.
@@ -64,7 +106,14 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **Why not a stream of records.** `readByUse` reads records for days or for a page, joins them by key and may be asked by a scheduled job. A search has none of those, costs an allowance each time and must only follow a person's click.
 
-**Consequences.** Fund Momentum is the first connector of this kind, with two of its eleven tools named and no code of its own. It gives firms and no people, so a founder still finds the person at each one. What a tool charges for can change, so a new kind of key stops working until someone has looked at it. Ranking firms against a raise, and searching several tools at once, are left for later.
+**A person at each firm (2026-12-25).** An intro goes to a person, so a firm added from a search wasn't on the board, and nothing said so. With `RAISE_FOUND_FIRMS_ENABLED` the board names the firms added this way in the last 30 days that have nobody on it, and an admin adds one person at each with a first name and a LinkedIn page or work email.
+- Which firms wait is worked out on each read, from the firm's `addedBy` and the people linked to it. No list is kept, so there is nothing to clear, and a firm an admin decides against goes by itself.
+- They are added as New person adds someone: by hand, never with consent and never emailed. Their record keeps the tool and the day that found the firm, so the team can tell them where it found them.
+- YouGrow looks nobody up. Look on LinkedIn is a link that opens a search in the admin's own browser, because LinkedIn's terms don't let a program read its pages, and a guessed partner is worse than none.
+- Someone already in People at the firm is offered first, and nothing they have is replaced: only an empty name, company, Stage or Firm is filled in. Someone at another firm, by their company or by the Firm typed on the board, is left as they are, and the answer names it. A company only worked out from their address, which isn't in Companies, gives way.
+- Drafting the intro stays a press on that person's page. Vizzy names the firms that wait and never the people there.
+
+**Consequences.** Fund Momentum is the first connector of this kind, with two of its eleven tools named and no code of its own. It gives firms and no people, so a person still finds who to write to at each one. What a tool charges for can change, so a new kind of key stops working until someone has looked at it. Ranking firms against a raise, and searching several tools at once, are left for later.
 
 ---
 

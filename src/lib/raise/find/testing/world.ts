@@ -1,5 +1,6 @@
 import { connect, type ServiceDeps } from "@/lib/connectors/service";
 import { fakeMcpServer, withMeta } from "@/lib/connectors/testing/mcpServer";
+import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
 import type { RaiseKit } from "@/lib/raise/pipeline/presets";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -63,6 +64,33 @@ export function findSwitches(stub: (name: string, value: string) => void) {
   ])
     stub(k, "true");
   stub("CONNECTORS_VAULT_KEY", Buffer.alloc(32, 7).toString("base64"));
+}
+
+/** The same, with A person at each firm on (RAISE_FOUND_FIRMS_ENABLED and what it needs). */
+export function foundFirmsSwitches(stub: (name: string, value: string) => void) {
+  findSwitches(stub);
+  for (const k of ["RAISE_KIT_ENABLED", "RAISE_REASONS_ENABLED", "RAISE_FOUND_FIRMS_ENABLED"]) stub(k, "true");
+}
+
+/** A made-up firm in Companies, as a tool's card adds one unless `over` says otherwise. Its id. */
+export function seedFirm(db: FakeFirestore, domain: string, name: string | null, over: Record<string, unknown> = {}, tenantId = ADMIN.tenantId): string {
+  const id = deterministicCompanyId(tenantId, domain);
+  const at = "2026-12-24T09:00:00.000Z";
+  db.seed("companies", id, {
+    tenantId,
+    domain,
+    name,
+    enrichmentStatus: "manual",
+    profile: null,
+    source: "import",
+    contactCount: 0,
+    searchTokens: [domain],
+    addedBy: { kind: "member", id: "u_admin", at, via: "tool", source: "Acme Funds on 24 Dec 2026" },
+    createdAt: at,
+    updatedAt: at,
+    ...over,
+  });
+  return id;
 }
 
 /** Set the brand's board up, and connect the made-up tool when `connected`. */

@@ -92,6 +92,16 @@ describe("What we've seen in the article's brief", () => {
       expect(none).not.toContain("Nothing matched");
     });
 
+    it("says so when a note rests because the team took it out of other articles", () => {
+      const OUT = { id: "bn_r4aaaaaaaa", text: "Nobody reads a report with no next step.", reason: "used_up", takenOut: 2, usedIn: 0 };
+      const out = html(controls(brief({ resting: [OUT], questions: OPEN }), { answers, seenRest: true }));
+      expect(out).toContain("Your team took it out of 2 articles · goes in only when you add it");
+      expect(out).not.toContain("Used in 0 articles");
+      expect(out).toContain("The notes that fit this question are resting. Answer a question below, or use one anyway.");
+      expect(out).not.toContain("were used recently");
+      expect(out.match(/Use anyway/g)).toHaveLength(1);
+    });
+
     it("shows none of it with the switch off", () => {
       const out = html(controls(brief({ notes: [NOTE], resting: RESTING, questions: OPEN }), { answers }));
       expect(out).not.toContain("resting");

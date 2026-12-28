@@ -190,6 +190,30 @@ describe("generateNode", () => {
     expect(patch.warnings).not.toContain("unfilled_tokens");
   });
 
+  it("leaves no dangling link in a post written before its hub has an address, and says so", async () => {
+    const hub = node({ id: "hub", type: "hub", body: "hub body" });
+    const write = (type: ContentNode["type"], body: string, strategy?: Partial<ContentPlan["strategy"]>) => {
+      mocked.mockResolvedValue(JSON.stringify({ body }));
+      const n = node({ id: "n", type, channel: "linkedin", brief: "End pointing readers to {{hub_url}}." });
+      return generateNode({ ctx, workspaceId: "ws1", plan: plan([hub, n], strategy), node: n }, noRag);
+    };
+    for (const type of ["spoke", "promo_pre", "promo_post"] as const) {
+      const patch = await write(type, "Most loaves fail at the proof. Review the complete guide at {{hub_url}}.");
+      expect(patch, type).toMatchObject({ body: "Most loaves fail at the proof.", status: "generated", warnings: ["post_link_left_out"] });
+      expect(String(mocked.mock.lastCall![0]), type).toContain("The hub has no web address yet");
+    }
+    // The writer kept to it: a promo still says why it has no link, and a post has nothing to say.
+    expect((await write("promo_post", "Most loaves fail at the proof.")).warnings).toEqual(["post_link_left_out"]);
+    expect((await write("spoke", "Most loaves fail at the proof.")).warnings).toEqual([]);
+    // Nothing left once the blank goes: it wasn't written.
+    expect(await write("promo_pre", "Read it at {{hub_url}}.")).toMatchObject({ body: "", status: "error", warnings: ["generation_failed"] });
+
+    const known = await write("promo_post", "Review the complete guide at {{hub_url}}.", { hubUrl: "https://hub.example/guide" });
+    expect(known).toMatchObject({ body: "Review the complete guide at https://hub.example/guide.", warnings: [] });
+    expect(String(mocked.mock.lastCall![0])).not.toContain("no web address yet");
+    expect((await write("promo_post", "Bake it.", { hubUrl: "https://hub.example/guide" })).warnings).toEqual(["promo_missing_link"]);
+  });
+
   it("caps how long the model thinks about a post, a teaser or a promo, and never a newsletter", async () => {
     mocked.mockResolvedValue(JSON.stringify({ body: "Written." }));
     const hub = node({ id: "hub", type: "hub", body: "hub body" });
@@ -326,6 +350,9 @@ describe("generateNode", () => {
       const prompt = String(mocked.mock.calls.at(-1)?.[0] ?? "");
       expect(prompt).toContain('"Acme weekly"');
       expect(prompt).toContain("Title: Bakers");
+      // The headline is the subject line too, so one word ("Friction") won't do.
+      expect(prompt).toContain('as "# Headline", 4 to 10 words');
+      expect(prompt).toContain("never one word");
       expect(prompt).not.toContain("{{hub_url}}");
       expect(rag).toHaveBeenCalledWith(expect.objectContaining({ queryText: "Bakers sell out" }));
       expect(patch).toMatchObject({ body: "# Bakers sell out by ten\n\nThree bakers told us.", status: "generated", warnings: ["link_left_out"], madeBy: { purpose: "content_hub", promptId: "content.newsletter_opening" } });

@@ -29,7 +29,7 @@ import {
 } from "./agentApi";
 import { loopWeekOf } from "./count";
 import { weekBefore } from "./fold";
-import { LOOP_RULES } from "./registry";
+import { LOOP_RULES, LOOPS } from "./registry";
 import { IMAGE_POOL, ROW_KINDS } from "./stages";
 import { RECORD_OFF_WHY, UNANSWERED } from "./unanswered";
 
@@ -162,6 +162,23 @@ describe("which kinds", () => {
     expect(entry(b, "journeys")).toMatchObject({ statusWords: STATUS_WORDS.stamped.gap, revisit: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect(entry(b, "next_up")).toBeUndefined();
     expect(b.moreKinds).toBe(ROW_KINDS.length - 4);
+  });
+
+  it("says a line that learns by counting does so only while both its switches are on, and else what a gap says", async () => {
+    folded(1, words("lifecycle_lines", { made: 3 }));
+    const line = async () => entry(await ask(), "lifecycle_lines")!;
+    const on = ["LIFECYCLE_PICKS_LEARNING_ENABLED", "PICKS_KEPT_ENABLED"];
+    for (const off of [on, on.slice(0, 1), on.slice(1)]) {
+      vi.unstubAllEnvs();
+      for (const sw of on) vi.stubEnv(sw, off.includes(sw) ? "" : "true");
+      const e = await line();
+      expect(e, off.join()).toMatchObject({ line: "learns", status: "stamped", statusWords: STATUS_WORDS.stamped.gap });
+      expect(e.how).toBe("Can learn for this brand by counting what your team picks, but that learning is switched off in this copy.");
+    }
+    for (const sw of on) vi.stubEnv(sw, "true");
+    const e = await line();
+    expect(e).toMatchObject({ line: "learns", status: "stamped", statusWords: STATUS_WORDS.stamped.counted });
+    expect(e.how).toBe((LOOPS.lifecycle_lines as { how: string }).how);
   });
 
   it("gives the rest by key or label, and all of them on request", async () => {

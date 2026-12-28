@@ -23,7 +23,7 @@ import { LaunchFunnel } from "@/components/admin/invites/LaunchFunnel";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { isFindInvestorsEnabled } from "@/lib/raise/find/flags";
+import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { NOUNS } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
@@ -49,13 +49,16 @@ async function tab<T>(label: string, p: Promise<ListResult<T>>): Promise<ListRes
  * has only the funding kit, while its People fields have a Stage set up for the board. Null with no
  * Stage, and when the field list can't be read (logged: People still loads). With What investors said
  * and keep-all paste on (RAISE_REASONS_ENABLED), also the stages Paste a list can put people at.
+ * `atFirms`: a person at each firm found is on (RAISE_FOUND_FIRMS_ENABLED), which an investor board
+ * has and a funding one never does.
  */
-async function investorsTab(ctx: TenantContext): Promise<{ tab: string; board?: BoardChoice | null } | null> {
+async function investorsTab(ctx: TenantContext): Promise<{ tab: string; board?: BoardChoice | null; atFirms: boolean } | null> {
   try {
     const items = (await readFieldList(ctx, "person")).items;
     const rf = raiseFieldsOf(items);
     const board = isRaiseReasonsEnabled() && isPasteKeepAllActive() ? boardChoiceOf(items) : null;
-    return rf.setUp ? { tab: NOUNS[boardKind(rf.kinds)].tab, ...(board ? { board } : {}) } : null;
+    const kind = boardKind(rf.kinds);
+    return rf.setUp ? { tab: NOUNS[kind].tab, ...(board ? { board } : {}), atFirms: kind === "raising" && isFoundFirmsEnabled() } : null;
   } catch (err) {
     console.error("[crm] investor board fields failed to load", err);
     return null;

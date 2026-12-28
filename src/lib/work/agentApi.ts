@@ -14,7 +14,7 @@ import { dismissalWords, logWords, planLinkWords, quotedLogRow, quotedTaskWords,
 import { decisionOrder, nextWords, versionWords } from "./buildGate";
 import { decisionDraftHref, DRAFT_COPY, logDraftHref, pickLine } from "./draft";
 import { draftWorkDecision, draftWorkLog } from "./drafts";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkRulesEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { isLiveWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL } from "./keys/types";
 import { partsLeftWords, partWords, textPart } from "./parts";
@@ -625,7 +625,7 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
         if (!keysOn) return line;
         // The build gate's next step, where the decisions it needs were read.
         const gate = gates.get(v.task.id);
-        return { ...line, next: gate ? nextWords(gate, { name: nameIn(taskNames), timeZone: tz }) : "Read this task with ref for its next step." };
+        return { ...line, next: gate ? nextWords(gate, { name: nameIn(taskNames), timeZone: tz, rules: isWorkRulesEnabled() }) : "Read this task with ref for its next step." };
       }),
       ...(list.value.tasks.length > shown.length ? { more: true } : {}),
       log,

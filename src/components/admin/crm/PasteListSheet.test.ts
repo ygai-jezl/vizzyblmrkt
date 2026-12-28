@@ -134,6 +134,13 @@ describe("a card a tool made", () => {
     expect(out).not.toContain(PASTE_WORDS.done);
     expect(html(createElement(ToolDone, { result, source: "Fund Finder on 24 Dec 2026", onDone: noop }))).toContain(PASTE_WORDS.done);
   });
+
+  it("opens a person at each firm in place of Companies with that on, but not with no firm added", () => {
+    const done = (companies: number) =>
+      html(createElement(ToolDone, { result: { added: { people: 0, companies }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 }, source: "Fund Finder on 24 Dec 2026", atFirms: true, onDone: noop, onNext: noop }));
+    expect([FIND_WORDS.addPeople, FIND_WORDS.pasteAList, FIND_WORDS.openCompanies].map((w) => done(2).includes(w))).toEqual([true, true, false]);
+    expect([FIND_WORDS.addPeople, FIND_WORDS.openCompanies].map((w) => done(0).includes(w))).toEqual([false, true]);
+  });
 });
 
 describe("PublicListCard", () => {

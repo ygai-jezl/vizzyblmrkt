@@ -2,8 +2,9 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
+import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_PAGE_OLD, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { INTRO_FACTS } from "@/lib/loops/editLoops/facts";
@@ -26,6 +27,8 @@ export default function InvestorIntrosHelp({
   introKeep = isRaiseIntroKeepEnabled(),
   messageHistory = isRaiseMessageHistoryEnabled(),
   introLearning = isIntroLearningOn(),
+  foundFirms = isFoundFirmsEnabled(),
+  staleIntros = isStaleIntrosEnabled(),
 }: HelpBodyProps & { introKeep?: boolean; messageHistory?: boolean; introLearning?: boolean } = {}) {
   // The brand's one look for pages and decks (SITES_LOOKS_ENABLED); read on the server only.
   const brandLook = isSitesLooksEnabled();
@@ -108,7 +111,9 @@ export default function InvestorIntrosHelp({
           Change Route in after that, and the panel says who the draft was written to.
         </li>
         <li>
-          <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list. Ask your lawyer about its wording.
+          <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list
+          {foundFirms ? ", and for anyone you added at a firm a tool found. It says you found them in a list of investors, or while looking for investors" : ""}.
+          Ask your lawyer about its wording.
         </li>
         <li>LinkedIn allows 300 characters in a note with a connection request; the count shows how many you have used.</li>
       </UL>
@@ -164,6 +169,41 @@ export default function InvestorIntrosHelp({
                 doesn&apos;t learn from your changes yet.
               </li>
             )}
+          </UL>
+        </>
+      ) : null}
+
+      {staleIntros ? (
+        <>
+          <H2 id="old-numbers">When your deck&apos;s numbers change</H2>
+          <P>
+            Drafted an intro, then updated the deck? The {INTRO_WORDS.title} panel names each number the draft still says that the deck
+            now shows differently, for example &quot;{INTRO_WORDS.oldNumber("People on the waitlist", "1,100", "1,240")}&quot; Check it
+            before you send: an investor may have both open.
+          </P>
+          <UL>
+            <li>
+              Change the number in the message and the line goes. Or choose <strong>{INTRO_WORDS.redraft}</strong>, which writes a new
+              message in place of yours and uses AI credits, as any draft does.
+            </li>
+            <li>
+              On the Investors board, admins see everyone it applies to: &quot;{INTRO_WORDS.oldNumbersBoard(2)}&quot; and their names. Each
+              name opens the {INTRO_WORDS.title} panel on their page. People in Passed, Money in or Funds in are left out.
+              Anyone whose draft was written from a deck you&apos;ve since deleted is named on a line of their own, as nothing can
+              check those numbers.
+            </li>
+            <li>
+              A draft is checked against the deck it was written from, so update your deck first. If you&apos;ve made a deck
+              for their fund since, it&apos;s checked against that one. A draft written with no deck has nothing to check, and nor
+              does one from before this was turned on.
+            </li>
+            <li>
+              It reads numbers in digits, such as 1,100 or £14.2k, not in words, such as &quot;a thousand&quot;. A length of time,
+              such as 20 minutes, isn&apos;t taken for one of your numbers. A number under 100 counts only beside its own name, as in
+              &quot;8 paying customers&quot;, because &quot;a team of 8&quot; means something else.
+            </li>
+            <li>YouGrow never changes your words by itself, and messages you already sent stay as they were.</li>
+            <li>Ask Vizzy about someone on their page, and it says which numbers in their draft are old.</li>
           </UL>
         </>
       ) : null}
@@ -336,6 +376,13 @@ export default function InvestorIntrosHelp({
           [SAID_MESSAGES.sent_full!, `Every version you send is kept, so a deck has room for so many. On the next investor's page, press ${INTRO_WORDS.makeForFund} under Intro, or ask Vizzy to copy this deck for their fund, and send the copy.`],
           [SAID_MESSAGES.deck_full!, `Make a copy for the next funds the same way, with ${INTRO_WORDS.makeForFund} on an investor's Intro or by asking Vizzy, and change the copy. The versions you already sent stay as they were.`],
           [INTRO_WORDS.outline, "Change the words before you send it, or draft it again later."],
+          ...(staleIntros
+            ? ([
+                [INTRO_WORDS.numbersUnchecked, `Reload the page. If it still says so, the deck was probably deleted: compare the numbers with the deck you plan to send, or choose ${INTRO_WORDS.redraft} with that deck picked.`],
+                [INTRO_WORDS.boardUnchecked, "Reload the board. Each person's own page checks their draft too."],
+                [INTRO_WORDS.goneBoard(2), `Open each one, then compare the numbers with the deck you plan to send, or choose ${INTRO_WORDS.redraft} with that deck picked.`],
+              ] as [string, string][])
+            : []),
           [PASTE_MESSAGES.board_stage_gone, "Pick a stage your board still uses, or choose Not on the board, and read the list again."],
           ...(introKeep && introLearning
             ? ([

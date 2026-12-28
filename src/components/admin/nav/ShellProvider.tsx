@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { usePathname, useRouter } from "next/navigation";
 import { isInsightsHubEnabled, isNavV2Phase3Enabled, isNavV2Phase4Enabled } from "@/lib/nav/flags";
 import { breadcrumbsFor, type CrumbNames } from "@/lib/nav/model";
+import type { LearningHelpProps } from "@/lib/help/pages";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
 import { shellChatContext, vizzyPageLabel } from "@/lib/nav/vizzy";
 import { useDashboardChat, type CanvasCardData, type UseDashboardChatReturn } from "../chat/useDashboardChat";
@@ -67,6 +68,10 @@ interface Shell {
   roomDrive: boolean;
   /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server), for the How to drawer. */
   roomViews: boolean;
+  /** Your story on the investor's room page (isRoomStoryEnabled(), from the server), for the How to drawer. */
+  roomStory: boolean;
+  /** Get your room ready on Raise kit (isRoomPathEnabled(), from the server), for the How to drawer. */
+  roomPath: boolean;
   /** A person's page names the Papermark items they opened (room links and names from connected tools on too, from the server), for the How to drawer. */
   roomViewsPerson: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled(), from the server), for the How to drawer. */
@@ -77,6 +82,10 @@ interface Shell {
   knowledgeDrive: boolean;
   /** Admins find investors through a connected tool (isConnectorInvestorsEnabled(), from the server), for the How to drawer. */
   findInvestors: boolean;
+  /** The board adds a person at each firm found that way (isFoundFirmsEnabled(), from the server), for the How to drawer. */
+  foundFirms: boolean;
+  /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled(), from the server), for the How to drawer. */
+  staleIntros: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server), for the How to drawer. */
   applicationsVizzy: boolean;
   /** Vizzy writes idea pages (isVizzySitesEnabled(), from the server), for the How to drawer and an open page editor. */
@@ -136,6 +145,8 @@ interface Shell {
   workSignals: boolean;
   /** Work learns how each repo ships (isWorkShipPathEnabled(), from the server), for the How to drawer. */
   workShipPath: boolean;
+  /** A brand keeps rules for its coding agents (isWorkRulesEnabled(), from the server), for the How to drawer. */
+  workRules: boolean;
   /** A key can open Sites too (isSitesMcpEnabled(), from the server), for the How to drawer. */
   sitesKeys: boolean;
   /** Build in your editor sets up Claude Code, Grok Build and VS Code too (isSitesMoreEditorsEnabled(), from the server), for the How to drawer. */
@@ -197,6 +208,8 @@ interface Shell {
   stampInputs: boolean;
   /** The weekly retro writes into one organisation's Work for the people who run the copy (isLoopsRetroOn(), from the server), for the How to drawer. */
   loopsRetro: boolean;
+  /** What this copy learns and keeps (learningHelpProps(), from the server), for the How to drawer. */
+  learning: LearningHelpProps;
   /**
    * Hear about each draft Vizzy saves in this chat (returns the unsubscribe), so a page whose
    * data isn't the server's render (the journey editor, a person's page, a deck) can reload it.
@@ -206,6 +219,9 @@ interface Shell {
 }
 
 const ShellContext = createContext<Shell | null>(null);
+
+/** Nothing is learned or kept, until the server says so. */
+const NO_LEARNING: LearningHelpProps = {};
 
 /** The nav v2 phase 2 shell, or null outside it (the chat then runs on its own). */
 export function useShell(): Shell | null {
@@ -259,11 +275,15 @@ export function ShellProvider({
   vizzySizes = false,
   roomDrive = false,
   roomViews = false,
+  roomStory = false,
+  roomPath = false,
   roomViewsPerson = false,
   raiseCapTable = false,
   applicationsCapTable = false,
   knowledgeDrive = false,
   findInvestors = false,
+  foundFirms = false,
+  staleIntros = false,
   applicationsVizzy = false,
   views = false,
   catalogHistory = false,
@@ -287,6 +307,7 @@ export function ShellProvider({
   workDelivery = false,
   workSignals = false,
   workShipPath = false,
+  workRules = false,
   sitesKeys = false,
   moreEditors = false,
   mcpSignIn = false,
@@ -318,6 +339,7 @@ export function ShellProvider({
   vizzyTrace = false,
   stampInputs = false,
   loopsRetro = false,
+  learning = NO_LEARNING,
   children,
 }: {
   names: CrumbNames;
@@ -378,6 +400,10 @@ export function ShellProvider({
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server): the data room's and Send the room's help say so. */
   roomViews?: boolean;
+  /** Your story on the investor's room page (isRoomStoryEnabled(), from the server): the data room's, Send the room's and Ask the room's help say so. */
+  roomStory?: boolean;
+  /** Get your room ready on Raise kit (isRoomPathEnabled(), from the server): Raise kit's help says so. */
+  roomPath?: boolean;
   /** A person's page names the Papermark items they opened (isRaiseRoomLinksEnabled() and isRoomViewsPeopleEnabled(), from the server): the data room's help says so. */
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled(), from the server): the data room's and application drafts' help say so. */
@@ -388,6 +414,10 @@ export function ShellProvider({
   knowledgeDrive?: boolean;
   /** Admins find investors through a connected tool (isConnectorInvestorsEnabled(), from the server): Connected data's help lists the tools that do it. */
   findInvestors?: boolean;
+  /** The board adds a person at each firm found that way (isFoundFirmsEnabled(), from the server): Investors and funding's help says how. */
+  foundFirms?: boolean;
+  /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled(), from the server): Investor intros' help says so. */
+  staleIntros?: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server): the applications help says so. */
   applicationsVizzy?: boolean;
   /** Views on People are on (isViewsEnabled(), from the server): the How to drawer shows their help. */
@@ -432,6 +462,7 @@ export function ShellProvider({
   workDelivery?: boolean;
   workSignals?: boolean;
   workShipPath?: boolean;
+  workRules?: boolean;
   /** A key can open Sites too (isSitesMcpEnabled(), from the server): the How to drawer says so. */
   sitesKeys?: boolean;
   /** Build in your editor sets up Claude Code, Grok Build and VS Code too (isSitesMoreEditorsEnabled(), from the server): the How to drawer says so. */
@@ -493,6 +524,8 @@ export function ShellProvider({
   stampInputs?: boolean;
   /** The weekly retro writes into one organisation's Work for the people who run the copy (isLoopsRetroOn(), from the server): the How to drawer says so. */
   loopsRetro?: boolean;
+  /** What this copy learns and keeps (learningHelpProps(), from the server): the How to drawer says so. */
+  learning?: LearningHelpProps;
   children: ReactNode;
 }) {
   const pathname = usePathname() ?? "/admin";
@@ -586,11 +619,15 @@ export function ShellProvider({
       roomVizzy,
       roomDrive,
       roomViews,
+      roomStory,
+      roomPath,
       roomViewsPerson,
       raiseCapTable,
       applicationsCapTable,
       knowledgeDrive,
       findInvestors,
+      foundFirms,
+      staleIntros,
       applicationsVizzy,
       vizzySites,
       sitesFullEditor,
@@ -619,6 +656,7 @@ export function ShellProvider({
       workDelivery,
       workSignals,
       workShipPath,
+      workRules,
       sitesKeys,
       moreEditors,
       mcpSignIn,
@@ -650,10 +688,11 @@ export function ShellProvider({
       vizzyTrace,
       stampInputs,
       loopsRetro,
+      learning,
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, workSignals, workShipPath, sitesKeys, moreEditors, mcpSignIn, sitesHosting, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomPath, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, staleIntros, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, workSignals, workShipPath, workRules, sitesKeys, moreEditors, mcpSignIn, sitesHosting, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

@@ -50,12 +50,40 @@ export interface HelpPage {
   onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in";
 }
 
+/** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
+export interface LearningHelpProps {
+  /** Vizzy learns from the investor intros a team changes (isIntroLearningOn()). */
+  introLearning?: boolean;
+  /** Vizzy learns from the article drafts a team changes (isArticleLearningOn()). */
+  articleLearning?: boolean;
+  /** Vizzy learns from the What's new lines a team changes (isWhatsNewLearningOn()). */
+  whatsNewLearning?: boolean;
+  /** Vizzy learns from the Work drafts a team changes (isWorkDraftLearningOn()). */
+  workLearning?: boolean;
+  /** Vizzy learns from the angles a team turns down or changes (isAngleLearningOn()). */
+  angleLearning?: boolean;
+  /** Vizzy learns from the pull requests a team ticks (isWhatsNewPicksLearningOn()). */
+  whatsNewPicksLearning?: boolean;
+  /** Work suggests the kind of win a team keeps setting (isWorkKindLearningOn()). */
+  kindLearning?: boolean;
+  /** Image style offers the style a team keeps picking for a channel (isImagePicksLearningOn()). */
+  imagePicks?: boolean;
+  /** A note a team takes out of 2 articles rests (isNotesRemovedRestOn()). */
+  notesRemovedRest?: boolean;
+  /** Review lists the journey emails whose AI lines a team keeps turning down (isLinesTurnedDownOn()). */
+  linesTurnedDown?: boolean;
+  /** AI drafts are kept beside the version a team used (isAiDraftsKeptEnabled()). */
+  draftsKept?: boolean;
+  /** Suggestions are kept beside what a team chose (isPicksKeptEnabled()). */
+  picksKept?: boolean;
+}
+
 /**
  * What a help page's body is told when it renders. Each body works it out itself on the server
  * (the /help routes, their Markdown copies, llms-full.txt); the in-app How to drawer renders on the
  * client, where server switches read off, so it passes what the admin shell was given.
  */
-export interface HelpBodyProps {
+export interface HelpBodyProps extends LearningHelpProps {
   /** The Audience area is called People (isPeopleNameEnabled()). */
   people?: boolean;
   /** Fields on people and companies are on (isFieldsEnabled()). */
@@ -86,6 +114,10 @@ export interface HelpBodyProps {
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links, on each item, a person's page and for Vizzy (isRoomViewsEnabled()). */
   roomViews?: boolean;
+  /** The brand's own story above the files on every investor's room page (isRoomStoryEnabled()). */
+  roomStory?: boolean;
+  /** Get your room ready on Raise kit, up to the first private room link (isRoomPathEnabled()). */
+  roomPath?: boolean;
   /** A person's page names the Papermark items they opened: room links and names from connected tools on too (isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()). */
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled()): its lines under the data room's items and its figures in application answers. */
@@ -94,6 +126,10 @@ export interface HelpBodyProps {
   applicationsCapTable?: boolean;
   /** Admins find investors through a connected tool (isConnectorInvestorsEnabled()): Connected data lists the tools that do it only then, and Investors and funding says how with Paste a list on too. */
   findInvestors?: boolean;
+  /** The investor board adds a person at each firm found through a tool (isFoundFirmsEnabled()): Investors and funding says how. */
+  foundFirms?: boolean;
+  /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled()): Investor intros and Investors and funding say where. */
+  staleIntros?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
@@ -162,6 +198,8 @@ export interface HelpBodyProps {
   workSignals?: boolean;
   /** Work learns how each repo ships and shows it on the Log (isWorkShipPathEnabled(), a server switch, from the shell too). */
   workShipPath?: boolean;
+  /** Rules a brand keeps for its coding agents, on Work's Log (isWorkRulesEnabled(), a server switch, from the shell too). */
+  workRules?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */

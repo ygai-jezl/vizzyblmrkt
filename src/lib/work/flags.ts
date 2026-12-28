@@ -1,4 +1,5 @@
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isCountedOn } from "@/lib/loops/picks/flags";
 import { LOOP_SWITCHES } from "@/lib/loops/switches";
 
 /**
@@ -31,6 +32,15 @@ export function isWorkVizzyEnabled(): boolean {
  */
 export function isWorkDraftLearningOn(): boolean {
   return isWorkVizzyEnabled() && isLoopsEnabled() && LOOP_SWITCHES.WORK_DRAFT_LEARNING_ENABLED();
+}
+
+/**
+ * Kind of win learning (WORK_KIND_LEARNING_ENABLED, Work task 54): where Work's rule suggests a kind
+ * of win and the team keeps setting another for tasks like it, that one is suggested, with the count
+ * beside it. Counted from the choices picks keep, with no model. Off: the rule suggests as before.
+ */
+export function isWorkKindLearningOn(): boolean {
+  return isWorkEnabled() && isCountedOn("WORK_KIND_LEARNING_ENABLED");
 }
 
 /**
@@ -149,4 +159,16 @@ export function isWorkSignalsEnabled(): boolean {
  */
 export function isWorkShipPathEnabled(): boolean {
   return isWorkEnabled() && process.env.WORK_SHIP_PATH_ENABLED === "true";
+}
+
+/**
+ * Rules for your coding agents (Work task 68, piece 2 of learning from coding sessions): one list
+ * per brand on Work's Log. A coding agent offers a rule with suggest_rule, an admin or owner keeps,
+ * edits or drops it, and only the kept ones reach agents, in a recorded chat's first lines, whoami
+ * and get_task. Needs WORK_KEYS_ENABLED, since only agents on a Work key read them. Server only. No
+ * model call. Off: no card, no Review line, no tool, and every line an agent reads is word for word
+ * as before; rules already kept stay stored and are read again when it is turned back on.
+ */
+export function isWorkRulesEnabled(): boolean {
+  return isWorkKeysEnabled() && process.env.WORK_RULES_ENABLED === "true";
 }

@@ -8,10 +8,12 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { lastClosedWeek, weekBefore } from "./fold";
 import { kindView, orgsView, roundTwo, showsThings, type KindView, type OrgsView } from "./fleetView";
 import { listOf, lookName } from "./learnedWords";
+import { isCountedOn } from "./picks/flags";
 import { BY_LEARNER, decisionKind, LOOP_RULES, LOOPS, type Decision, type DecisionKind, type LoopKind } from "./registry";
 import { keyWords, kindLabel, reasonWords, unstampedWords } from "./reasonWords";
 import { voteReasonLabel } from "./reasons";
 import { HOLDBACK_ARMS, IMAGE_POOL, LOGGED_OWN_KINDS, ROW_KINDS, rowKindOf, rowLine, STAGES, STUCK_STEPS, type Stage, type StuckStep } from "./stages";
+import type { LoopSwitch } from "./switches";
 import { monthsUntilHoldbackReads } from "./verdict";
 import { shortDay } from "./verdictWords";
 
@@ -66,6 +68,9 @@ export const LOOPS_COPY = {
   industriesHead: ["Industry", "Organisations"],
   differsNone:
     "Where an industry differs: nothing yet. Industries are recorded from the onboarding follow up; an industry shows when it and the rest each have 10 organisations.",
+  countingTitle: "Learning by counting",
+  /** Beside a line that learns by counting while its switch is off. */
+  countingOff: "Switched off",
   notLearningTitle: "Not learning",
   notLearningLink: "What each line means and why",
   groupOpen: "Open to see each line's stages",
@@ -126,7 +131,7 @@ export interface StampRow {
   /** Null below the floor. */
   cells: { orgs: string; made: string; pct: string; not: string; lost: string } | null;
 }
-export interface NotLearningGroup {
+export interface LineGroupRow {
   label: string;
   note: string;
   over: string;
@@ -147,7 +152,9 @@ export interface LoopsData {
   holdback: string[];
   industries: Array<{ k: string; v: string; faint: boolean }>;
   differs: string[];
-  notLearning: NotLearningGroup[];
+  /** The lines that learn by counting what a team picks: never under Not learning. */
+  counting: LineGroupRow;
+  notLearning: LineGroupRow[];
   docsUrl: string;
   cleanup: string;
 }
@@ -242,6 +249,7 @@ export async function loopsSection(input: { week?: string | null; now: Date; db?
     data: loopsData(read[at]!, {
       meterOn: isUsageMeterEnabled(),
       imagesCounted: isImageStyleVersionsOn(),
+      countedOn: isCountedOn,
       today: input.now,
       docsUrl: `${sourceRepoUrl()}/blob/main/docs/ONTOLOGY.md#learning`,
     }),
@@ -348,12 +356,16 @@ function stageRows(ov: OrgsView, views: ReadonlyMap<string, KindView>): StageKin
   });
 }
 
+/** What a group of lines says. The counted ones learn, and stand on their own: they keep no version, so no stage past Stamped could count one (ADR-0054). */
+type LineGroup = Exclude<DecisionKind, "learns"> | "counted";
+
 /** Every line that isn't a pool or a logged own line, grouped by what it says, gaps by revisit date. */
-function lineGroups(): Array<{ decision: Exclude<DecisionKind, "learns">; kinds: LoopKind[] }> {
+function lineGroups(): Array<{ decision: LineGroup; kinds: LoopKind[] }> {
   const all = Object.entries(LOOPS) as Array<[LoopKind, Decision]>;
   const of = (k: DecisionKind) => all.filter(([kind, d]) => decisionKind(d) === k && !(LOGGED_OWN_KINDS as readonly string[]).includes(kind));
   const gaps = of("gap").sort((a, b) => ("gap" in a[1] ? a[1].revisit : "").localeCompare("gap" in b[1] ? b[1].revisit : "") || a[0].localeCompare(b[0]));
   return [
+    { decision: "counted", kinds: all.filter(([, d]) => "counted" in d).map(([k]) => k) },
     { decision: "own", kinds: of("own").map(([k]) => k) },
     { decision: "gap", kinds: gaps.map(([k]) => k) },
     { decision: "none", kinds: of("none").map(([k]) => k) },
@@ -361,9 +373,9 @@ function lineGroups(): Array<{ decision: Exclude<DecisionKind, "learns">; kinds:
   ];
 }
 
-const GROUP_NAME: Record<Exclude<DecisionKind, "learns">, string> = { own: "Own", gap: "Gap", none: "None", fleet: "Fleet only" };
-const GROUP_SPAN: Record<Exclude<DecisionKind, "learns">, string> = { own: "Learns its own way", gap: "Should learn, not yet", none: "Never learns", fleet: "Counted only" };
-const groupLabel = (d: Exclude<DecisionKind, "learns">, n: number) => `${GROUP_NAME[d]}, ${d === "own" && TOP_ROWS.some((r) => r !== IMAGE_POOL) ? `${n} more` : n} ${n === 1 ? "line" : "lines"}`;
+const GROUP_NAME: Record<LineGroup, string> = { counted: "By counting", own: "Own", gap: "Gap", none: "None", fleet: "Fleet only" };
+const GROUP_SPAN: Record<LineGroup, string> = { counted: "Learns by counting picks", own: "Learns its own way", gap: "Should learn, not yet", none: "Never learns", fleet: "Counted only" };
+const groupLabel = (d: LineGroup, n: number) => `${GROUP_NAME[d]}, ${d === "own" && TOP_ROWS.some((r) => r !== IMAGE_POOL) ? `${n} more` : n} ${n === 1 ? "line" : "lines"}`;
 
 function stageGroups(ov: OrgsView, views: ReadonlyMap<string, KindView>): StageGroup[] {
   return lineGroups().map(({ decision, kinds }) => ({
@@ -381,26 +393,27 @@ function stageGroups(ov: OrgsView, views: ReadonlyMap<string, KindView>): StageG
   }));
 }
 
-function notLearning(today: Date): NotLearningGroup[] {
+/** A group of lines, each with why it learns, or doesn't. */
+function lineGroupRow({ decision, kinds }: { decision: LineGroup; kinds: LoopKind[] }, today: Date, countedOn: (sw: LoopSwitch) => boolean): LineGroupRow {
   const day = today.toISOString().slice(0, 10);
   const above = TOP_ROWS.filter((r) => r !== IMAGE_POOL).map(kindLabel);
-  const NOTES: Record<Exclude<DecisionKind, "learns">, string> = {
+  const NOTES: Record<LineGroup, string> = {
+    counted: "Learn by counting what a team picks from a short list, with no model and no version to check.",
     own: `Learn in their own way, such as the brand map's dismissed names.${above.length ? ` ${listOf(above)} ${above.length === 1 ? "is" : "are"} above.` : ""}`,
     gap: "Should learn, not yet: each with its reason and a date to look again.",
     none: "Never learn, each with why: a fact, a person's own choice, or a learner itself.",
     fleet: "Counted across brands and improved only by a pull request.",
   };
-  return lineGroups().map(({ decision, kinds }) => {
-    const lines = kinds.map((kind) => {
-      const d = LOOPS[kind] as Decision;
-      const why = "own" in d ? d.why : "gap" in d ? d.gap : "none" in d ? d.none : "fleet" in d ? d.fleet : "";
-      const revisit = "gap" in d ? d.revisit : null;
-      const over = revisit !== null && revisit < day;
-      return { label: kindLabel(kind), why, when: revisit ? `${over ? "Overdue, " : ""}${longDay(revisit)}` : "", over };
-    });
-    const overdue = lines.filter((l) => l.over).length;
-    return { label: groupLabel(decision, kinds.length), note: NOTES[decision], over: overdue ? `${overdue} overdue` : "", open: decision === "gap" && lines.length > 0, lines };
+  const lines = kinds.map((kind) => {
+    const d = LOOPS[kind] as Decision;
+    const why = "counted" in d ? d.how : "own" in d ? d.why : "gap" in d ? d.gap : "none" in d ? d.none : "fleet" in d ? d.fleet : "";
+    const revisit = "gap" in d ? d.revisit : null;
+    const over = revisit !== null && revisit < day;
+    const off = "counted" in d && !countedOn(d.counted.switch);
+    return { label: kindLabel(kind), why, when: off ? LOOPS_COPY.countingOff : revisit ? `${over ? "Overdue, " : ""}${longDay(revisit)}` : "", over };
   });
+  const overdue = lines.filter((l) => l.over).length;
+  return { label: groupLabel(decision, kinds.length), note: NOTES[decision], over: overdue ? `${overdue} overdue` : "", open: decision === "gap" && lines.length > 0, lines };
 }
 
 /** Where brands get stuck: a line for each plan stuck whole (amber), then one for the rest of each kind. */
@@ -718,14 +731,16 @@ function coverageRows(ov: OrgsView, meterOn: boolean): { rows: LoopsData["covera
 
 /**
  * The section's numbers and words for one closed week. `imagesCounted`: image style versions are
- * on, so the image pool is counted at all (on unless said). Pure.
+ * on, so the image pool is counted at all (on unless said). `countedOn`: whether a line that learns
+ * by counting is switched on in this copy (on unless said). Pure.
  */
-export function loopsData(week: LoopsWeekRows, opts: { meterOn: boolean; today: Date; docsUrl: string; imagesCounted?: boolean }): LoopsData {
+export function loopsData(week: LoopsWeekRows, opts: { meterOn: boolean; today: Date; docsUrl: string; imagesCounted?: boolean; countedOn?: (sw: LoopSwitch) => boolean }): LoopsData {
   const ov = orgsView(week.orgs);
   const views = new Map(ROW_KINDS.map((r) => [r, kindView(week.rows.get(r))]));
   // Organisations by refusal reason from the copy's own row: each once, however many kinds refused it.
   const reasons = ov.refused;
   const cov = coverageRows(ov, opts.meterOn);
+  const lines = (counting: boolean) => lineGroups().filter((g) => (g.decision === "counted") === counting).map((g) => lineGroupRow(g, opts.today, opts.countedOn ?? (() => true)));
   return {
     behind: cov.behind,
     coverage: cov.rows,
@@ -743,7 +758,8 @@ export function loopsData(week: LoopsWeekRows, opts: { meterOn: boolean; today: 
     holdback: holdbackLines(views, opts.imagesCounted ?? true),
     industries: industryRows(ov),
     differs: differLines(ov, views),
-    notLearning: notLearning(opts.today),
+    counting: lines(true)[0]!,
+    notLearning: lines(false),
     docsUrl: opts.docsUrl,
     cleanup:
       ov.oldCopy > 0

@@ -11,16 +11,20 @@ import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { FIELD_PRESETS, FUNDING_STAGES, RAISING_STAGES } from "@/lib/raise/pipeline/presets";
 import { BOARD_WORDS, NOUNS, PASS_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
-import { FIND_MESSAGES, FIND_WORDS, NEXT_LINE, showingLine, suggestLine } from "@/lib/raise/find/words";
+import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
+import { atFirmFound, elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, foundSource, NEXT_LINE, nobodyLine, placedLine, showingLine, startLine, suggestLine, worksThere } from "@/lib/raise/find/words";
 import { RAISE_AREAS, RAISE_REASONS } from "@/lib/raise/reasons";
+import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { INTRO_WORDS } from "@/lib/raise/said/words";
 
 /**
  * /help/investors-and-funding (RAISE_PIPELINE_ENABLED): Set up for raising or funding in Settings ›
  * Data model, the board on People, why each one passed, and Vizzy's counts. Follow-ups in Review
  * show while RAISE_FOLLOWUPS_ENABLED is on too (`raiseFollowUps`; the How to drawer passes the
- * shell's answer), Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`), and Find
- * investors while finding them through a connected tool is on too (`findInvestors`). Every word it
- * quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
+ * shell's answer), Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`), Find
+ * investors while finding them through a connected tool is on too (`findInvestors`), and A person at
+ * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). Whose intro says an old number shows
+ * while RAISE_STALE_INTROS_ENABLED is on (`staleIntros`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
  * and src/lib/raise/find/words.ts for finding), and the reason table comes from src/lib/raise/reasons.ts, so neither
  * can drift. Client safe: the drawer loads it in the browser, so it imports no server code
  * (help.test.ts checks the 14 day expiry and the board's address against the server's).
@@ -36,9 +40,10 @@ const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0,
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), staleIntros = isStaleIntrosEnabled() }: HelpBodyProps = {}) {
   // The firms picked become a Paste a list card, so finding them needs that on too.
   const find = findInvestors && paste;
+  const atFirms = find && foundFirms;
   return (
     <article>
       <H1>Investors and funding</H1>
@@ -147,6 +152,13 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         Admins drag a card onto another column, or pick a stage from the card&apos;s <strong>{BOARD_WORDS.moveTo}</strong> menu, which works
         with a keyboard and on a phone. It changes their Stage, just as changing it on their page does. Members read the board only.
       </P>
+      {staleIntros ? (
+        <P>
+          When a deck&apos;s numbers change, admins see who has an intro draft that still says an old one: &quot;{INTRO_WORDS.oldNumbersBoard(2)}&quot;
+          and their names. Each name opens the Intro panel on their page, which says which number (
+          <Open href="/help/investor-intros#old-numbers">When your deck&apos;s numbers change</Open>).
+        </P>
+      ) : null}
       {paste ? (
         <P>
           Admins add people and firms from a sheet with <strong>{PASTE_WORDS.button}</strong>, beside {BOARD_WORDS.howItWorks} (
@@ -220,10 +232,72 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             </li>
             <li>
               The firms go to Companies, not onto the board. The last screen says so: &quot;{NEXT_LINE}&quot;
+              {atFirms ? (
+                <>
+                  {" "}
+                  Its <strong>{FIND_WORDS.addPeople}</strong> button is the quick way, as below.
+                </>
+              ) : null}
             </li>
+            {atFirms ? (
+              <li>
+                You can start a search from <Open href="/admin/account/connections/connected">Settings › Connections › Connected</Open>{" "}
+                too: a tool that finds investors has <strong>{FIND_WORDS.button}</strong> on its card.
+              </li>
+            ) : null}
             <li>
               A plant shop raising to open a second site might search for pre-seed funds in food and drink in its own country, then widen
               the place when few match.
+            </li>
+          </UL>
+        </>
+      ) : null}
+
+      {atFirms ? (
+        <>
+          <H2 id="a-person-at-each-firm">{FIND_WORDS.atEach}</H2>
+          <P>
+            The board shows people, so a firm you added from a search appears there once someone at it does. Until then the board tells
+            admins how many are waiting, such as &quot;{nobodyLine(3)}&quot;
+          </P>
+          <Steps>
+            <li>
+              Press <strong>{FIND_WORDS.addPeople}</strong> on that line, or on the last screen after you add firms.
+            </li>
+            <li>
+              Find who to write to. <strong>{FIND_WORDS.profile}</strong> opens the firm&apos;s page in the tool that found it, where it has
+              one. <strong>{FIND_WORDS.lookOnLinkedIn}</strong> opens a LinkedIn search for the firm&apos;s people in a new tab. YouGrow
+              doesn&apos;t look anyone up.
+            </li>
+            <li>
+              Type their {FIND_WORDS.firstName.toLowerCase()} and their {FIND_WORDS.reach}, then press <strong>{FIND_WORDS.addToBoard}</strong>.
+              Their last name can wait.
+            </li>
+            <li>
+              Press <strong>{FIND_WORDS.draftIntro}</strong> to go to the {INTRO_WORDS.title} panel on their page, as{" "}
+              <Open href="/help/investor-intros">Investor intros</Open> explains.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              They join your board&apos;s first stage with their firm filled in: &quot;{startLine(RAISING_STAGES[0]!.label)}&quot;
+            </li>
+            <li>
+              When someone in People works there already, they come first: &quot;{worksThere("Jo Example")}&quot; Press{" "}
+              <strong>{FIND_WORDS.putOnBoard}</strong>, or <strong>{FIND_WORDS.someoneElse}</strong> for a new person.
+            </li>
+            <li>
+              Someone in People already isn&apos;t added twice when you type the email address or LinkedIn page they have there:
+              &quot;{placedLine("placed", "Jo Example", RAISING_STAGES[0]!.label)}&quot; Only an empty name, firm or Stage is filled in, so nobody
+              moves back a stage.
+            </li>
+            <li>
+              Their page says who added them, and where you found the firm, such as &quot;Added by hand by Sam Example on Fri 25
+              Dec{atFirmFound(foundSource("Fund Finder", "2026-12-24"))}.&quot;
+            </li>
+            <li>
+              A firm stops waiting once someone there has a Stage, or someone on the board has its name as their Firm. It also stops{" "}
+              {FOUND_DAYS} days after you added it, so one you decide against goes by itself. It stays in Companies.
             </li>
           </UL>
         </>
@@ -300,6 +374,13 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           Denmark&quot;. Vizzy searches with it, lists what it found, and puts the firms you name on one card for you to add. It never adds
           one itself. An admin first allows Vizzy to read that connection in{" "}
           <Open href="/admin/account/connections/connected">Settings › Connections › Connected</Open>.
+          {atFirms ? (
+            <>
+              {" "}
+              Ask &quot;Which firms still need a person?&quot; and Vizzy names those with nobody on the board. That needs no tool, so it
+              uses none of your plan&apos;s reads. An admin adds each person on the board.
+            </>
+          ) : null}
         </P>
       ) : null}
 
@@ -326,6 +407,16 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
                 [FIND_MESSAGES.firms_gone, "The tool's list changed between your two searches."],
                 [FIND_MESSAGES.all_here, "Nothing to add: look for them in Companies."],
                 [FIND_MESSAGES.rate_limited, "Each search counts, and so does each Review."],
+              ] as Array<[string, string]>)
+            : []),
+          ...(atFirms
+            ? ([
+                [FIND_MESSAGES.bad_reach, "Open their own page on LinkedIn and copy its address, or use their work email."],
+                [FIND_MESSAGES.company_page, "Find someone who works there first, then paste their page."],
+                [elsewhereLine("Jo Example", "Teal Ventures", "Stage"), "Someone in People keeps the company or Firm they have. If Jo has moved, set their Stage and Firm on their page."],
+                [FIND_MESSAGES.not_in_everyone, "They're still in People, and search finds them. The board shows them again if they come back."],
+                [FIND_MESSAGES.not_placed, "Only their stage wasn't saved. One more press finishes it."],
+                [FIND_MESSAGES.firms_not_loaded, `Nothing is lost: the firms are in Companies. Press ${FIND_WORDS.tryAgain}, next to the message.`],
               ] as Array<[string, string]>)
             : []),
           ...(raiseFollowUps ? ([[REVIEW_WORDS.errors.stale, "Someone decided it, or changed them, meanwhile. Open their page to check."]] as Array<[string, string]>) : []),

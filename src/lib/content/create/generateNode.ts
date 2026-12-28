@@ -61,6 +61,8 @@ import { articlePromptBlock } from "@/lib/loops/editLoops/articleText";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writingLanguage";
 import { withoutBlankLinks } from "@/lib/newsletter/blankLinks";
+import type { PostGap } from "./postGapWords";
+import { tokenRule, withoutBlanks } from "./postGaps";
 import type { IssueGap } from "@/lib/newsletter/gaps";
 
 /**
@@ -225,15 +227,16 @@ export function fenceProof(assets: string[]): string {
 }
 
 /** Light, deterministic critic — channel fit + leftover tokens. */
-function nodeWarnings(node: ContentNode, body: string, applied: Record<string, string>): string[] {
+function nodeWarnings(node: ContentNode, body: string, applied: Record<string, string>, hasAddress: boolean): string[] {
   const w: string[] = [];
   if (!body) return ["generation_failed"];
   const leftover = unfilledTokens(body, applied);
   if (leftover.length) w.push("unfilled_tokens");
   if (node.channel === "x" && body.length > 1200) w.push("exceeds_x_length");
   if ((node.type === "promo_pre" || node.type === "promo_post") && !body.includes("hub_url") && !applied.hub_url) {
-    // A promo that never references the hub link is probably off-brief (soft flag).
-    if (!/\bhttps?:\/\//i.test(body)) w.push("promo_missing_link");
+    // A promo that never references the hub link is probably off-brief (soft flag), unless there is
+    // no address to give yet: then it says that instead.
+    if (!/\bhttps?:\/\//i.test(body)) w.push((hasAddress ? "promo_missing_link" : "post_link_left_out") satisfies PostGap);
   }
   return w;
 }
@@ -632,6 +635,7 @@ export async function generateNode(
       skeleton: useSkeleton ? skeleton : "(none)",
       knowledge_context: knowledgeContext,
       proof_assets: [proofBlock, clippings].filter(Boolean).join("\n\n"),
+      token_rule: tokenRule(dynamic, node.type !== "hub"),
       // Directive first (abstract rules), then trending (topicality), then instance exemplars,
       // then how this person edits Vizzy's posts (after everything about the brand).
       exemplars: [patternsBlock, trendingBlock, exemplarsBlock, postPreferencesSection(input.editPreferences ?? [])]
@@ -656,15 +660,19 @@ export async function generateNode(
     return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
   }
 
-  // An issue has no page of its own to link to, so a token or link left without an address takes its
-  // sentence with it instead of printing nothing in people's inboxes.
-  const linked = input.issue ? withoutBlankLinks(drafted, withDynamicTokens({}, dynamic)) : { body: drafted, leftOut: false };
+  // A token or link left without an address takes its sentence with it, instead of printing nothing
+  // where the link should be: an issue has no page of its own to link to, and a post is often
+  // written before its hub has an address.
+  const values = withDynamicTokens({}, dynamic);
+  const issueLink = input.issue ? withoutBlankLinks(drafted, values) : null;
+  const linked: { body: string; gaps: Array<IssueGap | PostGap> } = issueLink
+    ? { body: issueLink.body, gaps: issueLink.leftOut ? ["link_left_out"] : [] }
+    : withoutBlanks(drafted, values);
   if (!linked.body) {
     return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
   }
   const { body, applied } = bakeDynamic(linked.body, dynamic);
-  const warnings: string[] = nodeWarnings(node, body, applied);
-  if (linked.leftOut) warnings.push("link_left_out" satisfies IssueGap);
+  const warnings: string[] = [...new Set([...nodeWarnings(node, body, applied, Boolean(dynamic.hubUrl)), ...linked.gaps])];
   const hubDraft = node.type === "hub" && !useSkeleton;
   return {
     body,

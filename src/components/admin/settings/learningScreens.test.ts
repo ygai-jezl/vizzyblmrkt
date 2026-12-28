@@ -30,6 +30,22 @@ describe("How far each kind gets", () => {
   });
 });
 
+describe("Learning by counting", () => {
+  it("has a section of its own above Not learning, with every such line in it and none below", () => {
+    const data = loopsData({ week: W, orgs: { orgs: 20 }, rows: new Map() }, { meterOn: true, today: NOW, docsUrl: "https://example.test/docs", countedOn: () => false });
+    const html = renderToStaticMarkup(createElement(LoopsSection, { view: { state: "data", data, weeks: [] } }));
+    const part = (id: string) => html.match(new RegExp(`<section aria-labelledby="${id}"[^>]*>(.*?)</section>`, "s"))![1]!;
+    const [counting, not] = [part("loops-counting-h"), part("loops-not-h")];
+    expect(html.indexOf(counting)).toBeLessThan(html.indexOf(not));
+    expect(counting).toContain(LOOPS_COPY.countingTitle);
+    const rows = (of: string) => [...of.matchAll(/<li[^>]*><span>([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(rows(counting)).toEqual(data.counting.lines.map((l) => l.label));
+    expect(counting.split(LOOPS_COPY.countingOff).length - 1).toBe(data.counting.lines.length);
+    for (const l of data.counting.lines) expect(rows(not)).not.toContain(l.label);
+    expect(rows(not).length).toBe(data.notLearning.flatMap((g) => g.lines).length);
+  });
+});
+
 describe("Help check that learning works", () => {
   it("announces why a change didn't save, and shows nothing without an error", () => {
     expect(renderToStaticMarkup(createElement(SaveError, { error: "Couldn't save. Try again." }))).toMatch(/^<p role="alert"[^>]*>Couldn&#x27;t save\. Try again\.<\/p>$/);

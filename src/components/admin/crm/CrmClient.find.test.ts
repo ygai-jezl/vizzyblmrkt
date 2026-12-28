@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, useEffect } from "react";
+import { act, createElement, useEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PASTE_WORDS, toolCardTitle } from "@/lib/crm/paste/words";
@@ -17,12 +17,22 @@ vi.mock("next/link", () => ({
 }));
 let found: ((batchId: string, notice: string | null) => void) | undefined;
 let addedFirms: readonly string[] | undefined;
+let atFirms: boolean | undefined;
+/** What the board was told to open, once each time it was. */
+let opened: string[] = [];
 let boards = 0;
 vi.mock("../investors/InvestorBoard", () => ({
-  InvestorBoard: (props: { onFound?: typeof found; addedFirms?: readonly string[] }) => {
+  InvestorBoard: (props: { onFound?: typeof found; addedFirms?: readonly string[]; atFirms?: boolean; opens?: string | null; onOpened?: () => void }) => {
+    const { opens, onOpened } = props;
     found = props.onFound;
     addedFirms = props.addedFirms;
+    atFirms = props.atFirms;
     useEffect(() => void boards++, []);
+    useEffect(() => {
+      if (!opens) return;
+      opened.push(opens);
+      onOpened?.();
+    }, [opens, onOpened]);
     return createElement("p", null, "The board");
   },
 }));
@@ -48,6 +58,8 @@ beforeEach(() => {
   replace.mockClear();
   found = undefined;
   addedFirms = undefined;
+  atFirms = undefined;
+  opened = [];
   boards = 0;
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
     const body = path.endsWith(ID)
@@ -65,13 +77,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const page = async (search: string, over: Record<string, unknown> = {}) => {
+/** `after`: what the page's parents do in their own effects. */
+function Around({ after, children }: { after?: () => void; children?: ReactNode }) {
+  useEffect(() => after?.(), [after]);
+  return children;
+}
+const page = async (search: string, over: Record<string, unknown> = {}, after?: () => void) => {
   window.history.replaceState(null, "", `/admin/crm${search}`);
   const host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () =>
     root!.render(
-      createElement(CrmClient, {
+      createElement(Around, { after }, createElement(CrmClient, {
         isAdmin: true,
         initialContacts: [],
         contactsCursor: null,
@@ -82,7 +99,7 @@ const page = async (search: string, over: Record<string, unknown> = {}) => {
         canPaste: true,
         canFind: true,
         ...over,
-      }),
+      })),
     ),
   );
 };
@@ -140,11 +157,58 @@ describe("firms found, to Companies", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("opens a person at each firm on the board already there, with it on, and Companies still without it", async () => {
+    await page("?tab=investors", { investors: { tab: "Investors", atFirms: true } });
+    expect(atFirms).toBe(true);
+    await act(async () => found!(ID, null));
+    await press("Add 1 company");
+    expect(text()).toContain(NEXT_LINE);
+    expect(text()).not.toContain(FIND_WORDS.openCompanies);
+    await press(FIND_WORDS.addPeople);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect([opened, addedFirms, boards]).toEqual([["people"], ["larch-capital.example"], 1]);
+    // The address already names the board, so the page isn't asked for again.
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("goes to the board for them from a list opened in Review", async () => {
+    await page(`?tab=engaged&paste=${ID}`, { pasteBatchId: ID, investors: { tab: "Investors", atFirms: true } });
+    await press("Add 1 company");
+    await press(FIND_WORDS.addPeople);
+    expect(replace.mock.calls).toEqual([["/admin/crm?tab=investors"]]);
+  });
+
+  it("opens the search once for a link from the tool's page, and drops it from the address", async () => {
+    const investors = { tab: "Investors", atFirms: true };
+    // Next's router listens to the address from an effect of its own, which runs after the page's.
+    const heard = vi.fn();
+    const plain = window.history.replaceState.bind(window.history);
+    await page("?tab=investors&find=1", { investors }, () => {
+      window.history.replaceState = (...a) => (heard(String(a[2])), plain(...a));
+    });
+    await vi.waitFor(() => expect(window.location.search).toBe("?tab=investors"));
+    window.history.replaceState = plain;
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(opened).toEqual(["find"]);
+    act(() => root?.unmount());
+    // Someone it isn't on for, a tab that isn't the board, and the switch off.
+    for (const [search, over] of [
+      ["?tab=investors&find=1", { investors, canFind: false }],
+      ["?tab=companies&find=1", { investors }],
+      ["?tab=investors&find=1", {}],
+    ] as const) {
+      opened = [];
+      await page(search, over);
+      expect(opened).toEqual([]);
+      act(() => root?.unmount());
+    }
+  });
+
   it("isn't offered without the switches, or without Paste a list", async () => {
     await page("?tab=investors", { canFind: false });
     expect(found).toBeUndefined();
     act(() => root?.unmount());
-    await page("?tab=investors", { canPaste: false });
-    expect(found).toBeUndefined();
+    await page("?tab=investors", { canPaste: false, investors: { tab: "Investors", atFirms: true } });
+    expect([found, atFirms]).toEqual([undefined, false]);
   });
 });

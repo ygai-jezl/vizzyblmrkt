@@ -33,11 +33,13 @@ import {
 import type { TenantRole } from "@/lib/types/tenantUser";
 import { compactTheme } from "@/lib/email/emailThemes";
 import {
+  ImageStyleChannelSchema,
   ImageStyleIdSchema,
   ImageStyleInputSchema,
   ImageStyleSuggestionSchema,
   SiteFontsSchema,
   StoredImageStyleSchema,
+  type ImageStyleChannel,
   type ImageStyleId,
   type ImageStyleInput,
   type ImageStyleSuggestion,
@@ -579,6 +581,31 @@ export async function setTenantImageStyle(
     const clearAt = opts.clearSuggestionAt;
     const matches = !!clearAt && pendingImageSuggestedAt(data) === clearAt;
     tx.update(ref, matches ? { ...write, imageStyleSuggestion: FieldValue.delete() } : write);
+    return stored;
+  });
+}
+
+/**
+ * Give one channel a style, for an admin who used an offer (IMAGE_PICKS_LEARNING_ENABLED, Work task
+ * 54). The rest is kept as it is stored now, read in the same transaction, so a page opened earlier
+ * never puts back what another admin has changed since. A brand with no style gets one with that
+ * channel alone, and `bareArt`, so its other images come out as before.
+ */
+export async function setTenantImageChannel(
+  id: string,
+  input: { channel: ImageStyleChannel; styleId: ImageStyleId },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  opts: { updatedBy?: string } = {},
+): Promise<StoredImageStyle> {
+  const channel = ImageStyleChannelSchema.parse(input.channel);
+  const styleId = ImageStyleIdSchema.parse(input.styleId);
+  const ref = db.collection("tenants").doc(id);
+  const now = new Date().toISOString();
+  return db.runTransaction(async (tx) => {
+    const kept = storedImageStyle((await tx.get(ref)).data()) ?? { defaultStyleId: null, bareArt: true };
+    const next = { ...kept, channels: { ...kept.channels, [channel]: styleId }, updatedAt: now, ...(opts.updatedBy ? { updatedBy: opts.updatedBy } : {}) };
+    const stored = JSON.parse(JSON.stringify(StoredImageStyleSchema.parse(next))) as StoredImageStyle;
+    tx.update(ref, { imageStyle: stored, updatedAt: now });
     return stored;
   });
 }

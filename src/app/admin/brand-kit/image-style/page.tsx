@@ -4,6 +4,7 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { getTenantById } from "@/lib/tenant";
 import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
+import { styleOffers, type StyleOffer } from "@/lib/content/imageStyle/offers";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { ImageStyleCard, type PendingImageStyleSuggestion } from "@/components/admin/brand-kit/ImageStyleCard";
 import { WhatItLearnedCard } from "@/components/admin/brand-kit/WhatItLearnedCard";
@@ -15,7 +16,9 @@ export const dynamic = "force-dynamic";
  * Brand › Image style: the look every new image starts from. Members
  * can view, including a pending Vizzy suggestion; only admins save or dismiss it. With image style
  * versions on (IMAGE_STYLE_VERSIONS_ENABLED), What it learned sits below it: what each painted
- * style learned from votes, read in the brand's region. A read that fails leaves the card out.
+ * style learned from votes, read in the brand's region. With image style learning on
+ * (IMAGE_PICKS_LEARNING_ENABLED), a style the team keeps picking for a channel is offered above the
+ * rest. A read that fails leaves its card out.
  */
 export default async function ImageStylePage() {
   const ctx = await requireAdminContext();
@@ -30,6 +33,10 @@ export default async function ImageStylePage() {
         })
       : Promise.resolve(null),
   ]);
+  const offers = await styleOffers(ctx, tenant?.imageStyle ?? null).catch((err: unknown): StyleOffer[] => {
+    console.warn("[image style] the styles the team keeps picking didn't load", err instanceof Error ? err.name : "error");
+    return [];
+  });
   const suggestion = tenant?.imageStyleSuggestion;
   const pending: PendingImageStyleSuggestion | null = suggestion
     ? {
@@ -68,6 +75,7 @@ export default async function ImageStylePage() {
         palette={palette}
         canEdit={ctx.role === "admin"}
         versions={versions}
+        offers={offers}
       />
       {learned ? <WhatItLearnedCard initial={learned} /> : null}
     </div>

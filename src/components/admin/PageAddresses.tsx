@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Badge, Banner, Button, Field, Section } from "./connect/ui";
 import { BetaTag } from "./connectors/ConnectorTile";
-import { PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, pageAddressHelp } from "@/lib/sites/words";
+import { onExampleHost, PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, pageAddressHelp } from "@/lib/sites/words";
 import type { PageAddressView } from "@/lib/sites/pageAddresses";
 
 /**
@@ -22,9 +22,10 @@ type Load = { state: "loading" } | { state: "error" } | { state: "ready"; addres
 
 const TONE: Record<PageAddressView["state"], "green" | "amber" | "red"> = { proven: "green", pending: "amber", dropped: "red" };
 
-/** What a refused change says, by the API's reason. */
-export function addressError(code: unknown): string {
-  return typeof code === "string" && Object.hasOwn(PAGE_ADDRESS_ERRORS, code) ? PAGE_ADDRESS_ERRORS[code as keyof typeof PAGE_ADDRESS_ERRORS] : PAGE_ADDRESS_ERRORS.failed;
+/** What a refused change says, by the API's reason, with its example on a host in `hosts`. */
+export function addressError(code: unknown, hosts?: readonly string[]): string {
+  const known = typeof code === "string" && Object.hasOwn(PAGE_ADDRESS_ERRORS, code);
+  return known ? onExampleHost(PAGE_ADDRESS_ERRORS[code as keyof typeof PAGE_ADDRESS_ERRORS], hosts) : PAGE_ADDRESS_ERRORS.failed;
 }
 
 /** The line under an address: why it stopped, else what its last check found, else the step to take. */
@@ -35,7 +36,7 @@ export function addressLine(a: PageAddressView): string {
   return PAGE_ADDRESS_WORDS.tagStep.replace("{address}", a.origin);
 }
 
-export function PageAddresses({ canEdit, hosts }: { canEdit: boolean; /** The app builders' own hosts, to name in the help. */ hosts?: readonly string[] }) {
+export function PageAddresses({ canEdit, hosts }: { canEdit: boolean; /** The app builders' own hosts, to name in the words. */ hosts?: readonly string[] }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -60,7 +61,7 @@ export function PageAddresses({ canEdit, hosts }: { canEdit: boolean; /** The ap
     try {
       const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const out = (await res.json().catch(() => null)) as { addresses?: PageAddressView[]; error?: string } | null;
-      if (!res.ok || !out?.addresses) return setProblem(addressError(out?.error));
+      if (!res.ok || !out?.addresses) return setProblem(addressError(out?.error, hosts));
       setLoad({ state: "ready", addresses: out.addresses });
       setConfirmRemove(null);
       if (key === "add") setTyped("");
@@ -158,7 +159,7 @@ export function PageAddresses({ canEdit, hosts }: { canEdit: boolean; /** The ap
                     spellCheck={false}
                     value={typed}
                     onChange={(e) => setTyped(e.target.value)}
-                    placeholder={PAGE_ADDRESS_WORDS.placeholder}
+                    placeholder={onExampleHost(PAGE_ADDRESS_WORDS.placeholder, hosts)}
                     maxLength={300}
                     className="w-full rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-950"
                   />

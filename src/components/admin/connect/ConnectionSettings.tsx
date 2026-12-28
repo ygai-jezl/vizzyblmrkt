@@ -54,6 +54,8 @@ export function ConnectionSettings({
   const askBuilt = !sandbox && newBuildersOn(builders);
   const keptBuilt = known && builders[known.id] ? known.id : "";
   const [built, setBuilt] = useState<string>(keptBuilt);
+  /** What this form last read or saved, not what the product says now: someone else may have changed it since. */
+  const [savedBuilt, setSavedBuilt] = useState<string>(keptBuilt);
   const chosen = builderOf(built);
   const [name, setName] = useState(connection.name);
   const [environment, setEnvironment] = useState(connection.environment ?? "");
@@ -118,6 +120,7 @@ export function ConnectionSettings({
       if (r.data.error === "signup_url_domain_not_allowed" && r.data.detail) setMissingDomain(r.data.detail);
       return setMsg({ tone: "err", text: errorText(r.data) });
     }
+    if ("builtWith" in body) setSavedBuilt((body.builtWith as string | null) ?? "");
     setMsg({ tone: "ok", text: okText });
     onSaved();
   }
@@ -137,7 +140,7 @@ export function ConnectionSettings({
       linkDomains: list,
       ...(INVITES && !sandbox ? { signupUrl: signupUrl.trim() || null } : {}),
       // Only a change: a product kept as built with a builder that is off now stays as it is.
-      ...(askBuilt && built !== keptBuilt ? { builtWith: built || null } : {}),
+      ...(askBuilt && built !== savedBuilt ? { builtWith: built || null } : {}),
       consentPolicy: { verifyCorporateDomain: verifyCorp, marketingBases: bases },
       // Only a change: new clocks restart today's check of this product's people.
       ...(showClocks && JSON.stringify(clocks) !== JSON.stringify(clocksOf(connection.stageClocks)) ? { stageClocks: clocks } : {}),

@@ -1,6 +1,5 @@
 import { BASE44_APP_ID_RE, type BuiltWith, type BuiltWithPlatform } from "@/lib/types/productConnection";
 import { BUILDER_LIST } from "./builders";
-import { BASE44 } from "./builders/base44";
 
 /**
  * Which app builder a connected product is built with (Work tasks 34 and 85): one of the list in
@@ -20,9 +19,6 @@ import { BASE44 } from "./builders/base44";
  */
 
 export { BASE44_APP_ID_RE, BUILT_WITH_BY, BUILT_WITH_PLATFORMS, BuiltWithSchema, type BuiltWith, type BuiltWithBy, type BuiltWithPlatform } from "@/lib/types/productConnection";
-
-/** The host every Base44 app gets a subdomain of. */
-export const BASE44_APP_HOST = BASE44.appHost;
 
 /** A Base44 app id, lower-cased, or null when the value isn't one. Never throws. */
 export function base44AppId(value: unknown): string | null {

@@ -1,7 +1,6 @@
 import { SITE_ON, type Growth, type GrowthSignals, type StageKey, type StageView } from "@/lib/nav/growth";
 import type { GrowthExtras } from "@/lib/nav/growthSignals";
 import { BUILDER_LIST, type Builder } from "@/lib/connect/builders";
-import { BASE44 } from "@/lib/connect/builders/base44";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { ProfileAnswers } from "@/lib/types/businessProfile";
 import { HOME_WORDS } from "./words";
@@ -79,17 +78,6 @@ type CardSignals = Pick<GrowthSignals & GrowthExtras, BuiltWithPlatform | "event
 
 const onItsHost = (builder: Builder, s: CardSignals) => s.setup?.[SITE_ON[builder.id]] === true;
 
-/**
- * Whether the brand's app is built with this builder and hasn't sent its first sign up: a connected
- * product built with it, or, before any is connected, a brand map site on its host. Never while the
- * builder's switch is off.
- */
-function isWaiting(builder: Builder, s: CardSignals): boolean {
-  const signal = s[builder.id];
-  if (!signal) return false;
-  return signal.productId ? !signal.sent : onItsHost(builder, s) && !s.eventsReceived;
-}
-
 function cardOf(builder: Builder, s: CardSignals, sending: { label: string; href: string }): BuilderCardView {
   const W = builder.words.card;
   const productId = s[builder.id]?.productId;
@@ -107,17 +95,15 @@ function cardOf(builder: Builder, s: CardSignals, sending: { label: string; href
 
 /**
  * Home's card for an app made with a builder (Work tasks 34 and 85): in the next action card's place
- * until the app sends its first sign up. A connected product comes before an address, so a brand that
- * moved builders sees the one it connected. Pure, and null while every builder is off.
+ * until the app sends its first sign up. The newest product connected as built with one decides, so a
+ * brand that moved builders sees the one it connected last, and none once that sends. Before any is
+ * connected, a brand map site on a builder's host does, until any product sends. Pure, and null while
+ * every builder is off: a builder that is off has no signal.
  */
 export function builderCard(s: CardSignals, sending: { label: string; href: string }): BuilderCardView | null {
-  const waiting = BUILDER_LIST.filter((b) => isWaiting(b, s));
-  const builder = waiting.find((b) => s[b.id]?.productId) ?? waiting[0];
-  return builder ? cardOf(builder, s, sending) : null;
+  const connectedAt = (b: Builder) => s[b.id]?.connectedAt ?? "";
+  const [newest] = BUILDER_LIST.filter((b) => s[b.id]?.productId).sort((a, b) => connectedAt(b).localeCompare(connectedAt(a)));
+  if (newest) return s[newest.id]?.sent ? null : cardOf(newest, s, sending);
+  const site = s.eventsReceived ? undefined : BUILDER_LIST.find((b) => s[b.id] && onItsHost(b, s));
+  return site ? cardOf(site, s, sending) : null;
 }
-
-/** Base44's card alone, as builderCard gives it. */
-export function base44Card(s: CardSignals, sending: { label: string; href: string }): BuilderCardView | null {
-  return isWaiting(BASE44, s) ? cardOf(BASE44, s, sending) : null;
-}
-export type Base44CardView = BuilderCardView;

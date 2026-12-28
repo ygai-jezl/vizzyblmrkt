@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeGrowth, type Growth, type GrowthSignals, type StageKey, type StageView } from "@/lib/nav/growth";
 import type { ProfileAnswers } from "@/lib/types/businessProfile";
-import { base44Card, builderCard, nextActionOrder, nextActionStage, nextActionTitle } from "./homeOrder";
+import { builderCard, nextActionOrder, nextActionStage, nextActionTitle } from "./homeOrder";
 
 const ALL: StageKey[] = ["ready", "launch", "grow", "product", "retain"];
 const LABEL: Record<StageKey, string> = { ready: "Get ready", launch: "Launch", grow: "Grow audience", product: "Launch product", retain: "Onboard & retain" };
@@ -118,32 +118,32 @@ describe("Home's Base44 card", () => {
   const base = { eventsReceived: false, firstLaunchId: "c1", setup: { ...SETUP, siteOnBase44: false } };
 
   it("is null while Built with Base44 is off", () => {
-    expect(base44Card({ ...base, setup: { ...SETUP, siteOnBase44: true } }, SENDING)).toBeNull();
+    expect(builderCard({ ...base, setup: { ...SETUP, siteOnBase44: true } }, SENDING)).toBeNull();
   });
 
   it("shows for a product built with Base44 until it sends its first sign up", () => {
-    const view = base44Card({ ...base, base44: { productId: "pcn_1", sent: false } }, SENDING)!;
+    const view = builderCard({ ...base, base44: { productId: "pcn_1", sent: false } }, SENDING)!;
     expect(view.rows.map((r) => [r.key, r.href])).toEqual([
       ["waitlist", "/admin/launches/c1/widget"],
       ["signups", "/admin/products/pcn_1"],
       ["welcome", null],
     ]);
     expect(view.domain).toBeNull();
-    expect(base44Card({ ...base, base44: { productId: "pcn_1", sent: true } }, SENDING)).toBeNull();
+    expect(builderCard({ ...base, base44: { productId: "pcn_1", sent: true } }, SENDING)).toBeNull();
   });
 
   it("shows for a brand map site on base44.app before any product, with the domain note", () => {
     const s = { ...base, firstLaunchId: null, setup: { ...SETUP, siteOnBase44: true }, base44: { productId: null, sent: false } };
-    const view = base44Card(s, SENDING)!;
+    const view = builderCard(s, SENDING)!;
     expect(view.rows.map((r) => r.href)).toEqual(["/admin/launches/new", "/admin/products", null]);
     expect(view.domain).toEqual({ text: expect.stringContaining("Settings › Sending"), href: "/admin/account" });
     // A verified sending domain drops the note; another product's first sign up drops the card.
-    expect(base44Card({ ...s, setup: { ...s.setup, domainVerified: true } }, SENDING)!.domain).toBeNull();
-    expect(base44Card({ ...s, eventsReceived: true }, SENDING)).toBeNull();
+    expect(builderCard({ ...s, setup: { ...s.setup, domainVerified: true } }, SENDING)!.domain).toBeNull();
+    expect(builderCard({ ...s, eventsReceived: true }, SENDING)).toBeNull();
   });
 
   it("stays away from a brand with nothing built on Base44", () => {
-    expect(base44Card({ ...base, base44: { productId: null, sent: false } }, SENDING)).toBeNull();
+    expect(builderCard({ ...base, base44: { productId: null, sent: false } }, SENDING)).toBeNull();
   });
 });
 
@@ -171,6 +171,22 @@ describe("Home's card for whichever builder it is (Work task 85)", () => {
     expect(builderCard({ ...s, eventsReceived: true }, SENDING)).toBeNull();
     // Lovable's switch off: the fact alone shows nothing.
     expect(builderCard({ ...base, setup: { ...SETUP, siteOnLovable: true } }, SENDING)).toBeNull();
+  });
+
+  it("goes by the product connected last when a brand has one of each", () => {
+    const OLDER = "2026-10-01T09:00:00.000Z";
+    const NEWER = "2026-12-01T09:00:00.000Z";
+    const card = (base44: { sent: boolean; connectedAt: string }, lovable: { sent: boolean; connectedAt: string }) =>
+      builderCard({ ...base, base44: { productId: "pcn_b", ...base44 }, lovable: { productId: "pcn_l", ...lovable } }, SENDING);
+    // Both waiting: the newer one's card, whichever builder it is.
+    const waiting = card({ sent: false, connectedAt: OLDER }, { sent: false, connectedAt: NEWER })!;
+    expect(waiting.title).toBe("Grow your Lovable app");
+    expect(waiting.rows[1]!.href).toBe("/admin/products/pcn_l");
+    expect(card({ sent: false, connectedAt: NEWER }, { sent: false, connectedAt: OLDER })!.title).toBe("Grow your Base44 app");
+    // The newer one waits while the older sends: the newer one's card.
+    expect(card({ sent: true, connectedAt: OLDER }, { sent: false, connectedAt: NEWER })!.title).toBe("Grow your Lovable app");
+    // The newer one sends: no card, even with an old one that never did.
+    expect(card({ sent: false, connectedAt: OLDER }, { sent: true, connectedAt: NEWER })).toBeNull();
   });
 
   it("puts a product that is connected before an address, whichever builder each is", () => {

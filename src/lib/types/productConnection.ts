@@ -236,8 +236,8 @@ export const ConnectionHealthSchema = z.object({
   lastContextErrorAt: z.string().nullable().optional(),
   consecutiveContextFailures: z.number().int().nonnegative().optional(),
   /**
-   * When a call last used this key id with a secret that didn't match (Built with Base44 only, at
-   * most once a minute; src/lib/connect/wrongSecret.ts). Cleared when the secret is rotated.
+   * When a call last used this key id with a secret that didn't match (only for a product built with an
+   * app builder, at most once a minute; src/lib/connect/wrongSecret.ts). Cleared when the secret is rotated.
    */
   lastWrongSecretAt: z.string().nullable().optional(),
   /** The first right secret after a wrong secret note, so any call that signs in clears it. */

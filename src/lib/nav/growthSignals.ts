@@ -40,9 +40,10 @@ export interface SetupOptions {
 
 /**
  * One for each app builder whose switch is on, by its id: the newest connected product built with it,
- * and whether that has sent anything yet, for the builder's card on Home. Absent while it is off.
+ * when it was connected and whether it has sent anything yet, for the builder's card on Home. Absent
+ * while the switch is off.
  */
-export type BuilderSignals = { [K in BuiltWithPlatform]?: { productId: string | null; sent: boolean } };
+export type BuilderSignals = { [K in BuiltWithPlatform]?: { productId: string | null; sent: boolean; connectedAt?: string | null } };
 
 /**
  * What loadGrowthSignals reads beside the growth path, from the same lists (no extra reads). The
@@ -120,7 +121,7 @@ export async function loadGrowthSignals(
   const builders: BuilderSignals = {};
   for (const id of buildersOn()) {
     const product = products.find((c) => c.builtWith?.platform === id);
-    builders[id] = { productId: product?.id ?? null, sent: !!product?.health?.lastEventAt };
+    builders[id] = { productId: product?.id ?? null, sent: !!product?.health?.lastEventAt, connectedAt: product?.createdAt ?? null };
   }
 
   return {

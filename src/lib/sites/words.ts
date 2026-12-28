@@ -122,6 +122,11 @@ export function pageAddressHelp(hosts: readonly string[] = []): string {
   return hosts.length ? PAGE_ADDRESS_WORDS.help.replace("base44.app", hosts.join(" or ")) : PAGE_ADDRESS_WORDS.help;
 }
 
+/** Words that give one example of an address (the box, and why one was refused), on the first of those hosts. */
+export function onExampleHost(text: string, hosts: readonly string[] = []): string {
+  return hosts[0] ? text.replace("base44.app", hosts[0]) : text;
+}
+
 /** Why adding, checking or removing a page address didn't work. */
 export const PAGE_ADDRESS_ERRORS = {
   invalid_address: "That isn't a web address. Type it like yourapp.base44.app.",

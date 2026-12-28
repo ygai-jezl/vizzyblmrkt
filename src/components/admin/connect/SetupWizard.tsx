@@ -53,9 +53,11 @@ export function SetupWizard({
   const [stored, setStored] = useState(false);
   const [built, setBuilt] = useState<Built>("other");
   const askBuilt = builders.length > 0 && kind === "custom";
+  /** Once the product is created, what it was made as: the choice can still change while it's being created. */
+  const platform = created ? created.connection.builtWith?.platform : built;
   /** The builder chosen, while it's on: a preset for one that isn't connects like any product. */
-  const offer = askBuilt ? (builders.find((b) => b.id === built) ?? null) : null;
-  const builder = builderOf(built);
+  const offer = askBuilt ? (builders.find((b) => b.id === platform) ?? null) : null;
+  const builder = builderOf(platform);
   const logos = newBuildersOn(Object.fromEntries(builders.map((b) => [b.id, true])));
 
   useEffect(() => {
@@ -84,7 +86,7 @@ export function SetupWizard({
     if (!r.ok) return setError(errorText(r.data));
     setCreated(r.data);
     // A builder's app goes straight to its one step: the secret shows there, when the builder asks for it.
-    setStep(offer ? "builder" : "keys");
+    setStep(builderOf(r.data.connection.builtWith?.platform) ? "builder" : "keys");
     onCreated();
   }
 

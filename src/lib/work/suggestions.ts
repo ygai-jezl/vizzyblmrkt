@@ -12,7 +12,7 @@ import { retroDedupeKey } from "@/lib/loops/retro/pick";
 import { RETRO_SUGGEST_ACTION, type RetroProposal } from "@/lib/loops/retro/types";
 import type { AddTaskBody } from "./inputs";
 import { ok, refuse, type WorkRefused, type WorkResult } from "./result";
-import { brandForTask, brandIn, mapLimit, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, nowOf, seesBrand, seesTask, type WorkDeps, type WorkScope } from "./scope";
 import { agentSuggestionOtherRegion } from "./screenWords";
 import { addTaskWith, peopleOnly, type ChangeDone } from "./service";
 import {
@@ -29,7 +29,6 @@ import {
   retroCardFor,
   retroSuggestionOf,
   seesAgentItem,
-  seesSuggestion,
   SUGGESTION_DAYS,
   SuggestedTaskSchema,
   suggestionOf,
@@ -383,7 +382,7 @@ async function openSuggestion(scope: WorkScope, id: AgentActionId, deps: WorkDep
   const card = action?.action === RETRO_SUGGEST_ACTION && opensRetroCards(scope) ? retroSuggestionOf(action) : null;
   const retro = card && retroCardFor(card, scope.organisationId) ? card : null;
   const suggestion = action ? (retro?.task ?? suggestionOf(action)) : null;
-  if (!action || !suggestion || !seesSuggestion(scope, suggestion) || !WORK_TASK_ID.test(action.target.id) || action.target.type !== "work_task") return refuse("suggestion_missing");
+  if (!action || !suggestion || !seesBrand(scope, suggestion.brandId) || !WORK_TASK_ID.test(action.target.id) || action.target.type !== "work_task") return refuse("suggestion_missing");
   if (action.state !== "proposed" || action.expiresAt <= nowOf(deps).toISOString()) {
     const became = wasAdded(action) ? await taskBecame(scope, action.target.id, scope.ctx.region, deps).catch(() => null) : null;
     return became && typeof became === "object" ? { ...refuse("suggestion_decided", alreadyAddedLine(became.ref, became.title)), task: became } : refuse("suggestion_decided");

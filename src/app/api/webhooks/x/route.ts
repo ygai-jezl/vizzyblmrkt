@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSocialSubscription } from "@/lib/tenant";
+import { getSocialSubscription, getTenantById, isStoppedBrand } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { xCrcResponse, verifyXWebhookSignature, parseXActivity } from "@/lib/social/x/webhook";
 import { recordSocialEvent } from "@/lib/social/socialEvents";
@@ -71,6 +71,12 @@ export async function POST(req: Request) {
   if (!sub) {
     // Unknown account (disconnected / never subscribed) — ack so X stops retrying.
     return NextResponse.json({ ok: true, recorded: 0, skipped: events.length, reason: "unmapped" });
+  }
+  // A stopped brand keeps no more of it, and one that is gone has nowhere to keep it: acked, so X
+  // stops retrying. A brand that can't be read throws, as above, so X sends the batch again.
+  const brand = await getTenantById(sub.tenantId);
+  if (!brand || isStoppedBrand(brand)) {
+    return NextResponse.json({ ok: true, recorded: 0, skipped: events.length, reason: "brand_stopped" });
   }
 
   const ctx: TenantContext = { tenantId: sub.tenantId, region: sub.region, source: "system" };

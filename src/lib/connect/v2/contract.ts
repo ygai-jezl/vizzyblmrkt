@@ -303,6 +303,12 @@ export const ErrorSchema = z.object({
   message: z.string().optional(),
 });
 
+/** What a stopped brand's app is told (403), whatever it asked but to delete a user. Its own code, so an app can tell it from a wrong key. */
+export const BRAND_STOPPED = {
+  error: "brand_stopped",
+  message: "This brand is stopped in YouGrow, so nothing you send is kept. You can still delete a user.",
+} as const;
+
 /** Zod issues → the `fields` of a 400 (`path` like "traits.plan"). */
 export function fieldErrors(error: z.ZodError): Array<{ path: string; message: string }> {
   return error.issues.slice(0, 20).map((i) => ({ path: i.path.length ? i.path.join(".") : "(body)", message: i.message }));

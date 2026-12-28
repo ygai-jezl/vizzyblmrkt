@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { forTenant, getConnectionKey, type ConnectionKeyRecord, type TenantContext } from "@/lib/tenant";
+import { forTenant, getConnectionKey, getTenantById, isStoppedBrand, type ConnectionKeyRecord, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { connectionSecrets } from "./keys";
@@ -14,10 +14,12 @@ import { connectionSecrets } from "./keys";
 const KEY_CACHE_MS = 60_000;
 const UNKNOWN_KEY_CACHE_MS = 10_000;
 const CONNECTION_CACHE_MS = 30_000;
+const BRAND_CACHE_MS = 30_000;
 const MAX_CACHE_ENTRIES = 5_000;
 
 const keyCache = new Map<string, { rec: ConnectionKeyRecord | null; until: number }>();
 const connectionCache = new Map<string, { conn: ProductConnection | null; until: number }>();
+const brandCache = new Map<string, { open: boolean; until: number }>();
 
 function remember<V>(cache: Map<string, V>, key: string, value: V): void {
   if (cache.size >= MAX_CACHE_ENTRIES) {
@@ -37,6 +39,7 @@ export function invalidateConnectionCaches(keyId: string, tenantId: string, conn
 export function __resetConnectionCaches(): void {
   keyCache.clear();
   connectionCache.clear();
+  brandCache.clear();
 }
 
 async function resolveKey(keyId: string, nowMs: number, db?: FirestoreLike) {
@@ -69,6 +72,21 @@ export async function resolveConnection(keyId: string, nowMs: number, db?: Fires
   const connection = await loadConnection(ctx, rec.connectionId, nowMs, db);
   if (!connection || connection.status === "revoked" || connection.keyId !== keyId) return null;
   return { ctx, connection };
+}
+
+/**
+ * Whether the brand behind a key is open. Someone can stop a brand (src/lib/brands/stop.ts), and
+ * then nothing its app sends is kept; one whose record is gone keeps nothing either. Read at most
+ * every 30 seconds, so a key stops, and starts again, within that of its brand. Throws when the
+ * record can't be read, as resolveConnection does.
+ */
+export async function isBrandOpen(ctx: TenantContext, nowMs: number, db?: FirestoreLike): Promise<boolean> {
+  const hit = brandCache.get(ctx.tenantId);
+  if (hit && hit.until > nowMs) return hit.open;
+  const brand = await (db ? getTenantById(ctx.tenantId, db) : getTenantById(ctx.tenantId));
+  const open = brand !== null && !isStoppedBrand(brand);
+  remember(brandCache, ctx.tenantId, { open, until: nowMs + BRAND_CACHE_MS });
+  return open;
 }
 
 /** `Authorization: Basic base64(keyId:secret)` → its parts, or null. */

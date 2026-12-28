@@ -68,6 +68,18 @@ describe("invite link clicks", () => {
     expect(db.raw("invites", "inv_1")).toMatchObject({ clicked: false });
   });
 
+  it("pauses while somebody has the brand stopped, records nothing, and works again once it is started", async () => {
+    const db = world();
+    const brand = { id: "ten_A", region: "us" };
+    tenantById.mockResolvedValueOnce({ ...brand, status: "suspended" } as never);
+    const paused = await click(db, token());
+    expect(paused).toEqual({ kind: "page", status: 503, title: "Invites are paused", message: "Sign-ups are paused for a moment. Please try your link again later." });
+    expect(db.raw("invites", "inv_1")).toMatchObject({ clicked: false, clickCount: 0 });
+    tenantById.mockResolvedValueOnce({ ...brand, status: "active" } as never);
+    expect(await click(db, token())).toMatchObject({ kind: "redirect" });
+    expect(db.raw("invites", "inv_1")).toMatchObject({ clicked: true, clickCount: 1 });
+  });
+
   it("pauses when the product's sign-up link is no longer valid, and rate-limits by IP", async () => {
     const db = world();
     seedConnection(db, "pcn_prod", { signupUrl: "https://elsewhere.test/signup" });

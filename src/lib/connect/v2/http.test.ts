@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { seedBrand, setStopped } from "@/lib/tenant/testing/brand";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { appendEvents, forTenant, proposeAgentAction } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -51,6 +52,7 @@ function request(method: string, auth: Auth | null, body?: unknown): Request {
 }
 
 async function setup(ctx: TenantContext = ctxA, db = new FakeFirestore()) {
+  seedBrand(db, ctx.tenantId, { region: ctx.region });
   const { connection, secret } = await createConnection(ctx, { name: "Acme", kind: "custom" }, db);
   const auth = { keyId: connection.keyId, secret };
   let now = NOW;
@@ -120,6 +122,7 @@ describe("GET /api/v2/me", () => {
 
   it("says which environment the connection is for, and when a rotation is under way", async () => {
     const db = new FakeFirestore();
+    seedBrand(db, "ten_A");
     const { connection, secret } = await createConnection(ctxA, { name: "Acme (staging)", kind: "custom" }, db);
     await rotateConnectionSecret(ctxA, connection.id, db, NOW);
     invalidateConnectionCaches(connection.keyId, ctxA.tenantId, connection.id);
@@ -134,6 +137,94 @@ describe("GET /api/v2/me", () => {
     const site = { keyId: r.key.keyId, secret: r.secret };
     expect((await handleMe(request("GET", site), { db, nowMs: () => NOW })).status).toBe(401);
     expect((await handlePatchUser(request("PATCH", site, { email: "sam@example.com" }), "u1", { db, nowMs: () => NOW })).status).toBe(401);
+  });
+});
+
+describe("a stopped brand", () => {
+  const HALF_MINUTE = 30_000;
+  const everyCall = (w: Awaited<ReturnType<typeof setup>>, auth = w.auth) => [
+    handlePatchUser(request("PATCH", auth, { firstName: "Late" }), "u_1", w.deps),
+    handleBatch(request("POST", auth, { users: [{ userId: "u_2", firstName: "Late" }] }), w.deps),
+    handleUserEvent(request("POST", auth, { event: "report.exported" }), "u_1", w.deps),
+    handleGetUser(request("GET", auth), "u_1", w.deps),
+    handleMe(request("GET", auth), w.deps),
+  ];
+
+  it("keeps nothing its app sends and says why, and is as before once it is started again", async () => {
+    const w = await setup();
+    await w.patch("u_1", { email: "alex@example.com", firstName: "Alex" });
+    const kept = () => ["product_users", "product_events", "email_jobs"].map((c) => w.db.dump(c));
+    const before = structuredClone(kept());
+
+    setStopped(w.db, "ten_A", true);
+    w.setNow(NOW + HALF_MINUTE); // within half a minute of being stopped
+    for (const res of await Promise.all(everyCall(w))) {
+      expect(res.status).toBe(403);
+      expect(await json(res)).toEqual({ error: "brand_stopped", message: "This brand is stopped in YouGrow, so nothing you send is kept. You can still delete a user." });
+    }
+    expect(kept()).toEqual(before);
+
+    setStopped(w.db, "ten_A", false);
+    w.setNow(NOW + 2 * HALF_MINUTE);
+    expect((await Promise.all(everyCall(w))).map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(await json(await w.get("u_1"))).toMatchObject({ firstName: "Late", email: "alex@example.com" });
+  });
+
+  it("still erases a user when its app asks, as that is owed to them whatever the brand does", async () => {
+    const w = await setup();
+    await w.patch("u_1", { email: "alex@example.com", traits: { plan: "pro" } });
+    setStopped(w.db, "ten_A", true);
+    w.setNow(NOW + HALF_MINUTE);
+    expect((await w.del("u_1")).status).toBe(204);
+    expect(await forTenant(ctxA, w.db).productUsers.getById(productUserDocId(w.connection.id, "u_1"))).toMatchObject({ status: "deleted", externalUserId: "", email: null });
+  });
+
+  it("is told apart only by the brand's own key, and another brand on the copy goes on", async () => {
+    const db = new FakeFirestore();
+    const [a, b] = [await setup(ctxA, db), await setup(ctxB, db)];
+    setStopped(db, "ten_A", true);
+    expect((await Promise.all(everyCall(a, { keyId: a.auth.keyId, secret: "ygs_wrong" }))).map((r) => r.status)).toEqual([401, 401, 401, 401, 401]);
+    expect((await a.patch("u_1", { firstName: "Late" })).status).toBe(403);
+    expect((await b.patch("u_1", { firstName: "Bo" })).status).toBe(200);
+  });
+
+  it("answers for a brand whose record is gone as for a stopped one", async () => {
+    const w = await setup();
+    const { connection_keys, product_connections } = { connection_keys: w.db.raw("connection_keys", w.auth.keyId), product_connections: w.db.raw("product_connections", w.connection.id) };
+    const db = new FakeFirestore();
+    db.seed("connection_keys", w.auth.keyId, connection_keys!);
+    db.seed("product_connections", w.connection.id, product_connections!);
+    __resetConnectionCaches();
+    expect((await handlePatchUser(request("PATCH", w.auth, { firstName: "Late" }), "u_1", { db, nowMs: () => NOW })).status).toBe(403);
+    expect(db.dump("product_users")).toEqual([]);
+  });
+
+  it("is looked up at most every 30 seconds, however much its app sends", async () => {
+    const w = await setup();
+    const reads = () => w.db.collectionCalls("tenants");
+    const before = reads();
+    await w.patch("u_1", { firstName: "Alex" });
+    expect(reads()).toBe(before + 1);
+    w.setNow(NOW + HALF_MINUTE - 1);
+    await w.patch("u_1", { firstName: "Alexa" });
+    expect(reads()).toBe(before + 1);
+    w.setNow(NOW + HALF_MINUTE);
+    await w.patch("u_1", { firstName: "Alexandra" });
+    expect(reads()).toBe(before + 2);
+  });
+
+  it("asks the app to try again when it can't tell, and keeps nothing on a guess", async () => {
+    const w = await setup();
+    w.db.getFails = (collection) => collection === "tenants";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await w.patch("u_1", { firstName: "Alex" });
+    vi.restoreAllMocks();
+    expect(res.status).toBe(503);
+    expect(res.headers.get("retry-after")).toBe("5");
+    expect(w.db.dump("product_users")).toEqual([]);
+    // Not remembered: the next call asks again.
+    w.db.getFails = undefined;
+    expect((await w.patch("u_1", { firstName: "Alex" })).status).toBe(200);
   });
 });
 
@@ -228,6 +319,7 @@ describe("date facts in a write", () => {
   const CATALOG = { ...SANDBOX_CATALOG, facts: [...SANDBOX_CATALOG.facts, { id: "last_active_at", label: "Last active", type: "date" as const, unit: null, description: "", source: "" }] };
   async function withDates() {
     const db = new FakeFirestore();
+    seedBrand(db, "ten_A");
     const { connection, secret } = await createConnection(ctxA, { name: "Acme", kind: "custom", catalog: CATALOG }, db);
     const auth = { keyId: connection.keyId, secret };
     const deps: V2HttpDeps = { db, nowMs: () => NOW };
@@ -705,6 +797,7 @@ describe("the person on product events (ONTOLOGY_PERSON_IDS_ENABLED)", () => {
 
   it("writes none for a sandbox's users", async () => {
     const db = new FakeFirestore();
+    seedBrand(db, "ten_A");
     const { connection, secret } = await createConnection(
       ctxA,
       {

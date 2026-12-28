@@ -1,4 +1,4 @@
-import { forTenant, getTenantById } from "@/lib/tenant";
+import { forTenant, getTenantById, isStoppedBrand } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { hasValidSignupUrl } from "./eligibility";
@@ -12,7 +12,8 @@ import { verifyInviteToken } from "./token";
  * - the redirect target is the product's SAVED sign-up URL (never anything from
  *   the link), with only `yg_invite=<code>` added — no email, name or tenant id;
  * - HEAD requests (link scanners, previews) change nothing;
- * - it works whatever the invite flags say, so links already sent never break.
+ * - it works whatever the invite flags say, so links already sent never break;
+ * - while somebody has the brand stopped it says invites are paused, and keeps nothing.
  *
  * The route adds `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
  */
@@ -35,6 +36,13 @@ const INVALID: InviteClickResult = {
   message: "Check you copied the whole link from your invite email.",
 };
 
+const PAUSED: InviteClickResult = {
+  kind: "page",
+  status: 503,
+  title: "Invites are paused",
+  message: "Sign-ups are paused for a moment. Please try your link again later.",
+};
+
 export async function handleInviteClick(
   token: string,
   req: { method: string; ip: string },
@@ -51,6 +59,7 @@ export async function handleInviteClick(
 
   const tenant = await (deps.tenantById ?? getTenantById)(verified.claims.t).catch(() => null);
   if (!tenant) return INVALID;
+  if (isStoppedBrand(tenant)) return PAUSED;
   const ctx: TenantContext = { tenantId: tenant.id, region: tenant.region, source: "system" };
   const repos = forTenant(ctx, deps.db);
   const invite = await repos.invites.getById(verified.claims.i);
@@ -63,14 +72,7 @@ export async function handleInviteClick(
     };
   }
   const connection = await repos.productConnections.getById(invite.connectionId);
-  if (!connection || connection.status !== "active" || !hasValidSignupUrl(connection)) {
-    return {
-      kind: "page",
-      status: 503,
-      title: "Invites are paused",
-      message: "Sign-ups are paused for a moment. Please try your link again later.",
-    };
-  }
+  if (!connection || connection.status !== "active" || !hasValidSignupUrl(connection)) return PAUSED;
   if (verified.expired) {
     // Still send them to the product, without the code; a sign-up with the same
     // email is still matched to the invite.

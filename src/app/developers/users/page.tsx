@@ -771,6 +771,7 @@ await yg.users.batch(users.map((u) => ({ userId: u.id, ...stateOf(u), updatedAt:
           ["400 invalid", "", <>The body isn&apos;t valid, or has a field we don&apos;t know — or the <C>userId</C> in the URL isn&apos;t: <C>fields</C> lists each problem as a <C>path</C> and a <C>message</C>. Fix it; don&apos;t retry it as it is. (Invalid profile fields on their own don&apos;t: they&apos;re ignored.)</>],
           ["400 invalid_json", "", "The body isn't JSON."],
           ["401 unauthorized", "", "The key id or secret is missing or wrong, or the connection was revoked."],
+          ["403 brand_stopped", "", "Whoever runs this YouGrow stopped the brand, so nothing you send is kept. A DELETE still works. Don't retry: ask them."],
           ["404 not_found", "", "GET: we don't hold that user. Events: send the user's state first."],
           ["404 api_disabled", "", "API v2 isn't switched on for this YouGrow."],
           ["413 body_too_large", "", `The body is over ${kb} KB.`],

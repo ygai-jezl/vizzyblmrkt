@@ -22,13 +22,13 @@ import { meaningChoices, typedLinkWords } from "./form";
 import { dayIn, partOf } from "./schedule";
 import { countsProductEvent, eventLabelOf, eventLabelsFor } from "./counted";
 import { brandChoices, checkLineOf, countShownChecks, listTasks, loadTasks, pickerReadOf, readTaskPage, shownOn, type WorkTaskPage } from "./service";
-import { brandForTask, brandIn, mapLimit, nowOf, workNameOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, nowOf, seesBrand, workNameOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { codingAgentWords, logDraftHref, partLine, SUGGESTED_FIELD_LABEL, WORK_COPY, type OperatorCounting } from "./screenWords";
 import { namesFor } from "./agentApi";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { stageLabel } from "./stages";
-import { retroSuggestionOf, seesSuggestion, suggestedMeasureText, suggestionOf } from "./suggestion";
+import { retroSuggestionOf, suggestedMeasureText, suggestionOf } from "./suggestion";
 import { retroCheckLine, seesRetro } from "./retro";
 import { LOOPS_SECTION_HREF } from "./retroView";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
@@ -517,7 +517,7 @@ async function suggestedOf(scope: WorkScope, task: WorkTask, deps: WorkDeps): Pr
     // The Log lists the suggestion on the day it was made while the record and Vizzy's Work tools are on, to those who see it.
     // A coding agent's isn't on the Log's Drafts from Vizzy (logDrafts.ts), so it links no row there.
     const logDay = dayIn(new Date(a.createdAt), scope.session.timeZone);
-    const log = a.agent === "vizzy" && isAgentRecordEnabled() && isWorkVizzyEnabled() && seesSuggestion(scope, s) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
+    const log = a.agent === "vizzy" && isAgentRecordEnabled() && isWorkVizzyEnabled() && seesBrand(scope, s.brandId) ? { day: logDay, href: logDraftHref(logDay, a.id) } : null;
     const retro = card
       ? {
           at: a.createdAt,

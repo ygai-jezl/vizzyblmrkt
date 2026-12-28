@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { seesTask, type WorkScope } from "@/lib/work/scope";
 import { placeForNew } from "@/lib/work/validate";
 import { RETRO_USER_ID, retroScope, type RetroScopeBrand } from "./scope";
 
@@ -33,5 +34,11 @@ describe("the retro's scope", () => {
     // A suspended brand, or one the organisation no longer lists, is left out.
     expect(retroScope(HOME, { name: "Acme", brandIds: ["ten_acme"] }, [ACME, ACME_EU])!.brands.map((b) => b.id)).toEqual(["ten_acme"]);
     expect(retroScope(HOME, ORG, [ACME, { ...ACME_EU, suspended: true }])!.brands.map((b) => b.id)).toEqual(["ten_acme"]);
+  });
+
+  it("sees nothing that is for a stopped brand, and all of the home organisation's otherwise", () => {
+    const sees = (scope: WorkScope) => ["ten_acme", "ten_acme-eu", null].map((brandId) => seesTask(scope, { organisationId: "org_acme", brandId }));
+    expect(sees(retroScope(HOME, ORG, [ACME, ACME_EU])!)).toEqual([true, true, true]);
+    expect(sees(retroScope(HOME, ORG, [ACME, { ...ACME_EU, suspended: true }])!)).toEqual([true, false, true]);
   });
 });

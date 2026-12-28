@@ -25,7 +25,7 @@ import { partsLeftWords, partWords, textPart } from "./parts";
 import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plans";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
-import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, nowOf, seesBrand, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
 import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, entryShipWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
@@ -608,7 +608,7 @@ async function listDecisions(call: KeyToolCall, input: z.output<typeof Decisions
     rows = [...(await listTaskDecisions(scope.organisationId, task.region, task.id, deps))].sort(decisionOrder);
   } else {
     const read = await listWorkLog(scope.organisationId, { from: new Date(now.getTime() - DECISION_DAYS * 24 * 60 * 60_000).toISOString(), to: new Date(now.getTime() + 1000).toISOString(), limit: DECISION_ROWS }, deps);
-    const seen = read.rows.filter((x): x is WorkLogRowOf<"decision"> => x.kind === "decision" && (scope.view === "organisation" || x.brandId === scope.session.id));
+    const seen = read.rows.filter((x): x is WorkLogRowOf<"decision"> => x.kind === "decision" && seesBrand(scope, x.brandId));
     // Newest first: the tasks of the newest decisions are the ones named, 50 at most.
     const all = [...new Set(seen.map((x) => `${x.region}:${x.taskId}`))];
     const ids = all.slice(0, KEY_LIST_MAX);

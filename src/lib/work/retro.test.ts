@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendRetroRow, RETRO_LOG_TOOL, retroRowId, WORK_LOG } from "@/lib/tenant";
 import { setRetroHome } from "@/lib/tenant/loopLane";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import type { TenantContext } from "@/lib/tenant/types";
+import type { Region } from "@/lib/types/tenant";
 import { retroActionId } from "@/lib/loops/retro/pick";
 import { retroScope } from "@/lib/loops/retro/scope";
 import { retroEntry } from "@/lib/loops/retro/testing/entry";
@@ -69,16 +71,16 @@ const SIGNALS: SignalRef[] = [
 ];
 
 /** The scope the retro checks its cards with: the home brand, the organisation view, an operator. */
-function homeScope(): WorkScope {
+function homeScope(euRegion: Region = "eu"): WorkScope {
   return retroScope({ organisationId: ORG, brandId: LUMEN_US }, { name: "Lumen", brandIds: [LUMEN_US, LUMEN_EU] }, [
     { id: LUMEN_US, name: "Lumen Notes", region: "us", timeZone: "America/New_York", suspended: false },
-    { id: LUMEN_EU, name: "Lumen Europe", region: "eu", timeZone: "Europe/Berlin", suspended: false },
+    { id: LUMEN_EU, name: "Lumen Europe", region: euRegion, timeZone: "Europe/Berlin", suspended: false },
   ])!;
 }
 
-async function makeCard() {
+async function makeCard(task = cardTask(), scope = homeScope()) {
   const retro = RetroProposalSchema.parse({ signal: "read_worse", key: KEY, family: "work", intent: "enhance", week: "2026-W46", was: { n: 1 }, why: "Follow up #104 Shorter first questions in onboarding: read Worse on 12 Nov.", who: [{ kind: "person", id: SAM }] });
-  return proposeRetroSuggestion(homeScope(), { key: KEY, actionId: CARD, round: 0, task: cardTask(), retro, measureWords: "Done is the win. The original's measure can't be counted for this task, so Done is the win.", signals: SIGNALS }, w.deps);
+  return proposeRetroSuggestion(scope, { key: KEY, actionId: CARD, round: 0, task, retro, measureWords: "Done is the win. The original's measure can't be counted for this task, so Done is the win.", signals: SIGNALS }, w.deps);
 }
 
 /** A card of another kind, in the home brand: a plan stall the retro counts itself, or a task held off, which Work reads. */
@@ -142,6 +144,18 @@ describe("a card", () => {
     expect(await suggestionForForm(moved, CARD, w.deps)).toMatchObject({ ok: false, error: "suggestion_missing" });
     expect(await addSuggestion(moved, { actionId: CARD, rev: 1 }, w.deps)).toMatchObject({ ok: false, error: "suggestion_missing" });
     expect(w.us.raw("agent_actions", CARD)).toMatchObject({ state: "proposed" });
+  });
+
+  it("for a brand somebody stopped since, leaves Review until the brand is started again", async () => {
+    // A card's task is for its original's brand, kept in the home brand's region.
+    w.control.seed("tenants", LUMEN_EU, { ...w.control.raw("tenants", LUMEN_EU)!, region: "us" });
+    value(await makeCard({ ...cardTask(), brandId: LUMEN_EU }, homeScope("us")));
+    const cards = async () => (await workReviewItems(PEOPLE.nina, w.deps)).filter((i) => i.kind === "work_retro").map((i) => i.work);
+    expect(await cards()).toEqual([expect.objectContaining({ actionId: CARD, brand: "Lumen Europe" })]);
+    setStopped(w.control, LUMEN_EU, true);
+    expect(await cards()).toEqual([]);
+    setStopped(w.control, LUMEN_EU, false);
+    expect(await cards()).toHaveLength(1);
   });
 
   it("dismissed, says what the retro does next", async () => {

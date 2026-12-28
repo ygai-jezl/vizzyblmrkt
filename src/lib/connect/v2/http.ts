@@ -2,10 +2,10 @@ import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/t
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { readRequestTextCapped } from "@/lib/http/readBody";
-import { parseBasicAuth, resolveConnection, secretMatches } from "../connectionAuth";
+import { isBrandOpen, parseBasicAuth, resolveConnection, secretMatches } from "../connectionAuth";
 import { noteRightSecret, noteWrongSecret } from "../wrongSecret";
 import { environmentOf } from "../environments";
-import { BatchRequestSchema, EventRequestSchema, fieldErrors, parseUserPatch, UserIdSchema, V2_LIMITS, type FieldError, type MeResponse } from "./contract";
+import { BatchRequestSchema, BRAND_STOPPED, EventRequestSchema, fieldErrors, parseUserPatch, UserIdSchema, V2_LIMITS, type FieldError, type MeResponse } from "./contract";
 import { isApiV2Enabled, isDateFactsEnabled, isEntitiesEnabled } from "./flags";
 import { dateFactIds } from "../dateFacts";
 import { deleteUser, getUserView, patchBatch, patchUser, recordRejected, recordUserEvent } from "./users";
@@ -18,9 +18,11 @@ import { deleteUser, getUserView, patchBatch, patchUser, recordRejected, recordU
  *  2. a size-capped body read (413);
  *  3. HTTP Basic auth — key id → tenant + connection, secret checked in
  *     constant time against the current (or rotating-out) secret (401);
- *  4. THEN the per-key rate limit, so a bad secret never burns a real key's
+ *  4. the brand is open: one somebody stopped keeps nothing its app sends (403).
+ *     Erasing a user is still done, as it is owed to them whatever the brand does;
+ *  5. THEN the per-key rate limit, so a bad secret never burns a real key's
  *     quota (429 + Retry-After);
- *  5. JSON + schema validation (400 naming the field), then the operation.
+ *  6. JSON + schema validation (400 naming the field), then the operation.
  */
 
 export interface V2HttpDeps {
@@ -53,7 +55,7 @@ type Gate =
   | { ok: true; ctx: TenantContext; connection: ProductConnection; body: string; nowMs: number }
   | { ok: false; response: Response };
 
-async function gate(req: Request, deps: V2HttpDeps, readBody: boolean): Promise<Gate> {
+async function gate(req: Request, deps: V2HttpDeps, readBody: boolean, { whileStopped = false } = {}): Promise<Gate> {
   // Its own code, so a client can't mistake "the API is off here" for "no such user".
   if (!isApiV2Enabled()) return { ok: false, response: json(404, { error: "api_disabled", message: "API v2 isn't enabled on this YouGrow." }) };
   const nowMs = (deps.nowMs ?? Date.now)();
@@ -77,6 +79,7 @@ async function gate(req: Request, deps: V2HttpDeps, readBody: boolean): Promise<
       return { ok: false, response: unauthorized() };
     }
     await noteRightSecret(ctx, connection, nowMs, deps.db);
+    if (!whileStopped && !(await isBrandOpen(ctx, nowMs, deps.db))) return { ok: false, response: json(403, BRAND_STOPPED) };
   } catch (err) {
     console.error(`[api-v2] auth unavailable: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return { ok: false, response: json(503, { error: "unavailable" }, { "retry-after": "5" }) };
@@ -160,7 +163,7 @@ export async function handleGetUser(req: Request, userId: string, deps: V2HttpDe
 }
 
 export async function handleDeleteUser(req: Request, userId: string, deps: V2HttpDeps = {}): Promise<Response> {
-  const g = await gate(req, deps, false);
+  const g = await gate(req, deps, false, { whileStopped: true });
   if (!g.ok) return g.response;
   const badId = userIdProblems(userId);
   if (badId) return refuse(g, deps, "DELETE", badId);

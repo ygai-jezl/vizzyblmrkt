@@ -31,7 +31,7 @@ import { dayIn } from "./schedule";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
 import { seesAgentItem } from "./suggestion";
 import { waitingAgentDrafts } from "./waiting";
-import { nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
+import { nowOf, seesBrand, seesTask, type WorkDeps, type WorkScope } from "./scope";
 import { isWorkSignalsEnabled } from "./flags";
 import { peopleOnly, recordDecision } from "./service";
 import { proposerOf } from "./suggestions";
@@ -307,7 +307,7 @@ async function openDraft<T extends { brandId?: string | null; taskId?: string | 
 
 const seesLogDraft = (scope: WorkScope, deps: WorkDeps) => async (d: LogDraft) => {
   if (d.ref !== null) return (await seenTask(scope, d.ref, deps))?.id === d.taskId;
-  return scope.view === "organisation" || d.brandId === scope.session.id;
+  return seesBrand(scope, d.brandId);
 };
 
 const seesDecisionDraft = (scope: WorkScope, deps: WorkDeps) => async (d: DecisionDraft) => (await seenTask(scope, d.ref, deps))?.id === d.taskId;

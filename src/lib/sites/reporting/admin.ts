@@ -5,7 +5,7 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { originFromHeaders } from "@/lib/http/origin";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import { platformOrigin } from "@/lib/platform/origin";
-import { forTenant, getTenantById, listPageReports, type PageReportRecord } from "@/lib/tenant";
+import { forTenant, getPageTakedown, getTenantById, listPageReports, type PageReportRecord } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { isSitesPublishEnabled } from "../flags";
@@ -74,7 +74,9 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
       behind,
     };
   };
-  return { open: await Promise.all(open.map(row)), down: await Promise.all(down.map(row)) };
+  // One that couldn't follow when its page was put back isn't down any more, whatever it says itself.
+  const still = await Promise.all(down.map((r) => getPageTakedown(r.tenantId, r.campaignId, deps.controlDb)));
+  return { open: await Promise.all(open.map(row)), down: await Promise.all(down.filter((_, i) => still[i]).map(row)) };
 }
 
 const json = (status: number, body: unknown) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });

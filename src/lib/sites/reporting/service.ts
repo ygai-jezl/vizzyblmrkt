@@ -139,12 +139,15 @@ export async function takeDownPage(op: Operator, reportId: string, deps: ReportD
   forgetTakedown(report.tenantId, report.campaignId);
   const behind = !(await followAtAddress(report, true, deps));
   await othersFollow(report, change, deps);
-  if (!(await getPageTakedown(report.tenantId, report.campaignId, deps.controlDb))) return { ok: false, status: 409, error: "not_taken_down" };
+  if (!(await stillDown(report, deps))) return { ok: false, status: 409, error: "not_taken_down" };
   return { ok: true, value: { ...report, ...decided(change), behind } };
 }
 
 const decision = <S extends PageReportDecision["state"]>(op: Operator, from: PageReportDecision["from"], state: S, deps: ReportDeps) => ({ from, state, decidedAt: new Date(deps.nowMs ?? Date.now()).toISOString(), decidedBy: op.userId });
 const decided = ({ state, decidedAt, decidedBy }: PageReportDecision) => ({ state, decidedAt, decidedBy });
+
+/** Whether nobody put the page back since. While that can't be read, what was just written stands. */
+const stillDown = async (report: PageReportRecord, deps: ReportDeps) => Boolean(await getPageTakedown(report.tenantId, report.campaignId, deps.controlDb).catch(() => true));
 
 /** The page's other reports go the same way. One that couldn't stays in the list it is in, where it can be decided on its own. */
 async function othersFollow(report: PageReportRecord, change: PageReportDecision, deps: ReportDeps): Promise<void> {
@@ -166,16 +169,13 @@ export async function dismissPageReport(op: Operator, reportId: string, deps: Re
  * Try again for a page taken down whose address didn't follow: a second take down does nothing else,
  * and says whether the address follows now.
  */
-export async function finishTakeDown(op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<Decided>> {
+export async function finishTakeDown(_op: Operator, reportId: string, deps: ReportDeps = {}): Promise<ServiceResult<Decided>> {
   const report = await getPageReport(reportId, deps.controlDb);
   if (!report) return { ok: false, status: 404, error: "not_found" };
   if (report.state !== "taken_down") return { ok: false, status: 409, error: "not_taken_down" };
-  if (!(await getPageTakedown(report.tenantId, report.campaignId, deps.controlDb))) {
-    // Put back through another report, which this one didn't follow.
-    await othersFollow(report, decision(op, "taken_down", "restored", deps), deps);
-    return { ok: false, status: 409, error: "not_taken_down" };
-  }
-  return { ok: true, value: { ...report, behind: !(await followAtAddress(report, true, deps)) } };
+  const behind = !(await followAtAddress(report, true, deps));
+  if (!(await stillDown(report, deps))) return { ok: false, status: 409, error: "not_taken_down" };
+  return { ok: true, value: { ...report, behind } };
 }
 
 /**

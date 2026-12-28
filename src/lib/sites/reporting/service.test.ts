@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getPageReport, getPageTakedown, liftPageTakedown, listPageReports, putPageTakedown } from "@/lib/tenant";
+import { pageReportLists } from "./admin";
 import { dismissPageReport, finishTakeDown, OPEN_REPORTS_PER_PAGE, restoreTakenDownPage, sendPageReport, takeDownPage } from "./service";
 import { __resetTakedowns, isTakenDown, TAKEDOWN_TTL_MS } from "./takedowns";
 
@@ -115,14 +116,24 @@ describe("taking a page down, dismissing and restoring", () => {
 });
 
 describe("Try again", () => {
-  it("clears a report left under Taken down whose page was put back", async () => {
+  it("says so for a page that was put back, which isn't under Taken down any more", async () => {
     const { db, deps } = world();
     const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
     const id = (one.ok && one.value.id) || "";
     await takeDownPage(OP, id, deps);
+    const down = async () => (await pageReportLists("https://app.example", deps)).down.map((r) => r.id);
+    expect(await down()).toEqual([id]);
+    // Put back through another report, and this one couldn't follow.
     await liftPageTakedown("ten_A", "spring", db);
+    expect(await down()).toEqual([]);
     expect(await finishTakeDown(OP, id, deps)).toMatchObject({ ok: false, status: 409, error: "not_taken_down" });
-    expect((await getPageReport(id, db))?.state).toBe("restored");
+  });
+
+  it("doesn't call a take down that went in a failure when it can't be read back", async () => {
+    const { fake, deps } = world();
+    const one = await sendPageReport(A, "spring", { reason: "scam" }, deps);
+    fake.getFails = (collection, id) => collection === "page_takedowns" && fake.raw(collection, id) !== undefined;
+    expect(await takeDownPage(OP, (one.ok && one.value.id) || "", deps)).toMatchObject({ ok: true, value: { state: "taken_down" } });
   });
 });
 

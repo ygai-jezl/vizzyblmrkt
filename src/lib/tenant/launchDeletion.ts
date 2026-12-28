@@ -160,10 +160,6 @@ export async function deleteLaunch(
     // Its page built in an editor (SITES_HOSTING_ENABLED): off its public address first, then the
     // files, so a failure leaves the record to find them by and the deletion can be tried again.
     if (await deleteBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
-    // What visitors reported about its page, and a take down (control plane), with it.
-    const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
-    if (pageReports) deleted.pageReports = pageReports;
-    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
     // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
     if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {
       await repo.voiceThemes.delete(voiceThemesDocId(campaignId));
@@ -188,6 +184,12 @@ export async function deleteLaunch(
     const history = await eraseHistory(ctx, { recordKey: `idea:${campaignId}` }, { db });
     if (history.events) deleted.events = history.events;
     if (history.agentActions) deleted.agentActions = history.agentActions;
+    // A take down and what visitors reported about its page (control plane), last: a deletion that
+    // fails before this leaves the page down. The take down first, since a page that is down with
+    // no report left has nothing to restore it from.
+    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
+    const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
+    if (pageReports) deleted.pageReports = pageReports;
     await repo.campaigns.delete(campaignId);
     deleted.campaigns = 1;
     // Once more, for a page an editor saved while the rest was being deleted. A save that ends after

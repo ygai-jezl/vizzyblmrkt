@@ -122,7 +122,7 @@ describe("a follow-up", () => {
     await follow();
     expect(credits()).toBe(1);
     const before = credits();
-    for (const body of ["Hi Jo, 9,000 people are waiting now.", "Hi Jo, we're raising on a SAFE with a valuation cap.", null]) {
+    for (const body of ["Hi Jo, 9,000 people are waiting now.", "Hi Jo, we're raising on a SAFE with a valuation cap.", "Hi Jo, with no new updates to report, this is simply a follow-up.", null]) {
       const r = await follow({ body });
       expect(r.body).toMatchObject({ drafted: false, followUp: true, body: "Hi Jo,\n\nI wrote on 1 December about Acme. Would a short call be useful?" });
     }

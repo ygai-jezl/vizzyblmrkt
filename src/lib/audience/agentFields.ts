@@ -176,6 +176,9 @@ export function introducerName(routeIn: string, firm = ""): string {
 
 const INTRO_NOTE =
   ' "intro" is the intro the admin is drafting to them on their page (draft) and the intros they sent, newest first (sent; changedVizzysDraft says whether they changed the words Vizzy offered). YouGrow never sends an intro and you can\'t change one: suggest new words in the chat for the admin to paste in.';
+/** Whenever something went to them: a Stage of Contacted isn't "no reply", as nobody told YouGrow either way. */
+const REPLIES_NOTE =
+  " YouGrow never reads replies, so nothing here says whether they answered. Only what the team recorded can say they did, such as a Stage of Replied or later. Without that, never say they have or haven't replied: when asked, say YouGrow can't see replies, so the admin should look in their own inbox or on LinkedIn.";
 /** With messages to a person on: what the extra parts mean. */
 const MESSAGES_NOTE =
   ' sent holds the newest of the messages the admin recorded with I sent it since keptSince, and messagesKept counts them all; a message with text null went with no words kept. firstMessage, and first on one message, are set only when their record shows nothing went to them before; when firstMessage is null, earlier contact may not be kept, so never call a message their first.';
@@ -243,7 +246,7 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
       fields,
       waiting,
       ...(intro ? { intro } : {}),
-      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}${intro && (numbers?.old.length || numbers?.unchecked) ? NUMBERS_NOTE : ""}${intro?.draft && "followUp" in intro.draft ? FOLLOW_UP_NOTE : ""}${intro?.sent.some((m) => "toIntroducer" in m) ? INTRODUCER_NOTE : ""}`,
+      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro?.sent.length ? REPLIES_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}${intro && (numbers?.old.length || numbers?.unchecked) ? NUMBERS_NOTE : ""}${intro?.draft && "followUp" in intro.draft ? FOLLOW_UP_NOTE : ""}${intro?.sent.some((m) => "toIntroducer" in m) ? INTRODUCER_NOTE : ""}`,
     },
   };
 }

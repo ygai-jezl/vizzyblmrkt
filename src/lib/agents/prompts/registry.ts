@@ -3178,7 +3178,7 @@ Return ONLY minified JSON:
   },
   "raise.follow_up": {
     id: "raise.follow_up",
-    version: 1,
+    version: 2,
     description:
       "Follow-ups drafted for you (RAISE_FOLLOWUP_DRAFTS_ENABLED): a short follow-up from a founder to one investor they already wrote to, by email (as a reply) or as a LinkedIn message, from the words sent before, how many and when, the admin's own news, and the deck's numbers that changed since. Structured output. The model never writes a figure that isn't in the facts, never writes about terms, and never pretends they answered or that anything is new; code checks the answer as it checks an intro and falls back to a short plain draft (src/lib/raise/said/followUp.ts). YouGrow never sends it.",
     template: `You are Vizzy, the AI co-founder inside YouGrow. Write a short follow-up from the founder of "[[brand_name]]" to [[who]], for the founder to send themselves.
@@ -3206,7 +3206,7 @@ Numbers on the deck that got better since the last message:
 
 Rules:
 - Say in a few words when the founder last wrote and what [[brand_name]] does. Never repeat the earlier message.
-- Give one new thing: the founder's news when there is some, else one changed number. When there is neither, say plainly that it is a follow-up, and never pretend anything is new.
+- Give one new thing: the founder's news when there is some, else one changed number. When there is neither, say only that it is a follow-up: never pretend anything is new, and never write that there is no news or no update.
 - At most one changed number, its figure now copied exactly from the facts with what it counts and over how long. The figure it was then only beside the one it is now. Never write any other figure, amount, percent or date.
 - Never say or suggest that they answered, opened, read, said or liked anything, or that the two of them have met, spoken or had a call: you don't know that. Never thank them for something, and never blame them for not answering.
 - Never say anything is attached, and never write "last week", "yesterday" or how long ago something was: the day above is the only one you know.

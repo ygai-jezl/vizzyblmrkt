@@ -28,7 +28,7 @@ import { numbersOn } from "./oldNumbers";
  * nothing to follow up.
  */
 
-export const FOLLOW_UP_PROMPT = { id: "raise.follow_up", version: 1 } as const;
+export const FOLLOW_UP_PROMPT = { id: "raise.follow_up", version: 2 } as const;
 /** A LinkedIn message to someone they already wrote to there: kept short, though LinkedIn's note limit doesn't apply. */
 export const FOLLOW_UP_LINKEDIN_MAX = 600;
 const EARLIER_MAX = 1200;

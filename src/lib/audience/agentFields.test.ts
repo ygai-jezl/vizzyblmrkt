@@ -155,11 +155,26 @@ describe("intros kept on the person (RAISE_INTRO_KEEP_ENABLED)", () => {
     expect(body.note).toContain("suggest new words in the chat for the admin to paste in");
   });
 
+  it("say YouGrow can't see replies once one was sent, so a Stage before Replied is never read as no answer", async () => {
+    reasonsOn(["RAISE_INTRO_KEEP_ENABLED"]);
+    const note = async () => ((await agentPersonFields(ctx, SAM, db)).body as { note: string }).note;
+    const says = "never say they have or haven't replied";
+    expect(await note()).not.toContain(says);
+    seedIntros();
+    expect(await note()).toContain(says);
+    // Only a draft: nothing went, so there is no reply to ask about.
+    const { raiseIntro } = db.raw("contacts", SAM) as { raiseIntro: { draft: unknown } };
+    db.seed("contacts", SAM, { ...db.raw("contacts", SAM), raiseIntro: { draft: raiseIntro.draft, sent: [] } });
+    expect(await note()).toContain("suggest new words in the chat");
+    expect(await note()).not.toContain(says);
+  });
+
   it("are left out with the switch off", async () => {
     reasonsOn();
     seedIntros();
     const body = (await agentPersonFields(ctx, SAM, db)).body as { note: string };
     expect(body).not.toHaveProperty("intro");
+    expect(body.note).not.toContain("replies");
     expect(body.note).not.toContain('"intro"');
   });
 });

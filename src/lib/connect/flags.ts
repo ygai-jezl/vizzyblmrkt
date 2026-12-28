@@ -22,6 +22,15 @@ export function isLovableConnectEnabled(): boolean {
 }
 
 /**
+ * Built with n8n (Work task 85, N8N_CONNECT_ENABLED): the same for a product whose back end is an n8n
+ * workflow: nodes to paste into it, the guide at /developers/n8n and the help page Connect your n8n
+ * product. Its nodes call API v2 too. Off: as Built with Lovable.
+ */
+export function isN8nConnectEnabled(): boolean {
+  return process.env.N8N_CONNECT_ENABLED === "true" && isApiV2Enabled();
+}
+
+/**
  * YouGrow inside Base44's AI (Work task 34, BASE44_MCP_ENABLED): a Work key made for Base44, which
  * opens Sites and Products; the Base44 page kit; get_connect_kit, check_connection and
  * propose_catalog on the Sites server; and the second way in Connect your Base44 app. Needs Built

@@ -42,6 +42,10 @@ describe("builtWithFromAddress", () => {
     expect(builtWithFromAddress(null, AT)).toBeNull();
   });
 
+  it("never takes an address on n8n's cloud for a brand's site: it's where someone edits workflows", () => {
+    for (const address of ["https://acme.app.n8n.cloud", "https://acme.n8n.cloud", "https://acme.app.n8n.cloud/webhook/sign-up", "n8n.io"]) expect(builtWithFromAddress(address, AT), address).toBeNull();
+  });
+
   it("gives a value the schema keeps", () => {
     expect(BuiltWithSchema.parse(builtWithFromAddress("fernhill.base44.app", AT))).toEqual({ platform: "base44", appId: null, by: "address", at: AT });
   });

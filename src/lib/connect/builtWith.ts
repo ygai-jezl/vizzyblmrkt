@@ -52,8 +52,8 @@ function hostOf(address: string): string | null {
  */
 export function builderOfAddress(address: string | null | undefined): BuiltWithPlatform | null {
   const host = address ? hostOf(address) : null;
-  const builder = host ? BUILDER_LIST.find((b) => host.endsWith(`.${b.appHost}`)) : undefined;
-  if (!host || !builder) return null;
+  const builder = host ? BUILDER_LIST.find((b) => b.appHost && host.endsWith(`.${b.appHost}`)) : undefined;
+  if (!host || !builder?.appHost) return null;
   const label = host.slice(0, -(builder.appHost.length + 1));
   return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label) ? builder.id : null;
 }

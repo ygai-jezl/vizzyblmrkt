@@ -12,6 +12,7 @@ import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { newBuildersOn } from "@/lib/connect/builders";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
@@ -115,16 +116,23 @@ export default function ConnectYourProductHelp({
         </P>
       ) : null}
       {builders.on?.lovable ? (
-        <>
-          <P>
-            Built your app with Lovable? Choose <strong>Lovable</strong> under <strong>{BUILT_WORDS.label}</strong>, and Lovable&apos;s
-            AI does the coding: the steps are in <Open href="/help/grow-your-lovable-app">Grow your Lovable app</Open>.
-          </P>
-          <P>
-            Already connected the product? Say what it&apos;s built with on its <strong>Settings</strong> tab, under{" "}
-            <strong>{BUILT_WORDS.setting.label}</strong>. Its guide changes to match, and its key and secret stay the same.
-          </P>
-        </>
+        <P>
+          Built your app with Lovable? Choose <strong>Lovable</strong> under <strong>{BUILT_WORDS.label}</strong>, and Lovable&apos;s
+          AI does the coding: the steps are in <Open href="/help/grow-your-lovable-app">Grow your Lovable app</Open>.
+        </P>
+      ) : null}
+      {builders.on?.n8n ? (
+        <P>
+          Does an n8n workflow run when someone signs up? Choose <strong>n8n</strong> under <strong>{BUILT_WORDS.label}</strong>, and
+          paste two nodes in place of writing code: the steps are in{" "}
+          <Open href="/help/connect-your-n8n-product">Connect your n8n product</Open>.
+        </P>
+      ) : null}
+      {newBuildersOn(builders.on ?? {}) ? (
+        <P>
+          Already connected the product? Say what it&apos;s built with on its <strong>Settings</strong> tab, under{" "}
+          <strong>{BUILT_WORDS.setting.label}</strong>. Its guide changes to match, and its key and secret stay the same.
+        </P>
       ) : null}
 
       <H2 id="learn">Learn your steps from your repo</H2>

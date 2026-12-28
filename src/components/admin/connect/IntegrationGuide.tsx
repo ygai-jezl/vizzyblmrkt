@@ -6,7 +6,7 @@ import { builderOf, builderPromptOf } from "@/lib/connect/builders";
 import type { GuideField, GuideStatus, IntegrationGuide as Guide } from "@/lib/connect/integrationGuide";
 import { api, errorText, type PublicConnection } from "./api";
 import { Badge, Banner, Section } from "./ui";
-import { CopyAgentPrompt } from "./CopyAgentPrompt";
+import { BuilderCopies, CopyAgentPrompt } from "./CopyAgentPrompt";
 import type { Base44Ai } from "./Base44AiKey";
 import { BuilderConnection } from "./BuilderConnection";
 import { IntegrationTasks } from "./IntegrationTasks";
@@ -122,7 +122,7 @@ export function IntegrationGuide({
         ) : null}
       </Section>
 
-      {builder && builderPrompt ? <CopyAgentPrompt connectionId={connection.id} prompt={builderPrompt.prompt} which={builder.id} /> : null}
+      {builder && builderPrompt ? <BuilderCopies builder={builder} prompt={builderPrompt} connectionId={connection.id} /> : null}
       <CopyAgentPrompt connectionId={connection.id} prompt={guide.agentPrompt} />
 
       <Section

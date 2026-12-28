@@ -18,7 +18,7 @@ import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 
 vi.mock("@/components/admin/LogoutButton", () => ({ useSignInAgain: () => async () => {} }));
 
-const KEY_ID = "ygk_vbf2dacy2a32e7bf2zlcdt75";
+const KEY_ID = "ygk_madeupkeyforthesetests22";
 const SECRET = "ygs_made_up_secret_for_this_test_only";
 const STEPS = { connectionId: "con_1", keyId: KEY_ID, origin: "https://app.example.test", secret: SECRET, guideUrl: null, onDone: () => {} };
 const C = BASE44_WORDS.connect;

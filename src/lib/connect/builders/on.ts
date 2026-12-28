@@ -1,12 +1,12 @@
 import { BUILT_WITH_PLATFORMS, type BuiltWithPlatform } from "@/lib/types/productConnection";
-import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isLovableConnectEnabled, isN8nConnectEnabled } from "@/lib/connect/flags";
 import { builderOf, BUILDERS, type Builder, type BuilderFlags } from "./index";
 
 /**
  * Which app builders are on, each by its own switch (Work task 85). Read on the server only: a screen
  * is told (`BuilderFlags`), so a page never guesses from what it was built with.
  */
-const SWITCH: Readonly<Record<BuiltWithPlatform, () => boolean>> = { base44: isBase44ConnectEnabled, lovable: isLovableConnectEnabled };
+const SWITCH: Readonly<Record<BuiltWithPlatform, () => boolean>> = { base44: isBase44ConnectEnabled, lovable: isLovableConnectEnabled, n8n: isN8nConnectEnabled };
 
 export function isBuilderOn(id: BuiltWithPlatform): boolean {
   return SWITCH[id]();
@@ -19,7 +19,7 @@ export function buildersOn(): BuiltWithPlatform[] {
 
 /** The hosts apps built with a builder that is on show on, such as base44.app. */
 export function appHostsOn(): string[] {
-  return buildersOn().map((id) => BUILDERS[id].appHost);
+  return buildersOn().flatMap((id) => BUILDERS[id].appHost ?? []);
 }
 
 /** Every builder with whether it is on, for a screen. */

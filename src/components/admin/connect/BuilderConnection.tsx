@@ -87,11 +87,11 @@ export function BuilderConnection({
           </div>
           <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.secret.body}</p>
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
-            {W.secret.where} <code className="font-mono text-neutral-900 dark:text-neutral-100">{builder.secretName}</code>
+            {W.secret.where} <code className="font-mono text-neutral-900 dark:text-neutral-100">{builder.secretName ?? connection.keyId}</code>
           </p>
           {secret ? (
             <div className="space-y-2">
-              <SecretLine label={C.secret.value} value={secret} copyLabel={C.secret.copySecret} copiedLabel={C.secret.copied} primary />
+              <SecretLine label={C.secret.value} value={secret} copyLabel={C.secret.copySecret} copiedLabel={C.secret.copied} primary wide={!builder.secretName} />
               <p className="text-xs text-amber-700 dark:text-amber-400">
                 {W.secret.shownOnce} {W.secret.oldWorks}
               </p>

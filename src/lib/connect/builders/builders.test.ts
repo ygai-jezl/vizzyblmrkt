@@ -8,13 +8,13 @@ import { PAGE_ADDRESS_WORDS, pageAddressHelp } from "@/lib/sites/words";
 import { BUILT_WITH_PLATFORMS } from "@/lib/types/productConnection";
 import { BUILDER_LIST, builderOf, builderPromptOf, BUILDERS } from "./index";
 import { appHostsOn, builderFlags, builderFor, buildersOn, isBuilderOn } from "./on";
-import { buildBuilderPrompt } from "./prompt";
+import { buildBuilderPrompt, builderExtras } from "./prompt";
 
 // The list of app builders (Work task 85): every entry has all its parts, each is on only by its own
 // switch, and a name this version doesn't know is an ordinary product.
 
 /** Each builder's own switch, spelled out: a new builder names its switch here too. */
-const SWITCHES = { base44: "BASE44_CONNECT_ENABLED", lovable: "LOVABLE_CONNECT_ENABLED" } as const satisfies Record<(typeof BUILT_WITH_PLATFORMS)[number], string>;
+const SWITCHES = { base44: "BASE44_CONNECT_ENABLED", lovable: "LOVABLE_CONNECT_ENABLED", n8n: "N8N_CONNECT_ENABLED" } as const satisfies Record<(typeof BUILT_WITH_PLATFORMS)[number], string>;
 
 /** Every string in a builder's words, a function's with a sample place or time. */
 const strings = (v: unknown): string[] =>
@@ -39,7 +39,9 @@ describe.each(BUILDER_LIST.map((b) => [b.id, b] as const))("%s", (id, b) => {
   it("names itself, its secret and its pages", () => {
     expect(b.label.trim()).toBe(b.label);
     expect(b.label).not.toBe("");
-    expect(b.secretName).toMatch(/^[A-Z][A-Z0-9_]+$/);
+    // Where the secret is a login's password it has no name of its own: the key id beside it does the naming.
+    expect(b.secretName ?? "THE_KEY_ID").toMatch(/^[A-Z][A-Z0-9_]+$/);
+    expect(b.secretName === null).toBe(b.words.connect.secret.name === "User");
     expect(b.guide).toMatch(/^[a-z0-9-]+$/);
     expect(b.help).toMatch(/^[a-z0-9-]+$/);
   });
@@ -54,7 +56,7 @@ describe.each(BUILDER_LIST.map((b) => [b.id, b] as const))("%s", (id, b) => {
     expect([isDocPageShown(guide!), isHelpPageShown(help!)]).toEqual([true, true]);
   });
 
-  it("gives each app a name of its own on its host, so two apps there are never one brand's site", () => {
+  it.runIf(b.appHost)("gives each app a name of its own on its host, so two apps there are never one brand's site", () => {
     expect(siteOf(`https://fernhill.${b.appHost}`)).toBe(`fernhill.${b.appHost}`);
     expect(siteOf(`https://www.fernhill.${b.appHost}/pricing`)).toBe(`fernhill.${b.appHost}`);
     expect(siteOf(`https://other.${b.appHost}`)).not.toBe(siteOf(`https://fernhill.${b.appHost}`));
@@ -90,12 +92,29 @@ describe.each(BUILDER_LIST.map((b) => [b.id, b] as const))("%s", (id, b) => {
     expect(builderFlags()[id]).toBe(false);
   });
 
-  it("has a prompt of its own, with the key id, the address and the secret's name, and no secret", () => {
+  it("has something of its own to paste, with the address and no secret", () => {
     const prompt = buildBuilderPrompt(id, { productName: "Fernhill Plant Care", keyId: "ygk_fernhill", origin: "https://yougrow.test", docs: true, steps: [], facts: [] });
-    for (const part of ["Fernhill Plant Care", "ygk_fernhill", "https://yougrow.test", b.secretName, b.label]) expect(prompt, part).toContain(part);
+    expect(prompt).toContain("https://yougrow.test");
     expect(prompt).not.toMatch(/ygs_|secret:\s*"[^"]+"/);
+    // A prompt says which product, with its key id and the secret's name. Nodes hold none of it: both go in the login they use.
+    if (b.secretName) for (const part of ["Fernhill Plant Care", "ygk_fernhill", b.secretName, b.label]) expect(prompt).toContain(part);
+    else expect(prompt).not.toMatch(/fernhill|ygk_/i);
     // Every copy of the prompt starts by naming the product: no two builders share one.
     for (const other of BUILDER_LIST) if (other.id !== id) expect(prompt).not.toContain(`built on ${other.label}`);
+  });
+});
+
+describe("what else a product may copy", () => {
+  it("is what its builder's words name, each with the address and no secret or key", () => {
+    for (const b of BUILDER_LIST) {
+      const extras = builderExtras(b.id, "https://yougrow.test");
+      expect(Object.keys(extras ?? {}).sort(), b.id).toEqual(Object.keys(b.words.more ?? {}).sort());
+      for (const text of Object.values(extras ?? {})) {
+        expect(text).toContain("https://yougrow.test/api/v2/users/");
+        expect(text).not.toMatch(/ygs_|ygk_/);
+      }
+    }
+    expect(Object.keys(builderExtras("n8n", "https://yougrow.test")!)).toEqual(["everyone", "changes", "remove"]);
   });
 });
 
@@ -109,6 +128,9 @@ describe("Page addresses' help", () => {
     expect(pageAddressHelp(appHostsOn())).toContain("such as an app on base44.app or lovable.app.");
     vi.stubEnv(SWITCHES.base44, "false");
     expect(pageAddressHelp(appHostsOn())).toContain("such as an app on lovable.app.");
+    // n8n hosts no pages, so it adds no address.
+    vi.stubEnv(SWITCHES.n8n, "true");
+    expect(appHostsOn()).toEqual(["lovable.app"]);
   });
 });
 

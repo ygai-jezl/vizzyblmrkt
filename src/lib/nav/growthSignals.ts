@@ -188,7 +188,7 @@ async function loadSetupSignals(ctx: TenantContext, opts: SetupOptions, db?: Fir
     brandMapSaved: map === null ? null : map.state === "ok" && isMapSaved(map.map),
     social: Object.values(tenant?.socialConnections ?? {}).length > 0,
     git: Object.values(tenant?.gitConnections ?? {}).length > 0,
-    ...Object.fromEntries(buildersOn().map((id) => [SITE_ON[id], siteBuilder === id])),
+    ...Object.fromEntries(buildersOn().flatMap((id) => (SITE_ON[id] ? [[SITE_ON[id], siteBuilder === id]] : []))),
   };
 }
 

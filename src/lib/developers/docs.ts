@@ -2,7 +2,7 @@ import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
 import { isSitesMcpEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
-import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isLovableConnectEnabled, isN8nConnectEnabled } from "@/lib/connect/flags";
 
 /**
  * The /developers pages, in reading order — one list for the docs navigation,
@@ -21,7 +21,7 @@ export interface DocPage {
    */
   markdown?: false;
   /** A page about a switched-off feature: listed and served only while its switch is on. */
-  onlyWhen?: "site_signups" | "sites" | "sites_mcp" | "work_keys" | "lists_api" | "base44" | "lovable";
+  onlyWhen?: "site_signups" | "sites" | "sites_mcp" | "work_keys" | "lists_api" | "base44" | "lovable" | "n8n";
 }
 
 export const DOC_PAGES: DocPage[] = [
@@ -59,6 +59,14 @@ export const DOC_PAGES: DocPage[] = [
     summary:
       "Send a Lovable app's users to YouGrow from its own server code: the secret, the code for newer and older apps, the call at each sign in, consent, deletion and the people the app already has.",
     onlyWhen: "lovable",
+  },
+  {
+    slug: "n8n",
+    path: "/developers/n8n",
+    label: "Products built with n8n",
+    summary:
+      "Send a product's users to YouGrow from an n8n workflow: the nodes to paste for a sign up, for what someone does later, for the people the product already has and for a deleted account, with the credential and consent.",
+    onlyWhen: "n8n",
   },
   {
     slug: "site-signups",
@@ -142,6 +150,7 @@ export function isDocPageShown(page: Pick<DocPage, "onlyWhen">): boolean {
   if (page.onlyWhen === "lists_api") return isListsApiEnabled();
   if (page.onlyWhen === "base44") return isBase44ConnectEnabled();
   if (page.onlyWhen === "lovable") return isLovableConnectEnabled();
+  if (page.onlyWhen === "n8n") return isN8nConnectEnabled();
   return true;
 }
 

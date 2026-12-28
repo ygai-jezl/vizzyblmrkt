@@ -15,6 +15,8 @@ export const LOVABLE_EVERYONE_EDGE_FUNCTION = "send-everyone-to-yougrow";
 export const LOVABLE_NEWER_PACKAGE = "@tanstack/react-start";
 /** The guide's section for an app that came from another tool, which the prompt names. */
 export const LOVABLE_MOVED_TITLE = "An app moved to Lovable";
+/** The part of the prompt with the catalog's steps and facts, as the help page tells people to name it. */
+export const LOVABLE_STEPS_TITLE = "Getting started steps and facts";
 
 /** Where each file goes, on each stack. */
 export const LOVABLE_FILES = {

@@ -76,7 +76,10 @@ export interface BuilderCardView {
 /** The facts a builder's card reads, all already loaded for Home. */
 type CardSignals = Pick<GrowthSignals & GrowthExtras, BuiltWithPlatform | "eventsReceived" | "firstLaunchId" | "setup">;
 
-const onItsHost = (builder: Builder, s: CardSignals) => s.setup?.[SITE_ON[builder.id]] === true;
+const onItsHost = (builder: Builder, s: CardSignals) => {
+  const fact = SITE_ON[builder.id];
+  return !!fact && s.setup?.[fact] === true;
+};
 
 function cardOf(builder: Builder, s: CardSignals, sending: { label: string; href: string }): BuilderCardView {
   const W = builder.words.card;
@@ -85,11 +88,11 @@ function cardOf(builder: Builder, s: CardSignals, sending: { label: string; href
     title: W.title,
     lead: W.lead,
     rows: [
-      { key: "waitlist", ...W.waitlist, href: s.firstLaunchId ? `/admin/launches/${s.firstLaunchId}/widget` : "/admin/launches/new" },
+      ...(W.waitlist ? [{ key: "waitlist" as const, ...W.waitlist, href: s.firstLaunchId ? `/admin/launches/${s.firstLaunchId}/widget` : "/admin/launches/new" }] : []),
       { key: "signups", ...W.signups, href: productId ? `/admin/products/${productId}` : "/admin/products" },
       { key: "welcome", ...W.welcome, href: null },
     ],
-    domain: onItsHost(builder, s) && s.setup?.domainVerified !== true ? { text: W.domain(sending.label), href: sending.href } : null,
+    domain: W.domain && onItsHost(builder, s) && s.setup?.domainVerified !== true ? { text: W.domain(sending.label), href: sending.href } : null,
   };
 }
 

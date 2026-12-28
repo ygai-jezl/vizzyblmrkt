@@ -12,6 +12,9 @@ export const RESULT_WORDS = {
   countedByUs: "Counted by YouGrow",
   from: (source: string) => `From ${source}`,
   use: "Use this number",
+  /** What went out with no name of its own. */
+  untitled: "Untitled",
+  goneJourney: "A deleted journey",
 } as const;
 
 /** What sign-ups come from, as a source beside a product's or a tool's name. */

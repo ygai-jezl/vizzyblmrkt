@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/admin/email/Modal";
 import { api, errorText, type PublicConnection } from "./api";
-import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { builderOf, type BuilderFlags } from "@/lib/connect/builders";
 import { KeyReveal } from "./KeyReveal";
 import { Banner, Button, Field, Section, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
@@ -24,28 +24,30 @@ export function ConnectionSettings({
   connection,
   canEdit,
   stageClocks = false,
-  base44 = false,
   whatsNew = false,
   newsletter = null,
   onOpenGuide,
   onSaved,
+  ...builders
 }: {
   connection: PublicConnection;
   canEdit: boolean;
   /** Show the New, Stuck and Quiet clocks (AUDIENCE_ONE_VIEW_ENABLED). */
   stageClocks?: boolean;
-  /** Built with Base44 (BASE44_CONNECT_ENABLED): its secret is made new in the guide's Base44 panel. */
-  base44?: boolean;
   /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): saved on its own, not by Save settings. */
   whatsNew?: boolean;
   /** The brand's one newsletter, which holds What's new's heading (Work task 57); null with its switch off. */
   newsletter?: ProductNewsletterView | null;
   onOpenGuide?: () => void;
   onSaved: () => void;
-}) {
+  /** And one flag for each app builder that is on, by its id. */
+} & BuilderFlags) {
   const router = useRouter();
   const docs = useDeveloperDocs();
   const sandbox = connection.kind === "sandbox";
+  /** Built with a builder that is on: its secret is made new in the panel on its guide, not here. */
+  const known = builderOf(connection.builtWith?.platform);
+  const panel = known && builders[known.id] ? known.words.panel : null;
   const [name, setName] = useState(connection.name);
   const [environment, setEnvironment] = useState(connection.environment ?? "");
   const [ctxUrl, setCtxUrl] = useState(connection.contextEndpoint?.url ?? "");
@@ -308,10 +310,10 @@ export function ConnectionSettings({
 
       {canEdit && connection.status !== "revoked" ? (
         <Section title="Credentials" description={`Key id ${connection.keyId} · secret ${connection.secretPrefix}…${connection.rotating ? " · rotating (old secret still valid)" : ""}`}>
-          {base44 ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{BASE44_WORDS.panel.settings}</p> : null}
+          {panel ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{panel.settings}</p> : null}
           <div className="flex flex-wrap gap-2">
-            {base44 ? (
-              <Button onClick={onOpenGuide}>{BASE44_WORDS.panel.openGuide}</Button>
+            {panel ? (
+              <Button onClick={onOpenGuide}>{panel.openGuide}</Button>
             ) : (
               <Button onClick={() => void rotate()}>Rotate secret</Button>
             )}

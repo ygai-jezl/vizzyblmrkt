@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, Info } from "lucide-react";
+import { builderOf } from "@/lib/connect/builders";
 import type { GuideField, GuideStatus, IntegrationGuide as Guide } from "@/lib/connect/integrationGuide";
 import { api, errorText, type PublicConnection } from "./api";
 import { Badge, Banner, Section } from "./ui";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
 import type { Base44Ai } from "./Base44AiKey";
-import { Base44Connection } from "./Base44Connection";
+import { BuilderConnection } from "./BuilderConnection";
 import { IntegrationTasks } from "./IntegrationTasks";
 import { CodeText } from "./CodeText";
 
@@ -64,7 +65,7 @@ export function IntegrationGuide({
 }: {
   connection: PublicConnection;
   base44Ai?: Base44Ai | null;
-  /** Make a new secret, in the Base44 panel. */
+  /** Make a new secret, in a builder's panel. */
   canEdit?: boolean;
   onSaved?: () => void;
 }) {
@@ -82,11 +83,14 @@ export function IntegrationGuide({
   if (err) return <Banner tone="err">{err}</Banner>;
   if (!guide) return <p className="text-sm text-neutral-500">Loading…</p>;
 
-  const { send } = guide;
+  const { send, builderPrompt } = guide;
+  const builder = builderOf(builderPrompt?.builder);
 
   return (
     <div className="space-y-4">
-      {guide.base44Prompt ? <Base44Connection connection={connection} canEdit={canEdit} ai={base44Ai} onSaved={onSaved} /> : null}
+      {builder ? (
+        <BuilderConnection builder={builder} connection={connection} canEdit={canEdit} ai={builder.id === "base44" ? base44Ai : null} onSaved={onSaved} />
+      ) : null}
       <Section
         title="Integration guide"
         description="What your developers need to build, using this product's own ids. Share this page with them, along with the developer docs."
@@ -114,7 +118,7 @@ export function IntegrationGuide({
         ) : null}
       </Section>
 
-      {guide.base44Prompt ? <CopyAgentPrompt connectionId={connection.id} prompt={guide.base44Prompt} which="base44" /> : null}
+      {builder && builderPrompt ? <CopyAgentPrompt connectionId={connection.id} prompt={builderPrompt.prompt} which={builder.id} /> : null}
       <CopyAgentPrompt connectionId={connection.id} prompt={guide.agentPrompt} />
 
       <Section

@@ -8,39 +8,39 @@ import { KeyReveal } from "./KeyReveal";
 import { EventDebugger } from "./EventDebugger";
 import { Banner, Button, Field, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
-import { BASE44_WORDS } from "@/lib/connect/base44Words";
-import { Base44Steps } from "./Base44Steps";
+import { builderOf, BUILDERS } from "@/lib/connect/builders";
+import type { BuilderOffer } from "@/lib/connect/builders/offers";
+import { BUILT_WORDS } from "@/lib/connect/builders/words";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
+import { BuilderSteps } from "./BuilderSteps";
 import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
-import type { Base44Ai } from "./Base44AiKey";
 
 const PHASE3 = isNavV2Phase3Enabled();
 
-type Step = "name" | "keys" | "learn" | "install" | "base44" | "listen";
+type Step = "name" | "keys" | "learn" | "install" | "builder" | "listen";
 
 /**
  * Connect a product, or create a Sandbox, in a few steps:
  *   name → keys (shown once) → learn from your repo (recommended) → install snippet → wait for the first event.
  * A sandbox skips install/listen: it can fire its own events.
- * Built with Base44 (BASE44_CONNECT_ENABLED): name → one Base44 step (the prompt, then the secret
- * when Base44 asks for it, then a live check for the first sign in). No separate keys step.
+ * Built with an app builder (Work tasks 34 and 85): name → one step of the builder's own (its prompt,
+ * then the secret when the builder asks for it, then a live check for the first sign in). No separate
+ * keys step.
  */
 export function SetupWizard({
   open,
   kind,
   preset = null,
-  base44 = null,
+  builders = [],
   onClose,
   onCreated,
 }: {
   open: boolean;
   kind: "custom" | "sandbox";
   /** Connecting another environment of an existing product (nav v2 phase 3). */
-  preset?: { name: string; environment: "staging" | "production"; builtWith?: "base44" } | null;
-  /**
-   * Set while BASE44_CONNECT_ENABLED is on: the name step asks how the app is built. `ai` while
-   * BASE44_MCP_ENABLED is on too: the Base44 step offers a key for Base44's AI.
-   */
-  base44?: { guideUrl: string | null; ai?: Base44Ai | null } | null;
+  preset?: { name: string; environment: "staging" | "production"; builtWith?: BuiltWithPlatform } | null;
+  /** The app builders that are on (builderOffers): with any, the name step asks how the app is built. */
+  builders?: readonly BuilderOffer[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -52,9 +52,12 @@ export function SetupWizard({
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ connection: PublicConnection; secret: string } | null>(null);
   const [stored, setStored] = useState(false);
-  const [built, setBuilt] = useState<"base44" | "other">("other");
-  const askBuilt = Boolean(base44) && kind === "custom";
-  const isBase44 = askBuilt && built === "base44";
+  const [built, setBuilt] = useState<BuiltWithPlatform | "other">("other");
+  const askBuilt = builders.length > 0 && kind === "custom";
+  /** The builder chosen, while it's on: a preset for one that isn't connects like any product. */
+  const offer = askBuilt ? (builders.find((b) => b.id === built) ?? null) : null;
+  const builder = builderOf(built);
+  const onlyOne = builders.length === 1 ? builders[0] : undefined;
 
   useEffect(() => {
     if (open) {
@@ -64,7 +67,7 @@ export function SetupWizard({
       setError(null);
       setCreated(null);
       setStored(false);
-      setBuilt(preset?.builtWith === "base44" ? "base44" : "other");
+      setBuilt(preset?.builtWith ?? "other");
     }
   }, [open, kind, preset]);
 
@@ -75,14 +78,14 @@ export function SetupWizard({
       method: "POST",
       body: JSON.stringify({
         ...(PHASE3 && kind === "custom" ? { name, kind, environment: environment || null } : { name, kind }),
-        ...(isBase44 ? { builtWith: "base44" } : {}),
+        ...(offer ? { builtWith: offer.id } : {}),
       }),
     });
     setBusy(false);
     if (!r.ok) return setError(errorText(r.data));
     setCreated(r.data);
-    // A Base44 app goes straight to its one step: the secret shows there, when Base44 asks for it.
-    setStep(isBase44 ? "base44" : "keys");
+    // A builder's app goes straight to its one step: the secret shows there, when the builder asks for it.
+    setStep(offer ? "builder" : "keys");
     onCreated();
   }
 
@@ -95,7 +98,7 @@ export function SetupWizard({
   const title = kind === "sandbox" ? "Create a sandbox" : "Connect a product";
 
   return (
-    <Modal open={open} onClose={onClose} title={title} wide={step === "install" || step === "base44" || step === "listen"}>
+    <Modal open={open} onClose={onClose} title={title} wide={step === "install" || step === "builder" || step === "listen"}>
       <div className="space-y-4">
         {error ? <Banner tone="err">{error}</Banner> : null}
 
@@ -118,22 +121,23 @@ export function SetupWizard({
             </Field>
             {askBuilt ? (
               <fieldset className="space-y-1">
-                <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{BASE44_WORDS.builtLabel}</legend>
+                <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{BUILT_WORDS.label}</legend>
                 <div className="flex flex-wrap gap-4 text-sm">
-                  {(
-                    [
-                      ["base44", BASE44_WORDS.builtBase44],
-                      ["other", BASE44_WORDS.builtOther],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <label key={value} className="flex items-center gap-2">
-                      <input type="radio" name="built" value={value} checked={built === value} onChange={() => setBuilt(value)} />
-                      {label}
-                      {value === "base44" ? <BetaTag /> : null}
+                  {builders.map(({ id }) => (
+                    <label key={id} className="flex items-center gap-2">
+                      <input type="radio" name="built" value={id} checked={offer?.id === id} onChange={() => setBuilt(id)} />
+                      {BUILDERS[id].label}
+                      <BetaTag />
                     </label>
                   ))}
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="built" value="other" checked={!offer} onChange={() => setBuilt("other")} />
+                    {BUILT_WORDS.other}
+                  </label>
                 </div>
-                <span className="block text-xs text-neutral-500">{BASE44_WORDS.builtHint}</span>
+                <span className="block text-xs text-neutral-500">
+                  {onlyOne ? BUILDERS[onlyOne.id].words.builtHint : BUILT_WORDS.hint}
+                </span>
               </fieldset>
             ) : null}
             {PHASE3 && kind === "custom" ? (
@@ -213,14 +217,15 @@ export function SetupWizard({
           </>
         ) : null}
 
-        {step === "base44" && created ? (
-          <Base44Steps
+        {step === "builder" && created && builder ? (
+          <BuilderSteps
+            builder={builder}
             connectionId={created.connection.id}
             keyId={created.connection.keyId}
             origin={origin}
             secret={created.secret}
-            guideUrl={base44?.guideUrl ?? null}
-            aiOffered={Boolean(base44?.ai)}
+            guideUrl={offer?.guideUrl ?? null}
+            aiOffered={Boolean(offer?.ai)}
             onDone={finish}
           />
         ) : null}

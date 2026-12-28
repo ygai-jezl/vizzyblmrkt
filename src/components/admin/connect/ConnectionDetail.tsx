@@ -15,6 +15,7 @@ import { SandboxPanel } from "./SandboxPanel";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SetupPanel } from "./SetupPanel";
 import { Badge, Banner, Tabs } from "./ui";
+import { BUILDER_LIST, type BuilderFlags } from "@/lib/connect/builders";
 import { ENVIRONMENT_LABEL, environmentOf } from "@/lib/connect/environments";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import type { ProductNewsletterView } from "@/lib/newsletter/productNote";
@@ -42,8 +43,8 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
   const [catalogDirty, setCatalogDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
-  /** Built with Base44, while BASE44_CONNECT_ENABLED is on: its credentials live in the guide's Base44 panel. */
-  const [base44, setBase44] = useState(false);
+  /** The app builders that are on: such a product's secret is made new in its guide's panel. */
+  const [builders, setBuilders] = useState<BuilderFlags>({});
   /** What's new from pull requests, while NEWSLETTER_WHATS_NEW_ENABLED is on (Work task 39). */
   const [whatsNew, setWhatsNew] = useState(false);
   // The brand's one newsletter, which holds What's new's heading (Work task 57); null with its switch off.
@@ -53,7 +54,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
     const r = await api<{
       connection: PublicConnection;
       diagnostics: ConnectionDiagnostics | null;
-      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean; base44?: boolean; whatsNew?: boolean; newsletter?: ProductNewsletterView };
+      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean; whatsNew?: boolean; newsletter?: ProductNewsletterView } & BuilderFlags;
     }>(
       `/api/admin/connections/${connectionId}`,
     );
@@ -68,7 +69,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
     setStageClocks(Boolean(r.data.features?.stageClocks));
     setWhatsNew(Boolean(r.data.features?.whatsNew));
     setNewsletter(r.data.features?.newsletter ?? null);
-    setBase44(Boolean(r.data.features?.base44) && r.data.connection.builtWith?.platform === "base44");
+    setBuilders(Object.fromEntries(BUILDER_LIST.map((b) => [b.id, Boolean(r.data.features?.[b.id])])));
     // ?tab=learn (etc.) opens a tab directly — e.g. from the setup wizard.
     const asked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
     const valid: Tab[] = ["setup", "sandbox", "events", "users", "test", "learn", "catalog", "guide", "settings"];
@@ -173,7 +174,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
       ) : null}
       {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} canEdit={canEdit} onSaved={() => void load()} /> : null}
       {tab === "settings" ? (
-        <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} base44={base44} whatsNew={whatsNew} newsletter={newsletter} onOpenGuide={() => openTab("guide")} onSaved={() => void load()} />
+        <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} {...builders} whatsNew={whatsNew} newsletter={newsletter} onOpenGuide={() => openTab("guide")} onSaved={() => void load()} />
       ) : null}
     </div>
   );

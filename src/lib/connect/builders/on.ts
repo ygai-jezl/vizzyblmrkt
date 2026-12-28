@@ -38,6 +38,9 @@ export function builderFor(builtWith: { platform: string } | null | undefined): 
 /** The builders whose own AI YouGrow works inside, each by its own switch. */
 const AI_SWITCH: Readonly<Partial<Record<BuiltWithPlatform, () => boolean>>> = { base44: isBase44McpEnabled, lovable: isLovableMcpEnabled };
 
+/** Whether any builder's AI may propose a product's steps here, by the switches alone. */
+export const isAnyBuilderAiOn = (): boolean => Object.values(AI_SWITCH).some((on) => on());
+
 /** Whether a builder's AI may have the Products tools here: its switch, and the product connections they read. */
 export function isBuilderAiOn(id: BuiltWithPlatform): boolean {
   return AI_SWITCH[id]?.() === true && isLifecycleEnabled();

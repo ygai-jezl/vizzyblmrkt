@@ -10,7 +10,7 @@ import { UPLOAD_LIMIT } from "@/lib/sites/built/upload";
 import { isSitesHostingEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { HOSTING_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { DRAFT_PATH, sendCommand } from "@/lib/sites/mcp/hosting";
-import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
+import { pageStacks } from "@/lib/sites/mcp/pageKit";
 import { MORE_EDITORS_WORDS } from "@/lib/sites/words";
 import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { inputSchemaOf } from "@/lib/work/keyTools";
@@ -52,7 +52,7 @@ export default function EditorToolsDocs() {
   const reads = SITES_TOOLS.filter((t) => t.kind === "read");
   const writes = SITES_TOOLS.filter((t) => t.kind === "write");
   const base44 = isBase44McpEnabled();
-  const stacks = PAGE_STACKS.filter((s) => s !== "base44" || base44);
+  const stacks = pageStacks().filter((s) => s !== "base44" || base44);
   const more = isSitesMoreEditorsEnabled();
   const hosting = isSitesHostingEnabled();
   // Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9): apps connect with no key.

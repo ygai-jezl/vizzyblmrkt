@@ -256,18 +256,24 @@ await removePerson(process.env.${LOVABLE_SECRET}, userId); // An older app: Deno
 }
 
 /**
- * The waitlist's script in every page's head, on each stack, with the tag that proves a lovable.app
- * address when there is one. A newer app has no index.html: its root route's `head()` writes the head,
- * and the server sends it with the page, so the tag check finds it there (lovableCode.test.ts).
+ * The waitlist's script in every page's head, on each stack, with the brand's look when one is picked
+ * (`css`) and the tag that proves a lovable.app address when there is one. A newer app has no index.html:
+ * its root route's `head()` writes the head, and the server sends it with the page, so the tag check
+ * finds it there (lovableCode.test.ts).
  */
-export function lovableHeadCode(stack: "newer" | "older", o: { script: string; tag?: { name: string; content: string } }): string {
+export function lovableHeadCode(stack: "newer" | "older", o: { script: string; css?: string | null; tag?: { name: string; content: string } }): string {
   if (stack === "older") {
-    return [...(o.tag ? [`<meta name="${o.tag.name}" content="${o.tag.content}">`] : []), `<script src="${o.script}" defer></script>`].join("\n");
+    return [
+      ...(o.tag ? [`<meta name="${o.tag.name}" content="${o.tag.content}">`] : []),
+      ...(o.css ? [`<link rel="stylesheet" href="${o.css}">`] : []),
+      `<script src="${o.script}" defer></script>`,
+    ].join("\n");
   }
   return [
     "// Add these to what the root route's head() already gives.",
     "head: () => ({",
     ...(o.tag ? [`  meta: [{ name: "${o.tag.name}", content: "${o.tag.content}" }],`] : []),
+    ...(o.css ? [`  links: [{ rel: "stylesheet", href: "${o.css}" }],`] : []),
     `  scripts: [{ src: "${o.script}", defer: true }],`,
     "}),",
   ].join("\n");

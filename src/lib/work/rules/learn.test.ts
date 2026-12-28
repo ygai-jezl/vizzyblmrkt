@@ -11,7 +11,7 @@ import type { WorkRule } from "./types";
 // The rules learner's question and the check on its answer (Work task 68). Made-up Fernhill Plants.
 const TENANT = "ten_fernhill";
 const AT = "2026-11-20T09:00:00.000Z";
-const chat = (n: number, shown: string[]): ShownChat => ({ ids: [`ws_${String.fromCharCode(96 + n).repeat(20)}`], by: "uid_priya", startedAt: AT, shown });
+const chat = (n: number, shown: string[]): ShownChat => ({ ids: [`ws_${String.fromCharCode(96 + n).repeat(20)}`], by: "uid_priya", startedAt: AT, lastAt: AT, shown });
 const CHATS = [chat(1, ["merged, check it on staging", "thanks"]), chat(2, ["that's merged, look at staging now"]), chat(3, ["use the blue pots"])];
 const rule = (words: string, over: Partial<WorkRule> = {}): WorkRule => ({
   id: workRuleId(TENANT, words),
@@ -135,6 +135,10 @@ describe("close words", () => {
     ["Ask before you push.", "Ask before you delete a file.", false],
     ["Ask your person before you push a branch to main.", "Ask your person before you merge a branch to main.", false],
     ["", "", false],
+    // The same words the other way round are another rule.
+    ["Use tabs, not spaces.", "Use spaces, not tabs.", false],
+    ["Plan before you build.", "Build before you plan.", false],
+    ["Plan before you build.", "Always plan before you build.", true],
   ])("%s / %s", (a, b, close) => expect(closeWords(a, b)).toBe(close));
 });
 
@@ -148,8 +152,8 @@ describe("what a found rule does", () => {
   /** Three chats: one before AT, two after, by two people. */
   const chats: ShownChat[] = [
     { ...chat(1, ["merged, check it on staging"]), startedAt: "2026-11-19T09:00:00.000Z" },
-    { ...chat(2, ["that's merged, look at staging now"]), startedAt: "2026-11-21T09:00:00.000Z", by: "uid_rosa" },
-    { ...chat(3, ["staging please"]), startedAt: "2026-11-22T09:00:00.000Z", ids: [`ws_${"c".repeat(20)}`, `ws_${"d".repeat(20)}`] },
+    { ...chat(2, ["that's merged, look at staging now"]), startedAt: "2026-11-21T09:00:00.000Z", lastAt: "2026-11-21T18:00:00.000Z", by: "uid_rosa" },
+    { ...chat(3, ["staging please"]), startedAt: "2026-11-22T09:00:00.000Z", lastAt: "2026-11-23T09:00:00.000Z", ids: [`ws_${"c".repeat(20)}`, `ws_${"d".repeat(20)}`] },
   ];
   const put = async (r: WorkRule) => {
     const { id, tenantId: _tenantId, ...body } = r;
@@ -157,9 +161,11 @@ describe("what a found rule does", () => {
     return r;
   };
   const stored = (id: string) => db.raw("work_rules", id) as unknown as WorkRule;
-  const run = async (f: FoundRule[]) => {
+  /** Read from the start of the 4 weeks before NOW, unless a busy brand's newest chats reach less far. */
+  const REACH = "2026-10-30T09:00:00.000Z";
+  const run = async (f: FoundRule[], over: { now?: Date; reach?: string } = {}) => {
     const all = (await Promise.all((["kept", "suggested", "dropped", "in_repo"] as const).map((s) => listWorkRules(ctx, s, db)))).flat();
-    return saveFound(ctx, check(f, all, undefined, chats), { chats, all, now: NOW }, db);
+    return saveFound(ctx, check(f, all, undefined, chats), { chats, all, now: NOW, reach: REACH, ...over }, db);
   };
 
   it("new: joins Suggested with where it was seen, and never a word from a chat", async () => {
@@ -197,18 +203,38 @@ describe("what a found rule does", () => {
     const kept = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: AT } }));
     const quiet = await put(rule("Keep replies short.", { state: "kept", kept: { by: "uid_priya", at: AT } }));
     await run([found(STAGING, [[1, 1], [2, 1]])]);
-    expect(stored(kept.id)).toMatchObject({ state: "kept", updatedAt: AT, again: { chats: 1, of: 2 } });
+    // Said on the 21st, so it has been clear since that chat was last written in.
+    expect(stored(kept.id)).toMatchObject({ state: "kept", updatedAt: AT, again: { chats: 1, of: 2, whole: true, at: NOW.toISOString(), clear: "2026-11-21T18:00:00.000Z" } });
     // One nobody says again is counted too, so it can be told from one never looked for.
-    expect(stored(quiet.id).again).toEqual({ chats: 0, of: 2 });
+    expect(stored(quiet.id).again).toEqual({ chats: 0, of: 2, whole: true, at: NOW.toISOString(), clear: AT });
     await run([found(STAGING, [[1, 1]])]);
-    expect(stored(kept.id).again).toEqual({ chats: 0, of: 2 });
+    expect(stored(kept.id).again).toMatchObject({ chats: 0, of: 2 });
+  });
+
+  it("kept: counts from its last edit, as nobody could say its new words again before it had them", async () => {
+    const edited = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: "2026-11-01T09:00:00.000Z" }, edited: { by: "uid_priya", at: "2026-11-21T12:00:00.000Z" } }));
+    await run([found(STAGING, [[1, 1], [2, 1]])]);
+    expect(stored(edited.id).again).toMatchObject({ chats: 0, of: 1, clear: "2026-11-21T12:00:00.000Z" });
+  });
+
+  it("kept: carries on the time nobody said it only while each read reaches the count before it", async () => {
+    const kept = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: AT } }));
+    const again = async (day: string, reach: string) => {
+      await run([], { now: new Date(`2026-${day}T09:00:00.000Z`), reach: `2026-${reach}T09:00:00.000Z` });
+      return stored(kept.id).again;
+    };
+    expect(await again("11-27", "11-01")).toMatchObject({ whole: true, clear: AT });
+    // A busy brand: its newest chats don't go back to when it was kept, but do to the last count.
+    expect(await again("12-04", "11-26")).toMatchObject({ whole: false, clear: AT });
+    // And not to that one: whoever said it between the two was never read.
+    expect(await again("12-18", "12-10")).toMatchObject({ whole: false, clear: "2026-12-10T09:00:00.000Z" });
   });
 
   it("leaves a rule someone decided on during the run as they left it", async () => {
     const mine = await put(rule(STAGING));
     const got = check([found(STAGING, [[1, 1], [2, 1]])], [mine], undefined, chats);
     await put(rule(STAGING, { state: "dropped", dropped: { by: "uid_priya", at: AT } }));
-    await saveFound(ctx, got, { chats, all: [mine], now: NOW }, db);
+    await saveFound(ctx, got, { chats, all: [mine], now: NOW, reach: REACH }, db);
     expect(stored(mine.id)).toMatchObject({ state: "dropped", seen: null });
   });
 

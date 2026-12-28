@@ -256,8 +256,9 @@ describe("what the card reads", () => {
 describe("while rules are learned from recorded chats too", () => {
   const DAY = 86_400_000;
   const ago = (days: number) => new Date(Date.parse(T0) - days * DAY).toISOString();
-  const lane = (sessionRules: Record<string, unknown>) => mergeLaneState(PEOPLE.priya, { sessionRules }, w.eu);
-  const held = () => seed(PEOPLE.priya, PLAIN, { from: "learner", state: "kept", kept: { by: PRIYA, at: ago(30) }, seen: { chats: 3, of: 9, people: 2 }, again: { chats: 0, of: 5 } });
+  const lane = (sessionRules: Record<string, unknown>) => mergeLaneState(PEOPLE.priya, { sessionRules }, w.dbOf("eu"));
+  /** A kept rule, last counted `counted` days ago with nobody saying it for the 29 days before. */
+  const held = (counted = 1) => seed(PEOPLE.priya, PLAIN, { from: "learner", state: "kept", kept: { by: PRIYA, at: ago(30) }, seen: { chats: 3, of: 9, people: 2 }, again: { chats: 0, of: 5, whole: true, at: ago(counted), clear: ago(counted + 29) } });
   beforeEach(() => {
     for (const s of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "WORK_RULES_ENABLED", "LOOPS_ENABLED", "WORK_SESSION_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
   });
@@ -268,13 +269,12 @@ describe("while rules are learned from recorded chats too", () => {
     await lane({ triedAt: ago(1), at: ago(1), countedAt: ago(1), chats: 9, unread: 2 });
     const scope = await w.scope(PEOPLE.priya);
     const seen = await rulesView(scope, w.deps);
-    expect(seen.learned).toMatchObject({ paused: false, read: expect.stringMatching(/^Read 9 chats on .+\. 2 more had no list of messages, so they taught nothing\.$/) });
-    expect(seen.kept).toMatchObject([{ id, toRepo: true, about: expect.stringContaining("Learned from your coding sessions. Said again in 0 of 5 chats in the last 4 weeks.") }]);
+    expect(seen.learned).toMatchObject({ paused: false, read: expect.stringMatching(/^Read 9 chats on .+\. 2 more had no messages Work could read, so they taught nothing\.$/) });
+    expect(seen.kept).toMatchObject([{ id, toRepo: true, about: expect.stringContaining("Learned from your coding sessions. Said again in 0 of 5 chats since.") }]);
   });
 
-  it("offers nothing and says no count once the last read is over 4 weeks old", async () => {
-    await held();
-    await lane({ triedAt: ago(29), at: ago(29), countedAt: ago(29), chats: 9 });
+  it("offers nothing and says no count once the last one is over 4 weeks old", async () => {
+    await held(29);
     const [rule] = (await rulesView(await w.scope(PEOPLE.priya), w.deps)).kept;
     expect(rule).toMatchObject({ toRepo: false });
     expect(rule!.about).not.toContain("Said again");
@@ -282,17 +282,18 @@ describe("while rules are learned from recorded chats too", () => {
 
   it("shows none of it with the switch off", async () => {
     vi.stubEnv("WORK_SESSION_LEARNING_ENABLED", "");
-    await held();
+    const id = await held();
     await lane({ triedAt: ago(1), at: ago(1), countedAt: ago(1), chats: 9 });
     const seen = await rulesView(await w.scope(PEOPLE.priya), w.deps);
     expect(seen.learned).toBeNull();
+    expect(await keptRule(await w.scope(PEOPLE.priya), id, w.deps)).toEqual({ words: PLAIN, held: false });
     expect(seen.kept[0]).toMatchObject({ toRepo: false, about: expect.not.stringContaining("Said again") });
   });
 
   it("sends a rule in the repo to no agent, never takes it as new, and Undo keeps it here again", async () => {
     const id = await held();
     const scope = await w.scope(PEOPLE.priya);
-    expect((await keptRule(scope, id, w.deps))?.words).toBe(PLAIN);
+    expect(await keptRule(scope, id, w.deps)).toEqual({ words: PLAIN, held: true });
     const moved = row(await markInRepo(scope, id, { rev: T0 }, w.deps));
     expect(moved.state).toBe("in_repo");
     expect(stored(id)).toMatchObject({ state: "in_repo", repo: { by: PRIYA }, kept: { by: PRIYA, at: ago(30) } });
@@ -304,12 +305,28 @@ describe("while rules are learned from recorded chats too", () => {
     expect(stored(id)).toMatchObject({ repo: null, kept: { by: PRIYA, at: ago(30) } });
   });
 
-  it("marks only a kept rule, for those who may, and finds none of another brand's", async () => {
+  it("marks only a kept rule, for those who may", async () => {
     const id = await seed(PEOPLE.priya, PLAIN);
     expect(await markInRepo(await w.scope(PEOPLE.priya), id, { rev: T0 }, w.deps)).toMatchObject({ error: "rule_changed" });
     expect(await markInRepo(await w.scope(PEOPLE.rosa), id, { rev: T0 }, w.deps)).toMatchObject({ error: "rule_admins" });
-    const kept = await held();
-    expect(await keptRule(await w.scope(PEOPLE.nina), kept, w.deps)).toBeNull();
+  });
+
+  it("finds none of another brand's, whoever asks", async () => {
+    // Both brands in one database, so only the brand on the rule keeps them apart.
+    w = makeWorld(T0, { oneDb: true });
+    const id = await held();
+    const other = await w.scope(PEOPLE.nina);
+    expect(await keptRule(other, id, w.deps)).toBeNull();
+    expect(await markInRepo(other, id, { rev: T0 }, w.deps)).toMatchObject({ status: 404, error: "rule_missing" });
+    expect(await undoRule(other, id, { rev: T0 }, w.deps)).toMatchObject({ status: 404, error: "rule_missing" });
+    expect(await keptRule(await w.scope(PEOPLE.priya), id, w.deps)).toMatchObject({ words: PLAIN });
+  });
+
+  it("starts the count again when a kept rule gets new words", async () => {
+    const id = await held();
+    const next = row(await editRule(await w.scope(PEOPLE.priya), id, { rev: T0, words: "Run the tests before you say you're done.", confirm: false }, w.deps));
+    expect(next).toMatchObject({ state: "kept", toRepo: false, about: expect.not.stringContaining("Said again") });
+    expect(stored(id).again).toBeNull();
   });
 
   it("pauses for an admin and leaves kept rules in use, and no member or agent may", async () => {

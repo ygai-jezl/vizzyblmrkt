@@ -1275,7 +1275,7 @@ const RULE_ACTS_WORDS = "Push once the checks pass, without asking.";
 const RULE_ASKS = confirmLine(["push"]);
 /** The learned parts of the card, for a made-up team. */
 const SEEN_WORDS = seenWords({ chats: 3, of: 9, people: 2 });
-const AGAIN_WORDS = againWords({ chats: 1, of: 6 }, true);
+const AGAIN_WORDS = againWords({ chats: 1, of: 6, whole: true });
 const READ_AT = "2026-12-14T09:00:00.000Z";
 const READ_FAILED = readWords({ triedAt: READ_AT, failedAt: READ_AT }, "UTC");
 
@@ -1362,24 +1362,28 @@ function LearnedRules() {
       </P>
       <UL>
         <li>
-          Only what people typed counts, never what an agent wrote or text copied from a file. Names, links, addresses and figures
-          are taken out before the AI model reads it. That is a careful check, not a promise, so read each rule before you keep it.
+          Work reads only what each summary quotes from the person, and leaves out what an agent wrote or copied from a file.
+          Names, links, addresses and figures are taken out before the AI model reads it. That is a careful check, not a promise,
+          so read each rule before you keep it.
+        </li>
+        <li>
+          The AI model decides which messages say the same thing, so take the count of chats as a guide.
         </li>
         <li>
           The card says how many chats it read and how many it couldn&apos;t. A short chat has no summary, and Antigravity and
           Cursor send none, so those teach nothing. Neither does a chat on a task not everyone in the brand sees.
         </li>
         <li>
-          Work keeps the rule, how many chats and people it was seen with, and which chats those were. It never keeps what anyone
-          typed with the rule, and it uses none of your AI credits.
+          Work keeps the rule, how many chats and people it was seen with, and which chats those were, not the messages it read.
+          A rule can come out worded much as someone typed it. Learning uses none of your AI credits.
         </li>
         <li>
           A kept rule says how often someone had to say it again, such as &quot;{AGAIN_WORDS}&quot; If that number grows, use{" "}
-          <strong>{RULES_COPY.edit}</strong> to say it more plainly.
+          <strong>{RULES_COPY.edit}</strong> to say it more plainly. The count then starts again, for the new words.
         </li>
         <li>
-          Once a rule has been kept for 4 weeks and nobody had to say it again, <strong>{RULES_COPY.toRepo}</strong> opens Add a
-          task with the words filled in. When it is written into the repo&apos;s own guide or a test there, press{" "}
+          Once Work has read 4 weeks of chats and found nobody saying a kept rule again, <strong>{RULES_COPY.toRepo}</strong>{" "}
+          opens Add a task with the words filled in. When a kept rule is in the repo&apos;s own guide or a test there, press{" "}
           <strong>{RULES_COPY.inRepo}</strong> and Work stops sending it.
         </li>
         <li>

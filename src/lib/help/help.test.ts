@@ -4251,7 +4251,7 @@ describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () =
       work: [
         `newest ${RULE_LIMITS.sessions} recorded chats from the last ${RULE_LIMITS.days} days`,
         `"${seenWords({ chats: 3, of: 9, people: 2 })}"`,
-        `"${againWords({ chats: 1, of: 6 }, true)}"`,
+        `"${againWords({ chats: 1, of: 6, whole: true })}"`,
         "Neither does a chat on a task not everyone in the brand sees",
         `**${RULES_COPY.toRepo}**`,
         `**${RULES_COPY.inRepo}**`,

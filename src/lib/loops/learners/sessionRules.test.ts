@@ -7,6 +7,11 @@ const brandMap = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: brandMap.read }));
+const notes = vi.hoisted(() => ({ down: false }));
+vi.mock("@/lib/tenant", async (original) => {
+  const real = await original<typeof import("@/lib/tenant")>();
+  return { ...real, getWorkSessionNote: (...a: Parameters<typeof real.getWorkSessionNote>) => (notes.down ? Promise.reject(new Error("down")) : real.getWorkSessionNote(...a)) };
+});
 
 import { listWorkRules } from "@/lib/tenant";
 import { mergeLaneState, readBrandPointers, readLaneState, runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
@@ -92,6 +97,7 @@ beforeEach(() => {
   w = makeWorld(NOW.toISOString(), { oneDb: true });
   logged = [];
   asked = [];
+  notes.down = false;
   answer = JSON.stringify({ rules: [{ text: STAGING, same: 0, acts: false, said: [{ chat: 1, message: 2 }, { chat: 2, message: 2 }] }] });
   for (const s of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "WORK_RULES_ENABLED", "LOOPS_ENABLED", "WORK_SESSION_LEARNING_ENABLED", "BRAND_MAP_ENABLED"]) vi.stubEnv(s, "true");
 });
@@ -146,8 +152,10 @@ describe("a run", () => {
     chat(3, 2, "A summary in a shape nobody has seen.");
     chat(4, 2, "");
     bare(5, 2);
+    // A list of messages with none in quotes is one it couldn't read either.
+    chat(6, 2, "6. All user messages:\n   - Asked for the plant finder.\n7. Pending Tasks:");
     await learn();
-    expect(await state()).toMatchObject({ chats: 2, unread: 1 + 1 + 1, countedAt: NOW.toISOString() });
+    expect(await state()).toMatchObject({ chats: 2, unread: 1 + 1 + 1 + 1, countedAt: NOW.toISOString() });
     expect((await listWorkRules(ctx, "suggested", w.control))[0]?.seen?.of).toBe(2);
   });
 });
@@ -167,13 +175,28 @@ describe("which chats", () => {
     expect(await learn()).toEqual({ outcome: "waiting", why: "chats", rows: 1 });
   });
 
-  it("leaves out one on a task not everyone in the brand sees", async () => {
-    twoChats();
+  /** A chat on a task only another brand sees. */
+  const privately = (n: number, daysAgo: number, messages: string[]) => {
     const task = aStoredTask({ organisationId: OTHER_ORG, brandId: "ten_other" });
     const { id, ...row } = task;
     w.control.seed("work_tasks", id, row);
     const stream = { taskId: id, brandId: "ten_other", region: "eu" as const, workstream: "Funding" };
-    chat(3, 1, ["the bank said yes, check it on staging"], { taskIds: [id], streams: [stream], linkedAny: true, linked: { how: "branch", at: NOW.toISOString(), by: { kind: "coding_agent", id: KEYS[PRIYA]! } } });
+    return chat(n, daysAgo, messages, { taskIds: [id], streams: [stream], linkedAny: true, linked: { how: "branch", at: NOW.toISOString(), by: { kind: "coding_agent", id: KEYS[PRIYA]! } } });
+  };
+
+  it("leaves out one on a task not everyone in the brand sees", async () => {
+    twoChats();
+    privately(3, 1, ["the bank said yes, check it on staging"]);
+    await learn();
+    expect(asked[0]).not.toContain("the bank said yes");
+    expect(asked[0]).toContain("in 2 recorded chats");
+  });
+
+  it("leaves out a chat forked from a private one too: it holds the same words and is on no task", async () => {
+    twoChats();
+    const said = ["the bank said yes to the bridge loan", "check it on staging"];
+    privately(3, 2, said);
+    chat(4, 1, [...said, "now the other way"]);
     await learn();
     expect(asked[0]).not.toContain("the bank said yes");
     expect(asked[0]).toContain("in 2 recorded chats");
@@ -228,6 +251,16 @@ describe("when", () => {
     answer = '{"rules":[]}';
     expect(await learn({ now: later(72) })).toMatchObject({ reason: "floor" });
     expect(await state()).toMatchObject({ failedAt: later(48).toISOString(), triedAt: later(72).toISOString(), countedAt: later(72).toISOString() });
+  });
+
+  it("fails when a chat can't be read just now, rather than learn from the rest and call it read", async () => {
+    twoChats();
+    notes.down = true;
+    expect(await learn()).toMatchObject({ outcome: "refused", reason: "error", code: "read" });
+    expect(asked).toEqual([]);
+    expect(await state()).toEqual({ triedAt: NOW.toISOString(), failedAt: NOW.toISOString() });
+    notes.down = false;
+    expect(await learn({ now: later(24) })).toMatchObject({ outcome: "learned" });
   });
 
   it("keeps the day's turn when the run has no time or no calls left", async () => {

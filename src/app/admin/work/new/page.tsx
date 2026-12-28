@@ -78,7 +78,7 @@ export default async function NewWorkTaskPage({ searchParams }: { searchParams: 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       {ruleId !== null && !rule ? <WorkNote tone="warn">{RULES_COPY.notKept}</WorkNote> : null}
-      <TaskForm screen={screen} addToast={addToast} {...(rule ? { start: toRepoTask(rule.words), cancelHref: RULES_HREF } : {})} />
+      <TaskForm screen={screen} addToast={addToast} {...(rule ? { start: toRepoTask(rule.words, rule.held), cancelHref: RULES_HREF } : {})} />
     </div>
   );
 }

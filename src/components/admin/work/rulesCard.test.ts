@@ -62,12 +62,12 @@ describe("the rules card", () => {
 });
 
 describe("the card while rules are learned from chats too", () => {
-  const READ = "Read 21 chats on 4 Jan. 13 more had no list of messages, so they taught nothing.";
+  const READ = "Read 21 chats on 4 Jan. 13 more had no messages Work could read, so they taught nothing.";
   const learned = { paused: false, read: READ };
 
   it("says where rules come from and what the newest read came to, with a menu for those who may", () => {
     const html = draw(view({ learned, suggested: [row(1, { about: "Seen in 7 of 21 chats, from 1 person." })] }));
-    expect(text(html)).toContain("Learned from your coding sessions, and kept by your team. Every coding agent on a Work key");
+    expect(text(html)).toContain("Offered by your coding agents or learned from your coding sessions, and kept by your team. Every coding agent on a Work key");
     expect(text(html)).toContain("Rule 1. Seen in 7 of 21 chats, from 1 person. Keep Edit Drop");
     expect(text(html).endsWith(READ)).toBe(true);
     expect(html).toContain('aria-label="More for rules for your coding agents"');
@@ -77,11 +77,13 @@ describe("the card while rules are learned from chats too", () => {
     expect(text(member)).toContain("Learning is paused. Kept rules stay in use and nothing new is learned.");
   });
 
-  it("offers the repo on a rule that held, and on no other", () => {
+  it("offers a task for the repo on a rule that held, and marks any kept one as in the repo", () => {
     const html = draw(view({ learned, kept: [kept(1, { toRepo: true }), kept(2)] }));
+    // Pressed once the task is merged, when the rule may have been said again: so it never leaves with the offer.
+    expect(buttons(html).filter((b) => b === "In the repo")).toHaveLength(2);
+    expect(buttons(draw(view({ learned, suggested: [row(1)] })))).not.toContain("In the repo");
     expect(html.match(/Suggest a task to put this in the repo/g)).toHaveLength(1);
     expect(html).toContain(`href="/admin/work/new?rule=${row(1).id}"`);
-    expect(buttons(html).filter((b) => b === "In the repo")).toHaveLength(1);
   });
 
   it("is word for word as without it with the switch off", () => {

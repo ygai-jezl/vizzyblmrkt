@@ -361,7 +361,7 @@ describe("the add page", WHOLE_PAGE, () => {
     const WORDS = "Write plans on a page.";
     const id = workRuleId(PEOPLE.priya.tenantId, WORDS);
     const at = "2026-11-01T09:00:00.000Z";
-    const rule = { words: WORDS, acts: false, saidActs: false, state: "kept" as const, from: "learner" as const, keyId: null, sessions: [], seen: null, again: { chats: 0, of: 4 }, offeredAt: at, edited: null, kept: { by: "uid_priya", at }, dropped: null, repo: null, updatedAt: at };
+    const rule = { words: WORDS, acts: false, saidActs: false, state: "kept" as const, from: "learner" as const, keyId: null, sessions: [], seen: null, again: { chats: 0, of: 4, whole: true, at, clear: at }, offeredAt: at, edited: null, kept: { by: "uid_priya", at }, dropped: null, repo: null, updatedAt: at };
     await changeWorkRule(PEOPLE.priya, id, () => ({ result: null, rule }), w.eu);
     const open = () => html(NewPage({ searchParams: Promise.resolve({ rule: id }) }));
     as(PEOPLE.priya);
@@ -369,8 +369,12 @@ describe("the add page", WHOLE_PAGE, () => {
     expect(await open()).toBe(await html(NewPage({ searchParams: Promise.resolve({}) })));
     for (const s of ["WORK_KEYS_ENABLED", "WORK_RULES_ENABLED", "LOOPS_ENABLED", "WORK_SESSION_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
     expect(await open()).toContain(`value="Put a rule in the repo: ${WORDS}"`);
-    expect(handed.form.at(-1)).toMatchObject({ start: toRepoTask(WORDS), cancelHref: "/admin/work/log#rules" });
+    expect(handed.form.at(-1)).toMatchObject({ start: toRepoTask(WORDS, false), cancelHref: "/admin/work/log#rules" });
     expect(handed.form.at(-1)).not.toHaveProperty("suggestion");
+    // Read up to today with nobody saying it: the task says it held.
+    await changeWorkRule(PEOPLE.priya, id, () => ({ result: null, rule: { ...rule, again: { ...rule.again, at: new Date().toISOString() } } }), w.eu);
+    await open();
+    expect(handed.form.at(-1)).toMatchObject({ start: toRepoTask(WORDS, true) });
     // Another brand's rule, or one that isn't kept any more, fills in nothing and says so.
     as(PEOPLE.nina);
     expect(await open()).toContain(RULES_COPY.notKept.replace("'", "&#x27;"));

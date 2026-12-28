@@ -159,6 +159,18 @@ describe("a change on the rules card", () => {
     expect(button("Edit")).toBeTruthy();
   });
 
+  it("closes the menu on Escape and gives the keyboard back to its button", async () => {
+    await draw(view({ learned: { paused: false, read: "Read 9 chats on 4 Jan." } }));
+    const more = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    await act(async () => more.click());
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="menuitem"]')!.focus();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
   it("pauses from the menu and resumes from the line that says so", async () => {
     const learned = { paused: false, read: "Read 9 chats on 4 Jan." };
     await draw(view({ learned, kept: [row(1, { state: "kept" })] }));

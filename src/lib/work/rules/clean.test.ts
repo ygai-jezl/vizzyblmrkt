@@ -34,6 +34,17 @@ describe("what the model sees of a message", () => {
     expect(cleanMessage("add the index first", n)).toBe("add the index first");
   });
 
+  it("takes out a teammate with or without accents, and in a script without spaces", () => {
+    const n = chatNames([["ask josé please", "ask jose please", "李小龙说可以"]], { team: ["José Ruiz", "李小龙"], own: [] });
+    for (const m of ["ask josé please", "ask jose please"]) expect(cleanMessage(m, n)).toMatch(/^ask \[(?:person|name)\] please$/);
+    expect(cleanMessage("李小龙说可以", n)).not.toContain("李小龙");
+  });
+
+  it("takes out whose computer a path is on", () => {
+    expect(cleanMessage("look in /Users/marcuswebb/projects/finder", names)).toBe("look in /Users/[person]/projects/finder");
+    expect(cleanMessage("look in C:\\Users\\grace\\finder", names)).not.toContain("grace");
+  });
+
   it("is one line, whole however long", () => {
     const long = `${"Check the plan again, then say what changed. ".repeat(40)}\nThe end.`;
     const line = cleanMessage(long, names);
@@ -60,5 +71,8 @@ describe("a rule the model found", () => {
     ["name", "Send the plan to Grace Hopper before you build."],
     ["contact", "Read https://example.com/plan first."],
     ["shape", "x".repeat(201)],
+    ["shape", "Ask [person] before you change the prices."],
+    ["shape", "Keep replies under [figure] lines."],
+    ["shape", "Keep replies under 3 lines."],
   ])("is refused for its %s: %s", (why, words) => expect(refusal(words)).toBe(why));
 });

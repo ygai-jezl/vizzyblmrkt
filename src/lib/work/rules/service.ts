@@ -59,18 +59,11 @@ export interface RulesView {
   learned: { paused: boolean; read: string } | null;
 }
 
-/** When the learner last counted this brand's chats, while that count is no older than the days it covers; else null. */
-const freshCount = (lane: LaneState, now: Date): string | null => {
-  const at = lane.sessionRules?.at;
-  return at && now.getTime() - Date.parse(at) <= RULE_LIMITS.days * 86_400_000 ? at : null;
-};
+const learnedOf = (lane: LaneState, paused: boolean, timeZone: string) => ({ paused, read: readWords(lane.sessionRules, timeZone, paused) });
 
-/** The learner's state for the brand, or none while its switch is off. */
-const laneOf = async (scope: WorkScope, deps: WorkDeps): Promise<LaneState> => (isWorkSessionLearningEnabled() ? readLaneState(scope.ctx, db(scope, deps)) : {});
-
-async function rowsOf(scope: WorkScope, rules: readonly WorkRule[], lane: LaneState, deps: WorkDeps): Promise<RuleRow[]> {
+async function rowsOf(scope: WorkScope, rules: readonly WorkRule[], deps: WorkDeps): Promise<RuleRow[]> {
   const now = nowOf(deps);
-  const countedAt = freshCount(lane, now);
+  const learns = isWorkSessionLearningEnabled();
   const keys = await keyWhoOf(rules.map((r) => r.keyId), deps.controlDb);
   const names = await namesFor(scope, [...rules.map((r) => r.kept?.by), ...Object.values(keys).map((k) => k.userId)], deps);
   return rules.map((r) => ({
@@ -78,8 +71,8 @@ async function rowsOf(scope: WorkScope, rules: readonly WorkRule[], lane: LaneSt
     words: r.words,
     state: r.state,
     asks: r.acts ? confirmLine(actNames(r.words)) : null,
-    about: ruleAbout(r, { me: scope.userId, names, keys, timeZone: scope.session.timeZone, countedAt }),
-    toRepo: heldLongEnough(r, countedAt, now),
+    about: ruleAbout(r, { me: scope.userId, names, keys, timeZone: scope.session.timeZone, now: learns ? now : null }),
+    toRepo: learns && heldLongEnough(r, now),
     rev: r.updatedAt,
   }));
 }
@@ -94,16 +87,16 @@ export async function rulesView(scope: WorkScope, deps: WorkDeps = {}): Promise<
     const [suggested, kept, lane, pointers] = await Promise.all([
       listWorkRules(scope.ctx, "suggested", db(scope, deps)),
       listWorkRules(scope.ctx, "kept", db(scope, deps)),
-      laneOf(scope, deps),
+      learns ? readLaneState(scope.ctx, db(scope, deps)) : {},
       learns ? readBrandPointers(scope.ctx, db(scope, deps)) : null,
     ]);
-    const rows = await rowsOf(scope, [...suggested, ...kept.sort(byKept)], lane, deps);
+    const rows = await rowsOf(scope, [...suggested, ...kept.sort(byKept)], deps);
     return {
       suggested: rows.filter((r) => r.state === "suggested"),
       kept: rows.filter((r) => r.state === "kept"),
       decides,
       unread: false,
-      learned: learns ? { paused: Boolean(pointers?.pause?.session_rules), read: readWords(lane.sessionRules, scope.session.timeZone) } : null,
+      learned: learns ? learnedOf(lane, Boolean(pointers?.pause?.session_rules), scope.session.timeZone) : null,
     };
   } catch (err) {
     console.warn(`[work] reading rules for ${scope.ctx.tenantId} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
@@ -188,8 +181,7 @@ async function decide(scope: WorkScope, id: string, rev: string, deps: WorkDeps,
     db(scope, deps),
   );
   if (!done.ok) return done;
-  // The change is saved: a count that can't be read only leaves its words out of this row.
-  const [row] = await rowsOf(scope, [done.rule], await laneOf(scope, deps).catch(() => ({})), deps);
+  const [row] = await rowsOf(scope, [done.rule], deps);
   return row ? ok({ rule: row }) : refuse("rule_missing");
 }
 
@@ -224,7 +216,8 @@ export async function editRule(scope: WorkScope, id: string, o: { rev: string; w
     if (rule.words === words) return { ok: true, rule: {} };
     const acts = stillLetsAct(words, rule.saidActs);
     if (rule.state === "kept" && acts && !o.confirm) return confirmFirst(words);
-    return { ok: true, rule: { words, acts, edited: { by: scope.userId, at } } };
+    // How often the old words were said again says nothing about the new ones.
+    return { ok: true, rule: { words, acts, edited: { by: scope.userId, at }, again: null } };
   });
 }
 
@@ -257,10 +250,10 @@ export async function pauseRules(scope: WorkScope, paused: boolean, deps: WorkDe
   return ok({ paused });
 }
 
-/** One kept rule, for the task that puts it in the repo; null when it isn't kept in this brand now. */
-export async function keptRule(scope: WorkScope, id: string, deps: WorkDeps = {}): Promise<WorkRule | null> {
+/** One kept rule, for the task that puts it in the repo, and whether it has held for 4 weeks; null when it isn't kept in this brand now. */
+export async function keptRule(scope: WorkScope, id: string, deps: WorkDeps = {}): Promise<{ words: string; held: boolean } | null> {
   const rule = await changeWorkRule(scope.ctx, id, (r) => ({ result: r }), db(scope, deps));
-  return rule?.state === "kept" ? rule : null;
+  return rule?.state === "kept" ? { words: rule.words, held: isWorkSessionLearningEnabled() && heldLongEnough(rule, nowOf(deps)) } : null;
 }
 
 // --- What a coding agent does ----------------------------------------------------------------------

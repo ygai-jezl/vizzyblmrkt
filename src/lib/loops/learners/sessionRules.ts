@@ -1,6 +1,6 @@
 import { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
-import { brandWorkHome, getTenantById, getWorkSessionNote, listSummarisedSessionsOfBrand, listWorkRules } from "@/lib/tenant";
+import { brandWorkHome, getTenantById, getWorkSessionNote, listSummarisedSessionsOfBrand, listWorkRules, TenantValidationError } from "@/lib/tenant";
 import { mergeLaneState, readBrandPointers, takeSessionRulesTurn } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { LaneState } from "@/lib/types/loopDay";
@@ -90,20 +90,28 @@ async function openToAll(ctx: TenantContext, sessions: readonly WorkSession[], w
   return sessions.filter((s) => s.taskIds.every((id) => seen.has(id)));
 }
 
-/** What each chat's person typed, from its newest summary, and how many chats have a summary it can't be read from. */
-async function readChats(organisationId: string, sessions: readonly WorkSession[], region: TenantContext["region"], work: WorkDeps): Promise<{ chats: ChatSaid[]; unread: number }> {
+/**
+ * What each chat's person typed, from its newest summary, and how many of `open` have one it can't be
+ * read from. The others are read only to know their forks by: a chat that shares its words with one
+ * not everyone sees is left out with it. A read that fails throws, and it looks again tomorrow.
+ */
+async function readChats(organisationId: string, sessions: readonly WorkSession[], open: ReadonlySet<string>, region: TenantContext["region"], work: WorkDeps): Promise<{ chats: ChatSaid[]; unread: number }> {
   let unread = 0;
   const said = await Promise.all(
     sessions.map(async (s): Promise<ChatSaid[]> => {
-      const note = await getWorkSessionNote(organisationId, s.notes.summaryId!, region, work).catch(() => undefined);
+      const note = await getWorkSessionNote(organisationId, s.notes.summaryId!, region, work).catch((err: unknown) => {
+        // One stored in a shape it can't read stays that way, so it never stops the rest.
+        if (err instanceof TenantValidationError) return null;
+        throw err;
+      });
       // A summary someone removed the text of is theirs to take away, not one it couldn't read.
       if (note?.textRemoved) return [];
       const messages = note ? ownMessages(note.text) : null;
-      if (!messages) unread += 1;
-      return messages?.length ? [{ ids: [s.id], by: s.userId, startedAt: s.startedAt, messages }] : [];
+      if (!messages && open.has(s.id)) unread += 1;
+      return messages ? [{ ids: [s.id], by: s.userId, startedAt: s.startedAt, lastAt: s.lastAt, messages }] : [];
     }),
   );
-  return { chats: oneChatEach(said.flat()), unread };
+  return { chats: oneChatEach(said.flat()).filter((c) => c.ids.every((id) => open.has(id))), unread };
 }
 
 /** One visit to one brand. Never throws: a failure is an outcome, counted and logged, and the list stays as it was. */
@@ -148,7 +156,7 @@ export async function runSessionRulesLearner(ctx: TenantContext, run: LearnRun, 
     if (read.filter((id) => !was.read?.includes(id)).length < SESSION_RULES.fresh) return waiting("chats");
 
     const open = await openToAll(ctx, found.rows, work);
-    const { chats, unread } = await readChats(home, open, ctx.region, work);
+    const { chats, unread } = await readChats(home, found.rows, new Set(open.map((s) => s.id)), ctx.region, work);
     const counts = { chats: chats.length, unread: unread + found.unsummarised + found.unreadable, countedAt: now.toISOString() };
     if (chats.length < SESSION_RULES.fresh) {
       await mergeLaneState(ctx, { sessionRules: counts }, db);
@@ -181,7 +189,9 @@ export async function runSessionRulesLearner(ctx: TenantContext, run: LearnRun, 
     if (!answer) return await refused("error", "answer");
 
     const got = ground(answer, { tenantId: ctx.tenantId, chats: shown, listed, all, refuses: (words) => foundRefusalOf(words, names, who) !== null });
-    const { suggested } = await saveFound(ctx, got, { chats: shown, all, now }, db);
+    // As many as one run reads: there may be older ones in the window it didn't get to.
+    const reach = found.rows.length >= SESSION_RULES.chats ? found.rows.at(-1)!.lastAt : new Date(now.getTime() - SESSION_RULES.days * DAY_MS).toISOString();
+    const { suggested } = await saveFound(ctx, got, { chats: shown, all, now, reach }, db);
     await mergeLaneState(ctx, { sessionRules: { at: now.toISOString(), read, ...counts } }, db);
     if (suggested > 0) {
       await log({ outcome: "learned", via: "chats" }, shown.length);

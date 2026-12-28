@@ -7,6 +7,7 @@ import { letsAgentsAct } from "./check";
 import { closeWords, sameWords, workRuleId } from "./ids";
 import type { ChatSaid } from "./messages";
 import { RULE_LIMITS, type WorkRule } from "./types";
+import { settledAt } from "./words";
 
 /**
  * The rules learner's question and what its answer is worth (Work task 68). The question is open: no
@@ -142,12 +143,22 @@ export function ground(
 /** The chats' ids, the newest chat first, as many as one rule names. */
 const idsOf = (chats: readonly ShownChat[]): string[] => [...chats].reverse().flatMap((c) => c.ids).slice(0, RULE_LIMITS.sessions);
 
+/** A kept rule's new count, over the chats that began after it got the words it has now. `reach`: every chat with a summary that was active since then was read. */
+function againFor(rule: WorkRule, settled: string, said: ReadonlySet<number>, { chats, reach, now }: { chats: readonly ShownChat[]; reach: string; now: Date }): NonNullable<WorkRule["again"]> {
+  const since = chats.flatMap((c, i) => (c.startedAt > settled ? [{ said: said.has(i), lastAt: c.lastAt }] : []));
+  const again = since.filter((c) => c.said).map((c) => c.lastAt);
+  const from = reach > settled ? reach : settled;
+  // A read that didn't reach back to the count before it leaves a gap, and nobody knows what was said in one.
+  const joined = rule.again && reach <= rule.again.at ? rule.again.clear : from;
+  return { chats: again.length, of: since.length, whole: reach <= settled, at: now.toISOString(), clear: again.sort().at(-1) ?? joined };
+}
+
 /**
- * What a run found, on the brand's list, one transaction a rule:
+ * What a run found, on the brand's list, one transaction a rule, all at once:
  * - new: it joins Suggested, while fewer than the most a brand has waiting wait.
  * - waiting already: its count is this run's, when 2 chats or more say it.
- * - kept: how many of the chats that began after it was kept say it again. Every kept rule is
- *   counted, so one nobody says again reads as that.
+ * - kept: how many of the chats that began since it got the words it has now say it again, and since
+ *   when nobody has. Every kept rule is counted, so one nobody says again reads as that.
  * - dropped, or in the repo: nothing.
  *
  * A count leaves the rule's `updatedAt` alone: it is what a person's page sends back, and nothing
@@ -156,14 +167,14 @@ const idsOf = (chats: readonly ShownChat[]): string[] => [...chats].reverse().fl
 export async function saveFound(
   ctx: TenantContext,
   got: Grounded,
-  o: { chats: readonly ShownChat[]; all: readonly WorkRule[]; now: Date },
+  o: { chats: readonly ShownChat[]; all: readonly WorkRule[]; now: Date; reach: string },
   db?: FirestoreLike,
 ): Promise<{ suggested: number }> {
   const seenIn = (at: Iterable<number>) => {
     const chats = [...at].sort((a, b) => a - b).map((i) => o.chats[i]!);
     return { sessions: idsOf(chats), seen: { chats: chats.length, of: o.chats.length, people: new Set(chats.map((c) => c.by)).size } };
   };
-  for (const rule of o.all) {
+  const count = async (rule: WorkRule) => {
     const said = got.known.get(rule.id) ?? new Set<number>();
     if (rule.state === "suggested" && said.size >= LEARN_LIMITS.chats) {
       const { sessions, seen } = seenIn(said);
@@ -174,19 +185,17 @@ export async function saveFound(
         ctx,
         rule.id,
         (r) => {
-          if (r?.state !== "kept" || !r.kept) return { result: null };
-          const since = [...o.chats.keys()].filter((i) => o.chats[i]!.startedAt > r.kept!.at);
-          return { result: null, rule: { ...r, again: { chats: since.filter((i) => said.has(i)).length, of: since.length } } };
+          const settled = r?.state === "kept" ? settledAt(r) : null;
+          return { result: null, ...(r && settled ? { rule: { ...r, again: againFor(r, settled, said, o) } } : {}) };
         },
         db,
       );
     }
-  }
+  };
   const room = RULE_LIMITS.waiting - o.all.filter((r) => r.state === "suggested").length;
   const at = o.now.toISOString();
-  let suggested = 0;
-  for (const f of got.fresh.slice(0, Math.max(0, room))) {
-    const made = await changeWorkRule<boolean>(
+  const add = (f: Grounded["fresh"][number]) =>
+    changeWorkRule<boolean>(
       ctx,
       workRuleId(ctx.tenantId, f.words),
       (r) =>
@@ -213,7 +222,6 @@ export async function saveFound(
             },
       db,
     );
-    if (made) suggested += 1;
-  }
-  return { suggested };
+  const [made] = await Promise.all([Promise.all(got.fresh.slice(0, Math.max(0, room)).map(add)), Promise.all(o.all.map(count))]);
+  return { suggested: made.filter(Boolean).length };
 }

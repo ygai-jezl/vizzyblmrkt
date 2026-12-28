@@ -68,8 +68,13 @@ export const WorkRuleSchema = z.object({
   sessions: z.array(z.string().regex(WORK_SESSION_ID)).max(RULE_LIMITS.sessions).default([]),
   /** The learner's count: said in `chats` of the `of` it read, by `people` people. */
   seen: z.object({ chats: z.number().int().min(0), of: z.number().int().min(0), people: z.number().int().min(0) }).nullable().default(null),
-  /** Said again after it was kept, in `chats` of the `of` chats started since. */
-  again: z.object({ chats: z.number().int().min(0), of: z.number().int().min(0) }).nullable().default(null),
+  /**
+   * How often a kept rule was said again, by the learner's newest count: in `chats` of the `of` chats
+   * it read that began after the rule was kept in the words it has now. `whole`: those are every such
+   * chat with a summary, not only the newest. `at`: when it was counted. `clear`: since when every
+   * count has read on from the last one and found nobody saying it. New words start the count again.
+   */
+  again: z.object({ chats: z.number().int().min(0), of: z.number().int().min(0), whole: z.boolean(), at: At, clear: At }).nullable().default(null),
   offeredAt: At,
   /** Who changed the words last, and when. */
   edited: ByPerson.nullable().default(null),

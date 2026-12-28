@@ -70,7 +70,7 @@ function EditForm({ row, typed, busy, onSave, onClose }: { row: RuleRow; typed: 
 }
 
 /** One rule: its words, where it came from, and for those who may, what they can do with it. */
-function Rule({ row, decides, typed, onTyped, onSaid, onStale }: { row: Held; decides: boolean; typed: string | null; onTyped: (words: string | null) => void; onSaid: (row: RuleRow, note: Note) => void; onStale: (note: Note) => void }) {
+function Rule({ row, decides, learns, typed, onTyped, onSaid, onStale }: { row: Held; decides: boolean; learns: boolean; typed: string | null; onTyped: (words: string | null) => void; onSaid: (row: RuleRow, note: Note) => void; onStale: (note: Note) => void }) {
   // The rule as it was when its form opened, which is what a save is about: a page read again meanwhile never moves it on.
   const [editing, setEditing] = useState<RuleRow | null>(null);
   const [busy, setBusy] = useState(false);
@@ -148,15 +148,15 @@ function Rule({ row, decides, typed, onTyped, onSaid, onStale }: { row: Held; de
               <Button disabled={busy} onClick={() => void change({ op: "drop", rev: row.rev }, RULES_COPY.saidDropped)}>
                 {RULES_COPY.drop}
               </Button>
+              {learns && row.state === "kept" ? (
+                <Button disabled={busy} onClick={() => void change({ op: "in_repo", rev: row.rev }, RULES_COPY.saidInRepo)}>
+                  {RULES_COPY.inRepo}
+                </Button>
+              ) : null}
               {row.toRepo ? (
-                <>
-                  <Button disabled={busy} onClick={() => void change({ op: "in_repo", rev: row.rev }, RULES_COPY.saidInRepo)}>
-                    {RULES_COPY.inRepo}
-                  </Button>
-                  <Link href={toRepoHref(row.id)} className="inline-flex items-center px-1 text-sm font-medium underline underline-offset-4">
-                    {RULES_COPY.toRepo}
-                  </Link>
-                </>
+                <Link href={toRepoHref(row.id)} className="inline-flex items-center px-1 text-sm font-medium underline underline-offset-4">
+                  {RULES_COPY.toRepo}
+                </Link>
               ) : null}
             </div>
           ) : null}
@@ -270,7 +270,7 @@ export function RulesCard({ view }: { view: RulesView }) {
   const list = (was: Held["was"]) => (
     <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
       {of(was).map((r) => (
-        <Rule key={r.id} row={r} decides={view.decides} typed={typed[r.id] ?? null} onTyped={(words) => keepTyped(r.id, words)} onSaid={done} onStale={stale} />
+        <Rule key={r.id} row={r} decides={view.decides} learns={learned !== null} typed={typed[r.id] ?? null} onTyped={(words) => keepTyped(r.id, words)} onSaid={done} onStale={stale} />
       ))}
     </ul>
   );

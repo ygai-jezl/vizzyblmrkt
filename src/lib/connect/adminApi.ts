@@ -17,7 +17,6 @@ import {
 } from "@/lib/types/productConnection";
 import { assertSafeHttpsUrl } from "@/lib/security/ssrf";
 import { normalizeHost, registrableDomain } from "@/lib/domains/registrableDomain";
-import { ownSiteOf } from "@/lib/domains/sharedSites";
 import { isAllowedLink, linkDomainOf } from "./links";
 import { createConnection, revokeConnection, rotateConnectionSecret } from "./keys";
 import { invalidateConnectionCaches } from "./connectionAuth";
@@ -275,12 +274,9 @@ export async function patchConnection(
   if (p.linkDomains) {
     linkDomains = [];
     for (const d of p.linkDomains) {
-      const host = normalizeHost(d);
-      if (!registrableDomain(host)) return fail(400, "invalid_link_domain", d);
-      // The whole site, but on a builder's domain (kiln-app.base44.app) only the app's own part of it
-      // says whose it is. What links are allowed doesn't change: isAllowedLink reads the site of either.
-      const own = ownSiteOf(host);
-      if (!linkDomains.includes(own)) linkDomains.push(own);
+      const r = registrableDomain(normalizeHost(d));
+      if (!r) return fail(400, "invalid_link_domain", d);
+      if (!linkDomains.includes(r)) linkDomains.push(r);
     }
   }
 

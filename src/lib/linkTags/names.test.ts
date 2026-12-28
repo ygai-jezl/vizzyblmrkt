@@ -99,6 +99,39 @@ describe("a tag YouGrow made", () => {
     ]);
   });
 
+  it("shows an email only an older version has, which people who started on it still get, as the newest with it called it", async () => {
+    const email = (id: string, data: object) => ({ id, type: "email", position: { x: 0, y: 0 }, data });
+    const pool = (subject: string) => [{ id: "p1", label: "First", items: [{ id: "a", label: "A", subject, body: "b" }] }];
+    db.seed("lifecycle_journeys", "lcj_1", { tenantId: "ten_kiln", name: "First class", connectionId: "pcn_1", status: "active", publishedVersion: 4, draft: { graph: { nodes: [email("s9", {})], edges: [] }, pools: [] } });
+    const version = (n: number, nodes: object[], subject: string, tenantId = "ten_kiln", id = `lcj_1_v${n}`) =>
+      db.seed("lifecycle_versions", id, { tenantId, journeyId: "lcj_1", version: n, graph: { nodes, edges: [] }, pools: pool(subject), publishedAt: `2026-11-0${n}T09:00:00.000Z` });
+    version(1, [email("s1", { label: "Email", poolId: "p1" }), email("s2", { label: "Email", poolId: "p1" })], "The first words");
+    version(2, [email("s1", { label: "Email", poolId: "p1" })], "What it said last");
+    version(3, [email("s9", {})], "Not in this one");
+    version(4, [email("s9", {})], "Nor the one live now");
+    version(5, [email("s7", { label: "Somebody else's" })], "Not yours", "ten_other", "theirs");
+    const code = (step: string) => linkCode("journey", "lcj_1", step);
+    const steps = vi.spyOn(TenantCollection.prototype, "findFields");
+    const whole = vi.spyOn(TenantCollection.prototype, "getById");
+    expect(await label(code("s1"), code("s2"), code("s7"))).toEqual(["Email “What it said last” in First class", "Email “The first words” in First class", W.noMatch]);
+    // Every version's steps are one read, without the emails, which come from no more versions than it takes.
+    expect(steps.mock.calls).toEqual([[["journeyId", "graph"], expect.objectContaining({ limit: 500 })]]);
+    expect(whole.mock.calls.map(([id]) => id).filter((id) => id.startsWith("lcj_1_v")).sort()).toEqual(["lcj_1_v1", "lcj_1_v2"]);
+    expect(await label(code("s9"))).toEqual(["Email in First class"]);
+    expect(steps).toHaveBeenCalledOnce();
+  });
+
+  it.each(["journeys", "lifecycle_journeys", "lifecycle_versions"])("never says it matches nothing with more %s than it looks in", async (many) => {
+    const at = "2026-11-01T09:00:00.000Z";
+    const graph = { nodes: [], edges: [] };
+    const seed = (i: number) => db.seed(many, `row_${i}`, { tenantId: "ten_kiln", name: "First class", journeyId: "lcj_1", graph, pools: [], draft: { graph, pools: [] }, publishedAt: at });
+    const asked = linkCode("journey", "lcj_gone", "s1");
+    for (let i = 1; i < 500; i++) seed(i);
+    expect(await label(asked)).toEqual([W.noMatch]);
+    seed(500);
+    expect(await label(asked)).toEqual([W.unnamed]);
+  });
+
   it("says so when nothing here carries it: what it named was deleted, or somebody typed it", async () => {
     const s = seedIn("ten_kiln");
     s.plan("A team day in clay");

@@ -125,6 +125,19 @@ describe("a post's links are tagged as it leaves", () => {
     expect(db.raw(COLLECTION, id)).not.toHaveProperty("linkTag");
   });
 
+  it("counts LinkedIn's limit with the marks its format needs, to the character", async () => {
+    const added = tag("linkedin", "n_fits").length + 4; // its four underscores each take a mark
+    const of = (length: number) => `${"Clay and heat ".repeat(230).slice(0, length - CLASSES.length - 1)} ${CLASSES}`;
+    const fits = of(3_000 - added);
+    const over = of(3_001 - added);
+    expect([fits.length, over.length]).toEqual([3_000 - added, 3_001 - added]);
+    await due("n_fits", "linkedin", fits);
+    await run();
+    await due("n_over", "linkedin", over);
+    await run();
+    expect(toLinkedIn()).toEqual([fits + tag("linkedin", "n_fits"), over]);
+  });
+
   it("leaves a thread alone when it holds a link so long that splitting cuts it", async () => {
     const copy = `${CLASSES}/${"clay-and-".repeat(40)}end then ${CLASSES}`;
     const id = await due("n_x", "x", copy);
@@ -138,8 +151,11 @@ describe("a post's links are tagged as it leaves", () => {
     const body = `Our glazes: https://glazesupply.example/blue and ${CLASSES}?utm_campaign=spring`;
     const id = await due("n_li", "linkedin", body);
     await run();
+    const onX = await due("n_x", "x", body);
+    await run();
     expect(toLinkedIn()).toEqual([body]);
-    expect(db.raw(COLLECTION, id)).not.toHaveProperty("linkTag");
+    expect(toX()).toEqual([[body]]);
+    for (const kept of [id, onX]) expect(db.raw(COLLECTION, kept)).not.toHaveProperty("linkTag");
   });
 
   it("carries the same tag when it is tried again", async () => {
@@ -193,6 +209,20 @@ describe("the comment that follows a post", () => {
     expect(toX()[1]).toEqual([autoPlug.commentBody + tag("x.com", "n_x")]);
     expect(db.raw(COLLECTION, job)).toMatchObject({ status: "done", linkTag: code("n_x"), body: autoPlug.commentBody, autoPlug: { commentBody: autoPlug.commentBody } });
     expect(db.raw(COLLECTION, id)).toMatchObject({ status: "done", linkTag: code("n_x") });
+  });
+
+  it.each([
+    ["may have gone out", "timeout", true],
+    ["was refused", "x_api_403", false],
+  ])("puts its code on the post when it %s: %s", async (_, reason, kept) => {
+    const id = await due("n_x", "x", "Book a team day in clay.", { autoPlug });
+    await run();
+    const job = `autoplug:${id}`;
+    db.seed(COLLECTION, job, { ...(db.raw(COLLECTION, job) as object), scheduledAt: PAST });
+    vi.mocked(publishToX).mockResolvedValueOnce({ ok: false, reason } as Awaited<ReturnType<typeof publishToX>>);
+    expect(await run()).toMatchObject({ failed: 1 });
+    expect(db.raw(COLLECTION, job)).toMatchObject({ status: "failed" });
+    for (const doc of [id, job]) expect((db.raw(COLLECTION, doc) as { linkTag?: string }).linkTag).toBe(kept ? code("n_x") : undefined);
   });
 
   it("is posted even when its post has gone from the queue", async () => {

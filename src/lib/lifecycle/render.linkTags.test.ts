@@ -23,6 +23,8 @@ const tagger = makeLinkTagger(
 const links: LinkTags = { html: tagger.html, step: tagger.address };
 const PLAIN_TAG = `utm_source=email&utm_medium=email&utm_campaign=first-visit&utm_content=${tagger.code}`;
 const TAG = PLAIN_TAG.replaceAll("&", "&amp;");
+/** An address in the words, as the link it becomes: it opens what it shows, so clicks on it aren't counted. */
+const made = (address: string, tag: string) => `<a href="${address}${tag}" mc:disable-tracking>${address}</a>`;
 
 const values = (over: Partial<RenderValues> = {}): RenderValues => ({
   user: { id: "u_1", first_name: "Ana", last_name: null, email: "ana@example.com" },
@@ -66,7 +68,7 @@ describe.each(["branded", "letter"] as const)("a %s email with its links tagged"
     expect(sent.html).toBe(
       plain.html
         .replace(`<a href="${APP}">Book</a>`, `<a href="${APP}&amp;${TAG}">Book</a>`)
-        .replace(`go to ${APP}.`, `go to <a href="${APP}&amp;${TAG}">${APP}</a>.`),
+        .replace(`go to ${APP}.`, `go to ${made(APP, `&amp;${TAG}`)}.`),
     );
     expect(sent.missing).toEqual([]);
   });
@@ -84,7 +86,7 @@ describe.each(["branded", "letter"] as const)("a %s email with its links tagged"
 
   it("a plain text email reads the same, and its text part prints a tagged address once", () => {
     const { sent, plain } = both(item(`Hi {{user.first_name}},\n\nBook at ${SITE}.\n\n{{next_step.url}}`, { format }));
-    expect(sent.html).toBe(plain.html.replace(`at ${SITE}.`, `at <a href="${SITE}?${TAG}">${SITE}</a>.`).replace(`<p>${APP}</p>`, `<p><a href="${APP}&amp;${TAG}">${APP}</a></p>`));
+    expect(sent.html).toBe(plain.html.replace(`at ${SITE}.`, `at ${made(SITE, `?${TAG}`)}.`).replace(`<p>${APP}</p>`, `<p>${made(APP, `&amp;${TAG}`)}</p>`));
     expect(sent.text).toBe(plain.text.replace(`at ${SITE}.`, `at ${SITE}?${PLAIN_TAG}.`).replace(APP, `${APP}&${PLAIN_TAG}`));
   });
 
@@ -93,6 +95,12 @@ describe.each(["branded", "letter"] as const)("a %s email with its links tagged"
     const { sent, plain } = both(item(`<p><a href="{{next_step.url}}">Book</a> <a href="https://glazesupply.example/blue">Glazes</a></p>`, { format }), none);
     expect(sent).toEqual(plain);
     expect(sent.missing).toEqual(["next_step.url"]);
+  });
+
+  it("never fills in a token that is written inside the next step's fallback", () => {
+    const { sent, plain } = both(item(`<p>Go to {{next_step.url|${SITE}/{{user.first_name}}}}.</p>`, { format }), values({ nextStep: null }));
+    expect(plain.html).not.toContain("Ana");
+    expect(sent).toEqual(plain);
   });
 });
 

@@ -43,7 +43,8 @@ describe("the link tags help switch", { timeout: 30_000 }, () => {
     const write = text(page("write-and-schedule", { linkTags: true }));
     for (const m of [W.noMatch, W.unnamed, W.unread]) expect(write).toContain(`"${m}"`);
     expect(write).toContain("Link to the page with your sign-up form");
-    expect(write).toContain("If it lives on a builder's address, give the whole of it, such as yourapp.base44.app.");
+    // A connected app counts by where it is, never by the services it may link to (addressesOf in load.ts).
+    expect(write).toContain("its sign-up link and its endpoints. Allowed link domains don't count,");
     // The pages it connected count while page addresses are on (tagVerify.ts), and are only named then.
     expect(write).toContain("your website, your YouGrow page and your connected apps.");
     for (const on of ["SITES_PAGE_KEYS_ENABLED", "SITES_TAG_VERIFY_ENABLED"]) vi.stubEnv(on, "true");

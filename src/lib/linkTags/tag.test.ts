@@ -188,12 +188,11 @@ describe("whose page it is", () => {
     expect(at("https://someone-else.vercel.app/")).toBe("https://someone-else.vercel.app/");
   });
 
-  it.each(["vercel.app", "teachable.com", "base44.app", "lovable.app"])("a connected app on %s is known by its own address there, and nobody else's is", (builder) => {
-    const at = urlFrom(makeLinkTagger(SEND, kiln({ apps: [builder, `https://kiln-app.${builder}/sign-up`] })));
+  // manus.space stands for the builders no list has.
+  it.each(["vercel.app", "teachable.com", "base44.app", "lovable.app", "manus.space"])("a connected app on %s is known by its own address there, and nobody else's is", (builder) => {
+    const at = urlFrom(makeLinkTagger(SEND, kiln({ apps: [`https://kiln-app.${builder}/sign-up`] })));
     expect(at(`https://kiln-app.${builder}/book`)).toBe(`https://kiln-app.${builder}/book?${TAG}`);
     for (const other of [`https://someone-else.${builder}/`, `https://not-kiln-app.${builder}/`, `https://${builder}/pricing`]) expect(at(other), other).toBe(other);
-    // Its domain alone says nothing about whose app it is.
-    expect(urlFrom(makeLinkTagger(SEND, kiln({ apps: [builder] })))(`https://kiln-app.${builder}/book`)).toBe(`https://kiln-app.${builder}/book`);
   });
 
   it("a page it connected is the brand's, and the rest of that site isn't", () => {
@@ -259,6 +258,9 @@ describe("links left alone on the brand's own site", () => {
     ["unsubscribe, in more words", "https://harbourkiln.example/newsletter-unsubscribe"],
     ["unsubscribe from the lot", "https://harbourkiln.example/unsubscribe-from-all"],
     ["confirm", "https://harbourkiln.example/confirm-email/abc"],
+    ["confirm, as one word", "https://harbourkiln.example/confirmemail"],
+    ["a link that signs someone in", "https://harbourkiln.example/magic-link/8f2k"],
+    ["a new account to open", "https://harbourkiln.example/activate"],
     ["verify", "https://harbourkiln.example/account/verify"],
     ["a new password", "https://harbourkiln.example/reset-password"],
     ["a referral", "https://harbourkiln.example/classes?ref=ANA12"],
@@ -385,8 +387,8 @@ describe("a post's words", () => {
 describe("an email's HTML", () => {
   const A = "https://harbourkiln.example/classes";
   const T = `${A}?${HTML_TAG}`;
-  /** An address in the words: a link that still shows it as it was written. */
-  const W = `<a href="${T}">${A}</a>`;
+  /** An address in the words: a link that still shows it as it was written, and that nobody counts clicks on. */
+  const W = `<a href="${T}" mc:disable-tracking>${A}</a>`;
 
   it("tags its links, written as HTML writes them", () => {
     expect(html(`<p>Hi {{first_name}}, <a class="b" href="${A}" target="_blank">book</a></p>`)).toBe(`<p>Hi {{first_name}}, <a class="b" href="${T}" target="_blank">book</a></p>`);
@@ -399,9 +401,9 @@ describe("an email's HTML", () => {
     expect(html(`<p>Book at ${A}.</p>`)).toBe(`<p>Book at ${W}.</p>`);
     expect(html(`(${A}), ${A}&nbsp;now &ldquo;${A}&rdquo;`)).toBe(`(${W}), ${W}&nbsp;now &ldquo;${A}&rdquo;`);
     expect(html(`<td>${A}?a=1&amp;b=2#sat<br>${A}?a=1&b=2</td>`)).toBe(
-      `<td><a href="${A}?a=1&amp;b=2&amp;${HTML_TAG}#sat">${A}?a=1&amp;b=2#sat</a><br><a href="${A}?a=1&b=2&amp;${HTML_TAG}">${A}?a=1&b=2</a></td>`,
+      `<td><a href="${A}?a=1&amp;b=2&amp;${HTML_TAG}#sat" mc:disable-tracking>${A}?a=1&amp;b=2#sat</a><br><a href="${A}?a=1&b=2&amp;${HTML_TAG}" mc:disable-tracking>${A}?a=1&b=2</a></td>`,
     );
-    expect(html(`${A}/o&#39;clock`)).toBe(`<a href="${A}/o&#39;clock?${HTML_TAG}">${A}/o&#39;clock</a>`);
+    expect(html(`${A}/o&#39;clock`)).toBe(`<a href="${A}/o&#39;clock?${HTML_TAG}" mc:disable-tracking>${A}/o&#39;clock</a>`);
   });
 
   it("changes the address, never the words a link shows", () => {
@@ -460,7 +462,7 @@ describe("an email's HTML", () => {
     const made = `<p>Tea &amp; &quot;cake&quot; &gt; a rush</p>\n<p>{{first_name}}, book at<br>${A}?a=1&amp;b=2.</p>`;
     // The same words and the same HTML the email is made with, but for the link.
     expect(bodyToHtml(plain)).toBe(made);
-    expect(body(plain)).toBe(made.replace(`${A}?a=1&amp;b=2`, `<a href="${A}?a=1&amp;b=2&amp;${HTML_TAG}">${A}?a=1&amp;b=2</a>`));
+    expect(body(plain)).toBe(made.replace(`${A}?a=1&amp;b=2`, `<a href="${A}?a=1&amp;b=2&amp;${HTML_TAG}" mc:disable-tracking>${A}?a=1&amp;b=2</a>`));
     expect(body(body(plain))).toBe(body(plain));
     for (const untouched of [`Tea & "cake" at https://elsewhere.example`, "No link here.\n\nBye", ""]) expect(body(untouched)).toBe(untouched);
   });

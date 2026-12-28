@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isSharedSite, ownSiteOf } from "@/lib/domains/sharedSites";
+import { isSharedSite } from "@/lib/domains/sharedSites";
 import { escapeHtml, FOOTER_MARKER, hasFooter, looksHtml, paragraphize } from "@/lib/email/emailRender";
 import { siteOf, tenantDomains } from "@/lib/knowledge/site";
 import { CODE_ALPHABET, CODE_LENGTH } from "./code";
@@ -125,7 +125,7 @@ export function ownPages(input: {
   tenant: Parameters<typeof tenantDomains>[0];
   /** Pages it connected, each proven by the tag it put on it (brandPageAddresses). */
   pages?: readonly string[];
-  /** Its connected apps' domains and addresses. */
+  /** The addresses its connected apps were given. */
   apps: readonly string[];
   ideas: ReadonlyMap<string, "page" | "private">;
   platforms: readonly string[];
@@ -134,7 +134,7 @@ export function ownPages(input: {
   // DNS records prove a sending domain, so the whole site is the brand's. Any other host is only
   // what it says: a website typed as harbourkiln.teachable.com tells nothing about teachable.com.
   const proven = tenantDomains({ emailSenderConfig: input.tenant?.emailSenderConfig }).map(siteOf);
-  const homes = [...named, ...(input.pages ?? []).map(hostOf), ...proven, ...input.apps.map(hostOf).map(ownSiteOf)];
+  const homes = [...named, ...(input.pages ?? []).map(hostOf), ...proven, ...input.apps.map(hostOf)];
   return {
     tenantId: input.tenantId,
     hosts: new Set(named.filter(Boolean)),
@@ -314,7 +314,9 @@ export function makeLinkTagger(send: TaggedSend, own: OwnPages): LinkTagger {
           const i = inAddress(address);
           if (!i) continue;
           const [first, tag, end] = [starts[start - begins]!, starts[start - begins + i.at]!, starts[start - begins + address.length]!];
-          found.push({ at: from + first, add: `<a href="${raw.slice(first, tag)}${asHtml(i.add)}${raw.slice(tag, end)}">` });
+          // Mandrill and Mailchimp leave it alone when they count clicks. A link that shows one
+          // address and opens another, theirs, is what a mail app warns people about.
+          found.push({ at: from + first, add: `<a href="${raw.slice(first, tag)}${asHtml(i.add)}${raw.slice(tag, end)}" mc:disable-tracking>` });
           found.push({ at: from + end, add: "</a>" });
         }
       },

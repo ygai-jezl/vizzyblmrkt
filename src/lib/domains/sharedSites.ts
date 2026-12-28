@@ -105,12 +105,3 @@ export function isSharedSite(host: string): boolean {
   const site = siteOf(host);
   return LISTED.has(host) || isSuffix(host) || SHARED_BY_PATH.has(site) || SHARED_BY_PATH_NAMES.has(site.split(".")[0] ?? "") || isPlatform(site);
 }
-
-/**
- * As much of an address as is one business's own: `harbourkiln.example` from
- * `www.harbourkiln.example`, and `kiln-app.base44.app` whole, because base44.app is everyone's.
- */
-export function ownSiteOf(host: string): string {
-  const site = siteOf(host);
-  return isSharedSite(site) ? host.toLowerCase().replace(/^www\./, "") : site;
-}

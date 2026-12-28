@@ -26,6 +26,8 @@ const ISO0 = new Date(T0).toISOString();
 
 const tagFor = (campaign: string, code: string) => `utm_source=email&utm_medium=email&utm_campaign=${campaign}&utm_content=${code}`;
 const inHtml = (s: string) => s.replaceAll("&", "&amp;");
+/** An address in the words, as the link it becomes. */
+const made = (address: string, tag: string) => `<a href="${address}?${inHtml(tag)}" mc:disable-tracking>${address}</a>`;
 
 beforeEach(() => {
   vi.stubEnv("LINK_TAGS_ENABLED", "true");
@@ -138,7 +140,7 @@ describe("a product journey's email", () => {
   it("is tagged the same in the reader's language", async () => {
     const { m, tag } = await productEmail({ french: true });
     expect(m.subject).toBe("Bienvenue");
-    expect(m.html).toContain(`Bonjour, voyez <a href="${CLASSES}?${inHtml(tag)}">${CLASSES}</a>`);
+    expect(m.html).toContain(`Bonjour, voyez ${made(CLASSES, tag)}`);
     expect(m.text).toContain(`Bonjour, voyez ${CLASSES}?${tag}\n`);
   });
 });
@@ -147,10 +149,9 @@ describe("a launch's welcome email", () => {
   it("goes to the person with the brand's own links tagged, and nothing else changed", async () => {
     const plain = words((await launchEmail({ on: false })).m);
     const { m, tag } = await launchEmail();
-    const link = (address: string) => `<a href="${address}?${inHtml(tag)}">${address}</a>`;
     expect(words(m)).toEqual({
       subject: plain.subject,
-      html: plain.html.replace(`See ${CLASSES} and ${PAGE},`, `See ${link(CLASSES)} and ${link(PAGE)},`),
+      html: plain.html.replace(`See ${CLASSES} and ${PAGE},`, `See ${made(CLASSES, tag)} and ${made(PAGE, tag)},`),
       text: plain.text!.replace(`See ${CLASSES} and ${PAGE},`, `See ${CLASSES}?${tag} and ${PAGE}?${tag},`),
     });
     // Another brand's page, and the link made for Ana, are as they were.
@@ -161,7 +162,7 @@ describe("a launch's welcome email", () => {
   it("is tagged the same in the reader's language", async () => {
     const { m, tag } = await launchEmail({ french: true });
     expect(m.subject).toBe("Bienvenue");
-    expect(m.html).toContain(`Bonjour, voyez <a href="${CLASSES}?${inHtml(tag)}">${CLASSES}</a>`);
+    expect(m.html).toContain(`Bonjour, voyez ${made(CLASSES, tag)}`);
   });
 });
 

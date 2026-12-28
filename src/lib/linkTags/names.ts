@@ -1,7 +1,6 @@
 import type { CountRow } from "@/lib/analytics/analytics";
 import { cutAtWord } from "@/lib/distribute/preview/text";
 import { emailNames } from "@/lib/insights/names";
-import { versionDocId } from "@/lib/lifecycle/enrol";
 import { forTenant } from "@/lib/tenant";
 import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -24,8 +23,9 @@ import { LINK_TAGS_WORDS as W } from "./words";
 
 /** Most values in one Firestore `in`. */
 const IN_MAX = 30;
-/** More journeys than a brand has. Past it, a code with no match may be in one we didn't read. */
+/** More journeys than a brand has, and more versions of them all. Past it, a code with no match may be in one we didn't read. */
 const JOURNEYS_MAX = 500;
+const VERSIONS_MAX = 500;
 const TITLE_MAX = 80;
 
 const POST_ON: Record<string, string> = { linkedin: "LinkedIn post", x: "X post" };
@@ -39,7 +39,7 @@ export async function nameLinkCodes(ctx: TenantContext, rows: CountRow[], db?: F
   try {
     await namePostsAndBroadcasts(ctx, codes, names, db);
     const left = codes.filter((c) => !names.has(c));
-    readAll = left.length === 0 || (await nameJourneyEmails(ctx, new Set(left), names, db));
+    readAll = left.length === 0 || (await nameJourneyEmails(ctx, left, names, db));
   } catch (err) {
     console.warn("[link-tags] some tags are shown without a name:", err instanceof Error ? err.message.slice(0, 200) : "error");
   }
@@ -67,21 +67,28 @@ async function namePostsAndBroadcasts(ctx: TenantContext, codes: string[], names
   }
 }
 
-/** Names the codes that are one of a journey's emails. False when there are more journeys than it reads. */
-async function nameJourneyEmails(ctx: TenantContext, left: Set<string>, names: Map<string, string>, db?: FirestoreLike): Promise<boolean> {
+/** Names the codes that are one of a journey's emails. False when there is more to look in than it reads. */
+async function nameJourneyEmails(ctx: TenantContext, codes: string[], names: Map<string, string>, db?: FirestoreLike): Promise<boolean> {
   const repos = forTenant(ctx, db);
   const found = new Map<string, Step>();
-  const look = (steps: Step[]) => steps.forEach((s) => left.delete(s.code) && found.set(s.code, s));
+  const isLeft = (s: Step) => codes.includes(s.code) && !found.has(s.code);
+  const look = (steps: Step[]) => steps.forEach((s) => isLeft(s) && found.set(s.code, s));
   const [original, lifecycle] = await Promise.all([repos.journeys.find({ limit: JOURNEYS_MAX }), repos.lifecycleJourneys.find({ limit: JOURNEYS_MAX })]);
   look([...original.flatMap((j) => stepsOf(j.id, j.graph)), ...lifecycle.flatMap((j) => stepsOf(j.id, j.draft.graph, j.draft.pools))]);
-  if (left.size > 0) {
-    // People already in a journey can still get an email that its draft has lost since.
-    const live = await Promise.all(lifecycle.filter((j) => j.publishedVersion).map((j) => repos.lifecycleVersions.getById(versionDocId(j.id, j.publishedVersion!))));
-    look(live.flatMap((v) => (v ? stepsOf(v.journeyId, v.graph, v.pools) : [])));
+  let versions = 0;
+  if (found.size < codes.length) {
+    // People get the emails of the version they started on, which the draft, or the version live now,
+    // can have lost since. Every version's steps are read, and the emails only of the newest with each.
+    const all = await repos.lifecycleVersions.findFields(["journeyId", "graph"], { orderBy: [["publishedAt", "desc"]], limit: VERSIONS_MAX });
+    versions = all.length;
+    const newest = new Map<string, string>();
+    for (const v of all) for (const s of stepsOf(v.journeyId, v.graph)) if (isLeft(s) && !newest.has(s.code)) newest.set(s.code, v.id);
+    const whole = await Promise.all([...new Set(newest.values())].map((id) => repos.lifecycleVersions.getById(id)));
+    look(whole.flatMap((v) => (v ? stepsOf(v.journeyId, v.graph, v.pools) : [])));
   }
   const journeys = await emailNames(ctx, [...new Set([...found.values()].map((s) => s.journeyId))], db);
   for (const s of found.values()) names.set(s.code, `${called("Email", s.title)} in ${journeys.get(s.journeyId) ?? "a journey"}`);
-  return original.length < JOURNEYS_MAX && lifecycle.length < JOURNEYS_MAX;
+  return original.length < JOURNEYS_MAX && lifecycle.length < JOURNEYS_MAX && versions < VERSIONS_MAX;
 }
 
 /** What it is and what it is called: LinkedIn post “A team day in clay”. */

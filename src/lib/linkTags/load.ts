@@ -52,11 +52,14 @@ async function soft<T>(what: string, read: Promise<T>, none: T): Promise<T> {
   }
 }
 
-/** Where a connected app is: the domains it may link to, and the addresses it was given on them. One on a builder's domain (base44.app) is only known by those. */
+/**
+ * Where a connected app is: the addresses it was given, on the domains it may link to. Those domains
+ * don't say it on their own: one can be a service the app uses (stripe.com), or the builder it is on
+ * (base44.app), where the next app is somebody else's.
+ */
 function addressesOf(app: ProductConnection): string[] {
-  const domains = app.linkDomains ?? [];
   const given = [app.signupUrl, app.contextEndpoint?.url, app.webhookEndpoint?.url];
-  return [...domains, ...given.filter((url): url is string => typeof url === "string" && isAllowedLink(url, domains))];
+  return given.filter((url): url is string => typeof url === "string" && isAllowedLink(url, app.linkDomains ?? []));
 }
 
 export function linkTagging(ctx: TenantContext, tenant: Tenant | null | undefined, db?: FirestoreLike): LinkTagging | null {

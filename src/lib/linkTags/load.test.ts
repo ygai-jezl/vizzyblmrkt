@@ -28,11 +28,12 @@ beforeEach(() => {
   db.seed("campaigns", "cmp_clay", { tenantId: "ten_kiln", waitlistName: "Clay for beginners" });
   db.seed("campaigns", "ul-updates", { tenantId: "ten_kiln", waitlistName: "Get our monthly update", linkOnly: true });
   db.seed("campaigns", "cmp_other", { tenantId: "ten_other", waitlistName: "Someone else's" });
-  db.seed("product_connections", "con_1", { tenantId: "ten_kiln", kind: "custom", status: "active", linkDomains: ["bookings.example"] });
-  db.seed("product_connections", "con_2", { tenantId: "ten_kiln", kind: "custom", status: "paused", linkDomains: ["members.example"] });
-  db.seed("product_connections", "con_3", { tenantId: "ten_kiln", kind: "custom", status: "revoked", linkDomains: ["oldapp.example"] });
-  db.seed("product_connections", "con_4", { tenantId: "ten_kiln", kind: "sandbox", status: "active", linkDomains: ["sandbox.example"] });
-  db.seed("product_connections", "con_5", { tenantId: "ten_other", kind: "custom", status: "active", linkDomains: ["otherapp.example"] });
+  const app = (id: string, host: string, over: object = {}) => db.seed("product_connections", id, { tenantId: "ten_kiln", kind: "custom", status: "active", linkDomains: [host], signupUrl: `https://${host}/join`, ...over });
+  app("con_1", "bookings.example");
+  app("con_2", "members.example", { status: "paused" });
+  app("con_3", "oldapp.example", { status: "revoked" });
+  app("con_4", "sandbox.example", { kind: "sandbox" });
+  app("con_5", "otherapp.example", { tenantId: "ten_other" });
   reads = watchReads();
 });
 const nothingRead = () => {
@@ -71,6 +72,12 @@ describe("linkTagging", () => {
     for (const other of ["https://oldapp.example/", "https://sandbox.example/", "https://otherapp.example/"]) expect(await tagged(other), other).toBe(false);
   });
 
+  it("doesn't take the domains an app may link to for its own: one can be a service, or the builder it is on", async () => {
+    db.seed("product_connections", "con_6", { tenantId: "ten_kiln", kind: "custom", status: "active", linkDomains: ["manus.space", "cal.com", "stripe.com"], signupUrl: "https://harbourkiln.manus.space/join" });
+    expect(await tagged("https://harbourkiln.manus.space/classes")).toBe(true);
+    for (const other of ["https://glazeco.manus.space/", "https://manus.space/", "https://cal.com/glazeco", "https://buy.stripe.com/x"]) expect(await tagged(other), other).toBe(false);
+  });
+
   it("knows an app on a builder's domain by the addresses it was given, and a page it connected", async () => {
     db.seed("product_connections", "con_6", {
       tenantId: "ten_kiln", kind: "custom", status: "active", linkDomains: ["base44.app"], signupUrl: "https://kiln-app.base44.app/sign-up",
@@ -78,7 +85,8 @@ describe("linkTagging", () => {
       // Somebody else's service that hears about sign-ups: not on its link domains, so not its page.
       webhookEndpoint: { url: "https://hooks.automation.example/kiln", enabled: true },
     });
-    for (const own of ["https://kiln-app.base44.app/classes", "https://kiln-functions.base44.app/"]) expect(await tagged(own), own).toBe(true);
+    db.seed("product_connections", "con_7", { tenantId: "ten_kiln", kind: "custom", status: "active", linkDomains: ["manus.space"], webhookEndpoint: { url: "https://kiln-shop.manus.space/hooks", enabled: true } });
+    for (const own of ["https://kiln-app.base44.app/classes", "https://kiln-functions.base44.app/", "https://kiln-shop.manus.space/mugs"]) expect(await tagged(own), own).toBe(true);
     for (const other of ["https://someone-else.base44.app/", "https://hooks.automation.example/kiln"]) expect(await tagged(other), other).toBe(false);
 
     const origin = "https://spring.lovable.app";

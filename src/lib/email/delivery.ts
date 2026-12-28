@@ -21,7 +21,7 @@ import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
 import { launchJourneyName } from "@/lib/insights/names";
-import { linkTagging } from "@/lib/linkTags/load";
+import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import {
   resolveMailchimpConfig,
   createCampaign,
@@ -324,6 +324,8 @@ export async function processEmailJobs(
 interface JobLoops {
   stamps: LoopsRunCache;
   counts: CountBuffer;
+  /** The brand's link tags (LINK_TAGS_ENABLED): its apps and ideas are read once a run, not once an email. */
+  linkTags?: LinkTagging | null;
 }
 
 export interface TenantDrainResult {
@@ -932,7 +934,8 @@ async function processJourneyStepJob(
   const footer = journeyFooterValues({ tenant, campaign, unsubscribeUrl: unsub.pageUrl });
   // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED and its tick),
   // before the footer goes in and before the person's own values do.
-  const tagger = await linkTagging(ctx, tenant, db)?.tagger({ kind: "journey", id: journey.id, step: node.id, title: launchJourneyName(campaign.waitlistName) }, [arm.body]);
+  loops.linkTags ??= linkTagging(ctx, tenant, db);
+  const tagger = await loops.linkTags?.tagger({ kind: "journey", id: journey.id, step: node.id, title: launchJourneyName(campaign.waitlistName) }, [arm.body]);
   const compiled = compileJourneyEmail(tagger ? { ...arm, body: tagger.body(arm.body) } : arm, { signup, campaign, rank, footer }, resolveEmailStyle(tenant));
 
   // Send once per job: if a prior attempt already dispatched (then failed during

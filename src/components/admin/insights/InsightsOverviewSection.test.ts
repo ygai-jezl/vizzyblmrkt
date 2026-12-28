@@ -71,7 +71,7 @@ describe("Content that brings signups, with LINK_TAGS_ENABLED on", () => {
   it("has the tick where it asked for tags by hand, empty until an admin ticks it", async () => {
     const html = await line();
     expect(html).toContain(W.toggle);
-    expect(html).toContain(W.what);
+    expect(html).toContain(W.what.replaceAll("'", "&#x27;"));
     expect(html).not.toContain("utm_campaign");
     expect(html).toContain("no signups from a tagged post or email in the last 30 days.");
     expect(box(html)).not.toContain("checked");

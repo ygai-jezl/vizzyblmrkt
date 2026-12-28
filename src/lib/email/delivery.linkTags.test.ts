@@ -129,7 +129,7 @@ describe.each<Kind>(["a launch's", "the brand's"])("%s newsletter", (kind) => {
     const body = `The kiln is on again & {{first_name}} is first.\n\nBook at ${CLASSES}.`;
     seed(kind, { body });
     await processEmailJobs(ctx, 25, db);
-    expect(sentHtml()).toBe(asWritten(kind, body).replace(`at ${CLASSES}.`, `at <a href="${CLASSES}${tag}">${CLASSES}</a>.`));
+    expect(sentHtml()).toBe(asWritten(kind, body).replace(`at ${CLASSES}.`, `at <a href="${CLASSES}${tag}" mc:disable-tracking>${CLASSES}</a>.`));
   });
 
   it("fills a name in to a plain text newsletter as it always has, with or without a link in it", async () => {
@@ -257,7 +257,7 @@ describe("a launch's welcome journey on the original engine", () => {
     join(body);
     await processEmailJobs(ctx, 25, db);
     const plain = untagged(body);
-    const link = (address: string) => `<a href="${address}?${asHtml(journeyTag)}">${address}</a>`;
+    const link = (address: string) => `<a href="${address}?${asHtml(journeyTag)}" mc:disable-tracking>${address}</a>`;
     expect(sent()).toEqual({
       subject: plain.subject,
       html: plain.html.replace(`Book at ${CLASSES}<`, `Book at ${link(CLASSES)}<`).replace(`join at ${PAGE}.`, `join at ${link(PAGE)}.`),
@@ -271,6 +271,18 @@ describe("a launch's welcome journey on the original engine", () => {
     await processEmailJobs(ctx, 25, db);
     expect(sent()).toEqual(untagged(`You said: {{metadata.goal}}\n\nSee ${CLASSES}?${journeyTag}`));
     expect(sent().html).toContain("You said: A mug<br>and a bowl</p>");
+  });
+
+  it("reads the brand's apps and ideas once for everyone in a run", async () => {
+    join(`${HTML}<p><a href="${PAGE}">Our page</a></p>`);
+    const key = "journey:journey_cmp_a:email1:su_1";
+    for (const id of ["su_2", "su_3"]) {
+      db.seed("signups", id, { ...(db.raw("signups", "su_1") as object), email: `${id}@example.com` });
+      db.seed("email_jobs", key.replace("su_1", id), { ...(db.raw("email_jobs", key) as object), dedupeKey: key.replace("su_1", id), payload: { journeyId: "journey_cmp_a", nodeId: "email1", signupId: id } });
+    }
+    expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ done: 3, failed: 0 });
+    expect(outbox.sent.map((m) => m.html.split(asHtml(journeyTag)).length - 1)).toEqual([2, 2, 2]);
+    expect(db.collectionCalls("product_connections")).toBe(1);
   });
 
   it("carries the same tag when it is tried again", async () => {

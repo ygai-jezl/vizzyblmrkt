@@ -18,8 +18,13 @@ with per-execution env overrides), it:
      `GIT_TOKEN_GITLAB`) is for the copy's main brand alone: the app sends
      `USE_COPY_GIT_TOKEN=true` with that brand's runs, and without it, or when the
      brand can't be read, there is no token and only public repos read.
-   - `docs_url`/`website` → SSRF-safe same-origin shallow crawl (manual-redirect
-     re-validation), HTML → markdown.
+   - `docs_url`/`website` → same-origin shallow crawl over https, HTML → markdown.
+     Each address, and each step of a redirect, must be on a public host
+     (`src/ssrf.ts`). A page that is thin without its scripts is opened again in a
+     headless browser (`src/render.ts`), whose only way out is a small proxy inside
+     this Job (`src/gate.ts`): https to public hosts, and nothing else. Without it a
+     page could send that browser to the cloud's metadata server or another private
+     address, because Playwright's route handler never sees where a redirect leads.
 3. **Chunks** semantically (`src/chunk.ts`): markdown splits at `#`/`##`/`###` and
    fenced code (code fences kept atomic); code files split at top-level
    boundaries; ~1200-token cap; ~15% overlap on adjacent text chunks.
@@ -47,14 +52,14 @@ deliberately duplicate `src/lib/tenant/region.ts` and `src/lib/agents/embeddings
 The stored chunk shape must match `src/lib/types/knowledgeBase.ts`, and the page
 record's must match what `listKnowledgePages` reads in `src/lib/tenant/knowledge.ts`.
 The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) must match
-`UsageMeterDoc` in `src/lib/types/usageMeter.ts`.
+`UsageMeterDoc` in `src/lib/types/usageMeter.ts`. Which addresses are private
+(`src/ssrf.ts`) is a copy of the functions in `src/lib/security/ssrf.ts`, and a test in
+the app compares the two.
 If you change one, change the other.
 
 ## Limitations (documented, not silent)
 
-- The web crawler does **not** execute JavaScript. SPA/JS-only sites render little;
-  server-rendered docs sites convert well. A headless-rendering backend is a
-  follow-up.
+- A site that opens only over plain http, or sends its visitors there, isn't read.
 - Code chunking splits at top-level/line boundaries, not full language-aware AST
   blocks (a reasonable cross-language approximation).
 

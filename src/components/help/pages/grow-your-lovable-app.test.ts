@@ -74,12 +74,19 @@ describe("Grow your Lovable app", () => {
     for (const label of [P.secret.title, P.secret.body, P.secret.makeNew, P.secret.oldWorks, P.openGuide, BUILT_WORDS.setting.label]) expect(text, label).toContain(label);
   });
 
-  it("tells someone who moved their app here to copy their journeys and keep the old product, paused", () => {
+  it("keeps the same product, and its journeys, for an app moved here that YouGrow already knew", () => {
     const text = md(() => GrowYourLovableAppHelp());
     const moved = text.slice(text.indexOf("Moved the app to Lovable"), text.indexOf("## When your app sends"));
-    // Revoking it at once would end its journeys and take away everyone known only from it, before they sign in again.
-    for (const part of ["connect it as a new product", "**Copy to…**", "**Pause**", "Keep the old product, paused, for now."]) expect(moved, part).toContain(part);
-    expect(moved.indexOf("Copy to…")).toBeLessThan(moved.indexOf("Pause"));
+    // A second product would start with no steps, no journeys and everyone in YouGrow twice.
+    for (const part of ["Keep the same product", "so its journeys carry on", "it sends the old ids", "stop there"]) expect(moved, part).toContain(part);
+    expect(moved).not.toMatch(/new product|revoke/i);
+  });
+
+  it("says who gets more than the welcome, and to test with an address that is sent", () => {
+    const text = md(() => GrowYourLovableAppHelp());
+    expect(text).toContain("Someone who hasn't said yes to marketing email gets the welcome and nothing after it");
+    expect(text).toContain("made up ones at `example.com` are never sent");
+    expect(LOVABLE_WORDS.connect.publish.body).toContain("one at example.com isn't sent");
   });
 
   it("explains the waitlist only while page components are on, with the script and part the guide gives", () => {

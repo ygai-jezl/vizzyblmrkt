@@ -87,6 +87,8 @@ describe("Apps built with Lovable", () => {
     const section = (title: string) => md.slice(md.indexOf(`\n## ${title}\n`)).split("\n## ")[1]!;
     expect(section("The function")).toMatch(/moved to Lovable from another tool, `created_at` is the day they moved/);
     expect(section("The function")).toMatch(/Someone who signs up after the move keeps `created_at`/);
+    expect(section("The function")).toMatch(/knows each of those people by their old user id\. Use that as their `id` in every call on this page/);
+    expect(section("Consent and opt outs")).toMatch(/If the app never asks, leave both out\. People then get the welcome and nothing after it/);
     expect(section("New sign ups")).toMatch(/mobile app too needs a call of its own there.*an API route that checks who is signed in on the server/);
     expect(section("Deleting an account")).toMatch(/Before you revoke the product's key, take this code out of the app and publish.*A remix of the app is the same/);
     expect(section("People you already have")).toMatch(/After a move from another tool most people can be left out/);

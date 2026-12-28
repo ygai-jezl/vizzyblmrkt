@@ -65,8 +65,9 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       "The person must always come from the server's own check of who is signed in. Never take a user id, an email or a name from the call: anyone can call a function's address.",
       "If this app checks who is signed in another way, as apps with Lovable's new user accounts may, keep the shared file and use the check its other server code uses, with that person's id, email, name and sign up date. **If the server can't tell you who is signed in, or when they really signed up, stop and tell me.** Don't work around it, and never send today's date in its place.",
       "If this app's people were moved here from another tool, `created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for any of them who has none, so no one gets a late welcome. Someone who signs up after the move keeps `created_at`.",
+      "If they were, **ask me** whether YouGrow knew this app before the move. If it did, it knows each of those people by their old user id: use that as their `id` in every call, whether you send one person, send everyone or remove someone, or each of them would be in YouGrow twice. If you can't tell whose old id is whose, stop and tell me.",
     ],
-    'called with a test account signed in, it answers `{"ok":true}`. Give that account a real email address: the made up people a draft starts with, at example.com, are never sent. Called with no one signed in, it is refused and sends nothing.',
+    'called with a test account signed in, it answers `{"ok":true}`. Ask me for an email address of mine for that account: the made up people a draft starts with, at example.com, are never sent. Called with no one signed in, it is refused and sends nothing.',
   );
   step(
     "New sign ups",
@@ -84,9 +85,9 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
     "Consent",
     [
       "Only if the app asks people whether they want marketing email: keep their answer with the user in the database, read it in the server code, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, send `subscribed: false`, and `subscribed: true` when they turn it back on.",
-      "If the app never asks, leave both out. Welcome and getting started emails need no consent.",
+      "If the app never asks, leave both out and tell me, because people then get the welcome and nothing after it: the other emails in the journey YouGrow starts me with are marketing, and need their yes. **Ask me** whether to add an unticked box for it where people sign up. If I say yes, add that and change nothing else there.",
     ],
-    `a test account that said yes shows consent in YouGrow → Products → ${p.productName} → **Users** → Look up, by its user id, or you've told me the app never asks.`,
+    `a test account that said yes shows consent in YouGrow → Products → ${p.productName} → **Users** → Look up, by its user id, or I've said I don't want to ask people yet.`,
   );
   step(
     "Deleting an account",
@@ -120,7 +121,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
   step(
     "Hand off",
     [
-      "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a new test account. If there is a mobile app, tell me it sends people only once I've put out a new version of it and they've installed it.",
+      "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a new test account at a real email address of mine. If there is a mobile app, tell me it sends people only once I've put out a new version of it and they've installed it.",
       "Journeys start in **test** mode, where only people on a journey's test list get email. **Ask me** to add our test accounts there.",
     ],
     "all of that is in your reply.",

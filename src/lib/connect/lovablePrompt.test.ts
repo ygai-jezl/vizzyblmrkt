@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { buildProductOnboardingDraft } from "@/lib/lifecycle/templates/productOnboarding";
+import type { ConnectionCatalog } from "@/lib/types/productConnection";
 import type { BuilderPromptInput } from "./builders/types";
 import { lovableNewerCode, lovableOlderCode, lovableSharedCode, lovableSignInCode } from "./lovableCode";
 import { LOVABLE_EVERYONE_EDGE_FUNCTION, LOVABLE_EVERYONE_FUNCTION, LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "./lovableNames";
@@ -75,14 +77,30 @@ describe("the Lovable prompt", () => {
     expect(step("The function", "New sign ups")).toContain("`created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for any of them who has none");
     // Without its own line, a careful reader could leave the date out for everyone, and no one new would be welcomed.
     expect(step("The function", "New sign ups")).toContain("Someone who signs up after the move keeps `created_at`.");
+    // A product YouGrow already knew holds each of them under the id they had there.
+    expect(step("The function", "New sign ups")).toContain("If they were, **ask me** whether YouGrow knew this app before the move. If it did, it knows each of those people by their old user id: use that as their `id` in every call");
+    expect(step("The function", "New sign ups")).toContain("If you can't tell whose old id is whose, stop and tell me.");
     // A mobile app is a project of its own beside the website: it can't call the website's server function.
     expect(step("New sign ups", "Consent")).toContain("If this project has a mobile app too, its screens never run this component. Give the website an API route that checks who is signed in on the server");
   });
 
   it("checks the function with an account that is sent, never the made up person of a draft", () => {
     const p = buildLovablePrompt(input);
-    expect(p).toContain('called with a test account signed in, it answers `{"ok":true}`. Give that account a real email address');
+    // Lovable's AI makes its own test accounts: a real address must be the owner's, never a stranger's.
+    expect(p).toContain('called with a test account signed in, it answers `{"ok":true}`. Ask me for an email address of mine for that account');
+    expect(p).toContain("sign in with a new test account at a real email address of mine");
     expect(p).toContain("the made up people a draft starts with, at example.com, are never sent");
+  });
+
+  it("never promises more than the welcome to people who weren't asked about marketing email, and offers to ask them", () => {
+    const p = buildLovablePrompt(input);
+    const consent = p.slice(p.indexOf(". Consent"), p.indexOf(". Deleting an account"));
+    expect(consent).toContain("people then get the welcome and nothing after it: the other emails in the journey YouGrow starts me with are marketing, and need their yes");
+    expect(consent).toContain("**Ask me** whether to add an unticked box for it where people sign up.");
+    // As the journey YouGrow starts a product with really is.
+    const items = buildProductOnboardingDraft({ onboardingSteps: [], events: [], traits: [], facts: [] } as unknown as ConnectionCatalog).pools.flatMap((pool) => pool.items);
+    expect(items.filter((i) => i.messageClass === "service").map((i) => i.id)).toEqual(["w"]);
+    expect(items.length).toBeGreaterThan(5);
   });
 
   it("asks for nothing that needs the app published before the hand off, which asks for it", () => {

@@ -26,7 +26,8 @@ export const LOVABLE_WORDS = {
     },
     publish: {
       title: "Publish, then sign in with a test account",
-      body: "Publish so the live app has the secret. Each sign in sends that person here.",
+      /** The code never sends the made up people a draft starts with, so a test account at example.com would wait here for ever. */
+      body: "Publish so the live app has the secret. Each sign in sends that person here. Give the test account a real email address: one at example.com isn't sent.",
       waiting: "Waiting for your first sign in. This checks every few seconds.",
       connectedTitle: "Your app is connected",
       /** Lovable's AI tries the function before anything is published, so this can show while the live app still sends no one. */
@@ -63,7 +64,7 @@ export const LOVABLE_WORDS = {
       shownOnce: `Copy it now: YouGrow shows it once. Replace ${LOVABLE_SECRET} in Lovable's Secrets with it, then publish.`,
     },
     settings: "This product's app secret is on its Integration guide.",
-    revoke: "First ask Lovable's AI to take out the code that sends your users to YouGrow, then publish. Without the key, no one can delete their account there.",
+    revoke: "First ask Lovable's AI to take out the code that sends your users to YouGrow and erases them there, then publish. Without the key, no one can delete their account in your app.",
     openGuide: "Open the Integration guide",
   },
 

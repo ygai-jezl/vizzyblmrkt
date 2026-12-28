@@ -134,8 +134,8 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
       </P>
       <Warning>
         <strong>Revoke connection</strong> stays on Settings. Before you press it, ask Lovable&apos;s AI to take out the code that sends
-        your users to YouGrow, then publish. Your app erases people here before it deletes their account, so without the key no one could
-        delete theirs.
+        your users to YouGrow and erases them there, then publish. Your app erases people here before it deletes their account, so without
+        the key no one could delete theirs.
       </Warning>
 
       <H2 id="built-with">Already connected your app?</H2>
@@ -145,14 +145,10 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         Lovable one, with the prompt. Its key and secret stay the same.
       </P>
       <P>
-        Moved the app to Lovable from another tool? Its people have new user ids there, so connect it as a new product: on the old one,
-        each person would be in YouGrow twice. Journeys belong to one product, so open each of yours, press <strong>Copy to…</strong>,
-        choose the new product and publish the copy. Then press <strong>Pause</strong> on the old product&apos;s Settings tab, so no one
-        gets both.
-      </P>
-      <P>
-        Keep the old product, paused, for now. The people you moved arrive in the new one as they sign in again, and revoking the old one
-        takes away everyone YouGrow knows only from it.
+        Moved the app to Lovable from another tool, and YouGrow already knew it there? Keep the same product, so its journeys carry on,
+        and choose <strong>{LOVABLE}</strong> on it as above. The people you moved have new user ids in Lovable, but YouGrow knows them by
+        their old ones. Lovable&apos;s AI asks you about this: say YouGrow knew the app, and it sends the old ids. If it can&apos;t tell
+        whose old id is whose, stop there and tell whoever runs your copy of YouGrow. Otherwise each of them would be in YouGrow twice.
       </P>
 
       <H2 id="when">When your app sends</H2>
@@ -160,6 +156,10 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         Your app calls the function for whoever is signed in: right after they sign up or sign in, and when they open the app already
         signed in. It only ever sends the person who is signed in, so no one can send someone else. If your app asks people to confirm
         their email, they arrive once they have. A send that failed is caught up the next time they open the app.
+      </P>
+      <P>
+        Someone who hasn&apos;t said yes to marketing email gets the welcome and nothing after it: the other emails in the journey YouGrow
+        starts you with need that yes. If your app never asks for it, Lovable&apos;s AI offers to add an unticked box where people sign up.
       </P>
       <P>
         Does your project have a mobile app too? Lovable&apos;s AI adds a call there, or tells you if it can&apos;t: people who only use

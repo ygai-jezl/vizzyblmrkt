@@ -103,6 +103,11 @@ export default function LovableDocs() {
         joined. Send the date from their old records in its place, and leave <C>signedUpAt</C> out for any of them who has none. Someone
         who signs up after the move keeps <C>created_at</C>.
       </P>
+      <P>
+        If YouGrow knew the app before that move, it knows each of those people by their old user id. Use that as their <C>id</C> in every
+        call on this page, or each of them would be in YouGrow twice. Lovable&apos;s own import links each new account to the old id. If
+        you can&apos;t tell whose old id is whose, stop there and send no one.
+      </P>
 
       <H2 id="signups">New sign ups</H2>
       <P>
@@ -127,7 +132,11 @@ export default function LovableDocs() {
         Only if the app asks people whether they want marketing email: keep the answer with the user in the database, read it in the
         server code, and send <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they
         didn&apos;t. When someone turns marketing email off later, send <C>subscribed: false</C>, and <C>subscribed: true</C> when
-        they turn it back on. If the app never asks, leave both out: welcome and getting started emails need no consent.
+        they turn it back on.
+      </P>
+      <P>
+        If the app never asks, leave both out. People then get the welcome and nothing after it: the other emails in the journey YouGrow
+        starts you with are marketing, and need their yes. To send them the rest, ask with a box where they sign up, unticked to start with.
       </P>
 
       <H2 id="deletion">Deleting an account</H2>
@@ -170,8 +179,8 @@ export default function LovableDocs() {
       <H2 id="check">Check it works</H2>
       <OL>
         <li>
-          Publish, then sign in to the live app with a new test account. It shows in YouGrow under <strong>Products</strong>, your product,{" "}
-          <strong>Events</strong>, within a minute.
+          Publish, then sign in to the live app with a new test account at a real email address of yours. It shows in YouGrow under{" "}
+          <strong>Products</strong>, your product, <strong>Events</strong>, within a minute.
         </li>
         <li>
           In YouGrow, <strong>Users → Look up</strong> finds it by its user id in the app, with <C>signedUpAt</C> and <C>email</C>.

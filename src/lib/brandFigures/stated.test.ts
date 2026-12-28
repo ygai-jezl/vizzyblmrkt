@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BrandFigure } from "@/lib/types/brandFigure";
 import { asWriterFigures } from "./forWriting";
 import { renderFigures, type OwnStated, type WriterFigure } from "./render";
-import { figureSwaps, movedByHand, ownNumbersIn, saidElsewhere, statedAfter, stillStated, withoutOwnNumbers, withStated, withSwaps } from "./stated";
+import { figureSwaps, movedByHand, ownNumbersIn, respelled, saidElsewhere, saidTogether, statedAfter, stillStated, withoutOwnNumbers, withStated, withSwaps } from "./stated";
 import { approvedFigure } from "./testing/product";
 
 const DEC = { from: "2026-12-01", to: "2026-12-31" };
@@ -65,6 +65,20 @@ describe("what an article still states", () => {
     expect(ids("Setup is quick for 38%.")).toEqual(["bfg_setup"]);
     const long = renderFigures("{{F1}} clinics took a booking.", { brand: "Acme", language: "en", figures: asWriterFigures([clinics]) });
     for (const edit of ["Over 1,400 clinics took a booking.", "Some 1.4k clinics took a booking.", "Nearly 1 440 clinics took a booking.", "That is 1,437."]) expect([edit, stillStated(edit, long.stated, "en")?.figures.length]).toEqual([edit, 1]);
+  });
+
+  it("is still a figure beside its own dates or note, however few of its words are left", () => {
+    for (const edit of ["In our own product, 24 practices had an appointment made online (Acme's own data, November 2026).", "We saw 24 of them switch in November 2026.", "Two dozen clinics took a booking (Acme's own data, November 2026)."]) {
+      expect([edit, ids(edit)]).toEqual([edit, ["bfg_clinics_nov"]]);
+    }
+  });
+
+  it("is never a price, or a share a sentence links another source for", () => {
+    const share = renderFigures("{{F1}} of new clinics finished setup in their first week.", { brand: "Acme", language: "en", figures: asWriterFigures([setup]) });
+    expect(stillStated("About 38% of clinics in England still take bookings only by phone, says the [CQC](https://cqc.example/r).", share.stated, "en")).toBeNull();
+    const many = renderFigures("{{F1}} clinics took a booking.", { brand: "Acme", language: "en", figures: asWriterFigures([approvedFigure({ value: 140 })]) });
+    for (const price of ["Booking tools for clinics cost from $140 a month.", "Booking tools for clinics cost 140 € a month."]) expect(stillStated(price, many.stated, "en")).toBeNull();
+    expect(stillStated("140 clinics made a booking.", many.stated, "en")).not.toBeNull();
   });
 
   it("is no longer one once its number is out, whatever other numbers its sentence keeps", () => {
@@ -253,7 +267,80 @@ describe("a newer month", () => {
   });
 });
 
+describe("two figures read as one month's", () => {
+  const pair = "In {{F1:period}}, {{F1}} clinics took a booking online. Between them they made {{F2}} bookings.";
+  const table = "| What | Total |\n| --- | --- |\n| Clinics | {{F1}} |\n| Bookings | {{F2}} |";
+  const facts = "- {{F1}} clinics took a booking in {{F1:period}}.\n- {{F2}} bookings were made in {{F2:period}}.\n\n";
+  const both = { figures: [clinics, bookings] };
+  const made = (md: string) => renderFigures(md, { brand: "Acme", language: "en", figures: asWriterFigures([clinics, bookings]) });
+
+  it("are a person's to change when only one has a newer month", () => {
+    for (const md of [facts + pair, facts + table]) expect([md, change(md, clinics, clinicsDec, both).got]).toEqual([md, null]);
+    // Each says its own dates, or they stand apart: either can change alone.
+    expect(change(facts, clinics, clinicsDec, both).got!.swaps).toHaveLength(1);
+    expect(change(`${facts}{{F1}} clinics did.\n\n{{F2}} were made.`, clinics, clinicsDec, both).got!.swaps).toHaveLength(2);
+  });
+
+  it("change together when both have", () => {
+    for (const md of [facts + pair, facts + table]) {
+      const { body, stated } = made(md);
+      expect(saidTogether(body, stated!, "F1", "F2")).toBe(true);
+      const got = figureSwaps(body, { brand: "Acme", language: "en", stated: stated!, records: new Map(asWriterFigures([clinics, bookings]).map((f) => [f.id, f])), changes: [{ from: clinics.id, to: asWriterFigures([clinicsDec])[0]! }, { from: bookings.id, to: asWriterFigures([bookingsDec])[0]! }] });
+      expect(withSwaps(body, got!.swaps, "en")).not.toMatch(/1,437|4,310|November/);
+    }
+    const { body, stated } = made(facts);
+    expect(saidTogether(body, stated!, "F1", "F2")).toBe(false);
+  });
+});
+
+describe("a line Edit mode saved in its own Markdown", () => {
+  it("is still the line as written, so code can change it", () => {
+    const figures = asWriterFigures([clinics]);
+    const rows: [string, string, string][] = [
+      ["> **Answer:** {{F1}} clinics took a booking. Few called.", "> **Answer**\n>\n> 1,437 clinics took a booking (Acme's own data, November 2026). Few called.", "> **Answer**\n>\n> 1,502 clinics took a booking (Acme's own data, December 2026). Few called."],
+      ["|What|Count|\n|---|---|\n|Clinics|{{F1}}|", "| What | Count |\n| --- | --- |\n| Clinics | 1,437 (Acme's own data, November 2026) |", "| What | Count |\n| --- | --- |\n| Clinics | 1,502 (Acme's own data, December 2026) |"],
+      ["_{{F1}} clinics_ took a booking.", "*1,437 clinics* took a booking (Acme's own data, November 2026).", "*1,502 clinics* took a booking (Acme's own data, December 2026)."],
+    ];
+    for (const [written, saved, next] of rows) {
+      const stated = respelled(saved, renderFigures(written, { brand: "Acme", language: "en", figures }).stated!, "en");
+      const got = figureSwaps(saved, { brand: "Acme", language: "en", stated, records: new Map(figures.map((f) => [f.id, f])), changes: [{ from: clinics.id, to: asWriterFigures([clinicsDec])[0]! }] });
+      expect([written, got && withSwaps(saved, got.swaps, "en")]).toEqual([written, next]);
+    }
+  });
+
+  it("isn't one with another word in it, or one that stands twice", () => {
+    const stated = renderFigures("_{{F1}} clinics_ took a booking.", { brand: "Acme", language: "en", figures: asWriterFigures([clinics]) }).stated!;
+    const line = "*1,437 clinics* took a booking (Acme's own data, November 2026).";
+    for (const body of [line.replace("took", "made"), `${line}\n\n${line}`, "Nothing."]) expect(respelled(body, stated, "en")).toEqual(stated);
+  });
+});
+
 describe("a withdrawn figure", () => {
+  it("is a person's to take out when it is the first answer to a question right above it", () => {
+    const next = "Most of them used the web form.";
+    for (const above of ["## How many clinics book online?", "**How many clinics book online?**"]) {
+      expect([above, change(`${above}\n\nIn {{F1:period}}, {{F1}} clinics took a booking.\n\n${next}`, clinics, null).got]).toEqual([above, null]);
+      expect(change(`${above}\n\n${next} In {{F1:period}}, {{F1}} clinics took a booking.`, clinics, null).after).toBe(`${above}\n\n${next}`);
+    }
+    expect(change(`## Who books online\n\n{{F1}} clinics took a booking.\n\n${next}`, clinics, null).got).not.toBeNull();
+  });
+
+  it("comes out of a box in the form the writer is asked for, whether its items end with a stop or not", () => {
+    for (const stop of [".", ""]) {
+      for (const items of [["{{F1}} clinics took a booking", "A form takes a minute"], ["A form takes a minute", "{{F1}} clinics took a booking"]]) {
+        const md = `> **Key facts**\n${items.map((t) => `> - ${t}${stop}`).join("\n")}\n\nNext.`;
+        expect(change(md, clinics, null).after).toBe(`> **Key facts**\n> - A form takes a minute${stop}\n\nNext.`);
+      }
+    }
+  });
+
+  it("shows what stays beside a sentence that starts with a bold number", () => {
+    for (const start of ["**{{F1}} clinics**", "*{{F1}} clinics*"]) {
+      expect(change(`Booking online is normal now. ${start} did it. That is more than in Leeds.`, clinics, null).got!.swaps[0]!.reads).toBe("Booking online is normal now. That is more than in Leeds.");
+    }
+    expect(change("Kurulum hızlı. {{F1}} klinik bitirdi. Az kişi aradı.", setup, null, { language: "tr", figures: [setup] }).got!.swaps[0]!.reads).toBe("Kurulum hızlı. Az kişi aradı.");
+  });
+
   it("takes out each sentence that says it, and the row of a table", () => {
     const r = change("Most use the web. {{F1}} clinics took a booking. Few called.\n\n| What | Count |\n| --- | --- |\n| Clinics | {{F1}} |\n| Weeks | 4 |", clinics, null);
     expect(r.got!.to).toBeNull();
@@ -366,6 +453,15 @@ describe("a figure a person moved to another month themselves", () => {
     const text = "In December, 1,502 clinics took a booking (Acme's own data, December 2026).";
     const r = move("Back in November, {{F1}} clinics took a booking. Few called.", (b) => b.replace(/^.*?\)\./, text));
     expect(r).toEqual({ figures: [{ id: "bfg_clinics_dec", said: "1,502", dates: "December 2026", ref: "F1" }], lines: [{ text, source: "In December, {{F1}} clinics took a booking (Acme's own data, December 2026)." }] });
+  });
+
+  it("is too when they rounded the number, beside the new month's dates", () => {
+    const text = "In December 2026, over 1,500 clinics took a booking (Acme's own data).";
+    const r = move("Back in November, {{F1}} clinics took a booking. Few called.", (b) => b.replace(/^.*?\)\./, text));
+    expect(r).toEqual({ figures: [{ id: "bfg_clinics_dec", said: "1,502", dates: "December 2026", ref: "F1" }], lines: [{ text, source: "In December 2026, over {{F1}} clinics took a booking (Acme's own data)." }] });
+    // The month after is theirs to say again: "over 1,612" would be wrong.
+    const jan = approvedFigure({ id: "bfg_clinics_jan", value: 1612, period: { from: "2027-01-01", to: "2027-01-31" } });
+    expect(figureSwaps(`${text} Few called.`, { brand: "Acme", language: "en", stated: r!, records: new Map(asWriterFigures([clinicsDec]).map((f) => [f.id, f])), changes: [{ from: "bfg_clinics_dec", to: asWriterFigures([jan])[0]! }] })).toBeNull();
   });
 
   it("can be changed by code again when they wrote what code would have", () => {

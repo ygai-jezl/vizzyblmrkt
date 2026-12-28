@@ -151,6 +151,9 @@ const NOTES = new RegExp(
   "gu",
 );
 
+/** Whether a text still has a note like the ones code adds, whatever number stands before it. */
+export const hasOwnDataNote = (text: string): boolean => text.search(NOTES) >= 0;
+
 /** The article without the notes code adds after a brand's figure, for a check that counts how often it is named. */
 export const withoutOwnDataNotes = (markdown: string, brand: string): string => markdown.replace(NOTES, (note) => (brand.trim() && note.toLowerCase().includes(brand.trim().toLowerCase()) ? "" : note));
 

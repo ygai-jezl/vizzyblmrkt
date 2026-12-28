@@ -19,8 +19,8 @@ def get_brand_figures(tool_context: ToolContext) -> dict:
 
     Returns `products`, each with `approved` (figures an admin said yes to: `figure`, `sayItAs` is
     how to state it, whole, `mayBeUsed` false once it is too old, `statedIn` the articles that state
-    it, and `newerWaiting` a newer month that needs its own yes), `waitingForAnAdmin` (counted, not
-    approved) and `notYet` (each with `why`, such as too few people), and a `url` to the tab where
+    it, `newerWaiting` a newer month that needs its own yes, and `noNewerYet` why there is none),
+    `waitingForAnAdmin` (counted, not approved) and `notYet` (each with `why`, such as too few people), and a `url` to the tab where
     an admin decides. `counted` says how each was counted and `meanings` explains every number. Use
     it for "what can we say from our data?", "which of our numbers can we publish?" or before you
     put a number from the brand's product in something it will publish. Read only: you can't

@@ -6,7 +6,7 @@ import { NO_USAGE } from "@/lib/agents/gemini";
 import { checkPlanBlogFacts } from "@/lib/content/blog/hubActions";
 import { applyReview, dismissReview } from "@/lib/content/blog/refreshPropose";
 import { advanceReview, startReview, type ReviewDeps } from "@/lib/content/blog/refreshReview";
-import { alsoSaid, changeByHandSaid, OWN_FIGURES_UNREAD, ownFigureEvidence } from "@/lib/content/blog/refreshOwnFigures";
+import { alsoSaid, besideOlderSaid, changeByHandSaid, OWN_FIGURES_UNREAD, ownFigureEvidence, sizeSaid } from "@/lib/content/blog/refreshOwnFigures";
 import { evidenceLine } from "@/lib/content/blog/refreshWords";
 import { readVersions, restoreVersion } from "@/lib/content/blog/versions";
 import { fillPlanNode } from "@/lib/content/create/fillPlan";
@@ -332,8 +332,21 @@ describe("its refresh review", () => {
     newerMonth();
     const got = await ownFigureEvidence(ACME, { body, blog }, { db, now });
     expect(got.evidence.map((e) => e.figure!.swaps.length)).toEqual([1]);
-    expect(got.notes).toEqual([alsoSaid("24", ["We answer within 24 hours."])]);
+    expect(got.notes).toEqual([alsoSaid("24", ["We answer within 24 hours."]), sizeSaid("24", "1,502")]);
     expect(got.notes[0]).toBe("“24” is also in words this review leaves as they are. If you apply the change to your figure, check them: “We answer within 24 hours.”");
+  });
+
+  it("says which figure beside it has no newer month yet, so approving that one is the way out", async () => {
+    seedFigure(db);
+    newerMonth();
+    seedFigure(db, { id: "bfg_shared_nov", event: "report_shared", label: "Report shared", words: "reports were shared", value: 1204, thing: null, thingKind: null });
+    const text = ["In November 2026, 1,437 clinics took a booking (Acme's own data).", "Between them they shared 1,204 reports."];
+    const ownFigures: OwnStated = {
+      figures: [...STATED.figures, { id: "bfg_shared_nov", said: "1,204", dates: "November 2026", ref: "F2" }],
+      lines: [{ text: text[0]!, source: "In {{F1:period}}, {{F1}} clinics took a booking{{F1:note}}." }, { text: text[1]!, source: "Between them they shared {{F2}} reports." }],
+    };
+    const got = await ownFigureEvidence(ACME, { body: text.join(" "), blog: BlogArticleMetaSchema.parse({ ownFigures }) }, { db, now });
+    expect(got).toEqual({ evidence: [], notes: [], byHand: [besideOlderSaid("1,437 clinics took a booking in November 2026", "1,204 reports were shared in November 2026")] });
   });
 
   it("says so when a person must change it, or the figures can't be read, and is silent when nothing moved", async () => {
@@ -381,7 +394,7 @@ describe("its refresh review", () => {
     expect(raw("bfg_shared_dec").articles.map((a) => a.ref)).toEqual(["ws_1/plan_1"]);
   });
 
-  it("counts a figure as done once a person changed it as asked, for the review, the check and its list", async () => {
+  it.each([true, false])("counts a figure as done once a person changed it as asked, for the review, the check and its list (facts checked since: %s)", async (checked) => {
     seedFigure(db, { articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
     const said = "Back in November, 1,437 clinics took a booking (Acme's own data, November 2026).";
     const ownFigures = inOne(NOV, "1,437", "November 2026", [{ text: said, source: "Back in November, {{F1}} clinics took a booking{{F1:note}}." }]);
@@ -398,9 +411,11 @@ describe("its refresh review", () => {
     expect(await review()).toMatchObject({ byHand: [], proposals: [] });
     // Its check knows the new number, and keeps the record.
     const generateCheck = vi.fn(async (_prompt: string) => "OK");
-    const r = await checkPlanBlogFacts(ACME, { workspace: WS, plan: db.raw(PLANS, "plan_1") as unknown as ContentPlan, nodeId: "hub" }, { db, generate: generateCheck, retrieve: (async () => ({ formatted: "", chunks: [] })) as never, now });
-    expect(String(generateCheck.mock.calls[0]![0])).toContain("approved by its team:\n1,502 clinics took a booking");
-    expect(r).toMatchObject({ ok: true, node: { blog: { unsupportedFigures: [], ownFigures: { figures: [{ id: DEC, said: "1,502" }] } } } });
+    if (checked) {
+      const r = await checkPlanBlogFacts(ACME, { workspace: WS, plan: db.raw(PLANS, "plan_1") as unknown as ContentPlan, nodeId: "hub" }, { db, generate: generateCheck, retrieve: (async () => ({ formatted: "", chunks: [] })) as never, now });
+      expect(String(generateCheck.mock.calls[0]![0])).toContain("approved by its team:\n1,502 clinics took a booking");
+      expect(r).toMatchObject({ ok: true, node: { blog: { unsupportedFigures: [], ownFigures: { figures: [{ id: DEC, said: "1,502" }] } } } });
+    }
     // Withdrawn next: it is that month's figure the review asks about.
     await withdrawFigure(ACME, ACME_APP, DEC, { db, now });
     await dismissReview(ACME, { workspaceId: "ws_1", planId: "plan_1" }, { db, now });

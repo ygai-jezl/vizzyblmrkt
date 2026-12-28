@@ -4,7 +4,7 @@ import { brandWords } from "@/lib/brandFigures/offers";
 import { statedNow } from "@/lib/brandFigures/articles";
 import { figureSwaps, placeOf, saidElsewhere, saidTogether } from "@/lib/brandFigures/stated";
 import { figuresById, usableFigures, type FigureDeps } from "@/lib/brandFigures/store";
-import { figureLine, figureNumber, periodWords } from "@/lib/brandFigures/words";
+import { figureLine, figureNumber, periodWords, roughSize } from "@/lib/brandFigures/words";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ProposalKind, ReviewEvidence, ReviewProposal, Swap } from "@/lib/types/articleRefresh";
 import type { ContentNode } from "@/lib/types/contentPlan";
@@ -21,6 +21,13 @@ export const swapsOf = (p: Pick<ReviewProposal, "old" | "new" | "also">): Swap[]
 /** Said when a figure moved on but code can't change every place the article says it. */
 export const changeByHandSaid = (line: string, withdrawn: boolean) =>
   `Your team ${withdrawn ? "withdrew" : "approved a newer count for"} “${line}”, but this review can't change every place the article says it. Change it yourself in the article.`;
+
+/** Said when the article reads a figure beside one of the same month that has no newer count yet. */
+export const besideOlderSaid = (line: string, still: string) =>
+  `Your team approved a newer count for “${line}”, but the article says it beside “${still}”, which has no newer count approved. Approve one for that too and review again, or change both yourself in the article.`;
+
+/** Said when a figure's new number is of another size, which words round it may still describe. */
+export const sizeSaid = (from: string, to: string) => `“${from}” becomes “${to}”. Read the words round it before you apply: they may still describe the old number, such as “hundreds” or “less than half”.`;
 
 /** Said when a change leaves the same number in other words of the article, which may be about something else. */
 export const alsoSaid = (said: string, places: readonly string[]) =>
@@ -48,12 +55,21 @@ export async function ownFigureEvidence(ctx: TenantContext, node: Pick<ContentNo
       const newer = now && (now.id !== from.id || figureNumber(now, language) !== from.said);
       return withdrawn || newer ? [{ from, was, now }] : [];
     });
-    // Newer months of figures one sentence states are one change: half of it would set two months side by side.
+    // Newer months of figures read as one month's are one change: half of it would set two months side by side.
     const groups = moving.reduce<(typeof moving)[]>((all, m) => {
-      const joins = (g: typeof moving) => Boolean(m.now) && g.some((o) => o.now && saidTogether(stated, o.from.ref, m.from.ref));
+      const joins = (g: typeof moving) => Boolean(m.now) && g.some((o) => o.now && saidTogether(node.body, stated, o.from.ref, m.from.ref));
       return [...all.filter((g) => !joins(g)), [...all.filter(joins).flat(), m]];
     }, []);
     for (const group of groups) {
+      // One beside it that the team has approved no newer month of: approving that one too is the easy way out.
+      const behind = group.flatMap(({ from, now }) =>
+        !now || periodWords(now.period, language) === from.dates ? [] : stated.figures.filter((o) => o.dates === from.dates && !moving.some((m) => m.now && m.from.ref === o.ref) && saidTogether(node.body, stated, from.ref, o.ref)),
+      );
+      const still = behind.flatMap((o) => byId.get(o.id) ?? [])[0];
+      if (still) {
+        byHand.push(...group.map(({ was }) => besideOlderSaid(figureLine(was, was.words), figureLine(still, still.words))));
+        continue;
+      }
       const figure = figureSwaps(node.body, { brand, language, stated, records: byId, changes: group.map(({ from, now }) => ({ from: from.id, to: now })) });
       if (!figure?.swaps.length) {
         byHand.push(...group.map(({ was, now }) => changeByHandSaid(figureLine(was, was.words), !now)));
@@ -65,6 +81,7 @@ export async function ownFigureEvidence(ctx: TenantContext, node: Pick<ContentNo
         const elsewhere = saidElsewhere(node.body, stated, words, language);
         if (elsewhere.length) notes.push(alsoSaid(words, elsewhere));
       }
+      notes.push(...group.flatMap(({ from, was, now }) => (now && roughSize(now) !== roughSize(was) ? [sizeSaid(from.said, figureNumber(now, language))] : [])));
       const text = group.map(({ was, now }) => figureLine(now ?? was, (now ?? was).words)).join("; ");
       evidence.push({ kind: "own_figure", text, url: null, year: null, detail: group[0]!.now ? "approved since this article was written" : "withdrawn by your team", figure });
     }

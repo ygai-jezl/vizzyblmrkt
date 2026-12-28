@@ -1,7 +1,7 @@
 import type { FigureChange, FigureMove, Swap } from "@/lib/types/articleRefresh";
 import { cutPiece, cutsCleanly, HEADING, headingsAndQuestions, isDateLine, MARKER, piecesOf, ROW, STOP_END, subItemsEnd, withoutEmptied, type Piece } from "./pieces";
 import { filled, tokensIn, type OwnStated, type WriterFigure } from "./render";
-import { figureNumber, namesMonth, periodWords } from "./words";
+import { figureNumber, hasOwnDataNote, namesMonth, periodWords } from "./words";
 
 /**
  * The figures an article states, once it is written (BRAND_FIGURES_ENABLED): whether it still says
@@ -44,11 +44,12 @@ export function placeOf(body: string, text: string): number | null {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** What stands between a number's digits in one language or another. */
 const JOINS = ".,'’\u00a0\u202f";
-/** The number on its own: not part of a longer one or of a word, and not a share when it's a count. Japanese puts a number right after a word. */
-export const numberIn = (said: string) => new RegExp(`(?<![\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]|\\p{N}[${JOINS}])${escape(said)}(?!\\p{N}|[${JOINS}]\\p{N}|\\s?%)`, "gu");
+/** The number on its own: not part of a longer one or of a word, not money, and not a share when it's a count. Japanese puts a number right after a word. */
+export const numberIn = (said: string) =>
+  new RegExp(`(?<![\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\p{N}]|\\p{N}[${JOINS}]|\\p{Sc}\\s?)${escape(said)}(?!\\p{N}|[${JOINS}]\\p{N}|\\s?[%\\p{Sc}])`, "gu");
 /** What no reader takes for a number: an address, or a date written in digits. */
 const UNREAD = /\]\([^)\s]*(?:\s+"[^"]*")?\)|https?:\/\/[^\s)<>]+|\b\d{4}-\d{2}-\d{2}\b/g;
-const read = (text: string) => text.replace(UNREAD, " ");
+const read = (text: string) => text.replace(UNREAD, (m) => " ".repeat(m.length));
 const says = (text: string, said: string) => numberIn(said).test(read(text));
 
 const grams = (text: string): Set<string> => {
@@ -67,23 +68,25 @@ const sameWords = (l: Line, text: string, share = SAME): boolean => {
   return own.filter((g) => has.has(g)).length >= own.length * share;
 };
 const digits = (said: string) => said.replace(/\P{Nd}/gu, "");
-/** How much of a line's words must stand beside its own number for the number to be the figure's. */
-const wordsWanted = (said: string): number => (/%/.test(said) || digits(said).length === 3 ? SAME_SUBJECT : digits(said).length > 3 ? 0 : SAME);
+/** How much of a line's words must stand beside its own number in a text for the number to be the figure's. A sentence that links to its source is likelier to give that one's. */
+const wordsWanted = (said: string, text: string): number =>
+  digits(said).length > 3 && !/%/.test(said) ? 0 : (/%/.test(said) || digits(said).length === 3) && !/\]\(https?:/.test(text) ? SAME_SUBJECT : SAME;
 
-/** The numbers a text gives, years aside, each as it could be meant: "1.4k" is 1,400, and so is "1.4 thousand". */
-function numbersIn(text: string): number[] {
-  const all = read(text).matchAll(new RegExp(`(?<!\\p{N})(\\d{1,3}(?:[${JOINS} ]\\d{3})+|\\d+)(?:[.,](\\d{1,2}))?(?!\\p{N})(\\p{L}?)`, "gu"));
-  return [...all].flatMap(([, whole, part, letter]) => {
+/** The numbers a text gives, years and money aside, each as it could be meant: "1.4k" is 1,400, and so is "1.4 thousand". */
+function numbersIn(text: string): { said: string; at: number; means: number[] }[] {
+  const all = read(text).matchAll(new RegExp(`(?<!\\p{N}|\\p{Sc}\\s?)(\\d{1,3}(?:[${JOINS} ]\\d{3})+|\\d+)(?:[.,](\\d{1,2}))?(?!\\p{N}|\\s?\\p{Sc})(\\p{L}?)`, "gu"));
+  return [...all].flatMap((m) => {
+    const [, whole, part, letter] = m;
     if (/^(?:19|20)\d{2}$/.test(whole!) && !part) return [];
     const n = Number(`${digits(whole!)}.${part ?? 0}`);
-    return part || letter ? [n, n * 1000, n * 1_000_000] : [n];
+    return [{ said: m[0].slice(0, m[0].length - letter!.length), at: m.index, means: part || letter ? [n, n * 1000, n * 1_000_000] : [n] }];
   });
 }
-/** Whether a text gives a number close to this one, or this one rounded. */
-function saysAbout(text: string, said: string): boolean {
+/** The first number of a text that is close to this one, or this one rounded. */
+function aboutIn(text: string, said: string) {
   const own = Number(digits(said));
   const round = [1, 2].map((kept) => 10 ** Math.max(0, String(own).length - kept));
-  return numbersIn(text).some((n) => Math.abs(n - own) <= own * 0.1 || round.some((r) => n === Math.floor(own / r) * r || n === Math.ceil(own / r) * r));
+  return numbersIn(text).find(({ means }) => means.some((n) => Math.abs(n - own) <= own * 0.1 || round.some((r) => n === Math.floor(own / r) * r || n === Math.ceil(own / r) * r)));
 }
 
 /** The article's pieces that aren't one of its lines as code wrote it. */
@@ -97,7 +100,8 @@ function piecesBeside(body: string, language: string, stated: OwnStated): string
 /**
  * Finds the pieces of an article that are one of its lines, changed by a person since, and still say
  * one of these figures: its own number, or most of the line's words with a number close to it
- * ("over 1,400"). Another number in the sentence is not the figure's.
+ * ("over 1,400") or with a note that says it is the brand's own data ("nearly fifteen hundred"). Another
+ * number in the sentence is not the figure's.
  */
 function editedIn(body: string, language: string, stated: OwnStated) {
   let pieces: string[] | null = null;
@@ -106,7 +110,8 @@ function editedIn(body: string, language: string, stated: OwnStated) {
     const words = grams(plain(l)).size > 0;
     return stated.figures
       .filter((f) => (!refs || refs.includes(f.ref)) && statesNumber(l, [f.ref]))
-      .some(({ said }) => pieces!.some((t) => (says(t, said) && (!words || sameWords(l, t, wordsWanted(said)))) || (words && saysAbout(t, said) && sameWords(l, t, SAME_BUT_NUMBER))));
+      // The number beside its own dates is the figure, whatever else the sentence says now.
+      .some(({ said, dates }) => pieces!.some((t) => (says(t, said) && (!words || t.includes(dates) || sameWords(l, t, wordsWanted(said, t)))) || (words && (aboutIn(t, said) || hasOwnDataNote(t)) && sameWords(l, t, SAME_BUT_NUMBER))));
   };
 }
 
@@ -139,6 +144,49 @@ export function withoutOwnNumbers(body: string, stated: OwnStated | null | undef
   }, text);
 }
 
+/** What Markdown writes in more than one way: marks, a table's bars, and the space between words. */
+const SPELLING = /[*_|\\\s]/;
+/** The bold label a box's or a list item's first sentence starts with. */
+const LABEL = /^\*\*[^*{}\n]{1,40}\*\*:?\s*/;
+/** The characters of a text that are its words, and where each one stands. */
+const lettersOf = (text: string) => {
+  const at = Array.from({ length: text.length }, (_, i) => i).filter((i) => !SPELLING.test(text[i]!));
+  return { words: at.map((i) => text[i]!).join(""), at };
+};
+
+/**
+ * The record with each line as the article spells it now. Saving in Edit mode writes the same words in
+ * its own Markdown ("_new_" as "*new*", a table's bars with a space), which is nobody's change to a figure.
+ */
+export function respelled(body: string, stated: OwnStated, language: string): OwnStated {
+  const missing = stated.lines.filter((l) => !body.includes(l.text));
+  if (!missing.length) return stated;
+  const kept = new Set(stated.lines.map((l) => l.text));
+  const pieces = piecesOf(body, language).map((p) => body.slice(p.from, p.to)).filter((t) => !kept.has(t)).map((text) => ({ text, ...lettersOf(text) }));
+  const again = (l: Line): Line | null => {
+    const was = lettersOf(l.text);
+    const same = pieces.filter((p) => p.words === was.words && ROW.test(p.text) === ROW.test(l.text));
+    if (same.length !== 1) return null;
+    const [now] = same as [(typeof same)[number]];
+    // Where each reference's words stood in the line, and so where they stand in it now.
+    const parts = new RegExp(`^${escaped(l, (t) => (t.says === "" ? `(${escape(stated.figures.find((f) => f.ref === t.refs[0])?.said ?? "")})` : "([\\s\\S]*?)"))}$`, "du").exec(l.text)?.indices;
+    if (!parts) return null;
+    const source = tokensIn(l.source).reduceRight((text, t, i) => {
+      const [from, to] = parts[i + 1]!;
+      const first = was.at.findIndex((x) => x >= from);
+      const last = was.at.findLastIndex((x) => x < to);
+      if (first < 0 || last < first) return text;
+      // A note begins with its own space.
+      const start = /^\s/.test(l.text.slice(from, to)) ? text.slice(0, now.at[first]).trimEnd().length : now.at[first]!;
+      return `${text.slice(0, start)}{{${t.refs.join(",")}${t.says ? `:${t.says}` : ""}}}${text.slice(now.at[last]! + 1)}`;
+    }, now.text);
+    return { text: now.text, source };
+  };
+  // A box's label goes on a line of its own there.
+  const unlabelled = (l: Line): Line => ({ text: l.text.replace(LABEL, ""), source: l.source.replace(LABEL, "") });
+  return { ...stated, lines: stated.lines.map((l) => (missing.includes(l) ? (again(l) ?? again(unlabelled(l)) ?? l) : l)) };
+}
+
 /**
  * What the article still states: a line taken out by a person, a check or a refresh goes from its
  * record, and so does a figure left with no line that says it. Null when it states none.
@@ -165,7 +213,8 @@ const escaped = (l: Line, words: (t: ReturnType<typeof tokensIn>[number]) => str
  * The record once a person has moved a figure to another of its months themselves, as a review asks
  * them to when code can't: `months` holds each figure's other months, newest first. The sentence they
  * wrote is the record's from then on, so no review asks for it again and a check knows its number.
- * One that still gives the old number or the old dates isn't done.
+ * One that still gives the old number or the old dates isn't done. A number they rounded counts beside
+ * the new month's own dates.
  */
 export function movedByHand(body: string, stated: OwnStated, language: string, months: ReadonlyMap<string, readonly WriterFigure[]>): OwnStated {
   const theirs = piecesBeside(body, language, stated);
@@ -181,7 +230,8 @@ export function movedByHand(body: string, stated: OwnStated, language: string, m
         theirs.find((t) => {
           // The sentence may state another figure that keeps those dates.
           const kept = m.dates === f.dates || stated.figures.some((o) => o !== f && o.dates === f.dates && !moved.has(o.ref) && statesNumber(l, [o.ref]) && says(t, o.said));
-          return says(t, m.said) && sameWords(l, t) && (m.said === f.said ? t.includes(m.dates) : !says(t, f.said)) && (kept || !t.includes(f.dates));
+          const rounded = m.dates !== f.dates && t.includes(m.dates) && !!aboutIn(t, m.said);
+          return (says(t, m.said) || rounded) && sameWords(l, t) && (m.said === f.said ? t.includes(m.dates) : !says(t, f.said)) && (kept || !t.includes(f.dates));
         });
       const found = lines.map((l) => [l, done(l)] as const);
       if (!found.some(([, t]) => t) || found.some(([l, t]) => !t && edited(l, [f.ref]))) continue;
@@ -199,7 +249,12 @@ export function movedByHand(body: string, stated: OwnStated, language: string, m
     if (!text) return without([l], stated.figures.filter((f) => moved.has(f.ref)));
     // Word for word what code would write: code can change it again. Else only its numbers are known.
     const same = new RegExp(`^${escaped(l, (t) => (t.says === "" ? escape(byRef.get(t.refs[0]!)?.said ?? "") : t.says === "period" ? escape(byRef.get(t.refs[0]!)?.dates ?? "") : " \\([^()]*\\)"))}$`, "u").test(text);
-    const source = same ? l.source : figures.filter((f) => statesNumber(l, [f.ref])).reduce((t, f) => t.replace(new RegExp(`(${UNREAD.source})|${numberIn(f.said).source}`, "gu"), (all: string, skip?: string) => (skip ? all : `{{${f.ref}}}`)), text);
+    const put = (t: string, f: OwnStated["figures"][number]) => {
+      const about = says(t, f.said) ? undefined : aboutIn(t, f.said);
+      if (about) return `${t.slice(0, about.at)}{{${f.ref}}}${t.slice(about.at + about.said.length)}`;
+      return t.replace(new RegExp(`(${UNREAD.source})|${numberIn(f.said).source}`, "gu"), (all: string, skip?: string) => (skip ? all : `{{${f.ref}}}`));
+    };
+    const source = same ? l.source : figures.filter((f) => statesNumber(l, [f.ref])).reduce(put, text);
     return [{ text, source }];
   });
   return { figures, lines };
@@ -258,15 +313,28 @@ export interface ChangeAsk {
   changes: readonly { from: string; to: WriterFigure | null }[];
 }
 
-/** Whether one sentence says both of these figures, so they change together. */
-export const saidTogether = (stated: OwnStated, a: string, b: string): boolean => stated.lines.some((l) => mentions(l, a) && mentions(l, b));
+/**
+ * Whether these two figures are read as one month's, so neither changes without the other: a sentence
+ * says both, or they stand in one paragraph, list or table and one of them there gives no dates of its
+ * own ("In November, 1,437 clinics took a booking. Between them they made 4,310.").
+ */
+export function saidTogether(body: string, stated: OwnStated, a: string, b: string): boolean {
+  if (stated.lines.some((l) => mentions(l, a) && mentions(l, b))) return true;
+  const [one, two] = [a, b].map((ref) => stated.figures.find((f) => f.ref === ref));
+  if (!one || !two || one.dates !== two.dates) return false;
+  return body.split(/\n[ \t]*\n/).some((block) => {
+    const lines = (ref: string) => stated.lines.filter((l) => statesNumber(l, [ref]) && block.includes(l.text));
+    const [mine, theirs] = [lines(a), lines(b)];
+    return mine.length > 0 && theirs.length > 0 && [...mine, ...theirs].some((l) => !l.text.includes(one.dates));
+  });
+}
 
 /**
  * Every line that says a figure, with what it says instead. Null when code can't change them all
  * safely, so a person does: a line edited since, a heading that would lose its number, a sentence that
  * states another figure beside a withdrawn one or leaves words that wouldn't read without it, two
- * counts of one month of which only one has a newer month, or an old month named in words that
- * aren't code's.
+ * counts read as one month's of which only one has a newer month, or an old month named in words
+ * that aren't code's.
  */
 export function figureSwaps(body: string, ask: ChangeAsk): FigureChange | null {
   const { language, stated, records } = ask;
@@ -282,6 +350,13 @@ export function figureSwaps(body: string, ask: ChangeAsk): FigureChange | null {
   if (!first || changed.size !== ask.changes.length || (changed.size > 1 && ask.changes.some((c) => !c.to))) return null;
   const byRef = new Map(stated.figures.map((f) => [f.ref, f]));
   const figures = stated.figures.flatMap((f) => [changed.get(f.ref)?.to ?? records.get(f.id)].flatMap((now) => (now ? [{ ...now, ref: f.ref }] : [])));
+  // "1,437 clinics made 4,310 bookings" is one month's: with another month's clinics nobody counted it.
+  const now = (ref: string) => figures.find((f) => f.ref === ref);
+  const parted = (ref: string, o: OwnStated["figures"][number]) => {
+    const [was, a, b] = [records.get(o.id), now(ref), now(o.ref)];
+    return o.ref !== ref && was && a && b && dates(was) === dates(changed.get(ref)!.old) && dates(a) !== dates(b) && saidTogether(body, stated, ref, o.ref);
+  };
+  if (first.to && [...changed.keys()].some((ref) => stated.figures.some((o) => parted(ref, o)))) return null;
   const edited = editedIn(body, language, stated);
   const swaps: (Swap & { refs: string[] })[] = [];
 
@@ -304,11 +379,11 @@ export function figureSwaps(body: string, ask: ChangeAsk): FigureChange | null {
       swaps.push({ old: l.text, new: "", refs: mine });
       continue;
     }
+    // A number a person rounded ("over 1,900") is theirs to say again.
+    if (mine.some((r) => statesNumber(l, [r]) && !l.text.includes(byRef.get(r)!.said))) return null;
     // The line is written whole, so every other figure in it must still be as it was.
     const said = refs.map((r) => ({ was: byRef.get(r), before: records.get(byRef.get(r)?.id ?? ""), after: figures.find((f) => f.ref === r), changes: changed.has(r) }));
     if (said.some((s) => !s.was || !s.before || !s.after || (!s.changes && figureNumber(s.before, language) !== s.was.said))) return null;
-    // "1,437 clinics made 4,310 bookings" is one month's: with another month's clinics nobody counted it.
-    if (said.some((a) => said.some((b) => dates(a.before!) === dates(b.before!) && dates(a.after!) !== dates(b.after!)))) return null;
     const next = filled(l.source, { brand: ask.brand, language, figures });
     if (next !== l.text) swaps.push({ old: l.text, new: next, refs: mine });
   }

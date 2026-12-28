@@ -38,6 +38,10 @@ export const isDateLine = (line: string): boolean => /^\W*last\s+updated\b/i.tes
 /** A full stop that ends a title or a short form, not a sentence: "approx. 140", "z. B. 140", "Nov. 3". */
 const SHORT_FORM =
   /(?:^|[\s(])(?:Dr|Mr|Mrs|Ms|M|Mme|Sr|Sra|Sig|sig|Prof|St|vs|Inc|Ltd|Co|[Aa]pprox|[Aa]prox|e\.g|i\.e|cf|c|ca|Ca|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|pp?|[Mm]ax|[Mm]in|[Mm]ind|Nr|nr|np|lt|[Ii]nkl|[Ee]vtl|bijv|[Nn]úm|bzw|z|z\.\s?B|p\.\s?ex|p\.\s?ej|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.\s*$/;
+/** What opens before a sentence's first number: bold, a quote, a bracket, a money sign, or Turkish's percent. */
+const OPENS = "[*_\"“«‹(%\\p{Sc}]{0,4}";
+const STARTS_WITH_NUMBER = new RegExp(`^${OPENS}[\\d{]`, "u");
+const NUMBER_AFTER_STOP = new RegExp(`([.!?…]["”’»)\\]*_]*\\s+${OPENS})(\\p{Nd})`, "gu");
 /** Short forms only with a number after them: "in the U.S. 140 clinics", "stand No. 5". "No." alone is an answer. */
 const BEFORE_NUMBER = /(?:\b(?:U\.S|U\.S\.A|U\.K|E\.U)|\p{L}\s+[Nn]o)\.\s*$/u;
 /** "am 3. November": the stop after a day belongs to the date, in the languages that write one there. */
@@ -56,7 +60,7 @@ export const masked = (text: string) =>
     .replace(/\{\{[^{}\n]{1,60}\}\}/g, (m) => "X".repeat(m.length))
     // A footnote's number closes the sentence it follows.
     .replace(/([.!?。！？…।॥؟۔]["”’»)\]*_]{0,4})((?:\[\^?[\w-]{1,8}\])+)/g, (_, stop: string, notes: string) => stop + ")".repeat(notes.length))
-    .replace(/([.!?…]["”’»)\]*_]*\s+)(\p{Nd})/gu, (_, before: string, digit: string) => before + "X".repeat(digit.length))
+    .replace(NUMBER_AFTER_STOP, (_, before: string, digit: string) => before + "X".repeat(digit.length))
     .replace(/\n/g, " ");
 
 const MONTHS = new Map<string, string[]>();
@@ -93,7 +97,7 @@ export function piecesOf(text: string, language: string): Piece[] {
       said += p.segment;
       const next = parts[i + 1];
       if (next) {
-        const number = /^[\d{]/.test(text.slice(start + next.index).trimStart());
+        const number = STARTS_WITH_NUMBER.test(text.slice(start + next.index).trimStart());
         if (SHORT_FORM.test(said) || (number && BEFORE_NUMBER.test(said)) || (DAY.test(said) && dayMonths(lang).some((m) => next.segment.startsWith(m)))) return;
       }
       const stop = start + p.index + p.segment.length;
@@ -205,8 +209,8 @@ const MAX_CUT = 400;
 
 /**
  * Whether what is left reads once this piece is out. False sends it to a person: it leads into what
- * follows or follows a lead, it answers a question others stand after, a mark opens in it and closes outside, it runs on into the next quoted
- * line, only its label or its footnote would stay, or it may not be the whole sentence.
+ * follows or follows a lead, it answers a question, in its paragraph or right above it, that others
+ * stand after, a mark opens in it and closes outside, it runs on into the next quoted line, only its label or its footnote would stay, or it may not be the whole sentence.
  */
 export function cutsCleanly(text: string, p: Piece): boolean {
   if (p.kind === "row") return true;
@@ -221,12 +225,15 @@ export function cutsCleanly(text: string, p: Piece): boolean {
   if (MAYBE_SHORT.test(unmarked(before)) || (!last && asks(before)) || (last && (/^\*\*[^*]+\*\*[:.]?$/.test(before) || /[:：]$/.test(unmarked(before))))) return false;
   const next = text.slice(p.line.to + 1).split("\n", 1)[0]!;
   const above = text.slice(0, p.line.from).trimEnd().split("\n").at(-1)!;
+  // The first words under "How many clinics book online?" are its answer: the ones after them would be taken for it.
+  if (!before && !LIST_ITEM.test(line) && asks(above)) return false;
   if (/^\s*>/.test(line)) {
-    const runsOn = (a: string, b: string) => /^\s*>\s*[^\s>]/.test(a) && /^\s*>\s*[^\s>]/.test(b) && !STOP_END.test(a.trim());
+    // An item of a list starts words of its own.
+    const runsOn = (a: string, b: string) => !LIST_ITEM.test(b) && /^\s*>\s*[^\s>]/.test(a) && /^\s*>\s*[^\s>]/.test(b) && !STOP_END.test(a.trim());
     if ((last && runsOn(line, next)) || (!before && text[p.line.from - 1] === "\n" && runsOn(text.slice(0, p.line.from - 1).split("\n").at(-1)!, line))) return false;
   }
   // The only thing a lead led to. A list or a table keeps its other rows, and goes with its lead when it has none.
-  return !(!before && last && /[:：]$/.test(unmarked(above)) && !/^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)])\s/.test(line));
+  return !(!before && last && /[:：]$/.test(unmarked(above)) && !LIST_ITEM.test(line));
 }
 
 const level = (line: string) => HEADING.exec(line)?.[1]!.length ?? 0;

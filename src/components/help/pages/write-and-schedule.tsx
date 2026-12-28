@@ -403,8 +403,8 @@ export default function WriteAndScheduleHelp({
                 A <Open href="#refresh">refresh review</Open> looks at each one the article states.{" "}
                 <strong>{KIND_SAID.own_newer}</strong> swaps in a newer month your team approved, and{" "}
                 <strong>{KIND_SAID.own_withdrawn}</strong> takes out one they withdrew. Each changes every sentence and table row
-                YouGrow put the figure in, all together, and nothing changes until you apply. Two figures in one sentence change
-                together too. For one taken out, the change shows how the words beside it read without it.
+                YouGrow put the figure in, all together, and nothing changes until you apply. Two figures of one month said side by
+                side change together too, so approve a newer month of both. For one taken out, the change shows how the words beside it read without it.
               </li>
             ) : null}
             {isBlogRefreshUiEnabled() ? (

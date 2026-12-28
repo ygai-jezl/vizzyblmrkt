@@ -4,6 +4,30 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0058 · A brand's own figures go into an article by reference: a person approves the number, and no model ever writes it (2026-12-28)
+
+**Context.** What makes an article worth reading, and worth citing, is a number nobody else has, and a brand's connected product already sends YouGrow the events behind some. A model told such a number can round it, attach it to the wrong claim or make up one beside it. A total can also say something about one person when few are behind it, and a brand may not want a number out at all. Work task 72.
+
+**Decision.**
+- YouGrow counts, a person approves, code writes. The product's What we can say tab offers totals. An admin approves one with the words that follow it, and the number and its month are fixed. Each approval counts again on the server: one that moved since the tab was opened comes back to be looked at.
+- The writer never sees the number. It is told what a figure counts and roughly how big it is ("hundreds"), and writes `{{F1}}` where it goes. Code puts in the approved number and, after the first sentence that states it, a note saying whose data it is, for when, and what a share is out of. A reference to a figure it was never given takes its sentence with it. So an article can't state a number nobody approved as the brand's own, whatever the model does.
+- The floor is 10 different people behind every total, and 10 for every count in one, both parts of a share too. It sits in `src/lib/metrics/productTotals.ts`, the one place these are counted, so no screen, route or tool can skip it. 10 is what decks already use for a share. No answer holds a name, an email or a user id.
+- Months are whole calendar months, read 2 days after they end (9 for a first week), and only for something YouGrow has seen from before the month. A count that began part way through reads as a fall or a rise that never happened, so it is not offered, with why.
+- An approval covers the number an admin saw for its month. A newer month needs its own yes and takes the old one's place when it gets one. A figure leaves new articles 12 months after its month.
+- An article keeps which figures it states and each number as written (`ownFigures`). The fact check reads the approved record beside the article, so a number changed by hand is one to check. This holds with the switch off too: an article doesn't stop being right because a switch moved.
+- A refresh review offers a newer month, or takes a withdrawn figure out. Both are worked out by code, never by the model, change every place the article says it or none, and wait for a person like any other change. What code can't change safely is named for a person to do.
+- Vizzy reads the same lists (`get_brand_figures`) and can't approve or withdraw.
+- The order offered is how often each thing happened. It doesn't learn from what a team approves, and its line in the learning registry says why.
+- One switch, `BRAND_FIGURES_ENABLED`.
+
+**Why not let the model write the number and check it after.** The check that finds figures in an article looks for ones with no source. It can't tell that a real number was put beside the wrong claim or the wrong month, and it would have to be right every time. A reference can't be mistyped.
+
+**Why not approve a figure once for every month to come.** It would save a click a month. But a number can fall, or show something a brand would rather keep quiet, and nobody would have looked at it before it was published.
+
+**Consequences.** A small product has little to offer until 10 people have done something in a month. An event starts to count from its second month. Articles that fill a template, posts and emails don't use these figures yet. The note is written in the languages YouGrow has words for, and in others it gives the brand's name, the dates and "n =".
+
+---
+
 ## ADR-0057 · Pages people build themselves are served by a small server of their own, which knows nothing about YouGrow (2026-12-27)
 
 **Context.** People build a page in their own editor and want YouGrow to put it on the web. Such a page is code someone else wrote, and an app that serves it from its own address gives that code the reader's sign in. The app can't stop a page misbehaving by reading it first: the checks catch mistakes, not intent. Work task 28.

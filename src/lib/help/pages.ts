@@ -224,6 +224,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workRules?: boolean;
   /** Rules are suggested from recorded coding sessions too (isWorkSessionLearningEnabled(), a server switch, from the shell too). */
   workSessionLearning?: boolean;
+  /** A product's What we can say tab, and articles that state its approved figures (isBrandFiguresEnabled(), a server switch, from the shell too). */
+  brandFigures?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */

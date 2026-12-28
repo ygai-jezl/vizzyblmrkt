@@ -114,6 +114,10 @@ import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEE
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
+import { KIND_SAID } from "@/lib/content/blog/refreshWords";
+import { figureLine, ownDataNote } from "@/lib/brandFigures/words";
+import { FIGURE_FLOOR, TOTAL_LIMITS } from "@/lib/metrics/productTotals";
+import { BRAND_FIGURE_LIMITS } from "@/lib/types/brandFigure";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
 import { CHAT_CHOICE_COPY, DRAFT_DAYS } from "@/lib/work/draft";
@@ -360,6 +364,8 @@ vi.hoisted(() => {
   process.env.CONSENT_WORDING_ENABLED = "true";
   // What's new from pull requests (Work task 39): its page, and its lines on Connect your product and Write and schedule.
   process.env.NEWSLETTER_WHATS_NEW_ENABLED = "true";
+  // Your figures (Work task 72): its sections on Connect your product and Write and schedule, and the messages it quotes.
+  process.env.BRAND_FIGURES_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -1645,6 +1651,33 @@ describe("Search", () => {
     vi.stubEnv("CREATE_BLOG_OUTLINE_ENABLED", "");
     expect(md()).not.toContain(`## ${OUTLINE_TITLE}`);
     vi.unstubAllEnvs();
+  });
+
+  it("explains approving a product's figures and how an article states them, in the server's own limits, only with Your figures on", () => {
+    const md = (slug: string, props: HelpBodyProps = {}) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
+    const section = (text: string, heading: string) => {
+      const at = text.indexOf(`## ${heading}`);
+      return at < 0 ? "" : text.slice(at, text.indexOf("\n## ", at + 1));
+    };
+    const tab = section(md("connect-your-product"), "What we can say");
+    for (const words of ["Approve", "In an article", "Approve for articles", "Too few", "Not yet", "Too old for new articles", "Withdraw", "Withdraw it"]) expect(tab).toContain(`**${words}**`);
+    // The limits the server keeps.
+    expect(tab).toContain(`at least ${FIGURE_FLOOR} different people behind it, and no count in it is under ${FIGURE_FLOOR}`);
+    expect(tab).toContain(`${TOTAL_LIMITS.LATE_DAYS} days after it ends, and what people do in their first week ${TOTAL_LIMITS.LATE_DAYS + TOTAL_LIMITS.FIRST_DAYS} days after`);
+    expect(tab).toContain(`After ${BRAND_FIGURE_LIMITS.MONTHS_USABLE} months`);
+    expect(tab).toContain(`up to ${BRAND_FIGURE_LIMITS.MAX_APPROVED} approved figures`);
+    // The figure and the note as the code writes them.
+    const clinics = { kind: "who", event: "booking.made", step: null, label: "Booking made", thing: "clinics", value: 140, unit: "count", part: null, base: null, people: 140, atLeast: false, clockDays: null, period: { from: "2026-11-01", to: "2026-11-30" }, productName: "Acme app" } as const;
+    const line = figureLine(clinics, "clinics took a booking");
+    expect(tab.replace(/\s+/g, " ")).toContain(`"${line}"`);
+    const written = section(md("write-and-schedule"), "Your own figures in an article");
+    expect(written.replace(/\s+/g, " ")).toContain(`"${line} (${ownDataNote(clinics, { brand: "Acme", sayPeriod: false })})."`);
+    expect(written).toContain("(https://app.example.com/help/connect-your-product.md)");
+    for (const kind of ["own_newer", "own_withdrawn"] as const) expect(written).toContain(`**${KIND_SAID[kind]}**`);
+    // The drawer is told by the shell; off, neither page says a word of it.
+    expect(drawerBodyProps({ brandFigures: true } as never).brandFigures).toBe(true);
+    expect(drawerBodyProps(null as never).brandFigures).toBe(false);
+    for (const slug of ["connect-your-product", "write-and-schedule"]) expect(md(slug, { brandFigures: false })).not.toMatch(/What we can say|approved figures|Your own figures/);
   });
 
   it("explains newer sources on Write and schedule's #freshness and #refresh, only with PUBLISHER_REFRESH_ENABLED on", () => {

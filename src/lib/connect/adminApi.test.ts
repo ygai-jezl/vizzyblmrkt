@@ -170,6 +170,20 @@ describe("connections admin API", () => {
     expect(r).toMatchObject({ status: 400, body: { error: "sandbox_endpoints_fixed" } });
   });
 
+  it("shows What we can say on a live product only, while Your figures is on", async () => {
+    const db = new FakeFirestore();
+    const [live, staging, sandbox] = [await create(db, "custom"), await create(db, "custom"), await create(db, "sandbox")];
+    await patchConnection(ctxA, staging.connection.id, { environment: "staging" }, db);
+    const has = async (id: string) => ((await getConnectionDetail(ctxA, id, db)).body as { features: { figures?: true } }).features.figures ?? false;
+    expect(await has(live.connection.id)).toBe(false);
+    vi.stubEnv("BRAND_FIGURES_ENABLED", "true");
+    try {
+      expect([await has(live.connection.id), await has(staging.connection.id), await has(sandbox.connection.id)]).toEqual([true, false, false]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("takes a date fact only where date facts are switched on", async () => {
     const db = new FakeFirestore();
     const { connection } = await create(db, "custom");

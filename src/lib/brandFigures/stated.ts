@@ -1,5 +1,5 @@
 import type { FigureChange, FigureMove, Swap } from "@/lib/types/articleRefresh";
-import { cutPiece, cutsCleanly, HEADING, headingsAndQuestions, isDateLine, MARKER, piecesOf, ROW, STOP_END, subItemsEnd, withoutEmptied, withoutLinks, type Piece } from "./pieces";
+import { cutPiece, cutsCleanly, HEADING, headingsAndQuestions, isDateLine, LABEL, MARKER, piecesOf, ROW, STOP_END, subItemsEnd, withoutEmptied, withoutLinks, type Piece } from "./pieces";
 import { filled, tokensIn, type OwnStated, type WriterFigure } from "./render";
 import { figureNumber, hasOwnDataNote, namesMonth, periodWords } from "./words";
 
@@ -95,11 +95,12 @@ function aboutIn(text: string, said: string) {
   const round = [1, 2].map((kept) => 10 ** Math.max(0, String(own).length - kept));
   return numbersIn(text).find(({ means }) => means.some((n) => Math.abs(n - own) <= own * 0.1 || round.some((r) => n === Math.floor(own / r) * r || n === Math.ceil(own / r) * r)));
 }
-/** The first number of a text that is this one rounded and nothing else: 1,500 or 1,600 near 1,560, never 1,520. A slip of the keys is not a rounding. */
+/** The first number of a text that is this one rounded and nothing else: 1,500, 1,550 or 1,560 near 1,562, never 1,520. A slip of the keys is not a rounding. */
 function roundedIn(text: string, said: string) {
   const own = Number(digits(said));
-  const near = [[1, 0.1], [2, 0.05]].flatMap(([kept, off]) => {
-    const r = 10 ** Math.max(0, String(own).length - kept!);
+  // To its first digit, its second, half of that, and its third.
+  const near = [[1, 0.1], [2, 0.05], [2.5, 0.05], [3, 0.01]].flatMap(([kept, off]) => {
+    const r = 10 ** Math.max(0, String(own).length - Math.floor(kept!)) / (kept! % 1 ? 2 : 1);
     return [Math.floor(own / r) * r, Math.ceil(own / r) * r].filter((n) => r > 1 && Math.abs(n - own) <= own * off!);
   });
   return numbersIn(text).find(({ means }) => means.some((n) => near.includes(n)));
@@ -109,7 +110,8 @@ function roundedIn(text: string, said: string) {
 function piecesBeside(body: string, language: string, stated: OwnStated): string[] {
   const exact = new Set(stated.lines.map((l) => l.text));
   // A brand's name in a note can hold a stop ("Acme!"), and would end the line's sentence early.
-  const text = stated.lines.filter((l) => tokensIn(l.source).some((t) => t.says === "note" || t.says === "heading")).reduce((t, l) => t.replaceAll(l.text, " "), body);
+  // So can a number, where a stop after it makes an ordinal ("Es waren 38. Die anderen …").
+  const text = stated.lines.filter((l) => tokensIn(l.source).some((t) => t.says === "note" || t.says === "heading") || (!ROW.test(l.text) && placeOf(body, l.text) !== null)).reduce((t, l) => t.replaceAll(l.text, " "), body);
   return piecesOf(text, language).map((p) => text.slice(p.from, p.to)).filter((t) => !exact.has(t));
 }
 
@@ -163,7 +165,7 @@ export function withoutOwnNumbers(body: string, stated: OwnStated | null | undef
 /** What Markdown writes in more than one way: marks, a table's bars, and the space between words. */
 const SPELLING = /[*_|\\\s]/;
 /** The bold label a box's or a list item's first sentence starts with. */
-const LABEL = /^\*\*[^*{}\n]{1,40}\*\*:?\s*/;
+const BOX_LABEL = /^\*\*[^*{}\n]{1,40}\*\*:?\s*/;
 /** The characters of a text that are its words, and where each one stands. */
 const lettersOf = (text: string) => {
   const at = Array.from({ length: text.length }, (_, i) => i).filter((i) => !SPELLING.test(text[i]!));
@@ -199,7 +201,7 @@ export function respelled(body: string, stated: OwnStated, language: string): Ow
     return { text: now.text, source };
   };
   // A box's label goes on a line of its own there.
-  const unlabelled = (l: Line): Line => ({ text: l.text.replace(LABEL, ""), source: l.source.replace(LABEL, "") });
+  const unlabelled = (l: Line): Line => ({ text: l.text.replace(BOX_LABEL, ""), source: l.source.replace(BOX_LABEL, "") });
   return { ...stated, lines: stated.lines.map((l) => (missing.includes(l) ? (again(l) ?? again(unlabelled(l)) ?? l) : l)) };
 }
 
@@ -420,7 +422,9 @@ export function figureSwaps(body: string, ask: ChangeAsk): FigureChange | null {
     }
     if (!first.to) {
       const p = pieceAt(body, at, l.text, language);
-      if (!all.some((t) => t.says === "") || refs.length > 1 || piecesOf(l.source, language).some((x) => x.unsure) || p.kind === "bare" || subItemsEnd(body, p.line) !== p.line.to || !cutsCleanly(body, p)) return null;
+      // A bold label stays for the words after it, but not one that holds the number: "**1,437 clinics:** they took a booking. …"
+      const labelStays = !!body.slice(p.to, p.line.to).trim();
+      if (!all.some((t) => t.says === "") || refs.length > 1 || piecesOf(l.source, language).some((x) => x.unsure) || (labelStays && LABEL.test(l.text) && !LABEL.test(l.source)) || p.kind === "bare" || subItemsEnd(body, p.line) !== p.line.to || !cutsCleanly(body, p)) return null;
       swaps.push({ old: l.text, new: "", refs: mine });
       continue;
     }

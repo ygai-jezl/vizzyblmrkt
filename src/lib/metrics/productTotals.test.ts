@@ -218,7 +218,8 @@ describe("the first week", () => {
   /** `n` people who signed up in the cohort (October and November), `did` of them booking on day 3. */
   const cohort = (n: number, did: number, event = "booking_made"): SeededUser[] =>
     Array.from({ length: n }, (_, i) => ({ person: i, signedUpAt: "2026-11-10T09:00:00.000Z", ...(i < did ? { first: { [event]: "2026-11-13T09:00:00.000Z" } } : {}) }));
-  const veteran: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", first: { booking_made: "2026-06-02T09:00:00.000Z" }, steps: { add_clinic: "2026-06-02T09:00:00.000Z" } };
+  /** Came until September and had done both, so both were arriving before the cohort's months. */
+  const veteran: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-09-10T09:00:00.000Z", first: { booking_made: "2026-06-02T09:00:00.000Z" }, steps: { add_clinic: "2026-06-02T09:00:00.000Z" } };
   /** Joined since the cohort and did both, so neither has stopped. */
   const newcomer: SeededUser = { person: 9001, signedUpAt: "2026-12-05T09:00:00.000Z", first: { booking_made: "2026-12-06T09:00:00.000Z" }, steps: { add_clinic: "2026-12-06T09:00:00.000Z" } };
   const others = [veteran, newcomer];
@@ -285,31 +286,55 @@ describe("the first week", () => {
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "heard_since" });
   });
 
-  it("offers no share of a step the product began to send part way through those months", async () => {
-    const add = (steps: Record<string, string>) => ({ steps });
-    // 60 people signed up on 10 October and 36 finished it the next day. The app sent steps from 20 November, when somebody's changed or they came back.
-    const joined = (n: number, over: (i: number) => Partial<SeededUser>) =>
-      Array.from({ length: n }, (_, i): SeededUser => ({ person: i, signedUpAt: "2026-10-10T09:00:00.000Z", lastSeenAt: "2026-10-11T09:00:00.000Z", ...over(i) }));
-    const did = add({ invite_team: "2026-10-11T09:00:00.000Z" });
-    const old = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-09-10T09:00:00.000Z" };
-    const now = { person: 9001, signedUpAt: "2026-12-05T09:00:00.000Z", lastSeenAt: "2026-12-06T09:00:00.000Z", ...add({ invite_team: "2026-12-06T09:00:00.000Z" }) };
-    // A step done in June, sent in November: its date says nothing of when it began to arrive.
-    const back = { person: 9002, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-11-20T09:00:00.000Z", ...add({ invite_team: "2026-06-02T09:00:00.000Z" }) };
+  it("offers no share of a step the product began to send part way through those months, whatever it sent since", async () => {
     const share = () => read({ kind: "first_week", step: "invite_team" });
-    seedUsers(db, [old, now, back, ...joined(60, (i) => (i < 12 ? { ...did, lastSeenAt: "2026-11-25T09:00:00.000Z" } : {}))]);
+    const did = { steps: { invite_team: "2026-10-11T09:00:00.000Z" } };
+    const old: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-09-10T09:00:00.000Z" };
+    const now: SeededUser = { person: 9001, signedUpAt: "2026-12-05T09:00:00.000Z", lastSeenAt: "2026-12-06T09:00:00.000Z", steps: { invite_team: "2026-12-06T09:00:00.000Z" } };
+    // A step done in June, sent in November: its date says nothing of when it began to arrive.
+    const back: SeededUser = { person: 9002, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2026-11-20T09:00:00.000Z", steps: { invite_team: "2026-06-02T09:00:00.000Z" } };
+    // 60 people signed up on 10 October and 36 finished it the next day. The app sent steps from 20 November, when somebody came back: 12 did.
+    const joined = (over: (i: number) => Partial<SeededUser>) =>
+      Array.from({ length: 60 }, (_, i): SeededUser => ({ person: i, signedUpAt: "2026-10-10T09:00:00.000Z", lastSeenAt: "2026-10-11T09:00:00.000Z", ...over(i) }));
+    const arrived = (at: string) => db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", arrivedBy: { "s:invite_team": at } });
+    seedUsers(db, [old, now, back, ...joined((i) => (i < 12 ? { ...did, lastSeenAt: "2026-11-25T09:00:00.000Z" } : {}))]);
+    arrived("2026-11-20T09:00:00.000Z");
     expect(await share()).toMatchObject({ ok: false, gap: "not_whole", period: { from: "2026-10-01", to: "2026-11-30" } });
-    // The app sent everyone again that day, over an hour: all of it is there.
-    seedUsers(db, joined(60, (i) => ({ ...(i < 36 ? did : {}), lastSeenAt: i < 30 ? "2026-11-20T08:30:00.000Z" : "2026-11-20T09:30:00.000Z" })));
-    expect(await share()).toMatchObject({ ok: true, part: 36, base: 60 });
-    // All but 7 of the 60: whether those finished it was never said.
-    seedUsers(db, joined(7, () => ({})).map((u) => ({ ...u, person: 53 + u.person })));
+    // A nightly job then sends something else about everyone, which makes every record look new.
+    seedUsers(db, [{ ...old, lastSeenAt: "2026-12-27T01:00:00.000Z" }, ...joined((i) => ({ ...(i < 12 ? did : {}), lastSeenAt: "2026-12-27T01:00:00.000Z" }))]);
     expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
-    // Somebody last heard of in September had it, so it was arriving before October.
-    seedUsers(db, [{ ...old, ...add({ invite_team: "2026-06-02T09:00:00.000Z" }) }]);
-    expect(await share()).toMatchObject({ ok: true, base: 60 });
-    // Unless what says so was only written in November.
-    seedUsers(db, [{ ...old, ...add({ invite_team: "2026-06-02T09:00:00.000Z" }), writtenAt: "2026-11-20T09:00:00.000Z" }]);
-    expect(await share()).toMatchObject({ ok: false, gap: "not_whole" });
+    // One it sent from the first day is whole, though only those who did it are ever seen again.
+    arrived("2026-06-02T09:00:00.000Z");
+    seedUsers(db, [old, ...joined((i) => (i < 36 ? { ...did, lastSeenAt: "2026-12-20T09:00:00.000Z" } : {}))]);
+    expect(await share()).toMatchObject({ ok: true, value: 60, part: 36, base: 60 });
+  });
+
+  it("finds a step or an event that was arriving before its first day was kept", async () => {
+    const step = () => read({ kind: "first_week", step: "invite_team" });
+    const event = () => read({ kind: "first_week", event: "report_shared" });
+    const old: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z" };
+    const joined = cohort(40, 24, "report_shared").map((u, i) => ({ ...u, ...(i < 24 ? { steps: { invite_team: "2026-11-11T09:00:00.000Z" } } : {}) }));
+    const both = { first: { report_shared: "2026-06-02T09:00:00.000Z" }, steps: { invite_team: "2026-06-02T09:00:00.000Z" } };
+    const none = { ok: false, gap: "not_whole" };
+    seedUsers(db, [{ ...newcomer, first: { report_shared: "2026-12-06T09:00:00.000Z" }, steps: { invite_team: "2026-12-06T09:00:00.000Z" } }, { ...old, ...both }, ...joined]);
+    // What the product sent since holds both, and the days they were done say June.
+    for (const ask of [step, event]) expect(await ask()).toMatchObject(none);
+    // Two weeks before the months began: from staff, then with something else in it, then from a customer.
+    const sent = (id: string, person: number, payload: Record<string, unknown>, at = "2026-09-17T09:00:00.000Z") =>
+      db.seed("product_events", id, { tenantId: "ten_acme", connectionId: ACME_APP, productUserId: person ? `pu_ten_acme_${person}` : "", type: "identify", event: null, payload, timestamp: at, receivedAt: at, applied: true });
+    seedUsers(db, [{ person: 9005, excluded: "staff" }]);
+    sent("w1", 9005, { steps: { invite_team: "2026-09-17T09:00:00.000Z" } });
+    sent("w2", 9000, { firstName: "Robin", steps: { add_clinic: "2026-09-17T09:00:00.000Z", invite_team: null } });
+    sent("w3", 9000, { truncated: true, fields: ["steps"] });
+    sent("w4", 0, {});
+    sent("w5", 9000, { steps: { invite_team: "2026-06-02T09:00:00.000Z" } }, "2026-10-01T00:00:00.000Z");
+    seedEvents(db, [{ event: "report_shared", person: 9005, at: "2026-09-17T09:00:00.000Z" }]);
+    for (const ask of [step, event]) expect(await ask()).toMatchObject(none);
+    sent("w6", 9000, { entities: { clinic_1: { kind: "clinic", steps: { invite_team: "2026-06-02T09:00:00.000Z" } } } });
+    expect(await step()).toMatchObject({ ok: true, part: 24, base: 40 });
+    expect(await event()).toMatchObject(none);
+    seedEvents(db, [{ event: "report_shared", person: 9000, at: "2026-09-02T09:00:00.000Z" }]);
+    expect(await event()).toMatchObject({ ok: true, part: 24, base: 40 });
   });
 
   it("offers a share when customers come once, and nobody from before those months was seen again", async () => {
@@ -330,6 +355,7 @@ describe("the first week", () => {
     vi.spyOn(TOTAL_LIMITS as { USER_PAGE: number }, "USER_PAGE", "get").mockReturnValue(20);
     const everyone = [...others, ...cohort(60, 30)];
     seedUsers(db, everyone);
+    db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", arrivedBy: { "e:booking_made": "2026-06-02T09:00:00.000Z" } });
     const real = db.collection.bind(db);
     let reads = 0;
     vi.spyOn(db, "collection").mockImplementation((name: string) => {

@@ -390,6 +390,15 @@ describe("a withdrawn figure", () => {
     }
   });
 
+  it("is a person's to take out when the bold label holds it and other words follow, so it never stays behind", () => {
+    for (const md of ["- **{{F1}} clinics**: they took a booking. A form takes a minute.\n- Two", "**{{F1}} clinics took a booking:** more than last year. Few called."]) {
+      expect([md, change(md, clinics, null).got]).toEqual([md, null]);
+    }
+    // With nothing after it, the label goes too. Another number in a label is no reason to ask.
+    expect(change("- **{{F1}} clinics**: they took a booking.\n- Two", clinics, null).after).toBe("- Two");
+    expect(change("- **Step 2:** {{F1}} clinics did it. A form takes a minute.", clinics, null).after).toBe("- **Step 2:** A form takes a minute.");
+  });
+
   it("leaves words that only have its dates", () => {
     const r = change("{{F1}} clinics took a booking. Few called.\n\nWe opened a second office in {{F1:period}}, and {{F2}} finished setup.", clinics, null);
     expect(r.after).toContain("We opened a second office in November 2026, and 38% finished setup");
@@ -494,7 +503,11 @@ describe("a figure a person moved to another month themselves", () => {
     const from = (typed: string, now = clinicsDec) => move("In {{F1:period}}, {{F1}} clinics took a booking. Few called.", (b) => b.replace("1,437", typed).replace("November", "December"), [[clinics, [now]]])!.figures[0]!.id;
     for (const typed of ["1,502", "1502", "1 502", "1.502", "about 1,500", "1.5k"]) expect([typed, from(typed)]).toEqual([typed, "bfg_clinics_dec"]);
     for (const typed of ["1,520", "1,602", "1,402", "1,600", "2,000"]) expect([typed, from(typed)]).toEqual([typed, "bfg_clinics_nov"]);
-    expect(from("nearly 2,000", approvedFigure({ id: "bfg_clinics_dec", value: 1960, period: DEC }))).toBe("bfg_clinics_dec");
+    // To its first, second or third digit, and to half of the second.
+    for (const [value, typed] of [[1960, "nearly 2,000"], [12347, "over 12,300"], [12347, "about 12,000"], [151870, "nearly 152,000"], [1562, "over 1,560"], [1562, "over 1,550"], [128, "over 125"]] as const) {
+      expect([typed, from(typed, approvedFigure({ id: "bfg_clinics_dec", value, period: DEC }))]).toEqual([typed, "bfg_clinics_dec"]);
+    }
+    expect(from("12,740", approvedFigure({ id: "bfg_clinics_dec", value: 12347, period: DEC }))).toBe("bfg_clinics_nov");
   });
 
   it("is known by its number beside its dates or its note, in whatever words", () => {
@@ -548,6 +561,14 @@ describe("the numbers a version in another language keeps", () => {
     expect(ownNumbersIn({ body, blog: { ownFigures: stated! } })).toEqual(["1,437", "38%"]);
     expect(ownNumbersIn({ body: "Nothing.", blog: { ownFigures: stated! } })).toEqual([]);
     expect(ownNumbersIn({ body, blog: null })).toEqual([]);
+  });
+});
+
+describe("a figure under 100 at the end of a sentence, in a language that writes ordinals with a stop", () => {
+  it("is still the line as written, never a number said elsewhere", () => {
+    const { body, stated } = change("Kurz. {{F1}} Praxen hatten eine Buchung. Im Herbst waren es {{F1}}. Patienten riefen seltener an.", small, smallDec, { language: "de" });
+    expect(body).toContain("Im Herbst waren es 24. Patienten");
+    expect(saidElsewhere(body, stated, "24", "de")).toEqual([]);
   });
 });
 

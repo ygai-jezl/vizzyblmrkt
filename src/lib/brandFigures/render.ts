@@ -113,7 +113,8 @@ export function sentencesWithoutReferences(text: string, language: string): stri
 /** A note in its place in a sentence or a cell: before the stop that ends it, outside any bold the stop is inside. A short form keeps its own: "in the U.S. (…)." */
 function noteIn(text: string, u: { from: number; to: number }, note: string): { at: number; length: number; put: string } {
   const body = masked(text.slice(u.from, u.to));
-  if (ENDS_SHORT.test(body)) return { at: u.to, length: 0, put: `${note}.` };
+  const short = ENDS_SHORT.exec(body);
+  if (short) return { at: u.from + short.index + short[0].length, length: 0, put: `${note}.` };
   return { at: u.from + (STOP_END.exec(body)?.index ?? body.length), length: 0, put: note };
 }
 
@@ -171,16 +172,21 @@ function placed(markdown: string, own: OwnFigures): { source: string; used: Writ
   for (const p of pieces) {
     for (const u of p.cells ?? [p]) {
       const stated: WriterFigure[] = [];
+      /** Where the last number with no note yet ends. */
+      let number = u.from;
       for (const t of tokensIn(text.slice(u.from, u.to)).filter(isNumber)) {
         const f = byRef.get(t.refs[0]!)!;
         const end = u.from + t.at + t.length;
+        const after = f.unit === "percent" ? PERCENT_AFTER.exec(text.slice(end, u.to)) : null;
         if (f.unit === "percent") {
-          const after = PERCENT_AFTER.exec(text.slice(end, u.to));
           if (after) edits.push({ at: end + after[1]!.length, length: after[2]!.length, put: "" });
           const sign = PERCENT_BEFORE.exec(text.slice(u.from, u.from + t.at));
           if (sign) edits.push({ at: u.from + sign.index, length: sign[0].length, put: "" });
         }
         for (const list of [stated, used]) if (!list.includes(f)) list.push(f);
+        // Past the bold it closes and a percent sign that goes.
+        if (!noted.has(f.ref)) number = end + (after?.[0].length ?? 0);
+        if (!noted.has(f.ref)) number += /^[*_]{0,3}(?![\p{L}\p{N}])/u.exec(text.slice(number, u.to))?.[0].length ?? 0;
       }
       const fresh = stated.filter((f) => !noted.has(f.ref));
       if (!fresh.length) continue;
@@ -188,7 +194,9 @@ function placed(markdown: string, own: OwnFigures): { source: string; used: Writ
         waiting.push(...fresh.filter((f) => !waiting.some((w) => w.figure === f)).map((figure) => ({ figure, heading: p })));
         continue;
       }
-      edits.push(noteIn(text, u, `{{${fresh.map((f) => f.ref).join(",")}:note}}`));
+      const note = `{{${fresh.map((f) => f.ref).join(",")}:note}}`;
+      // Its sentence may have ended at a stop code can't be sure of, and the next one says nothing of the brand's data: right after the number is always true.
+      edits.push(p.unsure?.some((stop) => stop >= number) ? { at: number, length: 0, put: note } : noteIn(text, u, note));
       for (const f of fresh) noted.add(f.ref);
     }
   }

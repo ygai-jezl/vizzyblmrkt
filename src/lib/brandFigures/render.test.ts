@@ -73,12 +73,8 @@ describe("the number and its note", () => {
   it("tells a short form in a sentence from one that ends it", () => {
     const note = "(Acme's own data, November 2026)";
     for (const [says, next] of [
-      ["{{F1}} clinics across the U.S. Midwest took a booking", "Few called."],
-      ["{{F1}} U.K. NHS clinics took a booking", "In Leeds few did."],
       ["{{F1}} clinics, incl. NHS ones, took a booking", "Few called."],
-      ["{{F1}} clinics had one by 8 a.m. Monday", "Few called."],
-      ["{{F1}} clinics booked, says J. Smith of Acme", "Few called."],
-      ["{{F1}} clinics booked with Bright Smiles Ltd. Leeds", "Few called."],
+      ["Across the U.S. Midwest, {{F1}} clinics took a booking", "Few called."],
     ] as const) expect(render(`Most do. ${says}. ${next}`)).toBe(`Most do. ${says.replace("{{F1}}", "140")} ${note}. ${next}`);
     // One that ends the sentence keeps its own stop, and the note its place.
     for (const says of ["{{F1}} clinics took a booking in the U.S.", "{{F1}} clinics booked with Bright Smiles Inc.", "{{F1}} clinics had one by 8 a.m.", "{{F1}} clinics, shops, etc."]) {
@@ -88,10 +84,10 @@ describe("the number and its note", () => {
     for (const [language, says, next] of [
       ["es", "{{F1}} clínicas de EE. UU. recibieron una reserva", "Pocas llamaron."],
       ["de", "{{F1}} Praxen buchten in der 1. Woche", "Wenige riefen an."],
+      ["de", "{{F1}} Praxen buchten ab 8 Uhr", "Wenige riefen an."],
       ["de", "{{F1}} Praxen, u. a. Zahnärzte, buchten", "Wenige riefen an."],
       ["nl", "{{F1}} klinieken kregen een boeking, o.a. Tandartsen", "Weinig belden."],
       ["pl", "{{F1}} klinik w ul. Długiej przyjęło rezerwację", "Mało kto dzwonił."],
-      ["tr", "{{F1}} klinik 2. Haftada randevu aldı", "Az kişi aradı."],
       // A letter after a mark is the end of a word, not a word of its own.
       ["ar", "تلقت {{F1}} عيادة حجزًا", "القليل اتصل."],
     ] as const) {
@@ -100,6 +96,27 @@ describe("the number and its note", () => {
       expect(got.startsWith(before!)).toBe(true);
       expect(got.slice(got.indexOf(after!))).toMatch(new RegExp(`^${after!.replace(/\./g, "\\.")} \\([^()]+\\)\\. ${next.replace(/\./g, "\\.")}$`));
     }
+  });
+
+  it("goes right after the number when a stop may have ended the sentence, so the next one is never said to be the brand's data", () => {
+    const note = "(Acme's own data, November 2026)";
+    for (const rest of [
+      "clinics took a booking in the U.S. Patients called the rest",
+      "clinics across the U.S. Midwest took a booking",
+      "U.K. NHS clinics took a booking",
+      "clinics had one by 8 a.m. Monday was busiest",
+      "clinics booked, says J. Smith of Acme",
+      "clinics booked with J. Van Dam of Acme",
+      "clinics took one, as Li et al. Reported",
+      "clinics booked with Bright Smiles Ltd. Leeds",
+    ]) expect(render(`Most do. {{F1}} ${rest}. Few called.`)).toBe(`Most do. 140 ${note} ${rest}. Few called.`);
+    expect(render("**{{F1}}** clinics in the U.S. Midwest did.")).toBe(`**140** ${note} clinics in the U.S. Midwest did.`);
+    expect(render("**{{F2}}** percent of clinics in the U.S. Midwest did.")).toBe("**38%** (Acme's own data, 64 sign ups in October and November 2026) of clinics in the U.S. Midwest did.");
+    expect(render("{{F2}} % of clinics in the U.S. Midwest did.")).toBe("38% (Acme's own data, 64 sign ups in October and November 2026) of clinics in the U.S. Midwest did.");
+    expect(render("{{F1}} Praxen buchten bis 12. Wenige riefen an.", { language: "de" })).toMatch(/^140 Praxen buchten bis 12 \([^()]+\)\. Wenige riefen an\.$/);
+    expect(render("{{F1}} klinik 2. Haftada randevu aldı.", { language: "tr" })).toMatch(/^140 \([^()]+\) klinik 2\. Haftada randevu aldı\.$/);
+    // Bold that closes on the short form is still its end.
+    expect(render("**{{F1}} clinics booked in the U.S.** Few called.")).toBe(`**140 clinics booked in the U.S. ${note}.** Few called.`);
   });
 
   it("reads a reference however the writer spaced or marked it", () => {

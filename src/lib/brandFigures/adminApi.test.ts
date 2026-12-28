@@ -30,7 +30,7 @@ beforeEach(() => {
   db.seed("tenants", "ten_acme", madeUpBrand("Acme"));
   db.seed("tenants", "ten_other", madeUpBrand("Other"));
   db.seed("product_connections", ACME_APP, acmeApp() as unknown as Record<string, unknown>);
-  db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: { booking_made: { count: 90, lastAt: "x" }, "waiting_list.opened": { count: 7, lastAt: "x" }, report_shared: { count: 30, lastAt: "x" } } });
+  db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: { booking_made: { count: 90, lastAt: "x" }, "waiting_list.opened": { count: 7, lastAt: "x" }, report_shared: { count: 30, lastAt: "x" } }, arrivedBy: { "e:booking_made": "2026-06-02T09:00:00.000Z" } });
   seedEvents(db, [
     { event: "booking_made", person: 900, clinic: 900, at: "2026-10-05T10:00:00.000Z" },
     { event: "report_shared", person: 900, at: "2026-10-05T10:00:00.000Z" },

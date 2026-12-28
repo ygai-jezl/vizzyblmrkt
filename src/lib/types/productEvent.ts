@@ -70,6 +70,8 @@ export const ConnectionDiagnosticsSchema = z.object({
   unchangedWrites: z.object({ count: z.number().int(), lastAt: z.string() }).optional(),
   /** How many accounts first heard of in each month ("2026-11") are deleted now (BRAND_FIGURES_ENABLED): counts only, since a deleted account's own record goes after 30 days. */
   deletedByMonth: z.record(z.string(), z.number().int()).optional(),
+  /** When each step ("s:add_clinic") and event ("e:booking_made") first arrived from somebody who counts (BRAND_FIGURES_ENABLED, connect/arrivals.ts). */
+  arrivedBy: z.record(z.string(), z.string()).optional(),
   updatedAt: z.string(),
 });
 export type ConnectionDiagnostics = z.infer<typeof ConnectionDiagnosticsSchema>;

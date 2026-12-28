@@ -9,6 +9,7 @@ import { allowsMarketing } from "@/lib/lifecycle/policy";
 import { isInvitesEnabled } from "@/lib/invites/flags";
 import { inviteCodeFromTraits, recordInviteProgress, type TouchedUser } from "@/lib/invites/attribution";
 import { countDeleted, eraseProductUserHistory, scrubSuppressionEmails } from "../erase";
+import { eventKey, recordArrivals, stepKey, stepsSent } from "../arrivals";
 import { EVENT_TTL_MS, recordDiagnostics, touchHealth, type IngestSummary } from "../ingest";
 import { RESERVED_EVENTS } from "../protocol";
 import {
@@ -269,6 +270,7 @@ async function afterWrites(
   const summary: IngestSummary = { accepted: writes.length, duplicates: 0, rejected, ...(unchanged ? { unchanged } : {}) };
   const now = new Date(nowMs).toISOString();
   await recordDiagnostics(ctx, connection, { observedEvents: new Map(), observedTraits, summary, now }, db);
+  await recordArrivals(ctx, connection, writes.map((w) => ({ user: w.user, keys: stepsSent(w.patch).map(stepKey) })), { db, now });
   await touchHealth(ctx, connection, summary, nowMs, db);
 }
 
@@ -534,6 +536,7 @@ export async function recordUserEvent(
   }
   const summary: IngestSummary = { accepted: 1, duplicates: 0, rejected: [] };
   await recordDiagnostics(ctx, connection, { observedEvents: new Map([[body.event, 1]]), observedTraits: new Map(), summary, now }, deps.db);
+  await recordArrivals(ctx, connection, [{ user: result.user, keys: [eventKey(body.event)] }], { db: deps.db, now });
   await touchHealth(ctx, connection, summary, nowMs, deps.db);
   return { recorded: true, duplicate: false };
 }

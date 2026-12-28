@@ -20,8 +20,8 @@ export interface Piece extends Span {
   line: Span;
   /** A row's cells. */
   cells?: Span[];
-  /** A sentence with a stop in it that may have ended one: "in the U.S. Midwest". */
-  unsure?: true;
+  /** Where a sentence has a stop in it that may have ended one: "in the U.S. Midwest". */
+  unsure?: number[];
 }
 
 const FENCE = /^\s*(?:```|~~~)/;
@@ -40,30 +40,30 @@ export const isDateLine = (line: string): boolean => /^\W*last\s+updated\b/i.tes
 /** A full stop that ends a title or a short form, not a sentence: "approx. 140", "z. B. 140", "Nov. 3", "ul. Długiej". */
 const SHORT_FORM = new RegExp(
   `(?:^|[\\s(])(?:${[
-    "Dr|Dra|Mr|Mrs|Ms|M|MM|Mme|Mlle|Sr|Sra|Srta|Sig|sig|Dott|dott|Prof|St|Ste|Hr|Fr|dhr|mevr|vs|e\\.g|i\\.e|cf|c|ca|Ca|pp?|lt",
-    "[Aa]pprox|[Aa]prox|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|[Mm]ax|[Mm]in|[Mm]ind|[Ii]ncl|[Ee]xcl|[Ii]nkl|[Ee]xkl|[Ee]kskl|[Nn]úm|pág|págs|pag|Avda|Nr|nr|al|resp",
-    "[Ee]vtl|[Vv]gl|[Gg]gf|einschl|zzgl|sog|insb|insbes|bzw|z|z\\.\\s?[BT]|d\\.\\s?h|[uv]\\.\\s?a|i\\.\\s?d\\.\\s?R|Std|Tel|Str",
-    "p\\.\\s?ex|p\\.\\s?ej|ad\\s?es|bijv|zgn|o\\.a|m\\.n|[dt]\\.w\\.z|i\\.v\\.m|m\\.b\\.t|bl\\.a|f\\.eks|t\\.ex|dvs|np|tj|tzn|tzw|godz|ul|św|např|tzv|örn|Cad|Sok|Mah|ул|напр|см|т\\.\\s?[ек]",
+    "Dr|dr|Dra|Mr|Mrs|Ms|M|MM|Mme|Mlle|Sr|Sra|Srta|Sig|sig|Dott|dott|Prof|St|Ste|Hr|Fr|dhr|mevr|vs|e\\.g|i\\.e|cf|c|ca|Ca|pp?|lt",
+    "[Aa]pprox|[Aa]prox|[Ee]nv|[Ff]ig|[Ss]ec|[Vv]ol|[Mm]ax|[Mm]in|[Mm]ind|[Ii]ncl|[Ee]xcl|[Ii]nkl|[Ee]xkl|[Ee]kskl|[Nn]úm|pág|págs|pag|Avda|Av|Nr|nr|resp",
+    "[Ee]vtl|[Vv]gl|[Gg]gf|einschl|zzgl|sog|insb|insbes|bzw|z|z\\.\\s?[BT]|d\\.\\s?h|[uv]\\.\\s?a|i\\.\\s?d\\.\\s?R|Tel",
+    "p\\.\\s?ex|p\\.\\s?ej|ad\\s?es|bijv|zgn|o\\.a|m\\.n|[dt]\\.w\\.z|i\\.v\\.m|m\\.b\\.t|bl\\.a|f\\.eks|t\\.ex|dvs|np|tj|tzn|tzw|godz|woj|kl|ul|św|např|tzv|örn|Sok|Mah|ул|напр|см|т\\.\\s?[ек]",
     "Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec",
   ].join("|")})\\.\\s*$`,
 );
 /**
  * A stop that may end a sentence or not, and only what follows says which: "in the U.S. Midwest" and
- * "in the U.S. Few called.", "J. Smith", "Acme Inc.", "8 a.m.", "de EE. UU.", "w 2026 r.".
+ * "in the U.S. Few called.", "J. Smith", "Acme Inc.", "8 a.m.", "de EE. UU.", "w 2026 r.", "24 Std.".
  */
-const MAYBE_STOP = /(?:(?<![\p{L}\p{M}\p{N}'’])(?:\p{L}|(\p{Lu})\1\.\s?(\p{Lu})\2|Inc|Ltd|Co|Corp|Bros|Jr|im|им|ok))\.\s*$/u;
+const MAYBE_STOP = /(?:(?<![\p{L}\p{M}\p{N}'’])(?:\p{L}|(\p{Lu})\1\.\s?(\p{Lu})\2|Inc|Ltd|Co|Corp|Bros|Jr|al|Std|Str|Cad|im|им|ok))\.\s*$/u;
 /** A sentence that ends with a short form, whose stop belongs to it: "in the U.S.", "Acme Inc.", "etc." */
-export const ENDS_SHORT = /(?:(?<![\p{L}\p{M}\p{N}'’])(?:(?:\p{L}\.\s?)+\p{L}|(\p{Lu})\1\.\s?(\p{Lu})\2|Inc|Ltd|Co|Corp|Bros|Jr|etc|usw|osv|atd|itd))\.$/u;
+export const ENDS_SHORT = /(?:(?<![\p{L}\p{M}\p{N}'’])(?:(?:\p{L}\.\s?)+\p{L}|(\p{Lu})\1\.\s?(\p{Lu})\2|Inc|Ltd|Co|Corp|Bros|Jr|etc|usw|osv|atd|itd))\.(?=["”’»)\]*_]*$)/u;
 /** "EE. UU.": the first half never ends one. */
 const DOUBLED = /(?<![\p{L}\p{M}])(\p{Lu})\1\.\s*$/u;
 /** "in der 1. Woche": the stop makes the number an ordinal, in the languages that write one so. After an article or "am" it is nothing else. */
 const ORDINALS = /^(?:de|tr|da|nb|nn|no|fi|et|lv|cs|sk|sl|hr|sr|bs|pl|hu|is)\b/;
 const ORDINAL = /(?:^|[\s(])\d{1,2}\.\s*$/;
-const SURE_ORDINAL = /(?:^|[\s(])(?:der|die|das|de[mns]|am|im|zu[mr]|vom|beim|ab|bis|seit|jede[mnrs]?|(?:ihr|sein|unser|mein|ein)(?:e[mnrs]?)?)\s+\d{1,2}\.\s*$/i;
+const SURE_ORDINAL = /(?:^|[\s(])(?:der|die|das|de[mns]|am|im|zu[mr]|vom|beim|seit|jede[mnrs]?|(?:ihr|sein|unser|mein|ein)(?:e[mnrs]?)?)\s+\d{1,2}\.\s*$/i;
 /** What a sentence after such a stop starts with, in the languages most articles are in. Any other word runs on from it. */
 const STARTERS = new Set(
   [
-    "The A An This That These Those It Its He She They We You I In On At By For From With Of To As And But Or So If When While Where What Why How Who Which Most Many Some Few All Each Every Both One Two Three No Not Only Our Your Their His Her My There Here Then Now Yet Still Even Also After Before Since Until During Because Although Though However Once Over Under Another Others Other Nobody Nothing Everyone Such More Less Half Today Almost Nearly About",
+    "The A An This That These Those It Its He She They We You I In On At By For From With Of To As And But Or So If When While Where What Why How Who Which Most Many Some Few All Each Every Both One Two Three No Not Only Our Your Their His Her My There Here Then Now Yet Still Even Also After Before Since Until During Because Although Though However Once Over Under Another Others Other Nobody Nothing Everyone Such More Less Half Today Almost Nearly About People Several Any Much Between Among Without Within Neither Either Whether Perhaps Maybe Meanwhile Instead Overall Sometimes Often Usually Is Are Was Were Does Did Has Have",
     "El La Los Las Un Una Unos Unas Lo En De Del Al Por Para Con Sin Es Son Y O Pero Si Cuando Como Cada Muchos Muchas Pocos Pocas Algunos Algunas Casi Más Todos Todas Este Esta Estos Estas Esto Eso Su Sus Hay Ya También Según Tras Después Antes Entre Otros Otras Solo Sólo Así Además",
     "Le Les Une Des Du Dans Sur Sous Pour Par Avec Sans Et Ou Mais Quand Comme Chaque Beaucoup Peu Certains Certaines Tous Toutes Tout Ce Cet Cette Ces Cela Il Elle Ils Elles On Nous Vous Je Son Sa Ses Leur Leurs Notre Nos Votre Vos Selon Après Avant Depuis Plus Moins Aucun Aucune Presque Ainsi Puis",
     "Der Die Das Den Dem Ein Eine Einen Einem Einer Im Am Auf Aus Bei Beim Mit Nach Von Vom Vor Zu Zum Zur Für Über Unter Und Oder Aber Wenn Als Wie Was Wer Wo Warum Viele Wenige Einige Manche Alle Jede Jeder Jedes Diese Dieser Dieses Es Er Sie Wir Ihr Ich Man Ihre Unsere Kein Keine Nicht Nur Auch Noch Schon Da Dann Dort Hier Heute Fast Seit Während Weil Mehr Weniger Andere",
@@ -72,7 +72,9 @@ const STARTERS = new Set(
     "Het Een Op Aan Met Van Voor Door Uit Onder Maar Wanneer Hoe Wat Wie Waar Waarom Veel Weinig Sommige Elke Elk Deze Dit Dat Er Hij Zij Ze Wij Jij Ik Hun Onze Geen Niet Alleen Ook Nog Dan Daar Toch Bijna Meer Minder Volgens",
   ].flatMap((words) => words.split(" ")),
 );
-const startsAnother = (next: string) => STARTERS.has(/^[*_"“«‹„]*(\p{L}+)/u.exec(next.trimStart())?.[1] ?? "");
+const startsAnother = (next: string) => STARTERS.has(/^[\s*_"“”’«»‹„)\]]*(\p{L}+)/u.exec(next)?.[1] ?? "");
+/** The words a family name may start with: "J. Van Dam", "M. De Luca". */
+const PARTICLE = /^\s*(?:Van|Von|De|Di|Da|Du|Le|La|Del|Den|Der|Dos|El|Ten|Ter)\s+\p{Lu}/u;
 /** What opens before a sentence's first number: bold, a quote, a bracket, a money sign, or Turkish's percent. */
 const OPENS = "[*_\"“«‹(%\\p{Sc}]{0,4}";
 const STARTS_WITH_NUMBER = new RegExp(`^${OPENS}[\\d{]`, "u");
@@ -132,6 +134,7 @@ export function piecesOf(text: string, language: string): Piece[] {
     if (MAYBE_STOP.test(said)) {
       // A bracket after it is part of the same sentence: the note code adds.
       if (next.startsWith("(")) return "yes";
+      if (LETTER.test(said) && PARTICLE.test(next)) return "maybe";
       return startsAnother(next) || (number && LETTER.test(said)) ? null : "maybe";
     }
     if (number || !ORDINALS.test(lang) || !ORDINAL.test(said) || startsAnother(next)) return null;
@@ -142,22 +145,22 @@ export function piecesOf(text: string, language: string): Piece[] {
     const parts = [...segmenter.segment(masked(text.slice(start, to)))];
     let open = start;
     let said = "";
-    let unsure = false;
+    let unsure: number[] = [];
     parts.forEach((p, i) => {
       said += p.segment;
+      const stop = start + p.index + p.segment.length;
       const next = parts[i + 1];
       if (next) {
         const on = runsOn(said, next.segment, STARTS_WITH_NUMBER.test(text.slice(start + next.index).trimStart()));
-        unsure ||= on === "maybe";
+        if (on === "maybe") unsure.push(stop);
         if (on) return;
       }
-      const stop = start + p.index + p.segment.length;
       // Bold or a quote that closes right after the stop belongs to the sentence it closes.
       const end = Math.max(open, stop + (/^["”’»)\]*_]+(?=\s|$)/.exec(text.slice(stop, to))?.[0].length ?? 0));
-      add("sentence", open, end, { from, to }, unsure ? { unsure } : {});
+      add("sentence", open, end, { from, to }, unsure.length ? { unsure } : {});
       open = end;
       said = "";
-      unsure = false;
+      unsure = [];
     });
   };
   const row = (from: number, to: number) => {
@@ -235,7 +238,7 @@ export function subItemsEnd(text: string, line: Span): number {
 }
 
 /** The bold label words start with: "**Answer:** ", "**Speed**: ". */
-const LABEL = /^\*\*[^*{}\n]{1,40}(?:[:：]\*\*|\*\*[:：])\s*/;
+export const LABEL = /^\*\*[^*{}\n]{1,40}(?:[:：]\*\*|\*\*[:：])\s*/;
 
 /**
  * The text without one piece. A row goes whole, a list item left with nothing takes what is beneath

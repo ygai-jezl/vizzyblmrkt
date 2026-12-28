@@ -299,8 +299,8 @@ export default function ConnectYourProductHelp({
             <li>
               A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later, or
               deleted many of those accounts since? Those months aren&apos;t offered, and the tab says so. The first ones offered
-              begin after you connected it. A step or event your app began to send later waits the same way, unless you send
-              everyone again once it does.
+              begin after you connected it. A step or event your app began to send later waits the same way: the first months offered
+              begin after it started to arrive.
             </li>
             <li>
               A yes covers that number for that month. When a newer month is ready the tab offers it, and articles keep using the

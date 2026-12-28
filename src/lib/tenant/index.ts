@@ -24,7 +24,9 @@ export {
   getTenantsByMailchimpAudience,
   getTenantsForUser,
   getTenantMembership,
+  isStoppedBrand,
   listAllTenants,
+  listOpenTenants,
   sendingDomainHeldElsewhere,
   listDomainGrants,
 } from "./registry";

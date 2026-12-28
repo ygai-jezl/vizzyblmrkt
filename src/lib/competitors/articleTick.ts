@@ -9,7 +9,7 @@ import { decidedBrandMap } from "@/lib/brandMap/store";
 import { projectArticleMap, type ArticleMap } from "@/lib/content/blog/articleMap";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
 import { isWatchLimitsEnabled } from "@/lib/plans/flags";
@@ -282,7 +282,7 @@ export async function runArticleReads(opts: { deadlineMs: number }, deps: Articl
   const result: ArticleTickResult = { tenants: 0, queued: 0, read: 0, failed: 0, skipped: 0, refreshed: 0 };
   if (!isCompetitorArticlesEnabled()) return result;
   const clock = deps.clock ?? Date.now;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => tenantMayUse(t, "competitors") && tenantMayUse(t, "competitor_articles"));
+  const tenants = (await listOpenTenants(deps.listTenants)).filter((t) => tenantMayUse(t, "competitors") && tenantMayUse(t, "competitor_articles"));
   // Take turns across brands, starting somewhere new each tick.
   const offset = tenants.length ? Math.floor(clock() / TICK_MS) % tenants.length : 0;
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];

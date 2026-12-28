@@ -11,7 +11,7 @@ import { questionsNow } from "@/lib/contentStrategy/questions";
 import { readContentStrategyDoc } from "@/lib/contentStrategy/store";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { brandStrategyDocId, StrategyMonthSchema, type BrandStrategyDoc, type StrategyMonth } from "@/lib/types/brandStrategy";
 import type { ContentPlan, ContentStrategyDoc } from "@/lib/types/contentStrategy";
@@ -254,7 +254,7 @@ export async function runStrategyMonths(opts: { deadlineMs: number }, deps: Mont
   const clock = () => (deps.now ?? (() => new Date()))().getTime();
   if (!isStrategyResultsEnabled() || !isMonthTick(clock()) || new Date(clock()).getUTCDate() < 2) return result;
   const needs = lookNeedsMs((deps.catalog ?? listConnectors)());
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => t.status !== "suspended");
+  const tenants = await listOpenTenants(deps.listTenants);
   const queue: Array<{ t: Tenant; ctx: TenantContext; month: string; at: number }> = [];
   for (const t of tenants) {
     if (opts.deadlineMs - Date.now() < MIN_LEFT_MS) break;

@@ -1,4 +1,4 @@
-import { forTenant, getTenantById, isActiveBrand, listAllTenants, TenantIsolationError } from "@/lib/tenant";
+import { forTenant, getTenantById, isActiveBrand, listOpenTenants, TenantIsolationError } from "@/lib/tenant";
 import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { isPostMetricsDetailEnabled } from "./flags";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
@@ -1008,8 +1008,8 @@ export interface DistributeDrainResult {
 }
 
 /**
- * Fan the Distribute worker out over EVERY tenant, across all regional databases
- * (US/EU/Asia). The scheduled (Cloud Scheduler) worker calls this: a single cron
+ * Fan the Distribute worker out over every tenant that is running, across all regional databases
+ * (US/EU/Asia): a stopped brand posts nothing. The scheduled (Cloud Scheduler) worker calls this: a single cron
  * has no one tenant context. One tenant's failure is logged and skipped so it can
  * never stall the others.
  */
@@ -1023,9 +1023,8 @@ export async function processScheduledPostsForAllTenants(
     ) => Promise<{ processed: number; done: number; failed: number }>;
   } = {},
 ): Promise<DistributeDrainResult> {
-  const listTenants = deps.listTenants ?? listAllTenants;
   const drain = deps.drain ?? processScheduledPosts;
-  const tenants = await listTenants();
+  const tenants = await listOpenTenants(deps.listTenants);
   let processed = 0;
   let done = 0;
   let failed = 0;

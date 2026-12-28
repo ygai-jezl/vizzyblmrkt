@@ -1,10 +1,10 @@
-import { forTenant, getTenantById, listAllTenants } from "@/lib/tenant";
+import { forTenant, getTenantById, isStoppedBrand, listAllTenants } from "@/lib/tenant";
 import { CountBuffer } from "@/lib/loops/count";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
 import { ActionTally } from "@/lib/plans/meter";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Region, Tenant } from "@/lib/types/tenant";
-import type { EmailJob } from "@/lib/types/emailJob";
+import type { EmailJob, EmailJobType } from "@/lib/types/emailJob";
 import type { Journey, JourneyGraph, JourneyNode } from "@/lib/types/journey";
 import { sendEmail } from "@/lib/email";
 import { resolveSender } from "@/lib/email/sender";
@@ -78,8 +78,16 @@ const LEASE_MS = 5 * 60_000;
  */
 const RUN_BUDGET_MS = 90_000;
 
+/**
+ * What a stopped brand's queue still does (src/lib/brands/stop.ts): people's erase requests, made
+ * before it stopped or while it is. Everything else in the queue waits for Start again.
+ */
+export const OWED_JOB_TYPES = ["contact_erase"] as const satisfies readonly EmailJobType[];
+
 /** Options for one drain. */
 export interface DrainOptions {
+  /** Only these kinds of job: OWED_JOB_TYPES, for a stopped brand. Without it, every kind. */
+  only?: readonly EmailJobType[];
   /**
    * Epoch ms after which no NEW job is claimed; the job in flight finishes. Only the scheduled
    * drain sets one. Without it (an inline drain inside a request: a broadcast send, a journey
@@ -124,7 +132,7 @@ export async function processEmailJobs(
 
   // Due pending jobs, PLUS jobs whose "processing" claim has expired (a prior
   // worker crashed mid-run) so they can be reclaimed rather than stuck forever.
-  const [due, stale] = await Promise.all([
+  const [due, stale] = opts.only ? [await jobsOfKinds(ctx, opts.only, limit, db), []] : await Promise.all([
     forTenant(ctx, db).emailJobs.find({
       where: [
         ["status", "==", "pending"],
@@ -320,6 +328,19 @@ export async function processEmailJobs(
   return { processed, done, failed };
 }
 
+/**
+ * The waiting jobs of these kinds. Equality only, so it needs no index of its own; the claim says
+ * which are due, and which were left behind by a worker that stopped half way.
+ */
+async function jobsOfKinds(ctx: TenantContext, kinds: readonly EmailJobType[], limit: number, db?: FirestoreLike): Promise<EmailJob[]> {
+  const pages = await Promise.all(
+    kinds.flatMap((type) =>
+      (["pending", "processing"] as const).map((status) => forTenant(ctx, db).emailJobs.find({ where: [["type", "==", type], ["status", "==", status]], limit })),
+    ),
+  );
+  return pages.flat();
+}
+
 /** A run's stamps and counts (learning loops step 5), shared by the jobs that send email. */
 interface JobLoops {
   stamps: LoopsRunCache;
@@ -346,7 +367,8 @@ export interface TenantDrainResult {
  * (US/EU/Asia). The scheduled (Cloud Scheduler) worker calls this: a single cron
  * has no one tenant context, so it must drain each tenant's queue in turn. One
  * tenant's failure (e.g. an unprovisioned region, or a transient read error) is
- * logged and skipped so it can never stall the others.
+ * logged and skipped so it can never stall the others. A stopped brand sends
+ * nothing: its turn does only what it still owes people (OWED_JOB_TYPES).
  */
 export async function processEmailJobsForAllTenants(
   limitPerTenant = 100,
@@ -391,8 +413,9 @@ export async function processEmailJobsForAllTenants(
       region: t.region,
       source: "system",
     };
+    const stopped = isStoppedBrand(t);
     try {
-      const r = await drain(ctx, limitPerTenant, { deadlineAt });
+      const r = await drain(ctx, limitPerTenant, stopped ? { deadlineAt, only: OWED_JOB_TYPES } : { deadlineAt });
       processed += r.processed;
       done += r.done;
       failed += r.failed;
@@ -400,7 +423,7 @@ export async function processEmailJobsForAllTenants(
       // Refresh broadcast open/click stats from MailChimp (separate source from
       // the Mandrill engagement webhook). Best-effort — never let it fail the
       // run, and skip it once the budget is spent (it catches up next tick).
-      if (clock() < deadlineAt) {
+      if (!stopped && clock() < deadlineAt) {
         await syncStats(ctx).catch((err) => {
           const msg = err instanceof Error ? err.message : "error";
           console.warn(`[delivery] tenant ${t.id} broadcast-stats sync failed: ${msg}`);

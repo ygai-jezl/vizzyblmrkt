@@ -2,7 +2,7 @@ import { PREVIEW_NAME_PREFIX, siteAddressOf } from "@/lib/types/siteAddress";
 import type { BuiltPage } from "@/lib/types/builtPage";
 import { liveIdsOf, livePageStoreOf, previewNamesOf, randomName, type LiveHost, type LivePageStores } from "./livePageStore";
 import { getPageTakedown } from "./pageTakedowns";
-import { getTenantById } from "./registry";
+import { getTenantById, isStoppedBrand } from "./registry";
 import { forTenant } from "./repository";
 import type { FirestoreLike, TenantContext } from "./types";
 
@@ -169,6 +169,8 @@ export interface AddressUpkeep {
 /**
  * What the daily pass does for one brand: finish what a failed publish or take down left, close
  * previews past their day and of a page taken down, build the address from the records again, and clear what nothing names.
+ * A stopped brand has nothing public, so every preview it has closes too (Work task 81). Stop a brand
+ * does this at once, and the next pass finishes it when that failed.
  * Everything is found by the brand's own records and ids, so another brand's is never touched.
  */
 export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}): Promise<AddressUpkeep> {
@@ -176,14 +178,15 @@ export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}):
   const pages = forTenant(contextOf(who), deps.db).builtPages;
   // Listed before the records are read, so what is put meanwhile isn't taken for left over.
   const [copies, previews] = await Promise.all([store.listFiles(liveIdsOf(who.tenantId)), store.listHosts(previewNamesOf(who.tenantId))]);
+  const stopped = isStoppedBrand((await getTenantById(who.tenantId, deps.controlDb)) ?? {});
   const done: AddressUpkeep = { rebuilt: 0, finished: 0, cleared: 0 };
   const all = () => pages.findFields(["live", "isLive", "behind", "preview"], {});
   // What this pass took away itself, so it isn't counted twice.
   const gone = new Set<string>();
   for (const p of await all()) {
     const unfinished = !p.isLive && Boolean(p.live || p.behind);
-    // Past its day, or its page was taken down and it couldn't be closed then.
-    const over = p.preview && (Date.parse(p.preview.expiresAt) <= nowMs || (await getPageTakedown(who.tenantId, p.id, deps.controlDb))) ? p.preview : null;
+    // Past its day, or its page was taken down or its brand stopped, and it couldn't be closed then.
+    const over = p.preview && (stopped || Date.parse(p.preview.expiresAt) <= nowMs || (await getPageTakedown(who.tenantId, p.id, deps.controlDb))) ? p.preview : null;
     if (!(unfinished ? await clearLivePage(who, p.id, deps, { unfinished: true }) : over && (await clearPreview(who, p.id, over.id, deps)))) continue;
     done.finished += 1;
     for (const x of [p.preview?.liveId, p.preview && previewName(p.preview.id), unfinished ? p.live?.liveId : null]) if (x) gone.add(x);
@@ -207,4 +210,9 @@ export async function keepAddress(who: Who, nowMs: number, deps: LiveDeps = {}):
     done.cleared += 1;
   }
   return done;
+}
+
+/** Whether anything of a brand's is public at its own address or in a preview, by its records. */
+export async function hasLivePages(who: Who, deps: LiveDeps = {}): Promise<boolean> {
+  return (await forTenant(contextOf(who), deps.db).builtPages.findFields(["live", "preview", "behind"], {})).some(hasPublic);
 }

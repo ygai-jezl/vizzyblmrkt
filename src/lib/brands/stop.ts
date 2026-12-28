@@ -1,7 +1,7 @@
 import { accountsOfBrand, signOutAccounts } from "@/lib/auth/brandAccounts";
 import { isMainBrand, mainBrandId } from "@/lib/platform/mainBrand";
-import { getTenantById, isStoppedBrand, setBrandStopped } from "@/lib/tenant";
-import type { TenantContext } from "@/lib/tenant";
+import { getTenantById, hasLivePages, isStoppedBrand, keepAddress, livePageStoreOf, setBrandStopped } from "@/lib/tenant";
+import type { LivePageStores, TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import { holdBackOverdue, whatIsOverdue, type HeldBack } from "./startAgain";
 
@@ -12,6 +12,7 @@ import { holdBackOverdue, whatIsOverdue, type HeldBack } from "./startAgain";
  * nothing overdue sent and its journeys paused.
  *
  * Stop closes the brand first, then signs its people out, so nobody can sign back in between the two.
+ * The pages at its own address here leave it in the meantime, and Start again puts them back.
  * The main brand can't be stopped: the copy's own admins are in it, and so is whoever would start it
  * again. When the copy hasn't said which brand that is, no brand can be stopped.
  */
@@ -42,11 +43,32 @@ export async function checkStop(tenantId: string): Promise<StopCheck> {
  */
 export const SETTLE_MS = 2_000;
 
+/**
+ * What became of the pages the brand published at its own address here (SITES_HOSTING_ENABLED): there
+ * are none, they followed, or this couldn't do it and the app's daily pass will (sites/built/daily.ts).
+ */
+export type PagesFollow = "none" | "done" | "later";
+
+/** Bring the pages at a brand's own address in step with whether it is open. Never throws, and safe to ask again. */
+export async function followPages(brand: Pick<Tenant, "id" | "region">, stores: LivePageStores = {}): Promise<PagesFollow> {
+  const who = { tenantId: brand.id, region: brand.region };
+  try {
+    if (!(await hasLivePages(who, stores))) return "none";
+    if (!livePageStoreOf(stores).ready()) return "later";
+    await keepAddress(who, Date.now(), stores);
+    return "done";
+  } catch (err) {
+    console.error(JSON.stringify({ severity: "ERROR", message: "[brands] a brand's own address didn't follow", tenantId: brand.id, error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
+    return "later";
+  }
+}
+
 export interface Stopped {
   ok: true;
   brand: Tenant;
-  /** False when it was stopped already: only the signing out ran again. */
+  /** False when it was stopped already: only its pages and the signing out ran again. */
   changed: boolean;
+  pages: PagesFollow;
   signedOut: number;
   /** People still signed in because Firebase refused, or null when they couldn't even be listed. */
   left: number | null;
@@ -60,12 +82,14 @@ export interface Stopped {
  */
 export async function stopBrand(
   tenantId: string,
-  opts: { actor: string; sleep?: (ms: number) => Promise<unknown> },
+  opts: { actor: string; sleep?: (ms: number) => Promise<unknown> } & LivePageStores,
 ): Promise<Stopped | { ok: false; why: StopRefusal }> {
   const check = await checkStop(tenantId);
   if (!check.ok) return check;
   const closed = await setBrandStopped(tenantId, { stopped: true, actor: opts.actor });
   if (closed === "missing") return { ok: false, why: "no_brand" };
+  // Beside the wait and the signing out, so slow storage holds up neither.
+  const pages = followPages(check.brand, opts);
   const done = { ok: true as const, brand: check.brand, changed: closed === "changed" };
   await (opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(SETTLE_MS);
   let people: string[];
@@ -73,36 +97,43 @@ export async function stopBrand(
     people = await accountsOfBrand(tenantId);
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
-    return { ...done, signedOut: 0, left: null, code: typeof code === "string" ? code : "unknown" };
+    return { ...done, pages: await pages, signedOut: 0, left: null, code: typeof code === "string" ? code : "unknown" };
   }
   const out = await signOutAccounts(people);
-  return { ...done, signedOut: out.signedOut, left: out.failed, ...(out.code ? { code: out.code } : {}) };
+  return { ...done, pages: await pages, signedOut: out.signedOut, left: out.failed, ...(out.code ? { code: out.code } : {}) };
 }
 
 /** The brand's own data, for work no person's session asks for. */
 const contextOf = (brand: Tenant): TenantContext => ({ tenantId: brand.id, region: brand.region, source: "system" });
 
-export type StartCheck = { ok: false; why: "no_brand" | "open" } | { ok: true; brand: Tenant; held: HeldBack };
+/** Why a brand can't be started again. */
+export type StartRefusal = "no_brand" | "open";
+export type StartCheck = { ok: false; why: StartRefusal } | { ok: true; brand: Tenant; held: HeldBack };
+export type Started = { ok: false; why: StartRefusal } | { ok: true; brand: Tenant; held: HeldBack; pages: PagesFollow };
+
+async function stoppedBrand(tenantId: string): Promise<{ ok: false; why: StartRefusal } | { ok: true; brand: Tenant }> {
+  const brand = await getTenantById(tenantId);
+  if (!brand) return { ok: false, why: "no_brand" };
+  return isStoppedBrand(brand) ? { ok: true, brand } : { ok: false, why: "open" };
+}
 
 /** Whether a brand can be started again, and what that would hold back. Reads only. */
 export async function checkStart(tenantId: string): Promise<StartCheck> {
-  const brand = await getTenantById(tenantId);
-  if (!brand) return { ok: false, why: "no_brand" };
-  if (!isStoppedBrand(brand)) return { ok: false, why: "open" };
-  return { ok: true, brand, held: await whatIsOverdue(contextOf(brand)) };
+  const check = await stoppedBrand(tenantId);
+  return check.ok ? { ...check, held: await whatIsOverdue(contextOf(check.brand)) } : check;
 }
 
 /**
  * Start a stopped brand again. What came due while it was stopped is held back first
- * (src/lib/brands/startAgain.ts), then it opens and its people sign in as before. When holding back
- * fails this throws with the brand still stopped, and asking again carries on from there.
+ * (src/lib/brands/startAgain.ts), then it opens, its pages come back and its people sign in as before.
+ * When holding back fails this throws with the brand still stopped, and asking again carries on from
+ * there.
  */
-export async function startBrand(tenantId: string, opts: { actor: string }): Promise<StartCheck> {
-  const brand = await getTenantById(tenantId);
-  if (!brand) return { ok: false, why: "no_brand" };
-  if (!isStoppedBrand(brand)) return { ok: false, why: "open" };
-  const held = await holdBackOverdue(contextOf(brand));
+export async function startBrand(tenantId: string, opts: { actor: string } & LivePageStores): Promise<Started> {
+  const check = await stoppedBrand(tenantId);
+  if (!check.ok) return check;
+  const held = await holdBackOverdue(contextOf(check.brand));
   const opened = await setBrandStopped(tenantId, { stopped: false, actor: opts.actor });
   if (opened === "missing") return { ok: false, why: "no_brand" };
-  return { ok: true, brand, held };
+  return { ...check, held, pages: await followPages(check.brand, opts) };
 }

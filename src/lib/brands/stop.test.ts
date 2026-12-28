@@ -3,6 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { seedBrand } from "@/lib/tenant/testing/brand";
 import { OrganisationChangeSchema } from "@/lib/types/organisation";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { FERN, LUMEN, World } from "@/lib/sites/built/testing/world";
 
 // Stop and Start again (Work task 81). Made up brands: ten_main is the copy's own, ten_tidewell is a
 // repair shop's, ten_harbour somebody else's.
@@ -37,10 +38,11 @@ vi.mock("@/lib/auth/adminAuth", () => ({
   }),
 }));
 
-const { checkStop, SETTLE_MS, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("./stop");
+const { checkStop, followPages, SETTLE_MS, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("./stop");
 const { updateTenantConfig } = await import("@/lib/tenant");
 
 const BY = { actor: "script:sam" };
+const FERN_BRAND = { id: "ten_fernhill", region: "eu" } as const;
 let db: FakeFirestore;
 let waits: number[];
 const sleep = async (ms: number) => void waits.push(ms);
@@ -176,6 +178,70 @@ describe("Start again", () => {
     expect(brand()).toMatchObject({ tenantName: "Tidewell", status: "suspended", stoppedAt: "2026-12-28T10:00:00.000Z" });
     await updateTenantConfig("ten_harbour", { ...({ status: "suspended" } as object) });
     expect(brand("ten_harbour").status).toBe("active");
+  });
+});
+
+describe("the pages at a brand's own address", () => {
+  let w: World;
+  const stopFern = () => stopBrand("ten_fernhill", { ...BY, sleep, livePages: w.livePages });
+  const startFern = () => startBrand("ten_fernhill", { ...BY, livePages: w.livePages });
+  const page = () => w.livePages.text("fernhill", "spring");
+  beforeEach(async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    w = new World();
+    store.db = w.db;
+    db = w.db;
+    auth.users = [{ uid: "u_nina", customClaims: { tenant_id: "ten_fernhill" } }];
+    await w.live(FERN, "spring", "Spring");
+    await w.live(LUMEN, "ride", "Rides");
+  });
+
+  it("close with it, and are back when it starts again", async () => {
+    await expect(stopFern()).resolves.toMatchObject({ ok: true, changed: true, pages: "done", signedOut: 1, left: 0 });
+    expect(page()).toBeNull();
+    expect(w.livePages.text("lumen", "ride")).toContain("Rides");
+    await expect(startFern()).resolves.toMatchObject({ ok: true, pages: "done" });
+    expect(page()).toContain("Spring");
+  });
+
+  it("hold nothing else up when storage isn't set here or fails, and asking again closes them", async () => {
+    w.livePages.isReady = false;
+    await expect(stopFern()).resolves.toMatchObject({ ok: true, pages: "later", signedOut: 1, left: 0 });
+    expect(brand("ten_fernhill").status).toBe("suspended");
+    w.livePages.isReady = true;
+    w.livePages.failing.add("writeHost");
+    await expect(stopFern()).resolves.toMatchObject({ ok: true, changed: false, pages: "later", signedOut: 1 });
+    // Told of it even when nobody could be signed out.
+    auth.listFails = "auth/internal-error";
+    await expect(stopFern()).resolves.toMatchObject({ ok: true, pages: "later", left: null });
+    expect(page()).toContain("Spring");
+    w.livePages.failing.clear();
+    await expect(stopFern()).resolves.toMatchObject({ ok: true, changed: false, pages: "done" });
+    expect(page()).toBeNull();
+    w.livePages.failing.add("writeHost");
+    await expect(startFern()).resolves.toMatchObject({ ok: true, pages: "later" });
+    expect(brand("ten_fernhill").status).toBe("active");
+    w.livePages.failing.clear();
+    await expect(followPages(FERN_BRAND, { livePages: w.livePages })).resolves.toBe("done");
+    expect(page()).toContain("Spring");
+  });
+
+  it("never keep anyone signed in while storage is slow", async () => {
+    let answer = () => {};
+    w.livePages.listFiles = () => new Promise((done) => (answer = () => done([])));
+    const stopping = stopFern();
+    await vi.waitFor(() => expect(auth.ended).toEqual(["u_nina"]));
+    expect(page()).toContain("Spring");
+    answer();
+    await expect(stopping).resolves.toMatchObject({ pages: "done", signedOut: 1 });
+    expect(page()).toBeNull();
+  });
+
+  it("are no matter for a brand that never published any, on a copy with nowhere to publish to", async () => {
+    w.livePages.isReady = false;
+    w.db.cols.get("built_pages")!.clear();
+    await expect(stopFern()).resolves.toMatchObject({ ok: true, pages: "none" });
+    await expect(startFern()).resolves.toMatchObject({ ok: true, pages: "none" });
   });
 });
 

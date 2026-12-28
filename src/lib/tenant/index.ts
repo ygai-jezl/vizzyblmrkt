@@ -431,7 +431,7 @@ export { builtPageStoreOf, newBuiltDraftId } from "./builtPageStore";
 export type { BuiltPageOwner, BuiltPageStore, BuiltPageStores } from "./builtPageStore";
 export { livePageStoreOf, newLiveId, newPreviewId, randomName } from "./livePageStore";
 export type { LiveFile, LiveHost, LivePageStore, LivePageStores } from "./livePageStore";
-export { clearLivePage, clearPreview, clearPreviewsOf, keepAddress, previewName, previewsOf, rebuildAddress } from "./liveAddresses";
+export { clearLivePage, clearPreview, clearPreviewsOf, hasLivePages, keepAddress, previewName, previewsOf, rebuildAddress } from "./liveAddresses";
 export type { AddressUpkeep, LiveDeps } from "./liveAddresses";
 // Coding sessions' transcript parts (K's Work slice): Cloud Storage in a deployment, a folder in npm run local.
 export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";

@@ -8,7 +8,8 @@
  * meanwhile is marked not sent, and its journeys come back paused for someone in it to turn on.
  *
  * It takes hold at once for anyone signing in. A page or an app that is open can go on for about 30
- * seconds, a job that is running for about 2 minutes, and a Vizzy chat for about 15.
+ * seconds, its pages at its own address here for a minute, a job that is running for about 2 minutes,
+ * and a Vizzy chat for about 15.
  *
  * DRY RUN by default: it shows the brand and what would happen. Pass --apply --by <label> to do it.
  * If some people couldn't be signed out, or starting again failed part way, it says so: run it again,
@@ -19,6 +20,8 @@
  *   GOOGLE_CLOUD_PROJECT=<your-project> ADMIN_BOOTSTRAP_TENANT_ID=<main brand> npx tsx scripts/stop-brand.ts --tenant <tenantId> --apply --by <label>
  *   GOOGLE_CLOUD_PROJECT=<your-project> npx tsx scripts/stop-brand.ts --tenant <tenantId> --start --apply --by <label>
  * Optional:  --local (the emulators only)
+ *            SITES_LIVE_BUCKET, as the copy has it, for a brand with pages at its own address: without
+ *            it the app takes them off, or puts them back, within a day
  *
  * Auth = Application Default Credentials (`gcloud auth application-default login`, then
  * `gcloud auth application-default set-quota-project <your-project>`, which Firebase Auth asks for).
@@ -39,8 +42,8 @@ async function main() {
   if (!tenantId) refuse(TOOL, "Pass --tenant <tenantId>.");
   const where = settleEnvironment(TOOL, args.has("local"));
   // Imported after the environment is settled, so the library reads it.
-  const { getTenantById, isStoppedBrand, scriptActor } = await import("@/lib/tenant");
-  const { checkStart, checkStop, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("@/lib/brands/stop");
+  const { getTenantById, hasLivePages, isStoppedBrand, livePageStoreOf, scriptActor } = await import("@/lib/tenant");
+  const { checkStart, checkStop, followPages, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("@/lib/brands/stop");
   const { heldBackWords } = await import("@/lib/brands/startAgain");
   const { accountsOfBrand } = await import("@/lib/auth/brandAccounts");
 
@@ -57,12 +60,25 @@ async function main() {
   if (!brand) refuse(TOOL, `No brand "${tenantId}" in ${where.project}.`);
   say(`Brand ${tenantId} "${brand.tenantName}" is ${isStoppedBrand(brand) ? `stopped${brand.stoppedAt ? `, since ${brand.stoppedAt}` : ""}` : "open"}.`);
 
+  // The pages at its own address are kept in the copy's own bucket, which this needs to be told of.
+  const reachable = livePageStoreOf().ready();
+  const pagesNow = (change: string) => (reachable ? `The pages at its own address here ${change} too.` : `It has pages at its own address here, and SITES_LIVE_BUCKET isn't set, so this can't reach them. Set it as the copy has it, or it takes the app up to a day.`);
+  const pagesLater = (still: string, change: string) => `The pages at its own address ${still}. Run this again${reachable ? "" : " with SITES_LIVE_BUCKET set as the copy has it"}. Otherwise the app ${change} within a day, as long as page hosting is on there.`;
+  const pagesBack = "The pages at its own address are back.";
+  const notBack = pagesLater("aren't back yet", "puts them back");
+
   if (start) {
-    if (!isStoppedBrand(brand)) return say("There is nothing to start again.");
+    if (!isStoppedBrand(brand)) {
+      // Started already, and its pages may not have followed then.
+      const pages = apply ? await followPages(brand) : "none";
+      if (pages === "later") refuse(TOOL, notBack);
+      return say(pages === "done" ? pagesBack : "There is nothing to start again.");
+    }
     if (!apply) {
       const look = await checkStart(tenantId);
       if (look.ok) heldBackWords(look.held).forEach(say);
       say("Starting it again opens it to its people, its pages and its jobs.");
+      if (await hasLivePages({ tenantId, region: brand.region })) say(pagesNow("come back"));
       return say("Dry run: nothing was changed. Run again with --apply --by <label> to start it.");
     }
     const started = await startBrand(tenantId, { actor }).catch((err: unknown) =>
@@ -70,7 +86,9 @@ async function main() {
     );
     if (!started.ok) return say("Somebody else started it just now.");
     heldBackWords(started.held).forEach(say);
-    return say("Started again. Its people can sign in now.");
+    say("Started again. Its people can sign in now.");
+    if (started.pages === "later") refuse(TOOL, notBack);
+    return started.pages === "done" ? say(pagesBack) : undefined;
   }
 
   const check = await checkStop(tenantId);
@@ -79,15 +97,22 @@ async function main() {
     const people = (await accountsOfBrand(tenantId)).length;
     say(`Stopping it signs out ${count(people, "person", "people")} whose own brand it is, closes its pages, forms and app keys, and stops its emails, posts, journeys and AI. Its work is kept.`);
     if (brand.allowedOrigins.length) say(`Its pages and forms on ${brand.allowedOrigins.join(", ")} close too.`);
+    if (await hasLivePages({ tenantId, region: brand.region })) say(pagesNow("close"));
     say("When it is started again, nothing goes out late: whatever came due meanwhile is marked not sent, and its journeys come back paused.");
     return say("Dry run: nothing was changed. Run again with --apply --by <label> to stop it.");
   }
   const done = await stopBrand(tenantId, { actor });
   if (!done.ok) refuse(TOOL, STOP_REFUSAL_WORDS[done.why]);
   say(done.changed ? "Stopped. A job that is running can go on for about 2 minutes." : "It was stopped already.");
-  if (done.left === 0) return say(`${count(done.signedOut, "person", "people")} signed out.`);
-  const left = done.left === null ? "Its people couldn't be listed, so nobody was signed out" : `${count(done.left, "person", "people")} couldn't be signed out`;
-  refuse(TOOL, `${left} (${done.code}). A page they have open could go on for up to 5 days. The brand is stopped: run this again to sign them out.`);
+  if (done.pages === "done") say("The pages at its own address are closed. One that is open can show for a minute.");
+  if (done.left === 0) say(`${count(done.signedOut, "person", "people")} signed out.`);
+  const undone: string[] = [];
+  if (done.pages === "later") undone.push(pagesLater("can still be seen", "closes them"));
+  if (done.left !== 0) {
+    const left = done.left === null ? "Its people couldn't be listed, so nobody was signed out" : `${count(done.left, "person", "people")} couldn't be signed out`;
+    undone.push(`${left} (${done.code}). A page they have open could go on for up to 5 days. The brand is stopped: run this again to sign them out.`);
+  }
+  if (undone.length) refuse(TOOL, undone.join(" "));
 }
 
 export const ran = main().catch((err) => {

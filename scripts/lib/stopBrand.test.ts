@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { seedBrand } from "@/lib/tenant/testing/brand";
+import { FakeLivePageStore } from "@/lib/tenant/testing/fakeLivePageStore";
 
 // scripts/stop-brand.ts, as an operator runs it, on made up brands. Nothing reaches a project: the
 // database and Firebase Auth are the test's own.
@@ -9,6 +10,12 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
   getDb: () => store.db,
 }));
+/** Where the copy's published pages are, once a test says this machine can reach it. */
+const pages = vi.hoisted(() => ({ store: null as unknown }));
+vi.mock("@/lib/tenant/livePageStore", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/tenant/livePageStore")>();
+  return { ...real, livePageStoreOf: () => (pages.store as ReturnType<typeof real.livePageStoreOf> | null) ?? real.livePageStoreOf() };
+});
 const auth = vi.hoisted(() => ({ ended: [] as string[], fails: false }));
 vi.mock("@/lib/auth/adminAuth", () => ({
   adminAuth: () => ({
@@ -63,6 +70,8 @@ beforeEach(() => {
   store.db = db;
   auth.ended = [];
   auth.fails = false;
+  pages.store = null;
+  vi.stubEnv("SITES_LIVE_BUCKET", "");
   seedBrand(db, "ten_main");
   seedBrand(db, "ten_tidewell", { tenantName: "Tidewell Bike Repairs", allowedOrigins: ["https://tidewell.test"] });
 });
@@ -92,6 +101,8 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     const stop = await run(...TENANT, ...APPLY);
     expect(stop).toMatchObject({ failed: false, said: expect.stringContaining("Stopped.") });
     expect(stop.said).toContain("1 person signed out.");
+    // It never published a page here, so nothing is said of any.
+    expect(stop.said).not.toContain("own address");
     expect(auth.ended).toEqual(["u_sam"]);
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
     const look = await run(...TENANT, "--start");
@@ -135,6 +146,61 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     expect(second.failed).toBe(false);
     expect(second.said).toContain("It was stopped already.");
     expect(second.said).toContain("1 person signed out.");
+  });
+
+  describe("with pages at the brand's own address", () => {
+    const LIVE = `lp_${"a".repeat(36)}`;
+    const live = new FakeLivePageStore();
+    const up = () => Object.keys(live.hosts.get("tidewell")!.host.pages);
+    beforeEach(() => {
+      Object.assign(db.raw("tenants", "ten_tidewell")!, { siteAddress: { name: "tidewell", old: [], since: "2026-06-01T10:00:00.000Z" } });
+      db.seed("built_pages", "repairs", { tenantId: "ten_tidewell", campaignId: "repairs", live: { liveId: LIVE, number: 1 }, isLive: true });
+      live.hosts.set("tidewell", { host: { v: 1, tenant: "ten_tidewell", pages: { repairs: { live: LIVE } } }, generation: 1 });
+    });
+
+    it("closes them, brings them back, and says so before and after", async () => {
+      pages.store = live;
+      expect((await run(...TENANT)).said).toContain("The pages at its own address here close too.");
+      expect(up()).toEqual(["repairs"]);
+      const stop = await run(...TENANT, ...APPLY);
+      expect(stop).toMatchObject({ failed: false, said: expect.stringContaining("The pages at its own address are closed. One that is open can show for a minute.") });
+      expect(up()).toEqual([]);
+      expect((await run(...TENANT, "--start")).said).toContain("The pages at its own address here come back too.");
+      expect(await run(...TENANT, "--start", ...APPLY)).toMatchObject({ failed: false, said: expect.stringContaining("The pages at its own address are back.") });
+      expect(up()).toEqual(["repairs"]);
+    });
+
+    it("says how to reach them when this machine can't, and running it again does it", async () => {
+      expect((await run(...TENANT)).said).toContain("SITES_LIVE_BUCKET isn't set, so this can't reach them. Set it as the copy has it, or it takes the app up to a day.");
+      const stop = await run(...TENANT, ...APPLY);
+      expect(stop.failed).toBe(true);
+      expect(stop.said).toContain("1 person signed out.");
+      expect(stop.said).not.toContain("are closed");
+      expect(stop.said).toContain("The pages at its own address can still be seen. Run this again with SITES_LIVE_BUCKET set as the copy has it. Otherwise the app closes them within a day, as long as page hosting is on there.");
+      expect(up()).toEqual(["repairs"]);
+      pages.store = live;
+      expect(await run(...TENANT, ...APPLY)).toMatchObject({ failed: false, said: expect.stringContaining("are closed") });
+      expect(up()).toEqual([]);
+      pages.store = null;
+      const start = await run(...TENANT, "--start", ...APPLY);
+      expect(start).toMatchObject({ failed: true, said: expect.stringContaining("Started again.") });
+      expect(start.said).toContain("The pages at its own address aren't back yet. Run this again with SITES_LIVE_BUCKET set as the copy has it.");
+      expect((await run(...TENANT, "--start")).said).toContain("There is nothing to start again.");
+      expect(up()).toEqual([]);
+      expect(await run(...TENANT, "--start", ...APPLY)).toMatchObject({ failed: true, said: expect.stringContaining("aren't back yet") });
+      pages.store = live;
+      expect(await run(...TENANT, "--start", ...APPLY)).toMatchObject({ failed: false, said: expect.stringContaining("are back.") });
+      expect(up()).toEqual(["repairs"]);
+    });
+
+    it("doesn't blame the setting when storage only failed", async () => {
+      pages.store = live;
+      live.failing.add("writeHost");
+      const stop = await run(...TENANT, ...APPLY);
+      live.failing.clear();
+      expect(stop.failed).toBe(true);
+      expect(stop.said).toContain("can still be seen. Run this again. Otherwise the app closes them within a day");
+    });
   });
 
   it("refuses the main brand, a copy that hasn't said which that is, no label, and a brand that isn't there", async () => {

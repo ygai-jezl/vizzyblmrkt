@@ -23,6 +23,8 @@ export type DeleteStep =
   | "sign_ins"
   /** Its search index. */
   | "search"
+  /** Its published pages and open previews, where the pages server reads them. */
+  | "live_pages"
   /** The zips of pages built in an editor, in their own bucket. */
   | "built_pages"
   /** Form views, in BigQuery. */
@@ -93,6 +95,8 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "control:page_reports": ROWS,
   "control:page_takedowns": ROWS,
   "gcs:built page drafts": { goes: "built_pages" },
+  "gcs:live pages": { goes: "live_pages" },
+  "control:site_addresses": { stays: "The names its own address had stay taken, so an old link never opens another brand's page. Each holds the brand's id and no one's details." },
   "bigquery:widget_views": { goes: "views" },
 
   // The people it knows

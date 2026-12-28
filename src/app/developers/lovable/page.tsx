@@ -12,7 +12,7 @@ import {
   lovableSharedCode,
   lovableSignInCode,
 } from "@/lib/connect/lovableCode";
-import { LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
+import { LOVABLE_FILES, LOVABLE_MOVED_TITLE, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
@@ -57,6 +57,10 @@ export default function LovableDocs() {
           A product in YouGrow, with its <strong>key id</strong> (<C>ygk_…</C>, public) and <strong>secret</strong> (private: it goes only in Lovable&apos;s Secrets).
         </li>
         <li>An app that asks people to sign in. With no sign in, there are no users to send.</li>
+        <li>
+          If the app or its people came to Lovable from another tool, read{" "}
+          <Link href="#moved">{LOVABLE_MOVED_TITLE}</Link>, below, before you send anyone.
+        </li>
       </UL>
 
       <H2 id="kinds">Newer and older apps</H2>
@@ -97,18 +101,6 @@ export default function LovableDocs() {
         If the app checks who is signed in another way, as one with Lovable&apos;s new user accounts may, keep the shared file and use
         the check the app&apos;s other server code uses. If the server can&apos;t tell who is signed in, or when they really signed
         up, stop there and send no one: today&apos;s date in its place would welcome people who joined long ago.
-      </P>
-      <P>
-        If the app&apos;s people were moved to Lovable from another tool, <C>created_at</C> is the day they moved, not the day they
-        joined. Send the date from their old records in its place, and leave <C>signedUpAt</C> out for any of them who has none. Someone
-        who signs up after the move keeps <C>created_at</C>.
-      </P>
-      <P>
-        If YouGrow knew the app before that move, keep the same product: its key goes in this app, in place of any YouGrow code that
-        came with it. YouGrow knows each of those people by their old user id. Use that as their <C>id</C> in every call on this page, or
-        each of them would be in YouGrow twice. Lovable&apos;s own import links each new account to the old id. If you can&apos;t tell
-        whose old id is whose, stop there and send no one. Once this app is live, turn the old one off, or take YouGrow out of it: until
-        then it can bring back someone this one erased.
       </P>
 
       <H2 id="signups">New sign ups</H2>
@@ -178,6 +170,44 @@ export default function LovableDocs() {
         an app with many thousands of people runs out of time, the rest arrive the next time they open the app. If the server can&apos;t
         list the app&apos;s people, leave this out: everyone arrives that way.
       </P>
+
+      <H2 id="moved">{LOVABLE_MOVED_TITLE}</H2>
+      <P>
+        Only for an app that came to Lovable from another tool, or whose people did. Each of them gets a new account here, so{" "}
+        <C>created_at</C> is the day they moved, not the day they joined. Before you send anyone, send the date from their old records as{" "}
+        <C>signedUpAt</C>, and leave it out for any of them who has none, so no one gets a late welcome. Someone who signs up after the
+        move keeps <C>created_at</C>.
+      </P>
+      <P>If YouGrow knew the app before the move, make these changes too:</P>
+      <UL>
+        <li>
+          <strong>The same product.</strong> The prompt must come from the product YouGrow already has, with the key id the old app uses.
+          If the app was connected again as a new product, stop there: its owner chooses Lovable on the old product&apos;s{" "}
+          <strong>Settings</strong> tab and copies that one&apos;s prompt.
+        </li>
+        <li>
+          <strong>The same secret.</strong> A product has one secret. Give this app the one the old app uses, or make a new one and put it
+          in both: the old secret stops working after 24 hours.
+        </li>
+        <li>
+          <strong>Their old user ids.</strong> YouGrow knows each person who moved by their old user id. Use it as their <C>id</C> in every
+          call on this page, whether it sends one person, sends everyone or removes someone, or each of them would be in YouGrow twice.
+          Lovable&apos;s own import links each new account to the old id. If you can&apos;t tell whose old id is whose, stop there and send
+          no one. Someone who signs up after the move has only the new id, so use that.
+        </li>
+        <li>
+          <strong>The old YouGrow code.</strong> Take out any that came with the app: this replaces it. First tell the app&apos;s owner what
+          it sent that this doesn&apos;t, such as an event a journey starts from, and add that here if they still use it.
+        </li>
+        <li>
+          <strong>Check with someone who moved.</strong> Once they&apos;ve signed in, <strong>Users → Look up</strong> finds them by their
+          old user id, with the day they really signed up, and finds no one by the new id.
+        </li>
+        <li>
+          <strong>Turn the old app off</strong> once this one is live, or take YouGrow out of it. Until then it can bring back someone this
+          one erased.
+        </li>
+      </UL>
 
       <H2 id="check">Check it works</H2>
       <OL>

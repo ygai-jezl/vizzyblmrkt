@@ -4,7 +4,14 @@ import { buildProductOnboardingDraft } from "@/lib/lifecycle/templates/productOn
 import type { ConnectionCatalog } from "@/lib/types/productConnection";
 import type { BuilderPromptInput } from "./builders/types";
 import { lovableNewerCode, lovableOlderCode, lovableSharedCode, lovableSignInCode } from "./lovableCode";
-import { LOVABLE_EVERYONE_EDGE_FUNCTION, LOVABLE_EVERYONE_FUNCTION, LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "./lovableNames";
+import {
+  LOVABLE_EVERYONE_EDGE_FUNCTION,
+  LOVABLE_EVERYONE_FUNCTION,
+  LOVABLE_FILES,
+  LOVABLE_MOVED_TITLE,
+  LOVABLE_NEWER_PACKAGE,
+  LOVABLE_SECRET,
+} from "./lovableNames";
 import { buildLovablePrompt } from "./lovablePrompt";
 import { LOVABLE_WORDS } from "./lovableWords";
 
@@ -70,32 +77,28 @@ describe("the Lovable prompt", () => {
     expect(p).toContain("If this app has no such event, as with Lovable's new user accounts, call `send()` once");
   });
 
-  it("asks for the date people really joined when they were moved to Lovable, and for the same call in a mobile app", () => {
+  it("asks before anything else whether the app was moved here, and leaves the rules for that to the guide", () => {
     const p = buildLovablePrompt(input);
-    const step = (from: string, to: string) => p.slice(p.indexOf(`. ${from}`), p.indexOf(`. ${to}`));
-    // Moved accounts are made the day they move: that date would welcome people who joined long ago.
-    expect(step("The function", "New sign ups")).toContain("`created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for any of them who has none");
-    // Without its own line, a careful reader could leave the date out for everyone, and no one new would be welcomed.
-    expect(step("The function", "New sign ups")).toContain("Someone who signs up after the move keeps `created_at`.");
-    // A mobile app is a project of its own beside the website: it can't call the website's server function.
-    expect(step("New sign ups", "Consent")).toContain("If this project has a mobile app too, its screens never run this component. Give the website an API route that checks who is signed in on the server");
+    const first = p.slice(p.indexOf("#### 1."), p.indexOf("#### 2."));
+    // Asked of the app's owner, since moved accounts look like any other. "Will be": people can be brought in after the code is.
+    expect(first).toContain("**Ask me** whether this app or its people were moved to Lovable from another tool, or will be, and whether YouGrow knew the app before the move.");
+    expect(first).toContain(`make the changes under "${LOVABLE_MOVED_TITLE}" in the guide before you send anyone`);
+    expect(first).toContain("I've told you whether it was moved");
+    // Rare, and long to say: every other app reads one question and nothing more.
+    expect(p.slice(p.indexOf("#### 2.")).match(/old user id|old records|old app/g)).toBeNull();
   });
 
-  it("keeps an app YouGrow knew before a move to its own product and its people's old ids, and checks one of them", () => {
+  it("stops at a moved app when this YouGrow publishes no guide", () => {
+    const p = buildLovablePrompt({ ...input, docs: false });
+    expect(p).toContain("stop there, and tell me to ask whoever runs this copy of YouGrow for its guide to Lovable apps.");
+    expect(p).not.toContain(LOVABLE_MOVED_TITLE);
+  });
+
+  it("asks for a call of its own from a mobile app, which never runs the website's component", () => {
     const p = buildLovablePrompt(input);
-    const step = (from: string, to?: string) => p.slice(p.indexOf(`. ${from}`), to ? p.indexOf(`. ${to}`) : undefined);
-    const fn = step("The function", "New sign ups");
-    // One line each, so none is read past. A new product would hold everyone a second time, with no error anywhere.
-    for (const line of [
-      "If they were, **ask me** whether YouGrow knew this app before the move. If it did:",
-      "- This prompt must come from that same product in YouGrow. If I connected the app again as a new one, stop:",
-      "- YouGrow knows each of those people by their old user id. Use that as their `id` in every call",
-      "- Take out any YouGrow code that came with the app",
-    ]) expect(fn.split("\n").some((l) => l.startsWith(line)), line).toBe(true);
-    expect(fn).toContain("If you can't tell whose old id is whose, stop and tell me.");
-    // Every answer looks right with the wrong id too, so the check looks for the person.
-    expect(step("New sign ups", "Consent")).toContain("Look up finds them by their old user id, and no one by the new one.");
-    expect(step("Hand off")).toContain("tell me to turn the old app off once this one is live, or take YouGrow out of it");
+    // A mobile app is a project of its own beside the website: it can't call the website's server function.
+    const signUps = p.slice(p.indexOf(". New sign ups"), p.indexOf(". Consent"));
+    expect(signUps).toContain("If this project has a mobile app too, its screens never run this component. Give the website an API route that checks who is signed in on the server");
   });
 
   it("checks the function with an account that is sent, never the made up person of a draft", () => {

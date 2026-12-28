@@ -10,7 +10,7 @@ import {
   lovableSharedCode,
   lovableSignInCode,
 } from "@/lib/connect/lovableCode";
-import { LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
+import { LOVABLE_FILES, LOVABLE_MOVED_TITLE, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
@@ -82,14 +82,38 @@ describe("Apps built with Lovable", () => {
     expect(md).not.toMatch(/ygs_/);
   });
 
-  it("covers people moved from another tool, a mobile app, and taking the code out before the key is revoked", () => {
+  /** One section, from its heading to the next. */
+  const section = (title: string) => {
     const md = guide();
-    const section = (title: string) => md.slice(md.indexOf(`\n## ${title}\n`)).split("\n## ")[1]!;
-    expect(section("The function")).toMatch(/moved to Lovable from another tool, `created_at` is the day they moved/);
-    expect(section("The function")).toMatch(/Someone who signs up after the move keeps `created_at`/);
-    expect(section("The function")).toMatch(/If YouGrow knew the app before that move, keep the same product/);
-    expect(section("The function")).toMatch(/knows each of those people by their old user id\. Use that as their `id` in every call on this page/);
-    expect(section("The function")).toMatch(/Once this app is live, turn the old one off, or take YouGrow out of it/);
+    return md.slice(md.indexOf(`\n## ${title}\n`)).split("\n## ")[1]!;
+  };
+
+  it("holds everything about an app moved here in one section, which the prompt and the start of the page name", () => {
+    const prompt = buildLovablePrompt({ productName: "Fernhill Plant Care", keyId: "ygk_...", origin: docsOrigin(), docs: true, steps: [], facts: [] });
+    expect(prompt).toContain(`"${LOVABLE_MOVED_TITLE}" in the guide`);
+    expect(section("Before you start")).toMatch(new RegExp(`came to Lovable from another tool, read ${LOVABLE_MOVED_TITLE}, below, before you send anyone`));
+    const moved = section(LOVABLE_MOVED_TITLE);
+    // Moved accounts are made the day they move: that date would welcome people who joined long ago. Without its own
+    // line, a careful reader could leave the date out for everyone, and no one new would be welcomed.
+    expect(moved).toMatch(/`created_at` is the day they moved, not the day they joined.*send the date from their old records as `signedUpAt`, and leave it out for any of them who has none/);
+    expect(moved).toMatch(/Someone who signs up after the move keeps `created_at`/);
+    // One line each, so none is read past. A new product or a new id would hold everyone a second time, with no error anywhere.
+    const items = moved.split("\n").filter((l) => l.startsWith("- "));
+    for (const [i, start] of [
+      "- **The same product.** The prompt must come from the product YouGrow already has",
+      "- **The same secret.** A product has one secret.",
+      "- **Their old user ids.** YouGrow knows each person who moved by their old user id. Use it as their `id` in every call on this page",
+      "- **The old YouGrow code.** Take out any that came with the app",
+      "- **Check with someone who moved.** Once they've signed in, **Users → Look up** finds them by their old user id",
+      "- **Turn the old app off** once this one is live, or take YouGrow out of it.",
+    ].entries()) expect(items[i], start).toContain(start);
+    expect(items).toHaveLength(6);
+    expect(items[2]).toContain("If you can't tell whose old id is whose, stop there and send no one. Someone who signs up after the move has only the new id, so use that.");
+    // The rest of the page is for every app, and says none of it.
+    expect(section("The function")).not.toMatch(/old user id|old records|another tool/);
+  });
+
+  it("covers consent, a mobile app, and taking the code out before the key is revoked", () => {
     expect(section("Consent and opt outs")).toMatch(/Leave `consent` out for anyone who was never asked/);
     expect(section("Consent and opt outs")).toMatch(/If the app never asks, leave both out\. People then get the welcome and nothing after it/);
     expect(section("New sign ups")).toMatch(/mobile app too needs a call of its own there.*an API route that checks who is signed in on the server/);

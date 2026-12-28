@@ -13,6 +13,8 @@ export const LOVABLE_EVERYONE_FUNCTION = "sendEveryoneToYouGrow";
 export const LOVABLE_EVERYONE_EDGE_FUNCTION = "send-everyone-to-yougrow";
 /** How a person or Lovable's AI tells the stacks apart: package.json lists this on a newer app. */
 export const LOVABLE_NEWER_PACKAGE = "@tanstack/react-start";
+/** The guide's section for an app that came from another tool, which the prompt names. */
+export const LOVABLE_MOVED_TITLE = "An app moved to Lovable";
 
 /** Where each file goes, on each stack. */
 export const LOVABLE_FILES = {

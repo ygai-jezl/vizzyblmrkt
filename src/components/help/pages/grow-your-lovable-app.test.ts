@@ -80,7 +80,10 @@ describe("Grow your Lovable app", () => {
     const connect = text.slice(text.indexOf("## Connect your Lovable app"), text.indexOf("**Connect a product**"));
     expect(connect).toMatch(/YouGrow already knew it there\? Don't connect it again\. Start at \[Moved your app to Lovable\?\]/);
     const moved = text.slice(text.indexOf("## Moved your app to Lovable?"), text.indexOf("## When your app sends"));
-    for (const part of ["keep the same product, so its journeys carry on", `choose **Lovable** under **${BUILT_WORDS.setting.label}**`, "it sends their old ones", "stop there", "**Allowed link domains**", "turn the old app off"]) expect(moved, part).toContain(part);
+    for (const part of ["keep the same product, so its journeys carry on", `choose **Lovable** under **${BUILT_WORDS.setting.label}**`, "sends the people you moved by their old user ids", "stop there", "give it the one your old app uses", "put the new one in both apps"]) expect(moved, part).toContain(part);
+    // The links change last: until the Lovable app is live they would lead nowhere.
+    expect(moved.indexOf("turn the old app off")).toBeGreaterThan(-1);
+    expect(moved.indexOf("**Allowed link domains**")).toBeGreaterThan(moved.indexOf("turn the old app off"));
     expect(moved).not.toMatch(/revoke|pause/i);
   });
 

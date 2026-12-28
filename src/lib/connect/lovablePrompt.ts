@@ -1,7 +1,14 @@
 import { API_RULES, catalogLines, HOW_TO_FOLLOW, promptLines } from "./builders/promptParts";
 import type { BuilderPromptInput } from "./builders/types";
 import { lovableNewerCode, lovableOlderCode, lovableSharedCode, lovableSignInCode } from "./lovableCode";
-import { LOVABLE_EVERYONE_EDGE_FUNCTION, LOVABLE_EVERYONE_FUNCTION, LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "./lovableNames";
+import {
+  LOVABLE_EVERYONE_EDGE_FUNCTION,
+  LOVABLE_EVERYONE_FUNCTION,
+  LOVABLE_FILES,
+  LOVABLE_MOVED_TITLE,
+  LOVABLE_NEWER_PACKAGE,
+  LOVABLE_SECRET,
+} from "./lovableNames";
 import { V2_PATHS } from "./v2/contract";
 
 /**
@@ -11,6 +18,8 @@ import { V2_PATHS } from "./v2/contract";
  * The function only ever sends the person signed in on the server, and the prompt tells Lovable's AI to
  * stop when the server can't say who that is, as an app with Lovable's new user accounts may not. The
  * product's own steps and facts come before the people the app already has, so those are sent with them.
+ * An app moved here from another tool is rare and has rules of its own: the prompt only asks, and the
+ * guide's "An app moved to Lovable" holds them.
  *
  * Server side only, and no secrets: only the secret's name and the public key id. The checks are ones
  * the person can see in YouGrow (Events, Users → Look up).
@@ -39,8 +48,13 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
     [
       `Look in \`package.json\`. If it lists \`${LOVABLE_NEWER_PACKAGE}\`, this is a **newer app** and its server code runs inside the app. If it doesn't, this is an **older app** and its server code runs as edge functions.`,
       "If this app has no sign in, stop and tell me: there is no one to send yet.",
+      `**Ask me** whether this app or its people were moved to Lovable from another tool, or will be, and whether YouGrow knew the app before the move. If they were or will be, their sign up dates here are wrong, and their user ids may be too: ${
+        p.docs
+          ? `make the changes under "${LOVABLE_MOVED_TITLE}" in the guide before you send anyone.`
+          : "stop there, and tell me to ask whoever runs this copy of YouGrow for its guide to Lovable apps."
+      }`,
     ],
-    "you've told me which it is.",
+    "you've told me which it is, and I've told you whether it was moved.",
   );
   step(
     "The secret",
@@ -64,11 +78,6 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       "",
       "The person must always come from the server's own check of who is signed in. Never take a user id, an email or a name from the call: anyone can call a function's address.",
       "If this app checks who is signed in another way, as apps with Lovable's new user accounts may, keep the shared file and use the check its other server code uses, with that person's id, email, name and sign up date. **If the server can't tell you who is signed in, or when they really signed up, stop and tell me.** Don't work around it, and never send today's date in its place.",
-      "If this app's people were moved here from another tool, `created_at` is the day they moved, not the day they joined. Send the date from their old records in its place, and leave `signedUpAt` out for any of them who has none, so no one gets a late welcome. Someone who signs up after the move keeps `created_at`.",
-      "If they were, **ask me** whether YouGrow knew this app before the move. If it did:",
-      "- This prompt must come from that same product in YouGrow. If I connected the app again as a new one, stop: I'll choose Lovable on the old product's Settings tab and give you its prompt.",
-      "- YouGrow knows each of those people by their old user id. Use that as their `id` in every call, whether you send one person, send everyone or remove someone, or each of them would be in YouGrow twice. If you can't tell whose old id is whose, stop and tell me.",
-      "- Take out any YouGrow code that came with the app: this replaces it.",
     ],
     'called with a test account signed in, it answers `{"ok":true}`. Ask me for an email address of mine with no account here yet, and for another when a later step needs a new account: made up people at example.com, such as the ones a draft starts with, are never sent. Called with no one signed in, it is refused and sends nothing.',
   );
@@ -82,7 +91,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
       "If this project has a mobile app too, its screens never run this component. Give the website an API route that checks who is signed in on the server, as its other ones for the mobile app do, and calls `sendPerson`, and call it from the mobile app where it knows someone is signed in. If you can't, tell me, because people who only use the mobile app won't arrive.",
       "Sending the same person again is harmless, and a call that failed is caught up the next time they open the app.",
     ],
-    `a new test account, signed in to the preview, shows in YouGrow → Products → ${p.productName} → **Events** within a minute. If YouGrow knew people before a move, one of them signed in too, such as me, and **Users** → Look up finds them by their old user id, and no one by the new one.`,
+    `a new test account, signed in to the preview, shows in YouGrow → Products → ${p.productName} → **Events** within a minute.`,
   );
   step(
     "Consent",
@@ -125,7 +134,6 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
     "Hand off",
     [
       "Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, and then to sign in with a new test account at a real email address of mine. If there is a mobile app, tell me it sends people only once I've put out a new version of it and they've installed it.",
-      "If YouGrow knew this app before a move, tell me to turn the old app off once this one is live, or take YouGrow out of it. Until then it can bring back someone this app erased.",
       "A new product's journeys start in **test** mode, where only people on a journey's test list get email. **Ask me** to add our test accounts there.",
     ],
     "all of that is in your reply.",

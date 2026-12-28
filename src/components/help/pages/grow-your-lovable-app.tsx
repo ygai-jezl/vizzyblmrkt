@@ -161,20 +161,25 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         </li>
         <li>
           Copy the prompt from its <strong>Integration guide</strong>, and paste it into your app&apos;s chat in Lovable. When
-          Lovable&apos;s AI asks whether YouGrow knew the app, say yes. The people you moved have new user ids in Lovable, and it sends
-          their old ones, which YouGrow knows them by. If it can&apos;t tell whose old id is whose, stop there and tell whoever runs your
-          copy of YouGrow.
+          Lovable&apos;s AI asks, say the app was moved and that YouGrow knew it before. It then sends the people you moved by their old
+          user ids, which YouGrow knows them by. If it can&apos;t tell whose old id is whose, stop there and tell whoever runs your copy of
+          YouGrow.
         </li>
         <li>
-          If your app&apos;s address changed, change your steps&apos; links on the <strong>Catalog</strong> tab, and add the new domain to{" "}
-          <strong>Allowed link domains</strong> on the <strong>Settings</strong> tab.
+          When Lovable asks for the secret, give it the one your old app uses. If you can&apos;t find it, press{" "}
+          <strong>{PW.secret.makeNew}</strong> on the Integration guide and put the new one in both apps: the old one stops working after
+          24 hours.
         </li>
         <li>
-          If your journeys use events or other details your old app sent, ask Lovable&apos;s AI to send those too.
+          If your old app sent events or other details that your journeys use, ask Lovable&apos;s AI to send those too.
         </li>
         <li>
           Once your Lovable app is live, turn the old app off, or take YouGrow out of it. Until then it can bring back someone your new app
           erased.
+        </li>
+        <li>
+          If your app&apos;s address changed, then change your steps&apos; links on the <strong>Catalog</strong> tab, and add the new domain
+          to <strong>Allowed link domains</strong> on the <strong>Settings</strong> tab.
         </li>
       </Steps>
 

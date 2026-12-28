@@ -28,6 +28,8 @@ beforeEach(() => {
     { event: "booking_made", person: 900, clinic: 900, at: "2026-10-05T10:00:00.000Z" },
     { event: "report_shared", person: 900, at: "2026-10-05T10:00:00.000Z" },
     { event: "waiting_list.opened", person: 900, clinic: 900, at: "2026-10-05T10:00:00.000Z" },
+    { event: "booking_made", person: 900, clinic: 900, at: "2026-12-05T10:00:00.000Z" },
+    { event: "report_shared", person: 900, at: "2026-12-05T10:00:00.000Z" },
     ...monthOf("booking_made", "2026-11", 24),
     ...monthOf("report_shared", "2026-11", 15, { clinics: false }),
     ...monthOf("waiting_list.opened", "2026-11", 7),
@@ -38,7 +40,7 @@ beforeEach(() => {
 describe("what Vizzy reads", () => {
   it("says what may be used and how, what waits for an admin, and why the rest can't be offered", async () => {
     seedFigure(db, { articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
-    seedFigure(db, { id: "bfg_old", kind: "often", thing: null, words: "bookings were made", value: 4310, period: { from: "2025-10-01", to: "2025-10-31" } });
+    seedFigure(db, { id: "bfg_old", kind: "often", thing: null, thingKind: null, words: "bookings were made", value: 4310, period: { from: "2025-10-01", to: "2025-10-31" } });
     const r = await read();
     const [p] = r.body.products;
     expect(p).toMatchObject({ product: "Acme app", url: `/admin/products/${ACME_APP}?tab=figures` });
@@ -80,7 +82,7 @@ describe("what Vizzy reads", () => {
     const events = Array.from({ length: 12 }, (_, i) => ({ name: `thing_${i}`, label: `Thing ${i}`, description: "", kind: null }));
     db.seed("product_connections", ACME_APP, acmeApp({ catalog: { ...acmeApp().catalog, events } } as never) as unknown as Record<string, unknown>);
     db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: Object.fromEntries(events.map((e, i) => [e.name, { count: 50 - i, lastAt: "x" }])) });
-    seedEvents(db, events.flatMap((e) => [{ event: e.name, person: 900, at: "2026-10-05T10:00:00.000Z" }, ...monthOf(e.name, "2026-11", 12, { clinics: false }), ...monthOf(e.name, "2026-11", 12, { clinics: false })]));
+    seedEvents(db, events.flatMap((e) => [...["10", "12"].map((m) => ({ event: e.name, person: 900, at: `2026-${m}-05T10:00:00.000Z` })), ...monthOf(e.name, "2026-11", 12, { clinics: false }), ...monthOf(e.name, "2026-11", 12, { clinics: false })]));
     const { body } = await read();
     expect(body.products[0]!.waitingForAnAdmin.figures).toHaveLength(15);
     expect(body.products[0]!.waitingForAnAdmin.more).toBe("9 more on the tab.");

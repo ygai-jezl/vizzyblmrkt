@@ -160,7 +160,7 @@ export function countedLine(f: FigureFacts): string {
       return `Times ${f.event} happened, ${days}, across ${n(f.people)} people.`;
     case "first_week": {
       const did = f.step ? `finished the step “${f.label}”` : `had a ${f.event} event`;
-      return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} ${did} within 7 days.`;
+      return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} ${did} within 7 days. Deleted accounts aren't counted.`;
     }
     case "signed_up":
       return `Everyone ${f.productName} has sent YouGrow, read on ${days}. ${COUNTS_ALL} People it never sent are missing.`;
@@ -176,15 +176,19 @@ export function figureLine(f: FigureFacts, words: string): string {
   return f.kind === "signed_up" || f.kind === "active" ? `${line}, ${periodWords(f.period)}` : `${line} in ${periodWords(f.period)}`;
 }
 
+/** A long name from the Catalog, cut so the words around it still fit. */
+const shortLabel = (label: string): string => (label.length > 80 ? `${label.slice(0, 79).trimEnd()}…` : label);
+
 /** The words an admin starts from, made of the Catalog's own names. They say it their way before approving. */
 export function defaultWords(f: { kind: BrandFigureKind; step: string | null; label: string; thing: string | null; productName: string }): string {
+  const label = shortLabel(f.label);
   switch (f.kind) {
     case "who":
-      return `${f.thing ?? "people"} did “${f.label}”`;
+      return `${f.thing ?? "people"} did “${label}”`;
     case "often":
-      return `times “${f.label}” happened`;
+      return `times “${label}” happened`;
     case "first_week":
-      return f.step ? `of new people finished “${f.label}” in their first week` : `of new people did “${f.label}” in their first week`;
+      return f.step ? `of new people finished “${label}” in their first week` : `of new people did “${label}” in their first week`;
     case "signed_up":
       return `people signed up to ${f.productName}`;
     case "active":

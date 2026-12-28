@@ -75,6 +75,8 @@ export const BrandFigureSchema = z.object({
   label: z.string().max(BRAND_FIGURE_LIMITS.MAX_LABEL),
   /** What was counted when it isn't people: the Catalog's plural, such as "clinics". */
   thing: z.string().max(60).nullable(),
+  /** That thing's id in the Catalog, so another plural for it is still the same figure. */
+  thingKind: z.string().max(40).nullable(),
   /** The admin's words after the number: "clinics took a booking". */
   words: z.string().min(1).max(BRAND_FIGURE_LIMITS.MAX_WORDS),
   /** The number: a count, or a whole percent. */

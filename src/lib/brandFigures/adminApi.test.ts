@@ -35,13 +35,15 @@ beforeEach(() => {
     { event: "booking_made", person: 900, clinic: 900, at: "2026-10-05T10:00:00.000Z" },
     { event: "report_shared", person: 900, at: "2026-10-05T10:00:00.000Z" },
     { event: "waiting_list.opened", person: 900, clinic: 900, at: "2026-10-05T10:00:00.000Z" },
+    { event: "booking_made", person: 0, clinic: 0, at: "2026-12-05T10:00:00.000Z" },
+    { event: "report_shared", person: 0, at: "2026-12-05T10:00:00.000Z" },
     ...monthOf("booking_made", "2026-11", 24),
     ...monthOf("booking_made", "2026-11", 24),
     ...monthOf("report_shared", "2026-11", 15, { clinics: false }),
     ...monthOf("waiting_list.opened", "2026-11", 7),
   ]);
   seedUsers(db, [
-    { person: 900, signedUpAt: "2026-06-01T09:00:00.000Z", first: { booking_made: "2026-06-02T09:00:00.000Z" } },
+    { person: 900, signedUpAt: "2026-06-01T09:00:00.000Z", first: { booking_made: "2026-06-02T09:00:00.000Z" }, last: { booking_made: "2026-12-05T10:00:00.000Z" } },
     ...Array.from({ length: 24 }, (_, i) => ({ person: i, signedUpAt: "2026-11-10T09:00:00.000Z", ...(i < 12 ? { first: { booking_made: "2026-11-12T09:00:00.000Z" } } : {}) })),
   ]);
 });
@@ -66,7 +68,7 @@ describe("what the tab lists", () => {
       note: "Acme's own data, November 2026",
       thing: "clinics",
     });
-    expect(t.notYet[0]).toEqual({ name: "“Waiting list opened”", tooFew: true, why: "It happened only 7 times in November 2026. YouGrow offers a figure from 10." });
+    expect(t.notYet[0]).toEqual({ key: `${ACME_APP}|who|waiting_list.opened|`, name: "“Waiting list opened”", tooFew: true, why: "It happened only 7 times in November 2026. YouGrow offers a figure from 10." });
     // One line an event, never one for each of its figures.
     expect(t.notYet.filter((n) => n.name === "“Waiting list opened”")).toHaveLength(1);
     expect(t.failed).toBe(false);
@@ -125,7 +127,7 @@ describe("what the tab lists", () => {
 });
 
 describe("why a figure waits", () => {
-  const gap = (over: Partial<NoTotal>): NoTotal => ({ ok: false, kind: "who", event: "booking_made", step: null, label: "Booking made", thing: null, productName: "Acme app", gap: "too_few", seen: 7, seenOf: "people", period: { from: "2026-11-01", to: "2026-11-30" }, ...over });
+  const gap = (over: Partial<NoTotal>): NoTotal => ({ ok: false, kind: "who", event: "booking_made", step: null, label: "Booking made", thing: null, thingKind: null, productName: "Acme app", gap: "too_few", seen: 7, seenOf: "people", period: { from: "2026-11-01", to: "2026-11-30" }, ...over });
   const cohort = { from: "2026-10-01", to: "2026-11-30" };
 
   it("is said in plain words, one and none included", () => {
@@ -140,9 +142,12 @@ describe("why a figure waits", () => {
       [{ kind: "active", seen: 0 }, "Nobody yet. YouGrow offers a figure from 10."],
       [{ gap: "not_whole", seen: null }, "YouGrow has nothing of it from before November 2026, so the month may not be whole."],
       [{ kind: "first_week", gap: "not_whole", period: cohort, seen: null }, "YouGrow has nothing of it from before October 2026, so the months may not be whole."],
-      [{ gap: "too_many", seen: null }, "More than 10,000 in November 2026, the most YouGrow counts."],
-      [{ kind: "first_week", gap: "few_left", period: cohort, seen: 3 }, "All but 3 of the people who signed up in October and November 2026 did it in their first week. YouGrow offers a share with 10 or more on each side, so it never gives away who didn't."],
-      [{ kind: "first_week", gap: "few_left", period: cohort, seen: 0 }, "Everyone who signed up in October and November 2026 did it in their first week. YouGrow offers a share with 10 or more on each side, so it never gives away who didn't."],
+      [{ gap: "too_many", seen: null }, "More than 15,000 arrived in and just after November 2026, the most YouGrow counts."],
+      [{ gap: "stopped", seen: null }, "YouGrow has nothing of it from after November 2026, so the month may not be whole."],
+      [{ kind: "first_week", gap: "stopped", period: cohort, seen: null }, "YouGrow has nothing of it from after November 2026, so the months may not be whole."],
+      [{ kind: "first_week", gap: "few_left", period: cohort, seen: null }, "Fewer than 10 of the people who signed up in October and November 2026 didn't do it in their first week. YouGrow offers a share with 10 or more on each side, so it never gives away who didn't."],
+      [{ kind: "active", gap: "few_left", seen: null }, "Fewer than 10 of the people signed up to Acme app aren't active. YouGrow offers this with 10 or more on each side, so it never gives away who isn't."],
+      [{ kind: "often", gap: "few_left", seen: null }, null],
       [{ kind: "first_week", gap: "under_1", period: cohort, seen: null }, "Fewer than 1 in 100 of the people who signed up in October and November 2026 did it in their first week."],
       [{ kind: "first_week", gap: "sign_ups_late", period: cohort, seen: null }, null],
       // Said once in the notes, or as a failed read, never as a row of its own.
@@ -176,6 +181,12 @@ describe("approving", () => {
     expect(offered(await tab(), "who", "booking_made")!.value).toBe(25);
   });
 
+  it("starts the words again when it counts people now, not clinics", async () => {
+    const seen = offered(await tab(), "who", "booking_made")!;
+    seedEvents(db, [{ event: "booking_made", person: 300, clinic: null, at: "2026-11-09T09:00:00.000Z" }]);
+    expect((await approve(seen, "clinics took a booking")).body).toMatchObject({ error: "figure_changed", offer: { value: 25, thing: null, words: "people did “Booking made”", counted: "Different people with a booking_made event, 1 to 30 November 2026." } });
+  });
+
   it("never takes a number the browser made up, a figure under the floor, or bad input", async () => {
     const o = offered(await tab(), "who", "booking_made")!;
     expect((await postFigure(ADMIN, ACME_APP, { ...bodyOf(o), value: 9000 }, deps())).body).toMatchObject({ error: "figure_changed", offer: { value: 24 } });
@@ -204,7 +215,7 @@ describe("approving", () => {
 
   it("offers a newer month beside the approved one, keeps the old until it is approved, then replaces it", async () => {
     await approve(offered(await tab(), "who", "booking_made")!, "clinics took a booking");
-    seedEvents(db, monthOf("booking_made", "2026-12", 28));
+    seedEvents(db, [...monthOf("booking_made", "2026-12", 28), { event: "booking_made", person: 0, clinic: 0, at: "2027-01-02T09:00:00.000Z" }]);
     now = new Date("2027-01-04T10:00:00.000Z");
     const t = await tab();
     expect(t.approved[0]).toMatchObject({ line: "24 clinics took a booking in November 2026", newer: { value: 28, words: "clinics took a booking", line: "28 clinics took a booking in December 2026" } });
@@ -221,7 +232,7 @@ describe("a month counted in people after one counted in clinics", () => {
   it("is a figure of its own: no newer month, no words of the other, and withdrawn apart", async () => {
     await approve(offered(await tab(), "who", "booking_made")!, "clinics took a booking");
     // One booking in December names no clinic, so December is counted in people.
-    seedEvents(db, [...monthOf("booking_made", "2026-12", 60).map((e) => ({ ...e, clinic: e.person % 12 })), { event: "booking_made", person: 70, clinic: null, at: "2026-12-09T09:00:00.000Z" }]);
+    seedEvents(db, [...monthOf("booking_made", "2026-12", 60).map((e) => ({ ...e, clinic: e.person % 12 })), { event: "booking_made", person: 70, clinic: null, at: "2026-12-09T09:00:00.000Z" }, { event: "booking_made", person: 0, clinic: 0, at: "2027-01-02T09:00:00.000Z" }]);
     now = new Date("2027-01-04T10:00:00.000Z");
     const t = await tab();
     expect(t.approved).toMatchObject([{ line: "24 clinics took a booking in November 2026", newer: null }]);
@@ -229,6 +240,55 @@ describe("a month counted in people after one counted in clinics", () => {
     expect(people).toMatchObject({ value: 61, thing: null, line: "61 people did “Booking made” in December 2026" });
     expect((await approve(people, "people took a booking")).status).toBe(200);
     expect((await usableFigures(ADMIN, deps())).map((f) => [f.value, f.words])).toEqual([[24, "clinics took a booking"], [61, "people took a booking"]]);
+  });
+});
+
+describe("a Catalog that changed", () => {
+  const save = (change: (c: NonNullable<ReturnType<typeof acmeApp>["catalog"]>) => void) => {
+    const app = acmeApp();
+    change(app.catalog!);
+    db.seed("product_connections", ACME_APP, app as unknown as Record<string, unknown>);
+  };
+
+  it("keeps a figure when its clinics are called practices now", async () => {
+    await approve(offered(await tab(), "who", "booking_made")!, "clinics took a booking");
+    save((c) => (c.entityKinds[0]!.plural = "practices"));
+    expect(offered(await tab(), "who", "booking_made")).toBeUndefined();
+    seedEvents(db, [...monthOf("booking_made", "2026-12", 28), { event: "booking_made", person: 0, clinic: 0, at: "2027-01-02T09:00:00.000Z" }]);
+    now = new Date("2027-01-04T10:00:00.000Z");
+    const [f] = (await tab()).approved;
+    expect(f!.newer).toMatchObject({ value: 28, thing: "practices" });
+    expect((await approve(f!.newer!)).status).toBe(200);
+    expect((await listFigures(ADMIN, deps())).map((x) => [x.thing, x.status])).toEqual([["practices", "approved"], ["clinics", "replaced"]]);
+  });
+
+  it("asks about the 12 events that happen most and any with an approved figure, and says there are more", async () => {
+    await approve(offered(await tab(), "who", "booking_made")!, "clinics took a booking");
+    expect((await tab()).notes).toEqual([]);
+    const busier = Array.from({ length: 14 }, (_, i) => `busy_${i}`);
+    save((c) => c.events.push(...busier.map((name) => ({ name, label: name, description: "", kind: null }))));
+    const counts = Object.fromEntries([...busier.map((e, i) => [e, 900 - i]), ["booking_made", 90], ["report_shared", 30]].map(([e, count]) => [e, { count, lastAt: "x" }]));
+    db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: counts });
+    const t = await tab();
+    const asked = [...t.waiting, ...t.notYet.map((r) => ({ event: r.key.split("|")[2]! }))].map((r) => r.event);
+    expect(new Set(asked)).toEqual(new Set([...busier.slice(0, 12), "booking_made", "", null].filter((e) => asked.includes(e as string))));
+    expect(asked).toContain("busy_11");
+    expect(asked).toContain("booking_made");
+    expect(asked).not.toContain("busy_12");
+    expect(asked).not.toContain("report_shared");
+    expect(t.notes).toContain("YouGrow counts the 12 things that happen most in Acme app, and any you have approved a figure of.");
+  });
+
+  it("gives an event and a step of one name a row each, and a long name words that fit", async () => {
+    const long = "A very long name for one thing people do ".repeat(3).trim().slice(0, 120);
+    save((c) => {
+      c.onboardingSteps[0]!.label = "Report shared";
+      c.events[0]!.label = long;
+    });
+    const t = await tab();
+    expect(t.notYet.map((r) => r.name)).toEqual(expect.arrayContaining(["“Report shared” in the first week", "The step “Report shared” in the first week"]));
+    expect(new Set(t.notYet.map((r) => r.key)).size).toBe(t.notYet.length);
+    for (const o of t.waiting) expect((await approve(o)).status, o.words).toBe(200);
   });
 });
 

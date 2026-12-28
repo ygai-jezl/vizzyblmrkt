@@ -1193,11 +1193,11 @@ export const MEANINGS = {
   figurePeople: {
     name: "People or things behind an event",
     definition:
-      "Different people in one connected product with a given event in a whole month (UTC), or different things such as clinics when the Catalog says the event happens to one and every event names it.",
+      "Different people (one for each email address) in one connected product with a given event in a whole month (UTC), or different things such as clinics when the Catalog says the event happens to one and every event names it.",
     grain: "one person, or one thing, in one product and month",
     unit: "count",
     source: "the events the product sent, by when they happened",
-    caveat: "Only from 10 different people, only for a month the event was arriving before, and only up to 10,000 events of that name in the month. People the product marks as excluded, such as staff, are left out.",
+    caveat: "Only from 10 different people, only for a month the event was arriving both before and after, and only up to 15,000 events of that name read for it. Counts what arrived by 14 days after the month. People the product marks as excluded, such as staff, are left out.",
   },
   figureTimes: {
     name: "Times an event happened",
@@ -1205,7 +1205,7 @@ export const MEANINGS = {
     grain: "one event",
     unit: "count",
     source: "the events the product sent, by when they happened",
-    caveat: "Only with at least 10 different people behind it, and only up to 10,000 in the month. People the product marks as excluded, such as staff, are left out.",
+    caveat: "Only with at least 10 different people behind it, only for a month the event was arriving both before and after, and only up to 15,000 events of that name read for it. Counts what arrived by 14 days after the month. People the product marks as excluded, such as staff, are left out.",
   },
   figureFirstWeek: {
     name: "Share who did it in their first week",
@@ -1214,7 +1214,7 @@ export const MEANINGS = {
     grain: "one product, over the people who signed up in 2 months",
     unit: "percent",
     source: "the product's user records: when each signed up and first did it",
-    caveat: "Only with at least 10 on both sides of the share, only once everyone has had their 7 days, and only when YouGrow heard of the sign ups as they happened. People the product marks as excluded, such as staff, are left out. Counts people, not customers or teams.",
+    caveat: "Only with at least 10 on both sides of the share, only once everyone has had their 7 days, and only when YouGrow heard of the sign ups as they happened. People the product marks as excluded, such as staff, and deleted accounts are left out. Counts people, not customers or teams.",
   },
   activationRate: {
     name: "Share who finished getting started",

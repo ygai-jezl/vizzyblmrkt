@@ -69,9 +69,10 @@ export async function postFigure(ctx: TenantContext, connectionId: string, body:
   const same =
     total.value === seen.value && total.part === seen.part && total.base === seen.base && total.thing === seen.thing && total.period.from === seen.from && total.period.to === seen.to;
   if (!same) {
-    // It moved since they saw it: they look at the new number before anything is approved.
+    // It moved since they saw it: they look at the new number before anything is approved. One that now
+    // counts people, not clinics, doesn't keep words written for clinics.
     forgetTotals(ctx, connectionId);
-    return { status: 409, body: { error: "figure_changed", offer: offerOf(total, await brandWords(ctx, deps), words) } };
+    return { status: 409, body: { error: "figure_changed", offer: offerOf(total, await brandWords(ctx, deps), total.thing === seen.thing ? words : undefined) } };
   }
   const r = await approveFigure(ctx, connectionId, total, words, deps);
   return r.ok ? { status: 200, body: { ok: true, id: r.figure.id } } : { status: 409, body: { error: r.error } };

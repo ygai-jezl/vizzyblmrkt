@@ -1664,8 +1664,10 @@ describe("Search", () => {
     // The limits the server keeps.
     expect(tab).toContain(`at least ${FIGURE_FLOOR} different people behind it, and no count in it is under ${FIGURE_FLOOR}`);
     expect(tab).toContain(`A share has ${FIGURE_FLOOR} or more on each side`);
-    expect(tab).toContain(`counts up to ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} of one event in a month`);
+    expect(tab).toContain(`reads up to ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} of one event for a month`);
     expect(tab).toContain(`${TOTAL_LIMITS.LATE_DAYS} days after it ends, and what people do in their first week ${TOTAL_LIMITS.LATE_DAYS + TOTAL_LIMITS.FIRST_DAYS} days after`);
+    expect(tab).toContain(`the ${TOTAL_LIMITS.EVENTS} events that happen most`);
+    expect(tab).toContain(`still counts for ${TOTAL_LIMITS.SETTLE_DAYS} days`);
     expect(tab).toContain(`After ${BRAND_FIGURE_LIMITS.MONTHS_USABLE} months`);
     expect(tab).toContain(`up to ${BRAND_FIGURE_LIMITS.MAX_APPROVED} approved figures`);
     // The figure and the note as the code writes them.

@@ -268,22 +268,28 @@ export default function ConnectYourProductHelp({
           </Steps>
           <UL>
             <li>
-              Every figure has at least 10 different people behind it, and no count in it is under 10. A share has 10 or more on
-              each side, those who did it and those who didn&apos;t. A smaller one shows <strong>Too few</strong>, with how many
-              there are so far. <strong>Not yet</strong> marks one YouGrow can&apos;t count properly yet, with why.
+              Every figure has at least 10 different people behind it, and no count in it is under 10. Two accounts with one
+              email address are one person. A share has 10 or more on each side, those who did it and those who didn&apos;t. A
+              smaller one shows <strong>Too few</strong>, with how many there are so far. <strong>Not yet</strong> marks one
+              YouGrow can&apos;t offer yet, with why.
             </li>
             <li>
-              It counts the events and steps your <strong>Catalog</strong> tab names, by whole calendar months. A month is ready 2
-              days after it ends, and what people do in their first week 9 days after. YouGrow counts up to 10,000 of one event
-              in a month, and offers no figure past that.
+              It counts the events and steps your <strong>Catalog</strong> tab names, by whole calendar months: the 12 events
+              that happen most, and any you have approved a figure of. A month is ready 2 days after it ends, and what people do
+              in their first week 9 days after. What reaches YouGrow late still counts for 14 days, so a new month&apos;s number
+              can grow a little. YouGrow reads up to 15,000 of one event for a month, and offers no figure past that.
+            </li>
+            <li>
+              A month is offered only when the event was arriving before it began and still arrives after it ended. One that
+              started or stopped part way through would give a number that is too low.
             </li>
             <li>
               What people did leaves out anyone your app marks as excluded, such as staff and test accounts. How many people
               signed up, and how many are active, are read on the day and count everyone your app sent.
             </li>
             <li>
-              A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later? Those
-              months aren&apos;t offered, and the tab says so.
+              A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later, or
+              deleted many of those accounts since? Those months aren&apos;t offered, and the tab says so.
             </li>
             <li>
               A yes covers that number for that month. When a newer month is ready the tab offers it, and articles keep using the

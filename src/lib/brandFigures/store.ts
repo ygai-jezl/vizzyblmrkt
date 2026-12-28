@@ -24,11 +24,12 @@ export const askKey = (f: TotalAsk & { connectionId: string }): string => [f.con
 /**
  * The same figure across months: what it counts, in one product. A month counted in people is not a
  * newer month of one counted in clinics, so the brand's words never end up after the wrong number.
+ * Clinics the Catalog now calls practices are the same things.
  */
-export const figureKey = (f: TotalAsk & { connectionId: string; thing: string | null }): string => `${askKey(f)}|${f.thing ?? ""}`;
+export const figureKey = (f: TotalAsk & { connectionId: string; thingKind: string | null }): string => `${askKey(f)}|${f.thingKind ?? ""}`;
 
 /** One record per figure and period, so approving the same month twice is one record. */
-export function figureId(f: TotalAsk & { connectionId: string; thing: string | null; period: FigurePeriod }): string {
+export function figureId(f: TotalAsk & { connectionId: string; thingKind: string | null; period: FigurePeriod }): string {
   return `bfg_${createHash("sha256").update(`${figureKey(f)}|${f.period.from}|${f.period.to}`).digest("hex").slice(0, 32)}`;
 }
 

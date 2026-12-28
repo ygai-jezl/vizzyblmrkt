@@ -23,7 +23,15 @@ import { countedLine, defaultWords, exampleSentence, figureLine, figureNumber, o
 /** A product's totals are kept this long, per server, so opening the tab again reads nothing. */
 const MEMO_MS = 10 * 60 * 1000;
 const MEMO_MAX = 100;
-const memo = new Map<string, { at: number; answers: TotalAnswer[] }>();
+const memo = new Map<string, Counted & { at: number }>();
+
+interface Counted {
+  answers: TotalAnswer[];
+  /** The events asked about, approved ones the Catalog has dropped included. */
+  events: ReadonlySet<string>;
+  /** The product has more events than are asked about. */
+  more: boolean;
+}
 
 /** Forget the totals kept (tests, and a number that changed since it was kept). */
 export function forgetTotals(ctx?: Pick<TenantContext, "tenantId">, connectionId?: string): void {
@@ -75,6 +83,8 @@ export interface ApprovedRow {
 }
 
 export interface NotYetRow {
+  /** Which figure it is: two can carry one name. */
+  key: string;
   name: string;
   tooFew: boolean;
   why: string;
@@ -96,10 +106,10 @@ export interface FigureOffers {
   max: number;
 }
 
-/** Everything the tab asks about, in the order it lists them. */
-export function asksFor(product: Pick<ProductConnection, "catalog">, observed: Record<string, { count: number }>): TotalAsk[] {
+/** Everything the tab asks about, in the order it lists them, for these events. */
+export function asksFor(product: Pick<ProductConnection, "catalog">, events: readonly string[]): TotalAsk[] {
   return [
-    ...countableEvents(product, observed).flatMap((event) => (["who", "often", "first_week"] as const).map((kind) => ({ kind, event, step: null }))),
+    ...events.flatMap((event) => (["who", "often", "first_week"] as const).map((kind) => ({ kind, event, step: null }))),
     ...(product.catalog?.onboardingSteps ?? []).map((s) => ({ kind: "first_week" as const, event: null, step: s.id })),
     { kind: "signed_up", event: null, step: null },
     { kind: "active", event: null, step: null },
@@ -120,24 +130,28 @@ export async function figuresHref(ctx: TenantContext, deps: FigureDeps = {}): Pr
   return live.length === 1 ? `/admin/products/${encodeURIComponent(live[0]!.id)}?tab=figures` : "/admin/products";
 }
 
-async function answersFor(ctx: TenantContext, product: ProductConnection, deps: FigureDeps): Promise<TotalAnswer[]> {
+/** `approved`: the events of figures it has approved, always asked about so a newer month of each is offered. */
+async function answersFor(ctx: TenantContext, product: ProductConnection, approved: readonly string[], deps: FigureDeps): Promise<Counted> {
   const now = deps.now?.() ?? new Date();
   // What the Catalog names decides what is counted, so a saved Catalog counts again at once.
   const named = createHash("sha256").update(JSON.stringify([product.name, product.catalog])).digest("hex").slice(0, 16);
   const key = `${ctx.tenantId}|${product.id}|${named}`;
   const kept = memo.get(key);
-  if (kept && now.getTime() - kept.at < MEMO_MS && now.getTime() >= kept.at) return kept.answers;
+  if (kept && now.getTime() - kept.at < MEMO_MS && now.getTime() >= kept.at && approved.every((e) => kept.events.has(e))) return kept;
   const diagnostics = await forTenant(ctx, deps.db).connectionDiagnostics.getById(product.id);
   const totals = productTotals(ctx, product, { db: deps.db, now: () => now });
   const answers: TotalAnswer[] = [];
-  const asks = asksFor(product, diagnostics?.observedEvents ?? {});
+  const all = countableEvents(product, diagnostics?.observedEvents ?? {});
+  const events = all.filter((e, i) => i < TOTAL_LIMITS.EVENTS || approved.includes(e));
+  const asks = asksFor(product, events);
   // A few at a time: the reads behind one event are shared by its three asks.
   for (let i = 0; i < asks.length; i += 12) answers.push(...(await Promise.all(asks.slice(i, i + 12).map((a) => totals.read(a)))));
+  const counted: Counted = { answers, events: new Set([...events, ...approved]), more: all.length > events.length };
   if (!answers.some((a) => !a.ok && a.gap === "unreadable")) {
     if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value!);
-    memo.set(key, { at: now.getTime(), answers });
+    memo.set(key, { ...counted, at: now.getTime() });
   }
-  return answers;
+  return counted;
 }
 
 /** The brand as an article names it, and the language its articles are written in. */
@@ -168,7 +182,7 @@ export function offerOf(t: ProductTotal, brand: { brand: string; language: strin
 }
 
 const nameOf = (a: Pick<NoTotal, "kind" | "label" | "event" | "step" | "productName">): string =>
-  a.kind === "signed_up" ? `People signed up to ${a.productName}` : a.kind === "active" ? `People using ${a.productName}` : a.kind === "first_week" ? `“${a.label}” in the first week` : `“${a.label}”`;
+  a.kind === "signed_up" ? `People signed up to ${a.productName}` : a.kind === "active" ? `People using ${a.productName}` : a.kind === "first_week" ? `${a.step ? "The step " : ""}“${a.label}” in the first week` : `“${a.label}”`;
 
 const FROM_FLOOR = `YouGrow offers a figure from ${FIGURE_FLOOR}.`;
 
@@ -189,14 +203,18 @@ export function whyNot(a: NoTotal): string | null {
     }
     case "not_whole":
       return `YouGrow has nothing of it from before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
-    case "few_left": {
-      const who = a.seen ? `All but ${a.seen} of the people` : "Everyone";
-      return `${who} who signed up in ${when} did it in their first week. YouGrow offers a share with ${FIGURE_FLOOR} or more on each side, so it never gives away who didn't.`;
-    }
+    case "stopped":
+      return `YouGrow has nothing of it from after ${a.period ? periodWords({ from: startOfMonth(a.period.to), to: a.period.to }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
+    case "few_left":
+      // How often is left out beside how many people did it, which says the rest.
+      if (a.kind === "often") return null;
+      return a.kind === "active"
+        ? `Fewer than ${FIGURE_FLOOR} of the people signed up to ${a.productName} aren't active. YouGrow offers this with ${FIGURE_FLOOR} or more on each side, so it never gives away who isn't.`
+        : `Fewer than ${FIGURE_FLOOR} of the people who signed up in ${when} didn't do it in their first week. YouGrow offers a share with ${FIGURE_FLOOR} or more on each side, so it never gives away who didn't.`;
     case "under_1":
       return `Fewer than 1 in 100 of the people who signed up in ${when} did it in their first week.`;
     case "too_many":
-      return a.kind === "first_week" ? null : `More than ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} in ${when}, the most YouGrow counts.`;
+      return a.kind === "first_week" ? null : `More than ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} arrived in and just after ${when}, the most YouGrow counts.`;
     default:
       return null;
   }
@@ -207,17 +225,20 @@ function endOfMonth(day: string): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
 }
 
+const startOfMonth = (day: string): string => `${day.slice(0, 7)}-01`;
+
 /** What the product doesn't send, said once however many figures wait on it. */
-function notesOf(answers: readonly TotalAnswer[], product: string): string[] {
+function notesOf({ answers, more }: Pick<Counted, "answers" | "more">, product: string): string[] {
   const has = (test: (a: NoTotal) => boolean) => answers.some((a) => !a.ok && test(a));
   const late = answers.find((a) => !a.ok && a.gap === "sign_ups_late");
   return [
     ...(has((a) => a.gap === "no_sign_up_date") ? [`${product} sends no sign up date, so YouGrow can't count what people do in their first week.`] : []),
     ...(late?.period
-      ? [`YouGrow heard of many of the people who signed up to ${product} in ${periodWords(late.period)} long after, or with no sign up date. A share of them could be wrong, so none is offered for those months.`]
+      ? [`YouGrow heard of many of the people who signed up to ${product} in ${periodWords(late.period)} long after, or with no sign up date, or their accounts are deleted now. A share of them could be wrong, so none is offered for those months.`]
       : []),
     ...(has((a) => a.gap === "no_activity_date") ? [`${product} sends no last active date, so YouGrow can't count how many people use it now.`] : []),
     ...(has((a) => a.gap === "too_many" && a.kind === "first_week") ? [`${product} has too many people for YouGrow to count what they do in their first week.`] : []),
+    ...(more ? [`YouGrow counts the ${TOTAL_LIMITS.EVENTS} things that happen most in ${product}, and any you have approved a figure of.`] : []),
   ];
 }
 
@@ -226,9 +247,11 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
   const now = deps.now?.() ?? new Date();
   // Nothing is counted for one that isn't live, but what the brand approved from it can still be taken back.
   const live = liveProductConnections([product]).length === 1;
-  const [answers, all, brand] = await Promise.all([live ? answersFor(ctx, product, deps) : [], listFigures(ctx, deps), brandWords(ctx, deps)]);
+  const [all, brand] = await Promise.all([listFigures(ctx, deps), brandWords(ctx, deps)]);
   const mine = all.filter((f) => f.connectionId === product.id);
   const approved = mine.filter((f) => f.status === "approved");
+  const counted = live ? await answersFor(ctx, product, approved.flatMap((f) => f.event ?? []), deps) : { answers: [], more: false };
+  const { answers } = counted;
   const nameOfUser = await o.nameOfMember(approved.map((f) => f.approvedBy));
   const totals = new Map(answers.flatMap((a) => (a.ok ? [[figureKey({ ...a, connectionId: product.id }), a] as const] : [])));
 
@@ -280,7 +303,7 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
       if (shortEvents.has(a.event)) continue;
       shortEvents.add(a.event);
     }
-    notYet.push({ name: nameOf(a), tooFew: a.gap === "too_few", why, firstWeek: a.kind === "first_week" });
+    notYet.push({ key: askKey({ ...a, connectionId: product.id }), name: nameOf(a), tooFew: a.gap === "too_few", why, firstWeek: a.kind === "first_week" });
   }
 
   return {
@@ -289,7 +312,7 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
     waiting,
     // What happened, then what people do in their first week, each most frequent first.
     notYet: [...notYet.filter((r) => !r.firstWeek), ...notYet.filter((r) => r.firstWeek)].map(({ firstWeek: _f, ...r }) => r),
-    notes: live ? notesOf(answers, productNameOf(product)) : [`${productNameOf(product)} isn't connected as your live product now, so new articles don't use its figures. You can still withdraw one.`],
+    notes: live ? notesOf(counted, productNameOf(product)) : [`${productNameOf(product)} isn't connected as your live product now, so new articles don't use its figures. You can still withdraw one.`],
     live,
     failed: answers.some((a) => !a.ok && a.gap === "unreadable"),
     approvedCount: all.filter((f) => isInDate(f, now)).length,

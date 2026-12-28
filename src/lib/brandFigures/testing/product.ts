@@ -105,6 +105,10 @@ export interface SeededUser {
   role?: "owner" | "member" | "invited";
   /** When YouGrow first heard of them, if not as they signed up. */
   heardAt?: string;
+  /** Whose other account it is: one email address for both. */
+  sameAs?: number;
+  /** The last time they did each, when it isn't the first. */
+  last?: Record<string, string>;
   /** The product's reason to leave them out: "staff". */
   excluded?: string;
   status?: "active" | "deleted";
@@ -118,13 +122,14 @@ export function seedUsers(db: FakeFirestore, rows: readonly SeededUser[], o: { t
       tenantId,
       connectionId: o.connectionId ?? ACME_APP,
       externalUserId: `user-${u.person}`,
-      email: `person${u.person}@example.com`,
+      email: `person${u.sameAs ?? u.person}@example.com`,
+      emailNormalized: `person${u.sameAs ?? u.person}@example.com`,
       firstName: "Robin",
       status: u.status ?? "active",
       signedUpAt: u.signedUpAt === undefined ? "2026-10-10T09:00:00.000Z" : u.signedUpAt,
       createdAt: u.heardAt ?? u.signedUpAt ?? "2026-10-10T09:00:00.000Z",
       excluded: u.excluded ? { reason: u.excluded, at: "2026-10-10T09:00:00.000Z" } : null,
-      milestones: Object.fromEntries(Object.entries(u.first ?? {}).map(([e, at]) => [e, { firstAt: at, lastAt: at, count: 1 }])),
+      milestones: Object.fromEntries(Object.entries(u.first ?? {}).map(([e, at]) => [e, { firstAt: at, lastAt: u.last?.[e] ?? at, count: 1 }])),
       steps: done(u.steps),
       ...(u.clinicSteps ? { entities: { [`clinic_${u.person}`]: { kind: "clinic", role: u.role ?? null, steps: done(u.clinicSteps) } } } : {}),
       firstSeenAt: "2026-08-01T00:00:00.000Z",
@@ -144,6 +149,7 @@ export const approvedFigure = (over: Partial<BrandFigure> = {}): BrandFigure => 
   step: null,
   label: "Booking made",
   thing: "clinics",
+  thingKind: "clinic",
   words: "clinics took a booking",
   value: 1437,
   unit: "count",

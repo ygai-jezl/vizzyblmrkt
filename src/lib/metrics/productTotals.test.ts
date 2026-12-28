@@ -11,8 +11,8 @@ let db: FakeFirestore;
 const totals = (o: { product?: ProductConnection; now?: Date } = {}) => productTotals(ACME, o.product ?? acmeApp(), { db, now: () => o.now ?? FIGURES_NOW });
 const read = (ask: Partial<TotalAsk> & Pick<TotalAsk, "kind">, o: Parameters<typeof totals>[0] = {}) => totals(o).read({ event: null, step: null, ...ask });
 const NOV = { from: "2026-11-01", to: "2026-11-30" };
-/** One earlier event, so the month is known to be whole. */
-const before = (event: string) => seedEvents(db, [{ event, person: 900, clinic: 900, at: "2026-10-05T10:00:00.000Z" }]);
+/** One event before the month and one since, so it is known to be whole. */
+const around = (event: string) => seedEvents(db, ["2026-10-05T10:00:00.000Z", "2026-12-05T10:00:00.000Z"].map((at) => ({ event, person: 900, clinic: 900, at })));
 
 beforeEach(() => {
   db = new FakeFirestore();
@@ -34,7 +34,7 @@ describe("the periods", () => {
 
 describe("who did it, and how often", () => {
   it("offers nothing at 9 people and a total at 10", async () => {
-    before("report_shared");
+    around("report_shared");
     seedEvents(db, monthOf("report_shared", "2026-11", 9, { clinics: false }));
     for (const kind of ["who", "often"] as const) expect(await read({ kind, event: "report_shared" })).toMatchObject({ ok: false, gap: "too_few", seen: 9, period: NOV });
     seedEvents(db, monthOf("report_shared", "2026-11", 1, { from: 50, clinics: false }));
@@ -43,20 +43,20 @@ describe("who did it, and how often", () => {
   });
 
   it("many events from few people is still too few", async () => {
-    before("report_shared");
+    around("report_shared");
     for (let i = 0; i < 20; i++) seedEvents(db, monthOf("report_shared", "2026-11", 9, { clinics: false }));
     for (const kind of ["who", "often"] as const) expect(await read({ kind, event: "report_shared" })).toMatchObject({ ok: false, gap: "too_few", seen: 9 });
   });
 
   it("counts someone who did it twice once, and how often it happened twice", async () => {
-    before("report_shared");
-    seedEvents(db, [...monthOf("report_shared", "2026-11", 12, { clinics: false }), ...monthOf("report_shared", "2026-11", 5, { clinics: false })]);
+    around("report_shared");
+    seedEvents(db, [...monthOf("report_shared", "2026-11", 12, { clinics: false }), ...monthOf("report_shared", "2026-11", 11, { clinics: false })]);
     expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ value: 12 });
-    expect(await read({ kind: "often", event: "report_shared" })).toMatchObject({ value: 17, people: 12 });
+    expect(await read({ kind: "often", event: "report_shared" })).toMatchObject({ value: 23, people: 12 });
   });
 
   it("keeps to the month's edges by when it happened, not when it arrived", async () => {
-    before("report_shared");
+    around("report_shared");
     seedEvents(db, [
       ...monthOf("report_shared", "2026-11", 10, { clinics: false }),
       { event: "report_shared", person: 60, at: "2026-11-30T23:59:59.999Z", got: "2026-12-02T01:00:00.000Z" },
@@ -68,33 +68,73 @@ describe("who did it, and how often", () => {
   });
 
   it("counts the things an event names, and holds both things and people to the floor", async () => {
-    before("booking_made");
+    around("booking_made");
     // 24 clinics, 2 people at each.
     seedEvents(db, [...monthOf("booking_made", "2026-11", 24), ...monthOf("booking_made", "2026-11", 24).map((e) => ({ ...e, person: e.person + 100 }))]);
-    expect(await read({ kind: "who", event: "booking_made" })).toMatchObject({ ok: true, value: 24, thing: "clinics", people: 48 });
+    expect(await read({ kind: "who", event: "booking_made" })).toMatchObject({ ok: true, value: 24, thing: "clinics", thingKind: "clinic", people: 48 });
     // 12 people at 3 clinics: enough people, too few clinics.
-    before("waiting_list.opened");
+    around("waiting_list.opened");
     seedEvents(db, monthOf("waiting_list.opened", "2026-11", 12).map((e) => ({ ...e, clinic: e.person % 3 })));
     expect(await read({ kind: "who", event: "waiting_list.opened" })).toMatchObject({ ok: false, gap: "too_few", seen: 3, thing: "clinics" });
     expect(await read({ kind: "often", event: "waiting_list.opened" })).toMatchObject({ ok: true, value: 12, people: 12 });
   });
 
   it("counts people when some events name no clinic, and when 1 person has 24 clinics it is too few", async () => {
-    before("booking_made");
+    around("booking_made");
     seedEvents(db, [...monthOf("booking_made", "2026-11", 12), { event: "booking_made", person: 70, clinic: null, at: "2026-11-09T09:00:00.000Z" }]);
     expect(await read({ kind: "who", event: "booking_made" })).toMatchObject({ value: 13, thing: null });
-    before("waiting_list.opened");
+    around("waiting_list.opened");
     seedEvents(db, monthOf("waiting_list.opened", "2026-11", 24).map((e) => ({ ...e, person: 1 })));
     expect(await read({ kind: "who", event: "waiting_list.opened" })).toMatchObject({ ok: false, gap: "too_few", seen: 1 });
   });
 
-  it("leaves out an event that may have started arriving part way through the month", async () => {
+  it("leaves out an event that may have started or stopped arriving part way through the month", async () => {
+    const both = async () => [await read({ kind: "who", event: "report_shared" }), await read({ kind: "often", event: "report_shared" })];
+    const staffAt = (day: string, n = 1) => Array.from({ length: n }, () => ({ event: "report_shared", person: 950, at: `${day}T10:00:00.000Z` }));
+    seedUsers(db, [{ person: 950, excluded: "staff" }]);
     seedEvents(db, monthOf("report_shared", "2026-11", 30, { clinics: false }));
-    for (const kind of ["who", "often"] as const) expect(await read({ kind, event: "report_shared" })).toMatchObject({ ok: false, gap: "not_whole", period: NOV });
+    // Staff trying it out show nothing about when people's own began to arrive.
+    seedEvents(db, staffAt("2026-10-05", 40));
+    for (const t of await both()) expect(t).toMatchObject({ ok: false, gap: "not_whole", period: NOV });
+    seedEvents(db, [{ event: "report_shared", person: 3, at: "2026-10-06T10:00:00.000Z" }, ...staffAt("2026-12-05")]);
+    for (const t of await both()) expect(t).toMatchObject({ ok: false, gap: "stopped", period: NOV });
+    seedEvents(db, [{ event: "report_shared", person: 3, at: "2026-12-06T10:00:00.000Z" }]);
+    for (const t of await both()) expect(t).toMatchObject({ ok: true, value: 30 });
+  });
+
+  it("counts what arrives up to 14 days late, and says how many happened in the month, not how many arrived", async () => {
+    around("report_shared");
+    const late = (n: number, from: number, got: string) => Array.from({ length: n }, (_, i) => ({ event: "report_shared", person: from + i, at: "2026-11-30T20:00:00.000Z", got }));
+    seedEvents(db, [...late(7, 0, "2026-12-14T23:00:00.000Z"), ...late(20, 100, "2026-12-15T00:00:00.000Z")]);
+    // 5 more reached YouGrow in November, about March.
+    seedEvents(db, Array.from({ length: 5 }, (_, i) => ({ event: "report_shared", person: 200 + i, at: "2026-03-05T08:00:00.000Z", got: "2026-11-20T08:00:00.000Z" })));
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: false, gap: "too_few", seen: 7, seenOf: "events" });
+    seedEvents(db, late(5, 50, "2026-12-14T23:59:59.000Z"));
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: true, value: 12 });
+  });
+
+  it("holds people to the floor, not accounts: one email address is one person", async () => {
+    around("report_shared");
+    seedEvents(db, monthOf("report_shared", "2026-11", 12, { clinics: false }));
+    seedUsers(db, [...Array.from({ length: 12 }, (_, i) => ({ person: i, ...(i >= 9 ? { sameAs: 0 } : {}) }))]);
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: false, gap: "too_few", seen: 9, seenOf: "people" });
+    seedEvents(db, monthOf("report_shared", "2026-11", 8, { from: 20, clinics: false }));
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: true, value: 17, people: 17 });
+  });
+
+  it("offers how often only when who did it can't show how few did it again", async () => {
+    around("report_shared");
+    const again = async (n: number) => {
+      seedEvents(db, monthOf("report_shared", "2026-11", n, { clinics: false }));
+      return read({ kind: "often", event: "report_shared" });
+    };
+    expect(await again(20)).toMatchObject({ ok: true, value: 20, people: 20 });
+    expect(await again(9)).toMatchObject({ ok: false, gap: "few_left", seen: null });
+    expect(await again(1)).toMatchObject({ ok: true, value: 30, people: 20 });
   });
 
   it("reads every event across pages, and past its limit gives no figure at all", async () => {
-    before("report_shared");
+    around("report_shared");
     vi.spyOn(TOTAL_LIMITS as { EVENT_PAGE: number }, "EVENT_PAGE", "get").mockReturnValue(7);
     // All at the same moment, so a page ends between two of them.
     seedEvents(db, Array.from({ length: 60 }, (_, i) => ({ event: "report_shared", person: i % 40, at: "2026-11-05T08:00:00.000Z" })));
@@ -105,14 +145,14 @@ describe("who did it, and how often", () => {
   });
 
   it("leaves out an old batch sent in the month, however late in it the batch came", async () => {
-    before("report_shared");
+    around("report_shared");
     seedEvents(db, monthOf("report_shared", "2026-11", 25, { clinics: false }));
     seedEvents(db, Array.from({ length: 300 }, (_, i) => ({ event: "report_shared", person: 100 + i, at: "2026-03-05T08:00:00.000Z", got: "2026-11-28T20:00:00.000Z" })));
     for (const kind of ["who", "often"] as const) expect(await read({ kind, event: "report_shared" })).toMatchObject({ ok: true, value: 25 });
   });
 
   it("leaves out people the product marks as excluded, in what they did and at the floor", async () => {
-    before("report_shared");
+    around("report_shared");
     // Enough to be looked up in more than one read.
     seedEvents(db, monthOf("report_shared", "2026-11", 70, { clinics: false }));
     seedUsers(db, Array.from({ length: 70 }, (_, i) => ({ person: i, ...(i % 2 ? { excluded: "staff" } : {}) })));
@@ -127,9 +167,12 @@ describe("the first week", () => {
   const cohort = (n: number, did: number, event = "booking_made"): SeededUser[] =>
     Array.from({ length: n }, (_, i) => ({ person: i, signedUpAt: "2026-11-10T09:00:00.000Z", ...(i < did ? { first: { [event]: "2026-11-13T09:00:00.000Z" } } : {}) }));
   const veteran: SeededUser = { person: 9000, signedUpAt: "2026-06-01T09:00:00.000Z", first: { booking_made: "2026-06-02T09:00:00.000Z" }, steps: { add_clinic: "2026-06-02T09:00:00.000Z" } };
+  /** Joined since the cohort and did both, so neither has stopped. */
+  const newcomer: SeededUser = { person: 9001, signedUpAt: "2026-12-05T09:00:00.000Z", first: { booking_made: "2026-12-06T09:00:00.000Z" }, steps: { add_clinic: "2026-12-06T09:00:00.000Z" } };
+  const others = [veteran, newcomer];
 
   it("gives a whole percent, with both of its counts", async () => {
-    seedUsers(db, [veteran, ...cohort(64, 24)]);
+    seedUsers(db, [...others, ...cohort(64, 24)]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({
       ok: true, value: 38, unit: "percent", part: 24, base: 64, people: 24, period: { from: "2026-10-01", to: "2026-11-30" },
     });
@@ -138,14 +181,14 @@ describe("the first week", () => {
   it("holds both sides of the share to the floor, so nobody can be worked out from its two counts", async () => {
     const of = async (n: number, did: number) => {
       db = new FakeFirestore();
-      seedUsers(db, [veteran, ...cohort(n, did)]);
+      seedUsers(db, [...others, ...cohort(n, did)]);
       return read({ kind: "first_week", event: "booking_made" });
     };
     expect(await of(9, 9)).toMatchObject({ ok: false, gap: "too_few", seen: 9, seenOf: "sign_ups" });
     expect(await of(20, 9)).toMatchObject({ ok: false, gap: "too_few", seen: 9 });
     expect(await of(20, 10)).toMatchObject({ ok: true, value: 50, part: 10, base: 20 });
-    expect(await of(20, 11)).toMatchObject({ ok: false, gap: "few_left", seen: 9 });
-    expect(await of(20, 20)).toMatchObject({ ok: false, gap: "few_left", seen: 0 });
+    expect(await of(20, 11)).toMatchObject({ ok: false, gap: "few_left", seen: null });
+    expect(await of(20, 20)).toMatchObject({ ok: false, gap: "few_left", seen: null });
   });
 
   it("leaves out what was done before they signed up, at a clinic they only joined, and anyone excluded", async () => {
@@ -153,6 +196,7 @@ describe("the first week", () => {
     const did = (at: string) => ({ signedUpAt, first: { booking_made: at }, clinicSteps: { add_clinic: at } });
     seedUsers(db, [
       { ...veteran, clinicSteps: { add_clinic: "2026-06-02T09:00:00.000Z" } },
+      newcomer,
       ...cohort(30, 0),
       ...Array.from({ length: 12 }, (_, i) => ({ person: 100 + i, ...did("2026-11-12T09:00:00.000Z") })),
       // Months before, then the evening before a sign up sent as a date with no time.
@@ -167,19 +211,19 @@ describe("the first week", () => {
 
   it("offers no share of sign ups YouGrow heard of long after, or with no date, and says how many are too many", async () => {
     // Connected on 25 November: only people who came back were ever sent.
-    seedUsers(db, [veteran, ...cohort(40, 25).map((u) => ({ ...u, heardAt: "2026-11-25T09:00:00.000Z" }))]);
+    seedUsers(db, [...others, ...cohort(40, 25).map((u) => ({ ...u, heardAt: "2026-11-25T09:00:00.000Z" }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late", seen: null, period: { from: "2026-10-01", to: "2026-11-30" } });
     db = new FakeFirestore();
-    seedUsers(db, [veteran, ...cohort(40, 25), ...Array.from({ length: 5 }, (_, i) => ({ person: 300 + i, signedUpAt: null, heardAt: "2026-10-20T09:00:00.000Z" }))]);
+    seedUsers(db, [...others, ...cohort(40, 25), ...Array.from({ length: 5 }, (_, i) => ({ person: 300 + i, signedUpAt: null, heardAt: "2026-10-20T09:00:00.000Z" }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late" });
     db = new FakeFirestore();
-    seedUsers(db, [veteran, ...cohort(40, 25).map((u, i) => ({ ...u, ...(i < 4 ? { heardAt: "2026-11-25T09:00:00.000Z" } : {}) }))]);
+    seedUsers(db, [...others, ...cohort(40, 25).map((u, i) => ({ ...u, ...(i < 4 ? { heardAt: "2026-11-25T09:00:00.000Z" } : {}) }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, part: 25, base: 40 });
   });
 
   it("reads someone the product wrote while the others were being read", async () => {
     vi.spyOn(TOTAL_LIMITS as { USER_PAGE: number }, "USER_PAGE", "get").mockReturnValue(20);
-    const everyone = [veteran, ...cohort(60, 30)];
+    const everyone = [...others, ...cohort(60, 30)];
     seedUsers(db, everyone);
     const real = db.collection.bind(db);
     let reads = 0;
@@ -188,12 +232,14 @@ describe("the first week", () => {
       if (name === "product_users" && ++reads === 2) seedUsers(db, everyone.map((u) => ({ ...u, lastSeenAt: `2026-12-28T10:00:${String(u.person % 60).padStart(2, "0")}.000Z` })));
       return real(name);
     });
+    // One the product says it saw next year is no place to begin again from: everyone else is behind it.
+    seedUsers(db, [...everyone, { person: 9003, signedUpAt: "2026-06-01T09:00:00.000Z", lastSeenAt: "2027-12-01T09:00:00.000Z" }]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ part: 30, base: 60 });
   });
 
   it("counts only the first 7 days, and leaves out people who haven't had theirs", async () => {
     seedUsers(db, [
-      veteran,
+      ...others,
       ...cohort(20, 10),
       { person: 90, signedUpAt: "2026-11-10T09:00:00.000Z", first: { booking_made: "2026-11-17T09:00:00.000Z" } },
       { person: 91, signedUpAt: "2026-11-10T09:00:00.000Z", first: { booking_made: "2026-11-17T09:00:00.001Z" } },
@@ -206,39 +252,66 @@ describe("the first week", () => {
   });
 
   it("never says everyone when 10 people didn't", async () => {
-    seedUsers(db, [veteran, ...cohort(3000, 2990)]);
+    seedUsers(db, [...others, ...cohort(3000, 2990)]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ value: 99, base: 3000 });
   });
 
   it("never offers a share that rounds to nothing", async () => {
-    seedUsers(db, [veteran, ...cohort(2100, 10)]);
+    seedUsers(db, [...others, ...cohort(2100, 10)]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "under_1", seen: null });
   });
 
   it("counts a step finished at any of their clinics", async () => {
     seedUsers(db, [
       { ...veteran, clinicSteps: { add_clinic: "2026-06-02T09:00:00.000Z" } },
+      newcomer,
       ...cohort(30, 0).map((u, i) => ({ ...u, ...(i < 12 ? { clinicSteps: { add_clinic: "2026-11-12T09:00:00.000Z" } } : {}) })),
     ]);
     expect(await read({ kind: "first_week", step: "add_clinic" })).toMatchObject({ ok: true, value: 40, part: 12, base: 30, label: "Add a clinic", event: null });
   });
 
-  it("leaves out something nobody was seen doing before those months", async () => {
-    seedUsers(db, cohort(40, 20));
-    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "not_whole" });
+  it("leaves out something nobody was seen doing before those months, or since", async () => {
+    const of = async (...more: SeededUser[]) => {
+      db = new FakeFirestore();
+      seedUsers(db, [...cohort(40, 20), ...more]);
+      return read({ kind: "first_week", event: "booking_made" });
+    };
+    expect(await of(newcomer)).toMatchObject({ ok: false, gap: "not_whole" });
+    expect(await of(veteran)).toMatchObject({ ok: false, gap: "stopped" });
+    expect(await of(veteran, { ...newcomer, excluded: "staff" })).toMatchObject({ ok: false, gap: "stopped" });
+    expect(await of({ ...veteran, last: { booking_made: "2026-12-03T09:00:00.000Z" } })).toMatchObject({ ok: true, part: 20 });
+    // An empty date read as 1970, one ahead of now, and one from before they joined are mistakes, not proof.
+    for (const at of ["1970-01-01T00:00:00.000Z", "2026-01-02T09:00:00.000Z"]) expect(await of(newcomer, { person: 9002, signedUpAt: "2026-06-01T09:00:00.000Z", first: { booking_made: at } })).toMatchObject({ gap: "not_whole" });
+    expect(await of(veteran, { ...newcomer, first: { booking_made: "2036-12-06T09:00:00.000Z" } })).toMatchObject({ gap: "stopped" });
+  });
+
+  it("counts one person for one email address, on both sides", async () => {
+    // 12 accounts of 9 people did it.
+    seedUsers(db, [...others, ...cohort(40, 12).map((u) => (u.person >= 9 && u.person < 12 ? { ...u, sameAs: 0 } : u))]);
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "too_few", seen: 9 });
+    seedUsers(db, cohort(40, 14).map((u) => (u.person >= 9 && u.person < 12 ? { ...u, sameAs: 0 } : u)));
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, part: 11, base: 37 });
+  });
+
+  it("offers no share when many of those accounts are deleted now", async () => {
+    const gone = (n: number) => Array.from({ length: n }, (_, i): SeededUser => ({ person: 400 + i, signedUpAt: null, heardAt: "2026-11-12T09:00:00.000Z", status: "deleted" }));
+    seedUsers(db, [...others, ...cohort(40, 25), ...gone(4)]);
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, base: 40 });
+    seedUsers(db, gone(5));
+    expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "sign_ups_late" });
   });
 
   it("says when the product sends no sign up date, and reads one sent as an event", async () => {
     seedUsers(db, cohort(20, 12).map((u) => ({ ...u, signedUpAt: null })));
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "no_sign_up_date" });
     db = new FakeFirestore();
-    seedUsers(db, [veteran, ...cohort(24, 12).map((u) => ({ ...u, signedUpAt: null, first: { ...u.first, "user.signed_up": "2026-11-10T09:00:00.000Z" } }))]);
+    seedUsers(db, [...others, ...cohort(24, 12).map((u) => ({ ...u, signedUpAt: null, first: { ...u.first, "user.signed_up": "2026-11-10T09:00:00.000Z" } }))]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: true, part: 12, base: 24 });
   });
 
   it("reads everyone across pages, people seen at the same moment included, and stops past its limit", async () => {
     vi.spyOn(TOTAL_LIMITS as { USER_PAGE: number }, "USER_PAGE", "get").mockReturnValue(7);
-    seedUsers(db, [veteran, ...cohort(64, 24)]);
+    seedUsers(db, [...others, ...cohort(64, 24)]);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ part: 24, base: 64 });
     vi.spyOn(TOTAL_LIMITS as { USERS: number }, "USERS", "get").mockReturnValue(60);
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({ ok: false, gap: "too_many" });
@@ -258,6 +331,10 @@ describe("how many use it", () => {
     expect(await read({ kind: "active" })).toMatchObject({ ok: false, gap: "too_few", seen: 9 });
     db.seed("contacts", "ct_9", { tenantId: "ten_acme", memberOf: ["all", `product:${ACME_APP}`, `active:${ACME_APP}`] });
     expect(await read({ kind: "active" })).toMatchObject({ ok: true, value: 10, clockDays: 14 });
+    // Beside how many signed up, this would say how few aren't active.
+    for (let i = 10; i < 16; i++) db.seed("contacts", `ct_${i}`, { tenantId: "ten_acme", memberOf: ["all", `product:${ACME_APP}`, `active:${ACME_APP}`] });
+    expect(await read({ kind: "active" })).toMatchObject({ ok: false, gap: "few_left", seen: null });
+    expect(await read({ kind: "signed_up" })).toMatchObject({ ok: true, value: 25 });
   });
 
   it("says when the product sends no last active date, or the one People list is off", async () => {
@@ -272,7 +349,7 @@ describe("how many use it", () => {
 
 describe("what is never counted", () => {
   it("a sandbox, a staging or a revoked product, whatever it holds", async () => {
-    before("report_shared");
+    around("report_shared");
     seedEvents(db, monthOf("report_shared", "2026-11", 30, { clinics: false }));
     for (const over of [{ kind: "sandbox" as const }, { environment: "staging" as const }, { status: "revoked" as const }]) {
       expect(await read({ kind: "who", event: "report_shared" }, { product: acmeApp(over) })).toMatchObject({ ok: false, gap: "not_live" });
@@ -289,7 +366,7 @@ describe("what is never counted", () => {
   });
 
   it("another brand's events or people", async () => {
-    before("report_shared");
+    around("report_shared");
     seedEvents(db, monthOf("report_shared", "2026-11", 11, { clinics: false }));
     // The same connection id on another brand's rows: only the brand decides.
     seedEvents(db, monthOf("report_shared", "2026-11", 40, { clinics: false }), { tenantId: "ten_other" });
@@ -297,12 +374,24 @@ describe("what is never counted", () => {
   });
 
   it("answers hold no name, email or user id from the product", async () => {
-    before("booking_made");
+    around("booking_made");
     seedEvents(db, monthOf("booking_made", "2026-11", 24));
     seedUsers(db, Array.from({ length: 24 }, (_, i) => ({ person: i, signedUpAt: "2026-11-10T09:00:00.000Z", first: { booking_made: "2026-11-12T09:00:00.000Z" } })));
     const t = totals();
     const all = await Promise.all((["who", "often", "first_week"] as const).map((kind) => t.read({ kind, event: "booking_made", step: null })));
     expect(JSON.stringify(all)).not.toMatch(/user-|pu_|example\.com|Robin|Made-up|clinic_/);
+  });
+
+  it("a look up that fails part way says so too, with nothing left hanging", async () => {
+    around("report_shared");
+    seedEvents(db, monthOf("report_shared", "2026-11", 95, { clinics: false }));
+    const real = db.collection.bind(db);
+    let looks = 0;
+    vi.spyOn(db, "collection").mockImplementation((name: string) => {
+      if (name === "product_users" && ++looks > 2) throw new Error("down");
+      return real(name);
+    });
+    for (const kind of ["who", "often"] as const) expect(await read({ kind, event: "report_shared" })).toMatchObject({ ok: false, gap: "unreadable" });
   });
 
   it("a failed read says so, and never reads as nothing there", async () => {
@@ -314,12 +403,9 @@ describe("what is never counted", () => {
 });
 
 describe("the events offered", () => {
-  it("are the Catalog's own that have arrived, most frequent first, at most 12", () => {
+  it("are the Catalog's own that have arrived, most frequent first", () => {
     const observed = { booking_made: { count: 5 }, report_shared: { count: 90 }, unnamed_thing: { count: 900 } };
     expect(countableEvents(acmeApp(), observed)).toEqual(["report_shared", "booking_made"]);
-    const events = Array.from({ length: 20 }, (_, i) => ({ name: `event_${i}`, label: "", description: "", kind: null }));
-    const many = acmeApp({ catalog: { ...acmeApp().catalog!, events } });
-    expect(countableEvents(many, Object.fromEntries(events.map((e, i) => [e.name, { count: i + 1 }])))).toHaveLength(12);
     expect(countableEvents({ catalog: undefined } as never, observed)).toEqual([]);
     expect(FIGURE_FLOOR).toBe(10);
   });

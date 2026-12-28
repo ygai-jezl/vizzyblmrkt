@@ -102,7 +102,7 @@ export function FiguresLists({ view, connectionId, onOpenCatalog, onChanged }: {
           </li>
         ))}
         {notYet.map((r) => (
-          <li key={r.name} className="py-3">
+          <li key={r.key} className="py-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 flex-1 text-sm text-neutral-500 dark:text-neutral-400">{r.name}</span>
               <Badge>{r.tooFew ? "Too few" : "Not yet"}</Badge>
@@ -221,7 +221,11 @@ function ApproveForm({ offer: first, connectionId, onCancel, onDone }: { offer: 
     });
     setBusy(false);
     if (r.ok) return onDone();
-    if (r.data.error === "figure_changed" && r.data.offer) setOffer(r.data.offer);
+    if (r.data.error === "figure_changed" && r.data.offer) {
+      setOffer(r.data.offer);
+      // The same words, unless they were for clinics and it counts people now.
+      setWords(r.data.offer.words);
+    }
     setError([errorText(r.data), r.data.error === "figure_gone" ? r.data.why : null].filter(Boolean).join(" "));
   };
 
@@ -234,6 +238,7 @@ function ApproveForm({ offer: first, connectionId, onCancel, onDone }: { offer: 
         <span className="text-neutral-500">In an article: </span>
         {exampleOf(offer, said)}
       </p>
+      {offer === first ? null : <p className="text-xs text-neutral-500">{offer.counted}</p>}
       {error ? <Banner tone="err">{error}</Banner> : null}
       <div className="flex gap-2">
         <Button tone="primary" disabled={busy || said.length < 3} onClick={() => void approve()}>

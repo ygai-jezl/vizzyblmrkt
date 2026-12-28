@@ -40,6 +40,7 @@ import {
   DEFAULT_BRANCH,
 } from "@/lib/journey/conditions";
 import { allocateVariant, resolveArmContent } from "@/lib/journey/allocation";
+import { mailchimpConfigCode } from "@/lib/mailchimp/connectable";
 import { syncBroadcastStats } from "@/lib/mailchimp/reports";
 import { enqueueEmailJob } from "./jobs";
 import { recordEmailEvent } from "./events";
@@ -427,7 +428,7 @@ export async function broadcastAudienceProblem(
 ): Promise<string | null> {
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) return `mailchimp_config:${cfg.reason}`;
+  if (!cfg.ok) return mailchimpConfigCode(cfg.reason);
   try {
     const segmentId = await findTagSegmentId(cfg.config, broadcastAudienceTag(b.audienceMode, campaignId));
     return segmentId == null ? "no_audience_segment_for_launch" : null;
@@ -479,7 +480,7 @@ async function processBroadcastJob(
 
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) throw new Error(`mailchimp_config:${cfg.reason}`);
+  if (!cfg.ok) throw new Error(mailchimpConfigCode(cfg.reason));
 
   // Reuse a campaign from a prior (interrupted) attempt instead of creating a
   // second one — a fresh createCampaign on each retry is what would double-send.
@@ -585,7 +586,7 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, db?:
   }
   const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) throw new Error(`mailchimp_config:${cfg.reason}`);
+  if (!cfg.ok) throw new Error(mailchimpConfigCode(cfg.reason));
 
   let mcId = b.mailchimpCampaignId ?? null;
   // A campaign from an earlier try that Mailchimp still holds as a draft never went out: make a

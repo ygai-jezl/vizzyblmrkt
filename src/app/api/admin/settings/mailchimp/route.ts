@@ -11,7 +11,10 @@ import {
   storedKeyFields,
 } from "@/lib/mailchimp/keyBox";
 import { getAudience } from "@/lib/mailchimp/client";
-import { deriveServerPrefix } from "@/lib/mailchimp/config";
+import { deriveServerPrefix, resolveMailchimpConfig } from "@/lib/mailchimp/config";
+import { mailchimpWebhookOrigin } from "@/lib/mailchimp/connection";
+import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
+import { hearUnsubscribes, stopHearingUnsubscribes } from "@/lib/mailchimp/unsubscribes";
 import { isMailchimpServerPrefix } from "@/lib/mailchimp/serverPrefix";
 import type { MailchimpTenantConfig } from "@/lib/types/tenant";
 
@@ -19,7 +22,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SettingsSchema = z.object({
-  requiresOwnApiKey: z.boolean(),
+  // Omitted → keep existing (off when never set).
+  requiresOwnApiKey: z.boolean().optional(),
   // Omitted → keep existing; empty string → clear. Never echoed back.
   apiKey: z.string().optional(),
   audienceId: z.string().optional(),
@@ -96,6 +100,10 @@ async function audienceClaimRefused(
  * audience id must pass audienceClaimRefused; an unchanged one is not checked again, so an
  * existing configuration can be saved as it is. A server prefix must be a Mailchimp data
  * centre (us21), because the key is sent to that host. Nothing is saved on any refusal.
+ *
+ * While an admin can connect Mailchimp on Settings › Connections (MAILCHIMP_CONNECT_ENABLED), a new
+ * key must also be able to read an unchanged audience, and saving asks Mailchimp to tell YouGrow
+ * about unsubscribes in it (`unsubscribes` in the answer), and to stop for an audience it replaces.
  */
 export async function PUT(req: Request) {
   const blocked = sameOriginGuard(req);
@@ -114,8 +122,10 @@ export async function PUT(req: Request) {
     return fail("tenant_not_found", 404);
   }
   const existing = tenant.mailchimpConfig;
+  const requiresOwnApiKey = parsed.data.requiresOwnApiKey ?? existing?.requiresOwnApiKey ?? false;
+  const connecting = isMailchimpConnectEnabled();
 
-  if (existing?.requiresOwnApiKey === true && parsed.data.requiresOwnApiKey === false) {
+  if (existing?.requiresOwnApiKey === true && !requiresOwnApiKey) {
     return fail("requires_own_key_locked", 403);
   }
 
@@ -130,7 +140,8 @@ export async function PUT(req: Request) {
   // kept exactly as stored: a padded id saved before these checks never matches the
   // webhook's list_id, and saving it trimmed would claim that audience unchecked.
   const unchanged = Boolean(audienceId) && audienceId === (existing?.audienceId?.trim() ?? "");
-  if (audienceId && !unchanged) {
+  const newKey = connecting && Boolean(parsed.data.apiKey?.trim());
+  if (audienceId && (!unchanged || newKey)) {
     const refused = await audienceClaimRefused(ctx.tenantId, audienceId, existing, parsed.data);
     if (refused) return refused;
   }
@@ -151,12 +162,24 @@ export async function PUT(req: Request) {
   }
 
   const next = {
-    requiresOwnApiKey: parsed.data.requiresOwnApiKey,
+    requiresOwnApiKey,
     ...keyFields,
     audienceId: audienceId === undefined || unchanged ? existing?.audienceId : audienceId,
     serverPrefix: serverPrefix ?? existing?.serverPrefix,
   };
 
   await updateTenantConfig(ctx.tenantId, { mailchimpConfig: next });
-  return NextResponse.json({ ok: true, requiresOwnApiKey: next.requiresOwnApiKey });
+  const answer = { ok: true, requiresOwnApiKey: next.requiresOwnApiKey };
+  if (!connecting) return NextResponse.json(answer);
+
+  // After the save, because the webhook finds the brand by the audience id it holds.
+  const origin = mailchimpWebhookOrigin(req);
+  const was = resolveMailchimpConfig(tenant);
+  const now = resolveMailchimpConfig({ ...tenant, mailchimpConfig: next });
+  const own = now.ok && now.config.source === "tenant" ? now.config : null;
+  const unsubscribes = own ? await hearUnsubscribes(own, origin) : null;
+  if (was.ok && was.config.source === "tenant" && was.config.audienceId !== own?.audienceId) {
+    await stopHearingUnsubscribes(was.config, origin);
+  }
+  return NextResponse.json({ ...answer, unsubscribes });
 }

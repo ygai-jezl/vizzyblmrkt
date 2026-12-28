@@ -1,0 +1,118 @@
+import type { AgentPromptInput } from "@/lib/connect/agentPrompt";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
+
+/**
+ * What YouGrow knows about one app builder (Work task 85): where its apps keep a secret, the host
+ * they show on, the pages about it, and the words its screens show. Plain data, so a screen may hold
+ * it in the browser. Whether a builder is on is a server switch (./on.ts), and its prompt is written
+ * on the server (./prompt.ts).
+ */
+export interface Builder {
+  id: BuiltWithPlatform;
+  /** Its name, as its owner writes it. */
+  label: string;
+  /** The host each of its apps gets one name on, such as fernhill.base44.app. */
+  appHost: string;
+  /** The name its apps keep YouGrow's secret under. */
+  secretName: string;
+  /** Its page under /developers. */
+  guide: string;
+  /** Its page under /help. */
+  help: string;
+  words: BuilderWords;
+}
+
+/** One line and the words under it. */
+interface Titled {
+  title: string;
+  body: string;
+}
+
+/** The words a builder's screens show: each builder writes its own, so they name its own places. */
+export interface BuilderWords {
+  /** What beta means, where its steps start and on its help and developer pages. */
+  beta: string;
+  /** Connect a product, under the choice while this is the only builder on: what picking it gives. */
+  builtHint: string;
+  /** The steps' title in Connect a product, and the link to the guide its AI reads. */
+  stepsTitle: string;
+  guideLink: string;
+  /** The copy box, in Connect a product and on a product's Integration guide. */
+  copyTitle: string;
+  copyBody: string;
+  /** The prompt was asked for on a product that isn't built with it. */
+  noPrompt: string;
+
+  /** Connect a product: the prompt, the secret, then the live check. */
+  connect: {
+    prompt: Titled;
+    secret: Titled & {
+      locked: string;
+      openNow: string;
+      name: string;
+      value: string;
+      show: string;
+      hide: string;
+      copyName: string;
+      copySecret: string;
+      copied: string;
+      keep: string;
+      lost: string;
+      makeNew: string;
+      making: string;
+      madeNew: string;
+    };
+    publish: Titled & {
+      waiting: string;
+      connectedTitle: string;
+      connected: (time: string) => string;
+      wrongTitle: string;
+      wrong: (time: string) => string;
+      copyAgain: string;
+      stillWaiting: string;
+    };
+    doneRows: { prompt: string; secret: string };
+    details: string;
+    detailsWhy: string;
+    keyId: string;
+    address: string;
+    done: string;
+    /** What a connected app may do next, for a builder whose AI has a way in of its own. */
+    next?: { title: string; ai: string; optional: string; aiBody: string; setUp: string };
+  };
+
+  /** The panel at the top of the product's Integration guide. */
+  panel: {
+    title: string;
+    lead: string;
+    secret: Titled & {
+      where: string;
+      waiting: string;
+      lastUsed: (when: string) => string;
+      wrong: (when: string) => string;
+      makeNew: string;
+      making: string;
+      oldWorks: string;
+      shownOnce: string;
+    };
+    /** Its AI's own way in, for a builder that has one. */
+    ai?: Titled & { where: string; note: string; setUp: string; hide: string };
+    /** The product's Settings tab, pointing here in place of Rotate secret. */
+    settings: string;
+    openGuide: string;
+  };
+
+  /** Home's card, until the app sends its first sign up. */
+  card: {
+    title: string;
+    lead: string;
+    waitlist: { title: string; detail: string };
+    signups: { title: string; detail: string };
+    welcome: { title: string; detail: string };
+    /** Its own host can't send email: where to add a domain. */
+    domain: (where: string) => string;
+  };
+}
+
+/** What a builder's prompt is written from: the product's name, public key id, address and catalog, never a secret. */
+export type BuilderPromptInput = Pick<AgentPromptInput, "productName" | "keyId" | "origin" | "docs" | "steps" | "facts" | "proposed">;

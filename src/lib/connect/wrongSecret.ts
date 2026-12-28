@@ -2,19 +2,19 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { invalidateConnectionCaches } from "./connectionAuth";
-import { isBase44ConnectEnabled } from "./flags";
+import { builderFor } from "./builders/on";
 
 /**
  * A wrong secret, noted on the connection (Work task 34, build plan v3), so Connect a product can say
- * "The secret didn't match" instead of waiting for a sign in that never arrives. Base44's AI
- * asks the person for the secret in a form of its own, and a mistake there is the usual reason a
- * Base44 app's calls fail.
+ * "The secret didn't match" instead of waiting for a sign in that never arrives. A builder's AI
+ * asks the person for the secret in a form of its own, and a mistake there is the usual reason its
+ * app's calls fail.
  *
- * Only when a call's key id finds a live connection built with Base44, while BASE44_CONNECT_ENABLED
- * is on. The caller still gets the same plain 401: nothing here changes the answer, and nothing about
- * the secret that was sent is logged or kept, only the time. At most one write a minute for a
- * connection on each instance, since anyone who knows a key id can send a wrong secret. So the words
- * on screen say a call used a different secret, never that Base44 did.
+ * Only when a call's key id finds a live connection built with an app builder whose switch is on
+ * (src/lib/connect/builders). The caller still gets the same plain 401: nothing here changes the
+ * answer, and nothing about the secret that was sent is logged or kept, only the time. At most one
+ * write a minute for a connection on each instance, since anyone who knows a key id can send a wrong
+ * secret. So the words on screen say a call used a different secret, never that the builder did.
  */
 
 /** At most one note a minute for a connection, like health.lastEventAt. */
@@ -59,7 +59,7 @@ export async function noteWrongSecret(
   db?: FirestoreLike,
 ): Promise<void> {
   try {
-    if (!isBase44ConnectEnabled() || connection.builtWith?.platform !== "base44") return;
+    if (!builderFor(connection.builtWith)) return;
     const key = `${ctx.tenantId}/${connection.id}`;
     const last = Math.max(lastNoted.get(key) ?? 0, at(connection.health?.lastWrongSecretAt));
     if (nowMs - last < WRONG_SECRET_NOTE_MS) return;
@@ -97,7 +97,7 @@ export async function noteRightSecret(
     if (wrong === 0 || wrong <= Math.max(at(connection.health?.lastEventAt), at(connection.health?.lastAuthOkAt))) return;
     // A call that started before the note landed says nothing about the secret after it.
     if (nowMs <= wrong) return;
-    if (!isBase44ConnectEnabled() || connection.builtWith?.platform !== "base44") return;
+    if (!builderFor(connection.builtWith)) return;
     const key = `${ctx.tenantId}/${connection.id}`;
     const prev = lastStamped.get(key);
     if (prev && prev.wrong === wrong && nowMs - prev.atMs < WRONG_SECRET_NOTE_MS) return;

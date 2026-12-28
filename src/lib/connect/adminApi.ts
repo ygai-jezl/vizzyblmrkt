@@ -28,7 +28,7 @@ import { productUserDocId } from "./profile";
 import { stepPlacement } from "./stepPlacement";
 import { getUserView } from "./v2/users";
 import { isCatalogHistoryEnabled, isDateFactsEnabled, isEntitiesEnabled } from "./v2/flags";
-import { isBase44ConnectEnabled } from "./flags";
+import { builderFlags, buildersOn, isBuilderOn } from "./builders/on";
 import { getCatalogRevision, listCatalogRevisions, recordCatalogRevision } from "./catalogHistory";
 import { memberLabel, teamMemberNames, type UserLookup } from "@/lib/team/names";
 import {
@@ -99,14 +99,17 @@ const CreateInput = z.object({
   name: z.string().trim().min(1).max(120),
   kind: z.enum(["custom", "sandbox"]),
   environment: ProductEnvironment.nullable().optional(),
-  /** The app builder the person chose (BASE44_CONNECT_ENABLED); ignored while it is off and on a sandbox. */
+  /** The app builder the person chose; ignored while its switch is off and on a sandbox. */
   builtWith: z.enum(BUILT_WITH_PLATFORMS).nullable().optional(),
 });
 
-/** What the person chose, as stored: Base44 by their choice, or nothing (the switch off, a sandbox, no choice). */
+/** What the person chose, as stored: the builder by their choice, or nothing (its switch off, a sandbox, no choice). */
 function chosenBuiltWith(choice: BuiltWithPlatform | null | undefined, kind: "custom" | "sandbox", at: string): BuiltWith | null {
-  return choice && kind === "custom" && isBase44ConnectEnabled() ? { platform: choice, appId: null, by: "chosen", at } : null;
+  return choice && kind === "custom" && isBuilderOn(choice) ? { platform: choice, appId: null, by: "chosen", at } : null;
 }
+
+/** Whether a connected product may be marked with this builder, or with none (null) while any builder is on. */
+const mayMark = (choice: BuiltWithPlatform | null, kind: "custom" | "sandbox") => kind === "custom" && (choice ? isBuilderOn(choice) : buildersOn().length > 0);
 
 /**
  * Create a connection. A sandbox gets the template catalog, a test user with the
@@ -165,7 +168,8 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
       dateFacts: isDateFactsEnabled(),
       personView: isPersonViewEnabled(),
       stageClocks: isOneViewEnabled(),
-      base44: isBase44ConnectEnabled(),
+      // One yes or no for each app builder, by its id (src/lib/connect/builders).
+      ...builderFlags(),
       whatsNew,
       ...(newsletter ? { newsletter } : {}),
     },
@@ -194,7 +198,7 @@ const PatchInput = z
     /** The New, Stuck and Quiet clocks (AUDIENCE_ONE_VIEW_ENABLED); null puts back the defaults. */
     stageClocks: StageClocksSchema.nullable().optional(),
     defaults: z.object({ timezone: z.string().max(64), locale: z.string().max(16) }).optional(),
-    /** Built with Base44, or null for not (BASE44_CONNECT_ENABLED). Keeps an app id Base44 already sent. */
+    /** The app builder it is built with, while its switch is on, or null for none. Keeps an app id Base44 already sent. */
     builtWith: z.enum(BUILT_WITH_PLATFORMS).nullable().optional(),
     /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): any of its fields, merged over what is kept. */
     whatsNew: WhatsNewInputSchema.optional(),
@@ -232,7 +236,7 @@ export async function patchConnection(
   }
 
   if (p.stageClocks !== undefined && !isOneViewEnabled()) return fail(400, "stage_clocks_unavailable");
-  if (p.builtWith !== undefined && (!isBase44ConnectEnabled() || conn.kind !== "custom")) return fail(400, "built_with_unavailable");
+  if (p.builtWith !== undefined && !mayMark(p.builtWith, conn.kind)) return fail(400, "built_with_unavailable");
   // Choosing the same builder again keeps what is known (an app id Base44 sent); null clears it.
   const builtWith =
     p.builtWith === undefined || p.builtWith === (conn.builtWith?.platform ?? null)

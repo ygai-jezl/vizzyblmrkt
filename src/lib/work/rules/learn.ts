@@ -151,7 +151,7 @@ function againFor(rule: WorkRule, settled: string, said: ReadonlySet<number>, { 
   const from = reach > settled ? reach : settled;
   // A read that didn't reach back to the count before it leaves a gap, and nobody knows what was said in one.
   const joined = rule.again && reach <= rule.again.at ? rule.again.clear : from;
-  return { chats: since.filter(Boolean).length, of: since.length, whole: reach <= settled, at: now.toISOString(), clear: lately.sort().at(-1) ?? joined };
+  return { chats: since.filter(Boolean).length, of: since.length, whole: reach <= settled, at: now.toISOString(), clear: [...lately, joined].sort().at(-1)! };
 }
 
 /**

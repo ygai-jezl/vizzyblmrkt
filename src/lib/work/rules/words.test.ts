@@ -42,7 +42,7 @@ describe("what people read", () => {
   it("says where a rule came from and who kept it", () => {
     const key = `wk_${"a".repeat(20)}`;
     const o = { me: "uid_nina", names: { uid_sam: "Sam" }, keys: { [key]: { app: "claude_code" as const, userId: "uid_sam" } }, timeZone: "UTC" };
-    const rule = { state: "suggested" as const, from: "agent" as const, seen: null, again: null, keyId: key, offeredAt: "2026-12-27T09:00:00.000Z", kept: null };
+    const rule = { state: "suggested" as const, from: "agent" as const, seen: null, again: null, keyId: key, offeredAt: "2026-12-27T09:00:00.000Z", kept: null, edited: null };
     expect(ruleAbout(rule, o)).toBe("Offered on 27 Dec by Claude Code, with Sam's key.");
     expect(ruleAbout({ ...rule, state: "kept", kept: { by: "uid_nina", at: "2027-01-04T09:00:00.000Z" } }, o)).toMatch(/^Kept on 4 Jan(?: 2027)? by you\. Offered by Claude Code, with Sam's key\.$/);
   });

@@ -228,6 +228,14 @@ describe("what a found rule does", () => {
     expect(stored(kept.id).again).toMatchObject({ chats: 0, of: 1, clear: "2026-11-21T18:00:00.000Z" });
   });
 
+  it("kept: never forgets the last time it was said, when that chat no longer shows it", async () => {
+    const kept = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: AT } }));
+    await run([found(STAGING, [[2, 1], [3, 1]])]);
+    expect(stored(kept.id).again).toMatchObject({ chats: 2, clear: "2026-11-23T09:00:00.000Z" });
+    await run([found(STAGING, [[2, 1]])]);
+    expect(stored(kept.id).again).toMatchObject({ chats: 1, clear: "2026-11-23T09:00:00.000Z" });
+  });
+
   it("kept: carries on the time nobody said it only while each read reaches the count before it", async () => {
     const kept = await put(rule(STAGING, { state: "kept", kept: { by: "uid_priya", at: AT } }));
     const again = async (day: string, reach: string) => {

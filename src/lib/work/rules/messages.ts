@@ -198,7 +198,7 @@ function sharedWith(parent: readonly string[], chat: readonly string[]): { from:
       // Inside a run already measured from its start.
       if (i > 0 && j > 0 && same(parent[i - 1]!, chat[j - 1]!)) continue;
       let n = 0;
-      while (i + n < parent.length && j + n < chat.length && same(parent[i + n]!, chat[j + n]!)) n += 1;
+      while (n < COMPARED && i + n < parent.length && j + n < chat.length && same(parent[i + n]!, chat[j + n]!)) n += 1;
       if (n < 2 || n <= (best?.of ?? 0)) continue;
       const says = [...new Set(chat.slice(j, j + n))].join("").length;
       if ((i === 0 && j === 0) || says >= SHARED_CHARS) best = { from: j, of: n };

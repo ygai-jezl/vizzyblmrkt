@@ -1372,7 +1372,9 @@ function LearnedRules() {
         <li>
           The card says how many chats it read and how many it couldn&apos;t. A short chat has no summary, and Antigravity and
           Cursor send none, so those teach nothing. Neither does a chat on a task not everyone in the brand sees. A chat linked to
-          no task is read, so link one that should stay private to its task.
+          no task is read, and so is one on a task everyone in the brand sees. To keep one out, press{" "}
+          <strong>{SESSION_COPY.remove}</strong> on the session, or ask an admin to press{" "}
+          <strong>{SESSION_COPY.removeNoteText}</strong> on its summary.
         </li>
         <li>
           Work keeps the rule, how many chats and people it was seen with, and which chats those were, not the messages it read.

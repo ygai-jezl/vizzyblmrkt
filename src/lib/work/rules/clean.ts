@@ -1,6 +1,6 @@
 import { isEverydayName } from "@/lib/audience/identityScrubber";
 import { articleNames, articleNamesSomeone, cleanLine, said, withoutOwn, type ArticleNames } from "@/lib/loops/editLoops/articleText";
-import { foldWord, isPlainWord, joinNameSets } from "@/lib/raise/said/introNames";
+import { emptyNameSet, foldWord, isPlainWord, joinNameSets, nameParts } from "@/lib/raise/said/introNames";
 import { FIGURE } from "@/lib/raise/said/introPairs";
 import { ruleRefusalOf, teamNames, type RuleRefusal } from "./check";
 
@@ -47,8 +47,12 @@ export function chatNames(chats: ReadonlyArray<readonly string[]>, o: { team: re
   // Each message is read as a sentence of its own, so its first word's capital proves nothing.
   const texts = chats.map((messages) => messages.map((m) => said("message", m)).join("\n"));
   const names = articleNames(texts, [...o.own, ...WORK_WORDS, ...TOOLS], []);
-  // The team by any part of a name, in any script and with or without its accents, as the check on a rule reads them.
-  return { ...names, named: joinNameSets({ ...names.named, any: typedSmall(texts, names.named.cap) }, teamNames(o)) };
+  // The team by any part of a name, in any script and with or without its accents, as the check on a
+  // rule reads them, and a short one in lower case too ("ask tom"). One that is also a word ("Mark",
+  // "Grace") goes only where it is written as a name mid sentence, or "mark it done" would go with it.
+  const short = o.team.flatMap(nameParts).filter((f) => f.length >= 2 && !isPlainWord(f) && !isEverydayName(f));
+  const ours = new Set(o.own.flatMap(nameParts));
+  return { ...names, named: joinNameSets({ ...names.named, any: typedSmall(texts, names.named.cap) }, teamNames(o), { ...emptyNameSet(), any: new Set(short.filter((f) => !ours.has(f))) }) };
 }
 
 /** Whose computer a path is on: /Users/marcuswebb/plans, C:\Users\marcuswebb. */
@@ -56,9 +60,11 @@ const HOME = /((?:\/|\b)(?:Users|home)[\\/])[^\s\\/"'`:;,)]+/gi;
 
 /** A word with a digit or two of its own, which is no figure: e2e, S3, UTF-8, OAuth2. */
 const DIGIT_WORD = /(?<![^\s([{"'`“‘])\p{L}[\p{L}-]*\d{1,2}\p{L}*(?=[.,;:!?)\]}"'`”’]*(?:\s|$))/gu;
+/** An amount written with its currency's code ("USD50") is a figure. */
+const CURRENCY = new RegExp(`^(?:${Intl.supportedValuesOf("currency").join("|")})\\d`, "i");
 const FULL_WIDTH = 0xff10 - 0x30;
 /** The text with those words' digits written full width, where nothing reads them as a figure, and back again. */
-const keepDigits = (text: string): string => text.replace(DIGIT_WORD, (w) => w.replace(/\d/g, (d) => String.fromCharCode(d.charCodeAt(0) + FULL_WIDTH)));
+const keepDigits = (text: string): string => text.replace(DIGIT_WORD, (w) => (CURRENCY.test(w) ? w : w.replace(/\d/g, (d) => String.fromCharCode(d.charCodeAt(0) + FULL_WIDTH))));
 const backDigits = (text: string): string => text.replace(/[\uff10-\uff19]/g, (d) => String.fromCharCode(d.charCodeAt(0) - FULL_WIDTH));
 
 /** One message as the model sees it, on one line. */

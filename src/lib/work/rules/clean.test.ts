@@ -40,6 +40,14 @@ describe("what the model sees of a message", () => {
     expect(cleanMessage("李小龙说可以", n)).not.toContain("李小龙");
   });
 
+  it("takes out a teammate's short name typed in lower case, and refuses it in a rule", () => {
+    const o = { team: ["Tom Vale", "Sam Shah"], own: ["Fernhill Plants"] };
+    const n = chatNames([["check with tom before you touch prices, sam is away", "do it in an hour"]], o);
+    expect(cleanMessage("check with tom before you touch prices, sam is away", n)).toBe("check with [name] before you touch prices, [name] is away");
+    expect(cleanMessage("do it in an hour", n)).toBe("do it in an hour");
+    expect(foundRefusalOf("Ask tom before you change a price.", n, o)).toBe("name");
+  });
+
   it("keeps a word that is also a teammate's name, except where it is written as one", () => {
     const o = { team: ["Will Dyson", "May Page"], own: [] };
     const chats = [["say what will change", "ask Will first", "write plans on a page", "it may break"]];
@@ -52,6 +60,7 @@ describe("what the model sees of a message", () => {
     const n = chatNames([["run the tests"]], { team: [], own: [] });
     for (const m of ["run the e2e tests", "save it as UTF-8, in S3", "use OAuth2"]) expect(cleanMessage(m, n)).toBe(m);
     expect(cleanMessage("write to nina2@example.com about 40 seats at £5k", n)).toBe("write to [email] about [figure] seats at [figure]");
+    for (const m of ["raise at USD10m", "keep it under EUR40"]) expect(cleanMessage(m, n)).toMatch(/\[figure\]$/);
   });
 
   it("takes out whose computer a path is on", () => {
@@ -89,5 +98,6 @@ describe("a rule the model found", () => {
     ["shape", "Ask [person] before you change the prices."],
     ["shape", "Keep replies under [figure] lines."],
     ["shape", "Keep replies under 3 lines."],
+    ["shape", "Never spend more than USD50 a day."],
   ])("is refused for its %s: %s", (why, words) => expect(refusal(words)).toBe(why));
 });

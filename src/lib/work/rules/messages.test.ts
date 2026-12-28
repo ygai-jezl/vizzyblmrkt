@@ -90,7 +90,7 @@ describe("a person's own messages", () => {
     for (const line of ["*".repeat(40_000), " ".repeat(40_000), `7.${" ".repeat(40_000)}`, `"xx `.repeat(10_000), `"xx "/`.repeat(6_600), `- (${"a".repeat(40_000)}`]) ownMessages(`${line}\n6. All user messages:\n${line}\n   - "Add the export page."`);
     const many = Array.from({ length: 5_000 }, (_, i) => (i % 2 ? "ok" : "go on"));
     const chat = (id: string): ChatSaid => ({ ids: [id], by: "u_nina", startedAt: "2026-12-01T09:00:00.000Z", lastAt: "2026-12-01T09:00:00.000Z", messages: many });
-    oneChatEach(["a", "b", "c", "d"].map(chat));
+    oneChatEach(Array.from({ length: 24 }, (_, i) => chat(`s${String(i).padStart(2, "0")}`)));
     expect(performance.now() - at).toBeLessThan(4_000);
   });
 

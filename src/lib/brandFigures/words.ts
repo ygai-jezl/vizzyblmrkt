@@ -11,7 +11,7 @@ import type { BrandFigure, BrandFigureKind, FigurePeriod } from "@/lib/types/bra
 /** What the words need of a figure. */
 export type FigureFacts = Pick<
   BrandFigure,
-  "kind" | "event" | "step" | "label" | "thing" | "value" | "unit" | "part" | "base" | "people" | "clockDays" | "period" | "productName"
+  "kind" | "event" | "step" | "label" | "thing" | "value" | "unit" | "part" | "base" | "people" | "atLeast" | "clockDays" | "period" | "productName"
 >;
 
 /** The locale numbers and dates are written in: British dates for English, as everywhere in YouGrow. */
@@ -95,7 +95,7 @@ export function countedLine(f: FigureFacts): string {
     case "who":
       return `Different ${f.thing ?? "people"} with a ${f.event} event, ${days}.`;
     case "often":
-      return `Times ${f.event} happened, ${days}, across ${n(f.people)} people.`;
+      return `Times ${f.event} happened, ${days}, across ${f.atLeast ? "at least " : ""}${n(f.people)} people.`;
     case "first_week": {
       const did = f.step ? `finished the step “${f.label}”` : `had a ${f.event} event`;
       return `${n(f.part ?? 0)} of the ${n(f.base ?? 0)} people who signed up in ${periodWords(f.period)} ${did} within 7 days.`;

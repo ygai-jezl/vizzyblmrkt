@@ -83,8 +83,9 @@ export const BrandFigureSchema = z.object({
   /** A share's two counts: 24 of 64. */
   part: z.number().int().nonnegative().nullable(),
   base: z.number().int().nonnegative().nullable(),
-  /** The different people behind it. */
+  /** The different people behind it, or with `atLeast`, those a sample of a big count showed. */
   people: z.number().int().nonnegative(),
+  atLeast: z.boolean(),
   /** active only: the days without activity after which the product's people stop counting as active. */
   clockDays: z.number().int().positive().nullable(),
   period: FigurePeriodSchema,

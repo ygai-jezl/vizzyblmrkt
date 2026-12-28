@@ -1793,7 +1793,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { gap: "team member ids in `approvedBy` and `withdrawnBy` stay as ids, with no export by team member" },
     search: { none: "a short list read whole on the product's page, not searched" },
-    numbers: { gap: "its numbers reach Vizzy with their own words and how each was counted (get_brand_figures), in a later commit" },
+    numbers: { meanings: ["figurePeople", "figureTimes", "figureFirstWeek"], tool: "get_brand_figures" },
   },
   {
     id: "brand_note",

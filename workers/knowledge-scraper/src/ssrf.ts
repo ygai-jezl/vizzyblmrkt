@@ -140,7 +140,9 @@ export const ADDRESS_MS = 3_000;
 
 /** Looks a name up as it connects and refuses a private answer, so it can't change after it was screened. */
 const agent = new https.Agent({
-  keepAlive: true,
+  // A connection a page. Many sites hang up between two pages without saying so, and the next page
+  // asked for on that connection would be lost.
+  keepAlive: false,
   autoSelectFamily: true,
   autoSelectFamilyAttemptTimeout: ADDRESS_MS,
   lookup: (host, _options, done) => {

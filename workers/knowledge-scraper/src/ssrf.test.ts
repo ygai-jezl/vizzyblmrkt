@@ -176,7 +176,7 @@ describe("reading a page", () => {
     await read();
     expect(site.connected).toEqual([["93.184.216.34", "2606:2800:220:1::1"]]);
     // It tries each of them, and gives a slow one time to answer (see ADDRESS_MS).
-    expect(site.agent).toMatchObject({ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: ADDRESS_MS });
+    expect(site.agent).toMatchObject({ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: ADDRESS_MS, keepAlive: false });
     asked = [];
     dns.lookup.mockResolvedValueOnce(at("93.184.216.34")).mockResolvedValue(at("169.254.169.254"));
     await expect(read()).rejects.toThrow("host_private");

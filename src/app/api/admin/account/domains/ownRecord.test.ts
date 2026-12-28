@@ -339,6 +339,26 @@ describe("one domain, two brands", () => {
     expect(from("ten_first")).toBeUndefined();
   });
 
+  it("nor does one that was just about to save", async () => {
+    await add("ten_first");
+    world.provider = "verified";
+    const before = mine("ten_first").addedAt;
+    // The check writes its line on the log, and meanwhile the domain is taken off and added again.
+    db.createWaits = (name) => {
+      if (name !== "domain_grants") return null;
+      db.createWaits = undefined;
+      return (async () => {
+        await remove("ten_first");
+        await vi.waitFor(() => expect(new Date().toISOString() > before).toBe(true));
+        await add("ten_first");
+      })();
+    };
+    await check("ten_first");
+    expect(mine("ten_first").addedAt > before).toBe(true);
+    expect(mine("ten_first").status).toBe("pending");
+    expect(from("ten_first")).toBeUndefined();
+  });
+
   it("a check that didn't find the record never undoes one that found it in the same moment", async () => {
     seed("ten_first", savedBefore());
     world.provider = "verified";
@@ -392,5 +412,48 @@ describe("saving the sender's details", () => {
     await save("ten_first", { senderName: "", postalAddress: "1 High Street\nLondon" });
     expect(brand("ten_first").emailSenderConfig).toEqual({ ...savedBefore().emailSenderConfig, replyTo: "hello@fernhill.example", privacyPolicyUrl: PRIVACY, postalAddress: "1 High Street, London" });
     expect(await (await save("ten_first", { privacyPolicyUrl: "" })).json()).toEqual({ error: "privacy_policy_required" });
+  });
+});
+
+describe("the order things are asked and saved in", () => {
+  it("a brand that adds the domain while the provider is being asked is seen", async () => {
+    await add("ten_first"); // lists somebody else's domain, and waits
+    world.provider = "verified";
+    world.during = () => add("ten_second"); // the owner, just now
+    await check("ten_first");
+    expect(mine("ten_first")).toMatchObject({ status: "pending", ownRecord: "needed" });
+  });
+
+  it("nothing counts, and nothing comes off, while the log can't be written", async () => {
+    await add("ten_first");
+    world.provider = "verified";
+    db.createFails = (name) => name === "domain_grants";
+    await expect(check("ten_first")).rejects.toThrow();
+    expect(mine("ten_first").status).toBe("pending");
+    await expect(remove("ten_first")).rejects.toThrow();
+    expect(mine("ten_first")).toBeDefined();
+  });
+
+  it("two checks at once show one record, and it stays", async () => {
+    await add("ten_second");
+    seed("ten_first", savedBefore());
+    world.provider = "verified";
+    let shown = "";
+    world.during = async () => {
+      await check("ten_second");
+      shown = ownRow("ten_second")[0]!.value;
+    };
+    await check("ten_second");
+    expect(ownRow("ten_second").map((r) => r.value)).toEqual([shown]);
+  });
+
+  it("a second domain added in the same moment stays, and a verified one keeps its first date", async () => {
+    world.during = () => (as("ten_first"), call(domains.POST, "POST", { domain: "other.example" }));
+    await add("ten_first");
+    expect(brand("ten_first").emailSenderConfig!.domains.map((d) => d.domain).sort()).toEqual([DOMAIN, "other.example"]);
+    seed("ten_second", savedBefore({ verifiedAt: T0 }));
+    world.provider = "verified";
+    await check("ten_second");
+    expect(mine("ten_second").verifiedAt).toBe(T0);
   });
 });

@@ -22,7 +22,7 @@ with per-execution env overrides), it:
      Each address, and each step of a redirect, must be on a public host
      (`src/ssrf.ts`). A page that is thin without its scripts is opened again in a
      headless browser (`src/render.ts`), whose only way out is a small proxy inside
-     this Job (`src/gate.ts`): https to public hosts, and nothing else. Without it a
+     this Job (`src/gate.ts`): to public hosts, and nothing else. Without it a
      page could send that browser to the cloud's metadata server or another private
      address, because Playwright's route handler never sees where a redirect leads.
 3. **Chunks** semantically (`src/chunk.ts`): markdown splits at `#`/`##`/`###` and

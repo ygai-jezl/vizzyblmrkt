@@ -40,7 +40,8 @@ export function tryEmailFastPath(
 ): FastPathResult {
   if (!ctx.email) return { ok: false, reason: "no_email" };
   if (ctx.emailVerified !== true) return { ok: false, reason: "email_unverified" };
-  const emailDomain = ctx.email.split("@")[1];
+  // After the last @: the part before it may hold one too, in quotes, and names nobody's domain.
+  const emailDomain = ctx.email.slice(ctx.email.lastIndexOf("@") + 1);
   if (!emailDomain) return { ok: false, reason: "bad_email" };
   if (isPublicEmailProvider(emailDomain)) return { ok: false, reason: "public_provider" };
   if (!sameHolder(emailDomain, claimedHost)) {

@@ -42,6 +42,13 @@ describe("tryEmailFastPath", () => {
     });
   });
 
+  it("reads the domain after the last @, whatever an odd address holds before it", () => {
+    for (const email of ['"x@victim.com/"@attacker.test', '"x@victim.com?"@attacker.test', "x@victim.com/@attacker.test", "x@victim.com@attacker.test"]) {
+      expect(tryEmailFastPath("victim.com", verified(email)), email).toMatchObject({ ok: false, reason: "domain_mismatch" });
+    }
+    expect(tryEmailFastPath("victim.com", verified("nobody@"))).toMatchObject({ ok: false, reason: "bad_email" });
+  });
+
   it("tells apart two names under a domain that is sold to anyone", () => {
     expect(tryEmailFastPath("fernhill.uk.com", verified("sam@mail.fernhill.uk.com"))).toEqual({ ok: true, evidence: "fernhill.uk.com" });
     for (const claimed of ["fernhill.uk.com", "uk.com"]) expect(tryEmailFastPath(claimed, verified("sam@stranger.uk.com")), claimed).toMatchObject({ ok: false, reason: "domain_mismatch" });

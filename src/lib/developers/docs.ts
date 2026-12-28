@@ -2,7 +2,7 @@ import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
 import { isSitesMcpEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 
 /**
  * The /developers pages, in reading order — one list for the docs navigation,
@@ -21,7 +21,7 @@ export interface DocPage {
    */
   markdown?: false;
   /** A page about a switched-off feature: listed and served only while its switch is on. */
-  onlyWhen?: "site_signups" | "sites" | "sites_mcp" | "work_keys" | "lists_api" | "base44";
+  onlyWhen?: "site_signups" | "sites" | "sites_mcp" | "work_keys" | "lists_api" | "base44" | "lovable";
 }
 
 export const DOC_PAGES: DocPage[] = [
@@ -51,6 +51,14 @@ export const DOC_PAGES: DocPage[] = [
     summary:
       "Send a Base44 app's users to YouGrow from a backend function: the secret, the function's code, the Signup workflow or calls from the app, consent, deletion and the people the app already has.",
     onlyWhen: "base44",
+  },
+  {
+    slug: "lovable",
+    path: "/developers/lovable",
+    label: "Apps built with Lovable",
+    summary:
+      "Send a Lovable app's users to YouGrow from its own server code: the secret, the code for newer and older apps, the call at each sign in, consent, deletion and the people the app already has.",
+    onlyWhen: "lovable",
   },
   {
     slug: "site-signups",
@@ -133,6 +141,7 @@ export function isDocPageShown(page: Pick<DocPage, "onlyWhen">): boolean {
   if (page.onlyWhen === "work_keys") return isWorkKeysEnabled();
   if (page.onlyWhen === "lists_api") return isListsApiEnabled();
   if (page.onlyWhen === "base44") return isBase44ConnectEnabled();
+  if (page.onlyWhen === "lovable") return isLovableConnectEnabled();
   return true;
 }
 

@@ -3,8 +3,8 @@ import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { DRAFT_DAYS } from "@/lib/work/draft";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
@@ -85,7 +85,7 @@ const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URL
 /** While SITES_MORE_EDITORS_ENABLED is on (website builder 8): Cursor by its new name, and VS Code. */
 const URLS_MORE = { ...URLS, pluginRepo: { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" } };
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled(), workRules = isWorkRulesEnabled(), workSessionLearning = isWorkSessionLearningEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled(), workShipPath = isWorkShipPathEnabled(), workRules = isWorkRulesEnabled(), workSessionLearning = isWorkSessionLearningEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
   // Build in your editor (SITES_MORE_EDITORS_ENABLED) needs the Sites tools.
   const more = sitesKeys && moreEditors;
   const claude = lines("claude_code");
@@ -95,8 +95,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
   const script = lines("script");
   const day = WORK_KEY_LIMITS.day;
   const expiry = WORK_KEY_EXPIRY_DAYS.map(String);
-  // Keys for Base44's AI (BASE44_MCP_ENABLED, Work task 34): read on the server only, like the page addresses.
-  const base44Keys = sitesKeys && isBase44McpEnabled();
+  // Keys for Base44's AI (BASE44_MCP_ENABLED, Work task 34).
+  const base44Keys = sitesKeys && builders.base44Ai;
   const base44 = lines("base44");
   return (
     <article>

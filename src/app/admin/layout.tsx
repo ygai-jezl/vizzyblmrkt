@@ -22,6 +22,7 @@ import { ShellPageColumn } from "@/components/admin/nav/ShellPageColumn";
 import { CommandPalette } from "@/components/admin/nav/CommandPalette";
 import { HowToDrawer } from "@/components/help/HowToDrawer";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import { learningHelpProps } from "@/lib/help/learning";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
@@ -311,6 +312,7 @@ export default async function AdminLayout({
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}
               sitesHosting={isSitesHostingEnabled()}
+              builders={buildersHelp()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

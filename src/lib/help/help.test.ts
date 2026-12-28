@@ -348,6 +348,8 @@ vi.hoisted(() => {
   // Grow your Base44 app (Work task 34): its page, and its links from Connect your product and Put your waitlist on any page.
   process.env.API_V2_ENABLED = "true";
   process.env.BASE44_CONNECT_ENABLED = "true";
+  // Grow your Lovable app (Work task 85): its page, its links from those two, and Built with in a product's Settings.
+  process.env.LOVABLE_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.

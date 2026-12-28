@@ -23,6 +23,7 @@ import { isSignInServerOn } from "@/lib/oauth/resources";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
+import { appHostsOn } from "@/lib/connect/builders/on";
 import { launchBaseOf, launchLanguages } from "@/lib/i18n/launchTranslations";
 import { localeInfo } from "@/lib/i18n/locale";
 import { getPageTakedown, getTenantById } from "@/lib/tenant";
@@ -106,7 +107,7 @@ export default async function LaunchWidgetPage({
       ]}
       initialCampaignId={campaign.id}
       siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
-      anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), ...(editor ? { editor } : {}) } : undefined}
+      anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), addressHosts: appHostsOn(), ...(editor ? { editor } : {}) } : undefined}
       languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
       tidy={tidy}
     />

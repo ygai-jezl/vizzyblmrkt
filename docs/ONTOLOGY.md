@@ -3186,7 +3186,7 @@ No line says this yet.
   - `src/lib/waitlist/scoring.ts`
 - `auto_plug` (rule, Auto plug comment). The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set.
   - `src/lib/distribute/autoPlug.ts`
-- `built_with` (rule, App builder recognised). Whether an app is built on Base44 is a fact a person chooses on Connect a product, or that its address or Base44 itself says.
+- `built_with` (rule, App builder recognised). Which app builder made an app is a fact a person chooses on Connect a product or in the product's settings, or that its address or the builder itself says.
   - `src/lib/connect/builtWith.ts`
 - `sidebar_fit` (rule, Sidebar sections that wait). A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept.
   - `src/lib/onboarding/sidebarFit.ts`

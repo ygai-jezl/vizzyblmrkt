@@ -7,7 +7,7 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { getTenantById } from "@/lib/tenant";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { shouldWelcome } from "@/lib/onboarding/firstVisit";
-import { base44Card, nextActionStage, nextActionTitle } from "@/lib/onboarding/homeOrder";
+import { builderCard, nextActionStage, nextActionTitle } from "@/lib/onboarding/homeOrder";
 import { place } from "@/lib/nav/places";
 import { isNextActionCardEnabled } from "@/lib/nextAction/flags";
 import { cardFits, homeNextAction, homeSignalOptions } from "@/lib/nextAction/service";
@@ -22,7 +22,7 @@ import { loadReview, type ReviewItem } from "@/lib/review/summary";
 import { DashboardChat } from "../chat/DashboardChat";
 import { AskChips } from "./AskChips";
 import { NextActionCard } from "./NextActionCard";
-import { Base44Card } from "./Base44Card";
+import { BuilderCard } from "./BuilderCard";
 
 const LABEL = "text-[11px] font-semibold uppercase tracking-wider text-shell-muted";
 const CARD = "rounded-xl border border-shell-line bg-shell-card p-4";
@@ -283,8 +283,8 @@ export async function HomeV2() {
         })
       : null;
   const steps = (stage: StageView) => <NextSteps stage={stage} title={nextActionTitle(onboarding, stage)} />;
-  // Built with Base44: its card takes the next action card's place until the app's first sign up.
-  const base44 = base44Card(signals, place("sending"));
+  // Built with an app builder: its card takes the next action card's place until the app's first sign up.
+  const built = builderCard(signals, place("sending"));
 
   return (
     <div className="flex min-h-[calc(100vh-6rem)] flex-col gap-6 text-shell-ink">
@@ -303,9 +303,9 @@ export async function HomeV2() {
       {growth.allRunning ? null : <GrowthTrack stages={growth.stages} />}
 
       <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
-        {base44 ? (
+        {built ? (
           <>
-            <Base44Card view={base44} />
+            <BuilderCard view={built} />
             <NeedsYou items={needs.slice(0, 3)} total={needs.length} />
           </>
         ) : next ? (

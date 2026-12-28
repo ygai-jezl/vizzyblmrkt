@@ -16,7 +16,8 @@ import { PageAddresses } from "./PageAddresses";
  * verified domains it works on, and how to try it on your own computer. Admins make or replace the
  * key; everyone on the team can copy the snippet. Never shown for a link only list. With
  * SITES_PAGES_ENABLED (`pages`), Your pages lists the pages that carry the launch's waitlist. With
- * SITES_TAG_VERIFY_ENABLED (`tagAddresses`), Page addresses adds addresses proven by a tag.
+ * SITES_TAG_VERIFY_ENABLED (`tagAddresses`), Page addresses adds addresses proven by a tag, its help
+ * naming the app builders' own hosts (`addressHosts`).
  */
 
 interface KeyView {
@@ -27,7 +28,7 @@ interface KeyView {
 
 type Load = { state: "loading" } | { state: "error" } | { state: "ready"; key: KeyView | null; origins: string[]; scriptUrl: string };
 
-export function PageKeyPanel({ campaignId, canEdit, domains, pages = false, tagAddresses = false }: { campaignId: string; canEdit: boolean; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean }) {
+export function PageKeyPanel({ campaignId, canEdit, domains, pages = false, tagAddresses = false, addressHosts }: { campaignId: string; canEdit: boolean; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean; addressHosts?: readonly string[] }) {
   const api = `/api/admin/campaigns/${encodeURIComponent(campaignId)}/page-key`;
   const w = ideaWord(useWords().ideas);
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -152,7 +153,7 @@ export function PageKeyPanel({ campaignId, canEdit, domains, pages = false, tagA
         </p>
       </Section>
 
-      {tagAddresses ? <PageAddresses canEdit={canEdit} /> : null}
+      {tagAddresses ? <PageAddresses canEdit={canEdit} hosts={addressHosts} /> : null}
 
       {pages ? <YourPages campaignId={campaignId} canEdit={canEdit} one={w.one} /> : null}
 

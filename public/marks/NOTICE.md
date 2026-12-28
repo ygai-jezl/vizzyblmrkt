@@ -10,6 +10,8 @@ Every file under `public/marks/` is a logo, icon or button that belongs to anoth
 - Carta and its mark belong to Carta.
 - Fund Momentum and its mark belong to Fund Momentum.
 - ChartMogul and its mark belong to ChartMogul.
+- Base44 and its mark belong to Base44.
+- Lovable and its mark belong to Lovable.
 
 The Accounts tab (Settings › Connections › Accounts) also draws the GitHub, GitLab, LinkedIn and X marks, from the Simple Icons paths in `src/components/site/BrandIcons.tsx`. They belong to GitHub, Inc., GitLab Inc., LinkedIn Corporation and X Corp.
 
@@ -27,6 +29,8 @@ These marks are not covered by the GNU AGPL version 3, the YouGrow Enterprise Li
 
 Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.ts` fails on a manifest without one. If your copy can't show a connector's mark under its owner's terms, leave that connector's switch off, so it isn't offered, rather than showing it without its mark. The public help page (`/help/connected-data`) still describes every connector this build knows, with its mark, whatever its switch says, except one that finds investors (Fund Momentum), which it shows only while `CONNECTOR_INVESTORS_ENABLED` is on: to take a mark off that page too, take the connector's manifest out of your copy.
 
+The app builders' marks (`builders/`) show beside a builder's name in Connect a product and on a connected product, each only while that builder's own switch is on (`BASE44_CONNECT_ENABLED`, `LOVABLE_CONNECT_ENABLED`). If your copy can't show one under its owner's terms, leave its switch off.
+
 ## How YouGrow shows them
 
 - Never recoloured or reshaped, and cropped only where the table below says so (the Cloudflare cloud). Each icon sits on a plain plate with the service's name beside it.
@@ -35,7 +39,7 @@ Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.t
 
 ## Files
 
-Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, the Google Drive icon, on 13 Dec 2026, the Papermark icon, on 15 Dec 2026, the Carta icon, on 16 Dec 2026, the Fund Momentum icon, on 24 Dec 2026, and the ChartMogul icon, on 25 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
+Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, the Google Drive icon, on 13 Dec 2026, the Papermark icon, on 15 Dec 2026, the Carta icon, on 16 Dec 2026, the Fund Momentum icon, on 24 Dec 2026, the ChartMogul icon, on 25 Dec 2026, and the Base44 and Lovable icons, on 27 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
 
 | File | What | Owner | Source | SHA-256 |
 | --- | --- | --- | --- | --- |
@@ -51,6 +55,8 @@ Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon
 | `connectors/carta/icon.svg` | Carta's icon, served at carta.com/favicon.svg, with a viewBox added so it scales, otherwise unchanged | Carta | https://carta.com/favicon.svg | `972c3c217019f3230de09bd674595fa48f2962b23464c9503dc4b10eeab25e6b` |
 | `connectors/fund-momentum/icon.svg` | Fund Momentum's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Fund Momentum | https://fundmomentum.vc/_cdn/static/0639fbce-d7dc-481d-a61a-bd0625f23183-fm-mark-v2.svg | `dc4bce2079fedeccdbf80d2965798c72f63a07372f7c301929d6b564c64e8e68` |
 | `connectors/chartmogul/icon.svg` | ChartMogul's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | ChartMogul | https://chartmogul.com/-/brand/icon-blue.svg | `15e981f5b6aadecd9afe34e4b8d18bd415a70d09acaea473b3b7f9e2b6b259f1` |
+| `builders/base44/icon.svg` | Base44's logo mark, unchanged | Base44 | https://base44.com/logo_v2.svg | `1c4e60dc0746c499a3827ca70464a01f05347ccd7c753883670efd9240babb2a` |
+| `builders/lovable/icon.svg` | Lovable's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Lovable | https://lovable.dev/favicon.svg | `85ccc869f50ab06a59664b1f629708078f56effc094bc916689da45ab0eb2af1` |
 | `google/signin-light.png` | Sign in with Google button, light theme, pill, 3x ("Android + Web/PNG @3x/Light" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `1785e04475553fcec1b63524af33ebfde36ff422008c371589a014c03bf224a4` |
 | `google/signin-dark.png` | Sign in with Google button, dark theme, pill, 3x ("Android + Web/PNG @3x/Dark" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `c2170246da7db96313062aba5e8e39b15431b2e2fd202c563a81c498f8b2b1f8` |
 

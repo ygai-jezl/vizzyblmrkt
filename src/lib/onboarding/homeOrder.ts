@@ -1,6 +1,7 @@
-import type { Growth, GrowthSignals, StageKey, StageView } from "@/lib/nav/growth";
+import { SITE_ON, type Growth, type GrowthSignals, type StageKey, type StageView } from "@/lib/nav/growth";
 import type { GrowthExtras } from "@/lib/nav/growthSignals";
-import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BUILDER_LIST, type Builder } from "@/lib/connect/builders";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { ProfileAnswers } from "@/lib/types/businessProfile";
 import { HOME_WORDS } from "./words";
 
@@ -56,45 +57,53 @@ export function nextActionTitle(onboarding: boolean, stage: Pick<StageView, "lab
   return onboarding ? HOME_WORDS.nextAction : `Next for ${stage.label.toLowerCase()}`;
 }
 
-/** One row of Home's Base44 card. A locked row waits on the one before it, so it has no link. */
-export interface Base44CardRow {
+/** One row of a builder's card on Home. A locked row waits on the one before it, so it has no link. */
+export interface BuilderCardRow {
   key: "waitlist" | "signups" | "welcome";
   title: string;
   detail: string;
   href: string | null;
 }
 
-export interface Base44CardView {
+export interface BuilderCardView {
   title: string;
   lead: string;
-  rows: Base44CardRow[];
-  /** On a base44.app address with no verified sending domain: where to add one. */
+  rows: BuilderCardRow[];
+  /** On the builder's own host with no verified sending domain: where to add one. */
   domain: { text: string; href: string } | null;
 }
 
-/**
- * Home's Base44 card (BASE44_CONNECT_ENABLED): in the next action card's place while the brand's
- * app is built with Base44 and hasn't sent its first sign up. Built with Base44 means a connected
- * product built with it, or, before any is connected, a brand map site on base44.app. Pure: it
- * reads the facts Home has already loaded, and is null while the switch is off.
- */
-export function base44Card(
-  s: Pick<GrowthSignals & GrowthExtras, "base44" | "eventsReceived" | "firstLaunchId" | "setup">,
-  sending: { label: string; href: string },
-): Base44CardView | null {
-  if (!s.base44) return null;
-  const site = s.setup?.siteOnBase44 === true;
-  const waiting = s.base44.productId ? !s.base44.sent : site && !s.eventsReceived;
-  if (!waiting) return null;
-  const W = BASE44_WORDS.card;
+/** The facts a builder's card reads, all already loaded for Home. */
+type CardSignals = Pick<GrowthSignals & GrowthExtras, BuiltWithPlatform | "eventsReceived" | "firstLaunchId" | "setup">;
+
+const onItsHost = (builder: Builder, s: CardSignals) => s.setup?.[SITE_ON[builder.id]] === true;
+
+function cardOf(builder: Builder, s: CardSignals, sending: { label: string; href: string }): BuilderCardView {
+  const W = builder.words.card;
+  const productId = s[builder.id]?.productId;
   return {
     title: W.title,
     lead: W.lead,
     rows: [
       { key: "waitlist", ...W.waitlist, href: s.firstLaunchId ? `/admin/launches/${s.firstLaunchId}/widget` : "/admin/launches/new" },
-      { key: "signups", ...W.signups, href: s.base44.productId ? `/admin/products/${s.base44.productId}` : "/admin/products" },
+      { key: "signups", ...W.signups, href: productId ? `/admin/products/${productId}` : "/admin/products" },
       { key: "welcome", ...W.welcome, href: null },
     ],
-    domain: site && s.setup?.domainVerified !== true ? { text: W.domain(sending.label), href: sending.href } : null,
+    domain: onItsHost(builder, s) && s.setup?.domainVerified !== true ? { text: W.domain(sending.label), href: sending.href } : null,
   };
+}
+
+/**
+ * Home's card for an app made with a builder (Work tasks 34 and 85): in the next action card's place
+ * until the app sends its first sign up. The newest product connected as built with one decides, so a
+ * brand that moved builders sees the one it connected last, and none once that sends. Before any is
+ * connected, a brand map site on a builder's host does, until any product sends. Pure, and null while
+ * every builder is off: a builder that is off has no signal.
+ */
+export function builderCard(s: CardSignals, sending: { label: string; href: string }): BuilderCardView | null {
+  const connectedAt = (b: Builder) => s[b.id]?.connectedAt ?? "";
+  const [newest] = BUILDER_LIST.filter((b) => s[b.id]?.productId).sort((a, b) => connectedAt(b).localeCompare(connectedAt(a)));
+  if (newest) return s[newest.id]?.sent ? null : cardOf(newest, s, sending);
+  const site = s.eventsReceived ? undefined : BUILDER_LIST.find((b) => s[b.id] && onItsHost(b, s));
+  return site ? cardOf(site, s, sending) : null;
 }

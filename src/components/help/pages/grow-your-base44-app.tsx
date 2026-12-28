@@ -3,14 +3,15 @@ import { C, Code, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc"
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
+import { newBuildersOn } from "@/lib/connect/builders";
+import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
 import { ideaWord } from "@/lib/nav/terms";
-import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 
 /**
@@ -30,14 +31,16 @@ export const BASE44_PART = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 const CW = W.connect;
 const PW = W.panel;
 
-export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
-  const waitlist = isSitesPanelEnabled();
-  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
-  const tagAddresses = waitlist && isSitesTagVerifyEnabled();
-  // Route 2, a key for Base44's AI (BASE44_MCP_ENABLED); read on the server only.
-  const ai = isBase44McpEnabled();
+  const waitlist = builders.anyPage;
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const tagAddresses = waitlist && builders.tagAddresses;
+  // Built with on a product's Settings tab (Work task 44), there once a second builder is on.
+  const setting = newBuildersOn(builders.on ?? {});
+  // Route 2, a key for Base44's AI (BASE44_MCP_ENABLED).
+  const ai = builders.base44Ai;
   return (
     <article>
       <H1>Grow your Base44 app</H1>
@@ -126,6 +129,13 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         A Base44 product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. Revoke stays on
         Settings. The same prompt is on the guide whenever you need it again.
       </P>
+      {setting ? (
+        <P>
+          Connected your app before YouGrow asked how it&apos;s built? On the product&apos;s <strong>Settings</strong> tab, choose{" "}
+          <strong>{W.builtBase44}</strong> under <strong>{BUILT_WORDS.setting.label}</strong>, then press{" "}
+          <strong>Save settings</strong>. Its key and secret stay the same.
+        </P>
+      ) : null}
 
       {ai ? (
         <>
@@ -267,7 +277,18 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
           ...(ai
             ? ([
                 [PRODUCTS_WORDS.noProducts, <>Base44&apos;s AI has a key made for something else. Make one under {PW.ai.title}, as above.</>],
-                [PRODUCTS_WORDS.noApp, <>Connect the app as above, and choose {W.builtBase44} when asked how it&apos;s built.</>],
+                [
+                  PRODUCTS_WORDS.noApp,
+                  <>
+                    Connect the app as above, and choose {W.builtBase44} when asked how it&apos;s built.
+                    {setting ? (
+                      <>
+                        {" "}
+                        Already connected? Choose {W.builtBase44} under {BUILT_WORDS.setting.label} on its Settings tab.
+                      </>
+                    ) : null}
+                  </>,
+                ],
                 [PRODUCTS_WORDS.codeMapWaiting, <>Review the map on the product&apos;s Learn from repo tab, then ask Base44&apos;s AI again.</>],
                 [PRODUCTS_WORDS.learning, "Nothing to do: ask Base44's AI again once Learn from repo has finished."],
                 [PRODUCTS_WORDS.dailyCap, "Nothing to do: review the proposal that's waiting, or ask again tomorrow."],
@@ -275,10 +296,17 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
             : []),
           [
             "This product has no Base44 prompt.",
-            <>
-              The product wasn&apos;t connected as a Base44 app. Connect it again and choose {W.builtBase44}: the new connection has
-              its own key id and secret.
-            </>,
+            setting ? (
+              <>
+                The product isn&apos;t marked as built with Base44. Choose {W.builtBase44} under {BUILT_WORDS.setting.label} on its
+                Settings tab.
+              </>
+            ) : (
+              <>
+                The product wasn&apos;t connected as a Base44 app. Connect it again and choose {W.builtBase44}: the new connection has
+                its own key id and secret.
+              </>
+            ),
           ],
         ]}
       />

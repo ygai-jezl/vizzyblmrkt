@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { FlaskConical, Plug, Plus } from "lucide-react";
+import { builderOf } from "@/lib/connect/builders";
+import type { BuilderOffer } from "@/lib/connect/builders/offers";
 import { ENVIRONMENT_LABEL, groupProducts, type ProductGroup } from "@/lib/connect/environments";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { api, errorText, timeAgo, type PublicConnection } from "./api";
-import type { Base44Ai } from "./Base44AiKey";
 import { SetupWizard } from "./SetupWizard";
 import { Badge, Banner, Button } from "./ui";
 
@@ -59,16 +61,16 @@ function ProductCard({ group, onConnect }: { group: ProductGroup<PublicConnectio
 /** Products: the tenant's connected products and sandboxes. */
 export function ProductsHome({
   canEdit,
-  base44 = null,
+  builders = [],
 }: {
   canEdit: boolean;
-  /** Set while BASE44_CONNECT_ENABLED is on: Connect a product asks how the app is built. */
-  base44?: { guideUrl: string | null; ai?: Base44Ai | null } | null;
+  /** The app builders that are on: with any, Connect a product asks how the app is built. */
+  builders?: readonly BuilderOffer[];
 }) {
   const [connections, setConnections] = useState<PublicConnection[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<"custom" | "sandbox" | null>(null);
-  const [preset, setPreset] = useState<{ name: string; environment: "staging" | "production"; builtWith?: "base44" } | null>(null);
+  const [preset, setPreset] = useState<{ name: string; environment: "staging" | "production"; builtWith?: BuiltWithPlatform } | null>(null);
 
   const load = useCallback(async () => {
     const r = await api<{ connections: PublicConnection[] }>("/api/admin/connections");
@@ -128,9 +130,9 @@ export function ProductsHome({
                       onConnect={
                         canEdit
                           ? (environment) => {
-                              // The other copy of a Base44 app is built with Base44 too, so Base44's AI finds both.
-                              const base44Copy = [...g.staging, ...g.production].some((c) => c.builtWith?.platform === "base44");
-                              setPreset({ name: g.product, environment, ...(base44Copy ? { builtWith: "base44" as const } : {}) });
+                              // The other copy of a builder's app is built with it too, so that builder's AI finds both.
+                              const builtWith = [...g.staging, ...g.production].map((c) => builderOf(c.builtWith?.platform)?.id).find(Boolean);
+                              setPreset({ name: g.product, environment, ...(builtWith ? { builtWith } : {}) });
                               setWizard("custom");
                             }
                           : undefined
@@ -187,7 +189,7 @@ export function ProductsHome({
         open={wizard !== null}
         kind={wizard ?? "custom"}
         preset={preset}
-        base44={base44}
+        builders={builders}
         onClose={() => {
           setWizard(null);
           setPreset(null);

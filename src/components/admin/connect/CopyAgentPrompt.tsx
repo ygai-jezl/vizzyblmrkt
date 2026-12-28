@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
-import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { builderPromptOf, BUILDERS } from "@/lib/connect/builders";
+import type { IntegrationGuide } from "@/lib/connect/integrationGuide";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { api, errorText } from "./api";
 import { Button } from "./ui";
@@ -20,9 +22,9 @@ export function CopyAgentPrompt({
 }: {
   connectionId: string;
   prompt?: string;
-  /** base44: the prompt for Base44's AI chat, for a product built with Base44 (BASE44_CONNECT_ENABLED). */
-  which?: "agent" | "base44";
-  /** Called once the prompt is on the clipboard: Connect your Base44 app opens its secret step then. */
+  /** A builder's id: the prompt for that builder's AI chat, for a product built with it. */
+  which?: "agent" | BuiltWithPlatform;
+  /** Called once the prompt is on the clipboard: a builder's steps open the secret then. */
   onCopied?: () => void;
 }) {
   const [prompt, setPrompt] = useState<string | null>(given ?? null);
@@ -30,16 +32,19 @@ export function CopyAgentPrompt({
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
+  const words = which === "agent" ? null : BUILDERS[which].words;
+
   const load = async (): Promise<string | null> => {
     if (prompt) return prompt;
-    const r = await api<{ guide: { agentPrompt: string; base44Prompt?: string | null } }>(`/api/admin/connections/${connectionId}/guide`);
+    const r = await api<{ guide: Pick<IntegrationGuide, "agentPrompt" | "builderPrompt" | "base44Prompt"> }>(`/api/admin/connections/${connectionId}/guide`);
     if (!r.ok) {
       setErr(errorText(r.data));
       return null;
     }
-    const loaded = which === "base44" ? (r.data.guide.base44Prompt ?? null) : r.data.guide.agentPrompt;
+    const builderPrompt = builderPromptOf(r.data.guide);
+    const loaded = !words ? r.data.guide.agentPrompt : builderPrompt?.builder === which ? builderPrompt.prompt : null;
     if (!loaded) {
-      setErr("This product has no Base44 prompt.");
+      setErr(words?.noPrompt ?? errorText({}));
       return null;
     }
     setPrompt(loaded);
@@ -67,12 +72,12 @@ export function CopyAgentPrompt({
           <Bot size={16} className="mt-0.5 shrink-0 text-violet-600" />
           <div>
             <div className="flex items-center gap-2 font-medium">
-              {which === "base44" ? BASE44_WORDS.copyTitle : "Hand this to your coding agent"}
-              {which === "base44" ? <BetaTag /> : null}
+              {words ? words.copyTitle : "Hand this to your coding agent"}
+              {words ? <BetaTag /> : null}
             </div>
             <div className="text-xs text-neutral-600 dark:text-neutral-400">
-              {which === "base44"
-                ? BASE44_WORDS.copyBody
+              {words
+                ? words.copyBody
                 : "A ready-made prompt for Claude Code, Cursor or similar: every task below, where it goes in your code, and how to check it works. It contains no secrets."}
             </div>
           </div>

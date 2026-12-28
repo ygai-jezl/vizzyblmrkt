@@ -23,7 +23,8 @@ import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import type { BuilderFlags } from "@/lib/connect/builders";
+import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
 
@@ -48,7 +49,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -79,6 +80,18 @@ export interface LearningHelpProps {
   draftsKept?: boolean;
   /** Suggestions are kept beside what a team chose (isPicksKeptEnabled()). */
   picksKept?: boolean;
+}
+
+/** What the help says about app builders, each a server switch: the drawer gets them from the admin shell together (buildersHelp() in ./builders.ts). */
+export interface BuildersHelp {
+  /** Which builders are on, by id (builderFlags()). */
+  on?: BuilderFlags;
+  /** A waitlist goes on any page, an app's own too (isSitesPanelEnabled()). */
+  anyPage?: boolean;
+  /** A page address can be proven by a tag (isSitesTagVerifyEnabled()). */
+  tagAddresses?: boolean;
+  /** Base44's AI can have a key of its own (isBase44McpEnabled()). */
+  base44Ai?: boolean;
 }
 
 /**
@@ -217,6 +230,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   mcpSignIn?: boolean;
   /** An editor saves the page it built to YouGrow, and Page from your editor shows it (isSitesHostingEnabled(), website builder 10, a server switch, from the shell too). */
   sitesHosting?: boolean;
+  /** What the help says about app builders (buildersHelp(), Work tasks 34 and 85, server switches, from the shell too). */
+  builders?: BuildersHelp;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -539,6 +554,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Built your app with Base44? Connect it, hand Base44's AI one prompt to send your sign ups, and put your waitlist in the app.",
     "base44",
   ),
+  page(
+    "grow-your-lovable-app",
+    "Grow your Lovable app",
+    "product",
+    "Built your app with Lovable? Connect it, hand Lovable's AI one prompt to send your sign ups, and put your waitlist in the app.",
+    "lovable",
+  ),
   page("invite-your-waitlist", "Invite your waitlist", "product", "Bring the people on your waitlist into your product, in waves."),
   page("onboarding-journeys", "Onboarding journeys", "retain", "Build an onboarding journey, test it on real people, then switch it to live."),
   page(
@@ -607,6 +629,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
   if (p.onlyWhen === "base44") return isBase44ConnectEnabled();
+  if (p.onlyWhen === "lovable") return isLovableConnectEnabled();
   if (p.onlyWhen === "whats_new") return isWhatsNewEnabled();
   if (p.onlyWhen === "brand_skills") return isBrandSkillsEnabled();
   return true;

@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/admin/email/Modal";
 import { api, errorText, type PublicConnection } from "./api";
-import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BUILDER_LIST, builderOf, newBuildersOn, type BuilderFlags } from "@/lib/connect/builders";
+import { BUILT_WORDS } from "@/lib/connect/builders/words";
+import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { KeyReveal } from "./KeyReveal";
 import { Banner, Button, Field, Section, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
@@ -24,28 +26,44 @@ export function ConnectionSettings({
   connection,
   canEdit,
   stageClocks = false,
-  base44 = false,
   whatsNew = false,
   newsletter = null,
   onOpenGuide,
   onSaved,
+  ...builders
 }: {
   connection: PublicConnection;
   canEdit: boolean;
   /** Show the New, Stuck and Quiet clocks (AUDIENCE_ONE_VIEW_ENABLED). */
   stageClocks?: boolean;
-  /** Built with Base44 (BASE44_CONNECT_ENABLED): its secret is made new in the guide's Base44 panel. */
-  base44?: boolean;
   /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): saved on its own, not by Save settings. */
   whatsNew?: boolean;
   /** The brand's one newsletter, which holds What's new's heading (Work task 57); null with its switch off. */
   newsletter?: ProductNewsletterView | null;
   onOpenGuide?: () => void;
   onSaved: () => void;
-}) {
+  /** And one flag for each app builder that is on, by its id. */
+} & BuilderFlags) {
   const router = useRouter();
   const docs = useDeveloperDocs();
   const sandbox = connection.kind === "sandbox";
+  /** Built with a builder that is on: its secret is made new in the panel on its guide, not here. */
+  const known = builderOf(connection.builtWith?.platform);
+  const panel = known && builders[known.id] ? known.words.panel : null;
+  /** Built with (Work task 44), for a product connected before anyone said. The kept one, while its builder is on. */
+  const askBuilt = !sandbox && newBuildersOn(builders);
+  const keptBuilt = known && builders[known.id] ? known.id : "";
+  const [built, setBuilt] = useState<string>(keptBuilt);
+  /** What this form last read or saved, not what the product says now: someone else may have changed it since. */
+  const [savedBuilt, setSavedBuilt] = useState<string>(keptBuilt);
+  const [seenBuilt, setSeenBuilt] = useState<string>(keptBuilt);
+  if (seenBuilt !== keptBuilt) {
+    // The product was read again and someone else had changed it: show theirs, unless a choice made here waits for Save.
+    setSeenBuilt(keptBuilt);
+    setSavedBuilt(keptBuilt);
+    if (built === savedBuilt) setBuilt(keptBuilt);
+  }
+  const chosen = builderOf(built);
   const [name, setName] = useState(connection.name);
   const [environment, setEnvironment] = useState(connection.environment ?? "");
   const [ctxUrl, setCtxUrl] = useState(connection.contextEndpoint?.url ?? "");
@@ -109,6 +127,7 @@ export function ConnectionSettings({
       if (r.data.error === "signup_url_domain_not_allowed" && r.data.detail) setMissingDomain(r.data.detail);
       return setMsg({ tone: "err", text: errorText(r.data) });
     }
+    if ("builtWith" in body) setSavedBuilt((body.builtWith as string | null) ?? "");
     setMsg({ tone: "ok", text: okText });
     onSaved();
   }
@@ -127,6 +146,8 @@ export function ConnectionSettings({
       ...(PHASE3 && !sandbox ? { environment: environment || null } : {}),
       linkDomains: list,
       ...(INVITES && !sandbox ? { signupUrl: signupUrl.trim() || null } : {}),
+      // Only a change: a product kept as built with a builder that is off now stays as it is.
+      ...(askBuilt && built !== savedBuilt ? { builtWith: built || null } : {}),
       consentPolicy: { verifyCorporateDomain: verifyCorp, marketingBases: bases },
       // Only a change: new clocks restart today's check of this product's people.
       ...(showClocks && JSON.stringify(clocks) !== JSON.stringify(clocksOf(connection.stageClocks)) ? { stageClocks: clocks } : {}),
@@ -147,7 +168,9 @@ export function ConnectionSettings({
   }
 
   async function revoke() {
-    if (!window.confirm(`Revoke “${connection.name}”? Its key stops working immediately. This can't be undone.`)) return;
+    // Whatever its builder's switch says: the app is live either way.
+    const first = known?.words.panel.revoke ? ` ${known.words.panel.revoke}` : "";
+    if (!window.confirm(`Revoke “${connection.name}”? Its key stops working immediately. This can't be undone.${first}`)) return;
     const r = await api(`/api/admin/connections/${connection.id}`, { method: "DELETE" });
     if (!r.ok) return setMsg({ tone: "err", text: errorText(r.data) });
     router.push("/admin/products");
@@ -173,6 +196,21 @@ export function ConnectionSettings({
               <option value="staging">Staging</option>
               <option value="production">Production</option>
             </select>
+          </Field>
+        ) : null}
+        {askBuilt ? (
+          <Field label={BUILT_WORDS.setting.label} hint={BUILT_WORDS.setting.hint}>
+            <span className="flex items-center gap-2">
+              {chosen ? <ConnectorTile id={chosen.id} name={chosen.label} icon={chosen.icon} size="sm" /> : null}
+              <select className={inputClass} disabled={disabled} value={built} onChange={(e) => setBuilt(e.target.value)}>
+                {BUILDER_LIST.filter((b) => builders[b.id]).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+                <option value="">{BUILT_WORDS.other}</option>
+              </select>
+            </span>
           </Field>
         ) : null}
         <div className="flex items-center gap-2 text-sm">
@@ -308,10 +346,10 @@ export function ConnectionSettings({
 
       {canEdit && connection.status !== "revoked" ? (
         <Section title="Credentials" description={`Key id ${connection.keyId} · secret ${connection.secretPrefix}…${connection.rotating ? " · rotating (old secret still valid)" : ""}`}>
-          {base44 ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{BASE44_WORDS.panel.settings}</p> : null}
+          {panel ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{panel.settings}</p> : null}
           <div className="flex flex-wrap gap-2">
-            {base44 ? (
-              <Button onClick={onOpenGuide}>{BASE44_WORDS.panel.openGuide}</Button>
+            {panel ? (
+              <Button onClick={onOpenGuide}>{panel.openGuide}</Button>
             ) : (
               <Button onClick={() => void rotate()}>Rotate secret</Button>
             )}

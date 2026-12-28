@@ -1,6 +1,7 @@
-import type { AgentPromptInput } from "./agentPrompt";
+import { API_RULES, catalogLines, HOW_TO_FOLLOW, promptLines } from "./builders/promptParts";
+import type { BuilderPromptInput } from "./builders/types";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET, base44FunctionCode } from "./base44Code";
-import { V2_LIMITS, V2_PATHS } from "./v2/contract";
+import { V2_PATHS } from "./v2/contract";
 
 /**
  * Built with Base44 (BASE44_CONNECT_ENABLED): the prompt a person pastes into Base44's AI chat,
@@ -15,21 +16,12 @@ import { V2_LIMITS, V2_PATHS } from "./v2/contract";
  * from its chat.
  */
 
-export type Base44PromptInput = Pick<AgentPromptInput, "productName" | "keyId" | "origin" | "docs" | "steps" | "facts" | "proposed">;
-
-const proposal = (kind: "step" | "fact", productName: string) =>
-  `These ${kind} ids are **proposals** from YouGrow, not ${productName}'s accepted catalog. Before building against them, I accept or edit them in YouGrow → Products → ${productName} → Catalog and copy this prompt again, so the ids match.`;
+export type Base44PromptInput = BuilderPromptInput;
 
 export function buildBase44Prompt(p: Base44PromptInput): string {
   const o = p.origin;
   const user = `${o}${V2_PATHS.user}`;
-  const lines: string[] = [];
-  const push = (...l: string[]) => lines.push(...l);
-  let n = 0;
-  const step = (title: string, body: string[], done: string) => {
-    n += 1;
-    push("", `#### ${n}. ${title}`, ...body, `Done: ${done}`);
-  };
+  const { push, step, text } = promptLines();
 
   push(
     `# Connect ${p.productName} to YouGrow`,
@@ -39,7 +31,7 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
     ...(p.docs
       ? [`Before you write code, read the guide for Base44 apps: ${o}/developers/base44.md. Every field YouGrow takes: ${o}/developers/users.md.`, ""]
       : []),
-    "Follow these steps in order. A step is done only when its check passes. If a check fails, stop and show me what happened. A step that says **Ask me** needs me.",
+    HOW_TO_FOLLOW,
   );
 
   step(
@@ -92,28 +84,13 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
     'it answers `{"sent": …, "failed": 0}`.',
   );
 
-  if (p.steps.length || p.facts.length) {
-    const body = [
-      `Add these to what \`${BASE44_FUNCTION}\` sends, worked out from the app's data, and call it again where each one changes.`,
-    ];
-    if (p.steps.length) {
-      if (p.proposed?.steps) body.push(proposal("step", p.productName));
-      body.push(
-        "Steps, under `steps`, each the ISO 8601 time it was done (use these exact ids):",
-        ...p.steps.map((s) => `- \`${s.id}\`: ${s.label}${s.completion ? `, done when ${s.completion}` : ""}${s.per ? `. Per ${s.per}: in each ${s.per}'s \`entities\` entry` : ""}`),
-      );
-    }
-    if (p.facts.length) {
-      if (p.proposed?.facts) body.push(proposal("fact", p.productName));
-      body.push(
-        "Facts, under `facts`, each the latest value (ids must match exactly):",
-        ...p.facts.map(
-          (f) =>
-            `- \`${f.id}\`: ${f.label}${f.unit ? ` (${f.unit})` : ""}${f.date ? ". A date: send the date itself as text, never a count of days" : ""}${f.appliesWhen ? `. Only for ${f.appliesWhen}: leave it out for the rest, never 0` : ""}${f.per ? `. Per ${f.per}: in each ${f.per}'s \`entities\` entry` : ""}`,
-        ),
-      );
-    }
-    step("Getting started steps and facts", body, "a test account's steps and facts change in Users → Look up as it uses the app.");
+  const catalog = catalogLines(p);
+  if (catalog.length) {
+    step(
+      "Getting started steps and facts",
+      [`Add these to what \`${BASE44_FUNCTION}\` sends, worked out from the app's data, and call it again where each one changes.`, ...catalog],
+      "a test account's steps and facts change in Users → Look up as it uses the app.",
+    );
   }
 
   step(
@@ -130,8 +107,7 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
     "## Ground rules",
     `- Backend functions only: never call YouGrow from a page, and never send \`${BASE44_SECRET}\` to the browser.`,
     "- Never let a YouGrow call break sign up or sign in: catch and log failures.",
-    "- Fields YouGrow doesn't know are refused, so send only the ones above and in the guide.",
-    `- Answers: \`200\` with \`applied\` true, or false for an older write (not an error); \`400\` means fix the body; \`401\` a wrong key id or secret; \`429\` wait and try again. At most ${V2_LIMITS.maxBatch} people in one batch call.`,
+    ...API_RULES,
   );
-  return lines.join("\n");
+  return text();
 }

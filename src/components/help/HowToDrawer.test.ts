@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { createElement, type ComponentType } from "react";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { SWITCH_NAMES } from "@/lib/switches/names";
-import type { HelpBodyProps } from "@/lib/help/pages";
+import type { BuildersHelp, HelpBodyProps } from "@/lib/help/pages";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HELP_LOADERS } from "./loaders";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
@@ -27,6 +28,51 @@ describe("the How to drawer's help bodies", () => {
     const { drawerBodyProps } = await import("./HowToDrawer");
     expect(drawerBodyProps(null)).toMatchObject({ onboarding: false, onboardingVoice: false });
     expect(drawerBodyProps({ onboarding: true, onboardingVoice: true } as never)).toMatchObject({ onboarding: true, onboardingVoice: true });
+  });
+
+  describe("on app builders (Work task 85)", () => {
+    // As in the browser: every server switch reads off.
+    beforeEach(() => SWITCH_NAMES.forEach((name) => vi.stubEnv(name, "")));
+    const page = async (slug: string, builders: BuildersHelp) => {
+      const { drawerBodyProps } = await import("./HowToDrawer");
+      const Body = (await HELP_LOADERS[slug]!()).default;
+      return renderToStaticMarkup(createElement(Body, drawerBodyProps({ builders, sitesKeys: true } as never)));
+    };
+    const ALL = { on: { base44: true, lovable: true }, anyPage: true, tagAddresses: true, base44Ai: true };
+
+    it("names each one that is on, as /help does", async () => {
+      const { drawerBodyProps } = await import("./HowToDrawer");
+      expect(drawerBodyProps(null)).toMatchObject({ builders: {} });
+      for (const slug of ["connect-your-product", "waitlist-on-any-page"]) {
+        const named = async (on: BuildersHelp["on"]) => {
+          const html = await page(slug, { on });
+          return ["/help/grow-your-base44-app", "/help/grow-your-lovable-app"].map((path) => html.includes(path));
+        };
+        expect(await named({ base44: true, lovable: true }), slug).toEqual([true, true]);
+        expect(await named({ base44: true, lovable: false }), slug).toEqual([true, false]);
+        expect(await named({ lovable: true }), slug).toEqual([false, true]);
+        expect(await named(undefined), slug).toEqual([false, false]);
+      }
+    });
+
+    it("shows the section each of their pages' links goes to", async () => {
+      const slugs = ["connect-your-product", "waitlist-on-any-page", "grow-your-base44-app", "grow-your-lovable-app", "work-keys"];
+      const shown = Object.fromEntries(await Promise.all(slugs.map(async (slug) => [slug, await page(slug, ALL)] as const)));
+      const links = slugs.flatMap((from) => [...shown[from]!.matchAll(/href="\/help\/([a-z0-9-]+)#([a-z0-9-]+)"/g)].map(([, to, id]) => ({ from, to: to!, id: id! })));
+      const among = links.filter((l) => l.to in shown);
+      for (const id of ["waitlist", "address", "domain", "base44-ai", "make-a-key"]) expect(among.map((l) => l.id), id).toContain(id);
+      for (const { from, to, id } of among) expect(shown[to], `${from} links to ${to}#${id}`).toContain(`id="${id}"`);
+    });
+
+    it("is told by the one object the layout gives the shell, each part by its own switches", async () => {
+      const { buildersHelp } = await import("@/lib/help/builders");
+      expect(buildersHelp()).toEqual({ on: { base44: false, lovable: false }, anyPage: false, tagAddresses: false, base44Ai: false });
+      for (const name of SWITCH_NAMES) vi.stubEnv(name, "true");
+      expect(buildersHelp()).toEqual(ALL);
+      vi.stubEnv("LOVABLE_CONNECT_ENABLED", "");
+      expect(buildersHelp()).toEqual({ ...ALL, on: { base44: true, lovable: false } });
+      expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("builders={buildersHelp()}");
+    });
   });
 
   it("shows Tell Vizzy about your business on Get set up with the shell's value, as in the browser", async () => {

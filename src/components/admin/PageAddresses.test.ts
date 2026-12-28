@@ -47,6 +47,14 @@ describe("addressError", () => {
     expect(addressError(undefined)).toBe(PAGE_ADDRESS_ERRORS.failed);
     expect(addressError("toString")).toBe(PAGE_ADDRESS_ERRORS.failed);
   });
+
+  it("gives its example on the host of a builder that is on (Work task 85)", () => {
+    expect(addressError("invalid_address", ["base44.app", "lovable.app"])).toBe(PAGE_ADDRESS_ERRORS.invalid_address);
+    expect(addressError("invalid_address", [])).toBe(PAGE_ADDRESS_ERRORS.invalid_address);
+    expect(addressError("invalid_address", ["lovable.app"])).toBe("That isn't a web address. Type it like yourapp.lovable.app.");
+    expect(addressError("taken", ["lovable.app"])).toBe(PAGE_ADDRESS_ERRORS.taken);
+    expect(addressError(undefined, ["lovable.app"])).toBe(PAGE_ADDRESS_ERRORS.failed);
+  });
 });
 
 describe("Page addresses in beta, open to every brand", () => {

@@ -10,6 +10,7 @@
 //   node fake-cloud.mjs workspace <args...>    (stands in for scripts/selfhost/create-workspace.ts)
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { hosting } from "./fake-hosting.mjs";
 
 const [tool, ...args] = process.argv.slice(2);
 const STATE = process.env.FAKE_CLOUD_STATE;
@@ -59,7 +60,7 @@ function gcloud() {
   }
   projectGuard();
   if (has("billing", "projects", "describe")) return out(state.billing ? "True" : "False");
-  if (has("services", "list")) return out((state.apis ?? []).join("\n"));
+  if (has("services", "list")) return flag("format") === "json" ? json((state.apis ?? []).map((name) => ({ config: { name } }))) : out((state.apis ?? []).join("\n"));
   if (has("services", "enable")) {
     state.apis = [...new Set([...(state.apis ?? []), ...args.slice(2).filter((a) => !a.startsWith("--"))])];
     return save();
@@ -87,6 +88,11 @@ function gcloud() {
   // A bucket's settings and IAM policy, when a test gives them (bucketDetails, bucketPolicies, by gs:// name).
   if (has("storage", "buckets", "describe")) return (state.buckets ?? []).includes(args[3]) ? json({ name: args[3], ...((state.bucketDetails ?? {})[args[3]] ?? {}) }) : err(`NOT_FOUND: ${args[3]} not found: 404`);
   if (has("storage", "buckets", "get-iam-policy")) return json((state.bucketPolicies ?? {})[args[3]] ?? { bindings: [] });
+  if (has("storage", "buckets", "add-iam-policy-binding")) {
+    const policy = ((state.bucketPolicies ??= {})[args[3]] ??= { bindings: [] });
+    policy.bindings.push({ role: flag("role"), members: [flag("member")] });
+    return save();
+  }
   if (has("storage", "buckets", "create")) {
     state.buckets = [...(state.buckets ?? []), args[3]];
     return save();
@@ -122,6 +128,14 @@ function gcloud() {
       err(`INVALID_ARGUMENT: Service account ${flag("member").replace(/^serviceAccount:/, "")} does not exist.`);
     }
     return;
+  }
+  const made = hosting(state, args);
+  if (made) {
+    save();
+    // The load balancer's commands say what is wrong on a second line, as the real ones do.
+    if (made.error && args[0] === "compute") err(`Could not fetch resource:\n - The resource '${made.error}'`);
+    if (made.error) err(made.error);
+    return made.data === undefined ? undefined : json(made.data);
   }
   // Anything else: succeed quietly.
 }

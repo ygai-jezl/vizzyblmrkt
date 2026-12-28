@@ -1,4 +1,4 @@
-import type { CatalogTrait, ProductConnection } from "@/lib/types/productConnection";
+import type { BuiltWithPlatform, CatalogTrait, ProductConnection } from "@/lib/types/productConnection";
 import { isInvitesEnabled } from "@/lib/invites/flags";
 import { isEntitiesEnabled } from "./v2/flags";
 import type { RepoAnalysis } from "@/lib/types/repoAnalysis";
@@ -6,8 +6,8 @@ import type { ProductMap } from "./productMapSchema";
 import { RESERVED_EVENTS } from "./protocol";
 import { EventRequestSchema, UserPatchSchema, V2_PATHS } from "./v2/contract";
 import { buildAgentPrompt } from "./agentPrompt";
-import { buildBase44Prompt } from "./base44Prompt";
-import { isBase44ConnectEnabled } from "./flags";
+import { builderFor } from "./builders/on";
+import { buildBuilderPrompt } from "./builders/prompt";
 import { buildIntegrationTasks, type IntegrationTask } from "./integrationTasks";
 
 /**
@@ -75,7 +75,9 @@ export interface IntegrationGuide {
   tasks: IntegrationTask[];
   /** Ready to paste into a coding agent in their repo. No secrets. */
   agentPrompt: string;
-  /** For a product built with Base44 (BASE44_CONNECT_ENABLED): ready to paste into Base44's AI chat. No secrets. */
+  /** For a product built with an app builder whose switch is on: ready to paste into its AI chat. No secrets. */
+  builderPrompt: { builder: BuiltWithPlatform; prompt: string } | null;
+  /** The same prompt for a Base44 product: get_connect_kit gives it, and a page loaded before builderPrompt reads it. */
   base44Prompt: string | null;
   warnings: string[];
   fromRepo: boolean;
@@ -233,9 +235,11 @@ export function buildIntegrationGuide(input: {
     send,
     warnings: map?.warnings ?? [],
   });
-  const base44Prompt =
-    isBase44ConnectEnabled() && connection.builtWith?.platform === "base44"
-      ? buildBase44Prompt({
+  const builder = builderFor(connection.builtWith);
+  const builderPrompt = builder
+    ? {
+        builder: builder.id,
+        prompt: buildBuilderPrompt(builder.id, {
           productName: input.productName ?? "our product",
           keyId: connection.keyId,
           origin,
@@ -243,8 +247,9 @@ export function buildIntegrationGuide(input: {
           steps: promptSteps,
           facts: promptFacts,
           proposed: { steps: !steps.length && promptSteps.length > 0, facts: !facts.length && promptFacts.length > 0 },
-        })
-      : null;
+        }),
+      }
+    : null;
 
   return {
     keyId: connection.keyId,
@@ -260,7 +265,8 @@ export function buildIntegrationGuide(input: {
     notes,
     tasks,
     agentPrompt,
-    base44Prompt,
+    builderPrompt,
+    base44Prompt: builderPrompt?.builder === "base44" ? builderPrompt.prompt : null,
     warnings: map?.warnings ?? [],
     fromRepo: Boolean(map),
   };

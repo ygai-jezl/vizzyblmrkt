@@ -12,6 +12,7 @@ import WorkDocs from "@/app/developers/work/page";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import ListsDocs from "@/app/developers/lists/page";
 import Base44Docs from "@/app/developers/base44/page";
+import LovableDocs from "@/app/developers/lovable/page";
 import { hasMarkdown, markdownPath, shownDocPages } from "./docs";
 import { isHelpPagesEnabled } from "@/lib/help/flags";
 import { isSignInServerOn, resourceUrl } from "@/lib/oauth/resources";
@@ -32,6 +33,7 @@ const RENDER: Record<string, () => ReactNode> = {
   "connect-your-code": ConnectYourCodeDocs,
   users: UsersDocs,
   base44: Base44Docs,
+  lovable: LovableDocs,
   "site-signups": SiteSignupsDocs,
   "page-components": PageComponentsDocs,
   "context-endpoint": ContextEndpointDocs,

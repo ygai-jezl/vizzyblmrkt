@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { A_TEAM_MEMBER, FORMER_TEAM_MEMBER, memberLabel, teamMemberNames, teamMembersNow, type UserLookup } from "./names";
+import { A_TEAM_MEMBER, FORMER_TEAM_MEMBER, memberLabel, namesToHide, teamMemberNames, teamMembersNow, type UserLookup } from "./names";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", userId: "usr_1" };
 const users = [
@@ -97,6 +97,26 @@ describe("teamMembersNow", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await teamMembersNow(ctx, ["usr_1"], { db, lookup: failing })).toBeNull();
     expect(await teamMemberNames(ctx, ["usr_1"], { db, lookup: failing })).toEqual({});
+    warn.mockRestore();
+  });
+});
+
+describe("namesToHide", () => {
+  it("gives everyone's own name, on the team or not, and never an address", async () => {
+    const spy = vi.fn(lookup);
+    // Nobody is on this brand's team, and Priya has no name but her address.
+    expect(await namesToHide(ctx, ["usr_1", "usr_2", "usr_3", "usr_1", null, undefined, "", "alex@example.com"], { lookup: spy })).toEqual(["Sam Rivera", "Alex Kim"]);
+    expect(spy).toHaveBeenCalledWith(["usr_1", "usr_2", "usr_3"]);
+    spy.mockClear();
+    expect(await namesToHide(ctx, [null], { lookup: spy })).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("keeps to the ids asked about, and is null when the lookup failed, so a caller never goes on with fewer names", async () => {
+    expect(await namesToHide(ctx, ["usr_1"], { lookup: async () => users })).toEqual(["Sam Rivera"]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await namesToHide(ctx, ["usr_1"], { lookup: async () => Promise.reject(new Error("auth down")) })).toBeNull();
+    expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
 });

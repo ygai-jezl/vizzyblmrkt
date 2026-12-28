@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LOOP_RULES } from "../registry";
-import { articleNames, articleNamesSomeone, articlePromptBlock, changedPassages, cleanArticleText, shownArticle } from "./articleText";
+import { articleNames, articleNamesSomeone, articlePromptBlock, changedPassages, cleanArticleText, opened, shownArticle } from "./articleText";
 
 /**
  * What the article edit loop shows the learner (Work task 55): only the passages a person changed,
@@ -115,6 +115,24 @@ describe("cleanArticleText", () => {
     }
   });
 
+  it("keeps the brand's own phrase whichever way its apostrophe is written", () => {
+    for (const [mapped, typed] of [["Nina's Bakery", "Nina’s Bakery"], ["Nina’s Bakery", "Nina's Bakery"]] as const) {
+      const n = articleNames([], [mapped], ["Nina Rossi"]);
+      expect(cleanArticleText(`Say ${typed}, as Nina does.`, n)).toBe(`Say ${typed}, as [person] does.`);
+      expect(articleNamesSomeone(`Say ${typed} in full`, n)).toBe(false);
+    }
+  });
+
+  it("takes an author out whatever accents and apostrophes a text writes them with, and keeps a word one is called too", () => {
+    const n = articleNames([], [], ["José García", "Siobhan O'Brien", "Will Ode"]);
+    expect(cleanArticleText("José knows. Ask Jose Garcia, or JOSÉ. O’Brien's note, siobhan o'brien said.", n)).toBe("[person] knows. Ask [person], or [person]. [person]'s note, [person] said.");
+    expect(cleanArticleText("Will said it will work, and Will Ode agrees.", n)).toBe("[person] said it will work, and [person] agrees.");
+    // The parts of a name are one person, and two people with a dash between them are two.
+    expect(cleanArticleText("Will - Siobhan is away. Ask Siobhan-Ode.", n)).toBe("[person] - [person] is away. Ask [person].");
+    for (const named of ["José opens it.", "Quote O’Brien first.", "Will goes first."]) expect(articleNamesSomeone(named, n), named).toBe(true);
+    expect(articleNamesSomeone("Say what it will cost.", n)).toBe(false);
+  });
+
   it("knows a word written in lower case elsewhere in the article is no name", () => {
     expect(cleanArticleText("Clinic owners know it.", names())).toBe("Clinic owners know it.");
   });
@@ -137,6 +155,43 @@ describe("articleNamesSomeone", () => {
   it("reads the same answer twice in a row", () => {
     const n = names();
     expect([articleNamesSomeone("Sam opens", n), articleNamesSomeone("Sam opens", n)]).toEqual([true, true]);
+  });
+});
+
+describe("opened", () => {
+  it("takes the capital off a word that opens a line or a sentence", () => {
+    expect(opened("Price is the main thing. Timing matters too… Staff said: Wait! Why? No; Not yet")).toBe("price is the main thing. timing matters too… staff said: wait! why? no; not yet");
+    expect(opened("- Price\n- Timing\n\n“Margins are better”, they say, ¿Verdad que sí?")).toBe("- price\n- timing\n\n“margins are better”, they say, ¿verdad que sí?");
+    expect(opened("Élodie's idea. It’s Daniel’s")).toBe("élodie's idea. It’s Daniel’s");
+  });
+
+  it("leaves one with another capital after it, and every capital inside a sentence", () => {
+    for (const text of ["Swift Vans answered", "Daniel Mensah", "Flat Fee or Hourly Rate?", "3 Vans"]) expect(opened(text), text).toBe(text);
+    expect(opened("Yes. Harbour Post did. Daniel, Priya")).toBe("yes. Harbour Post did. Daniel, Priya");
+    expect(opened("価格を下げる。春まで待つ")).toBe("価格を下げる。春まで待つ");
+  });
+
+  it("knows a full stop after an initial, a title or a word written short ends no sentence", () => {
+    expect(opened("We asked Priya. Then Dr. Patel, mrs. Okafor and Prof. Lind")).toBe("we asked Priya. Then Dr. Patel, mrs. Okafor and Prof. Lind");
+    for (const [text, as] of [["J. Okafor said no", "j. Okafor said no"], ["Daniel J. Mensah", "Daniel J. Mensah"], ["Someone, e.g. Daniel", "someone, e.g. Daniel"], ["Swift vs. Harbour", "swift vs. Harbour"], ["El Sr. Lopez", "El Sr. Lopez"]] as const) expect(opened(text), text).toBe(as);
+  });
+
+  it("takes it off a word that makes no name with the next one: I, an acronym, a day, the brand's own, or a verb before a name", () => {
+    expect(opened("Suppliers I know. Cheaper UK couriers. Deliveries Monday to Friday")).toBe("suppliers I know. cheaper UK couriers. deliveries Monday to Friday");
+    expect(opened("Gift Lumen Notes to a friend", ["Lumen Notes"])).toBe("gift Lumen Notes to a friend");
+    // A name straight after one of the brand's own is a name.
+    expect(opened("Lumen Notes Grace answers", ["Lumen Notes"])).toBe("Lumen Notes Grace answers");
+    expect(opened("Hire Daniel Mensah. Plan B")).toBe("hire Daniel Mensah. plan B");
+  });
+
+  it("takes it off the word that opens a point of a list", () => {
+    expect(opened("1) Price\n(2) Timing, b) Staff. 3. Weather")).toBe("1) price\n(2) timing, b) staff. 3. weather");
+  });
+
+  it("reads a long text of nothing but openings quickly", () => {
+    const started = performance.now();
+    for (const text of [" ".repeat(200_000), `A${"'".repeat(100_000)} B`, "A. ".repeat(60_000), `${"-".repeat(100_000)}A`, "A".repeat(100_000), `${"A ".repeat(60_000)}b`]) opened(text, ["Lumen Notes"]);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

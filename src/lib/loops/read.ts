@@ -209,7 +209,7 @@ async function editRead(ctx: TenantContext, loop: EditLoop, base: StampBase, sco
 }
 
 export async function learnedFor(ctx: TenantContext, kind: LoopKind, opts: LearnedForOptions = {}, deps: LearnedForDeps = {}): Promise<LearnedRead> {
-  const edits = editLoopOfKind(kind);
+  const edits = editLoopOfKind(kind, opts.scope);
   if (edits && edits.isOn()) return editRead(ctx, edits, baseOf(kind, opts, deps), opts.scope ?? kind, opts, deps);
   if (!isImageKind(kind)) {
     // Off is today exactly (decision 22). On, every other kind is stamped arm none with no read:

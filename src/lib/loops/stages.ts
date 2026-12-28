@@ -1,6 +1,6 @@
 import { LOOP_SIGNALS, NO_DRAFT, type BrandPointers } from "@/lib/types/loopDay";
 import { LOOP_ARMS } from "@/lib/types/loopStamp";
-import { editFactsOfKind } from "./editLoops/facts";
+import { editScopesOfKind } from "./editLoops/facts";
 import { IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type LoopKind } from "./registry";
 
 /**
@@ -252,11 +252,11 @@ export function looksInUse(pointers: BrandPointers, totals: ReadonlyMap<string, 
   return out;
 }
 
-/** The versions in use that a row's stage reads: the image scopes' for the image pool, an edit loop's scopes' for its kind, none for any other row. */
+/** The versions in use that a row's stage reads: the image scopes' for the image pool, its edit loops' scopes' for a kind, none for any other row. */
 export function looksOfRow(row: string, looks: readonly LookInUse[]): LookInUse[] {
   if (row === IMAGE_POOL) return looks.filter((l) => (IMAGE_STYLE_SCOPES as readonly string[]).includes(l.scope));
-  const edit = editFactsOfKind(row);
-  return edit ? looks.filter((l) => edit.scopes.includes(l.scope)) : [];
+  const scopes = editScopesOfKind(row);
+  return looks.filter((l) => scopes.includes(l.scope));
 }
 
 /** Where a brand is on one row, as of a closed week. */

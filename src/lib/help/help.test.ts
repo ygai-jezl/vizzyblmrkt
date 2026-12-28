@@ -58,6 +58,8 @@ import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLIN
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { CHECK_WORDS, checkLine, PAGE_PICTURE_WORDS } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
+import { addressError, builtError } from "@/lib/sites/built/cardState";
+import { builtLine, CHECK_WORDS as BUILT_CHECK_WORDS, UPLOAD_WORDS } from "@/lib/sites/built/words";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
 import { helpMetadata } from "./metadata";
@@ -83,7 +85,7 @@ import {
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
-import { INTRO_WORDS, PRIVACY_LINE } from "@/lib/raise/said/words";
+import { INTRO_WORDS, PRIVACY_LINE, SAID_MESSAGES } from "@/lib/raise/said/words";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -99,6 +101,7 @@ import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
 import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
+import { WORK_DECISION_CARD_TITLE, WORK_DECISION_CARD_WORDS, WORK_DECISION_KEEP } from "@/lib/loops/editLoops/workDecisionWords";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
@@ -134,7 +137,7 @@ import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
 import { actNames, letsAgentsAct } from "@/lib/work/rules/check";
 import { RULE_LIMITS } from "@/lib/work/rules/types";
-import { confirmLine, foldedWords, OFFER_SAYS, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT } from "@/lib/work/rules/words";
+import { againWords, confirmLine, foldedWords, OFFER_SAYS, readWords, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT, seenWords } from "@/lib/work/rules/words";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
@@ -185,6 +188,9 @@ vi.hoisted(() => {
   process.env.VIZZY_SITES_ENABLED = "true";
   // Page addresses proven by a tag (Work task 34), on Put your waitlist on any page and Grow your Base44 app.
   process.env.SITES_TAG_VERIFY_ENABLED = "true";
+  // Pages from an editor (website builder 10), with an address to publish at: Publish a page you built.
+  process.env.SITES_HOSTING_ENABLED = "true";
+  process.env.SITES_PAGES_HOST = "pages.example.com";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -274,6 +280,9 @@ vi.hoisted(() => {
   process.env.WORK_SHIP_PATH_ENABLED = "true";
   // Rules for a brand's coding agents (Work task 68): their section on Work and the messages it quotes.
   process.env.WORK_RULES_ENABLED = "true";
+  // Rules learned from recorded chats, part of that section and of the card's messages.
+  process.env.LOOPS_ENABLED = "true";
+  process.env.WORK_SESSION_LEARNING_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -339,6 +348,8 @@ vi.hoisted(() => {
   // Grow your Base44 app (Work task 34): its page, and its links from Connect your product and Put your waitlist on any page.
   process.env.API_V2_ENABLED = "true";
   process.env.BASE44_CONNECT_ENABLED = "true";
+  // Grow your Lovable app (Work task 85): its page, its links from those two, and Built with in a product's Settings.
+  process.env.LOVABLE_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
@@ -444,12 +455,18 @@ function isAppMessage(message: string): boolean {
     .replace(/&apos;|&#39;|\\'/g, "'")
     .replace(/&quot;|\\"/g, '"');
   if (appSource.includes(message)) return true;
+  // A page from an editor: the lines with a limit in them, filled as the card fills them.
+  if ([addressError("too_many"), addressError("too_short"), builtError("version_not_found")].includes(message)) return true;
+  // The same for saving one: the pass's minutes, and a check about a made-up field.
+  if ([UPLOAD_WORDS.passOver, builtLine(BUILT_CHECK_WORDS.ownForm, { names: "an email field in index.html" })].includes(message)) return true;
   // Built from a made-up task, as the app builds it from the real one.
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   // The delivery line's lines built from a made-up GitHub account, task and time (ADR-0038).
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
   // How you ship's lines when GitHub didn't answer, built with made-up days.
   if ([SHIP_LATE, SHIP_MISSING].includes(message)) return true;
+  // The rules card's line when a read of the recorded chats failed, built with a made-up day.
+  if (message === readWords({ triedAt: "2026-12-14T09:00:00.000Z", failedAt: "2026-12-14T09:00:00.000Z" }, "UTC")) return true;
   // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
   if ([FREE_NOTICE, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling].includes(message)) return true;
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
@@ -2433,23 +2450,54 @@ describe("Choices that teach (Work task 54)", () => {
     expect(md("your-brand", { angleLearning: false })).not.toContain(ANGLE_CARD_TITLE);
   });
 
-  it("points to both from What YouGrow learned, in both layouts, only with each switch on, at sections that are there", async () => {
+  it("says on Work what overruled decisions teach, what teaches nothing and where the card is, only with Vizzy's Work tools and the switch on", () => {
+    const page = md("work", { workVizzy: true, decisionLearning: true });
+    const on = section(page, WORK_DECISION_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} decisions`);
+    expect(on).toContain("They change its pick and its reason, never the question or the options, and a person still chooses.");
+    expect(on).toContain("A decision where you took Vizzy's pick teaches nothing");
+    expect(on).toContain("a coding agent's never do");
+    expect(on).toContain("Why is optional: without it, Vizzy only sees which option you chose.");
+    expect(on).toContain("When you overruled Vizzy and change the pick later, the new one counts. One changed back to Vizzy's pick teaches nothing, and nor does one changed in a coding agent's chat. A pick you first took from Vizzy and changed later isn't read.");
+    expect(on).toContain("Vizzy learns only from decisions on tasks everyone in the brand sees. With more than one brand, one on a task for the whole business or for another brand teaches it nothing. A task you move there later, or delete, teaches it nothing more. If a rule it already taught should go too, use Edit or Forget on the card.");
+    expect(on).toContain(`Vizzy learns once there are ${LOOP_RULES.editsFloor.pairs} decisions where you overruled it, from ${LOOP_RULES.editsFloor.days} different days, and again when ${LOOP_RULES.newEdits} more arrive`);
+    expect(on).toContain("On about 1 day in 20 for each person, Vizzy picks without what it learned");
+    expect(on).toContain(`${WORK_DECISION_CARD_WORDS.pause} from the card's menu`);
+    expect(on).toContain("your team's too");
+    expect(on).toContain("The names on your brand map stay");
+    expect(on).toContain("/admin/work");
+    expect(on).toContain(WORK_DECISION_KEEP);
+    plain(on);
+    // Where decisions are recorded, one line points to it.
+    expect(section(page, "Decisions")).toContain(`Vizzy learns from the decisions it drafted where you overruled it. [${WORK_DECISION_CARD_TITLE}](https://app.example.com/help/work.md) says how.`);
+    // Whole, so the How to drawer opens the page, not the card behind it, whose anchor is the same.
+    const links = (slug: string, props: Record<string, boolean>) => elements(HELP_BODIES[slug]!(props as HelpBodyProps)).map((e) => String(e.props.href ?? ""));
+    expect(links("work", { workVizzy: true, decisionLearning: true })).toContain("/help/work#learned-decisions");
+    expect(links("whats-new-from-pull-requests", { whatsNewPicksLearning: true })).toContain("/help/whats-new-from-pull-requests#learned-whats-new-ticks");
+    for (const off of [{ workVizzy: true, decisionLearning: false }, { workVizzy: false, decisionLearning: true }]) expect(md("work", off), JSON.stringify(off)).not.toContain(WORK_DECISION_CARD_TITLE);
+  });
+
+  it("points to each from What YouGrow learned, in both layouts, only with its switch on, at sections that are there", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const html = (slug: string, props: Record<string, boolean>) => renderToStaticMarkup(HELP_BODIES[slug]!(props as HelpBodyProps) as never);
     expect(html("whats-new-from-pull-requests", { whatsNewPicksLearning: true })).toContain('id="learned-whats-new-ticks"');
     expect(html("write-and-schedule", { angleLearning: true })).toContain('id="learned-angles"');
+    expect(html("work", { workVizzy: true, decisionLearning: true })).toContain('id="learned-decisions"');
     for (const layout of LAYOUTS) {
-      const linked = html("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true, angleLearning: true });
-      for (const href of ["/help/whats-new-from-pull-requests#learned-whats-new-ticks", "/help/write-and-schedule#learned-angles"]) expect(linked, JSON.stringify(layout)).toContain(`href="${href}"`);
-      const ticks = section(md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true }), "Pull requests you tick");
-      const angles = section(md("what-yougrow-learned", { ...layout, angleLearning: true }), "Angles you turn down or change");
-      for (const text of [ticks, angles]) {
+      const linked = html("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true, angleLearning: true, decisionLearning: true });
+      for (const href of ["/help/whats-new-from-pull-requests#learned-whats-new-ticks", "/help/write-and-schedule#learned-angles", "/help/work#learned-decisions"]) expect(linked, JSON.stringify(layout)).toContain(`href="${href}"`);
+      const off = md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: false, angleLearning: false, decisionLearning: false });
+      for (const [prop, heading] of [
+        ["whatsNewPicksLearning", "Pull requests you tick"],
+        ["angleLearning", "Angles you turn down or change"],
+        ["decisionLearning", "Decisions where you overrule Vizzy"],
+      ] as const) {
+        const text = section(md("what-yougrow-learned", { ...layout, [prop]: true }), heading);
         expect(text, JSON.stringify(layout)).toContain("It looks for nothing in particular");
         plain(text);
+        expect(off).not.toContain(heading);
       }
-      const off = md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: false, angleLearning: false });
-      expect(off).not.toContain("Pull requests you tick");
-      expect(off).not.toContain("Angles you turn down or change");
     }
   });
 
@@ -2522,10 +2570,13 @@ describe("Choices that teach (Work task 54)", () => {
       expect(kept(only("notesRemovedRest"))).toContain("YouGrow counts the notes your team takes out, as above. Nothing learns from the other choices yet.");
       const all = kept({ ...everywhere, angleLearning: true, whatsNewPicksLearning: true });
       expect(all).toContain(
-        "Vizzy learns from the pull requests your team ticks and the angles your team turns down or changes, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
+        "Vizzy learns from the pull requests your team ticks, the angles your team turns down or changes and the styles an admin dismisses, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
       );
       expect(all).not.toContain("Nothing learns from these choices yet.");
       plain(all);
+      // Dismissed styles teach only while image styles are learned, and the line on images says so.
+      expect(kept({ ...only("notesRemovedRest"), whatsNewPicksLearning: true })).not.toContain("styles an admin dismisses");
+      expect(section(md("what-yougrow-learned", { ...layout, ...only("imagePicks") }), "Choices your team repeats")).toContain("Vizzy reads this before it suggests a style, and leaves out the styles an admin dismissed.");
     }
   });
 
@@ -2548,6 +2599,7 @@ describe("Choices that teach (Work task 54)", () => {
     expect(on).toContain(`won't ask about that channel again for ${LOOP_RULES.quietDays} days`);
     expect(on).toContain("Nothing changes until an admin presses one.");
     expect(on).toContain("Only a style someone picked for an image counts");
+    expect(on).toContain("Vizzy reads this before it suggests a style in chat. It leaves out a style an admin dismissed and a channel you kept, unless you ask for one by name.");
     plain(on);
     expect(style(false)).not.toContain("asks if new images there");
   });
@@ -3068,6 +3120,25 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
     for (const slug of ["investor-intros", "investors-and-funding"] as const) expect(page(slug, false)).not.toMatch(/old one|numbers change|has changed since|numbers weren't checked/);
     expect(drawerBodyProps({ staleIntros: true } as never).staleIntros).toBe(true);
     expect(drawerBodyProps(null as never).staleIntros).toBe(false);
+  });
+
+  it("says how a follow-up is drafted, and that a quiet one opens there, only while that is on", () => {
+    const page = (slug: "investor-intros" | "investors-and-funding", followUpDrafts: boolean) => docToMarkdown(HELP_BODIES[slug]!({ followUpDrafts, raiseFollowUps: true }), "https://app.example.com");
+    const intros = page("investor-intros", true);
+    expect(intros).toMatch(/^## Draft a follow-up$/m);
+    for (const w of [INTRO_WORDS.draftFollowUp, INTRO_WORDS.news, INTRO_WORDS.findEmail, INTRO_WORDS.newIntro, SAID_MESSAGES.follow_up_route!, SAID_MESSAGES.nothing_sent!, SAID_MESSAGES.follow_up_closed!, INTRO_WORDS.toIntroducer]) expect(intros).toContain(w);
+    const board = page("investors-and-funding", true);
+    expect(board).toMatch(/\[drafts the follow-up\]\([^)]*\/help\/investor-intros[^)]*\)/);
+    for (const line of [...intros.split("\n"), ...board.split("\n")]) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+    expect(page("investor-intros", false)).not.toMatch(/Draft a follow-up|Anything new to tell them|Find your email/);
+    expect(page("investors-and-funding", false)).not.toContain("drafts the follow-up");
+    // Every section this page can show links to a screen that exists, whatever is on.
+    const all = docToMarkdown(HELP_BODIES["investor-intros"]!({ followUpDrafts: true, staleIntros: true, introLearning: true, introKeep: true, messageHistory: true } as never), "");
+    const links = [...all.matchAll(/\]\((\/admin[^)\s]*)\)/g)].map((m) => m[1]!);
+    expect(links).toContain("/admin/approvals");
+    for (const href of links) expect(adminRouteExists(href), href).toBe(true);
+    expect(drawerBodyProps({ followUpDrafts: true } as never).followUpDrafts).toBe(true);
+    expect(drawerBodyProps(null as never).followUpDrafts).toBe(false);
   });
 
   it("puts Follow-ups from your board on Review and approvals only while they are on", () => {
@@ -4167,7 +4238,7 @@ describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () =
         `"${RULE_NOTE}"`,
         `"${RULES_UNREAD_AGENT}"`,
         RULES_COPY.unread,
-        ...Object.entries(WORK_MESSAGES).filter(([code]) => /^rules?_/.test(code) && code !== "rule_confirm").map(([, message]) => message),
+        ...Object.entries(WORK_MESSAGES).filter(([code]) => /^rules?_/.test(code) && code !== "rule_confirm" && code !== "rules_pause_admins").map(([, message]) => message),
       ],
       "work-keys": [KEY_CAN_RULES_WORDS.write, KEY_CAN_RULES_WORDS.never, "`suggest_rule`", `"${OFFER_SAYS.suggested}"`, "20 suggested a day a key", KEY_CALL_MESSAGES.rules_waiting, KEY_CALL_MESSAGES.rules_full_key],
       "review-and-approvals": [`**${RULES_COPY.title}**`, "No agent reads one until you keep it"],
@@ -4183,6 +4254,38 @@ describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () =
         expect(dashesIn(line), line).toEqual([]);
         expect(aiTellsIn(line), line).toEqual([]);
       }
+    }
+  });
+
+  it("says what is read of recorded chats, what is left out, Said again, In the repo and Pause, only while rules are learned from them", () => {
+    const words: Record<string, string[]> = {
+      work: [
+        `newest ${RULE_LIMITS.sessions} recorded chats from the last ${RULE_LIMITS.days} days`,
+        `"${seenWords({ chats: 3, of: 9, people: 2 })}"`,
+        `"${againWords({ chats: 1, of: 6, whole: true })}"`,
+        "Neither does a chat on a task not everyone in the brand sees",
+        `**${RULES_COPY.toRepo}**`,
+        `**${RULES_COPY.inRepo}**`,
+        `**${RULES_COPY.pause}**`,
+        `"${RULES_COPY.paused}"`,
+        readWords(undefined, "UTC"),
+        RULES_COPY.notKept,
+        WORK_MESSAGES.rules_pause_admins,
+      ],
+      "work-keys": [SESSION_COPY.recordRules],
+    };
+    for (const [slug, quotes] of Object.entries(words)) {
+      const [on, off] = [md(slug, { workRules: true, workSessionLearning: true }), md(slug, { workRules: true, workSessionLearning: false })];
+      for (const q of quotes) {
+        expect(on, slug).toContain(q);
+        expect(off, slug).not.toContain(q);
+      }
+      for (const line of on.split("\n").filter((l) => !off.includes(l))) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+      // It is part of the list, so nothing of it shows without the list.
+      expect(md(slug, { workRules: false, workSessionLearning: true })).toBe(md(slug, { workRules: false, workSessionLearning: false }));
     }
   });
 
@@ -4211,6 +4314,8 @@ describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () =
 
   it("follows what the How to drawer is told", () => {
     expect(drawerBodyProps({ workRules: true } as never).workRules).toBe(true);
+    expect(drawerBodyProps({ workSessionLearning: true } as never).workSessionLearning).toBe(true);
+    expect(drawerBodyProps(null as never).workSessionLearning).toBe(false);
     expect(drawerBodyProps(null as never).workRules).toBe(false);
   });
 });

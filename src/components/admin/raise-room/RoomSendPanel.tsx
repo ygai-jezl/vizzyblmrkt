@@ -7,6 +7,8 @@ import { gmailComposeUrl, mailtoUrl } from "@/lib/raise/said/links";
 import { ROOM_HREF, ROOM_LINKS_API, ROOM_SENT_API } from "@/lib/raise/room/paths";
 import { ROOM_SEND_WORDS as W, ROOM_VIEWS_WORDS, ROOM_WORDS, agoWords, durationWords, roomSendMessage } from "@/lib/raise/room/words";
 import type { RoomSendContext } from "@/lib/raise/room/sendApi";
+import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
+import { SEND_CHECK_WORDS } from "@/lib/raise/ready/checkWords";
 import { ROOM_CHAT_WORDS } from "@/lib/raise/room/chat/words";
 
 /**
@@ -89,6 +91,15 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
         </a>
       </div>
       <p className="text-xs text-neutral-500">{W.line}</p>
+      {/* Only beside a link: that is when there is something to send, and when Raise kit shows the card this opens. */}
+      {ctx.link && ctx.check ? (
+        <p className="text-sm">
+          {ctx.check}{" "}
+          <a href={RAISE_KIT_HREF} className="text-blue-700 underline dark:text-blue-300">
+            {SEND_CHECK_WORDS.send.see}
+          </a>
+        </p>
+      ) : null}
       {ctx.opened.length ? (
         <p className="text-sm">
           {ROOM_VIEWS_WORDS.personOpened(ctx.opened.map((o) => ROOM_VIEWS_WORDS.personItem(o.item, agoWords(o.at, Date.parse(ctx.now)), durationWords(o.seconds))).join(", "))}

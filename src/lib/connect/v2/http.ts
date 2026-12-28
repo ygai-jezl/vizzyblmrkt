@@ -72,7 +72,7 @@ async function gate(req: Request, deps: V2HttpDeps, readBody: boolean): Promise<
     if (!resolved) return { ok: false, response: unauthorized() };
     ({ ctx, connection } = resolved);
     if (!secretMatches(connection, creds.secret, nowMs)) {
-      // Built with Base44 only: so Connect a product can say the secret is wrong. Same 401 either way.
+      // An app builder's app only: so Connect a product can say the secret is wrong. Same 401 either way.
       await noteWrongSecret(ctx, connection, nowMs, deps.db);
       return { ok: false, response: unauthorized() };
     }

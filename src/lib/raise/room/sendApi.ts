@@ -12,7 +12,9 @@ import { clearFollowUpsAfterWrite } from "@/lib/raise/pipeline/followups";
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { forTenant, getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isRaiseRoomLinksEnabled, isRoomDriveEnabled, isRoomViewsPeopleEnabled } from "./flags";
+import { readSendCheck } from "@/lib/raise/ready/read";
+import { sendCheckLine } from "@/lib/raise/ready/checkWords";
+import { isRaiseRoomLinksEnabled, isRoomDriveEnabled, isRoomViewsPeopleEnabled, isSendCheckEnabled } from "./flags";
 import { ensureRoutingRow, makeRoomLink, readRoomLinks, roomUrl, switchOffRoomLink, type LinkDeps } from "./links";
 import { isRoomChatEnabled } from "./chat/flags";
 import { eraseRoomQuestions } from "./chat/store";
@@ -160,6 +162,8 @@ export interface RoomSendContext {
    * while RAISE_ROOM_VIEWS_ENABLED and CONNECTOR_PERSONAL_DATA_ENABLED are both on, else empty.
    */
   opened: RoomOpened[];
+  /** What is left to look at on the deck and in the FAQ (RAISE_SEND_CHECK_ENABLED), in one line; null when nothing is, or on a copy without it. The panel shows it once this person has a link. */
+  check: string | null;
   /** When the panel was built, so "2 days ago" reads the same on the server and in the browser. */
   now: string;
 }
@@ -187,7 +191,10 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
   const counted = view.items.filter((i) => i.status !== "not_needed");
   const link = links[personId];
   // A routing row lost to a failed write comes back as the panel opens, so the link it shows works.
-  if (link) await ensureRoutingRow(ctx, personId, link, deps).catch(() => {});
+  const [check] = await Promise.all([
+    isSendCheckEnabled() ? readSendCheck(ctx, view, { db: deps.db }).then(sendCheckLine) : null,
+    link ? ensureRoutingRow(ctx, personId, link, deps).catch(() => {}) : null,
+  ]);
   return {
     personId,
     firstName: str(person.firstName),
@@ -201,6 +208,7 @@ export async function roomSendContext(ctx: TenantContext, personId: string, deps
     setUp: !!shared && shared.type === "date" && !!rf.byPreset["raise.last_touch"],
     askOn: isRoomChatEnabled(),
     opened: views ? openedBy(view, personId) : [],
+    check,
     now: (deps.now ?? (() => new Date()))().toISOString(),
   };
 }

@@ -250,11 +250,11 @@ def test_the_agent_record_line_sends_work_to_get_work():
 def test_get_work_keeps_the_learned_stamps_out_of_the_answer_and_in_session_state(monkeypatch):
     state = {"ctxToken": "tok"}
     learned = {"note": "data", "tasks": ["A rule the team taught."]}
-    _capture(monkeypatch, 200, {"tasks": [], "learned": learned, "learnedStamps": {"work_task": "ls1.a.b", "work_log": "ls1.c.d", "other": "x"}})
+    _capture(monkeypatch, 200, {"tasks": [], "learned": learned, "learnedStamps": {"work_task": "ls1.a.b", "work_log": "ls1.c.d", "work_decision": "ls1.e.f", "other": "x"}})
     out = wc.get_work(state)
     # The model sees the rules, never a stamp.
     assert out["learned"] == learned and "learnedStamps" not in out
-    assert state["workLearned"] == {"work_task": "ls1.a.b", "work_log": "ls1.c.d"}
+    assert state["workLearned"] == {"work_task": "ls1.a.b", "work_log": "ls1.c.d", "work_decision": "ls1.e.f"}
 
 
 def test_a_newer_read_replaces_the_stamps_kept_and_a_read_with_none_leaves_them(monkeypatch):
@@ -277,7 +277,7 @@ def test_a_suggestion_and_a_note_send_back_their_own_kind_of_stamp_only_when_one
     assert calls[0]["payload"] == {"tool": "suggest_work_task", "title": "Publish a getting started guide", "learnedStamp": "ls1.task"}
     wc.draft_log(state, "Pricing page", "doing", "Copy done")
     assert calls[1]["payload"] == {"tool": "draft_work_log", "workstream": "Pricing page", "state": "doing", "note": "Copy done", "learnedStamp": "ls1.log"}
-    # A decision never sends one.
+    # No stamp is kept for a decision here, and it never sends another kind's.
     wc.draft_decision(state, "73", "Which listing first?", ["G2", "Capterra"])
     assert "learnedStamp" not in calls[2]["payload"]
     # With none kept, the payloads are as before.
@@ -286,15 +286,41 @@ def test_a_suggestion_and_a_note_send_back_their_own_kind_of_stamp_only_when_one
     assert "learnedStamp" not in calls[3]["payload"] and "learnedStamp" not in calls[4]["payload"]
 
 
+def test_a_decision_sends_back_the_stamp_of_what_it_was_picked_by(monkeypatch):
+    state = {"ctxToken": "tok", "workLearned": {"work_task": "ls1.task", "work_decision": "ls1.pick"}}
+    calls = _capture(monkeypatch, 200, {"outcome": "drafted"})
+    wc.draft_decision(state, "73", "Which listing first?", ["G2", "Capterra"], "a", "More buyers read it.")
+    assert calls[0]["payload"] == {
+        "tool": "draft_work_decision",
+        "task": 73,
+        "question": "Which listing first?",
+        "options": ["G2", "Capterra"],
+        "recommended": "a",
+        "reason": "More buyers read it.",
+        "learnedStamp": "ls1.pick",
+    }
+
+
 def test_get_work_tells_the_model_to_follow_what_was_learned_for_wording_only():
     from root_agent_pkg.tools import work as tool
 
     doc = " ".join(tool.get_work.__doc__.split())
     assert "`learned` holds what applies now" in doc and "never what you suggest or draft" in doc
     assert "an empty list means nothing learned applies to that kind now" in doc
-    assert "no `learned` at all means nothing learned applies to either kind" in doc
+    assert "a kind `learned` doesn't list, or no `learned` at all, means nothing learned applies to it" in doc
     assert "learned.tasks" in tool.suggest_work_task.__doc__
     assert "learned.logNotes" in tool.draft_work_log.__doc__
+
+
+def test_what_the_decisions_taught_changes_the_pick_and_never_the_question_or_the_choice():
+    from root_agent_pkg.tools import work as tool
+
+    doc = " ".join(tool.get_work.__doc__.split())
+    assert "it changes your pick and your reason, never the question or the options, and the person still chooses" in doc
+    draft = " ".join(tool.draft_work_decision.__doc__.split())
+    assert "When get_work gave `learned.decisions`, pick as it says, and give it in your reason when it is why." in draft
+    # The app tells a name from a plain word by its capital, before a model learns from a decision.
+    assert "written as in a sentence: a capital on the first word and on names only" in draft
 
 
 def test_an_app_from_before_stamps_refuses_the_field_so_the_draft_goes_again_without_it(monkeypatch):
@@ -344,4 +370,4 @@ def test_every_call_says_these_tools_send_stamps_back(monkeypatch):
 
     monkeypatch.setattr(wc.urllib.request, "urlopen", fake_urlopen)
     wc._request("GET", "https://app.example.com/api/agent/work", "tok")
-    assert seen[0]["x-work-stamps"] == "1" and seen[0]["x-canvas-context"] == "tok"
+    assert seen[0]["x-work-stamps"] == "1" and seen[0]["x-work-decision-stamps"] == "1" and seen[0]["x-canvas-context"] == "tok"

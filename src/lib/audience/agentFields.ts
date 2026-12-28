@@ -8,10 +8,10 @@ import { valueText } from "./fields";
 import { openFieldSuggestions, vizzyTextView } from "./fieldSuggestions";
 import { identityScrubber, type IdentityScrubber } from "./identityScrubber";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
-import { isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { isFollowUpDraftsEnabled, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
 import { readMessages, type MessageHistory } from "@/lib/raise/said/messages";
-import { hasWords } from "@/lib/raise/said/messageView";
+import { hasWords, toThem } from "@/lib/raise/said/messageView";
 import type { NumbersCheck } from "@/lib/raise/said/oldNumbers";
 import { draftNumbers } from "@/lib/raise/said/oldNumbersRead";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
@@ -99,10 +99,13 @@ export const VIZZY_INTROS_SENT = 5;
  * as far as their record shows) does `firstMessage` say when their first went and how, and does
  * `first` mark it; otherwise `keptSince` says when keeping started and `firstMessage` is null.
  *
+ * A draft written as a follow-up to those messages (RAISE_FOLLOWUP_DRAFTS_ENABLED) says `followUp`, and
+ * a message that asked someone else for the intro says `toIntroducer`.
+ *
  * With RAISE_STALE_INTROS_ENABLED `numbers` is the draft checked against its deck as it is now: the
  * draft then says which of its figures are old (`oldNumbers`), or that they couldn't be checked.
  */
-export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: string) => string, history: MessageHistory | null = null, numbers: NumbersCheck | null = null) {
+export function vizzyIntros(contact: Pick<Contact, "raiseIntro" | "firstName">, scrub: (s: string) => string, history: MessageHistory | null = null, numbers: NumbersCheck | null = null) {
   if (!isRaiseIntroKeepEnabled()) return null;
   const { draft, sent } = keptOf(contact);
   const on = history !== null && isRaiseMessageHistoryEnabled();
@@ -120,22 +123,27 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
     ? {
         ...view(draft),
         savedAt: draft.at,
+        ...(draft.followUp ? { followUp: true } : {}),
         ...(numbers?.old.length ? { oldNumbers: numbers.old.map((o) => ({ number: scrub(o.name), draftSays: o.was, deckSays: o.now })) } : {}),
         ...(numbers?.unchecked ? { numbersUnchecked: true } : {}),
       }
     : null;
   if (on) {
     const { messages, complete } = history;
+    // With follow-ups on, a note that asked someone else for the intro isn't their first message.
+    const theirs = isFollowUpDraftsEnabled() ? toThem(messages, contact.firstName) : messages;
     const oldest = messages[messages.length - 1];
+    const firstToThem = theirs[theirs.length - 1];
     return {
       draft: draftView,
-      sent: messages.slice(0, VIZZY_INTROS_SENT).map((m, i) => ({
+      sent: messages.slice(0, VIZZY_INTROS_SENT).map((m) => ({
         ...(hasWords(m) ? view(m) : { channel: m.channel, subject: null, text: null }),
         day: m.at.slice(0, 10),
-        first: complete && i === messages.length - 1,
+        first: complete && m === firstToThem,
+        ...(theirs.includes(m) ? {} : { toIntroducer: true }),
         changedVizzysDraft: m.drafted && m.edited !== null ? m.edited : null,
       })),
-      firstMessage: complete && oldest ? { day: oldest.at.slice(0, 10), channel: oldest.channel } : null,
+      firstMessage: complete && firstToThem ? { day: firstToThem.at.slice(0, 10), channel: firstToThem.channel } : null,
       keptSince: oldest ? oldest.at.slice(0, 10) : null,
       messagesKept: messages.length,
     };
@@ -168,6 +176,9 @@ export function introducerName(routeIn: string, firm = ""): string {
 
 const INTRO_NOTE =
   ' "intro" is the intro the admin is drafting to them on their page (draft) and the intros they sent, newest first (sent; changedVizzysDraft says whether they changed the words Vizzy offered). YouGrow never sends an intro and you can\'t change one: suggest new words in the chat for the admin to paste in.';
+/** Whenever something went to them: a Stage of Contacted isn't "no reply", as nobody told YouGrow either way. */
+const REPLIES_NOTE =
+  " YouGrow never reads replies, so nothing here says whether they answered. Only what the team recorded can say they did, such as a Stage of Replied or later. Without that, never say they have or haven't replied: when asked, say YouGrow can't see replies, so the admin should look in their own inbox or on LinkedIn.";
 /** With messages to a person on: what the extra parts mean. */
 const MESSAGES_NOTE =
   ' sent holds the newest of the messages the admin recorded with I sent it since keptSince, and messagesKept counts them all; a message with text null went with no words kept. firstMessage, and first on one message, are set only when their record shows nothing went to them before; when firstMessage is null, earlier contact may not be kept, so never call a message their first.';
@@ -175,6 +186,13 @@ const MESSAGES_NOTE =
 /** With intros written before the numbers changed on, for a draft that has either: what they mean. */
 const NUMBERS_NOTE =
   " oldNumbers lists each figure the draft still says that its deck has changed since: draftSays, and deckSays now (null: not on the deck any more). Say so, and use the deck's figure in any new words. numbersUnchecked true means the deck couldn't be read, so tell the admin to check the draft's figures themselves.";
+
+/** With follow-ups drafted for you on, for a draft that is one. */
+const FOLLOW_UP_NOTE =
+  " followUp true on the draft means it follows up on the messages in sent, so any new words are a short follow-up too: never repeat the earlier message, and never say or suggest they answered.";
+
+/** The same, when one of the messages went to whoever Route in named. */
+const INTRODUCER_NOTE = " toIntroducer true on a message means it asked someone else for the intro, so it never reached this person: never follow up on it as if it had.";
 
 /** The scrubber for one contact: their name and address taken out of anything sent about them. */
 function contactScrubber(c: { firstName?: string | null; lastName?: string | null; email?: string | null }): IdentityScrubber {
@@ -228,7 +246,7 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
       fields,
       waiting,
       ...(intro ? { intro } : {}),
-      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}${intro && (numbers?.old.length || numbers?.unchecked) ? NUMBERS_NOTE : ""}`,
+      note: `${valueShapes(textFields)} "waiting" lists fields that already have a suggestion for someone to confirm: a new suggestion for one of them replaces it.${intro ? INTRO_NOTE : ""}${intro?.sent.length ? REPLIES_NOTE : ""}${intro && messages ? MESSAGES_NOTE : ""}${intro && (numbers?.old.length || numbers?.unchecked) ? NUMBERS_NOTE : ""}${intro?.draft && "followUp" in intro.draft ? FOLLOW_UP_NOTE : ""}${intro?.sent.some((m) => "toIntroducer" in m) ? INTRODUCER_NOTE : ""}`,
     },
   };
 }

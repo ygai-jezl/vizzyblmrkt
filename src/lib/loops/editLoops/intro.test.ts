@@ -3,7 +3,7 @@ import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world"
 import { introLearningOn } from "@/lib/raise/said/testing/env";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { LEARNING_SCOPES, LOOPS } from "../registry";
-import { EDIT_LOOP_FACTS, editFactsOfKind, editFactsOfScope, isEditScope } from "./facts";
+import { EDIT_LOOP_FACTS, editFactsOfScope, editScopesOfKind, isEditScope } from "./facts";
 import { INTRO_KIND, INTRO_LOOP } from "../introRules";
 import { INTRO_EDIT_LOOP } from "./intro";
 import { EDIT_LOOPS, editLoopOfKind, editLoopOfScope, editLoopsOn } from "./registry";
@@ -61,12 +61,15 @@ afterEach(() => {
 });
 
 describe("the edit loops", () => {
-  it("list the same loops on both sides, each a learns line that learns from edits in its own scopes", () => {
+  it("list the same loops on both sides, each a learns line that learns from edits in its own scopes, and no line's scopes without a loop", () => {
     expect(EDIT_LOOPS.map((l) => [l.loop, l.kind, [...l.scopes]])).toEqual(EDIT_LOOP_FACTS.map((l) => [l.loop, l.kind, [...l.scopes]]));
     for (const l of EDIT_LOOPS) {
       const line = LOOPS[l.kind];
       expect("loop" in line && line.loop.learner).toBe("edits");
-      expect("loop" in line && [...line.loop.scopes]).toEqual([...l.scopes]);
+      // A line's own scopes, or the ones it learns in behind a second switch: one loop for each.
+      const groups = "loop" in line ? [line.loop, ...(line.loop.also ?? [])] : [];
+      expect(groups.filter((g) => g.scopes.join() === l.scopes.join()), l.loop).toHaveLength(1);
+      expect(groups).toHaveLength(EDIT_LOOPS.filter((x) => x.kind === l.kind).length);
       for (const scope of l.scopes) expect(LEARNING_SCOPES).toContain(scope);
     }
     expect(new Set(EDIT_LOOPS.flatMap((l) => l.scopes)).size).toBe(EDIT_LOOPS.flatMap((l) => l.scopes).length);
@@ -77,7 +80,8 @@ describe("the edit loops", () => {
     expect(editLoopOfKind("raise_intro")).toBe(INTRO_EDIT_LOOP);
     expect(editFactsOfScope("intro.linkedin")?.loop).toBe(INTRO_LOOP);
     expect(INTRO_EDIT_LOOP.kind).toBe(INTRO_KIND);
-    expect(editFactsOfKind("raise_intro")?.loop).toBe("intro");
+    expect(editScopesOfKind("raise_intro")).toEqual(["intro.email", "intro.linkedin"]);
+    expect(editScopesOfKind("trending")).toEqual([]);
     expect(isEditScope("image_style.brand")).toBe(false);
     expect(editLoopOfScope(42)).toBeNull();
     expect(editLoopOfKind("trending")).toBeNull();

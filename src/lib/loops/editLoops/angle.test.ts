@@ -12,6 +12,8 @@ const reads = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: reads.brandMap }));
+const team = vi.hoisted(() => ({ names: vi.fn(async (): Promise<string[] | null> => ["Nina Rossi"]) }));
+vi.mock("@/lib/team/names", async (real) => ({ ...(await real<typeof import("@/lib/team/names")>()), namesToHide: team.names }));
 
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { declineAngle, keepAngle, pairUsedAngle } from "@/lib/aiDrafts/places/angle";
@@ -101,6 +103,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   reads.brandMap.mockClear();
+  team.names.mockClear();
 });
 
 describe("the angle loop", () => {
@@ -167,8 +170,34 @@ describe("the angle loop", () => {
         sent: "Turned down: (1), (2)\nUsed: (3), changed to: The front desk is where no shows are won, so start with the phone script. Then fill the gaps.",
       },
     ]);
-    expect(prepared.namesSomeone("Never write about Okafor Dental")).toBe(true);
+    // Refused wherever a learning has the name, as the angles write it inside a sentence.
+    for (const named of ["Never write about Okafor Dental", "Okafor opens the story."]) expect(prepared.namesSomeone(named), named).toBe(true);
     expect(prepared.namesSomeone("Say what the front desk does, and name Acme Studio")).toBe(false);
+  });
+
+  it("shows the word an angle opens with, and never learns a name by itself there", async () => {
+    const angles = ["Preview Acme Studio with one clinic.", "Reminders alone won't fix no shows. Deposits might.", "Okafor cut no shows, but patients forget for other reasons."];
+    const id = await wizard(angles, `${angles[2]} Receptionists know them.`);
+    const prepared = await ANGLE_LOOP.prepare(ctx, await ANGLE_LOOP.readPairs(ctx, SCOPE, db), db);
+    expect(prepared.shown[0]!.draft).toContain(angles.map((a, i) => `(${i + 1}) ${a}`).join("\n"));
+    expect(prepared.shown[0]!.sent).toContain("Receptionists know them.");
+    const evidence = await ANGLE_LOOP.readEvidence(ctx, SCOPE, [id], db);
+    if ("code" in evidence) throw new Error("expected evidence");
+    for (const read of [prepared, evidence]) {
+      expect(read.namesSomeone("Write about Okafor first.")).toBe(true);
+      for (const plain of ["Reminders come first.", "Say what receptionists know."]) expect(read.namesSomeone(plain), plain).toBe(false);
+    }
+  });
+
+  it("takes a teammate out wherever an angle names one, and never learns one by name", async () => {
+    const id = await wizard([FIRST, THIRD], "Nina says it best: patients forget. Ask nina's front desk.");
+    const prepared = await ANGLE_LOOP.prepare(ctx, await ANGLE_LOOP.readPairs(ctx, SCOPE, db), db);
+    expect(prepared.shown[0]!.sent).toContain("changed to: [person] says it best: patients forget. Ask [person]'s front desk.");
+    expect(prepared.namesSomeone("Nina opens the story.")).toBe(true);
+    // Whoever used it is looked up, as someone whose first brand this is has no membership row.
+    expect((team.names.mock.calls as unknown as Array<[unknown, Array<string | null | undefined>]>)[0]![1]).toContain("uid_1");
+    team.names.mockResolvedValueOnce(null);
+    await expect(ANGLE_LOOP.readEvidence(ctx, SCOPE, [id], db)).rejects.toThrow("team_names_unread");
   });
 
   it("says what was used as written, and what was emptied", async () => {

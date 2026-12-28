@@ -164,6 +164,22 @@ def test_what_comes_first_is_read_as_the_app_says_it(monkeypatch):
     assert "path" not in rt.get_raise_room(_ctx(dict(ON)))
 
 
+def test_what_to_look_at_before_sending_is_read_as_the_app_says_it(monkeypatch):
+    """Before you send (RAISE_SEND_CHECK_ENABLED): the app sends `check` only while this copy has it, and null
+    before a private link exists. Vizzy gives no score and never calls an unread part fine."""
+    doc = " ".join((rt.get_raise_room.__doc__ or "").split())
+    assert "missing when this copy doesn't have that, and null before a private link exists or when it can't be read" in doc
+    for key in ("`parts`", "`part`", "`reads`", "`says`", "`lines`"):
+        assert key in doc, key
+    assert "never call the deck or the room ready when a part couldn't be read" in doc and "There is no score: don't give one" in doc
+    assert "answer from it without walking `gaps`" in doc
+    check = {"parts": [{"part": "Data room", "reads": None, "says": "9 of 14 ready", "lines": ["Not ready: Cap table."]}]}
+    _capture(monkeypatch, body={**ROOM, "path": None, "check": check})
+    assert rt.get_raise_room(_ctx(dict(ON)))["check"] == check
+    _capture(monkeypatch, body=ROOM)
+    assert "check" not in rt.get_raise_room(_ctx(dict(ON)))
+
+
 def test_a_member_is_told_whats_missing_but_never_proposes():
     text = " ".join(RAISE_ROOM_INSTRUCTION.split())
     assert "When `canSuggest` is false" in text and "never call `room_propose`" in text

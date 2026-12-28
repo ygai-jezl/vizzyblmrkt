@@ -61,6 +61,8 @@ describe("per-source rules", () => {
     expect(repoResultsItem(conn, undefined)).toBeNull();
     // A proposal from Base44's AI says so, never that it came from code.
     expect(repoResultsItem(conn, analysis({ source: "base44", repos: [] }))?.detail).toBe("Proposed by Base44's AI, with no code behind it");
+    // Nor one from a builder this version doesn't know.
+    expect(repoResultsItem(conn, analysis({ source: "bolt" as RepoAnalysis["source"], repos: [] }))?.detail).toBe("Proposed by an AI, with no code behind it");
   });
 
   it("Vizzy drafts: agent-authored and never published", () => {
@@ -917,9 +919,10 @@ describe("the choices each Review section shows", () => {
     }
     // From your coding agents holds an outside coding agent's requests through a person's Work key
     // (and their keys about to expire), not a choice YouGrow made.
-    // A rule for coding agents that waits is words an outside coding agent offered.
     // A skill waiting for an admin is words a person wrote. A publisher whose feed can't be read is health too. A page report is something a visitor sent.
-    expect(none.sort()).toEqual(["brand_skill", "connection", "data_source", "failed_post", "page_report", "publisher_news", "work_agent", "work_rules"]);
+    expect(none.sort()).toEqual(["brand_skill", "connection", "data_source", "failed_post", "page_report", "publisher_news", "work_agent"]);
+    // A rule for coding agents may be one an outside agent offered, or one learned from recorded chats.
+    expect(REVIEW_SECTIONS.work_rules.from).toEqual(["work_rules"]);
     // Sections whose rows come from more than one choice name each one.
     expect(REVIEW_SECTIONS.content_refresh.from).toEqual(["blog_refresh", "refresh_due", "freshness_clock"]);
     expect(REVIEW_SECTIONS.next_article.from).toEqual(["next_up", "autopilot", "judge", "seen_notes"]);

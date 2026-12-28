@@ -12,12 +12,14 @@ import { listContentPlans } from "@/lib/tenant/workspaceContent";
 import { countWaitingApprovals, emailPickKey } from "@/lib/lifecycle/approvals";
 import { emailSettingHref, turnedDownEmails, type JourneyEmailRef, type TurnedDownEmail } from "@/lib/lifecycle/turnedDown";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
+import { builderOf } from "@/lib/connect/builders";
+import { proposedWords } from "@/lib/connect/builders/words";
 import { listRepoAnalyses, readMap } from "@/lib/connect/repoAnalysis";
 import type { ContentPlan } from "@/lib/types/contentPlan";
 import type { Journey } from "@/lib/types/journey";
 import type { LifecycleJourney } from "@/lib/types/lifecycle";
 import type { ProductConnection } from "@/lib/types/productConnection";
-import type { RepoAnalysis } from "@/lib/types/repoAnalysis";
+import { isProposal, type RepoAnalysis } from "@/lib/types/repoAnalysis";
 import type { ScheduledPost } from "@/lib/types/scheduledPost";
 import type { InviteWave } from "@/lib/types/invite";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
@@ -332,8 +334,8 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
   work_rules: {
     title: RULES_COPY.title,
     description: "Short rules offered for every coding agent on this brand's Work keys to follow. No agent reads one until you keep it, and leaving them here is fine.",
-    // WORK_RULES_ENABLED: words an outside coding agent offered through a person's Work key, not a choice YouGrow made
-    from: null,
+    // one a coding agent offered isn't our choice; one learned from recorded chats is (WORK_SESSION_LEARNING_ENABLED)
+    from: ["work_rules"],
   },
   raise_followup: {
     title: REVIEW_WORDS.title,
@@ -476,7 +478,7 @@ export function repoResultsItem(
     id: REVIEW_IDS.repo(latest.id),
     kind: "repo_results",
     title: `${connection.name}: ${found} item${found === 1 ? "" : "s"} to review`,
-    detail: latest.source === "base44" ? "Proposed by Base44's AI, with no code behind it" : repos ? `Learned from ${repos}` : "Learned from your repo",
+    detail: isProposal(latest) ? proposedWords(builderOf(latest.source)?.label).review : repos ? `Learned from ${repos}` : "Learned from your repo",
     href: `/admin/products/${connection.id}?tab=learn`,
     action: "Review",
   };

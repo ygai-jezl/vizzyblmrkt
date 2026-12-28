@@ -10,7 +10,8 @@
 // --backend (the project id), --branch (main), --yes (don't ask; for coding agents, after the
 // user agreed), --json (the plan as JSON), and answers: --location, --admin-email,
 // --privacy-url, --workspace-name, --workspace-domain, --workspace-region,
-// --another-workspace, --provider, --email-from, --github-app-name, --app-url, --alert-email.
+// --another-workspace, --provider, --email-from, --github-app-name, --app-url, --alert-email,
+// --pages-host.
 // addon:password also takes --upgrade-identity-platform: on a project still on plain Firebase
 // Authentication it upgrades to Identity Platform first (can't be undone), for request logging
 // and the sign-ups alert. Without it the add-on leaves those two out and says how to add them.
@@ -28,7 +29,7 @@ const BOOLEAN_FLAGS = new Set(["yes", "help", "json", "another-workspace", "upgr
 const VALUE_FLAGS = new Set([
   "project", "region", "env", "backend", "branch", "apply", "location", "admin-email", "privacy-url",
   "workspace-name", "workspace-domain", "workspace-region", "provider", "email-from", "github-app-name", "app-url",
-  "alert-email",
+  "alert-email", "pages-host",
 ]);
 
 function usage() {
@@ -41,6 +42,7 @@ function usage() {
     "--app-url <https origin> gives the app's address when the backend list can't be read.",
     "addon:password takes --alert-email <address>, and --upgrade-identity-platform to upgrade a project on plain",
     "Firebase Authentication to Identity Platform first (free up to 50,000 monthly active users; can't be undone).",
+    "addon:sites-hosting takes --pages-host <name>, such as pages.example.com.",
     "Guide: docs/self-host.md",
   ].join("\n");
 }
@@ -133,6 +135,7 @@ async function main() {
       githubAppName: args["github-app-name"],
       appUrl: appUrlFlag,
       alertEmail: args["alert-email"],
+      pagesHost: args["pages-host"],
       upgradeIdentityPlatform: Boolean(args["upgrade-identity-platform"]),
     },
     memo: new Map(),

@@ -66,6 +66,10 @@ export function laidOverArt(brand: StoredImageStyle | null | undefined): { headl
   return { headline: brand.headlineOnSocial !== false, logo: brand.logoOnSocial !== false };
 }
 
+/** The style the brand has for a channel, its own or the default, or for the default itself; null while it has none. */
+export const brandStyleFor = (brand: StoredImageStyle | null | undefined, at: "default" | ImageStyleChannel): ImageStyleId | null =>
+  (at === "default" ? null : brand?.channels?.[at]) ?? brand?.defaultStyleId ?? null;
+
 /** Whether a social image in this style shows the post's headline: a drawn one always, a painted one where it is laid over. */
 export function showsHeadline(resolved: ResolvedImageStyle, brand: StoredImageStyle | null | undefined): boolean {
   return resolved.engine === "template" || (resolved.engine === "model" && laidOverArt(brand).headline);

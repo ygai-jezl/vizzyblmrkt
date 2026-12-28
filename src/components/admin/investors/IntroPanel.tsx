@@ -8,11 +8,11 @@ import { day } from "@/components/admin/people/format";
 import type { IntroContext } from "@/lib/raise/said/introContext";
 import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
 import { namesFirm } from "@/lib/raise/said/firmWords";
-import { hasWords, messageSummary, sentViews, type SentMessageView } from "@/lib/raise/said/messageView";
+import { hasWords, messageSummary, sentViews, toThem, wentBy, type SentMessageView } from "@/lib/raise/said/messageView";
 import { deckBeside } from "@/lib/raise/said/introDecks";
 import { checkNumbers } from "@/lib/raise/said/oldNumbers";
-import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
-import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
+import { LINKEDIN_NOTE_MAX, gmailComposeUrl, gmailSearchUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
+import { FOLLOW_UP_NEWS_MAX, INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
 import { introPanelLine } from "@/lib/loops/introWords";
 import type { IntroScope } from "@/lib/loops/registry";
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
@@ -28,7 +28,8 @@ import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
  * RAISE_MESSAGE_HISTORY_ENABLED (`initial.history`) every I sent it is kept, with the channel even
  * when there is no draft, and the list names their first message and each follow-up. With
  * RAISE_STALE_INTROS_ENABLED the panel names each figure a kept draft still says that its deck has
- * changed since, until the words change. With RAISE_INTRO_LEARNING_ENABLED a fresh draft in Vizzy's
+ * changed since, until the words change. With RAISE_FOLLOWUP_DRAFTS_ENABLED (`initial.followUps`) and a
+ * message to them kept, it drafts a follow-up instead of another intro, with a box for any news. With RAISE_INTRO_LEARNING_ENABLED a fresh draft in Vizzy's
  * words says whether it followed what Vizzy learned from the team's intro edits, or was held back to
  * check that learning helps. Admins only.
  */
@@ -42,6 +43,8 @@ interface Draft {
   profile: string | null;
   warm: string | null;
   drafted: boolean;
+  /** Written as a follow-up to messages already sent. */
+  followUp?: boolean;
   /** The kept draft's id, which each save names; null when it isn't kept. */
   id: string | null;
   /** The deck it was written with (a kept draft: the one it opened beside), until another is picked. */
@@ -81,6 +84,7 @@ function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can:
     profile: k.channel === "linkedin" && !warm ? c.profile : null,
     warm,
     drafted: k.drafted || k.offered === null,
+    followUp: !!k.followUp,
     id: k.id,
     deck: deckBeside(c.decks, c.company?.name || c.firm, k.numbersFrom?.docId)?.id ?? null,
   };
@@ -111,14 +115,19 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const warm = !!initial.routeIn;
   const can = (c: Channel) => warm || (c === "email" ? !!initial.email : !!initial.profile);
   const kept = fromKept(initial.draft, initial, can);
-  const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : initial.email || warm ? "email" : "linkedin");
+  // A follow-up starts where the last message to them went, when that was LinkedIn.
+  const lastOnLinkedIn = initial.followUps && !warm && !!initial.profile && toThem(initial.sent, initial.firstName)[0]?.channel === "linkedin";
+  const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : (initial.email && !lastOnLinkedIn) || warm ? "email" : "linkedin");
   // As their kept draft had it. A note to an introducer never has the line, so it says nothing about the next one to them.
-  const [privacy, setPrivacy] = useState(kept && initial.draft?.warm === null ? initial.draft.privacyLine !== null : initial.fromPaste || !!initial.draft?.privacyLine);
+  const [privacy, setPrivacy] = useState(kept && initial.draft?.warm === null ? initial.draft.privacyLine !== null : (initial.fromPaste && !(initial.followUps && initial.sent.some((s) => s.privacyLine))) || !!initial.draft?.privacyLine);
   const [draft, setDraft] = useState<Draft | null>(kept);
   const [sent, setSent] = useState<SentMessageView[]>(initial.sent);
   // Messages to a person: whether the oldest is their first message (the server says after each send).
   const [complete, setComplete] = useState(initial.complete);
   const [save, setSave] = useState<Save>(kept?.id ? "saved" : null);
+  // Follow-ups: what the admin typed as new, and whether they asked for a new intro instead.
+  const [news, setNews] = useState("");
+  const [asIntro, setAsIntro] = useState(false);
   // Keeping intros: the newest words not yet saved, the timer that saves them, and the saves in order.
   const pending = useRef<SaveBody | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -139,6 +148,14 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const deck = itsDeck ?? best;
   const startFrom = itsDeck && (!itsDeck.fund || isTheirs(itsDeck)) ? itsDeck : best;
   const full = draft ? withPrivacy(draft.body, draft.privacyLine) : "";
+  // Once a message went to them, the next is a follow-up. Not while Route in names someone: nothing says who one kept before this went to.
+  const theirs = toThem(sent, initial.firstName);
+  const canFollow = initial.followUps && !warm && theirs.length > 0;
+  const following = canFollow && !asIntro;
+  // A follow-up on LinkedIn is a message, not a connection note, once something went to them there.
+  const asMessage = !!draft?.followUp && wentBy(theirs, "linkedin");
+  // One by email is best sent as a reply, once an email went.
+  const asReply = !!draft?.followUp && !!draft.to && wentBy(theirs, "email");
   // Route in changed after this draft, so a new one would be written to someone else.
   const otherReader = !!draft && asRead(draft.warm) !== asRead(initial.routeIn);
   const namesOther = !!draft && !!ctx.otherCompany && namesFirm(`${draft.subject}\n${draft.body}`, ctx.otherCompany.named);
@@ -212,7 +229,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     setNote(null);
     // Words still waiting are saved first: a draft that fails to come keeps them.
     await flush();
-    const r = await post<Omit<Draft, "id" | "deck"> & { kept?: boolean; draftId?: string | null }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(startFrom ? { docId: startFrom.id } : {}) });
+    const r = await post<Omit<Draft, "id" | "deck"> & { kept?: boolean; draftId?: string | null }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(startFrom ? { docId: startFrom.id } : {}), ...(following ? { followUp: true, news: news.trim() } : {}) });
     acting.current = false;
     setBusy(null);
     if (r.ok) {
@@ -243,7 +260,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(channel === "email" && draft?.subject ? `${draft.subject}\n\n${full}` : full);
+      // A reply already has its subject.
+      await navigator.clipboard.writeText(channel === "email" && draft?.subject && !asReply ? `${draft.subject}\n\n${full}` : full);
       setNote({ tone: "ok", text: W.copied });
       // What was copied is what is kept.
       if (initial.keep) void flush();
@@ -288,6 +306,10 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
         const whole = initial.history && !!r.data.complete && !!r.data.since && list[list.length - 1]!.at === r.data.since;
         if (initial.history) setComplete(whole);
         setSent(sentViews(list, whole));
+        // The next one to them is a follow-up: with its own news, and without a line they have had.
+        setNews("");
+        setAsIntro(false);
+        if (initial.followUps && list.some((m) => m.privacyLine)) setPrivacy(false);
         // The server cleared the draft when words went, or when the send named it.
         if (draft && (!initial.history || hasWords(intro) || draft.id)) {
           setDraft(null);
@@ -301,7 +323,10 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
 
   const count = full.length;
   // Messages to a person: their first message and the follow-ups since, or since when they were kept.
-  const summary = initial.history ? messageSummary(sent, complete) : null;
+  // With follow-ups on, a note that asked someone else for the intro is neither.
+  const counted = initial.followUps ? theirs : sent;
+  const summary = initial.history ? messageSummary(counted, complete) : null;
+  const orderOf = (s: SentMessageView) => (!counted.includes(s) ? null : s === counted[counted.length - 1] ? W.firstMessage : W.followUp);
   return (
     <section id="intro" aria-labelledby="intro-h" className="space-y-3 rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
       <h2 id="intro-h" className="text-sm font-semibold">
@@ -365,10 +390,21 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           {W.privacy}
         </label>
       )}
-      <div className="flex flex-wrap gap-2">
+      {following ? (
+        <label className="block text-sm">
+          <span className="text-xs text-neutral-500">{W.news}</span>
+          <textarea value={news} readOnly={busy !== null} maxLength={FOLLOW_UP_NEWS_MAX} rows={2} onChange={(e) => setNews(e.target.value)} className="mt-1 w-full rounded-md border border-neutral-300 px-2 py-1 dark:border-neutral-700 dark:bg-neutral-950" />
+        </label>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={PRIMARY} disabled={busy !== null || !can(channel)} onClick={() => void makeDraft()}>
-          {busy === "draft" ? W.drafting : draft ? W.redraft : W.draft}
+          {busy === "draft" ? W.drafting : draft && (!canFollow || !!draft.followUp === following) ? W.redraft : following ? W.draftFollowUp : W.draft}
         </button>
+        {canFollow ? (
+          <button type="button" className="text-sm text-blue-700 underline disabled:opacity-50 dark:text-blue-300" disabled={busy !== null} onClick={() => setAsIntro(following)}>
+            {following ? W.newIntro : W.backToFollowUp}
+          </button>
+        ) : null}
       </div>
       {draft ? (
         <div className="space-y-2">
@@ -414,19 +450,33 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               ) : null}
             </p>
           ) : null}
-          {channel === "linkedin" ? <p className={`text-xs ${count > LINKEDIN_NOTE_MAX ? "text-red-700 dark:text-red-400" : "text-neutral-500"}`}>{count > LINKEDIN_NOTE_MAX ? W.tooLong(count) : W.count(count)}</p> : null}
+          {channel === "linkedin" && asMessage ? <p className="text-xs text-neutral-500">{W.linkedinMessage}</p> : null}
+          {channel === "email" && asReply ? <p className="text-xs text-neutral-500">{W.sameThread}</p> : null}
+          {channel === "linkedin" && !asMessage ? <p className={`text-xs ${count > LINKEDIN_NOTE_MAX ? "text-red-700 dark:text-red-400" : "text-neutral-500"}`}>{count > LINKEDIN_NOTE_MAX ? W.tooLong(count) : W.count(count)}</p> : null}
           <div className="flex flex-wrap gap-2">
             {channel === "email" ? (
               <>
+                {asReply ? (
+                  <>
+                    <button type="button" className={BUTTON} onClick={() => void copy()}>
+                      {W.copy}
+                    </button>
+                    <a className={BUTTON} href={gmailSearchUrl(draft.to ?? "")} target="_blank" rel="noopener noreferrer">
+                      {W.findEmail}
+                    </a>
+                  </>
+                ) : null}
                 <a className={BUTTON} href={gmailComposeUrl({ to: draft.to, subject: draft.subject, body: full })} target="_blank" rel="noopener noreferrer">
                   {W.gmail}
                 </a>
                 <a className={BUTTON} href={mailtoUrl({ to: draft.to, subject: draft.subject, body: full })}>
                   {W.mailApp}
                 </a>
-                <button type="button" className={BUTTON} onClick={() => void copy()}>
-                  {W.copy}
-                </button>
+                {asReply ? null : (
+                  <button type="button" className={BUTTON} onClick={() => void copy()}>
+                    {W.copy}
+                  </button>
+                )}
               </>
             ) : (
               <>
@@ -472,8 +522,9 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               <li key={s.id}>
                 <details>
                   <summary className="cursor-pointer text-xs text-neutral-600 dark:text-neutral-400">
-                    {initial.history && complete ? `${s.first ? W.firstMessage : W.followUp}: ` : null}
+                    {initial.history && complete && orderOf(s) ? `${orderOf(s)}: ` : null}
                     {W.sentOn(day(s.at), s.channel)}
+                    {counted.includes(s) ? null : `. ${W.toIntroducer}`}
                     {s.drafted && s.edited !== null ? `. ${s.edited ? W.sentEdited : W.sentAsDrafted}` : null}
                   </summary>
                   <div className="mt-1 whitespace-pre-wrap break-words rounded-md bg-neutral-50 p-2 text-xs dark:bg-neutral-900">

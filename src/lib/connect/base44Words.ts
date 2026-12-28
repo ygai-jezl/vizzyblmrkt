@@ -1,4 +1,5 @@
 import { BASE44_SECRET } from "./base44Code";
+import { BUILT_WORDS, proposedWords, SECRET_ROW_WORDS } from "./builders/words";
 
 /**
  * Built with Base44 (BASE44_CONNECT_ENABLED): the words people see in Connect a product, on a
@@ -14,9 +15,9 @@ export const BASE44_WORDS = {
   beta: "Base44 support is in beta, so its steps may still change. If something looks wrong, tell whoever runs your copy of YouGrow.",
 
   /** Connect a product, the name step. */
-  builtLabel: "How is your app built?",
+  builtLabel: BUILT_WORDS.label,
   builtBase44: "Base44",
-  builtOther: "Something else",
+  builtOther: BUILT_WORDS.other,
   builtHint: "A Base44 app gets a prompt for Base44's AI, in place of code to write.",
 
   /**
@@ -29,18 +30,7 @@ export const BASE44_WORDS = {
       title: "When Base44 asks for a secret, give it this one",
       body: "Base44's AI asks with a Set secrets request. Paste each line into that form, never into the chat.",
       locked: "Copy the prompt first, and this step opens.",
-      openNow: "Open it now",
-      name: "Name",
-      value: "Value",
-      show: "Show the secret",
-      hide: "Hide the secret",
-      copyName: "Copy name",
-      copySecret: "Copy secret",
-      copied: "Copied",
-      keep: "It stays here until your first sign in arrives.",
-      lost: "Closed this window?",
-      makeNew: "Make a new secret",
-      making: "Making a new secret",
+      ...SECRET_ROW_WORDS,
       madeNew: `A new secret: replace ${BASE44_SECRET} in Base44's Secrets with it. The old one keeps working for 24 hours.`,
     },
     publish: {
@@ -109,6 +99,7 @@ export const BASE44_WORDS = {
   /** The copy box, in the wizard and on a product's guide. */
   copyTitle: "Hand this to Base44's AI",
   copyBody: "A prompt for your app's AI chat in Base44: the function to write, when to call it, and how to check it works. It holds no secret.",
+  noPrompt: "This product has no Base44 prompt.",
   copyButton: "Copy prompt",
   copied: "Copied",
   preview: "Preview the prompt",
@@ -136,11 +127,7 @@ export const BASE44_WORDS = {
   },
 
   /** The Learn from repo tab, for a map Base44's AI proposed (propose_catalog, BASE44_MCP_ENABLED). */
-  learn: {
-    from: "Proposed by Base44's AI",
-    badge: "from Base44's AI",
-    note: "Base44's AI proposed these from your app. Nothing changes until you tick what's right and add it to the catalog.",
-  },
+  learn: proposedWords("Base44"),
 
   /** Home's Base44 card: in the next action card's place until the app sends its first sign up. */
   card: {

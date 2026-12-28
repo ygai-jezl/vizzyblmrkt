@@ -3,6 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warnin
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -10,8 +11,8 @@ import { ACTIVITY_FACT, QUIET_AFTER_DAYS } from "@/lib/audience/personStage";
 import { isRaiseNumbersEnabled } from "@/lib/raise/docs/flags";
 import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -21,6 +22,7 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
  * With real numbers in Raise kit decks (`raiseNumbers`, isRaiseNumbersEnabled()) it says how a deck counts active people.
  * With what people agree to on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says how a sign-up from
  * your own form names the words it showed (`consentVersion`), with the Node SDK too.
+ * It names each app builder that is on (`builders`, buildersHelp()), which has steps of its own.
  */
 export default function ConnectYourProductHelp({
   people = isPeopleNameEnabled(),
@@ -28,6 +30,7 @@ export default function ConnectYourProductHelp({
   ideaWords = isIdeaWordsEnabled(),
   raiseNumbers = isRaiseNumbersEnabled(),
   consentWording = isConsentWordingEnabled(),
+  builders = buildersHelp(),
 }: HelpBodyProps = {}) {
   return (
     <article>
@@ -104,12 +107,24 @@ export default function ConnectYourProductHelp({
           <strong>Learn from my repo</strong>.
         </li>
       </Steps>
-      {isBase44ConnectEnabled() ? (
+      {builders.on?.base44 ? (
         <P>
           Built your app with Base44? Choose <strong>{BASE44_WORDS.builtBase44}</strong> under{" "}
           <strong>{BASE44_WORDS.builtLabel}</strong>, and Base44&apos;s AI does the coding: the steps are in{" "}
           <Open href="/help/grow-your-base44-app">Grow your Base44 app</Open>.
         </P>
+      ) : null}
+      {builders.on?.lovable ? (
+        <>
+          <P>
+            Built your app with Lovable? Choose <strong>Lovable</strong> under <strong>{BUILT_WORDS.label}</strong>, and Lovable&apos;s
+            AI does the coding: the steps are in <Open href="/help/grow-your-lovable-app">Grow your Lovable app</Open>.
+          </P>
+          <P>
+            Already connected the product? Say what it&apos;s built with on its <strong>Settings</strong> tab, under{" "}
+            <strong>{BUILT_WORDS.setting.label}</strong>. Its guide changes to match, and its key and secret stay the same.
+          </P>
+        </>
       ) : null}
 
       <H2 id="learn">Learn your steps from your repo</H2>

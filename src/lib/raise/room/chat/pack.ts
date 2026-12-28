@@ -1,4 +1,3 @@
-import { gapsIn } from "@/lib/raise/gaps";
 import { readFieldList } from "@/lib/audience/fieldList";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { readRaiseDoc } from "@/lib/raise/docs/store";
@@ -6,7 +5,8 @@ import { renderText } from "@/lib/raise/docs/text";
 import type { Slide } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { parseDeckSent } from "@/lib/raise/said/deckSent";
-import { readFaq, type FaqQuestion } from "@/lib/raise/said/faq";
+import { approvedAnswer } from "@/lib/raise/said/approved";
+import { readFaq } from "@/lib/raise/said/faq";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
@@ -70,9 +70,6 @@ export interface PackDeps {
   db?: FirestoreLike;
   now?: () => Date;
 }
-
-/** An FAQ answer a person wrote or accepted, with no gap left to fill: Vizzy's own drafts wait until someone does. */
-export const approvedAnswer = (q: FaqQuestion): boolean => !!q.answer?.trim() && !!q.answerBy && q.answerBy !== "vizzy" && !gapsIn(q.answer);
 
 /** The slides a person was sent, else the brand's choice at its newest version, else none. */
 async function deckFor(ctx: TenantContext, personId: string | null, chosen: string | null, deps: PackDeps): Promise<{ docId: string; title: string; n: number; slides: Slide[]; sent: boolean } | null> {

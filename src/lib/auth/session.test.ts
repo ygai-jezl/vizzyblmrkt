@@ -518,7 +518,7 @@ describe("Sign in again keeps the brand for the same account only", () => {
     vi.mocked(cookies).mockResolvedValue({
       get: (name: string) => (live.has(name) ? { name, value: live.get(name) } : undefined),
       set: (name: string, value: string, o?: { maxAge?: number }) => void (live.set(name, value), set.push({ name, value, maxAge: o?.maxAge })),
-      delete: (name: string) => void (live.delete(name), deleted.push(name)),
+      delete: ({ name }: { name: string }) => void (live.delete(name), deleted.push(name)),
     } as never);
     return { live, set, deleted };
   };

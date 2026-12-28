@@ -152,7 +152,7 @@ const mutatingCalls = (list: { tool: string; args: string[] }[]) =>
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "selfhost-test-"));
   const repo = join(dir, "repo");
-  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "scripts/config", "src/lib/switches", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker", "infra/work-transcripts"]) {
+  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "scripts/config", "src/lib/switches", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker", "infra/work-transcripts", "infra/sites-hosting", "workers/pages-server"]) {
     cpSync(join(REPO, path), join(repo, path), { recursive: true });
   }
   mkdirSync(join(dir, "bin"));
@@ -1462,6 +1462,46 @@ describe("addon:work-transcripts", { timeout: SLOW }, () => {
     writeEnv("");
     const off = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
     expect(off.out).not.toContain("ranscript");
+  });
+});
+
+describe("addon:sites-hosting", { timeout: SLOW }, () => {
+  const HOSTING = ["--apply", "addon:sites-hosting", "--pages-host", "pages.example.com"];
+
+  it("keeps SITES_HOSTING_ENABLED off until the add-on runs", () => {
+    expect(KEPT_OFF.SITES_HOSTING_ENABLED.addon).toBe("sites-hosting");
+    expect(switchesForAddon("sites-hosting")).toEqual(["SITES_HOSTING_ENABLED"]);
+  });
+
+  it("says what it will make and what it costs, and makes nothing until someone says yes", async () => {
+    await readyForAddons();
+    const no = await selfhost([...HOSTING, "--app-url", appUrl()], "n\n");
+    expect(no.code).toBe(1);
+    expect(no.out).toContain("about $25 a month while it is up");
+    expect((readState() as State & { things?: object }).things ?? {}).toEqual({});
+    const bad = await selfhost(["--apply", "addon:sites-hosting", "--yes", "--pages-host", "example.com"]);
+    expect(bad.out).toContain("use a name under your domain, such as pages.example.com");
+  });
+
+  it("sets hosting up, lets the reCAPTCHA key work there, writes the settings and gives the DNS records", async () => {
+    await readyForAddons();
+    const file = join(dir, "repo", "apphosting.live.yaml");
+    writeFileSync(file, `${readFileSync(file, "utf8")}\n  - variable: NEXT_PUBLIC_RECAPTCHA_SITE_KEY\n    value: "key-1"\n    availability:\n      - RUNTIME\n`);
+    writeState({ things: { "recaptcha keys key-1": { webSettings: { allowedDomains: ["app.example.com"] } } } });
+    const r = await selfhost([...HOSTING, "--yes"]);
+    expect(r.code, r.out).toBe(0);
+    const things = (readState() as State & { things: Record<string, { webSettings?: { allowedDomains: string[] } }> }).things;
+    expect(things["compute forwarding-rules yougrow-pages-https"]).toBeDefined();
+    expect(things["recaptcha keys key-1"]!.webSettings!.allowedDomains).toEqual(["app.example.com", "pages.example.com"]);
+    const env = entryMap(readFileSync(file, "utf8"));
+    expect(env.get("SITES_PAGES_HOST")?.value).toBe("pages.example.com");
+    expect(env.get("SITES_LIVE_BUCKET")?.value).toBe(`${PROJECT}-yougrow-live-pages`);
+    expect(env.get("SITES_DRAFT_BUCKET_US")?.value).toBe(`${PROJECT}-yougrow-sites-us`);
+    expect(switchOnIn(env, "SITES_HOSTING_ENABLED")).toBe(true);
+    expect(r.out).toMatch(/A +\*\.pages\.example\.com +192\.0\.2\.10/);
+    // The server is told the app's address from the app's own settings.
+    const deploy = calls().find((c) => c.args[0] === "run" && c.args[1] === "deploy")!;
+    expect(deploy.args.find((a) => a.startsWith("--set-env-vars="))).toContain(`PAGES_APP_ORIGIN=${env.get("NEXT_PUBLIC_PLATFORM_ORIGIN")?.value}`);
   });
 });
 

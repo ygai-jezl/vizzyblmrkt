@@ -6,7 +6,7 @@ import { teamMemberNames } from "@/lib/team/names";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { countMade, countRefusedToken } from "@/lib/loops/count";
 import { learnedFor, notReachedStamp } from "@/lib/loops/read";
-import { WORK_SCOPES } from "@/lib/loops/registry";
+import { WORK_DECISION_SCOPES, WORK_SCOPES } from "@/lib/loops/registry";
 import { signStamp, verifyStamp, type StampRefusal, type VerifiedStamp } from "@/lib/loops/stamp";
 import type { Made } from "@/lib/types/loopStamp";
 import { SignalRefSchema, type AgentAction, type SignalRef } from "@/lib/types/agentAction";
@@ -14,7 +14,7 @@ import { dismissalWords, logWords, planLinkWords, quotedLogRow, quotedTaskWords,
 import { decisionOrder, nextWords, versionWords } from "./buildGate";
 import { decisionDraftHref, DRAFT_COPY, logDraftHref, pickLine } from "./draft";
 import { draftWorkDecision, draftWorkLog } from "./drafts";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkRulesEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
+import { isWorkDecisionLearningOn, isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkRulesEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { isLiveWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL } from "./keys/types";
 import { partsLeftWords, partWords, textPart } from "./parts";
@@ -59,10 +59,14 @@ import { choiceTail, dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL }
  * it closes (learning loops step 5). With Work draft learning on (WORK_DRAFT_LEARNING_ENABLED, Work
  * task 55), get_work also gives what the team's changes to Vizzy's earlier task suggestions and Log
  * notes taught, with each read's stamp signed, and a suggestion or note Vizzy makes after it brings
- * that stamp back, so each is counted against the rules it was written with. The brand and the person come from the signed canvas
- * token, never from the query or the body. Answers hold words, never bare numbers, so the agent
- * number contract needs no meanings of its own. Text from the team, imports and Vizzy is data, and
- * so is a pull request's title, quoted by GitHub while the delivery line is on (ADR-0038).
+ * that stamp back, so each is counted against the rules it was written with. With decision learning
+ * on (WORK_DECISION_LEARNING_ENABLED, Work task 54), get_work gives what the decisions where the team
+ * overruled Vizzy's pick taught, and a decision it drafts brings its stamp back the same way.
+ *
+ * The brand and the person come from the signed canvas token, never from the query or the body.
+ * Answers hold words, never bare numbers, so the agent number contract needs no meanings of its own.
+ * Text from the team, imports and Vizzy is data, and so is a pull request's title, quoted by GitHub
+ * while the delivery line is on (ADR-0038).
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -116,8 +120,11 @@ async function scopeOf(ctx: TenantContext, deps: WorkDeps): Promise<{ ok: true; 
   return { ok: false, result: { status: 409, body: { error: "no_organisation", message: WORK_MESSAGES.no_organisation } } };
 }
 
-/** A kind of Work draft Vizzy learns to word: a task it suggests, or a Log note it drafts. */
-type DraftScope = (typeof WORK_SCOPES)[number];
+/** A kind of Work draft Vizzy learns from: how to word a task it suggests or a Log note it drafts, and which option to pick in a decision. */
+type DraftScope = (typeof WORK_SCOPES)[number] | (typeof WORK_DECISION_SCOPES)[number];
+
+/** Whether the learning for a kind of Work draft is on in this copy: words and decisions each have their switch. */
+const learningOn = (scope: DraftScope): boolean => ((WORK_DECISION_SCOPES as readonly string[]).includes(scope) ? isWorkDecisionLearningOn() : isWorkDraftLearningOn());
 
 /** The longest stamp token a tool may bring back. */
 const STAMP_TOKEN_MAX = 2000;
@@ -126,30 +133,37 @@ const STAMP_TOKEN_MAX = 2000;
 export const LEARNED_NOTE =
   "`learned` is what your team's changes to your earlier Work drafts taught: `tasks` for the tasks you suggest, `logNotes` for the Log notes you draft. Follow it when you word one. It changes how you word a draft, never what you suggest or draft. It replaces what any earlier get_work gave: an empty list means nothing learned applies to that kind now, so stop following earlier rules for it.";
 
-/**
- * The header Vizzy's Work tools send to say they keep the stamps get_work gives and send them back.
- * Without it get_work gives nothing learned, so a Vizzy from before stamps never reads rules its
- * drafts couldn't be counted against.
- */
-export const WORK_STAMPS_HEADER = "x-work-stamps";
+/** And of the decisions, while decision learning is on. */
+export const LEARNED_DECISIONS_NOTE =
+  "`learned.decisions` is what the decisions where your team overruled your pick taught. Follow it when you pick an option in a decision you draft, and say it in your reason when it is why. It changes your pick and your reason, never the question you ask or the options you offer, and the person still chooses. It replaces what any earlier get_work gave: an empty list means nothing learned applies to your picks now, so stop following earlier ones.";
 
 /**
- * What get_work carries while Work draft learning is on, for a Vizzy that sends stamps back: for
- * each kind of draft, the rules the team's changes taught (`learned`, for the model), and the
- * read's stamp signed as a token (`learnedStamps`), which Vizzy's tools keep out of the model's
- * sight and send back with the draft. Every read is signed, with rules or none, so a draft written
- * after a Forget counts at the version in use, and `learned` lists both kinds, empty where nothing
- * applies now, so rules from an earlier read in the chat are dropped. A person's chat reads the
- * same arm all day, as the holdback hashes the person and the day; a held back kind has its token
- * and no rules. A token that can't be signed takes its rules with it, so rules reach the model
- * only with the stamp that says so. Off: nothing, as before.
+ * The headers Vizzy's Work tools send to say they keep the stamps get_work gives and send them back:
+ * the first for the tasks and Log notes, the second for decisions, which came after. Without its
+ * header get_work gives nothing learned of a kind, so a Vizzy from before its stamps never reads
+ * rules its drafts couldn't be counted against.
  */
-async function workLearned(ctx: TenantContext, today: string, stamps: boolean, deps: WorkDeps): Promise<{ learned?: Record<string, unknown>; learnedStamps?: Record<string, string> }> {
-  if (!stamps || !isWorkDraftLearningOn()) return {};
+export const WORK_STAMPS_HEADER = "x-work-stamps";
+export const WORK_DECISION_STAMPS_HEADER = "x-work-decision-stamps";
+
+/**
+ * What get_work carries while Work draft learning or decision learning is on, for a Vizzy that sends
+ * that kind's stamps back: for each kind of draft, the rules the team's changes or choices taught
+ * (`learned`, for the model), and the read's stamp signed as a token (`learnedStamps`), which
+ * Vizzy's tools keep out of the model's sight and send back with the draft. Every read is signed,
+ * with rules or none, so a draft written after a Forget counts at the version in use, and `learned`
+ * lists every kind that is on, empty where nothing applies now, so rules from an earlier read in the
+ * chat are dropped. A person's chat reads the same arm all day, as the holdback hashes the person and
+ * the day; a held back kind has its token and no rules. A token that can't be signed takes its rules
+ * with it, so rules reach the model only with the stamp that says so. Off: nothing, as before.
+ */
+async function workLearned(ctx: TenantContext, today: string, query: GetWorkQuery, deps: WorkDeps): Promise<{ learned?: Record<string, unknown>; learnedStamps?: Record<string, string> }> {
+  const scopes: DraftScope[] = [...(query.stamps === true ? WORK_SCOPES : []), ...(query.decisionStamps === true ? WORK_DECISION_SCOPES : [])].filter(learningOn);
+  if (!scopes.length) return {};
   const db = deps.regionDb?.(ctx.region);
   const now = nowOf(deps);
   const reads = await Promise.all(
-    WORK_SCOPES.map(async (scope) => {
+    scopes.map(async (scope) => {
       const r = await learnedFor(ctx, "vizzy_chat", { scope, by: "vizzy", ...(ctx.userId ? { outputId: `${ctx.userId}:${today}` } : {}) }, { now, ...(db ? { db } : {}) });
       if ("unstamped" in r.stamp) return { scope, rules: [] as string[], token: null };
       const token = await signStamp(ctx, r.stamp, { now, ...(db ? { db } : {}) }).catch((err) => {
@@ -160,25 +174,34 @@ async function workLearned(ctx: TenantContext, today: string, stamps: boolean, d
     }),
   );
   const rulesOf = (scope: DraftScope) => reads.find((r) => r.scope === scope)?.rules ?? [];
+  const words = scopes.includes("work_task");
+  const decisions = scopes.includes("work_decision");
   const learnedStamps = Object.fromEntries(reads.flatMap((r) => (r.token ? [[r.scope, r.token] as const] : [])));
   // Nothing signed (loops off, or every signing failed): nothing to say, as before.
   if (Object.keys(learnedStamps).length === 0) return {};
-  return { learned: { note: LEARNED_NOTE, tasks: rulesOf("work_task"), logNotes: rulesOf("work_log") }, learnedStamps };
+  return {
+    learned: {
+      note: [...(words ? [LEARNED_NOTE] : []), ...(decisions ? [LEARNED_DECISIONS_NOTE] : [])].join(" "),
+      ...(words ? { tasks: rulesOf("work_task"), logNotes: rulesOf("work_log") } : {}),
+      ...(decisions ? { decisions: rulesOf("work_decision") } : {}),
+    },
+    learnedStamps,
+  };
 }
 
 /**
  * What made a suggestion or a draft Vizzy saves for Work: vizzy_chat, in the scope of what it
- * becomes, by Vizzy. With Work draft learning on, a task or a note takes the stamp of the get_work
- * read the chat brought back (`learnedStamp`), checked against this brand's key, the scope and
- * Vizzy, made now; brought back none, nothing learned reached it (notReachedStamp: arm none at
- * version 0). A refused token stamps the same, with its reason for the caller to count once the
- * draft is made (countWorkRefusal). A decision, or learning off, is stamped as before. With
- * LOOPS_ENABLED off, `{ unstamped: "loops_off" }`, which no record keeps.
+ * becomes, by Vizzy. With that kind's learning on, it takes the stamp of the get_work read the chat
+ * brought back (`learnedStamp`), checked against this brand's key, the scope and Vizzy, made now;
+ * brought back none, nothing learned reached it (notReachedStamp: arm none at version 0). A refused
+ * token stamps the same, with its reason for the caller to count once the draft is made
+ * (countWorkRefusal). With its learning off, it is stamped as before. With LOOPS_ENABLED off,
+ * `{ unstamped: "loops_off" }`, which no record keeps.
  */
-async function workStamp(ctx: TenantContext, scope: DraftScope | "work_decision", sent: string | undefined, deps: WorkDeps): Promise<{ made: Made; refused: StampRefusal | null }> {
-  if (scope === "work_decision" || !isWorkDraftLearningOn()) return { made: (await learnedFor(ctx, "vizzy_chat", { scope, by: "vizzy" })).stamp, refused: null };
+async function workStamp(ctx: TenantContext, scope: DraftScope, sent: string | undefined, deps: WorkDeps): Promise<{ made: Made; refused: StampRefusal | null }> {
   const now = nowOf(deps);
   const db = deps.regionDb?.(ctx.region);
+  if (!learningOn(scope)) return { made: (await learnedFor(ctx, "vizzy_chat", { scope, by: "vizzy" }, { now, ...(db ? { db } : {}) })).stamp, refused: null };
   const notReached = (refused: StampRefusal | null = null) => ({ made: notReachedStamp("vizzy_chat", { scope, by: "vizzy" }, { now }), refused });
   if (sent === undefined) return notReached();
   let checked: VerifiedStamp;
@@ -340,8 +363,10 @@ export interface GetWorkQuery {
   plan?: string | null;
   version?: string | null;
   part?: string | null;
-  /** Vizzy keeps the stamps get_work gives and sends them back (WORK_STAMPS_HEADER): only then does it give what was learned. */
+  /** Vizzy keeps the stamps get_work gives for tasks and notes and sends them back (WORK_STAMPS_HEADER): only then does it give what was learned of them. */
   stamps?: boolean;
+  /** And the ones for decisions (WORK_DECISION_STAMPS_HEADER). */
+  decisionStamps?: boolean;
 }
 
 export function queryOf(params: URLSearchParams): GetWorkQuery {
@@ -516,14 +541,18 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
   if (query.ref) {
     const ref = refOf(query.ref);
     if (ref === null) return { status: 400, body: { error: "invalid_input", message: "A task is named by its number, such as 73." } };
-    if (query.plan && keysOn) return planOf(scope, ref, query, base, deps);
+    if (query.plan && keysOn) {
+      // Every read says what was learned: one without it reads as nothing learned applies now.
+      const [plan, learned] = await Promise.all([planOf(scope, ref, query, base, deps), workLearned(ctx, today, query, deps)]);
+      return plan.status === 200 ? { ...plan, body: { ...(plan.body as Record<string, unknown>), ...learned } } : plan;
+    }
     const r = await taskPage(scope, ref, deps);
     if (!r.ok) return refused(r);
     const t = r.value.task;
     const [reads, versions, learned] = await Promise.all([
       listTaskLog(scope.organisationId, t.region, t.id, { kind: "check" }, deps).catch(() => ({ rows: [] as WorkLogRow[] })),
       keysOn ? listWorkPlans(scope.organisationId, t.region, t.id, {}, deps).catch(() => ({ rows: [] })) : Promise.resolve({ rows: [] }),
-      workLearned(ctx, today, query.stamps === true, deps),
+      workLearned(ctx, today, query, deps),
     ]);
     const checkRows = reads.rows.filter((x): x is WorkLogRowOf<"check"> => x.kind === "check");
     // The coding agents its rows, plans and words name, by their keys: "Claude Code, with Nina's key".
@@ -578,7 +607,7 @@ export async function agentGetWork(ctx: TenantContext, query: GetWorkQuery, deps
   if (query.due) params.set("due", "1");
   const filters = filtersOf(params);
 
-  const [list, day, suggestions, learned] = await Promise.all([listTasks(scope, filters, deps), logDay(scope, query.day ?? null, deps), suggestionsFor(scope, deps, { agents: keysOn }), workLearned(ctx, today, query.stamps === true, deps)]);
+  const [list, day, suggestions, learned] = await Promise.all([listTasks(scope, filters, deps), logDay(scope, query.day ?? null, deps), suggestionsFor(scope, deps, { agents: keysOn }), workLearned(ctx, today, query, deps)]);
   if (!list.ok) return refused(list);
   const logKeys = day.ok ? await keyWhoOf(agentKeyIds([...day.value.inFlight.map((f) => f.by), ...day.value.entries.map((e) => e.source.who), ...day.value.moved.flatMap((m) => m.rows.map((row) => row.source.who))]), deps.controlDb) : {};
   const names = day.ok
@@ -917,6 +946,7 @@ const DraftDecisionBody = z
     options: z.array(z.string().trim().max(WORK_LIMITS.optionLabel)).max(4),
     recommended: z.string().trim().max(WORK_LIMITS.optionLabel).optional(),
     reason: z.string().trim().max(WORK_LIMITS.reason).optional(),
+    learnedStamp: z.string().max(STAMP_TOKEN_MAX).optional(),
   })
   .strict();
 
@@ -933,7 +963,7 @@ export async function agentDraftWorkDecision(ctx: TenantContext, body: unknown, 
   if (ref === null) return { status: 400, body: { error: "invalid_input", message: "A task is named by its number, such as 73." } };
   const s = await scopeOf(ctx, deps);
   if (!s.ok) return s.result;
-  const { made } = await workStamp(ctx, "work_decision", undefined, deps);
+  const { made, refused: refusedStamp } = await workStamp(ctx, "work_decision", b.learnedStamp, deps);
   const r = await draftWorkDecision(
     s.scope,
     { ref, question: b.question, options: b.options, ...(b.recommended ? { recommended: b.recommended } : {}), ...(b.reason ? { reason: b.reason } : {}) },
@@ -943,7 +973,10 @@ export async function agentDraftWorkDecision(ctx: TenantContext, body: unknown, 
   if (!r.ok) return refused(r);
   const { action, draft } = r.value;
   // A decision becomes a row in the Log, as a note does.
-  if (r.value.outcome === "created") await countWorkMade(ctx, made, "work_log", deps);
+  if (r.value.outcome === "created") {
+    await countWorkMade(ctx, made, "work_log", deps);
+    await countWorkRefusal(ctx, refusedStamp, deps);
+  }
   const pick = draft.recommended ? (draft.options.find((o) => o.id === draft.recommended!.option)?.label ?? null) : null;
   return {
     status: 200,

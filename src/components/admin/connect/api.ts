@@ -28,7 +28,7 @@ export interface PublicConnection {
   /** Where invited waitlist members sign up (nav v2 phase 4). */
   signupUrl?: string | null;
   catalog: ConnectionCatalog;
-  /** Built with Base44 (BASE44_CONNECT_ENABLED); absent when not known. */
+  /** The app builder it is built with (Work tasks 34 and 85); absent when not known. */
   builtWith?: BuiltWith | null;
   /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED); read it with whatsNewOf. */
   whatsNew?: unknown;
@@ -43,7 +43,7 @@ export interface PublicConnection {
     lastContextOkAt?: string | null;
     lastContextError?: string | null;
     consecutiveContextFailures?: number;
-    /** A call used this key id with a different secret (Built with Base44 only). */
+    /** A call used this key id with a different secret (only for a product built with an app builder). */
     lastWrongSecretAt?: string | null;
     /** The first right secret after a wrong one. */
     lastAuthOkAt?: string | null;
@@ -110,6 +110,7 @@ const MESSAGES: Record<string, string> = {
   catalog_page_outdated: "This page is out of date.",
   date_facts_unavailable: "Date facts aren't switched on in this environment yet.",
   stage_clocks_unavailable: "Stage clocks aren't switched on in this environment yet.",
+  built_with_unavailable: "That app builder isn't switched on in this environment. Choose another under Built with.",
   not_a_date_start: "This journey doesn't start when a date passes — publish it with that start first.",
   no_last_active_fact: "Add a date fact with the id last_active_at to this sandbox's catalog first (Catalog tab).",
   version_not_found: "That version is no longer kept.",

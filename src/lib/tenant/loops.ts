@@ -297,6 +297,23 @@ export function writeBrandPointersTx(txn: TransactionLike, ctx: TenantContext, p
   txn.set(brandRef(ctx, db), { [TENANT_FIELD]: ctx.tenantId, d: BrandPointersSchema.parse(pointers) });
 }
 
+/**
+ * Pause or resume one loop's learning for a brand, by its key in the pointers' pause map, in one
+ * transaction: whatever it learned stays in use, and nothing new is learned until it is resumed.
+ * Pausing a paused loop keeps the time it was first paused.
+ */
+export async function setLearningPaused(ctx: TenantContext, loop: keyof NonNullable<BrandPointers["pause"]>, paused: boolean, o: { db?: FirestoreLike; now: Date }): Promise<void> {
+  await runLoopsTransaction(
+    ctx,
+    async (txn) => {
+      const pointers = await readBrandPointersTx(txn, ctx, o.db);
+      const { [loop]: was, ...rest } = pointers.pause ?? {};
+      writeBrandPointersTx(txn, ctx, { ...pointers, pause: paused ? { ...rest, [loop]: was ?? { at: o.now.toISOString() } } : rest }, o.db);
+    },
+    o.db,
+  );
+}
+
 /** The lane's own state (`ls:`), or none yet. */
 export async function readLaneState(ctx: TenantContext, db?: FirestoreLike): Promise<LaneState> {
   const [doc] = await readLoopDays(ctx, [loopDayId.lane(ctx.tenantId)], db);
@@ -311,6 +328,27 @@ export async function mergeLaneState(ctx: TenantContext, patch: LaneState, db?: 
     .collection(LOOP_DAYS)
     .doc(loopDayId.lane(ctx.tenantId))
     .set({ [TENANT_FIELD]: ctx.tenantId, d }, { merge: true });
+}
+
+/**
+ * Take the rules learner's turn for the day (Work task 68): in one transaction, `due` reads the
+ * state as it is now and `triedAt` moves to `now`, so of two instances visiting the brand at once
+ * only one reads its chats and calls the model. The state it found, or null when it isn't due.
+ */
+export async function takeSessionRulesTurn(ctx: TenantContext, now: Date, due: (state: LaneState["sessionRules"]) => boolean, db?: FirestoreLike): Promise<NonNullable<LaneState["sessionRules"]> | null> {
+  const id = loopDayId.lane(ctx.tenantId);
+  return runLoopsTransaction(
+    ctx,
+    async (txn) => {
+      const [doc] = await readLoopDaysTx(txn, ctx, [id], db);
+      const p = LaneStateSchema.safeParse(doc?.d ?? {});
+      const was = (p.success ? p.data.sessionRules : undefined) ?? {};
+      if (!due(was)) return null;
+      setLoopDayTx(txn, ctx, id, { ...(doc?.d ?? {}), sessionRules: { ...was, triedAt: now.toISOString() } }, {}, db);
+      return was;
+    },
+    db,
+  );
 }
 
 /**

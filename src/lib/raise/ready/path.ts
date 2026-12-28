@@ -45,10 +45,13 @@ export interface RoomPath {
   onlyPerson: string | null;
 }
 
+/** The newest deck for this kind of raise, never a fund's own copy: the one the path and Before you send read. */
+export const ownDeck = <T extends Pick<RaiseDocSummary, "audience" | "fund">>(decks: readonly T[], kit: RoomKit): T | null => decks.find((d) => !d.fund && d.audience === STORY_AUDIENCE[kit]) ?? null;
+
 /** The steps as they stand, for a brand with no private link yet. */
 export function roomPath(f: RoomPathFacts): RoomPath {
   const own = f.decks?.filter((d) => !d.fund) ?? [];
-  const deck = own.find((d) => d.audience === STORY_AUDIENCE[f.kit]) ?? null;
+  const deck = ownDeck(own, f.kit);
   const is = (done: boolean): RoomPathState => (done ? "done" : "todo");
   const onBoard = f.board !== null && f.board.people !== "none";
   const state: Record<RoomPathStepKey, RoomPathState> = {

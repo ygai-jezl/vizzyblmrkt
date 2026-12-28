@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isWorkAddToastEnabled, isWorkEnabled } from "@/lib/work/flags";
+import { isWorkAddToastEnabled, isWorkEnabled, isWorkSessionLearningEnabled } from "@/lib/work/flags";
+import { isWorkRuleId } from "@/lib/work/rules/ids";
+import { keptRule } from "@/lib/work/rules/service";
+import { RULES_COPY, RULES_HREF, toRepoTask } from "@/lib/work/rules/words";
 import { addScreen, screenScope, suggestionScreen } from "@/lib/work/screens";
 import { isAgentActionId } from "@/lib/types/agentAction";
 import { WORK_MESSAGES } from "@/lib/work/words";
@@ -24,10 +27,13 @@ const REVIEW_RETRO = "/admin/approvals#work_retro";
  * Edit then add from Review: filled with Vizzy's suggestion, its kind marked Vizzy suggests, and
  * Cancel back to Review; adding writes the task and the suggestion's result together.
  *
+ * With `?rule=wr_…` (WORK_SESSION_LEARNING_ENABLED) it starts filled in with a kept rule to put in the
+ * repo, from the rules card on Work's Log. The task is the person's own, to change, add or leave.
+ *
  * With WORK_ADD_TOAST_ENABLED, adding goes straight back to where Cancel goes (the list, or Review)
  * with a toast that says it was added. Off, the form shows its Added panel with Add another.
  */
-export default async function NewWorkTaskPage({ searchParams }: { searchParams: Promise<{ suggestion?: string | string[] }> }) {
+export default async function NewWorkTaskPage({ searchParams }: { searchParams: Promise<{ suggestion?: string | string[]; rule?: string | string[] }> }) {
   if (!isWorkEnabled()) notFound();
   const ctx = await requireAdminContext();
   const gate = await screenScope(ctx);
@@ -67,10 +73,12 @@ export default async function NewWorkTaskPage({ searchParams }: { searchParams: 
       </div>
     );
   }
-  const screen = await addScreen(gate.scope);
+  const ruleId = typeof sp.rule === "string" && isWorkSessionLearningEnabled() ? sp.rule : null;
+  const [screen, rule] = await Promise.all([addScreen(gate.scope), ruleId !== null && isWorkRuleId(ruleId) ? keptRule(gate.scope, ruleId) : null]);
   return (
-    <div className="mx-auto max-w-6xl">
-      <TaskForm screen={screen} addToast={addToast} />
+    <div className="mx-auto max-w-6xl space-y-4">
+      {ruleId !== null && !rule ? <WorkNote tone="warn">{RULES_COPY.notKept}</WorkNote> : null}
+      <TaskForm screen={screen} addToast={addToast} {...(rule ? { start: toRepoTask(rule.words, rule.held), cancelHref: RULES_HREF } : {})} />
     </div>
   );
 }

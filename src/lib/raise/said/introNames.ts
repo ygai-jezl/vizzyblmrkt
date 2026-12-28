@@ -1,4 +1,4 @@
-import { EMAIL_LIKE, identityScrubber } from "@/lib/audience/identityScrubber";
+import { EMAIL_LIKE, identityScrubber, isEverydayName } from "@/lib/audience/identityScrubber";
 
 /**
  * The words in a brand's intros that may name someone (Work task 32, piece 2), so intro learning
@@ -179,6 +179,11 @@ const SHORT_NAMES = new Map(
     }),
 );
 
+/** Short names that are a word before they are anyone's name ("a kit", "a memo", "in Jan", Portuguese "em", Italian "bella"). */
+const SHORT_WORDS = new Set("ale bella cat chuck dot edu em jan kit maxi memo nacho".split(" "));
+/** Short names that are a word in another language a team may write in ("meer dan drie", "ik ben", "um tom direto"). */
+const SHORT_ELSEWHERE = new Set("ben dan ed kat ken liv tom toni vince".split(" "));
+
 /**
  * Name parts that are also small words in the languages rules are written in ("Per", "Le", "Van",
  * "Di", "Del", "Al", "Su"): like a particle, they count only written with a capital mid sentence, so
@@ -208,6 +213,15 @@ const OTHER_EVERYDAY_FIELD = new Set(OTHER_NAMES);
 
 /** Whether a folded name is a plain word in one of the other languages rules are written in (OTHER_EVERYDAY). */
 export const isOtherEveryday = (f: string): boolean => OTHER_EVERYDAY.has(f);
+
+/** The first names of SHORT_NAMES, whole and short, that aren't words too. */
+const FIRST_NAMES = new Set([...SHORT_NAMES].flat(2).filter((f) => !COMMON.has(f) && !isEverydayName(f) && !OTHER_EVERYDAY.has(f) && !SHORT_WORDS.has(f)));
+/**
+ * How a first name many people have is told in a text, as a NameSet's tier: `any` for one that is
+ * nothing else ("daniel", "liz"), `cap` for one that is a word in another language ("Tom", "Dan"),
+ * and null for any other word, a name that is an everyday word too ("will", "kit"). Not every name.
+ */
+export const firstNameTier = (f: string): "any" | "cap" | null => (!FIRST_NAMES.has(f) ? null : SHORT_ELSEWHERE.has(f) ? "cap" : "any");
 
 /** Titles: the word after one is a name ("Frau Müller", "Dr. Patel"), even where a capital tells nothing. */
 const TITLES = new Set("mr mrs ms miss mx dr prof sir madam herr frau senor senora sr sra srta monsieur madame mme mlle signor signora senhor senhora meneer mevrouw dhr mevr".split(" "));
@@ -483,6 +497,43 @@ export function fieldNames(
     .map((w) => `${person.name.slice(w.from, w.at)}${w.base}`)
     .join(" ");
   return { names, takeOut, takeOutCap, own, introducer: written, introducerStems: stems === written ? "" : stems, checkName };
+}
+
+/** What a shared sign in is called by ("Marketing", "The Data Team"): in a name they name a job, and nobody. */
+const JOB_WORDS = new Set("accounts admin billing content data design engineering finance growth hr info legal marketing media office operations ops owner social studio support tech".split(" "));
+/** First names that open many a plain phrase in lower case ("we will price it", "it may rain", "do hope"). */
+const HELPERS = new Set(["will", "may", "do"]);
+
+/**
+ * A person known by name, as the loops that show nobody's name match them in any text
+ * (src/lib/loops/editLoops/articleText.ts): their whole name and each part of it, in any case, and the
+ * short names their first name is often made into ("Tom" for Thomas). A part that is a word too counts
+ * only with a capital, so "we will wait" and "Price matters more" stay: a first name anywhere
+ * ("Will"), any other part inside a sentence ("Price", "Per"), as are a part that opens many a
+ * sentence ("Hope", "Love") and a short name that is a word ("Bill" for William). Any other plain word
+ * ("van", or "Team" in a byline) counts only in the whole name.
+ */
+export function personNames(name: string): NameSet {
+  const set = emptyNameSet();
+  const isEveryday = (f: string) => isEverydayName(f) || OTHER_SMALL.includes(f);
+  const words = wordsOf(name);
+  for (const [i, w] of words.entries()) {
+    if (JOB_WORDS.has(w.f)) continue;
+    if (w.alt && !COMMON.has(w.alt)) set.any.add(w.alt);
+    if (COMMON.has(w.f)) {
+      if (isEveryday(w.f)) set.mid.add(w.f);
+    } else if (i === 0 && isEveryday(w.f)) set.cap.add(w.f);
+    else (NAME_WORDS.has(w.f) || isEveryday(w.f) ? set.mid : set.any).add(w.f);
+  }
+  const parts = words.map((w) => w.f);
+  for (const short of SHORT_NAMES.get(parts[0] ?? "") ?? []) set[firstNameTier(short) ?? "mid"].add(short);
+  // A whole name goes however it is typed ("grace rose"), but for one that a sentence may hold as plain words ("will price").
+  const isWord = (f: string) => COMMON.has(f) || JOB_WORDS.has(f);
+  const plain = parts.every(isWord) || (HELPERS.has(parts[0]!) && parts.every((f) => isWord(f) || NAME_WORDS.has(f) || isEveryday(f)));
+  if (parts.length > 1) (plain ? set.cap : set.any).add(parts.join(" "));
+  // In a script without spaces a name may be written with one or without.
+  if (UNSPACED.test(name)) for (const whole of [name.trim(), name.replace(/\s+/g, "")]) set.any.add(foldWord(whole));
+  return set;
 }
 
 /**
@@ -862,21 +913,21 @@ const unspacedOf = (set: NameSet) =>
     .filter((n) => UNSPACED.test(n))
     .sort((a, b) => b.length - a.length);
 
-/** The text with every word of `set` put as `[name]`, each by its tier, a possessive or contraction kept ("[name]'s"). */
-export function markNamed(text: string, set: NameSet): string {
+/** The text with every word of `set` put as `mark`, each by its tier, a possessive or contraction kept ("[name]'s"). */
+export function markNamed(text: string, set: NameSet, mark = "[name]"): string {
   const { words, hits } = namedAt(text, set);
   let out = "";
   let from = 0;
   words.forEach((w, i) => {
     if (!hits.has(i)) return;
-    out += `${text.slice(from, w.at)}[name]`;
+    out += `${text.slice(from, w.at)}${mark}`;
     from = w.at + w.base.length;
   });
   out += text.slice(from);
   const unspaced = unspacedOf(set);
   if (unspaced.length > 0) {
     out = out.normalize("NFC");
-    for (const n of unspaced) out = out.split(n).join("[name]");
+    for (const n of unspaced) out = out.split(n).join(mark);
   }
   return out;
 }

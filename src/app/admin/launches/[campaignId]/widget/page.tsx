@@ -23,6 +23,7 @@ import { isSignInServerOn } from "@/lib/oauth/resources";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
+import { appHostsOn } from "@/lib/connect/builders/on";
 import { launchBaseOf, launchLanguages } from "@/lib/i18n/launchTranslations";
 import { localeInfo } from "@/lib/i18n/locale";
 import { getPageTakedown, getTenantById } from "@/lib/tenant";
@@ -86,6 +87,7 @@ export default async function LaunchWidgetPage({
   // The page a person's editor saved here (SITES_HOSTING_ENABLED), for a brand this copy lets host.
   const built = await builtCardOf(ctx, campaign, embedOrigin);
   const builtHelp = built ? ["build-in-your-editor", "build-in-antigravity"].map((slug) => helpPage(slug)).find((p) => p && isHelpPageShown(p)) : null;
+  const publishHelp = built?.hosting?.open ? helpPage("publish-a-built-page") : null;
   // The live page's look, which the embeds take unless own colours is on (SITES_FORM_FOLLOWS_PAGE_ENABLED).
   const formLook = isSitesFormFollowsPageEnabled() ? await pageFormLook(ctx, campaign, await getTenantById(ctx.tenantId).catch(() => null)) : null;
   // The tidier tab (same switch): Your page, then Your form on other sites with its code first.
@@ -105,7 +107,7 @@ export default async function LaunchWidgetPage({
       ]}
       initialCampaignId={campaign.id}
       siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
-      anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), ...(editor ? { editor } : {}) } : undefined}
+      anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), addressHosts: appHostsOn(), ...(editor ? { editor } : {}) } : undefined}
       languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
       tidy={tidy}
     />
@@ -135,7 +137,15 @@ export default async function LaunchWidgetPage({
         />
       ) : null}
       {built ? (
-        <BuiltPageCard one={ideaWord(isIdeaWordsEnabled()).one} name={campaign.waitlistName} card={built} help={builtHelp ? `/help/${builtHelp.slug}#save` : null} />
+        <BuiltPageCard
+          campaignId={campaign.id}
+          one={ideaWord(isIdeaWordsEnabled()).one}
+          name={campaign.waitlistName}
+          card={built}
+          canEdit={ctx.role === "admin"}
+          help={builtHelp ? `/help/${builtHelp.slug}#save` : null}
+          publishHelp={publishHelp && isHelpPageShown(publishHelp) ? `/help/${publishHelp.slug}` : null}
+        />
       ) : null}
       {tidy ? (
         <Section title={FORM_CODE_WORDS.title} description={FORM_CODE_WORDS.intro}>

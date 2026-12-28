@@ -13,6 +13,9 @@ export const typedAtFirm = (addedBy: { via?: unknown; source?: unknown } | null 
 export const PRIVACY_LINE = (brand: string, atFirm = false) =>
   `I found your details ${atFirm ? "while looking for investors" : "in a list of investors"}. If you'd rather not hear from ${brand || "us"}, just say so and I won't contact you again.`;
 
+/** The most an admin can type as new for a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED). */
+export const FOLLOW_UP_NEWS_MAX = 300;
+
 export const INTRO_WORDS = {
   title: "Intro",
   deck: "Deck",
@@ -28,6 +31,14 @@ export const INTRO_WORDS = {
   draft: "Draft the intro",
   drafting: "Drafting…",
   redraft: "Draft it again",
+  /** Follow-ups drafted for you (RAISE_FOLLOWUP_DRAFTS_ENABLED), once a message to them is kept. */
+  draftFollowUp: "Draft a follow-up",
+  newIntro: "Write a new intro instead",
+  backToFollowUp: "Write a follow-up instead",
+  news: "Anything new to tell them? (optional)",
+  sameThread: "This reads best as a reply to your last email. Copy it, then find that email.",
+  findEmail: "Find your email in Gmail",
+  linkedinMessage: "Send this as a message once they've accepted your request. It has no 300 character limit.",
   subject: "Subject",
   message: "Message",
   count: (n: number) => `${n} of ${LINKEDIN_NOTE_MAX} characters for a connection note`,
@@ -63,6 +74,8 @@ export const INTRO_WORDS = {
   /** Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED): their first message and the follow-ups after it. */
   firstMessage: "First message",
   followUp: "Follow-up",
+  /** Beside a message that asked whoever Route in named for the intro. */
+  toIntroducer: "Sent to the person introducing you",
   noWords: "Only that it went was kept: there was no draft on this panel.",
   summary: (day: string, channel: "email" | "linkedin" | null, followUps: number) =>
     `First message ${day}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}${followUps ? `, then ${followUps} ${followUps === 1 ? "follow-up" : "follow-ups"}` : ""}.`,
@@ -110,6 +123,9 @@ export const SAID_MESSAGES: Record<string, string> = {
   setup_needed: "Press Set up for raising in Settings › Data model first: it adds Deck sent.",
   no_email: "They have no email address. Send it on LinkedIn instead.",
   no_linkedin: "They have no LinkedIn profile. Send it by email instead.",
+  follow_up_route: "Route in names someone, so YouGrow can't tell who your last message went to. Clear Route in to draft a follow-up to them, or draft the intro.",
+  follow_up_closed: "They're in Passed, or the money is in, so there's no follow-up to draft. Reload the page to see their stage.",
+  nothing_sent: "No message to them is kept. One recorded while Route in named someone counts as sent to that person. Reload the page, then draft the intro.",
   not_included: "The Raise kit isn't included in your plan.",
   rate_limited: "Too many at once. Try again in a minute.",
   deck_not_found: "That deck is gone. Pick another.",

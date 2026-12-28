@@ -166,6 +166,7 @@ export const WORK_MESSAGES = {
   // Rules for a brand's coding agents (Work task 68).
   rule_missing: "That rule isn't there any more, or it's another brand's. Refresh to see the rules as they are now.",
   rule_admins: "Only an admin or an owner can keep, edit or drop a rule.",
+  rules_pause_admins: "Only an admin or an owner can pause or resume learning rules from coding sessions.",
   rule_changed: "This rule changed while you were looking at it, so nothing was saved. Read it again, then decide.",
   rule_confirm: "This rule lets your coding agents act without asking you first. Confirm that you want it before you keep it.",
   rules_full: "This brand keeps 20 rules, the most your coding agents read. Drop one first.",

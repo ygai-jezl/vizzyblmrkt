@@ -153,11 +153,20 @@ describe("/api/admin/brand-kit/image-style", () => {
     await suggestion.DELETE(req("DELETE", { suggestedAt: at }));
     expect(picks.keepPick).toHaveBeenLastCalledWith(admin, "image_style_suggestion", "brand", { offered, picked: "dismissed" }, {});
     expect(picks.keepPick).toHaveBeenCalledTimes(3);
+    // One the brand already has there isn't one the admin said no to: only the style for X is, then neither.
+    tenants.getTenantById.mockResolvedValue({ imageStyleSuggestion: pending, imageStyle: { defaultStyleId: "soft_3d", channels: {} } });
+    await suggestion.DELETE(req("DELETE", { suggestedAt: at }));
+    expect(picks.keepPick).toHaveBeenLastCalledWith(admin, "image_style_suggestion", "brand", { offered: { default: null, channels: { x: "headline_card" } }, picked: "dismissed" }, {});
+    picks.keepPick.mockClear();
+    tenants.getTenantById.mockResolvedValue({ imageStyleSuggestion: pending, imageStyle: { defaultStyleId: "soft_3d", channels: { x: "headline_card" } } });
+    await suggestion.DELETE(req("DELETE", { suggestedAt: at }));
+    expect(picks.keepPick).not.toHaveBeenCalled();
+    tenants.getTenantById.mockResolvedValue({ imageStyleSuggestion: pending });
     // A save of the admin's own style, a suggestion replaced meanwhile, and one already gone.
     await PUT(req("PUT", style));
     await PUT(req("PUT", { ...style, fromSuggestion: "2026-10-18T10:00:00.000Z" }));
     control.clearTenantImageStyleSuggestion.mockResolvedValueOnce(false);
     await suggestion.DELETE(req("DELETE", { suggestedAt: at }));
-    expect(picks.keepPick).toHaveBeenCalledTimes(3);
+    expect(picks.keepPick).not.toHaveBeenCalled();
   });
 });

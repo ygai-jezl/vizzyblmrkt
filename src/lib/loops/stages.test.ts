@@ -96,6 +96,9 @@ describe("the stages", () => {
     expect(looksOfRow("raise_intro", [rules, look])).toEqual([rules]);
     expect(looksOfRow(IMAGE_POOL, [rules, look])).toEqual([look]);
     expect(looksOfRow("next_up", [rules, look])).toEqual([]);
+    // Two loops learn from what Vizzy drafts for Work, each in scopes of its own: its row reads both.
+    const [drafts, picks] = ["work_task", "work_decision"].map((scope): LookInUse => ({ ...rules, scope }));
+    expect(looksOfRow("vizzy_chat", [drafts!, rules, picks!])).toEqual([drafts, picks]);
     expect(rowStage("raise_intro", weeksOf("raise_intro", intro({ made: 4 })), looksOfRow("raise_intro", [rules, look]), END).reached).toBe("checked");
     const totals = new Map<string, unknown>([["intro.linkedin", { c: { raise_intro: { learned: { made: 3 } } }, looks: { "1": {} } }]]);
     const pointers = { scopes: { "intro.linkedin": { v: 1, setBy: "learned" as const, adoptedAt: "2026-11-30T00:00:00.000Z" } } };

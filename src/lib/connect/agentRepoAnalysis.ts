@@ -1,6 +1,6 @@
 import type { TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import type { RepoAnalysis } from "@/lib/types/repoAnalysis";
+import { isProposal, type RepoAnalysis } from "@/lib/types/repoAnalysis";
 import { proves, type Evidence, type MapSection } from "./productMapSchema";
 import { listRepoAnalyses, startRepoAnalysis } from "./repoAnalysis";
 
@@ -44,14 +44,14 @@ export function summariseAnalysis(a: RepoAnalysis, connectionId: string) {
 }
 
 /**
- * The newest run learned from code. A proposal from Base44's AI is never shown to Vizzy (its text came
- * from a Base44 workspace, not from code, and no one has reviewed it): only that one waits for review.
+ * The newest run learned from code. A proposal from a builder's AI is never shown to Vizzy (its text came
+ * from that builder's workspace, not from code, and no one has reviewed it): only that one waits for review.
  */
 export async function agentGetRepoAnalysis(ctx: TenantContext, connectionId: string, db?: FirestoreLike): Promise<Result> {
   const runs = await listRepoAnalyses(ctx, connectionId, db);
-  const latest = runs.find((a) => a.source !== "base44");
+  const latest = runs.find((a) => !isProposal(a));
   // Only one the Learn from repo tab shows: newer than the newest run learned from code.
-  const proposal = runs.find((a) => a.source === "base44" && a.status === "done" && !a.acceptedAt && (!latest || a.createdAt > latest.createdAt));
+  const proposal = runs.find((a) => isProposal(a) && a.status === "done" && !a.acceptedAt && (!latest || a.createdAt > latest.createdAt));
   const proposalWaiting = proposal ? { createdAt: proposal.createdAt, reviewUrl: `/admin/products/${connectionId}?tab=learn` } : null;
   if (!latest) return { status: 200, body: { analysis: null, reviewUrl: `/admin/products/${connectionId}`, proposalWaiting } };
   return { status: 200, body: { analysis: summariseAnalysis(latest, connectionId), proposalWaiting } };

@@ -2,15 +2,18 @@ import { readKept, sayNo, type Kept, type PickDeps } from "@/lib/loops/picks/kee
 import { habitOf, staysAway } from "@/lib/loops/picks/rule";
 import type { TenantContext } from "@/lib/tenant/types";
 import { IMAGE_STYLE_CHANNELS, type ImageStyleChannel, type ImageStyleId, type StoredImageStyle } from "@/lib/types/imageStyle";
+import type { PickEntry } from "@/lib/types/loopPicks";
 import { isImagePicksLearningOn } from "./flags";
 import { styleForImage } from "./forImage";
-import { usableStyle, type ImageSurface } from "./resolve";
+import { brandStyleFor, usableStyle, type ImageSurface } from "./resolve";
 
 /**
  * A style the team keeps picking for a channel, offered as that channel's own on Brand › Image style
  * (IMAGE_PICKS_LEARNING_ENABLED, Work task 54): counted each time the page opens from the choices
  * ./picks.ts keeps. An offer changes nothing. An admin uses it, which changes that channel and
- * nothing else, or keeps what the channel has, and it stays away LOOP_RULES.quietDays. Server only.
+ * nothing else, or keeps what the channel has, and it stays away LOOP_RULES.quietDays. Vizzy reads
+ * the same offers, and what an admin said no to, before it suggests a style (./agentApi.ts). Server
+ * only.
  */
 
 /** Where each channel's images are made: what ./resolve.ts's channelKeyFor reads back. */
@@ -51,12 +54,64 @@ export function offerFor(channel: ImageStyleChannel, kept: Kept<"image_style_pic
   return { channel, styleId: habit.picked, now, times: habit.times, of: habit.of };
 }
 
+const readChannels = (ctx: TenantContext, deps: PickDeps) => readKept(ctx, "image_style_pick", IMAGE_STYLE_CHANNELS, deps.db);
+const offersOf = (kept: ReadonlyArray<Kept<"image_style_pick">>, style: StoredImageStyle | null, today: Date): StyleOffer[] => IMAGE_STYLE_CHANNELS.flatMap((channel, i) => offerFor(channel, kept[i]!, style, today) ?? []);
+
 /** What to offer for the brand's channels, in the page's order. None while it is off. */
 export async function styleOffers(ctx: TenantContext, style: StoredImageStyle | null, deps: PickDeps = {}): Promise<StyleOffer[]> {
   if (!isImagePicksLearningOn()) return [];
-  const kept = await readKept(ctx, "image_style_pick", IMAGE_STYLE_CHANNELS, deps.db);
+  return offersOf(await readChannels(ctx, deps), style, deps.now ?? new Date());
+}
+
+/** A style and what it was for: the brand's default, or one channel. */
+export interface StyleFor {
+  for: "default" | ImageStyleChannel;
+  styleId: ImageStyleId;
+}
+
+/**
+ * The styles an admin dismissed when Vizzy suggested them, newest first. A suggestion is dismissed
+ * whole, so each style it named counts, by what it was for, unless that is what the brand uses there
+ * now. The newest answer for a style decides: one dismissed and later saved from another suggestion
+ * isn't here. A suggestion saved with a style changed says nothing, as which one isn't kept. Pure.
+ */
+export function dismissedStyles(answers: ReadonlyArray<PickEntry<"image_style_suggestion">>, style: StoredImageStyle | null): StyleFor[] {
+  const answered = new Set<string>();
+  return [...answers].reverse().flatMap(({ offered, picked }) => {
+    if (picked === "changed") return [];
+    const named: StyleFor[] = [
+      ...(offered.default ? [{ for: "default" as const, styleId: offered.default }] : []),
+      ...IMAGE_STYLE_CHANNELS.flatMap((channel) => (offered.channels[channel] ? [{ for: channel, styleId: offered.channels[channel] }] : [])),
+    ];
+    return named.filter((s) => {
+      const key = `${s.for}:${s.styleId}`;
+      const first = !answered.has(key);
+      answered.add(key);
+      return first && picked === "dismissed" && brandStyleFor(style, s.for) !== s.styleId;
+    });
+  });
+}
+
+/** What the team's choices say before Vizzy suggests a style. */
+export interface StyleChoices {
+  offers: StyleOffer[];
+  dismissed: StyleFor[];
+  /** The channels an admin kept as they are, or put back as they were, in the last LOOP_RULES.quietDays. */
+  keptAsIs: ImageStyleChannel[];
+}
+
+/** The offers the page shows, the styles an admin dismissed and the channels one kept as they are; null while it is off. Throws when they can't be read. */
+export async function styleChoices(ctx: TenantContext, style: StoredImageStyle | null, deps: PickDeps = {}): Promise<StyleChoices | null> {
+  if (!isImagePicksLearningOn()) return null;
+  const [kept, [suggested]] = await Promise.all([readChannels(ctx, deps), readKept(ctx, "image_style_suggestion", ["brand"], deps.db)]);
   const now = deps.now ?? new Date();
-  return IMAGE_STYLE_CHANNELS.flatMap((channel, i) => offerFor(channel, kept[i]!, style, now) ?? []);
+  const offers = offersOf(kept, style, now);
+  return {
+    offers,
+    // The team uses these there, whatever an admin once said to a suggestion of one, so Vizzy isn't told both.
+    dismissed: dismissedStyles(suggested!.picks, style).filter((d) => !offers.some((o) => o.channel === d.for && o.styleId === d.styleId)),
+    keptAsIs: IMAGE_STYLE_CHANNELS.filter((_, i) => staysAway(kept[i]!.saidNo, now)),
+  };
 }
 
 /** An admin kept what the channel has: no offer for it for a while. Throws when it can't be saved. */

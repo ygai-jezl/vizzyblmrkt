@@ -90,9 +90,10 @@ export const BrandPointersSchema = z.object({
   scopes: z.record(z.string().max(40), ScopePointerSchema).default({}),
   /**
    * Learning paused, by loop: image_style for image looks, intro for intro rules (Work task 32,
-   * piece 2). Whatever is in use stays in use, and nothing new is learned.
+   * piece 2), session_rules for rules learned from coding sessions (Work task 68). Whatever is in
+   * use stays in use, and nothing new is learned.
    */
-  pause: z.object({ image_style: z.object({ at: Iso }).optional(), intro: z.object({ at: Iso }).optional(), article: z.object({ at: Iso }).optional(), whats_new: z.object({ at: Iso }).optional(), whats_new_pulls: z.object({ at: Iso }).optional(), angle: z.object({ at: Iso }).optional(), work: z.object({ at: Iso }).optional() }).optional(),
+  pause: z.object({ image_style: z.object({ at: Iso }).optional(), intro: z.object({ at: Iso }).optional(), article: z.object({ at: Iso }).optional(), whats_new: z.object({ at: Iso }).optional(), whats_new_pulls: z.object({ at: Iso }).optional(), angle: z.object({ at: Iso }).optional(), work: z.object({ at: Iso }).optional(), work_decisions: z.object({ at: Iso }).optional(), session_rules: z.object({ at: Iso }).optional() }).optional(),
   /** The brand turned off the holdback, and from step 5 counts across brands. */
   fleetOptOut: z.object({ at: Iso }).optional(),
   /** When the looks on the brand record were copied into versions. */
@@ -298,6 +299,24 @@ export const LaneStateSchema = z.object({
    * once it learns. A new changed draft changes the key. Named for intros, as stored.
    */
   introTried: z.record(z.string().max(40), z.string().max(40)).optional(),
+  /**
+   * Rules learned from coding sessions (Work task 68, src/lib/loops/learners/sessionRules.ts), ids
+   * and counts only: when it last looked, whatever came of it; when a run last had an answer; when
+   * a look last failed, which is the last look while it equals `triedAt`; the summaries the last
+   * answer read, by id, so the next run waits for 2 that are new; and how many chats it could read
+   * and couldn't, and when that was counted, for the card.
+   */
+  sessionRules: z
+    .object({
+      triedAt: Iso.optional(),
+      at: Iso.optional(),
+      failedAt: Iso.optional(),
+      read: z.array(z.string().max(40)).max(24).optional(),
+      chats: z.number().int().min(0).optional(),
+      unread: z.number().int().min(0).optional(),
+      countedAt: Iso.optional(),
+    })
+    .optional(),
 });
 export type LaneState = z.infer<typeof LaneStateSchema>;
 

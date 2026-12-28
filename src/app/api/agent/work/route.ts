@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readRequestTextCapped } from "@/lib/http/readBody";
-import { agentGetWork, agentWorkPost, queryOf, workAgentGate, WORK_STAMPS_HEADER } from "@/lib/work/agentApi";
+import { agentGetWork, agentWorkPost, queryOf, workAgentGate, WORK_DECISION_STAMPS_HEADER, WORK_STAMPS_HEADER } from "@/lib/work/agentApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,14 +15,17 @@ const NO_STORE = { "cache-control": "no-store" };
  * or one task (`?ref=73`), the Log day (`?day=YYYY-MM-DD`), and the suggestions waiting and
  * dismissed. POST runs suggest_work_task, draft_work_log or draft_work_decision, named by `tool`:
  * each a suggestion or a draft a person adds, saves or decides in the app. Vizzy's tools send
- * `X-Work-Stamps: 1` to say they keep the stamps get_work gives (Work draft learning). Auth: the signed
- * canvas capability token in `X-Canvas-Context`; the brand and the person come from it, never
- * from the query or the body.
+ * `X-Work-Stamps: 1` to say they keep the stamps get_work gives (Work draft learning), and
+ * `X-Work-Decision-Stamps: 1` for the ones on decisions (decision learning).
+ *
+ * Auth: the signed canvas capability token in `X-Canvas-Context`; the brand and the person come
+ * from it, never from the query or the body.
  */
 export async function GET(req: Request) {
   const gate = await workAgentGate(req, "read");
   if (!gate.ok) return NextResponse.json(gate.result.body, { status: gate.result.status, headers: NO_STORE });
-  const r = await agentGetWork(gate.ctx, { ...queryOf(new URL(req.url).searchParams), stamps: req.headers.get(WORK_STAMPS_HEADER) === "1" });
+  const sends = (header: string) => req.headers.get(header) === "1";
+  const r = await agentGetWork(gate.ctx, { ...queryOf(new URL(req.url).searchParams), stamps: sends(WORK_STAMPS_HEADER), decisionStamps: sends(WORK_DECISION_STAMPS_HEADER) });
   return NextResponse.json(r.body, { status: r.status, headers: NO_STORE });
 }
 

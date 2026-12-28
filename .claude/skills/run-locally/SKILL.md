@@ -49,14 +49,14 @@ npm run local
 ## 3. Ports
 
 Defaults: app 3002, Firestore 8080, Auth 9099, emulator UI 4000, hub 4400, logging 4500,
-Firestore websocket 9150. Move any of them for one run:
+Firestore websocket 9150, published pages 3012. Move any of them for one run:
 
 ```bash
 LOCAL_APP_PORT=3010 LOCAL_FIRESTORE_PORT=8085 npm run local
 ```
 
 The variables: `LOCAL_APP_PORT`, `LOCAL_FIRESTORE_PORT`, `LOCAL_AUTH_PORT`, `LOCAL_UI_PORT`,
-`LOCAL_HUB_PORT`, `LOCAL_LOGGING_PORT`, `LOCAL_FIRESTORE_WS_PORT`. To see what holds a port:
+`LOCAL_HUB_PORT`, `LOCAL_LOGGING_PORT`, `LOCAL_FIRESTORE_WS_PORT`, `LOCAL_PAGES_PORT`. To see what holds a port:
 `lsof -nP -iTCP:<port> -sTCP:LISTEN`. Don't stop a process you didn't start without asking.
 
 ## 4. Sign in

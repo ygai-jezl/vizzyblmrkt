@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ProductMap } from "@/lib/connect/productMapSchema";
+import type { BuiltWithPlatform } from "./productConnection";
 
 /**
  * "Learn from your repo" runs (regional `repo_analyses`). The app creates one
@@ -40,10 +41,11 @@ export interface RepoAnalysis {
   productName: string;
   repos: AnalysisRepo[];
   /**
-   * Who made the map when it wasn't Learn from repo: "base44" when Base44's AI proposed it through
-   * propose_catalog (Work task 34). It has no repos and no evidence, and waits for a person the same way.
+   * Who made the map when it wasn't Learn from repo: the app builder whose AI proposed it through
+   * propose_catalog (Work tasks 34 and 85). It has no repos and no evidence, and waits for a person the
+   * same way. Ask isProposal, never for one builder's name: a newer version may store one this doesn't know.
    */
-  source?: "base44";
+  source?: BuiltWithPlatform;
   status: RepoAnalysisStatus;
   /** Written by the Job; re-validated by the app before use. */
   map?: ProductMap | null;
@@ -57,3 +59,9 @@ export interface RepoAnalysis {
   acceptedBy?: string | null;
   accepted?: { steps: number; events: number; traits: number; facts: number; glossary: number; entityKinds?: number } | null;
 }
+
+/**
+ * An AI proposed this map, whichever builder's it was: there's no code behind it. Any source counts, even
+ * one this version doesn't know, so a proposal is never taken for a map learned from code.
+ */
+export const isProposal = (a: Pick<RepoAnalysis, "source">): boolean => Boolean(a.source);

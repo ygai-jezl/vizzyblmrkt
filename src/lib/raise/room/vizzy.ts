@@ -8,7 +8,9 @@ import type { SectionKey } from "@/lib/raise/docs/types";
 import { getTenantById, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "./flags";
+import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled, isSendCheckEnabled } from "./flags";
+import { sendCheckForVizzy, type SendCheckForVizzy } from "@/lib/raise/ready/checkWords";
+import { isVizzyRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { readRoomPath } from "@/lib/raise/ready/read";
 import { roomPathForVizzy, type RoomPathForVizzy } from "@/lib/raise/ready/words";
 import { withViewerNames } from "./papermark";
@@ -169,6 +171,8 @@ export interface RoomForVizzy {
   story?: RoomStoryForVizzy | null;
   /** Get your room ready, as Raise kit's Decks tab says it: null once a private room link exists, or when it can't be read. Left out while the switch is off. */
   path?: RoomPathForVizzy | null;
+  /** Before you send, as Raise kit's Decks tab says it once a private room link exists: null before then, or when it can't be read. Left out while the switch is off. */
+  check?: SendCheckForVizzy | null;
   roomHref: string;
   note: string;
 }
@@ -236,6 +240,7 @@ export async function roomAgentRead(ctx: TenantContext, deps: RoomVizzyDeps = {}
     canSuggest: ctx.role === "admin",
     ...(story !== undefined ? { story } : {}),
     ...(path !== undefined ? { path: path?.state === "path" ? roomPathForVizzy(path.path) : null } : {}),
+    ...(path !== undefined && isSendCheckEnabled() ? { check: path?.state === "check" ? sendCheckForVizzy(path.check, { deck: isVizzyRaiseEnabled(), faq: isVizzyRaiseReasonsEnabled() }) : null } : {}),
     roomHref: ROOM_HREF,
     note: ROOM_VIZZY_WORDS.readNote,
   };

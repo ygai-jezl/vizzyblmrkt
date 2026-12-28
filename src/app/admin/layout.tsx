@@ -22,6 +22,7 @@ import { ShellPageColumn } from "@/components/admin/nav/ShellPageColumn";
 import { CommandPalette } from "@/components/admin/nav/CommandPalette";
 import { HowToDrawer } from "@/components/help/HowToDrawer";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import { learningHelpProps } from "@/lib/help/learning";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
@@ -30,9 +31,9 @@ import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
-import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
+import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled, isStaleIntrosEnabled, isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
-import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomPathEnabled, isRoomStoryEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled, isSendCheckEnabled } from "@/lib/raise/room/flags";
 import { isApplicationsCapTableEnabled, isRaiseCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
@@ -59,7 +60,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { workspaceKind } from "@/lib/types/workspace";
@@ -273,12 +274,14 @@ export default async function AdminLayout({
               roomViews={isRoomViewsEnabled()}
               roomStory={isRoomStoryEnabled()}
               roomPath={isRoomPathEnabled()}
+              sendCheck={isSendCheckEnabled()}
               roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}
               raiseCapTable={isRaiseCapTableEnabled()}
               applicationsCapTable={isApplicationsCapTableEnabled()}
               findInvestors={isConnectorInvestorsEnabled()}
               foundFirms={isFoundFirmsEnabled()}
               staleIntros={isStaleIntrosEnabled()}
+              followUpDrafts={isFollowUpDraftsEnabled()}
               knowledgeDrive={isKnowledgeDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}
@@ -304,10 +307,12 @@ export default async function AdminLayout({
               workSignals={isWorkSignalsEnabled()}
               workShipPath={isWorkShipPathEnabled()}
               workRules={isWorkRulesEnabled()}
+              workSessionLearning={isWorkSessionLearningEnabled()}
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}
               sitesHosting={isSitesHostingEnabled()}
+              builders={buildersHelp()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

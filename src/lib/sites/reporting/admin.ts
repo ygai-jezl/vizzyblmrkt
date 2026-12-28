@@ -5,11 +5,13 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { originFromHeaders } from "@/lib/http/origin";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import { platformOrigin } from "@/lib/platform/origin";
-import { forTenant, getTenantById, listPageReports, type PageReportRecord } from "@/lib/tenant";
+import { forTenant, getPageTakedown, getTenantById, listPageReports, type PageReportRecord } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
 import { isSitesPublishEnabled } from "../flags";
+import { livePageUrl } from "../built/publish";
 import { pageAddress } from "../pages/paths";
-import { dismissPageReport, restoreTakenDownPage, takeDownPage, type ReportDeps } from "./service";
+import { dismissPageReport, finishTakeDown, mayStillShow, restoreTakenDownPage, takeDownPage, type ReportDeps } from "./service";
 
 /**
  * Page reports for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS):
@@ -29,6 +31,10 @@ export interface PageReportRow {
   ideaName: string;
   /** The idea's address, to look at the page. */
   address: string;
+  /** Its page at the brand's own address, when one built in an editor can be seen there. */
+  hosted: string | null;
+  /** Taken down, and visitors may still see it at that address: Try again is offered. */
+  behind: boolean;
 }
 
 export interface PageReportLists {
@@ -44,15 +50,16 @@ export function seesPageReports(ctx: Pick<TenantContext, "email" | "emailVerifie
 /** The open reports and the pages taken down, each with its brand's and idea's names. */
 export async function pageReportLists(origin: string, deps: ReportDeps = {}): Promise<PageReportLists> {
   const [open, down] = await Promise.all([listPageReports("open", deps.controlDb), listPageReports("taken_down", deps.controlDb)]);
-  const brands = new Map<string, Promise<{ name: string; region: string } | null>>();
+  const brands = new Map<string, Promise<Tenant | null>>();
   const brandOf = (id: string) => {
-    if (!brands.has(id)) brands.set(id, getTenantById(id, deps.controlDb).then((t) => (t ? { name: t.tenantName, region: t.region } : null)).catch(() => null));
+    if (!brands.has(id)) brands.set(id, getTenantById(id, deps.controlDb).catch(() => null));
     return brands.get(id)!;
   };
   const row = async (r: PageReportRecord): Promise<PageReportRow> => {
     const brand = await brandOf(r.tenantId);
     const ctx: TenantContext = { tenantId: r.tenantId, region: r.region, source: "system" };
     const idea = await forTenant(ctx, deps.db).campaigns.getById(r.campaignId).catch(() => null);
+    const behind = r.state === "taken_down" && (await mayStillShow(ctx, brand, r.campaignId, deps));
     return {
       id: r.id,
       state: r.state,
@@ -60,12 +67,17 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
       details: r.details,
       createdAt: r.createdAt,
       decidedAt: r.decidedAt,
-      brandName: brand?.name ?? r.tenantId,
+      brandName: brand?.tenantName ?? r.tenantId,
       ideaName: idea?.waitlistName ?? r.campaignId,
       address: pageAddress(origin, r.tenantId, r.campaignId),
+      hosted: r.state === "open" || behind ? await livePageUrl(ctx, brand, r.campaignId, deps).catch(() => null) : null,
+      behind,
     };
   };
-  return { open: await Promise.all(open.map(row)), down: await Promise.all(down.map(row)) };
+  // One that couldn't follow when its page was put back isn't down any more, whatever it says itself.
+  // While that can't be read the row stays, so one failed read never hides the list.
+  const still = await Promise.all(down.map((r) => getPageTakedown(r.tenantId, r.campaignId, deps.controlDb).catch(() => true)));
+  return { open: await Promise.all(open.map(row)), down: await Promise.all(down.filter((_, i) => still[i]).map(row)) };
 }
 
 const json = (status: number, body: unknown) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -87,9 +99,12 @@ export async function handleListPageReports(req: Request, deps: ReportDeps = {})
   return json(200, await pageReportLists(platformOrigin() || originFromHeaders(req.headers), deps));
 }
 
-const DecideSchema = z.object({ action: z.enum(["take_down", "dismiss", "restore"]) }).strict();
+const DecideSchema = z.object({ action: z.enum(["take_down", "finish", "dismiss", "restore"]) }).strict();
 
-/** POST: take the report's page down, dismiss the report, or restore a page taken down. */
+/**
+ * POST: take the report's page down, dismiss the report, or restore a page taken down. `behind` when
+ * a hosted page's address didn't follow; `finish` tries that again.
+ */
 export async function handleDecidePageReport(req: Request, reportId: string, deps: ReportDeps = {}): Promise<Response> {
   const g = await gate(req);
   if (!g.ok) return g.response;
@@ -97,9 +112,9 @@ export async function handleDecidePageReport(req: Request, reportId: string, dep
   if (!body.success) return json(400, { error: "invalid_input" });
   if (!g.ctx.userId) return json(401, { error: "unauthorized" });
   const op = { userId: g.ctx.userId };
-  const act = body.data.action === "take_down" ? takeDownPage : body.data.action === "dismiss" ? dismissPageReport : restoreTakenDownPage;
+  const act = { take_down: takeDownPage, finish: finishTakeDown, dismiss: dismissPageReport, restore: restoreTakenDownPage }[body.data.action];
   const done = await act(op, reportId, deps);
   if (!done.ok) return json(done.status, { error: done.error });
-  return json(200, { report: { id: done.value.id, state: done.value.state } });
+  return json(200, { report: { id: done.value.id, state: done.value.state, behind: "behind" in done.value && done.value.behind === true } });
 }
 

@@ -9,8 +9,10 @@ import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from
 import type { OutlineId } from "@/lib/raise/docs/types";
 import { isRaiseDeckLanguagesEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { DASH_IS_GRAMMAR, NOTES_NUMBERS_UNREAD, SCRIPT_FONT, deckLanguageName } from "@/lib/raise/docs/language";
+import { SEND_CHECK_WORDS } from "@/lib/raise/ready/checkWords";
 import { ROOM_PATH_WORDS } from "@/lib/raise/ready/words";
-import { isRoomPathEnabled, isRoomStoryEnabled } from "@/lib/raise/room/flags";
+import { FAQ_WORDS } from "@/lib/raise/said/words";
+import { isRoomPathEnabled, isRoomStoryEnabled, isSendCheckEnabled } from "@/lib/raise/room/flags";
 import { isAgentRecordDecksEnabled } from "@/lib/agentRecord/flags";
 import {
   PRESENT_WORDS,
@@ -111,7 +113,8 @@ const CLAIM = CHECK_WORDS.claim_beyond_number;
  * `deckLanguages` (isRaiseDeckLanguagesEnabled()) says a deck is written in a language picked when
  * it is made, and which checks run in it; off, decks are in English. `pitchScripts`
  * (isRaiseScriptsEnabled()) adds the Pitch scripts section and its messages. `roomPath`
- * (isRoomPathEnabled()) adds Get your room ready, with Your story's step while `roomStory` is on.
+ * (isRoomPathEnabled()) adds Get your room ready, with Your story's step while `roomStory` is on, and
+ * `sendCheck` (isSendCheckEnabled()) adds Before you send, which its card becomes.
  */
 export default function RaiseKitHelp({
   ideaWords,
@@ -122,6 +125,7 @@ export default function RaiseKitHelp({
   pitchScripts = isRaiseScriptsEnabled(),
   roomPath = isRoomPathEnabled(),
   roomStory = isRoomStoryEnabled(),
+  sendCheck = isSendCheckEnabled(),
 }: HelpBodyProps = {}) {
   const names = (codes: Iterable<string>) => [...codes].map((c) => deckLanguageName(c));
   const andList = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
@@ -233,7 +237,14 @@ export default function RaiseKitHelp({
             </li>
             <li>
               <strong>Their private link:</strong> made on their page, under Data room. See <Open href="/help/send-the-room">Send the room</Open>.
-              Then the card goes. It comes back if you have no link left, such as when you switch every one off.
+              {sendCheck ? (
+                <>
+                  Then the card becomes <Open href="/help/raise-kit#before-you-send">{SEND_CHECK_WORDS.title}</Open>. The steps come back if
+                  you have no link left, such as when you switch every one off.
+                </>
+              ) : (
+                <>Then the card goes. It comes back if you have no link left, such as when you switch every one off.</>
+              )}
             </li>
           </UL>
           <P>
@@ -246,6 +257,43 @@ export default function RaiseKitHelp({
               [ROOM_PATH_WORDS.deck.other.funding, "The same, the other way round."],
               [ROOM_PATH_WORDS.stepUnread, "Only the steps that say so couldn't be read. The others are right."],
               [ROOM_PATH_WORDS.unread, "Nothing is lost. If it stays, ask whoever runs your YouGrow."],
+            ]}
+          />
+        </>
+      ) : null}
+
+      {roomPath && sendCheck ? (
+        <>
+          <H2 id="before-you-send">{SEND_CHECK_WORDS.title}</H2>
+          <P>
+            Once you&apos;ve made a private room link, the card at the top of Raise kit says what to look at before your room goes to
+            someone new. It gathers what your deck, your data room and your FAQ already say. There is no score, and nothing here stops
+            you sending.
+          </P>
+          <UL>
+            <li>
+              <strong>{SEND_CHECK_WORDS.deck.label}:</strong> your newest deck for the kind of raise your room&apos;s list is on, never a copy
+              made for one fund. Someone you sent another deck to still gets that one. First what its slides still need, then slides it&apos;s missing, then its other checks, three at a time.
+            </li>
+            <li>
+              <strong>{SEND_CHECK_WORDS.room.label}:</strong> the files an investor would see as on their way. A file in your Drive&apos;s trash
+              counts as not ready.
+            </li>
+            <li>
+              <strong>{SEND_CHECK_WORDS.questions.label}:</strong> the questions in <strong>{FAQ_WORDS.title}</strong> with no answer, most asked
+              first, when your copy of YouGrow keeps one. {SEND_CHECK_WORDS.questions.draft}
+            </li>
+          </UL>
+          <P>
+            <Open href="/help/send-the-room">Send the room</Open> says the same of your deck and your FAQ in one line, once that person has a link. The card uses no AI and no
+            credits. When Vizzy can read your room in your copy, ask &quot;What should I fix before I send this?&quot;
+          </P>
+          <Messages
+            rows={[
+              [SEND_CHECK_WORDS.unread, "Only that part couldn't be read. The others are right. If it stays, ask whoever runs your YouGrow."],
+              [SEND_CHECK_WORDS.deck.partly, "Read the slides with numbers, and the ask, yourself before you send."],
+              [SEND_CHECK_WORDS.send.deckUnread, "Reload the page to try again. You can still send."],
+              [SEND_CHECK_WORDS.send.questionsUnread, "Reload the page to try again. You can still send."],
             ]}
           />
         </>

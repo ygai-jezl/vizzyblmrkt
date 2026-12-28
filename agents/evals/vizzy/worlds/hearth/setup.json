@@ -553,6 +553,12 @@
             "url": "https://app.example.test/help/grow-your-base44-app"
           },
           {
+            "page": "grow-your-lovable-app",
+            "title": "Grow your Lovable app",
+            "summary": "Built your app with Lovable? Connect it, hand Lovable's AI one prompt to send your sign ups, and put your waitlist in the app.",
+            "url": "https://app.example.test/help/grow-your-lovable-app"
+          },
+          {
             "page": "invite-your-waitlist",
             "title": "Invite your waitlist",
             "summary": "Bring the people on your waitlist into your product, in waves.",

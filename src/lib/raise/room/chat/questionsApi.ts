@@ -21,7 +21,7 @@ import { isRoomQuestionsEnabled } from "./flags";
 import { answerRoomQuestion, draftRoomAnswer, faqOf, faqWording, fromDeck, fromStory, isUnanswered, quotedFaq, readPersonQuestions, readRecentQuestions, readRoomQuestion, setRoomQuestionAside, setRoomVerdict, type FaqNow, type QuestionError } from "./questions";
 import { roomLinkIdOf } from "./store";
 import { decideRoomThree } from "./review";
-import { approvedAnswer } from "./pack";
+import { approvedAnswer } from "@/lib/raise/said/approved";
 import { ROOM_CHAT_LIMITS as L, ROOM_QUESTION_ID, type DeclineKind, type RoomOutcome, type RoomQuestion } from "./types";
 import { handoffName, sourceLabel } from "./words";
 

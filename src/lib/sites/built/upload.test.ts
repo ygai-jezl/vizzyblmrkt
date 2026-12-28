@@ -74,6 +74,8 @@ describe("sending a built page", () => {
     expect(body).toMatchObject({ saved: true, idea: "spring", name: "Offline notes", title: "Offline notes", files: 2, size: "1 KB", leftOut: [".DS_Store", "app.js.map"] });
     const kept = (await page())!;
     expect(kept).toMatchObject({ tenantId: LUMEN_US, campaignId: "spring", upload: null });
+    // A key's name is the person's own words, so it isn't kept as the editor's.
+    expect(kept.draft).not.toHaveProperty("savedByApp");
     expect(kept.draft).toMatchObject({ savedBy: NINA, savedWith: "claude_code", files: [{ path: "assets/app.js", bytes: 1 }, { path: "index.html", bytes: 43 }], bytes: 44 });
     expect([...store.zips.keys()]).toEqual([`us/p/${LUMEN_US}/spring/${kept.draft!.id}.zip`]);
     const zip = await unpackPage([...store.zips.values()][0]!);
@@ -177,7 +179,7 @@ describe("a pass", () => {
     vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
     const signedIn = (await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { app: "antigravity" } })).key;
     expect((await send(await pass("spring", signedIn))).status).toBe(200);
-    expect((await page())!.draft!.savedWith).toBe("antigravity");
+    expect((await page())!.draft).toMatchObject({ savedWith: "antigravity", savedByApp: "Example Editor" });
     const p = await pass("spring", signedIn);
     vi.stubEnv("MCP_SIGN_IN_ENABLED", "");
     expect(await said(await send(p))).toEqual([401, "key_stopped"]);

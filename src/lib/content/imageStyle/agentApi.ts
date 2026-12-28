@@ -3,9 +3,12 @@ import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { BRAND_KIT_IMAGE_STYLE_ROUTE } from "@/lib/content/brandKit";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { IMAGE_STYLE_CHANNELS } from "@/lib/types/imageStyle";
 import { IMAGE_STYLES, imageStyleById, isStyleAvailable } from "./catalogue";
-import { isBlogHeroEnabled, isImageStyleVersionsOn } from "./flags";
+import { isBlogHeroEnabled, isImagePicksLearningOn, isImageStyleVersionsOn } from "./flags";
+import { styleChoices, type StyleChoices } from "./offers";
+import { channelInWords, STYLE_OFFER_WORDS } from "./offerWords";
 import { learnedForVizzy, type LearnedViewDeps } from "@/lib/loops/learnedView";
 
 /**
@@ -17,6 +20,12 @@ import { learnedForVizzy, type LearnedViewDeps } from "@/lib/loops/learnedView";
  * returns `learned`: each style's look, who set it, where it came from, how its images did, its
  * checks and History in words, the reasons given with votes and the newest notes, quoted as data.
  * Read only: Vizzy never changes a look. With versions off the answer is as before.
+ *
+ * With image style learning on (IMAGE_PICKS_LEARNING_ENABLED, Work task 54) it also returns what the
+ * team's own choices say: `teamPicks`, the styles Image style offers for a channel with the count in
+ * words, `dismissed`, the ones an admin turned down when Vizzy suggested them, and `keptAsIs`, the
+ * channels one kept as they are. So Vizzy suggests what the team uses, and never what it was told no
+ * to. A read of them that fails gives null for each, for Vizzy to say so.
  */
 
 /** `refs`: the learned looks a read showed, as refs of the inputs, for the route's part (STAMP_INPUTS_ENABLED); never in the body. */
@@ -31,6 +40,16 @@ export function imageStyleAgentGate(req: Request): { ok: true; ctx: TenantContex
 
 const label = (id: string | null | undefined) => (id ? (imageStyleById(id)?.label ?? id) : null);
 
+/** What the team's choices say, as Vizzy reads it: the counts in words, never bare numbers. */
+function choicesForVizzy(c: StyleChoices) {
+  const ideas = isIdeaWordsEnabled();
+  return {
+    teamPicks: c.offers.map((o) => ({ channel: o.channel, styleId: o.styleId, label: label(o.styleId), why: STYLE_OFFER_WORDS.why(o, channelInWords(o.channel, ideas)) })),
+    dismissed: c.dismissed.map((d) => ({ for: d.for, styleId: d.styleId, label: label(d.styleId) })),
+    keptAsIs: c.keptAsIs,
+  };
+}
+
 export async function agentImageStyle(ctx: TenantContext, db?: FirestoreLike, learnedDeps: LearnedViewDeps = {}): Promise<ApiResult> {
   const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
   // A read of what was learned that fails leaves it out, never the rest of the answer.
@@ -43,6 +62,12 @@ export async function agentImageStyle(ctx: TenantContext, db?: FirestoreLike, le
   if (!tenant) return { status: 404, body: { error: "tenant_not_found" } };
   const saved = tenant.imageStyle;
   const channels = Object.fromEntries(Object.entries(saved?.channels ?? {}).filter(([, v]) => v));
+  const choices = isImagePicksLearningOn()
+    ? await styleChoices(ctx, saved ?? null, db ? { db } : {}).then((c) => c && choicesForVizzy(c)).catch((err: unknown) => {
+        console.warn("[image style] Vizzy's read of the styles the team picks failed", err instanceof Error ? err.name : "error");
+        return null;
+      })
+    : undefined;
   const pending = tenant.imageStyleSuggestion;
   // Each learned look shown, by scope and version (STAMP_INPUTS_ENABLED); the rest is in the reply's own hash.
   const refs = inputsWanted() ? (learned?.looks ?? []).map((l) => inputRef("lv", l.scope, l.version)).filter((r): r is string => r !== null) : null;
@@ -79,6 +104,8 @@ export async function agentImageStyle(ctx: TenantContext, db?: FirestoreLike, le
       url: BRAND_KIT_IMAGE_STYLE_ROUTE,
       // learned[]: one entry per style shown on What it learned; null when its read failed.
       ...(learned === undefined ? {} : learned === null ? { learned: null } : { learned: learned.looks, learningPaused: learned.paused, learningSetUp: !learned.notSetUp }),
+      // What the team's own choices say; null each when their read failed.
+      ...(choices === undefined ? {} : (choices ?? { teamPicks: null, dismissed: null, keptAsIs: null })),
     },
     ...(refs ? { refs } : {}),
   };

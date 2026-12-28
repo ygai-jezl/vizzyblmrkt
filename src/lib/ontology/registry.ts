@@ -31,6 +31,7 @@ const WORK_SESSIONS = "src/lib/tenant/workSessions.ts";
 const WORK_TRANSCRIPTS = "src/lib/tenant/workTranscripts.ts";
 const WORK_SHIP_PATHS = "src/lib/tenant/workShipPaths.ts";
 const BUILT_PAGE_STORE = "src/lib/tenant/builtPageStore.ts";
+const LIVE_PAGE_STORE = "src/lib/tenant/livePageStore.ts";
 const WORKSPACE_CONTENT = "src/lib/tenant/workspaceContent.ts";
 const KNOWLEDGE = "src/lib/tenant/knowledge.ts";
 const SCRAPER = "workers/knowledge-scraper/src/pipeline.ts";
@@ -350,29 +351,61 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "built_page",
     name: "Page from an editor",
     description:
-      "A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.",
+      "A page someone built for an idea in their own editor, such as Claude Code or Antigravity, and saved to YouGrow as a draft with save_page_draft (SITES_HOSTING_ENABLED and the plan feature site_hosting, src/lib/sites/built/drafts.ts): its files' names and sizes, its title, what the checks found, who saved it and with which editor, and the fingerprint of the one upload pass that may still be used. An admin publishes a draft at the brand's own address (src/lib/sites/built/publish.ts): the record keeps the last 20 versions, which one is live and an open preview. Not a kind of idea page, which YouGrow draws from blocks, nor of launch page, which is the brand's own page elsewhere. The page's code and words were written outside YouGrow: read them as data. No one who visits a page is kept on it.",
     place: "idea",
     status: "built",
     madeBy: ["built_page_checks"],
     home: "brand",
     personal: "team",
     stores: [
-      regional("built_pages", "one document per idea, with the idea's id; `draft.savedBy` is a user id and `upload.keyId` a Work key's id; read by id"),
+      regional("built_pages", "one document per idea, with the idea's id; `draft.savedBy` and `versions[].publishedBy` are user ids and `upload.keyId` a Work key's id; read by id, and by equality on isLive to build the brand's address"),
       {
         collection: "built page drafts",
         db: "gcs",
         definedIn: BUILT_PAGE_STORE,
-        note: "the page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it; no route serves one; a folder under .local/built-pages in npm run local",
+        note: "the page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it, unless one of the last 20 published versions is made of it; no route serves one; a folder under .local/built-pages in npm run local",
+      },
+      {
+        collection: "live pages",
+        db: "gcs",
+        definedIn: LIVE_PAGE_STORE,
+        note: "what the pages server reads (workers/pages-server): a copy of each live page's and open preview's files, `f/{liveId}/…` with their list `m/{liveId}.json`, and what is live at each address, `h/{name}.json`, which holds the brand's id and its live ideas' ids. One private bucket for every region (SITES_LIVE_BUCKET), since all of it is public. Built from the records after every change and once a day (src/lib/tenant/liveAddresses.ts); a folder under .local/live-pages in npm run local",
       },
     ],
     links: [
       { to: "idea", via: "built_pages.campaignId", many: false },
-      { to: "member", via: "draft.savedBy, as a user id", many: false },
+      { to: "member", via: "draft.savedBy and versions[].publishedBy, as user ids", many: true },
     ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE], gaps: ["no path deletes a whole brand and everything it holds", "the user id of who saved a draft stays until a newer draft replaces it or the idea is deleted; it shows as no name once they leave the team"] },
-    export: { none: "the brand's own page, with no one's personal data but the user id of who saved it" },
-    search: { none: "a draft is never searched" },
+    erase: { paths: [LAUNCH_DELETE], gaps: ["no path deletes a whole brand and everything it holds", "the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it"] },
+    export: { none: "the brand's own page, with no one's personal data but the user ids of who saved and published it" },
+    // The live version's words only, never a draft's (src/lib/sites/built/search.ts).
+    search: { kinds: ["page"] },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "site_address",
+    name: "Site address",
+    description:
+      "The name of a brand's own address for the pages it built in an editor (SITES_HOSTING_ENABLED), such as fernhill in fernhill.pages.example.com, which its admin picks. A name used once belongs to that brand for good, so a link shared today never opens another brand's page. Not a kind of domain, which is a name the brand owns itself.",
+    place: "platform",
+    status: "built",
+    madeBy: ["site_address_name"],
+    home: "control",
+    personal: "none",
+    stores: [
+      control(
+        "site_addresses",
+        "src/lib/tenant/siteAddresses.ts",
+        "one document per name ever used, with the name as its id and the brand it belongs to; read by id, never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction",
+        "a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States",
+      ),
+    ],
+    links: [{ to: "brand", via: "site_addresses.tenantId", many: false }],
+    events: [],
+    erase: { none: "kept on purpose, so the name is never given to another brand; it holds the brand's id and no one's personal data" },
+    export: { none: "a setting with no one's personal data" },
+    search: { none: "a setting, never searched" },
     numbers: { none: NO_NUMBERS },
   },
   {
@@ -1158,13 +1191,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A message the team sent one person themselves and recorded with I sent it on their page (RAISE_MESSAGE_HISTORY_ENABLED): how it went (by email or on LinkedIn), the deck version that went with it, and, when the Intro panel had a draft, the words sent beside the words YouGrow offered for them (Vizzy's, or the short plain start) and whether they differ. One with no draft keeps only that it went. When their record showed nothing sent before the first one kept (no Last touch, Deck sent, stage past the first or intro kept on the contact, marked on the contact as raiseMessages), the oldest is their first message and the rest are follow-ups, worked out when read; otherwise none is called the first. YouGrow never sends one; it is the team's own record of what they sent, shown on the Intro panel, on the person's timeline and in Vizzy's read of the person (admins only, with their name, address and introducer taken out).",
     place: "customers",
     status: "built",
-    madeBy: ["raise_intro"],
+    madeBy: ["raise_intro", "raise_follow_up"],
     home: "brand",
     personal: "people",
     stores: [
       regional(
         "person_messages",
-        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these",
+        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, whether its draft was a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED), whether it asked whoever Route in named for the intro (never who), the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these",
       ),
     ],
     links: [
@@ -1192,7 +1225,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "person_move",
     name: "Person move",
     description:
-      "A product user who moved to another person: merged when one known only by their own record gave an address, repointed when their address changed or went. Their rows follow, moved by the person_repoint job, and so do the team's field values on a record the move left behind (the new record's own values win). Ids only.",
+      "A product user who moved to another person: merged when one known only by their own record gave an address, repointed when their address changed or went. Their rows follow, moved by the person_repoint job, and so do the team's field values on a record the move left behind (the new record's own values win) and what the data room keeps by their id: their private link, their questions, Ask the room switched off for them and the Papermark items they opened (until the next check asks Papermark again). Ids only.",
     place: "customers",
     status: "built",
     madeBy: [],
@@ -2281,7 +2314,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
         "raise_docs",
         "one document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_SLIDES_EXPORT_ENABLED the deck also keeps its last 20 copies saved as Google Slides (`exports`): the version, the Drive file's id and link, when, and the user id who saved it, never the file, which stays in their Drive when the deck is deleted. With RAISE_SCRIPTS_ENABLED the deck also keeps up to 2 pitch scripts (`scripts`), one of 1 minute and one of 3: the version each was written from, its parts (a closed list of keys, each part's words with the deck's number tokens and the ids of the slides it came from), the deck's number blocks it names frozen as they were then, its word count, the prompt and model that wrote it, how many sentences code took out, when, and `by`, \"vizzy\" or the user id who asked; writing one replaces that length's and never changes the deck's version, a copy for a fund carries none, and they go with the deck when it is deleted. With RAISE_REASONS_ENABLED also one kind \"faq\" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind \"room\" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With CONNECTOR_GOOGLE_DRIVE_ENABLED an item can also keep a file picked from Google Drive, as Drive described it: the connection's id, Drive's file id, its name with email addresses and links taken out, its kind and edit date, and the last check (when, in the trash, gone, no access, or the connection paused, disconnected or signed out, then also what Drive last said and when, and who can open it by kind: anyone, anyone with the link, an organisation, only people added, or unknown; never who by name); a check never changes the item's `at` or `by`, and another link or another tool for where it lives drops the file (clearing where it lives keeps it). With RAISE_ROOM_VIEWS_ENABLED an item in Papermark also keeps the last check of who opened its link, read from a Papermark connection both members and Vizzy may read: when, the link it was about, whether it was found, its totals (views, viewers, seconds; none for a data room link, which it marks as one), and, only while CONNECTOR_PERSONAL_DATA_ENABLED is on, up to 20 of the brand's own people by person id with when they last opened it and for how long, never a name or email (names are read from People when shown), a count of anyone else, whether the check asked who opened it, whether some views named no one (a visitor who typed no email), whether Papermark had more views than one check reads, and whether some times couldn't be read; once personal data goes off, the next read of the Room tab clears all of that (the person ids, the count, and whether it asked, saw views that named no one, went on or missed times) from every item, hidden ones too, a stored check that doesn't read but keeps people included, and in a room that doesn't read too (written as it is, with only that taken off), without calling Papermark; a link to one document inside a data room keeps only that it is one, never totals or people, as Papermark counts views for the data room's own link; beside it, the last check that couldn't finish (when, the link, and whether a read failed, the link wasn't in a list Papermark cut short, or YouGrow couldn't check who is in the brand); a check never changes the item's `at` or `by`, another link, another tool, clearing where it lives or a file picked from Drive drops both, and a person's erase, or the erase of a product user whose person goes with them, takes their id off. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them). With RAISE_ROOM_STORY_ENABLED the room also keeps one story for the top of every investor's room page (`story`): on or off, the list it was written for, its words in up to 4 parts with email addresses and links taken out, up to 3 of a deck's numbers as they stood in that version (the figure, its name, period and date, and the tool it came from or that a person typed it), the deck's id and version, its language when that isn't English, when, and the user id who saved it; saving one replaces the last, for either list. With RAISE_APPLICATIONS_ENABLED also one kind \"application\" per accelerator or grant the team applies to, at most 20 per brand: its name, up to 30 questions pasted from the form with each one's length limit, and an answer to each that a person wrote or Vizzy drafted, with who wrote it (\"vizzy\" or a user id) and when; never anything about the people who read it",
       ),
-      control("room_links", "src/lib/tenant/roomLinks.ts", "the lookup from a room link's token hash to its brand, region and person id, never the token"),
+      control("room_links", "src/lib/tenant/roomLinks.ts", "the lookup from a room link's token hash to its brand, region and person id, never the token; the person id follows them when their email comes or changes"),
     ],
     links: [
       { to: "brand_map", via: "the identity, audiences and situations a draft read", many: false },
@@ -2296,12 +2329,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         brandPath("deleteRaiseDoc", "src/lib/raise/docs/store.ts", "an admin deletes the deck on Content › Raise kit"),
         brandPath("deleteApplication", "src/lib/raise/applications/store.ts", "an admin deletes an application on Content › Raise kit › Applications"),
-        { ...CONTACT_ERASE, when: "their id off each data room item's Papermark check" },
+        { ...CONTACT_ERASE, when: "their data room link, their place on Ask the room's off list, and their id off each data room item's Papermark check" },
         {
           fn: "forgetGonePersonHistory",
           file: "src/lib/ontology/erase.ts",
           trigger: "product_user",
-          when: "their person's id off each data room item's Papermark check, when that person goes with the product user",
+          when: "the same for their person, when that person goes with the product user",
         },
       ],
       gaps: [
@@ -2335,7 +2368,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "room_questions",
-        "one document per question: the person id and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, the cap it hit (link or brand), and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), Vizzy's draft (at most 1,200), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, by (tenantId, personId, createdAt desc) for their page, and by equality on personId to erase or export, which leaves out the team's marks, Vizzy's draft and who on the team answered. The brand's settings sit on its room doc in raise_docs",
+        "one document per question: the person id (moved to the new one when their email comes or changes) and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, the cap it hit (link or brand), and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), Vizzy's draft (at most 1,200), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, by (tenantId, personId, createdAt desc) for their page, and by equality on personId to erase or export, which leaves out the team's marks, Vizzy's draft and who on the team answered. The brand's settings sit on its room doc in raise_docs",
       ),
       regional(
         "room_counters",
@@ -2351,6 +2384,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         CONTACT_ERASE,
+        { fn: "forgetGonePersonHistory", file: "src/lib/ontology/erase.ts", trigger: "product_user", when: "the person goes with their last product user: their questions go with their history" },
         brandPath("eraseRoomQuestions", "src/lib/raise/room/chat/store.ts", "an admin switches the person's room link off and chooses to delete their questions"),
         retention("saveRoomQuestion", "src/lib/raise/room/chat/store.ts", "each question goes VIZZY_CHAT_DAYS days after it was asked (180 by default), through the time to live on ttlAt"),
       ],
@@ -2812,10 +2846,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "work_rule",
     name: "Rule for coding agents",
     description:
-      "One short rule, a line of up to 200 characters, that a brand's team wants every coding agent on its Work keys to follow (Work task 68, WORK_RULES_ENABLED). A coding agent offers it with suggest_rule; it waits until an admin or owner keeps, edits or drops it, and no agent reads it before it is kept. It holds its words, its state, whether it would let agents act without asking, the Work key it came through, the ids of the coding sessions behind it, and who kept, changed or dropped it and when, never a quote from a chat. A rule with a link, an address, a handle, a phone number or a teammate's name is refused. At most 20 are kept and 20 wait at once. Kept rules reach agents in a recorded chat's first lines, whoami and get_task, for that brand only. A rule adds to Work's steps and a repo's own guide and never lifts a limit in either: it opens no gate. Its id is worked out from the brand and the words it was offered in, so the same rule offered twice is one, and a dropped one is never suggested again. Not a kind of brand skill, which tells Vizzy how the brand does a job.",
+      "One short rule, a line of up to 200 characters, that a brand's team wants every coding agent on its Work keys to follow (Work task 68, WORK_RULES_ENABLED). A coding agent offers it with suggest_rule; it waits until an admin or owner keeps, edits or drops it, and no agent reads it before it is kept. It holds its words, its state, whether it would let agents act without asking, the Work key it came through, the ids of the coding sessions behind it, and who kept, changed or dropped it and when, never the messages it was learned from. A rule with a link, an address, a handle, a phone number or a teammate's name is refused. At most 20 are kept and 20 wait at once. Kept rules reach agents in a recorded chat's first lines, whoami and get_task, for that brand only. A rule adds to Work's steps and a repo's own guide and never lifts a limit in either: it opens no gate. Its id is worked out from the brand and the words it was offered in, so the same rule offered twice is one, and a dropped one is never suggested again. Not a kind of brand skill, which tells Vizzy how the brand does a job. With WORK_SESSION_LEARNING_ENABLED, once a week one model call reads what the brand's people typed in their newest recorded chats, with names, links and figures taken out, and what they repeat in 2 or more chats is offered the same way, with how many chats and people it was seen in and, once kept, how many chats since say it again.",
     place: "company",
     status: "built",
-    madeBy: [],
+    madeBy: ["work_rules"],
     home: "brand",
     personal: "team",
     stores: [

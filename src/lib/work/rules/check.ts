@@ -1,7 +1,7 @@
 import { isEverydayName } from "@/lib/audience/identityScrubber";
 import { withoutOwn } from "@/lib/loops/editLoops/articleText";
 import { textRefusalOf } from "@/lib/loops/textCheck";
-import { fieldNames, holdsNamed, joinNameSets } from "@/lib/raise/said/introNames";
+import { fieldNames, holdsNamed, joinNameSets, type NameSet } from "@/lib/raise/said/introNames";
 import { removedTotal, scanText } from "../sessions/scan";
 import { RuleWordsSchema } from "./types";
 
@@ -39,13 +39,17 @@ export function ruleRefusalOf(words: string, o: { team: readonly string[]; own: 
   if (holdsHidden(words)) return "hidden";
   if (textRefusalOf(words.replace(AT_CODE, "code"))) return "contact";
   if (removedTotal(scanText(words).removed) > 0) return "secret";
-  // A teammate's account can carry the brand's own name, which is no one's. A name that is also a
-  // word ("Will") counts only where it is written as a name, so "agents will" stays.
   const own = o.own.map((n) => n.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
-  const team = o.team.filter((n) => !own.some((x) => x.toLowerCase() === n.trim().toLowerCase()));
-  const names = joinNameSets(...team.map((name) => fieldNames({ name, firm: "", introducer: "" }, isEverydayName).names));
-  return holdsNamed(withoutOwn(words, own), names, { rule: true }) ? "name" : null;
+  return holdsNamed(withoutOwn(words, own), teamNames(o), { rule: true }) ? "name" : null;
 }
+
+/**
+ * The team's names as a text is read for them. An account can carry the brand's own name, which is no
+ * one's. A name that is also a word ("Will") counts only where it is written as a name, so "agents
+ * will" stays.
+ */
+export const teamNames = (o: { team: readonly string[]; own: readonly string[] }): NameSet =>
+  joinNameSets(...o.team.filter((n) => !o.own.some((x) => x.trim().toLowerCase() === n.trim().toLowerCase())).map((name) => fieldNames({ name, firm: "", introducer: "" }, isEverydayName).names));
 
 /** What an agent would do, in the forms a rule tells it to (ACT_NAMES). */
 const ACT = String.raw`(?:(?:force[- ]?|auto[- ]?)?(?:push(?:es|ing)?(?! (?:notifications?|back)\b)|merg(?:es?|ing)(?! (?:requests?|conflicts?)\b))|(?:re)?deploy(?:s|ing)?|ships?|publish(?:es|ing)?|releas(?:es?|ing)(?! notes?\b)|roll(?:s|ing)? out|send(?:s|ing)?|delet(?:es?|ing)|approv(?:es?|ing)|commit(?:s|ting)? (?:(?:[\w-]+ ){0,3}?(?:straight|directly) to|to (?:main|master|production))|run(?:s|ning)? (?:[\w-]+ ){0,3}?migrations?|(?:(?:turn|flip)(?:s|ing)? (?:[^,.;]{0,40}?\b)?|(?<!\b(?:a|an|the|its|our|your|each|every|one) )switch(?:es|ing)? (?:(?:it|them|the|this)\b[^,.;]{0,40}?\b)?)(?:on|off))`;

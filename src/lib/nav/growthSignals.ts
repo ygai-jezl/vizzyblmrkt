@@ -1,14 +1,15 @@
 import { readBrandMap } from "@/lib/brandMap/store";
-import { isBase44AppAddress } from "@/lib/connect/builtWith";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { buildersOn } from "@/lib/connect/builders/on";
+import { builderOfAddress } from "@/lib/connect/builtWith";
 import { forTenant } from "@/lib/tenant";
 import { getTenantById } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isMapSaved } from "@/lib/types/brandMap";
 import { workspaceKind } from "@/lib/types/workspace";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { Tenant } from "@/lib/types/tenant";
-import type { GrowthSignals, SetupSignals } from "./growth";
+import { SITE_ON, type GrowthSignals, type SetupSignals } from "./growth";
 
 /**
  * Reads the facts behind the growth path and the Home metrics. Every query is
@@ -38,11 +39,18 @@ export interface SetupOptions {
 }
 
 /**
+ * One for each app builder whose switch is on, by its id: the newest connected product built with it,
+ * when it was connected and whether it has sent anything yet, for the builder's card on Home. Absent
+ * while the switch is off.
+ */
+export type BuilderSignals = { [K in BuiltWithPlatform]?: { productId: string | null; sent: boolean; connectedAt?: string | null } };
+
+/**
  * What loadGrowthSignals reads beside the growth path, from the same lists (no extra reads). The
  * three `any` facts count archived, sandbox and revoked records too: a section with data always
  * shows in the sidebar's Coming up (src/lib/onboarding/revealFacts.ts).
  */
-export interface GrowthExtras {
+export interface GrowthExtras extends BuilderSignals {
   lastEventAt: string | null;
   catalogSteps: number;
   recordsEver: number | null;
@@ -52,11 +60,6 @@ export interface GrowthExtras {
   anyConnection: boolean;
   /** Any product journey (not a launch's welcome journey), in any status (lifecycle only). */
   anyProductJourney: boolean;
-  /**
-   * The newest connected product built with Base44, and whether it has sent anything yet, for
-   * Home's Base44 card. Absent while Built with Base44 (BASE44_CONNECT_ENABLED) is off.
-   */
-  base44?: { productId: string | null; sent: boolean };
 }
 
 export async function loadGrowthSignals(
@@ -115,7 +118,11 @@ export async function loadGrowthSignals(
   const liveJourneys = journeys.filter((j) => j.status !== "archived" && j.audience?.kind !== "waitlist");
   const newestJourney = [...liveJourneys].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))[0];
   const lastEventAt = withEvents.map((c) => c.health!.lastEventAt!).sort().at(-1) ?? null;
-  const base44Product = products.find((c) => c.builtWith?.platform === "base44");
+  const builders: BuilderSignals = {};
+  for (const id of buildersOn()) {
+    const product = products.find((c) => c.builtWith?.platform === id);
+    builders[id] = { productId: product?.id ?? null, sent: !!product?.health?.lastEventAt, connectedAt: product?.createdAt ?? null };
+  }
 
   return {
     activeLaunches: activeLaunches.length,
@@ -146,7 +153,7 @@ export async function loadGrowthSignals(
     anyProgramme: workspaces.length > 0,
     anyConnection: connections.length > 0,
     anyProductJourney: journeys.some((j) => j.audience?.kind !== "waitlist"),
-    ...(isBase44ConnectEnabled() ? { base44: { productId: base44Product?.id ?? null, sent: !!base44Product?.health?.lastEventAt } } : {}),
+    ...builders,
   };
 }
 
@@ -170,6 +177,7 @@ async function loadSetupSignals(ctx: TenantContext, opts: SetupOptions, db?: Fir
     opts.brandMap ? soft("brand map", readBrandMap(ctx, db), { state: "none" as const }) : Promise.resolve(null),
   ]);
   const voice = tenant?.brandVoice;
+  const siteBuilder = map?.state === "ok" ? builderOfAddress(map.map.identity.site) : null;
   return {
     domainVerified: (tenant?.emailSenderConfig?.domains ?? []).some((d) => d.status === "verified"),
     senderDetails: senderDetailsDone(tenant),
@@ -180,7 +188,7 @@ async function loadSetupSignals(ctx: TenantContext, opts: SetupOptions, db?: Fir
     brandMapSaved: map === null ? null : map.state === "ok" && isMapSaved(map.map),
     social: Object.values(tenant?.socialConnections ?? {}).length > 0,
     git: Object.values(tenant?.gitConnections ?? {}).length > 0,
-    ...(isBase44ConnectEnabled() ? { siteOnBase44: map?.state === "ok" && isBase44AppAddress(map.map.identity.site) } : {}),
+    ...Object.fromEntries(buildersOn().map((id) => [SITE_ON[id], siteBuilder === id])),
   };
 }
 

@@ -49,6 +49,8 @@ import {
   turnOnSwitches,
   valueEntry,
 } from "./envfile.mjs";
+import { bringUp, databasesOf, dnsRecords, realIo, sayRecords, whatIsUp } from "../../infra/sites-hosting/setup.mjs";
+import { liveBucketName, pagesHostProblem, settingsFor } from "../../infra/sites-hosting/plan.mjs";
 import { BUILD_COMMIT_FILE, formatBuildCommit, fromGit, isSelfhostBuildCommit, parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
 import {
   CORE_SECRETS,
@@ -122,6 +124,7 @@ function carriedOptions(ctx, extra) {
   const has = (name) => new RegExp(`(^|\\s)${name}(\\s|=|$)`).test(extra);
   const out = [];
   if (flags.appUrl && !has("--app-url")) out.push("--app-url", q(flags.appUrl));
+  if (flags.pagesHost && /(^|\s)--apply addon:sites-hosting(\s|$)/.test(extra) && !has("--pages-host")) out.push("--pages-host", q(flags.pagesHost));
   if (/(^|\s)--apply addon:password(\s|$)/.test(extra)) {
     if (flags.upgradeIdentityPlatform && !has("--upgrade-identity-platform")) out.push("--upgrade-identity-platform");
     if (flags.alertEmail && !has("--alert-email")) out.push("--alert-email", q(String(flags.alertEmail).trim()));
@@ -982,6 +985,26 @@ function setForAddon(ctx, addon, entries) {
   return ok();
 }
 
+/** The app's own address as its pages know it: what its settings say, else the backend's. */
+function pagesAppOrigin(ctx) {
+  const set = envValue(ctx, "NEXT_PUBLIC_PLATFORM_ORIGIN").replace(/\/+$/, "");
+  return /^https:\/\/[^/]+$/.test(set) ? set : appUrl(ctx);
+}
+
+/**
+ * Let the waitlist's reCAPTCHA key work under one more host, keeping the ones it has: without it,
+ * every sign up from a hosted page is refused. A host covers every address under it.
+ */
+function allowOnRecaptcha(ctx, key, host) {
+  const byHand = `Add ${host} to the reCAPTCHA key's domains in the Google Cloud console, or sign ups from hosted pages are refused.`;
+  const r = gcloudJson(["recaptcha", "keys", "describe", key, `--project=${ctx.project}`]);
+  const web = r.ok ? r.data?.webSettings : null;
+  if (!web) return ctx.say(`  look ${byHand}${r.ok ? "" : ` (${reason(r.result)})`}`);
+  const domains = web.allowedDomains ?? [];
+  if (web.allowAllDomains || domains.some((d) => host === d || host.endsWith(`.${d}`))) return ctx.say(`  ok   the reCAPTCHA key already works on ${host}`);
+  if (!runQuiet(ctx, "gcloud", ["recaptcha", "keys", "update", key, "--web", `--domains=${[...domains, host].join(",")}`, `--project=${ctx.project}`], `the reCAPTCHA key works on ${host}`)) ctx.say(`  look ${byHand}`);
+}
+
 /** Ask for a key without echoing it, then store it in Secret Manager (new secret or new version). */
 async function storeTypedSecret(ctx, name, label) {
   const value = await ctx.prompt.askHidden(`${label} (typed input is hidden)`);
@@ -1646,6 +1669,55 @@ export const ADDONS = [
     },
   },
   {
+    id: "addon:sites-hosting",
+    title: "Host pages built in an editor, at an address of yours (about $25 a month)",
+    how: "automated; then you add two DNS records",
+    check(ctx) {
+      const host = envValue(ctx, "SITES_PAGES_HOST");
+      if (!host) return todo("not set up");
+      if (!switchIsOn(ctx, "SITES_HOSTING_ENABLED")) return todo(`settings for ${host} are there; SITES_HOSTING_ENABLED is off`);
+      return done(`for addresses ending in .${host}; check it with node infra/sites-hosting/setup.mjs verify --project ${ctx.project}`);
+    },
+    async inputs(ctx) {
+      const app = pagesAppOrigin(ctx);
+      if (!app) return noAppUrl(ctx, "addon:sites-hosting");
+      const r = await want(ctx, "pagesHost", "  The name brands' addresses go under, such as pages.example.com", envValue(ctx, "SITES_PAGES_HOST"), (v) => pagesHostProblem(v, app));
+      if (!r.ok) return fail(r.why);
+      const b = backend(ctx);
+      try {
+        const io = realIo(ctx.project);
+        const up = whatIsUp(io);
+        ctx.input.hosting = settingsFor({ project: ctx.project, region: up.region || ctx.region, pagesHost: r.value, appOrigin: app, appAccount: (b && b.serviceAccount) || undefined, oldCookieDomain: up.oldCookieDomain, databases: databasesOf(io) });
+      } catch (e) {
+        return fail(e instanceof Error ? e.message : String(e));
+      }
+      return ctx.input.hosting.drafts.length ? ok() : fail(`No Firestore database yet. Run the core steps first: ${selfhostCommand(ctx, "--apply core")}`);
+    },
+    changes(ctx) {
+      const s = ctx.input.hosting;
+      return [
+        `Make a private bucket for live pages (gs://${liveBucketName(ctx.project)}) and one a region for drafts (${s.drafts.map((d) => `gs://${d.name}`).join(", ")}), which the app may write to`,
+        "Build and start the pages server on Cloud Run, with an identity of its own that can only read live pages. Only the balancer can reach it, and it stops when nobody visits",
+        `Reserve an internet address and set up a certificate for *.${s.pagesHost} and a load balancer with a limit on repeated requests: about $25 a month while it is up, plus traffic`,
+        ...(envValue(ctx, "NEXT_PUBLIC_RECAPTCHA_SITE_KEY") ? [`Let your reCAPTCHA key work on ${s.pagesHost}`] : []),
+        `Set SITES_PAGES_HOST, SITES_LIVE_BUCKET and ${andList(s.drafts.map((d) => d.env))}, and turn on SITES_HOSTING_ENABLED, in apphosting.${ctx.envName}.yaml`,
+        "Then it prints two DNS records for you to add",
+      ];
+    },
+    async apply(ctx) {
+      const s = ctx.input.hosting;
+      const io = realIo(ctx.project, ctx.say);
+      ctx.say("  This takes a few minutes, most of them building the pages server.");
+      const r = await bringUp(s, io);
+      if (!r.ok) return fail([`Stopped: ${r.why}`, "Run it again once that's right: it goes on from there."]);
+      const key = envValue(ctx, "NEXT_PUBLIC_RECAPTCHA_SITE_KEY");
+      if (key) allowOnRecaptcha(ctx, key, s.pagesHost);
+      const set = setForAddon(ctx, "sites-hosting", [valueEntry("SITES_PAGES_HOST", s.pagesHost), valueEntry("SITES_LIVE_BUCKET", liveBucketName(ctx.project)), ...s.drafts.map((d) => valueEntry(d.env, d.name))]);
+      if (set.ok) sayRecords(io, dnsRecords(io));
+      return set;
+    },
+  },
+  {
     id: "addon:recaptcha",
     title: "reCAPTCHA on waitlist sign-ups",
     how: "automated",
@@ -1664,7 +1736,7 @@ export const ADDONS = [
       const code = await runLive(ctx, "gcloud", ["services", "enable", "recaptchaenterprise.googleapis.com", `--project=${ctx.project}`]);
       if (code !== 0) return fail("Turning on the reCAPTCHA API failed (see above).");
       const host = new URL(appUrl(ctx)).host;
-      const r = gcloudJson(["recaptcha", "keys", "create", "--display-name=yougrow-waitlist", "--web", "--integration-type=score", `--domains=${host}`, `--project=${ctx.project}`]);
+      const r = gcloudJson(["recaptcha", "keys", "create", "--display-name=yougrow-waitlist", "--web", "--integration-type=score", `--domains=${[host, envValue(ctx, "SITES_PAGES_HOST")].filter(Boolean).join(",")}`, `--project=${ctx.project}`]);
       if (!r.ok) return fail(`Creating the key failed: ${reason(r.result)}`);
       const key = String(r.data?.name ?? "").split("/").pop();
       if (!key) return fail("The key was created but its id wasn't returned.");

@@ -55,6 +55,7 @@ const INTRO: IntroContext = {
   complete: false,
   draft: null,
   sent: [],
+  followUps: false,
 };
 /** What Vizzy drafts once Route in names Dee, changed somewhere else. */
 const TO_DEE = { subject: "Acme", body: "Hi Dee, would you introduce me to Jo?", privacyLine: null, to: null, profile: null, warm: "Dee Moss", drafted: true };

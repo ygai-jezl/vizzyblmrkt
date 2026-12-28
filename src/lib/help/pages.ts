@@ -1,4 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
+import { publishesPages } from "@/lib/sites/built/hosts";
 import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
@@ -22,7 +23,8 @@ import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import type { BuilderFlags } from "@/lib/connect/builders";
+import { isBase44ConnectEnabled, isLovableConnectEnabled } from "@/lib/connect/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
 
@@ -47,7 +49,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -60,6 +62,8 @@ export interface LearningHelpProps {
   whatsNewLearning?: boolean;
   /** Vizzy learns from the Work drafts a team changes (isWorkDraftLearningOn()). */
   workLearning?: boolean;
+  /** Vizzy learns from the decisions it drafted where a team chose another option (isWorkDecisionLearningOn()). */
+  decisionLearning?: boolean;
   /** Vizzy learns from the angles a team turns down or changes (isAngleLearningOn()). */
   angleLearning?: boolean;
   /** Vizzy learns from the pull requests a team ticks (isWhatsNewPicksLearningOn()). */
@@ -76,6 +80,18 @@ export interface LearningHelpProps {
   draftsKept?: boolean;
   /** Suggestions are kept beside what a team chose (isPicksKeptEnabled()). */
   picksKept?: boolean;
+}
+
+/** What the help says about app builders, each a server switch: the drawer gets them from the admin shell together (buildersHelp() in ./builders.ts). */
+export interface BuildersHelp {
+  /** Which builders are on, by id (builderFlags()). */
+  on?: BuilderFlags;
+  /** A waitlist goes on any page, an app's own too (isSitesPanelEnabled()). */
+  anyPage?: boolean;
+  /** A page address can be proven by a tag (isSitesTagVerifyEnabled()). */
+  tagAddresses?: boolean;
+  /** Base44's AI can have a key of its own (isBase44McpEnabled()). */
+  base44Ai?: boolean;
 }
 
 /**
@@ -118,6 +134,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   roomStory?: boolean;
   /** Get your room ready on Raise kit, up to the first private room link (isRoomPathEnabled()). */
   roomPath?: boolean;
+  /** Before you send on Raise kit, once a private room link exists (isSendCheckEnabled()). */
+  sendCheck?: boolean;
   /** A person's page names the Papermark items they opened: room links and names from connected tools on too (isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()). */
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled()): its lines under the data room's items and its figures in application answers. */
@@ -130,6 +148,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   foundFirms?: boolean;
   /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled()): Investor intros and Investors and funding say where. */
   staleIntros?: boolean;
+  /** Follow-ups are drafted on the Intro panel (isFollowUpDraftsEnabled()): Investor intros and Investors and funding say how. */
+  followUpDrafts?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
@@ -200,6 +220,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workShipPath?: boolean;
   /** Rules a brand keeps for its coding agents, on Work's Log (isWorkRulesEnabled(), a server switch, from the shell too). */
   workRules?: boolean;
+  /** Rules are suggested from recorded coding sessions too (isWorkSessionLearningEnabled(), a server switch, from the shell too). */
+  workSessionLearning?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */
@@ -208,6 +230,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   mcpSignIn?: boolean;
   /** An editor saves the page it built to YouGrow, and Page from your editor shows it (isSitesHostingEnabled(), website builder 10, a server switch, from the shell too). */
   sitesHosting?: boolean;
+  /** What the help says about app builders (buildersHelp(), Work tasks 34 and 85, server switches, from the shell too). */
+  builders?: BuildersHelp;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -397,6 +421,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Build an idea's page in Antigravity, Claude Code, Grok Build or VS Code with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
     "more_editors",
   ),
+  page(
+    "publish-a-built-page",
+    "Publish a page you built",
+    "launch",
+    "Pick your brand's address, preview the page your editor saved, publish it, put an earlier version back and take it offline.",
+    "sites_publishing",
+  ),
   page("programmes-and-knowledge", "Programmes and knowledge", "grow", "Start a content programme and give it your website and documents to write from."),
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
   page("skills", "Skills", "grow", "Write down how your team does a job, or bring a skill from Claude, and Vizzy follows it when that job comes up.", "brand_skills"),
@@ -523,6 +554,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Built your app with Base44? Connect it, hand Base44's AI one prompt to send your sign ups, and put your waitlist in the app.",
     "base44",
   ),
+  page(
+    "grow-your-lovable-app",
+    "Grow your Lovable app",
+    "product",
+    "Built your app with Lovable? Connect it, hand Lovable's AI one prompt to send your sign ups, and put your waitlist in the app.",
+    "lovable",
+  ),
   page("invite-your-waitlist", "Invite your waitlist", "product", "Bring the people on your waitlist into your product, in waves."),
   page("onboarding-journeys", "Onboarding journeys", "retain", "Build an onboarding journey, test it on real people, then switch it to live."),
   page(
@@ -558,6 +596,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   // until Build in your editor (SITES_MORE_EDITORS_ENABLED, website builder 8) takes its place.
   if (p.onlyWhen === "editor_door") return isSitesEditorDoorEnabled() && !isSitesMoreEditorsEnabled();
   if (p.onlyWhen === "more_editors") return isSitesMoreEditorsEnabled();
+  // Publish on Page from your editor (SITES_HOSTING_ENABLED), once this copy has an address to publish at (SITES_PAGES_HOST).
+  if (p.onlyWhen === "sites_publishing") return publishesPages();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
   if (p.onlyWhen === "search") return isSearchUiEnabled();
   if (p.onlyWhen === "plans") return isPlansUiEnabled();
@@ -589,6 +629,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
   if (p.onlyWhen === "base44") return isBase44ConnectEnabled();
+  if (p.onlyWhen === "lovable") return isLovableConnectEnabled();
   if (p.onlyWhen === "whats_new") return isWhatsNewEnabled();
   if (p.onlyWhen === "brand_skills") return isBrandSkillsEnabled();
   return true;

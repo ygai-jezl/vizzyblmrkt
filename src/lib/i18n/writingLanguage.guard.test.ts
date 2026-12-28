@@ -99,6 +99,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "content.post_patterns_synthesize": "guidance for other prompts, not copy",
   "loops.edit_learnings": "learnings for a writer from a team's edits, not copy: the writer keeps its own language",
   "loops.choice_learnings": "learnings for a suggestion from a team's choices, not copy: what it suggests keeps its own language",
+  "loops.session_rules": "rules for a team's coding agents, not copy: each in the language its people typed in",
   "content.trending_topics": "finds topics on the web for other prompts",
   "brand.competitor_find": "names competitors and their sites",
   "signals.judge_found": JUDGES,
@@ -127,6 +128,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   // A deck stays in English for now: its checks, talk time and the words around its numbers read English and words
   // split by spaces, and a change must keep the deck's own language. Decks follow the brand's language in a later piece.
   "raise.update_draft": "an investor update stays in English until its own checks read other languages, as a deck's do",
+  "raise.follow_up": "a follow-up to an investor stays in English for the same reason as an intro",
   "raise.intro_draft": "an intro to an investor stays in English until its own checks read other languages, as a deck's do",
   "room_chat.answer": "quotes the brand's approved materials word for word, so it answers in their language",
   "i18n.translate_email": "translates into the language it is given, which is not the brand's default",

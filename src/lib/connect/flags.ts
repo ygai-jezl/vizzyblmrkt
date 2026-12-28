@@ -12,6 +12,16 @@ export function isBase44ConnectEnabled(): boolean {
 }
 
 /**
+ * Built with Lovable (Work task 85, LOVABLE_CONNECT_ENABLED): the same for apps built in Lovable, with
+ * the guide at /developers/lovable and the help page Grow your Lovable app. Its apps send through API
+ * v2 too. Off: a product can't be marked as built with Lovable, and one already marked is an ordinary
+ * product.
+ */
+export function isLovableConnectEnabled(): boolean {
+  return process.env.LOVABLE_CONNECT_ENABLED === "true" && isApiV2Enabled();
+}
+
+/**
  * YouGrow inside Base44's AI (Work task 34, BASE44_MCP_ENABLED): a Work key made for Base44, which
  * opens Sites and Products; the Base44 page kit; get_connect_kit, check_connection and
  * propose_catalog on the Sites server; and the second way in Connect your Base44 app. Needs Built

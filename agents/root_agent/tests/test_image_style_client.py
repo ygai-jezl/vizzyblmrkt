@@ -62,3 +62,39 @@ def test_needs_a_session(monkeypatch):
 def test_the_instruction_routes_image_style_questions_here():
     assert "get_image_style" in ROOT_SYSTEM_INSTRUCTION
     assert "suggest_image_style" in ROOT_SYSTEM_INSTRUCTION
+
+
+def test_the_teams_choices_reach_the_model_as_the_app_gives_them(monkeypatch):
+    choices = {
+        "teamPicks": [{"channel": "linkedin", "styleId": "soft_3d", "label": "Soft 3D", "why": "Your team picked it 4 of the last 5 times it chose a style for LinkedIn."}],
+        "dismissed": [{"for": "default", "styleId": "product_noir", "label": "Product noir"}],
+        "keptAsIs": ["x"],
+    }
+    _capture(monkeypatch, 200, {"current": None, **choices})
+    out = ims.get_style(STATE)
+    assert {k: out[k] for k in choices} == choices
+    # An app that can't read them says so, for the model to pass on.
+    _capture(monkeypatch, 200, {"current": None, "teamPicks": None, "dismissed": None, "keptAsIs": None})
+    assert ims.get_style(STATE)["dismissed"] is None
+
+
+def test_the_tools_say_what_the_teams_choices_are_for():
+    from root_agent_pkg.tools import image_style as tool
+
+    read = " ".join(tool.get_image_style.__doc__.split())
+    for name in ("teamPicks", "dismissed", "keptAsIs"):
+        assert f"`{name}`" in read
+    assert "`teamPicks`: a style the team keeps picking for a channel over the one it has, with the count in words (`why`)." in read
+    assert "`dismissed`: styles an admin turned down when you suggested them, each `for` the default or one channel." in read
+    assert "`keptAsIs`: channels an admin lately kept as they were, or put back." in read
+    assert "null means they couldn't be read just now: say so before you suggest a style" in read
+    suggest = " ".join(tool.suggest_image_style.__doc__.split())
+    assert "When it lists `teamPicks`, start from them and give the count in your reason" in suggest
+    assert "a pick is for its own channel, so give it in `channels` and keep the brand's default as it is" in suggest
+    # A suggestion always names a default, so with none yet the person says what the rest get, or
+    # leaves it to Vizzy: told to ask and told "you pick it", it took minutes to choose between them.
+    assert "While the brand has no default, ask which style the person wants for the rest first, unless they left the pick to you" in suggest
+    assert "then pick the default too, and say which style the rest would get" in suggest
+    assert "or a new style for a channel in `keptAsIs`" in suggest
+    assert "Don't suggest a style again for what it was `dismissed` for" in suggest
+    assert "unless the person asks for it by name" in suggest

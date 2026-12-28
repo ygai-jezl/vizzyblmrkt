@@ -1,5 +1,5 @@
 import { getDb, isAlreadyExists } from "./firestore";
-import type { FirestoreLike } from "./types";
+import type { DocRefLike, FirestoreLike } from "./types";
 
 /**
  * Pages taken down by the people who run this copy (SITES_PUBLISH_ENABLED), one per idea: while one
@@ -29,11 +29,17 @@ export function pageTakedownId(tenantId: string, campaignId: string): string {
   return `${tenantId}~${campaignId}`;
 }
 
-/** Take a page down. False when it is already down: the first take down stands. */
+/** Where an idea's take down is kept, for a write that decides on its reports too (pageReports.ts). */
+export function pageTakedownRef(tenantId: string, campaignId: string, db: FirestoreLike): DocRefLike {
+  if (!nameable(tenantId, campaignId)) throw new Error("page_takedowns needs a brand and an idea id");
+  return db.collection(COLLECTION).doc(pageTakedownId(tenantId, campaignId));
+}
+
+/** Take a page down with no report. False when it is already down: the first take down stands. */
 export async function putPageTakedown(rec: PageTakedownRecord, db: FirestoreLike = defaultDb()): Promise<boolean> {
-  if (!nameable(rec.tenantId, rec.campaignId)) throw new Error("page_takedowns needs a brand and an idea id");
+  const ref = pageTakedownRef(rec.tenantId, rec.campaignId, db);
   try {
-    await db.collection(COLLECTION).doc(pageTakedownId(rec.tenantId, rec.campaignId)).create({ ...rec });
+    await ref.create({ ...rec });
     return true;
   } catch (err) {
     if (isAlreadyExists(err)) return false;

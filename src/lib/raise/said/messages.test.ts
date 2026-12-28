@@ -108,7 +108,7 @@ describe("I sent it keeps every message", () => {
   it("writes nothing for someone with no record, and throws on nothing", async () => {
     const { w } = await world();
     const nobody = deterministicContactId("ten_a", "nobody@example.test");
-    expect(await keepMessage(w.ctx, nobody, { channel: "email", subject: "", body: "Hi", privacyLine: null, draftId: null, docId: null, n: null, touchedBefore: false }, { db, nowIso: NOW.toISOString() })).toBeNull();
+    expect(await keepMessage(w.ctx, nobody, { channel: "email", subject: "", body: "Hi", privacyLine: null, draftId: null, docId: null, n: null, routeIn: false, touchedBefore: false }, { db, nowIso: NOW.toISOString() })).toBeNull();
     expect(db.dump("person_messages")).toHaveLength(0);
     expect(db.raw("contacts", nobody)).toBeUndefined();
   });
@@ -243,7 +243,7 @@ describe("switches, brands and erase", () => {
     await sentRequest(w.ctx, { personId: jo, channel: "email" }, deps(LATER));
     const b = await boardWorld(db, { ctx: { ...w.ctx, tenantId: "ten_b" } });
     expect((await readMessages(b.ctx, jo, { db })).messages).toEqual([]);
-    expect(await keepMessage(b.ctx, jo, { channel: "email", subject: "", body: "", privacyLine: null, draftId: null, docId: null, n: null, touchedBefore: false }, { db, nowIso: NOW.toISOString() })).toBeNull();
+    expect(await keepMessage(b.ctx, jo, { channel: "email", subject: "", body: "", privacyLine: null, draftId: null, docId: null, n: null, routeIn: false, touchedBefore: false }, { db, nowIso: NOW.toISOString() })).toBeNull();
     expect(await eraseMessages(b.ctx, jo, { db })).toBe(0);
     expect((await readMessages(w.ctx, jo, { db })).messages).toHaveLength(2);
     expect(await eraseMessages(w.ctx, jo, { db })).toBe(2);

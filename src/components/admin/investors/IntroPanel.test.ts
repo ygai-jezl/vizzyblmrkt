@@ -35,6 +35,7 @@ const JO: IntroContext = {
   draft: null,
   deckNow: null,
   sent: [],
+  followUps: false,
 };
 const MOVED: IntroContext = { ...JO, firm: "Northlight Partners", company: null, otherCompany: { shown: "Teal Ventures", named: "Teal Ventures" } };
 const MAIN = JO.decks[0]!;
@@ -356,5 +357,119 @@ describe("a draft written before the deck's numbers changed", () => {
       box.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(host.textContent).toContain(INTRO_WORDS.oldNumber("People on the waitlist", "1,100", "1,240", MAIN.title));
+  });
+});
+
+describe("a follow-up", () => {
+  const went = (channel: "email" | "linkedin" | null, privacyLine: string | null = null) => ({ id: `pm_${channel}`, channel, subject: "", body: "Hi Jo, a first note.", privacyLine, drafted: false, edited: null, at: "2026-12-01T10:00:00.000Z", first: true });
+  const WROTE: IntroContext = { ...JO, profile: "https://www.linkedin.com/in/jo-example", keep: true, history: true, complete: true, followUps: true, sent: [went("email")] };
+  const drafted = (more: Partial<IntroContext["draft"] & object> = {}) => ({ ...kept("Hi Jo, I wrote on 1 December about Acme."), followUp: true as const, ...more });
+  const news = () => [...host.querySelectorAll("textarea")].find((t) => t.closest("label")!.textContent === INTRO_WORDS.news);
+  const type = (words: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(news()!, words);
+      news()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const links = () => [...host.querySelectorAll("a, button")].map((a) => a.textContent);
+
+  it("is offered once a message to them is kept, with a box for any news, and the intro is one press away", async () => {
+    await open({ ...WROTE, sent: [] });
+    expect(button(INTRO_WORDS.draft)).toBeTruthy();
+    expect(news()).toBeUndefined();
+    await open(WROTE);
+    expect(button(INTRO_WORDS.draft)).toBeUndefined();
+    await type(" Two shops started a trial. ");
+    await press(INTRO_WORDS.draftFollowUp);
+    expect(sent.at(-1)).toMatchObject({ to: "intro", body: { followUp: true, news: "Two shops started a trial.", channel: "email" } });
+    await press(INTRO_WORDS.newIntro);
+    expect(news()).toBeUndefined();
+    expect(button(INTRO_WORDS.backToFollowUp)).toBeTruthy();
+    await press(INTRO_WORDS.redraft);
+    expect(sent.at(-1)!.body).not.toHaveProperty("followUp");
+    expect(sent.at(-1)!.body).not.toHaveProperty("news");
+  });
+
+  it("starts where the last message to them went", async () => {
+    const asked = async (c: IntroContext) => {
+      await open(c);
+      await press(c.followUps ? INTRO_WORDS.draftFollowUp : INTRO_WORDS.draft);
+      return (sent.at(-1)!.body as { channel: string }).channel;
+    };
+    const later = { ...went("linkedin"), first: false, at: "2026-12-08T10:00:00.000Z" };
+    expect(await asked({ ...WROTE, sent: [later, went("email")] })).toBe("linkedin");
+    expect(await asked({ ...WROTE, sent: [{ ...later, channel: "email" as const }, went("linkedin")] })).toBe("email");
+    // Not one that asked somebody else, not without a profile to open, and never with follow-ups off.
+    expect(await asked({ ...WROTE, sent: [{ ...later, toIntroducer: true as const }, went("email")] })).toBe("email");
+    expect(await asked({ ...WROTE, profile: null, sent: [later] })).toBe("email");
+    expect(await asked({ ...WROTE, followUps: false, sent: [later] })).toBe("email");
+  });
+
+  it("isn't offered when the page says no follow-ups (switch off, passed, money in), or while Route in names someone", async () => {
+    for (const c of [{ ...WROTE, followUps: false }, { ...WROTE, routeIn: "Sam Rivera" }]) {
+      await open(c);
+      expect(button(INTRO_WORDS.draftFollowUp)).toBeUndefined();
+      expect(button(INTRO_WORDS.draft)).toBeTruthy();
+      expect(news()).toBeUndefined();
+    }
+  });
+
+  it("doesn't count a message that asked someone else to introduce you, and says who it went to", async () => {
+    const asked = { ...went("email"), toIntroducer: true as const };
+    await open({ ...WROTE, sent: [asked] });
+    expect(button(INTRO_WORDS.draftFollowUp)).toBeUndefined();
+    expect(button(INTRO_WORDS.draft)).toBeTruthy();
+    expect(host.textContent).toContain(INTRO_WORDS.toIntroducer);
+    // One to them as well: a follow-up, and only the first says who it went to.
+    await open({ ...WROTE, sent: [{ ...went("linkedin"), first: false }, asked] });
+    expect(button(INTRO_WORDS.draftFollowUp)).toBeTruthy();
+    expect(host.textContent!.split(INTRO_WORDS.toIntroducer)).toHaveLength(2);
+    // The list calls the one that went to them their first message, and the other neither.
+    const rows = [...host.querySelectorAll("li summary")].map((x) => x.textContent!);
+    expect(rows.map((t) => [t.startsWith(`${INTRO_WORDS.firstMessage}: `), t.startsWith(`${INTRO_WORDS.followUp}: `)])).toEqual([[true, false], [false, false]]);
+    // One kept before messages said who they went to is told by its words.
+    await open({ ...WROTE, sent: [{ ...went("email"), body: "Hi Dee, could you introduce me to Jo?" }] });
+    expect(button(INTRO_WORDS.draftFollowUp)).toBeUndefined();
+    expect(host.textContent).toContain(INTRO_WORDS.toIntroducer);
+    // Off, the list reads as it did.
+    await open({ ...WROTE, followUps: false, sent: [asked] });
+    expect(host.textContent).not.toContain(INTRO_WORDS.toIntroducer);
+  });
+
+  it("by email is a reply: it copies the words alone, and helps find the last email", async () => {
+    const copied: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: async (t: string) => void copied.push(t) } });
+    await open({ ...WROTE, draft: drafted() });
+    expect(host.textContent).toContain(INTRO_WORDS.sameThread);
+    const find = [...host.querySelectorAll("a")].find((a) => a.textContent === INTRO_WORDS.findEmail)!;
+    expect(find.href).toBe("https://mail.google.com/mail/#search/to%3Ajo%40example.com");
+    expect(links().filter((t) => t === INTRO_WORDS.copy)).toHaveLength(1);
+    await press(INTRO_WORDS.copy);
+    expect(copied).toEqual(["Hi Jo, I wrote on 1 December about Acme."]);
+    // Only written to on LinkedIn so far: a new email, with its subject.
+    await open({ ...WROTE, sent: [went("linkedin")], draft: drafted() });
+    expect(host.textContent).not.toContain(INTRO_WORDS.sameThread);
+    expect(links()).not.toContain(INTRO_WORDS.findEmail);
+    await press(INTRO_WORDS.copy);
+    expect(copied[1]).toBe("Acme\n\nHi Jo, I wrote on 1 December about Acme.");
+  });
+
+  it("on LinkedIn has no 300 limit once something went to them there, and has it before", async () => {
+    const draft = drafted({ channel: "linkedin", subject: "", body: "x".repeat(420) });
+    await open({ ...WROTE, sent: [went("linkedin")], draft });
+    expect(host.textContent).toContain(INTRO_WORDS.linkedinMessage);
+    expect(host.textContent).not.toContain("420 of 300");
+    await open({ ...WROTE, draft });
+    expect(host.textContent).not.toContain(INTRO_WORDS.linkedinMessage);
+    expect(host.textContent).toContain(INTRO_WORDS.tooLong(420));
+    // An intro keeps its limit, whatever went before.
+    await open({ ...WROTE, sent: [went("linkedin")], draft: { ...draft, followUp: undefined } });
+    expect(host.textContent).toContain(INTRO_WORDS.tooLong(420));
+  });
+
+  it("leaves out the privacy line they have already had", async () => {
+    const ticked = async (c: Partial<IntroContext>) => (await open({ ...WROTE, fromPaste: true, ...c }), host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked);
+    expect(await ticked({ sent: [went("email", "I found your details in a list of investors.")] })).toBe(false);
+    expect(await ticked({})).toBe(true);
+    expect(await ticked({ followUps: false, sent: [went("email", "I found your details in a list of investors.")] })).toBe(true);
   });
 });

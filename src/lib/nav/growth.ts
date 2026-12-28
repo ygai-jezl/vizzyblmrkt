@@ -19,6 +19,7 @@
  * anchors keep "launch".
  */
 
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { ideaWord, programmeWord } from "./terms";
 
 export type StageKey = "ready" | "launch" | "grow" | "product" | "retain";
@@ -85,9 +86,16 @@ export interface SetupSignals {
   social: boolean;
   /** GitHub or GitLab is connected, for private repos. */
   git: boolean;
-  /** The brand map's site is a base44.app address; absent while Built with Base44 is off. */
+  /** The brand map's site is an app's own address on this builder's host; absent while that builder is off. */
   siteOnBase44?: boolean;
+  siteOnLovable?: boolean;
 }
+
+/** Which of the facts above says the brand's site is on a builder's own host, one for each builder. */
+export const SITE_ON = {
+  base44: "siteOnBase44",
+  lovable: "siteOnLovable",
+} as const satisfies Record<BuiltWithPlatform, keyof SetupSignals>;
 
 export interface NextStep {
   label: string;

@@ -409,7 +409,7 @@ await yg.users.delete(user.id);                                       // the acc
       </P>
       <H3>Service and marketing email</H3>
       <P>
-        Each email in a journey is <strong>service</strong> (a welcome, help getting started: no consent needed) or{" "}
+        Each email in a journey is <strong>service</strong> (such as a welcome: no consent needed) or{" "}
         <strong>marketing</strong> (it needs a basis your connection accepts: <C>consent</C>, <C>soft_opt_in</C> or{" "}
         <C>corporate_subscriber</C> by default). We check when each email is due. Without consent, a marketing email is
         skipped, not held, so someone who opts in later never gets a stale one.

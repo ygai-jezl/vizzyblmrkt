@@ -258,6 +258,14 @@ describe("a closed week, every block of screen 6", () => {
     expect(image!.plans.find((p) => p.label === "Free")!.cells.some((c) => c.tone === "amber")).toBe(false);
   });
 
+  it("names the three things Vizzy's chat line learns from, beside its label", async () => {
+    vi.stubEnv("WORK_DECISION_LEARNING_ENABLED", "true");
+    const fake = new FakeFirestore();
+    seedWeek(fake, W, copy());
+    const chat = dataOf(await open(fake)).stages.find((s) => s.label === kindLabel("vizzy_chat"));
+    expect(chat).toMatchObject({ note: "Work task suggestions, Log notes and decisions" });
+  });
+
   it("groups the other lines: By counting, Own, Gap, None and Fleet only, each line with its Declared and Stamped", async () => {
     const fake = new FakeFirestore();
     seedWeek(fake, W, copy());
@@ -492,9 +500,12 @@ describe("a closed week, every block of screen 6", () => {
     const gap = d.notLearning.find((g) => g.label.startsWith("Gap"))!;
     expect(gap.open).toBe(true);
     expect(gap.note).toBe("Should learn, not yet: each with its reason and a date to look again.");
-    expect(gap.lines[0]).toMatchObject({ when: "Overdue, 31 Jan 2027", over: true });
-    expect(gap.lines.find((l) => l.label === "Image style suggestion")).toMatchObject({ when: "Overdue, 31 Jan 2027", over: true });
+    expect(gap.lines[0]).toMatchObject({ when: "Overdue, 26 Feb 2027", over: true });
+    expect(gap.lines.at(-1)).toMatchObject({ when: "24 Jun 2027", over: false });
     expect(gap.over).toBe(`${gap.lines.filter((l) => l.over).length} overdue`);
+    // Vizzy's image style suggestion reads the counts, so it stands with the lines that learn by counting.
+    expect(d.counting.lines.map((l) => l.label)).toContain("Image style suggestion");
+    expect(gap.lines.map((l) => l.label)).not.toContain("Image style suggestion");
     const own = d.notLearning.find((g) => g.label.startsWith("Own"))!;
     expect(own.open).toBe(false);
     expect(own.note).toBe("Learn in their own way, such as the brand map's dismissed names. Edit mode, Writing posts, Writing blog articles, Suggesting angles, Vizzy chat, Writing intros, What's new drafts and Pull requests What's new writes about are above.");

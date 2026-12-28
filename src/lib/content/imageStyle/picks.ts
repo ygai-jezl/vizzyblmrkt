@@ -1,8 +1,8 @@
 import { keepPick, pickHash, type PickDeps } from "@/lib/loops/picks/keep";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { StyleChosen } from "@/lib/types/imageAsset";
-import type { ImageStyleChannel, ImageStyleId, ImageStyleInput, ImageStyleSuggestion } from "@/lib/types/imageStyle";
-import { channelKeyFor, type ImageSurface } from "./resolve";
+import type { ImageStyleChannel, ImageStyleId, ImageStyleInput, ImageStyleSuggestion, StoredImageStyle } from "@/lib/types/imageStyle";
+import { brandStyleFor, channelKeyFor, type ImageSurface } from "./resolve";
 
 /** The style an image was made in, and who chose it: styleForImage's answer, or a report cover's own. */
 export interface StyleUsed {
@@ -34,13 +34,28 @@ export async function keepStylePick(
   return keepPick(ctx, "image_style_pick", situation, { offered: chosen.offered, picked: resolved.id, piece: pickHash(...at.piece) }, deps, { onlyReplaces: !at.picked });
 }
 
+/** The channels a suggestion names, each with its style. */
+const channelsOf = (s: ImageStyleSuggestion) => Object.entries(s.channels ?? {}).filter(([, v]) => v) as Array<[ImageStyleChannel, ImageStyleId]>;
+
 /**
- * The styles Vizzy suggested for the brand, and what an admin made of them: saved as suggested,
- * saved with another style in place of one of them, or dismissed (`saved` is null). Never why, or
- * by whom.
+ * The styles Vizzy suggested for the brand, and what an admin made of them: saved as suggested, or
+ * with another style in place of one of them. Never why, or by whom.
  */
-export async function keepStyleSuggestion(ctx: TenantContext, s: ImageStyleSuggestion, saved: Pick<ImageStyleInput, "defaultStyleId" | "channels"> | null, deps: PickDeps = {}): Promise<boolean> {
-  const channels = Object.fromEntries(Object.entries(s.channels ?? {}).filter(([, v]) => v));
-  const asSuggested = saved?.defaultStyleId === s.defaultStyleId && Object.entries(channels).every(([k, v]) => saved.channels[k as ImageStyleChannel] === v);
-  return keepPick(ctx, "image_style_suggestion", "brand", { offered: { default: s.defaultStyleId, channels }, picked: !saved ? "dismissed" : asSuggested ? "taken" : "changed" }, deps);
+export async function keepStyleSuggestion(ctx: TenantContext, s: ImageStyleSuggestion, saved: Pick<ImageStyleInput, "defaultStyleId" | "channels">, deps: PickDeps = {}): Promise<boolean> {
+  const channels = channelsOf(s);
+  const asSuggested = saved.defaultStyleId === s.defaultStyleId && channels.every(([k, v]) => saved.channels[k] === v);
+  return keepPick(ctx, "image_style_suggestion", "brand", { offered: { default: s.defaultStyleId, channels: Object.fromEntries(channels) }, picked: asSuggested ? "taken" : "changed" }, deps);
+}
+
+/**
+ * The styles Vizzy suggested that an admin dismissed. A suggestion always names a default, often the
+ * one the brand has, beside a channel's new style, so a style the brand already uses where it was
+ * named (`style`, what it has now) isn't one they said no to and isn't kept. Nor is anything when no
+ * other is left.
+ */
+export async function keepStyleDismissal(ctx: TenantContext, s: ImageStyleSuggestion, style: StoredImageStyle | null, deps: PickDeps = {}): Promise<boolean> {
+  const isDefault = brandStyleFor(style, "default") === s.defaultStyleId;
+  const channels = channelsOf(s).filter(([k, v]) => brandStyleFor(style, k) !== v);
+  if (isDefault && channels.length === 0) return false;
+  return keepPick(ctx, "image_style_suggestion", "brand", { offered: { default: isDefault ? null : s.defaultStyleId, channels: Object.fromEntries(channels) }, picked: "dismissed" }, deps);
 }

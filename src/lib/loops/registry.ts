@@ -68,6 +68,7 @@ export const RULE_DECISIONS = {
   work_measure_kind: { label: "Suggested kind of win", file: "src/lib/work/measureKind.ts" },
   work_delivery: { label: "Delivery line", file: "src/lib/work/delivery/line.ts" },
   work_ship_path: { label: "How a repo ships", file: "src/lib/work/shipPath/path.ts" },
+  work_rules: { label: "Rules suggested for coding agents", file: "src/lib/work/rules/learn.ts" },
   investor_quiet: { label: "Investor follow-ups", file: "src/lib/raise/pipeline/due.ts" },
   three_alike: { label: "Three funds passed for one reason", file: "src/lib/raise/said/threeAlike.ts" },
   find_order: { label: "Order found investors are shown in", file: "src/lib/raise/find/find.ts" },
@@ -75,6 +76,7 @@ export const RULE_DECISIONS = {
   look_results: { label: "Which deck look does better", file: "src/lib/raise/said/lookResults.ts" },
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
   room_story_fill: { label: "What a data room's story starts from", file: "src/lib/raise/room/story/fill.ts" },
+  send_check: { label: "What to look at before the data room is sent", file: "src/lib/raise/ready/check.ts" },
   room_decline: { label: "Investor questions Ask the room turns down", file: "src/lib/raise/room/chat/declines.ts" },
   room_asked_three: { label: "The same question from three investors", file: "src/lib/raise/room/chat/questions.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
@@ -89,6 +91,7 @@ export const RULE_DECISIONS = {
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   built_page_checks: { label: "What stops a page from your editor going live", file: "src/lib/sites/built/checks.ts" },
+  site_address_name: { label: "Name offered for a brand's own address", file: "src/lib/sites/built/address.ts" },
   page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
   whats_new_presort: { label: "Pull requests What's new leaves out first", file: "src/lib/whatsNew/presort.ts" },
   whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/picks.ts" },
@@ -143,6 +146,7 @@ export const LEARNED_STORES = {
   agent_action: "The record of what an agent suggested keeps each weekly retro card with whether the team added it, dismissed it or let it expire, and the reason a person gave.",
   press_signals: "Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.",
   work_ship_path: "How a repo ships keeps the steps its last 20 delivered tasks took, when, and whether a person or an agent took each, with the path worked out from them.",
+  work_rule: "The rules for coding agents keep what a team kept, changed and dropped, and how often people still say a kept one in their recorded chats.",
 } as const satisfies Record<string, string>;
 
 export type LearnedStore = keyof typeof LEARNED_STORES;
@@ -173,6 +177,11 @@ export interface Loop {
   results?: readonly MeaningKey[];
   /** Kinds that learn one thing share it, such as every image kind learning one look. */
   pool?: string;
+  /**
+   * More scopes this kind learns in, each group behind a switch of its own, checked the same way:
+   * Vizzy's chat learns how to word its Work drafts and, turned on apart, which option to pick.
+   */
+  also?: ReadonlyArray<Pick<Loop, "switch" | "scopes">>;
 }
 
 /** A suggestion that follows what a team keeps picking, counted each time it is shown (src/lib/loops/picks/rule.ts). */
@@ -279,16 +288,31 @@ export const ANGLE_SCOPES = ["content_angle"] as const;
  * Where Vizzy's Work drafts learn (Work task 55): the tasks it suggests and the Log notes it drafts,
  * each a learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the
  * team changed them before adding or saving them. Named as Work's stamps were before they learned,
- * so the weeks folded from here on line up with the stamps already kept. Decisions Vizzy drafts
- * (`work_decision`) are picks, not words.
+ * so the weeks folded from here on line up with the stamps already kept.
  */
 export const WORK_SCOPES = ["work_task", "work_log"] as const;
 export type WorkScope = (typeof WORK_SCOPES)[number];
 
-/** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new, angle and Work learnings. */
-export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES, ...WHATS_NEW_PULL_SCOPES, ...ANGLE_SCOPES, ...WORK_SCOPES];
+/**
+ * Where the decisions Vizzy drafts for Work learn (Work task 54): one scope, a
+ * learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from the decisions
+ * where the team overruled Vizzy's pick. A choice, not words, so it is turned on and paused apart
+ * from WORK_SCOPES. Named as its stamps were before it learned, as those are.
+ */
+export const WORK_DECISION_SCOPES = ["work_decision"] as const;
 
-const IMAGES_BY = "2027-01-31";
+/** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new, angle, Work draft and Work decision learnings. */
+export const LEARNING_SCOPES: readonly string[] = [
+  ...IMAGE_STYLE_SCOPES,
+  ...INTRO_SCOPES,
+  ...ARTICLE_SCOPES,
+  ...WHATS_NEW_SCOPES,
+  ...WHATS_NEW_PULL_SCOPES,
+  ...ANGLE_SCOPES,
+  ...WORK_SCOPES,
+  ...WORK_DECISION_SCOPES,
+];
+
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
 const PAGES_BY = "2027-06-16";
@@ -363,7 +387,7 @@ export const LOOPS = {
   post_feedback: none("This is the learner that turns post results into writing rules, and it is judged by the posts those rules shape."),
   images: none("This is the image style learner from before versions, and where versions are on its calls move to the loops' own learner."),
   loop_learn: none("The learners themselves, judged by the loops they feed."),
-  vizzy_chat: learns("WORK_DRAFT_LEARNING_ENABLED", "edits", WORK_SCOPES),
+  vizzy_chat: learns("WORK_DRAFT_LEARNING_ENABLED", "edits", WORK_SCOPES, { also: [{ switch: "WORK_DECISION_LEARNING_ENABLED", scopes: WORK_DECISION_SCOPES }] }),
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
@@ -372,6 +396,10 @@ export const LOOPS = {
     EDITS_LATER,
   ),
   raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
+  raise_follow_up: gap(
+    "I sent it keeps a follow-up beside the words Vizzy offered, but its changes stay out of the intro rules, as a follow-up is another kind of message, and it has no rules of its own until brands have sent enough of them.",
+    EDITS_LATER,
+  ),
   whats_new: learns("WHATS_NEW_LEARNING_ENABLED", "edits", WHATS_NEW_SCOPES),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   paste_fields: none("It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added."),
@@ -413,9 +441,9 @@ export const LOOPS = {
   "canvas.journey_style": none("A journey's own email look is a single choice a person saves on that journey, so nothing repeats that could be learned."),
   "canvas.person_plan": none("Each plan is about one named person and staff approve it, so learning from it would carry that person's details into plans for others."),
   "canvas.brand_map": own("brand_map", "A change a person dismissed is kept on the brand map and Vizzy does not file it again, though a buying situation a person asks Vizzy for in chat comes back as a suggestion."),
-  "canvas.image_style": gap(
-    "With picks kept, the styles Vizzy suggested are kept beside whether your team saved, changed or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.",
-    IMAGES_BY,
+  "canvas.image_style": counted(
+    "IMAGE_PICKS_LEARNING_ENABLED",
+    "Before Vizzy suggests a style it reads the one your team keeps picking for each channel and the ones an admin dismissed, and it doesn't suggest a dismissed one again unless someone asks for it.",
   ),
   "canvas.person_fields": none("Each suggestion is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
   "canvas.new_person": none("Vizzy copies details from the chat into the New person form, and a person checks the facts and records consent, so no taste is involved."),
@@ -488,7 +516,7 @@ export const LOOPS = {
   spintax_variant: gap("A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.", POSTS_BY),
   auto_plug: none("The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set."),
   next_action_order: gap("When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.", "2027-02-26"),
-  built_with: none("Whether an app is built on Base44 is a fact a person chooses on Connect a product, or that its address or Base44 itself says."),
+  built_with: none("Which app builder made an app is a fact a person chooses on Connect a product or in the product's settings, or that its address or the builder itself says."),
   sidebar_fit: none("A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept."),
   work_check_due: none(
     "A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due, and with the delivery line on a measure looks from the later of Done and On for users.",
@@ -501,6 +529,7 @@ export const LOOPS = {
     "Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.",
   ),
   work_ship_path: own("work_ship_path", "Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next."),
+  work_rules: own("work_rule", "Where turned on, a rule people repeat to their coding agents in 2 or more recorded chats is suggested once a week, only the ones an admin or owner keeps reach an agent, and one they drop is never suggested again."),
   work_measure_kind: counted(
     "WORK_KIND_LEARNING_ENABLED",
     "The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.",
@@ -532,6 +561,10 @@ export const LOOPS = {
     "A story starts from the deck's own headlines and its traction or sales numbers, picked the same way for every brand, and what an admin then changes in the words, or which numbers they untick, never changes how the next one starts.",
     LATER,
   ),
+  send_check: gap(
+    "The deck's Needs come first, then the slides it is missing, then its other checks, in one order for every brand; which of them a team fixes before it sends, and whether that leads to meetings, is not counted yet.",
+    LATER,
+  ),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),
   paste_columns: none("Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row."),
   list_templates: none("A new list starts from the same stages and fields for every brand, and the team changes them in List settings, so it is a starting point rather than a choice YouGrow keeps making."),
@@ -555,6 +588,9 @@ export const LOOPS = {
   ),
   built_page_checks: none(
     "What stops a page from your editor going live follows fixed rules about your waitlist, your privacy link, forms of its own and files that are missing or from other sites, which keep visitors safe and the page working, so it must never bend to sign-ups.",
+  ),
+  site_address_name: none(
+    "The name offered for your pages' address is your brand's own name in plain letters, which you can change before you take it, and most brands pick one once, so there is nothing to learn from.",
   ),
   page_draft_floor: none(
     "Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.",

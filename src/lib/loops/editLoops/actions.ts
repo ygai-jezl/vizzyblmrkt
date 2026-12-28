@@ -1,7 +1,7 @@
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import type { EventActor } from "@/lib/ontology/events";
 import { transitionAgentAction } from "@/lib/tenant";
-import { loopDayId, readBrandPointers, readBrandPointersTx, readLoopDays, runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
+import { loopDayId, readBrandPointers, readBrandPointersTx, readLoopDays, runLoopsTransaction, setLearningPaused, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersionTx, getPatternVersion, listPatternVersions, readPatternVersionTx, removeWordsTx } from "@/lib/tenant/patternVersions";
 import type { FirestoreLike, TenantContext, TransactionLike } from "@/lib/tenant/types";
 import { isAgentActionId, type AgentAction } from "@/lib/types/agentAction";
@@ -74,9 +74,13 @@ async function inTransaction(ctx: TenantContext, deps: EditActionDeps, fn: (txn:
   try {
     return await runLoopsTransaction(ctx, fn, deps.db);
   } catch (err) {
-    console.warn("[loops] a person's change to learned rules failed", err instanceof Error ? err.message.slice(0, 200) : "error");
-    return fail("write_failed");
+    return writeFailed(err);
   }
+}
+
+function writeFailed(err: unknown): EditActionResult {
+  console.warn("[loops] a person's change to learned rules failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+  return fail("write_failed");
 }
 
 const inLoop = (loop: EditLoop, scope: unknown): scope is string => typeof scope === "string" && loop.scopes.includes(scope);
@@ -235,20 +239,12 @@ export async function forgetEditRules(ctx: TenantContext, loop: EditLoop, scope:
 /** Pause or resume a loop's learning in all its scopes: the rules in use stay in use, and nothing new is learned until Resume. */
 export async function setEditLearningPaused(ctx: TenantContext, loop: EditLoop, paused: boolean, deps: EditActionDeps = {}): Promise<EditActionResult> {
   if (!loop.isOn()) return fail("switch");
-  const at = (deps.now ?? new Date()).toISOString();
-  const key = loop.loop;
-  return inTransaction(ctx, deps, async (txn) => {
-    const pointers = await readBrandPointersTx(txn, ctx, deps.db);
-    const next: BrandPointers = { ...pointers };
-    if (paused) next.pause = { ...(pointers.pause ?? {}), [key]: pointers.pause?.[key] ?? { at } };
-    else if (pointers.pause) {
-      const rest = { ...pointers.pause };
-      delete rest[key];
-      next.pause = rest;
-    }
-    writeBrandPointersTx(txn, ctx, next, deps.db);
+  try {
+    await setLearningPaused(ctx, loop.loop, paused, { db: deps.db, now: deps.now ?? new Date() });
     return { ok: true };
-  });
+  } catch (err) {
+    return writeFailed(err);
+  }
 }
 
 /** The card a Keep or Go back answers, or the scope's worse read on the card's own notice. */

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { clearTenantImageStyleSuggestion } from "@/lib/tenant/control";
 import { getTenantById } from "@/lib/tenant";
 import { imageStyleAdmin } from "@/lib/content/imageStyle/admin";
-import { keepStyleSuggestion } from "@/lib/content/imageStyle/picks";
+import { keepStyleDismissal } from "@/lib/content/imageStyle/picks";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { closeStyle, memberOf } from "@/lib/agentRecord/record";
 import { forgetReviewCount } from "@/lib/review/summary";
@@ -22,12 +22,13 @@ export async function DELETE(req: Request) {
   if (!g.ok) return g.response;
   const parsed = DismissSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-  // The styles Vizzy suggested, read before they are cleared (PICKS_KEPT_ENABLED).
-  const suggested = isPicksKeptEnabled() ? ((await getTenantById(g.ctx.tenantId).catch(() => null))?.imageStyleSuggestion ?? null) : null;
+  // The styles Vizzy suggested and the ones the brand has, read before the first are cleared (PICKS_KEPT_ENABLED).
+  const tenant = isPicksKeptEnabled() ? await getTenantById(g.ctx.tenantId).catch(() => null) : null;
+  const suggested = tenant?.imageStyleSuggestion;
   const cleared = await clearTenantImageStyleSuggestion(g.ctx.tenantId, parsed.data.suggestedAt);
   // Dismissed by this admin (agent record); a newer suggestion already closed it as superseded.
   await closeStyle(g.ctx, "image_style.suggest", parsed.data.suggestedAt, { to: "declined", reason: "dismissed", by: memberOf(g.ctx) });
-  if (cleared && suggested?.suggestedAt === parsed.data.suggestedAt) await keepStyleSuggestion(g.ctx, suggested, null);
+  if (cleared && suggested?.suggestedAt === parsed.data.suggestedAt) await keepStyleDismissal(g.ctx, suggested, tenant?.imageStyle ?? null);
   forgetReviewCount(g.ctx.tenantId);
   return NextResponse.json({ ok: true, cleared });
 }

@@ -528,7 +528,7 @@ describe("what investors are told is ready", () => {
 
   /** Check the cap table again while its connection can't be used, an hour later. */
   const checkAgainWhile = async (patch: Record<string, unknown>) => {
-    await patchConnection(patch);
+    if (Object.keys(patch).length) await patchConnection(patch);
     clock = new Date(clock.getTime() + HOUR);
     return item(await ok(roomAdminChange(ACME, { op: "check", id: "s_cap_table" }, deps())), "s_cap_table");
   };

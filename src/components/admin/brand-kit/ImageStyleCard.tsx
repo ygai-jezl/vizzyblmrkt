@@ -11,7 +11,7 @@ import {
   type StoredImageStyle,
 } from "@/lib/types/imageStyle";
 import { IMAGE_STYLES, imageStyleById, isStyleAvailable } from "@/lib/content/imageStyle/catalogue";
-import { channelInWords, STYLE_OFFER_WORDS as OFFER } from "@/lib/content/imageStyle/offerWords";
+import { channelInWords, channelsSuggested, STYLE_OFFER_WORDS as OFFER } from "@/lib/content/imageStyle/offerWords";
 import type { StyleOffer } from "@/lib/content/imageStyle/offers";
 import { isPreviewable } from "@/lib/content/imageStyle/preview";
 import { ImageStyleSwatch } from "./ImageStyleSwatch";
@@ -280,7 +280,7 @@ export function ImageStyleCard({
       {pending ? (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
           <span className="min-w-0 flex-1">
-            <b>Vizzy suggests {imageStyleById(pending.defaultStyleId)?.label ?? "a style"}.</b> {pending.reason}
+            <b>Vizzy suggests {channelsSuggested(pending, saved, ideas) ?? imageStyleById(pending.defaultStyleId)?.label ?? "a style"}.</b> {pending.reason}
           </span>
           {canEdit ? (
             <span className="flex gap-2">

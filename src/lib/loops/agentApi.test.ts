@@ -33,6 +33,13 @@ import { LOOP_RULES, LOOPS } from "./registry";
 import { IMAGE_POOL, ROW_KINDS } from "./stages";
 import { RECORD_OFF_WHY, UNANSWERED } from "./unanswered";
 
+// What an edit loop learned, which can fail to read while the counts do.
+const learned = vi.hoisted(() => ({ down: false }));
+vi.mock("./editLoops/view", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./editLoops/view")>();
+  return { ...real, editLearnedView: (...a: Parameters<typeof real.editLearnedView>) => (learned.down ? Promise.reject(new Error("down")) : real.editLearnedView(...a)) };
+});
+
 /**
  * get_learning (learning loops step 5, 4.10): Hearth Bakery's own learning by kind, read from its
  * `lb:`, `lt:`, `lw:` and `lv:` documents on a fake Firestore through the real tenant layer.
@@ -400,6 +407,18 @@ describe("edit loops", () => {
     expect(entry(without, "vizzy_chat")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
   });
 
+  it("gives what Work drafts taught and what decisions taught apart, each only with its own switch on", async () => {
+    for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DECISION_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    expect(await ask({ kinds: ["vizzy_chat"] })).not.toHaveProperty("workRules");
+    vi.stubEnv("WORK_DRAFT_LEARNING_ENABLED", "true");
+    const both = (await ask({ kinds: ["vizzy_chat"] })) as Body & Record<string, { note: string; channels: Array<{ name: string }> }>;
+    expect(both.workRules!.channels.map((c) => c.name)).toEqual(["Tasks", "Log notes"]);
+    expect(both.workDecisionRules!.channels.map((c) => c.name)).toEqual(["Decisions"]);
+    expect(both.workDecisionRules!.note).not.toBe(both.workRules!.note);
+    vi.stubEnv("WORK_DECISION_LEARNING_ENABLED", "");
+    expect(await ask({ kinds: ["vizzy_chat"] })).not.toHaveProperty("workDecisionRules");
+  });
+
   it("gives the What's new rules in words with What's new learning on, and says so when any switch it needs is off", async () => {
     const off = await ask({ kinds: ["whats_new"] });
     expect(off).not.toHaveProperty("whatsNewRules");
@@ -417,6 +436,7 @@ describe("edit loops", () => {
   it.each([
     { kind: "whats_new_pulls", field: "whatsNewTickRules", name: "Pull requests", needs: "PICKS_KEPT_ENABLED", switches: ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED"] },
     { kind: "content_angle", field: "angleRules", name: "Angles", needs: "AI_DRAFTS_KEPT_ENABLED", switches: ["CREATE_SUGGEST_ANGLE_ENABLED", "LOOPS_ENABLED", "AI_DRAFTS_KEPT_ENABLED", "PICKS_KEPT_ENABLED", "ANGLE_LEARNING_ENABLED"] },
+    { kind: "vizzy_chat", field: "workDecisionRules", name: "Decisions", needs: "WORK_VIZZY_ENABLED", switches: ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DECISION_LEARNING_ENABLED"] },
   ])("gives $field in words with its learning on, and says so when a switch it needs is off", async ({ kind, field, name, needs, switches }) => {
     const LEARNS = "Learns for this brand from what your team does with it, and checks each change.";
     const OFF = "Can learn for this brand from what your team does with it, but that learning is switched off in this copy.";
@@ -427,6 +447,11 @@ describe("edit loops", () => {
     const on = (await ask({ kinds: [kind] })) as Body & Record<string, unknown>;
     expect(entry(on, kind)?.how).toBe(LEARNS);
     expect(on[field]).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name, state: "not_yet" }] });
+    // Rules that can't be read just now are null, and the rest of the answer stands.
+    learned.down = true;
+    const unread = (await ask({ kinds: [kind] }).finally(() => (learned.down = false))) as Body & Record<string, unknown>;
+    expect(unread[field]).toBeNull();
+    expect(entry(unread, kind)?.how).toBe(LEARNS);
     vi.stubEnv(needs, "false");
     const without = await ask({ kinds: [kind] });
     expect(without).not.toHaveProperty(field);

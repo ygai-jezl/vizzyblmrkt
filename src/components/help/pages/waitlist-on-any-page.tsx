@@ -1,11 +1,11 @@
 import { Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
-import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { EDITOR_DOOR_WORDS, MORE_EDITORS_WORDS, PAGE_ADDRESS_WORDS, PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
 
@@ -30,7 +30,7 @@ const STYLE = `yg-waitlist {
  * (src/lib/help/pages.ts). Every message a page can be refused with is quoted from
  * src/lib/sites/words.ts, as the form shows it.
  */
-export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   // The brand's look gives the parts their button colours (SITES_LOOKS_ENABLED); read on the server only.
@@ -39,10 +39,10 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
   const editor = isSitesEditorDoorEnabled();
   // Build in your editor in its place (SITES_MORE_EDITORS_ENABLED); read on the server only.
   const moreEditors = isSitesMoreEditorsEnabled();
-  // Grow your Base44 app (BASE44_CONNECT_ENABLED); read on the server only.
-  const base44 = isBase44ConnectEnabled();
-  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
-  const tagAddresses = isSitesTagVerifyEnabled();
+  // Grow your Base44 app and Grow your Lovable app, each while its builder is on.
+  const { base44, lovable } = builders.on ?? {};
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
+  const { tagAddresses } = builders;
   return (
     <article>
       <H1>Put your waitlist on any page</H1>
@@ -130,6 +130,12 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
           <Open href="/help/grow-your-base44-app#waitlist">Grow your Base44 app</Open>.
         </P>
       ) : null}
+      {lovable ? (
+        <P>
+          Built your app with Lovable? Its AI puts the snippet in for you, in newer apps and older ones: the steps are in{" "}
+          <Open href="/help/grow-your-lovable-app#waitlist">Grow your Lovable app</Open>.
+        </P>
+      ) : null}
 
       <H2 id="domain">Verify your domain</H2>
       <P>
@@ -143,8 +149,9 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
         <>
           <H2 id="address">Pages on an address you can&apos;t add DNS records to</H2>
           <P>
-            Some builders put your pages on their own address, such as yourapp.base44.app, where you can&apos;t add DNS records. You
-            prove that address with a tag on its home page instead. An admin does this once for the brand, and every {w.one} can use it.
+            Some builders put your pages on their own address, such as yourapp.base44.app{lovable ? " or yourapp.lovable.app" : ""},
+            where you can&apos;t add DNS records. You prove that address with a tag on its home page instead. An admin does this once
+            for the brand, and every {w.one} can use it.
           </P>
           <P>{PAGE_ADDRESS_WORDS.beta}</P>
           <Steps>

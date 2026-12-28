@@ -78,6 +78,18 @@ export function isRaiseMessageHistoryEnabled(): boolean {
 }
 
 /**
+ * Follow-ups drafted for you (RAISE_FOLLOWUP_DRAFTS_ENABLED; needs RAISE_MESSAGE_HISTORY_ENABLED):
+ * once a message to someone is kept, the Intro panel drafts a follow-up instead of another first
+ * intro, from what went before, what changed on the deck since and any news the admin types
+ * (src/lib/raise/said/followUp.ts), and a quiet reminder in Review opens on that panel. The admin
+ * presses for each one, and YouGrow never sends it. Off, the panel drafts first intros only, the
+ * route answers 404 for a follow-up, and one already kept stays on the panel as it is.
+ */
+export function isFollowUpDraftsEnabled(): boolean {
+  return isRaiseMessageHistoryEnabled() && process.env.RAISE_FOLLOWUP_DRAFTS_ENABLED === "true";
+}
+
+/**
  * Intro learning (RAISE_INTRO_LEARNING_ENABLED, Work task 32 piece 2; needs
  * RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED): rules learned per channel from how the team
  * changed Vizzy's intro drafts before I sent it (src/lib/loops/learners/edits.ts), kept as versions

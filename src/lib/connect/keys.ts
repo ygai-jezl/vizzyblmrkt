@@ -103,7 +103,7 @@ export interface CreateConnectionInput {
   environment?: "staging" | "production" | null;
   catalog?: Partial<ConnectionCatalog>;
   sandboxUsers?: SandboxUser[];
-  /** The app builder it is built with, when known (BASE44_CONNECT_ENABLED). */
+  /** The app builder it is built with, when known (src/lib/connect/builders). */
   builtWith?: BuiltWith | null;
   createdBy?: string | null;
 }

@@ -6,7 +6,7 @@ import { BUILT_PAGE_LIMITS } from "@/lib/types/builtPage";
 import type { Tenant } from "@/lib/types/tenant";
 import { actingKeyNow } from "@/lib/work/keys/auth";
 import { keyAccessOf, type WorkKeyHttpDeps } from "@/lib/work/keys/http";
-import { signInEnding, type WorkKey } from "@/lib/work/keys/types";
+import { isSignInConnection, signInEnding, type WorkKey } from "@/lib/work/keys/types";
 import { isSitesHostingEnabled } from "../flags";
 import { tenantMayHost } from "./access";
 import { cannotSave, checkPage, draftAnswer, getBuiltPage, passStillWorks, saveDraft, type BuiltDeps } from "./drafts";
@@ -126,7 +126,7 @@ async function take(req: Request, deps: UploadDeps, line: Record<string, unknown
     Object.assign(line, { files: page.files.size, bytes: page.bytes });
     const own = { ...deps, db: dbOf(ctx, deps) };
     const checked = await (deps.check ?? checkPage)(ctx, brand, campaignId, page.files, lookOriginFrom(req.headers), own);
-    const draft = await saveDraft(ctx, campaignId, { hash, page, checked, by: ctx.userId ?? null, app: key.app }, own);
+    const draft = await saveDraft(ctx, campaignId, { hash, page, checked, by: ctx.userId ?? null, app: key.app, ...(isSignInConnection(key) ? { appName: key.name } : {}) }, own);
     if (draft === "pass_over") return { said: say(401, "pass_over", W.passOver) };
     if (draft === "idea_missing") return { said: say(404, "idea_missing", W.ideaMissing) };
     return {

@@ -1,5 +1,8 @@
+import { listOf } from "@/lib/loops/learnedWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
-import type { ImageStyleChannel } from "@/lib/types/imageStyle";
+import { IMAGE_STYLE_CHANNELS, type ImageStyleChannel, type ImageStyleId, type StoredImageStyle } from "@/lib/types/imageStyle";
+import { imageStyleById } from "./catalogue";
+import { brandStyleFor } from "./resolve";
 
 /**
  * The words Image style uses to offer a style the team keeps picking for a channel
@@ -18,6 +21,21 @@ const CHANNEL_IN_WORDS: Record<ImageStyleChannel, string> = {
   launchEmail: "launch email heroes",
 };
 export const channelInWords = (channel: ImageStyleChannel, ideas: boolean): string => (ideas && channel === "launchEmail" ? "waitlist email heroes" : CHANNEL_IN_WORDS[channel]);
+
+/**
+ * What Vizzy suggests for channels alone, or null when it suggests a new default. A suggestion always
+ * names a default, so where that is the style the brand has, saying "Vizzy suggests Line art" would
+ * hide what it would change: "Soft 3D for LinkedIn and X, Natural photo for newsletter images".
+ */
+export function channelsSuggested(s: { defaultStyleId: ImageStyleId; channels?: Partial<Record<ImageStyleChannel, ImageStyleId>> }, brand: StoredImageStyle | null | undefined, ideas: boolean): string | null {
+  if (brandStyleFor(brand, "default") !== s.defaultStyleId) return null;
+  const by = new Map<ImageStyleId, string[]>();
+  for (const channel of IMAGE_STYLE_CHANNELS) {
+    const id = s.channels?.[channel];
+    if (id && brandStyleFor(brand, channel) !== id) by.set(id, [...(by.get(id) ?? []), channelInWords(channel, ideas)]);
+  }
+  return [...by].map(([id, channels]) => `${imageStyleById(id)?.label ?? id} for ${listOf(channels)}`).join(", ") || null;
+}
 
 export const STYLE_OFFER_WORDS = {
   title: (style: string, channel: string) => `Use ${style} for ${channel}?`,

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
+import { statLine } from "@/components/admin/chat/cardData";
 import { authorImageStyleSuggestion } from "./imageStyle";
 import { agentImageStyle } from "@/lib/content/imageStyle/agentApi";
 
@@ -46,6 +47,20 @@ describe("image_style canvas kind", () => {
     const stored = db.raw("tenants", "ten_A") as Record<string, unknown>;
     expect(stored.imageStyleSuggestion).toMatchObject({ defaultStyleId: "product_noir", channels: { instagram: "soft_3d" }, suggestedBy: "usr_admin" });
     expect(stored.imageStyle).toEqual(SAVED);
+  });
+
+  it("names the channels that would change when the brand's default stays, on the card and in the reply", async () => {
+    for (const sw of ["NEXT_PUBLIC_NAV_V2_ENABLED", "NEXT_PUBLIC_NAV_V2_PHASE2_ENABLED", "NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED", "NEXT_PUBLIC_NAV_IDEAS_ENABLED", "LAUNCH_IDEAS_ENABLED"]) vi.stubEnv(sw, "true");
+    const r = await suggest(world(), { defaultStyleId: "headline_card", channels: { instagram: "soft_3d", launchEmail: "soft_3d", linkedin: "natural_photo" }, reason: "Your team keeps picking it there." });
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.summary).toBe(
+      "Suggested Soft 3D for Instagram and waitlist email heroes. Headline card stays the brand's image style. It's only a suggestion: nothing changes until an admin reviews and saves it in Brand › Image style.",
+    );
+    expect(statLine(r.card.subtitle, r.card.stats)).toBe("Soft 3D for Instagram and waitlist email heroes");
+    // A new default reads as before.
+    const next = await suggest(world(), { defaultStyleId: "line_art", channels: { instagram: "soft_3d" }, reason: "Quieter." });
+    if (!next.ok) throw new Error("expected ok");
+    expect(statLine(next.card.subtitle, next.card.stats)).toBe("Line art default · 1 channel");
   });
 
   it("only admins, only a known style, only with a reason", async () => {

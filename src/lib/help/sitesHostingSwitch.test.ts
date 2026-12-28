@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { drawerBodyProps } from "@/components/help/HowToDrawer";
 import BuildInAntigravityHelp from "@/components/help/pages/build-in-antigravity";
 import BuildInYourEditorHelp from "@/components/help/pages/build-in-your-editor";
+import PublishABuiltPageHelp from "@/components/help/pages/publish-a-built-page";
 import { HOSTING_TOOL_LINES, SAVE_PAGE_MESSAGES } from "@/components/help/SavePageHelp";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { helpPage, isHelpPageShown } from "@/lib/help/pages";
 import { BUILT_CARD_WORDS, LIMITS_LINE } from "@/lib/sites/built/words";
 import { HOSTING_TOOLS } from "@/lib/sites/mcp/hosting";
 
@@ -43,5 +45,27 @@ describe("the hosting help switch", { timeout: 30_000 }, () => {
     const section = on.slice(on.indexOf('id="save"'), on.indexOf('id="live"')).replace(/<[^>]+>/g, " ");
     expect(dashesIn(section)).toEqual([]);
     expect(aiTellsIn(section)).toEqual([]);
+  });
+
+  it("lists Publish a page you built only once there is an address to publish at, and points there then", () => {
+    const page = helpPage("publish-a-built-page")!;
+    const link = 'href="/help/publish-a-built-page"';
+    for (const k of ["SITES_HOSTING_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_COMPONENTS_ENABLED", "SITES_PAGE_KEYS_ENABLED", "SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(k, "true");
+    vi.stubEnv("SITES_PAGES_HOST", "");
+    expect(isHelpPageShown(page)).toBe(false);
+    expect(html(BuildInYourEditorHelp, { sitesHosting: true })).not.toContain(link);
+    vi.stubEnv("SITES_PAGES_HOST", "pages.example.com");
+    expect(isHelpPageShown(page)).toBe(true);
+    expect(html(BuildInYourEditorHelp, { sitesHosting: true })).toContain(link);
+    vi.stubEnv("SITES_HOSTING_ENABLED", "false");
+    expect(isHelpPageShown(page)).toBe(false);
+  });
+
+  it("names the card's own buttons on Publish a page you built", () => {
+    const out = html(PublishABuiltPageHelp, { ideaWords: true });
+    for (const words of [BUILT_CARD_WORDS.title, BUILT_CARD_WORDS.address, BUILT_CARD_WORDS.addressSave, BUILT_CARD_WORDS.preview, BUILT_CARD_WORDS.previewClose, BUILT_CARD_WORDS.publish, BUILT_CARD_WORDS.restore, BUILT_CARD_WORDS.offline, BUILT_CARD_WORDS.tryAgain]) expect(out, words).toContain(`<strong>${esc(words)}</strong>`);
+    const text = out.replace(/<[^>]+>/g, " ");
+    expect(aiTellsIn(text)).toEqual([]);
+    expect(text).not.toMatch(/[{}]/);
   });
 });

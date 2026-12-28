@@ -175,7 +175,7 @@ describe("loadGrowthSignals for Built with Base44", () => {
     const db = new FakeFirestore();
     seed(db);
     const s0 = await loadGrowthSignals(ctx, { lifecycle: true, setup }, db);
-    expect(s0.base44).toEqual({ productId: null, sent: false });
+    expect(s0.base44).toEqual({ productId: null, sent: false, connectedAt: null });
     expect(s0.setup?.siteOnBase44).toBe(false);
 
     const builtWith = { platform: "base44", appId: null, by: "chosen", at: "2026-12-15T09:00:00Z" };
@@ -183,8 +183,50 @@ describe("loadGrowthSignals for Built with Base44", () => {
     db.seed("product_connections", "pc_b44_other", { tenantId: "ten_B", kind: "custom", status: "active", createdAt: "2026-12-16T09:00:00Z", catalog: { onboardingSteps: [] }, health: { lastEventAt: "2026-12-16T10:00:00Z" }, builtWith });
     db.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", rev: 1, identity: { site: "https://fernhill.base44.app" } });
     const s = await loadGrowthSignals(ctx, { lifecycle: true, setup }, db);
-    expect(s.base44).toEqual({ productId: "pc_b44", sent: false });
+    expect(s.base44).toEqual({ productId: "pc_b44", sent: false, connectedAt: "2026-12-15T09:00:00Z" });
     expect(s.setup?.siteOnBase44).toBe(true);
-    expect((await loadGrowthSignals(other, { lifecycle: true }, db)).base44).toEqual({ productId: "pc_b44_other", sent: true });
+    expect((await loadGrowthSignals(other, { lifecycle: true }, db)).base44).toEqual({ productId: "pc_b44_other", sent: true, connectedAt: "2026-12-16T09:00:00Z" });
   });
+});
+
+describe("loadGrowthSignals for Built with Lovable (Work task 85)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const setup = { emailStyle: false, brandMap: true };
+  const builtWith = { platform: "lovable", appId: null, by: "chosen", at: "2026-12-28T09:00:00Z" };
+  const withProduct = () => {
+    const db = new FakeFirestore();
+    seed(db);
+    db.seed("product_connections", "pc_lov", { tenantId: "ten_A", kind: "custom", status: "active", createdAt: "2026-12-28T09:00:00Z", catalog: { onboardingSteps: [] }, health: {}, builtWith });
+    db.seed("product_connections", "pc_lov_other", { tenantId: "ten_B", kind: "custom", status: "active", createdAt: "2026-12-29T09:00:00Z", catalog: { onboardingSteps: [] }, health: { lastEventAt: "2026-12-29T10:00:00Z" }, builtWith });
+    return db;
+  };
+
+  it("names the product and the site by Lovable's own switch, never by Base44's", async () => {
+    vi.stubEnv("API_V2_ENABLED", "true");
+    vi.stubEnv("BASE44_CONNECT_ENABLED", "true");
+    const db = withProduct();
+    db.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", rev: 1, identity: { site: "https://fernhill.lovable.app" } });
+    const off = await loadGrowthSignals(ctx, { lifecycle: true, setup }, db);
+    expect(off).not.toHaveProperty("lovable");
+    expect(off.setup).not.toHaveProperty("siteOnLovable");
+    expect(off.setup?.siteOnBase44).toBe(false);
+
+    vi.stubEnv("LOVABLE_CONNECT_ENABLED", "true");
+    const on = await loadGrowthSignals(ctx, { lifecycle: true, setup }, db);
+    expect(on.lovable).toEqual({ productId: "pc_lov", sent: false, connectedAt: "2026-12-28T09:00:00Z" });
+    expect(on.base44).toEqual({ productId: null, sent: false, connectedAt: null });
+    expect([on.setup?.siteOnLovable, on.setup?.siteOnBase44]).toEqual([true, false]);
+    expect((await loadGrowthSignals(other, { lifecycle: true }, db)).lovable).toEqual({ productId: "pc_lov_other", sent: true, connectedAt: "2026-12-29T09:00:00Z" });
+  });
+
+  it.each(["https://lovable.app", "https://a.fernhill.lovable.app", "https://notlovable.app", "https://fernhill.lovable.app.example.test", "https://fernhill.lovableproject.com", "https://fernhill.example.com"])(
+    "is not an app's own address: %s",
+    async (site) => {
+      vi.stubEnv("API_V2_ENABLED", "true");
+      vi.stubEnv("LOVABLE_CONNECT_ENABLED", "true");
+      const db = new FakeFirestore();
+      db.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", rev: 1, identity: { site } });
+      expect((await loadGrowthSignals(ctx, { lifecycle: true, setup }, db)).setup?.siteOnLovable).toBe(false);
+    },
+  );
 });

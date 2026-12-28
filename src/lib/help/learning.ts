@@ -6,7 +6,7 @@ import { isLinesTurnedDownOn } from "@/lib/lifecycle/flags";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
-import { isWorkDraftLearningOn, isWorkKindLearningOn } from "@/lib/work/flags";
+import { isWorkDecisionLearningOn, isWorkDraftLearningOn, isWorkKindLearningOn } from "@/lib/work/flags";
 import type { LearningHelpProps } from "./pages";
 
 /**
@@ -20,6 +20,7 @@ export function learningHelpProps(): Required<LearningHelpProps> {
     articleLearning: isArticleLearningOn(),
     whatsNewLearning: isWhatsNewLearningOn(),
     workLearning: isWorkDraftLearningOn(),
+    decisionLearning: isWorkDecisionLearningOn(),
     angleLearning: isAngleLearningOn(),
     whatsNewPicksLearning: isWhatsNewPicksLearningOn(),
     kindLearning: isWorkKindLearningOn(),

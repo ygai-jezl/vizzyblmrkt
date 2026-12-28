@@ -82,6 +82,8 @@ export interface SentMessageInput {
   draftId: string | null;
   docId: string | null;
   n: number | null;
+  /** Route in names someone now, so words with no draft of their own went to them, as the panel's would. */
+  routeIn: boolean;
   /** Their record showed a touch before this send (Last touch, Deck sent, or a stage past the first), read before I sent it wrote. */
   touchedBefore: boolean;
 }
@@ -114,6 +116,8 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
         out.since = (c.raiseMessages ?? start)!.since;
         out.first = !!start?.complete;
         const made = keptMade(paired?.made);
+        // A draft says who it was written to; one kept before it did went to the investor when it has the privacy line only they get.
+        const toIntroducer = paired && (paired.warm !== undefined || paired.privacyLine) ? !!paired.warm : w.routeIn;
         return {
           message: {
             direction: "out",
@@ -126,6 +130,8 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
             edited: words ? wasEdited(offered, { subject: w.channel === "email" ? subject : (offered?.subject ?? ""), body: w.body }) : null,
             docId: w.docId,
             n: w.n,
+            toIntroducer,
+            ...(paired?.followUp ? { followUp: true as const } : {}),
             ...(made ? { made } : {}),
             source: "i_sent_it",
             at: deps.nowIso,

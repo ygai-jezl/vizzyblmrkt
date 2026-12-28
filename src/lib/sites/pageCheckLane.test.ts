@@ -171,12 +171,12 @@ describe("runTagRechecks", () => {
 });
 
 describe("runPageLane", () => {
-  it("reads the brands once for both checks", async () => {
+  it("reads the brands once for every part", async () => {
     vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
     vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
     const listTenants = vi.fn(async () => [tenant()]);
     const out = await runPageLane({ deadlineMs: NOW + 60_000 }, { db: new FakeFirestore() as unknown as FirestoreLike, listTenants, clock: () => NOW, read: async () => null, readHome: async () => null });
-    expect(out).toEqual({ brands: 0, checked: 0, changed: 0, dropped: 0, tags: { brands: 0, checked: 0, dropped: 0 } });
+    expect(out).toEqual({ brands: 0, checked: 0, changed: 0, dropped: 0, tags: { brands: 0, checked: 0, dropped: 0 }, addresses: { brands: 0, rebuilt: 0, finished: 0, cleared: 0, failed: 0 } });
     expect(listTenants).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { introducerName } from "@/lib/audience/agentFields";
 import { identityScrubber, isEverydayName } from "@/lib/audience/identityScrubber";
-import { emptyNameSet, fieldNames, firmPhrases, firmWords, holdsNamed, holdsNameRun, joinNameSets, markNamed, namedWords, type NameSet } from "./introNames";
+import { emptyNameSet, fieldNames, firmPhrases, firmWords, holdsNamed, holdsNameRun, joinNameSets, markNamed, namedWords, personNames, type NameSet } from "./introNames";
 import { introNamesFrom, namedIn, namesSomeone, scrubIntroText, type IntroNames } from "./introPairs";
 
 /**
@@ -1272,6 +1272,63 @@ describe("a surname cut at an apostrophe in an email's subject", () => {
     for (const rule of ["Mention L'Heureux in the subject.", "Put D'Amico in the subject line."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
     // The stem is still a plain word.
     expect(namesSomeone("Dites que vous seriez heureux d'en parler.", names, named)).toBe(false);
+  });
+});
+
+describe("a person known by name, for the loops that show nobody's", () => {
+  const marked = (name: string, text: string) => markNamed(text, personNames(name), "[person]");
+
+  it("finds each part of the name in any case, whatever its accents and apostrophes", () => {
+    expect(marked("José García", "José, jose and GARCÍA; josés is another")).toBe("[person], [person] and [person]; josés is another");
+    expect(marked("Siobhan O'Brien", "O’Brien's, o'brien")).toBe("[person]'s, [person]");
+    expect(marked("Maria D'Souza", "ask D’Souza or souza")).toBe("ask D’[person] or [person]");
+  });
+
+  it("finds a part that is a word too only with a capital: a first name anywhere, any other inside a sentence", () => {
+    expect(marked("Will Ode", "Will we wait? We will. ask Will")).toBe("[person] we wait? We will. ask [person]");
+    expect(marked("Alan Price", "Price matters, the price too. We asked Price and alan price")).toBe("Price matters, the price too. We asked [person] and [person] [person]");
+    expect(marked("Per Larsen", "Per week, or per day. Ask Per")).toBe("Per week, or per day. Ask [person]");
+    expect(marked("Min Park", "it takes 5 min, says Min")).toBe("it takes 5 min, says [person]");
+  });
+
+  it("finds a plain word only in the whole name, so a byline such as The Acme Team hides neither The nor Team", () => {
+    expect(marked("The Acme Team", "What The Team at Acme does")).toBe("What The Team at [person] does");
+  });
+
+  it("finds no one in what a shared sign in is called by, and still finds who shares it", () => {
+    expect(marked("The Data Team", "Data is clear, so ask the data team or The Data Team")).toBe("Data is clear, so ask the data team or [person] [person] [person]");
+    expect(marked("Marketing", "Marketing asked for more marketing")).toBe("Marketing asked for more marketing");
+    expect(marked("Nina Marketing", "nina likes marketing, says nina marketing")).toBe("[person] likes marketing, says [person] [person]");
+  });
+
+  it("finds a name that opens many a sentence only inside one", () => {
+    expect(marked("Hope Adeyemi", "Hope it sells. We hope so, and asked Hope, or hope adeyemi")).toBe("Hope it sells. We hope so, and asked [person], or [person] [person]");
+    expect(marked("Ada Best", "Best of all, ask for the best one, or ask Best, ada best")).toBe("Best of all, ask for the best one, or ask [person], [person] [person]");
+  });
+
+  it("finds the short names a first name is made into, one that is a word too only with a capital", () => {
+    expect(marked("Thomas Ellis", "tommy knows. Tom said so, and in Portuguese it is o tom")).toBe("[person] knows. [person] said so, and in Portuguese it is o tom");
+    expect(marked("Elizabeth Shaw", "liz agrees, Beth and betty too")).toBe("[person] agrees, [person] and [person] too");
+    expect(marked("William Ode", "Bill them monthly. Will it? The bill went to Bill and Will, says billy")).toBe("Bill them monthly. Will it? The bill went to [person] and [person], says [person]");
+    expect(marked("Christopher Ode", "Kit for clinics, a kit. Ask Kit or chris")).toBe("Kit for clinics, a kit. Ask [person] or [person]");
+    // A surname makes none.
+    expect(marked("Ada Thomas", "Tom and ada")).toBe("Tom and [person]");
+  });
+
+  it("finds a whole name in lower case though each part is a word, unless a sentence says it as words", () => {
+    expect(marked("Grace Rose", "we told grace rose, by the grace of a rose")).toBe("we told [person] [person], by the grace of a rose");
+    expect(marked("An Le", "ask an le about an idea")).toBe("ask [person] [person] about an idea");
+    expect(marked("Will Price", "we will price it after Will Price calls")).toBe("we will price it after [person] [person] calls");
+    expect(marked("Will Okafor", "we asked will okafor")).toBe("we asked [person] [person]");
+  });
+
+  it("finds a name in a script without spaces, written with one or without", () => {
+    for (const name of ["山田 太郎", "李 明"]) for (const text of [name, name.replace(" ", "")]) expect(marked(name, `${text}さんに聞く`), text).toMatch(/^\[person\](?: \[person\])?さんに聞く$/);
+    expect(marked("山田 太郎", "太郎に聞く")).toBe("[person]に聞く");
+  });
+
+  it("holds nothing for no name", () => {
+    expect(personNames("  ")).toEqual(emptyNameSet());
   });
 });
 

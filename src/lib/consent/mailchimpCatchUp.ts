@@ -6,10 +6,11 @@ import { isConsentCheckEnabled } from "./flags";
 import { retagBrand } from "./mailchimpRetag";
 
 /**
- * Before the first broadcast after a brand changes the Mailchimp account or audience it sends from.
+ * Before a broadcast, when stops may be missing from the Mailchimp account it goes out from.
  * A stop is tagged only in the account in use when it happens, so one made while the brand was
  * disconnected, on another account, or on a key that had expired is missing from the one it sends
- * from now. This brings that account in line with the consent record (retagBrand), once.
+ * from now, and so is one Mailchimp didn't answer (stopsAreDue in mailchimpStop.ts). This brings that
+ * account in line with the consent record (retagBrand), once.
  *
  * Throws when it couldn't, so the send waits and is tried again: nobody who stopped gets an email
  * because Mailchimp was busy.

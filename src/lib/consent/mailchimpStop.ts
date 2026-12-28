@@ -1,6 +1,7 @@
-import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
+import { changeMailchimpConfig, forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
+import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { changeSegmentMembers, ensureTagSegment, memberTags, setTags } from "@/lib/mailchimp/client";
 import type { MailchimpResult } from "@/lib/mailchimp/types";
 import { decideWith, readConsentInputs, type ConsentInputs } from "@/lib/email/consentCheck";
@@ -20,7 +21,9 @@ import { isConsentCheckEnabled } from "./flags";
  *   tags of every launch the record still stops. An address that bounced or reported spam keeps it.
  *
  * Best effort and never throws: the person's own action never fails on Mailchimp. Logs carry the
- * brand and the reason, never an address. Nothing happens while the check is off.
+ * brand and the reason, never an address. Nothing happens while the check is off. While brands
+ * connect their own account (MAILCHIMP_CONNECT_ENABLED), a stop that didn't reach Mailchimp is noted
+ * (stopsDue), and the brand's next broadcast puts it there first (mailchimpCatchUp.ts).
  */
 
 /** The brand's stop tag: at most 100 characters, as Mailchimp's tag names are. */
@@ -35,9 +38,20 @@ interface Deps {
 }
 
 async function configFor(ctx: TenantContext, db?: FirestoreLike) {
-  const tenant = await getTenantById(ctx.tenantId, ...(db ? [db] : [])).catch(() => null);
+  // A read that fails throws: without the brand's record this would be the shared account.
+  const tenant = await getTenantById(ctx.tenantId, ...(db ? [db] : []));
   const cfg = resolveMailchimpConfig(tenant);
   return cfg.ok ? cfg.config : null;
+}
+
+/** A stop that didn't reach Mailchimp (no answer, a key that won't open): the brand's next broadcast catches up first. */
+async function stopsAreDue(ctx: TenantContext, db?: FirestoreLike): Promise<void> {
+  if (!isMailchimpConnectEnabled()) return;
+  await changeMailchimpConfig(
+    ctx.tenantId,
+    (now) => ({ requiresOwnApiKey: false, ...now, stopsDue: new Date().toISOString() }),
+    ...(db ? [db] : []),
+  ).catch(() => console.warn(`[consent] couldn't note a stop for Mailchimp tenant=${ctx.tenantId}`));
 }
 
 function warnIfFailed(ctx: TenantContext, what: string, r: MailchimpResult): void {
@@ -47,8 +61,8 @@ function warnIfFailed(ctx: TenantContext, what: string, r: MailchimpResult): voi
 /**
  * Stops gathered over one request (the Mandrill webhook's batch), put on Mailchimp once per brand
  * when it ends: one segment call per 500 addresses instead of one call per event, all under one
- * deadline. Whatever the deadline cuts off is caught by the re-tag script
- * (scripts/consent-mailchimp-retag.ts). Holds addresses only in memory, and never logs one.
+ * deadline. Whatever the deadline cuts off is caught before the brand's next broadcast
+ * (stopsAreDue), or by the re-tag script (scripts/consent-mailchimp-retag.ts). Holds addresses only in memory, and never logs one.
  */
 export class StopTagBatch {
   private readonly byBrand = new Map<string, { ctx: TenantContext; emails: Set<string> }>();
@@ -75,6 +89,7 @@ export class StopTagBatch {
       return { tagged: 0, missed: 0 };
     }
     let tagged = 0;
+    const missed = new Map([...this.byBrand].map(([id, g]) => [id, g.ctx] as const));
     const work = (async () => {
       for (const { ctx, emails } of this.byBrand.values()) {
         const cfg = await configFor(ctx, opts.db).catch(() => null);
@@ -85,14 +100,17 @@ export class StopTagBatch {
           continue;
         }
         const r = await changeSegmentMembers(cfg, segment.data, { add: [...emails] });
-        if (r.ok) tagged += emails.size;
-        else warnIfFailed(ctx, "stop tags", r);
+        if (r.ok) {
+          tagged += emails.size;
+          missed.delete(ctx.tenantId);
+        } else warnIfFailed(ctx, "stop tags", r);
       }
     })().catch(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, opts.deadlineMs ?? 5000)))]);
     if (timer) clearTimeout(timer);
     this.byBrand.clear();
+    await Promise.all([...missed.values()].map((ctx) => stopsAreDue(ctx, opts.db)));
     if (tagged < total) console.warn(`[consent] Mailchimp stop tags left for the re-tag script: ${total - tagged}`);
     return { tagged, missed: total - tagged };
   }
@@ -101,13 +119,19 @@ export class StopTagBatch {
 /** A stop on this address: the brand's stop tag goes on the member. */
 export async function stopInMailchimp(ctx: TenantContext, email: string | null | undefined, deps: Deps = {}): Promise<void> {
   if (!email || !isConsentCheckEnabled()) return;
+  let reached = false;
   try {
     const cfg = await configFor(ctx, deps.db);
-    if (!cfg) return;
-    warnIfFailed(ctx, "stop tag", await (deps.tag ?? setTags)(cfg, email, [{ name: stopTag(ctx.tenantId), status: "active" }]));
+    if (cfg) {
+      const r = await (deps.tag ?? setTags)(cfg, email, [{ name: stopTag(ctx.tenantId), status: "active" }]);
+      warnIfFailed(ctx, "stop tag", r);
+      // Not found: they aren't in the audience, so there is nobody to stop there.
+      reached = r.ok || r.status === 404;
+    }
   } catch {
     console.warn(`[consent] Mailchimp stop tag failed tenant=${ctx.tenantId}`);
   }
+  if (!reached) await stopsAreDue(ctx, deps.db);
 }
 
 /** A launch tag: `waitlist-<id>` or `weekly-<id>`, and its launch's id. */

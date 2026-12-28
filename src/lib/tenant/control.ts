@@ -159,7 +159,7 @@ export async function noteAdminVisit(
  * Change a brand's own Mailchimp settings (Settings › Connections, and the catch-up that follows a
  * change of account), in a transaction so two people, or a person and a send, never undo each other.
  * `change` gets what is saved now and gives the whole new map, or null to leave it. Returns whether
- * it wrote.
+ * it wrote. Throws on saved settings it can't read, rather than write over them.
  */
 export async function changeMailchimpConfig(
   id: string,
@@ -170,8 +170,8 @@ export async function changeMailchimpConfig(
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return false;
-    const now = MailchimpTenantConfigSchema.safeParse(snap.data()?.mailchimpConfig);
-    const next = change(now.success ? now.data : undefined);
+    const saved = snap.data()?.mailchimpConfig;
+    const next = change(saved == null ? undefined : MailchimpTenantConfigSchema.parse(saved));
     if (!next) return false;
     const kept = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined));
     tx.update(ref, { mailchimpConfig: kept, updatedAt: new Date().toISOString() });

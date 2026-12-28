@@ -8,7 +8,7 @@ vi.mock("@/lib/tenant", async (importOriginal) => {
 });
 
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { recordConsent, type TenantContext } from "@/lib/tenant";
+import { getTenantById, recordConsent, type TenantContext } from "@/lib/tenant";
 import type { ConsentEntryChange, ConsentStopChange } from "@/lib/ontology/consent";
 import { personIdForAddress } from "@/lib/ontology/personRef";
 import { createCampaign, segmentOptsFor, subscriberHash } from "@/lib/mailchimp/client";
@@ -125,6 +125,66 @@ describe("the brand's stop tag", () => {
     checkOn();
     await stopInMailchimp(ctx, ADA);
     expect(tagCalls()).toEqual([[{ name: "yg-stop-ten_A", status: "active" }]]);
+  });
+
+  describe("that Mailchimp didn't take", () => {
+    const dueOf = (db: FakeFirestore) => (db.raw("tenants", "ten_A") as { mailchimpConfig?: { stopsDue?: string } }).mailchimpConfig?.stopsDue;
+    const brand = (config?: Record<string, unknown>) => {
+      const db = new FakeFirestore();
+      db.seed("tenants", "ten_A", { tenantName: "Acme", ...(config ? { mailchimpConfig: config } : {}) });
+      return db;
+    };
+    const answer = (r: { ok: boolean; status?: number; reason?: string }) => async () => r;
+
+    it("is noted, so the next broadcast puts it there first, and nothing else in the settings changes", async () => {
+      checkOn();
+      vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
+      for (const r of [{ ok: false, reason: "timeout" }, { ok: false, status: 401, reason: "API Key Invalid" }]) {
+        const db = brand({ requiresOwnApiKey: true, audienceId: "bikes" });
+        await stopInMailchimp(ctx, ADA, { db, tag: answer(r) });
+        expect(dueOf(db), r.reason).toBeTruthy();
+        expect(db.raw("tenants", "ten_A")).toMatchObject({ mailchimpConfig: { requiresOwnApiKey: true, audienceId: "bikes" } });
+      }
+    });
+
+    it("is noted when the brand's key won't open or its record can't be read, and never tagged in the shared account", async () => {
+      checkOn();
+      vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
+      vi.mocked(getTenantById).mockResolvedValueOnce({ id: "ten_A", mailchimpConfig: { requiresOwnApiKey: false, apiKeyEnc: { ct: "x", iv: "x", tag: "x" }, audienceId: "bikes" } } as never);
+      const locked = brand({ requiresOwnApiKey: false, audienceId: "bikes" });
+      await stopInMailchimp(ctx, ADA, { db: locked });
+      expect(dueOf(locked)).toBeTruthy();
+      vi.mocked(getTenantById).mockRejectedValueOnce(new Error("unavailable"));
+      const unread = brand();
+      await stopInMailchimp(ctx, ADA, { db: unread });
+      expect(dueOf(unread)).toBeTruthy();
+      expect(calls).toEqual([]);
+    });
+
+    it("isn't noted when it went through, or they aren't in the audience, or no brand can connect its own", async () => {
+      checkOn();
+      const db = brand();
+      await stopInMailchimp(ctx, ADA, { db, tag: answer({ ok: false, reason: "timeout" }) });
+      vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
+      await stopInMailchimp(ctx, ADA, { db, tag: answer({ ok: true }) });
+      await stopInMailchimp(ctx, ADA, { db, tag: answer({ ok: false, status: 404, reason: "Resource Not Found" }) });
+      expect(dueOf(db)).toBeUndefined();
+    });
+
+    it("is noted for a batch of them too, and only for the brand it happened to", async () => {
+      checkOn();
+      vi.stubEnv("MAILCHIMP_CONNECT_ENABLED", "true");
+      const ok = brand();
+      const batch = new StopTagBatch();
+      batch.add(ctx, ADA);
+      await batch.flush({ db: ok });
+      expect(dueOf(ok)).toBeUndefined();
+      segmentsFail = true;
+      const down = brand();
+      batch.add(ctx, ADA);
+      expect(await batch.flush({ db: down })).toEqual({ tagged: 0, missed: 1 });
+      expect(dueOf(down)).toBeTruthy();
+    });
   });
 
   it("goes on with every brand-wide opt-out, a second unsubscribe after confirming again too", async () => {

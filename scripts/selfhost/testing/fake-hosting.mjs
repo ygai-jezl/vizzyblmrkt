@@ -35,6 +35,7 @@ export function hosting(state, args) {
   // The same name in another region is another thing.
   const where = flag("region") ?? flag("location");
   if (where && things[key]?.where && things[key].where !== where) key = `${key} in ${where}`;
+  if (verb === "list" && group === "artifacts repositories") return { data: Object.keys(things).filter((k) => k.startsWith(`${group} `)).map((k) => ({ name: `projects/x/locations/${things[k].where}/repositories/${k.split(" ")[2]}` })) };
   if (verb === "list" && group === "run services") return { data: Object.keys(things).filter((k) => k.startsWith(`${group} `)).map((k) => things[k]) };
   if (verb === "list") return { data: Object.keys(things).filter((k) => k.startsWith(`${group} `)).map((k) => ({ name: `x/${k.slice(group.length + 1)}`, hostname: things[k].hostname })) };
   if (verb === "describe") return things[key] ? { data: things[key] } : { error: `NOT_FOUND: ${key} was not found` };

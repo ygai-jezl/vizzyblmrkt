@@ -102,11 +102,18 @@ function look(io, args) {
   return { failed: r.why || "gcloud gave no reason" };
 }
 
+/** The regions with a place for the pages server's images. */
+function imagesIn(io) {
+  const r = look(io, ["artifacts", "repositories", "list", "--location=all", `--filter=name~/${NAME}$`]);
+  if (r.failed) throw new Error(`Can't tell where hosting is set up: ${r.failed}`);
+  return (Array.isArray(r.data) ? r.data : []).flatMap((x) => new RegExp(`/locations/([^/]+)/repositories/${NAME}$`).exec(x?.name ?? "")?.[1] ?? []);
+}
+
 /**
  * What is set up: the region the pages server is in, and the old cookie domain it was given, so a
  * second run neither makes another in a new place nor drops a setting. Where visitors are sent says
- * the region first, since that stays when the server itself was deleted by hand. Throws when it
- * can't be read, or when `asked` is another region.
+ * the region first, since that stays when the server itself was deleted by hand, and where its images
+ * are says it last. Throws when it can't be read, or when `asked` is another region.
  * @param {Io} io
  * @param {string} [asked] The region the person named, if they did.
  * @returns {{ region: string, oldCookieDomain: string }} Both "" when nothing is set up.
@@ -119,10 +126,10 @@ export function whatIsUp(io, asked = "") {
   if (r.failed) throw new Error(`Can't tell whether a pages server is running: ${r.failed}`);
   const found = (Array.isArray(r.data) ? r.data : []).filter((s) => s?.metadata?.name === NAME);
   const regionOf = (/** @type {any} */ s) => String(s.metadata.labels?.["cloud.googleapis.com/location"] ?? "");
-  const regions = sent ? [sent] : found.map(regionOf);
+  const regions = sent ? [sent] : found.length ? found.map(regionOf) : imagesIn(io);
   if (!regions.length) return { region: "", oldCookieDomain: "" };
   if (asked && !regions.includes(asked)) throw new Error(`Hosting is set up in ${regions.join(" and ")}, not ${asked}. Leave --region out, or take it down there first.`);
-  if (!asked && regions.length > 1) throw new Error(`There are pages servers in ${regions.join(" and ")}. Say which with --region.`);
+  if (!asked && regions.length > 1) throw new Error(`Hosting is in ${regions.join(" and ")}. Say which with --region.`);
   const region = asked || regions[0];
   const env = found.find((s) => regionOf(s) === region)?.spec?.template?.spec?.containers?.[0]?.env ?? [];
   return { region, oldCookieDomain: String(env.find((/** @type {any} */ e) => e?.name === "OLD_ANALYTICS_COOKIE_DOMAIN")?.value ?? "") };
@@ -441,6 +448,11 @@ async function main() {
   const r = await takeDown(where, io, { dryRun, recordsAreGone: a["records-are-gone"] });
   if (!r.ok) {
     console.error(`\nStopped: ${r.why}\nPut that right and run it again: it goes on from there.`);
+    return 1;
+  }
+  const more = dryRun ? "" : whatIsUp(io).region;
+  if (more) {
+    console.error(`\nThere is more of it in ${more}. Run this again to take that down too.`);
     return 1;
   }
   console.log(dryRun ? "\nA dry run: nothing was changed." : "\nHosting is down, and costs nothing now.");

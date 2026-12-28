@@ -211,7 +211,7 @@ describe("up", () => {
     // Two servers now, and visitors still go to the first.
     expect(whatIsUp(io())).toEqual({ region: "europe-west1", oldCookieDomain: "example.com" });
     delete state.things["compute backend-services yougrow-pages"];
-    expect(() => whatIsUp(io())).toThrow("There are pages servers in europe-west1 and us-central1. Say which with --region.");
+    expect(() => whatIsUp(io())).toThrow("Hosting is in europe-west1 and us-central1. Say which with --region.");
     expect(whatIsUp(io(), "us-central1").region).toBe("us-central1");
     state.refuse = "run services list";
     expect(() => whatIsUp(io())).toThrow("Can't tell whether a pages server is running: PERMISSION_DENIED");
@@ -226,6 +226,18 @@ describe("up", () => {
     expect(state.things["run services yougrow-pages"]).toMatchObject({ where: "europe-west1" });
     state.refuse = "compute backend-services describe";
     expect(() => whatIsUp(io())).toThrow("Can't tell where hosting is set up: PERMISSION_DENIED");
+  });
+
+  it("finds the region by the server's images when both the server and the way to it are gone", async () => {
+    await bringUp(settings({ region: "europe-west1" }), io());
+    delete state.things["run services yougrow-pages"];
+    state.refuse = "artifacts repositories delete";
+    expect((await takeDown(settings({ region: "europe-west1" }), io())).ok).toBe(false);
+    state.refuse = undefined;
+    expect(state.things["compute backend-services yougrow-pages"]).toBeUndefined();
+    expect(whatIsUp(io()).region).toBe("europe-west1");
+    expect((await takeDown(settings({ region: whatIsUp(io()).region }), io())).ok).toBe(true);
+    expect(whatIsUp(io()).region).toBe("");
   });
 
   it("names Node exactly, so its updates are a change to the server's folder, which is what builds it again", () => {

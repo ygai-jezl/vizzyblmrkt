@@ -146,6 +146,7 @@ export function ContentCanvas({
   freshnessOn = false,
   refreshOn = false,
   aiDraftOn = false,
+  skillsOn = false,
   openHub = false,
   editorialOn = false,
   seenOn = false,
@@ -188,6 +189,8 @@ export function ContentCanvas({
   refreshOn?: boolean;
   /** The AI draft of each piece and how a person changed it (CONTENT_AI_ORIGINALS_ENABLED). */
   aiDraftOn?: boolean;
+  /** The skills each piece was written with (BRAND_SKILLS_WRITERS_ENABLED). */
+  skillsOn?: boolean;
   /** Open with the hub selected (a link to an article's Freshness card). */
   openHub?: boolean;
   /** Blog articles are written in the editorial shape (CREATE_BLOG_EDITORIAL_ENABLED). */
@@ -1459,6 +1462,7 @@ export function ContentCanvas({
           onGenerate={() => saveThenGenerate(selectedCn.id)}
           onSuggestBrief={() => suggestBrief(selectedCn.id)}
           onApprove={() => approveNode(selectedCn.id)}
+          skillsOn={skillsOn}
           readAiOriginal={aiDraftOn ? () => readAiOriginalOf(selectedCn.id) : undefined}
           onImageBusyChange={(b) => {
             // An in-flight image op persists the ref per-node server-side; block the whole-graph

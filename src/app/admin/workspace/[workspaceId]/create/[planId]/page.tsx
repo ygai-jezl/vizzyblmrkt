@@ -19,6 +19,7 @@ import { isBlogBarEnabled, isBlogBrandMapEnabled, isBlogEditorialEnabled } from 
 import { outlineOn as brandHasOutlines } from "@/lib/content/blog/articleOutline";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { reviewHolds } from "@/lib/content/blog/refreshHold";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { isAiOriginalsEnabled } from "@/lib/content/create/flags";
 import { isSeenOn, isSeenQuestionsOn, isSeenRestOn } from "@/lib/content/blog/hubActions";
 import { refreshAnswers } from "@/lib/content/blog/seen";
@@ -149,6 +150,7 @@ export default async function ContentPlanPage({
         {...(isBlogFreshnessEnabled() ? { freshnessOn: true, openHub: (await searchParams)?.freshness === "1" } : {})}
         refreshOn={isBlogRefreshEnabled()}
         aiDraftOn={isAiOriginalsEnabled()}
+        skillsOn={isBrandSkillsWritersEnabled()}
         editorialOn={isBlogEditorialEnabled()}
         seenOn={isSeenOn()}
         seenQuestionsOn={isSeenQuestionsOn()}

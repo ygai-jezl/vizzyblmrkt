@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { AiDraftCard } from "./AiDraftCard";
+import { DraftSkills } from "./DraftSkills";
 import { ArticleTranslationPanel } from "./blog/ArticleLanguages";
 import { LanguageStrip } from "@/components/admin/lifecycle/LanguageTabs";
 import type { AiOriginalView } from "@/lib/content/create/aiOriginalView";
@@ -62,6 +63,7 @@ export function ContentNodeInspector({
   onSuggestBrief,
   onApprove,
   readAiOriginal,
+  skillsOn = false,
   onDelete,
   onClose,
   onOpenLayout,
@@ -87,6 +89,8 @@ export function ContentNodeInspector({
   onApprove: () => void;
   /** The piece's AI draft (CONTENT_AI_ORIGINALS_ENABLED); absent = not shown. */
   readAiOriginal?: () => Promise<AiOriginalView | null | undefined>;
+  /** Say which skills the copy was written with (BRAND_SKILLS_WRITERS_ENABLED). */
+  skillsOn?: boolean;
   onDelete: () => void;
   onClose: () => void;
   /** Email nodes — open the visual layout editor (mounted at the canvas level). */
@@ -508,6 +512,8 @@ export function ContentNodeInspector({
           />
         </label>
       )}
+
+      {skillsOn && node.body ? <DraftSkills skills={node.skills} piece={{ workspaceId, planId, nodeId: node.id }} onNoted={(skills) => onUpdate({ skills })} /> : null}
 
       {/* Blog hub — the fact check, the CITABLE check and the hand-over, read off the copy above. */}
       {blogHub ? <BlogHubReview node={node} controls={blogHub} onUpdate={onUpdate} disabled={busy} /> : null}

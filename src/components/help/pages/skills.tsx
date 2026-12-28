@@ -1,13 +1,17 @@
 import { H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { BRAND_SKILL_LIMITS as L } from "@/lib/types/brandSkill";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
+import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
  * /help/skills (BRAND_SKILLS_ENABLED, Work task 59): write a skill, bring one from Claude, turn it
- * on, how Vizzy uses it and what it never does. Client safe: the How to drawer loads it.
+ * on, how Vizzy uses it and what it never does. With BRAND_SKILLS_WRITERS_ENABLED (`skillsWriters`:
+ * the drawer passes the server's), the writers that follow one too. Client safe: the How to drawer
+ * loads it.
  */
-export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled() }: HelpBodyProps = {}) {
   const words = L.MAX_WORDS_ON.toLocaleString("en");
   return (
     <>
@@ -26,6 +30,7 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
           <>
             <li>Vizzy does that job your way, without being told again</li>
             <li>A line under each answer that names the skill it used</li>
+            {skillsWriters ? <li>Articles, posts, newsletters and workflow emails written that way too, once you tick their job</li> : null}
           </>
         }
       />
@@ -56,6 +61,11 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>
           Write the <strong>Instructions</strong> as you would for a new teammate: the steps, what good looks like, and what to leave out.
         </li>
+        {skillsWriters ? (
+          <li>
+            Tick the <strong>Jobs it is for</strong> if YouGrow&apos;s <Open href="/help/skills#writers">writers</Open> should follow it as well as Vizzy.
+          </li>
+        ) : null}
         <li>
           Press <strong>Save</strong>. It starts off. If you aren&apos;t an admin, it waits for one.
         </li>
@@ -110,15 +120,55 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>A skill never gives Vizzy a new power, and never skips a confirmation, even when its words say to.</li>
         <li>In a chat, Vizzy never sees a draft of a skill, a version that isn&apos;t on, a script, or characters you can&apos;t see.</li>
         <li>
-          Only Vizzy reads skills today. The writers behind articles, posts, journeys, pages and decks follow your Brand voice and what Vizzy passes on.
+          {skillsWriters ? (
+            <>
+              Some <Open href="/help/skills#writers">writers</Open> follow skills too. The ones behind journeys, one-off emails, pages and decks follow your Brand voice and what Vizzy passes on.
+            </>
+          ) : (
+            "Only Vizzy reads skills today. The writers behind articles, posts, journeys, pages and decks follow your Brand voice and what Vizzy passes on."
+          )}
         </li>
       </UL>
       <P>
         An answer that used one says <strong>Used:</strong> and its name. If it wasn&apos;t right for that ask, you can press{" "}
         <strong>Not for this</strong>. That is optional, and it doesn&apos;t change the skill: to change when Vizzy picks it, edit its{" "}
-        <strong>Use when</strong>. YouGrow keeps which skill and version an answer used, how long the answer took, how much AI it used and any Not for this,
+        <strong>Use when</strong>. YouGrow keeps which skill and version an answer {skillsWriters ? "or a draft " : ""}used, how long {skillsWriters ? "it" : "the answer"} took, how much AI it used and any Not for this,
         without your words or who you are. There is no end date on these for now, and they stay if you remove the skill.
       </P>
+
+      {skillsWriters ? (
+        <>
+          <H2 id="writers">How your writers follow it</H2>
+          <P>
+            Tick a job on the skill, and the writer for that job follows it whenever it fits what is being written: when you press{" "}
+            <strong>Generate</strong>, when Vizzy starts the piece and when the autopilot does. With no job ticked, only Vizzy uses the skill.
+          </P>
+          <Pairs
+            head={["Tick", "What follows it"]}
+            rows={[
+              ["Articles", "Blog articles, from the outline on"],
+              ["Posts", "Social posts, teasers and promos in a content workflow"],
+              ["Newsletters", "Newsletter issues"],
+              ["Emails", "Emails in a content workflow. Journeys and one-off emails don't follow skills yet"],
+              ["Pages, Replies, Investors and funding, Planning", "Only Vizzy, for now"],
+            ]}
+          />
+          <UL>
+            <li>Your brief comes first, then the skill, then what YouGrow learned from your earlier edits.</li>
+            <li>A skill never makes a writer invent a figure or skip a source, even when its words say to.</li>
+            <li>
+              A draft follows at most two skills, and {L.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all with the text files they name. A skill
+              is never cut short: if two are too long together, the one that fits best is used, and the line under the draft says so.
+            </li>
+            <li>Writers have no tools and never run scripts, so they skip any line that needs one.</li>
+          </UL>
+          <P>
+            Under the draft, <strong>Used:</strong> names the skill. If it wasn&apos;t right for that piece, press <strong>Not for this</strong>, then{" "}
+            <strong>Regenerate</strong>: the skill stays off that piece from then on, and nothing else changes. Turn a skill off or change it, and the
+            next draft follows what is on then. Drafts already written stay as they are.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="export">Take it with you</H2>
       <P>
@@ -131,6 +181,7 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>The skill says its version is on in Brand › Skills</li>
         <li>Ask Vizzy for that job in a new chat. The answer follows the skill, and says Used: with its name under it</li>
         <li>Ask for something close that it isn&apos;t for. The line shouldn&apos;t be there</li>
+        {skillsWriters ? <li>Press Generate on a piece it fits. Used: and its name show under the draft</li> : null}
       </Checks>
 
       <H2 id="messages">Messages</H2>
@@ -139,7 +190,8 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
           ["Someone saved a newer version while you had this open. Copy anything you want to keep, then reload the page.", "Two people changed the skill at once. Nothing was lost: reload, then add your words to the newest version."],
           ["There is no SKILL.md in it, so it isn't a skill.", "Make the .zip from the folder that holds SKILL.md, or bring the SKILL.md on its own."],
           ["Only an admin can do that.", "Ask an admin of the brand to turn the skill on or off."],
-          ["That wasn't kept. Try again.", "Your Not for this didn't reach YouGrow. Press it again, or leave it: nothing depends on it."],
+          ["That wasn't kept. Try again.", skillsWriters ? "Your Not for this didn't reach YouGrow. Press it again. On an answer from Vizzy you can also leave it: nothing depends on it." : "Your Not for this didn't reach YouGrow. Press it again, or leave it: nothing depends on it."],
+          ...(skillsWriters ? ([[DRAFT_SKILLS_COPY.unread, "The check took too long or didn't work. The draft is complete, just not written with a skill."]] as Array<[string, string]>) : []),
         ]}
       />
       <P>Does Vizzy say it couldn&apos;t read the brand&apos;s skills? It carried on without them. Send your message again.</P>

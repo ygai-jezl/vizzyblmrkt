@@ -222,6 +222,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workShipPath?: boolean;
   /** Rules a brand keeps for its coding agents, on Work's Log (isWorkRulesEnabled(), a server switch, from the shell too). */
   workRules?: boolean;
+  /** Writers follow a brand's skills for the jobs ticked on them (isBrandSkillsWritersEnabled(), a server switch, from the shell too). */
+  skillsWriters?: boolean;
   /** Rules are suggested from recorded coding sessions too (isWorkSessionLearningEnabled(), a server switch, from the shell too). */
   workSessionLearning?: boolean;
   /** A product's What we can say tab, and articles that state its approved figures (isBrandFiguresEnabled(), a server switch, from the shell too). */

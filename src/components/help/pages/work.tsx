@@ -5,7 +5,7 @@ import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkDecisionLearningOn, isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkKindLearningOn, isWorkQuickEditEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDecisionLearningOn, isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkKindLearningOn, isWorkQuickEditEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { teamsKindReason } from "@/lib/work/measureKind";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { WORK_DECISION_CARD_TITLE, WORK_DECISION_KEEP } from "@/lib/loops/editLoops/workDecisionWords";
@@ -22,7 +22,7 @@ import { APPROVE_REASON_LABEL, CARRIED_NOTE, countedLine, dayOf, IMAGES_OFF_LINE
 import { checksWords, DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { copyLine, DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
 import { RULE_LIMITS } from "@/lib/work/rules/types";
-import { confirmLine, foldedWords, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT } from "@/lib/work/rules/words";
+import { againWords, confirmLine, foldedWords, readWords, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT, seenWords } from "@/lib/work/rules/words";
 import { SHIP_LIMITS, type ShipGithubWhy, type ShipPathStep } from "@/lib/work/shipPath/types";
 import { nextShipWords, SHIP_COPY, shipEndWords, shipSeenWords, shipSourceLine, shipStepWords, shipWhoWords } from "@/lib/work/shipPath/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -59,7 +59,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * and never acts, and what Work keeps of it, and the messages add the lines under a path.
  * While a brand keeps rules for its coding agents (WORK_RULES_ENABLED, passed as `workRules`, Work
  * task 68), #rules says what the card on the Log shows, who keeps, edits and drops one, what a rule
- * never lifts and what agents read, and the messages add what the card can answer.
+ * never lifts and what agents read, and the messages add what the card can answer. While rules are
+ * learned from recorded chats too (WORK_SESSION_LEARNING_ENABLED, passed as `workSessionLearning`),
+ * it adds what Work reads of them, what it leaves out, Said again, In the repo and Pause.
  * With the weekly retro on (LOOPS_RETRO_ENABLED, passed as `loopsRetro`, ADR-0042), Work in Review
  * says a copy's own weekly retro can suggest tasks there, and links /help/weekly-retro.
  */
@@ -143,6 +145,7 @@ export default function WorkHelp({
   workSignals = isWorkSignalsEnabled(),
   workShipPath = isWorkShipPathEnabled(),
   workRules = isWorkRulesEnabled(),
+  workSessionLearning = isWorkSessionLearningEnabled(),
   loopsRetro = isLoopsRetroOn(),
   workLearning = isWorkDraftLearningOn(),
   decisionLearning = isWorkDecisionLearningOn(),
@@ -152,6 +155,7 @@ export default function WorkHelp({
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
   // The rules are for the agents on Work keys, so there are none without keys.
   const rules = workKeys && workRules;
+  const learnsRules = rules && workSessionLearning;
   return (
     <article>
       <H1>Work</H1>
@@ -995,7 +999,7 @@ export default function WorkHelp({
       ) : null}
 
       {workShipPath ? <HowYouShip workDelivery={workDelivery} workKeys={workKeys} /> : null}
-      {rules ? <Rules /> : null}
+      {rules ? <Rules learned={learnsRules} /> : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>
@@ -1159,6 +1163,14 @@ export default function WorkHelp({
                 [WORK_MESSAGES.rule_names_unread, "Nothing to fix. Work never saves a rule it couldn't check."],
               ] as Array<[string, ReactNode]>)
             : []),
+          ...(learnsRules
+            ? ([
+                [readWords(undefined, "UTC"), "Nothing to do. Record your chats with a Claude Code key, and Work reads them once 2 have a summary. Claude Code writes one when a chat gets long."],
+                [READ_FAILED, "Nothing to do. If it still says so after a few days, tell whoever runs your copy of YouGrow."],
+                [WORK_MESSAGES.rules_pause_admins, "Ask an admin of the brand or an owner of your organisation."],
+                [RULES_COPY.notKept, "Someone dropped the rule or marked it In the repo. Go back to the Log to see the rules as they are now."],
+              ] as Array<[string, ReactNode]>)
+            : []),
         ]}
       />
 
@@ -1261,9 +1273,14 @@ function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKey
 /** A made-up team's rule that lets agents act, and what keeping it asks. */
 const RULE_ACTS_WORDS = "Push once the checks pass, without asking.";
 const RULE_ASKS = confirmLine(["push"]);
+/** The learned parts of the card, for a made-up team. */
+const SEEN_WORDS = seenWords({ chats: 3, of: 9, people: 2 });
+const AGAIN_WORDS = againWords({ chats: 1, of: 6, whole: true });
+const READ_AT = "2026-12-14T09:00:00.000Z";
+const READ_FAILED = readWords({ triedAt: READ_AT, failedAt: READ_AT }, "UTC");
 
 /** Rules for your coding agents (Work task 68): what the card on the Log shows, who decides, what a rule never lifts, and what agents read. */
-function Rules() {
+function Rules({ learned }: { learned: boolean }) {
   return (
     <>
       <H2 id="rules">{RULES_COPY.title}</H2>
@@ -1327,6 +1344,56 @@ function Rules() {
       <P>
         Work keeps each rule&apos;s words, which key and chat offered it, and who kept, changed or dropped it and when.
       </P>
+      {learned ? <LearnedRules /> : null}
+    </>
+  );
+}
+
+/** Rules learned from recorded chats (Work task 68): what Work reads and leaves out, Said again, In the repo and Pause. */
+function LearnedRules() {
+  return (
+    <>
+      <H3>Learned from your coding sessions</H3>
+      <P>
+        Work also finds what your team tells its agents again and again. Once a week it reads the summaries Claude Code wrote of
+        your brand&apos;s newest {RULE_LIMITS.sessions} recorded chats from the last {RULE_LIMITS.days} days, and suggests each
+        rule people gave in 2 or more of them. At Hearth Bakery, two people asked for a check on staging after a merge in 3 of 9
+        chats, so that rule waits under <strong>{RULES_COPY.suggested}</strong> with &quot;{SEEN_WORDS}&quot;
+      </P>
+      <UL>
+        <li>
+          Work reads only what each summary quotes from the person, and leaves out what an agent wrote or copied from a file.
+          Names, links, addresses and figures are taken out before the AI model reads it. That is a careful check, not a promise,
+          so read each rule before you keep it.
+        </li>
+        <li>
+          The AI model decides which messages say the same thing, so take the count of chats as a guide.
+        </li>
+        <li>
+          The card says how many chats it read and how many it couldn&apos;t. A short chat has no summary, and Antigravity and
+          Cursor send none, so those teach nothing. Neither does a chat on a task not everyone in the brand sees. A chat linked to
+          no task is read, and so is one on a task everyone in the brand sees. To keep one out, press{" "}
+          <strong>{SESSION_COPY.remove}</strong> on the session, or ask an admin to press{" "}
+          <strong>{SESSION_COPY.removeNoteText}</strong> on its summary.
+        </li>
+        <li>
+          Work keeps the rule, how many chats and people it was seen with, and which chats those were, not the messages it read.
+          A rule can come out worded much as someone typed it. Learning uses none of your AI credits.
+        </li>
+        <li>
+          A kept rule says how often someone had to say it again, such as &quot;{AGAIN_WORDS}&quot; If that number grows, use{" "}
+          <strong>{RULES_COPY.edit}</strong> to say it more plainly. The count then starts again, for the new words.
+        </li>
+        <li>
+          Once Work has read 4 weeks of chats and found nobody saying a kept rule again, <strong>{RULES_COPY.toRepo}</strong>{" "}
+          opens Add a task with the words filled in. When a kept rule is in the repo&apos;s own guide or a test there, press{" "}
+          <strong>{RULES_COPY.inRepo}</strong> and Work stops sending it.
+        </li>
+        <li>
+          Admins and owners can stop it from the card&apos;s menu with <strong>{RULES_COPY.pause}</strong>. The card then says
+          &quot;{RULES_COPY.paused}&quot; <strong>{RULES_COPY.resumeShort}</strong> starts it again.
+        </li>
+      </UL>
     </>
   );
 }

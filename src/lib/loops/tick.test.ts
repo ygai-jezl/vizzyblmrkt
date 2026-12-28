@@ -551,6 +551,42 @@ describe("intro learning in the lane (RAISE_INTRO_LEARNING_ENABLED, Work task 32
   });
 });
 
+describe("rules learned from coding sessions in the lane (WORK_SESSION_LEARNING_ENABLED, Work task 68)", () => {
+  const ctx = { tenantId: "ten_hearth", region: "us" as const, source: "system" as const };
+
+  beforeEach(() => {
+    vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "");
+    for (const s of ["LOOPS_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "WORK_RULES_ENABLED", "WORK_SESSION_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
+    db.seed(LOOP_LANE, LANE_DOC_ID, { d: { cursor: null, loopsOnFrom: "2026-W40" } });
+  });
+
+  it("looks once a day, and a brand with no recorded chat costs one read and no model call", async () => {
+    brand("ten_hearth", { createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() });
+    const sessionRules = { synthesize: async () => Promise.reject(new Error("no call expected")) };
+    expect(await lane({ sessionRules })).toMatchObject({ brands: 1, idle: 0 });
+    expect((await readLaneState(ctx, db)).sessionRules).toEqual({ triedAt: NOW.toISOString() });
+    expect(db.collectionCalls("work_sessions")).toBe(1);
+    expect(db.collectionCalls("work_rules")).toBe(0);
+    expect(await lane({ sessionRules })).toMatchObject({ brands: 1, idle: 1 });
+    expect(db.collectionCalls("work_sessions")).toBe(1);
+    const later = new Date(NOW.getTime() + 24 * 3_600_000);
+    expect(await lane({ sessionRules, now: () => later })).toMatchObject({ brands: 1, idle: 0 });
+    expect((await readLaneState(ctx, db)).sessionRules).toEqual({ triedAt: later.toISOString() });
+  });
+
+  it("does nothing while paused, or with the switch off", async () => {
+    brand("ten_hearth");
+    await runLoopsTransaction(ctx, async (txn) => writeBrandPointersTx(txn, ctx, { ...(await readBrandPointers(ctx, db)), pause: { session_rules: { at: NOW.toISOString() } } }, db), db);
+    await lane();
+    expect((await readLaneState(ctx, db)).sessionRules).toBeUndefined();
+    await runLoopsTransaction(ctx, async (txn) => writeBrandPointersTx(txn, ctx, { ...(await readBrandPointers(ctx, db)), pause: {} }, db), db);
+    vi.stubEnv("WORK_SESSION_LEARNING_ENABLED", "");
+    await lane();
+    expect((await readLaneState(ctx, db)).sessionRules).toBeUndefined();
+    expect(db.collectionCalls("work_sessions")).toBe(0);
+  });
+});
+
 describe("the weekly retro in the lane (LOOPS_RETRO_ENABLED, step 6)", () => {
   beforeEach(() => {
     vi.stubEnv("WORK_ENABLED", "true");

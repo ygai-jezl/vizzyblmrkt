@@ -88,6 +88,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     workSignals: shell?.workSignals ?? false,
     workShipPath: shell?.workShipPath ?? false,
     workRules: shell?.workRules ?? false,
+    workSessionLearning: shell?.workSessionLearning ?? false,
     sitesKeys: shell?.sitesKeys ?? false,
     moreEditors: shell?.moreEditors ?? false,
     mcpSignIn: shell?.mcpSignIn ?? false,

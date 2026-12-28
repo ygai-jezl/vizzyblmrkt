@@ -135,7 +135,7 @@ import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
 import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
 import { actNames, letsAgentsAct } from "@/lib/work/rules/check";
 import { RULE_LIMITS } from "@/lib/work/rules/types";
-import { confirmLine, foldedWords, OFFER_SAYS, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT } from "@/lib/work/rules/words";
+import { againWords, confirmLine, foldedWords, OFFER_SAYS, readWords, RULE_NOTE, RULES_COPY, RULES_UNREAD_AGENT, seenWords } from "@/lib/work/rules/words";
 import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
@@ -275,6 +275,9 @@ vi.hoisted(() => {
   process.env.WORK_SHIP_PATH_ENABLED = "true";
   // Rules for a brand's coding agents (Work task 68): their section on Work and the messages it quotes.
   process.env.WORK_RULES_ENABLED = "true";
+  // Rules learned from recorded chats, part of that section and of the card's messages.
+  process.env.LOOPS_ENABLED = "true";
+  process.env.WORK_SESSION_LEARNING_ENABLED = "true";
   // Tell Vizzy about your business, on the hub (the switch folds in no nav switch), with Talk with
   // Vizzy by voice, so its lines and the messages it quotes are checked too.
   process.env.ONBOARDING_ENABLED = "true";
@@ -451,6 +454,8 @@ function isAppMessage(message: string): boolean {
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
   // How you ship's lines when GitHub didn't answer, built with made-up days.
   if ([SHIP_LATE, SHIP_MISSING].includes(message)) return true;
+  // The rules card's line when a read of the recorded chats failed, built with a made-up day.
+  if (message === readWords({ triedAt: "2026-12-14T09:00:00.000Z", failedAt: "2026-12-14T09:00:00.000Z" }, "UTC")) return true;
   // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
   if ([FREE_NOTICE, LIST_MESSAGES.addCap, LIST_MESSAGES.ceiling].includes(message)) return true;
   // The Raise kit's claim messages and deck notices, built from a made-up slide and made-up values.
@@ -4222,7 +4227,7 @@ describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () =
         `"${RULE_NOTE}"`,
         `"${RULES_UNREAD_AGENT}"`,
         RULES_COPY.unread,
-        ...Object.entries(WORK_MESSAGES).filter(([code]) => /^rules?_/.test(code) && code !== "rule_confirm").map(([, message]) => message),
+        ...Object.entries(WORK_MESSAGES).filter(([code]) => /^rules?_/.test(code) && code !== "rule_confirm" && code !== "rules_pause_admins").map(([, message]) => message),
       ],
       "work-keys": [KEY_CAN_RULES_WORDS.write, KEY_CAN_RULES_WORDS.never, "`suggest_rule`", `"${OFFER_SAYS.suggested}"`, "20 suggested a day a key", KEY_CALL_MESSAGES.rules_waiting, KEY_CALL_MESSAGES.rules_full_key],
       "review-and-approvals": [`**${RULES_COPY.title}**`, "No agent reads one until you keep it"],
@@ -4238,6 +4243,38 @@ describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () =
         expect(dashesIn(line), line).toEqual([]);
         expect(aiTellsIn(line), line).toEqual([]);
       }
+    }
+  });
+
+  it("says what is read of recorded chats, what is left out, Said again, In the repo and Pause, only while rules are learned from them", () => {
+    const words: Record<string, string[]> = {
+      work: [
+        `newest ${RULE_LIMITS.sessions} recorded chats from the last ${RULE_LIMITS.days} days`,
+        `"${seenWords({ chats: 3, of: 9, people: 2 })}"`,
+        `"${againWords({ chats: 1, of: 6, whole: true })}"`,
+        "Neither does a chat on a task not everyone in the brand sees",
+        `**${RULES_COPY.toRepo}**`,
+        `**${RULES_COPY.inRepo}**`,
+        `**${RULES_COPY.pause}**`,
+        `"${RULES_COPY.paused}"`,
+        readWords(undefined, "UTC"),
+        RULES_COPY.notKept,
+        WORK_MESSAGES.rules_pause_admins,
+      ],
+      "work-keys": [SESSION_COPY.recordRules],
+    };
+    for (const [slug, quotes] of Object.entries(words)) {
+      const [on, off] = [md(slug, { workRules: true, workSessionLearning: true }), md(slug, { workRules: true, workSessionLearning: false })];
+      for (const q of quotes) {
+        expect(on, slug).toContain(q);
+        expect(off, slug).not.toContain(q);
+      }
+      for (const line of on.split("\n").filter((l) => !off.includes(l))) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+      // It is part of the list, so nothing of it shows without the list.
+      expect(md(slug, { workRules: false, workSessionLearning: true })).toBe(md(slug, { workRules: false, workSessionLearning: false }));
     }
   });
 
@@ -4266,6 +4303,8 @@ describe("Rules for your coding agents (WORK_RULES_ENABLED, Work task 68)", () =
 
   it("follows what the How to drawer is told", () => {
     expect(drawerBodyProps({ workRules: true } as never).workRules).toBe(true);
+    expect(drawerBodyProps({ workSessionLearning: true } as never).workSessionLearning).toBe(true);
+    expect(drawerBodyProps(null as never).workSessionLearning).toBe(false);
     expect(drawerBodyProps(null as never).workRules).toBe(false);
   });
 });

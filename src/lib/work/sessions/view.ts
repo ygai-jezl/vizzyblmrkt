@@ -31,6 +31,8 @@ export const SESSION_COPY = {
   closingNote: "Closing note",
   record: "Record coding sessions",
   recordHint: "Each Claude Code chat on this computer is kept on its task: who ran it, the branch, its pull requests, summaries and closing note.",
+  /** After it, while rules are learned from recorded chats (WORK_SESSION_LEARNING_ENABLED). Claude Code alone sends summaries. */
+  recordRules: "Work also reads these chats' summaries to suggest rules for your team's agents.",
   recordHintAntigravity: "Each Antigravity conversation on this computer is kept on its task once the hook is installed: who ran it, the branch, its pull requests and closing note. No transcript is kept.",
   keepTranscripts: "Keep full transcripts of coding sessions",
   removeTitle: "Remove this coding session?",

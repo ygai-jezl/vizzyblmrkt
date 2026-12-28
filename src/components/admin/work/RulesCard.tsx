@@ -1,31 +1,35 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ScrollText } from "lucide-react";
+import { MoreHorizontal, Pause, Play, ScrollText } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
+import { MENU, MENU_ITEM, useMenu } from "@/components/admin/learned/useMenu";
 import { Chip } from "@/components/admin/people/Chip";
-import type { RuleChangeBody } from "@/lib/work/rules/body";
+import type { RuleChangeBody, RulesLearningBody } from "@/lib/work/rules/body";
 import type { RuleRow, RulesView } from "@/lib/work/rules/service";
 import { RULE_LIMITS } from "@/lib/work/rules/types";
-import { foldedWords, RULES_COPY, typedAgain } from "@/lib/work/rules/words";
+import { foldedWords, RULES_COPY, toRepoHref, typedAgain } from "@/lib/work/rules/words";
 import { workCall, workErrorText } from "./api";
 import { useFocusSwap } from "./useFocusSwap";
 import { WorkDialog } from "./WorkDialog";
 
-/** Every row the card holds, in the order the server gave them. A dropped one stays in its place, with Undo, until the page is read again. */
+/** Every row the card holds, in the order the server gave them. One that is dropped, or in the repo now, stays in its place, with Undo, until the page is read again. */
 type Held = RuleRow & { was: "suggested" | "kept" };
 const heldFrom = (view: RulesView): Held[] => [...view.suggested.map((r) => ({ ...r, was: "suggested" as const })), ...view.kept.map((r) => ({ ...r, was: "kept" as const }))];
 
-/** A fresh read of the page over what the card holds: the server's rows, and any drop that can still be undone. */
+const hasLeft = (r: RuleRow): boolean => r.state === "dropped" || r.state === "in_repo";
+
+/** A fresh read of the page over what the card holds: the server's rows, and any that left and can still be put back. */
 export function heldAfterRead(held: readonly Held[], view: RulesView): Held[] {
   const read = heldFrom(view);
-  return [...read, ...held.filter((h) => h.state === "dropped" && !read.some((r) => r.id === h.id))];
+  return [...read, ...held.filter((h) => hasLeft(h) && !read.some((r) => r.id === h.id))];
 }
 
-/** One changed row over what the card holds. A drop keeps its place; anything else sits where its new state puts it. */
+/** One changed row over what the card holds. One that left keeps its place; anything else sits where its new state puts it. */
 export function heldAfterChange(held: readonly Held[], row: RuleRow): Held[] {
-  return held.map((h) => (h.id === row.id ? { ...row, was: row.state === "dropped" ? h.was : row.state } : h));
+  return held.map((h) => (h.id === row.id ? { ...row, was: row.state === "suggested" || row.state === "kept" ? row.state : h.was } : h));
 }
 
 /** What the card says after a change. `take`: the button that was pressed is gone, so focus goes to these words. */
@@ -66,7 +70,7 @@ function EditForm({ row, typed, busy, onSave, onClose }: { row: RuleRow; typed: 
 }
 
 /** One rule: its words, where it came from, and for those who may, what they can do with it. */
-function Rule({ row, decides, typed, onTyped, onSaid, onStale }: { row: Held; decides: boolean; typed: string | null; onTyped: (words: string | null) => void; onSaid: (row: RuleRow, note: Note) => void; onStale: (note: Note) => void }) {
+function Rule({ row, decides, learns, typed, onTyped, onSaid, onStale }: { row: Held; decides: boolean; learns: boolean; typed: string | null; onTyped: (words: string | null) => void; onSaid: (row: RuleRow, note: Note) => void; onStale: (note: Note) => void }) {
   // The rule as it was when its form opened, which is what a save is about: a page read again meanwhile never moves it on.
   const [editing, setEditing] = useState<RuleRow | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,11 +108,12 @@ function Rule({ row, decides, typed, onTyped, onSaid, onStale }: { row: Held; de
   };
   const keep = () => (row.asks ? setAsking({ asks: row.asks, words: row.words, body: { op: "keep", rev: row.rev, confirm: true } }) : void change({ op: "keep", rev: row.rev }, RULES_COPY.saidKept));
 
-  if (row.state === "dropped") {
+  if (hasLeft(row)) {
+    const dropped = row.state === "dropped";
     return (
       <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm text-neutral-500 dark:text-neutral-400">
-        <span className="min-w-0 break-words line-through">{row.words}</span>
-        <span>{RULES_COPY.dropped}</span>
+        <span className={`min-w-0 break-words ${dropped ? "line-through" : ""}`}>{row.words}</span>
+        <span>{dropped ? RULES_COPY.dropped : RULES_COPY.movedToRepo}</span>
         <Button disabled={busy} onClick={() => void change({ op: "undo", rev: row.rev }, RULES_COPY.saidUndone)}>
           {RULES_COPY.undo}
         </Button>
@@ -143,6 +148,16 @@ function Rule({ row, decides, typed, onTyped, onSaid, onStale }: { row: Held; de
               <Button disabled={busy} onClick={() => void change({ op: "drop", rev: row.rev }, RULES_COPY.saidDropped)}>
                 {RULES_COPY.drop}
               </Button>
+              {learns && row.state === "kept" ? (
+                <Button disabled={busy} onClick={() => void change({ op: "in_repo", rev: row.rev }, RULES_COPY.saidInRepo)}>
+                  {RULES_COPY.inRepo}
+                </Button>
+              ) : null}
+              {row.toRepo ? (
+                <Link href={toRepoHref(row.id)} className="inline-flex items-center px-1 text-sm font-medium underline underline-offset-4">
+                  {RULES_COPY.toRepo}
+                </Link>
+              ) : null}
             </div>
           ) : null}
         </>
@@ -178,11 +193,41 @@ function ErrorLine({ text }: { text: string }) {
   );
 }
 
+/** Pause or resume learning rules from recorded chats: the ⋯ menu, for admins and owners. */
+function LearningMenu({ paused, busy, onChoose }: { paused: boolean; busy: boolean; onChoose: (op: RulesLearningBody["op"]) => void }) {
+  const menu = useMenu();
+  const Icon = paused ? Play : Pause;
+  return (
+    <div ref={menu.ref} className="relative -mt-1 shrink-0">
+      <button type="button" aria-label={RULES_COPY.menu} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} className="rounded-md p-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900">
+        <MoreHorizontal size={16} aria-hidden />
+      </button>
+      {menu.open ? (
+        <div role="menu" aria-label={RULES_COPY.menu} className={MENU}>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={busy}
+            onClick={() => {
+              menu.close();
+              onChoose(paused ? "resume" : "pause");
+            }}
+            className={`${MENU_ITEM} flex items-center gap-2`}
+          >
+            <Icon size={14} aria-hidden /> {paused ? RULES_COPY.resume : RULES_COPY.pause}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Rules for your coding agents (Work task 68, WORK_RULES_ENABLED), under How you ship on Work's Log:
  * what waits and what's kept, for everyone who sees the brand's Work. Admins and owners keep, edit
  * and drop. It opens while something waits and folds to one line otherwise, and it never folds
- * under a person's hands as they clear the last one.
+ * under a person's hands as they clear the last one. While rules are learned from recorded chats
+ * too (WORK_SESSION_LEARNING_ENABLED), it says what the newest read came to, and has Pause.
  */
 export function RulesCard({ view }: { view: RulesView }) {
   const [held, setHeld] = useState(() => heldFrom(view));
@@ -190,6 +235,7 @@ export function RulesCard({ view }: { view: RulesView }) {
   const [note, setNote] = useState<Note | null>(null);
   // Words a save lost to someone else's change, by rule, until that rule is changed here or its form is cancelled.
   const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  const [busy, setBusy] = useState(false);
   const line = useRef<HTMLParagraphElement>(null);
   const router = useRouter();
   useEffect(() => setHeld((h) => heldAfterRead(h, view)), [view]);
@@ -210,12 +256,21 @@ export function RulesCard({ view }: { view: RulesView }) {
     setNote(said);
     router.refresh();
   };
+  const learned = view.learned;
+  const setLearning = async (op: RulesLearningBody["op"]) => {
+    setBusy(true);
+    const r = await workCall<{ paused: boolean }>("/rules/learning", "POST", { op });
+    setBusy(false);
+    if (!r.ok) return setNote({ text: workErrorText(r.data), alert: true, take: true });
+    setNote({ text: r.data.paused ? RULES_COPY.saidPaused : RULES_COPY.saidResumed, alert: false, take: true });
+    router.refresh();
+  };
   const of = (was: Held["was"]) => held.filter((h) => h.was === was);
   const live = (was: Held["was"]) => held.filter((h) => h.was === was && h.state === was).length;
   const list = (was: Held["was"]) => (
     <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
       {of(was).map((r) => (
-        <Rule key={r.id} row={r} decides={view.decides} typed={typed[r.id] ?? null} onTyped={(words) => keepTyped(r.id, words)} onSaid={done} onStale={stale} />
+        <Rule key={r.id} row={r} decides={view.decides} learns={learned !== null} typed={typed[r.id] ?? null} onTyped={(words) => keepTyped(r.id, words)} onSaid={done} onStale={stale} />
       ))}
     </ul>
   );
@@ -232,12 +287,26 @@ export function RulesCard({ view }: { view: RulesView }) {
           {view.unread ? null : <span className="text-neutral-500 dark:text-neutral-400"> · {foldedWords(live("suggested"), live("kept"))}</span>}
         </summary>
         <div className="mt-3 space-y-3">
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            {RULES_COPY.about} {live("suggested") ? RULES_COPY.optional : ""} {view.decides ? "" : RULES_COPY.member}
-          </p>
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              {learned ? `${RULES_COPY.learned} ` : ""}
+              {RULES_COPY.about} {live("suggested") ? RULES_COPY.optional : ""} {view.decides ? "" : RULES_COPY.member}
+            </p>
+            {learned && view.decides ? <LearningMenu paused={learned.paused} busy={busy} onChoose={(op) => void setLearning(op)} /> : null}
+          </div>
           <p ref={line} role="status" tabIndex={-1} className={note ? `text-xs outline-none ${note.alert ? "text-red-700 dark:text-red-400" : "text-neutral-700 dark:text-neutral-300"}` : "sr-only"}>
             {note?.text}
           </p>
+          {learned?.paused ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm dark:border-neutral-800 dark:bg-neutral-900">
+              <span>{RULES_COPY.paused}</span>
+              {view.decides ? (
+                <Button disabled={busy} onClick={() => void setLearning("resume")}>
+                  {RULES_COPY.resumeShort}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {view.unread ? (
             <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">
               {RULES_COPY.unread}
@@ -264,6 +333,7 @@ export function RulesCard({ view }: { view: RulesView }) {
               ) : null}
             </>
           )}
+          {learned ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{learned.read}</p> : null}
         </div>
       </details>
     </section>

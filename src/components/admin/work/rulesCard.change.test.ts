@@ -14,8 +14,8 @@ const { RulesCard } = await import("./RulesCard");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const ASKS = "Your coding agents would stop asking before they push.";
-const row = (n: number, over: Partial<RuleRow> = {}): RuleRow => ({ id: `wr_${"abcdefgh"[n]!.repeat(20)}`, words: `Rule ${n}.`, state: "suggested", asks: null, about: "Offered on 27 Dec by a coding agent.", rev: "rev-1", ...over });
-const view = (over: Partial<RulesView> = {}): RulesView => ({ suggested: [], kept: [], decides: true, unread: false, ...over });
+const row = (n: number, over: Partial<RuleRow> = {}): RuleRow => ({ id: `wr_${"abcdefgh"[n]!.repeat(20)}`, words: `Rule ${n}.`, state: "suggested", asks: null, about: "Offered on 27 Dec by a coding agent.", toRepo: false, rev: "rev-1", ...over });
+const view = (over: Partial<RulesView> = {}): RulesView => ({ suggested: [], kept: [], decides: true, unread: false, learned: null, ...over });
 
 let container: HTMLDivElement;
 let root: Root;
@@ -143,5 +143,51 @@ describe("a change on the rules card", () => {
     expect(container.textContent).not.toContain("Rule 1.");
     expect(line().textContent).toBe(WORK_MESSAGES.rule_missing);
     expect(document.activeElement).toBe(line());
+  });
+
+  it("puts a rule that held in the repo, and Undo keeps it here again", async () => {
+    await draw(view({ learned: { paused: false, read: "Read 9 chats on 4 Jan." }, kept: [row(1, { state: "kept", toRepo: true })] }));
+    answers.push({ status: 200, body: { rule: row(1, { state: "in_repo", rev: "rev-2" }) } });
+    await press("In the repo");
+    expect(sent).toEqual([{ id: row(1).id, body: { op: "in_repo", rev: "rev-1" } }]);
+    expect(line().textContent).toBe("Work stops sending it. Undo puts it back.");
+    expect(document.activeElement).toBe(line());
+    expect(container.textContent).toContain("In the repo. Work stops sending it.");
+    answers.push({ status: 200, body: { rule: row(1, { state: "kept", rev: "rev-3" }) } });
+    await press("Undo");
+    expect(sent[1]!.body).toEqual({ op: "undo", rev: "rev-2" });
+    expect(button("Edit")).toBeTruthy();
+  });
+
+  it("closes the menu on Escape and gives the keyboard back to its button", async () => {
+    await draw(view({ learned: { paused: false, read: "Read 9 chats on 4 Jan." } }));
+    const more = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    await act(async () => more.click());
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[role="menuitem"]')!.focus();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("pauses from the menu and resumes from the line that says so", async () => {
+    const learned = { paused: false, read: "Read 9 chats on 4 Jan." };
+    await draw(view({ learned, kept: [row(1, { state: "kept" })] }));
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
+    answers.push({ status: 200, body: { paused: true } });
+    await press(" Pause learning from sessions");
+    expect(sent).toEqual([{ id: "learning", body: { op: "pause" } }]);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(line().textContent).toBe("Paused.");
+    expect(document.activeElement).toBe(line());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await draw(view({ learned: { ...learned, paused: true }, kept: [row(1, { state: "kept" })] }));
+    expect(container.textContent).toContain("Learning is paused.");
+    answers.push({ status: 403, body: { error: "rules_pause_admins", message: WORK_MESSAGES.rules_pause_admins } });
+    await press("Resume");
+    expect(sent[1]).toEqual({ id: "learning", body: { op: "resume" } });
+    expect(line().textContent).toBe(WORK_MESSAGES.rules_pause_admins);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

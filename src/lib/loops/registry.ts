@@ -68,6 +68,7 @@ export const RULE_DECISIONS = {
   work_measure_kind: { label: "Suggested kind of win", file: "src/lib/work/measureKind.ts" },
   work_delivery: { label: "Delivery line", file: "src/lib/work/delivery/line.ts" },
   work_ship_path: { label: "How a repo ships", file: "src/lib/work/shipPath/path.ts" },
+  work_rules: { label: "Rules suggested for coding agents", file: "src/lib/work/rules/learn.ts" },
   investor_quiet: { label: "Investor follow-ups", file: "src/lib/raise/pipeline/due.ts" },
   three_alike: { label: "Three funds passed for one reason", file: "src/lib/raise/said/threeAlike.ts" },
   find_order: { label: "Order found investors are shown in", file: "src/lib/raise/find/find.ts" },
@@ -144,6 +145,7 @@ export const LEARNED_STORES = {
   agent_action: "The record of what an agent suggested keeps each weekly retro card with whether the team added it, dismissed it or let it expire, and the reason a person gave.",
   press_signals: "Press signals keep the newest 50 sites a person dismissed from Suggested publishers, with when.",
   work_ship_path: "How a repo ships keeps the steps its last 20 delivered tasks took, when, and whether a person or an agent took each, with the path worked out from them.",
+  work_rule: "The rules for coding agents keep what a team kept, changed and dropped, and how often people still say a kept one in their recorded chats.",
 } as const satisfies Record<string, string>;
 
 export type LearnedStore = keyof typeof LEARNED_STORES;
@@ -526,6 +528,7 @@ export const LOOPS = {
     "Each rung on the delivery line reads evidence, GitHub's answer about a pull request and its checks or this copy's own commit and switches, so there is no choice in it for people to teach.",
   ),
   work_ship_path: own("work_ship_path", "Where turned on, the way a repo ships is worked out each day from what its last 20 tasks did, so a step your team stops taking drops off, and it only tells people and their coding agents what usually comes next."),
+  work_rules: own("work_rule", "Where turned on, a rule people repeat to their coding agents in 2 or more recorded chats is suggested once a week, only the ones an admin or owner keeps reach an agent, and one they drop is never suggested again."),
   work_measure_kind: counted(
     "WORK_KIND_LEARNING_ENABLED",
     "The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.",

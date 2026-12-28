@@ -4,6 +4,29 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0056 · Rules learned from recorded chats: only what a person typed, borne out by 2 chats, and a person still keeps each one (2026-12-28)
+
+**Context.** ADR-0055 gives a team one list of rules for its coding agents, and says finding rules in recorded chats would come behind its own switch with its learning line. A hand count of 21 recorded chats showed people repeat themselves: the same request in up to 13 of them. Work task 68.
+
+**Decision.**
+- Once a week, in the learning loops' existing run, one model call reads the brand's newest 24 chats with a summary from the last 28 days, and suggests what people repeat. It joins the same list as the rules agents offer, so a person keeps, edits or drops each one and no agent reads it before that. No version, holdback or Go back card: nothing takes effect without a person.
+- Only the messages a summary quotes from its person are read. The same summary copies rules out of a repo's guide, settings and memory, and lists questions the agent asked and notes from the coding tool. Two thirds of the text was that, and reading it would hand a team its own written rules back as new. So the reader takes a line only when it opens with a quote, or after a label that says when it was said, and stops at any other label. A summary in a shape it doesn't know teaches less, never something nobody typed. Run over 476 real summaries, no copied rule was left among the messages 2 chats share.
+- A rule needs messages in 2 different chats. The model names them and code checks they exist, not that they say it: the count is the model's reading, and the help says to take it as a guide. A chat and its fork count as one, known by the same two opening messages or a run of the same ones that says enough, since each summary tells them its own way. One message in common, however long, or a few said out of habit ("merged", "yes, push it") don't join two chats: they are the repeats being counted.
+- The question is open. It lists nothing to look for and gives no examples, and nothing repeating is a good answer.
+- Names, links, addresses and figures come out before the model reads anything, and a rule it writes is refused if it holds one, or the gap one left. Work's own words and common tools' names stay: cleaned as task edits are, 4 of 14 good rules were refused for naming "GitHub" or "Work".
+- A chat on a task not everyone in the brand sees is left out, since everyone in the brand reads the list. So is a fork of one, when both summaries were read and the two can be told as one. Any other chat linked to no task is read, whatever it was about, and so is one on a task the whole brand sees. A person who wants one left out removes the session, or an admin removes its summary's text. What a chat can add is a rule, which a person reads before anyone else follows it.
+- The same call counts how often a kept rule had to be said again in chats that started after it got the words it has now, and a chat that began before and went on after counts against the time it held. That is the best sign of whether a rule works. In a brand with more chats since than the 24 a run reads, the card says how many it read, never "since". A count over 28 days old is not shown.
+- Once the counts cover 4 weeks with nobody saying a kept rule again, the card offers a task to put it in the repo, filled in for a person to add. A read that doesn't reach back to the count before it starts the 4 weeks again: time nobody read is never taken for time nobody said it. In the repo, on every kept rule, stops Work sending it. Read by every agent in every chat, the list should stay short.
+- The card says how many chats were read, how many had no messages it could read, and when a read failed. A chat that couldn't be read is never counted as one that said nothing, and a read that fails just now fails the run, which looks again the next day.
+- The messages are read for one call and not stored: a rule keeps its words, its counts and the ids of the chats. Its words can be close to what someone typed, since a short instruction is often its own best wording. A person's Work key can send any summary, so the reader's work is bounded whatever it holds. An admin or owner can pause it, and kept rules stay in use.
+- One switch, `WORK_SESSION_LEARNING_ENABLED`, which needs the list and the loops. Its use counts under Learning and takes no brand's AI credits.
+
+**Why not read transcripts.** They hold every message, but only organisations that turned them on have them, they are far longer, and they hold what the agent saw. The summary Claude Code already sends carries the person's messages forward, so the newest one is enough.
+
+**Consequences.** It learns only from Claude Code chats long enough to be summarised: 12 of the 34 chats on one computer had none. In a very long chat the oldest messages can drop off, so a count is usually the least people said, not the most. A name a team's records don't hold can slip past the cleaning when people mostly type it in lower case, and so can a teammate's that is also a word ("Mark", "Grace") in lower case or at the start of a sentence, which is one more reason a person reads each rule.
+
+---
+
 ## ADR-0055 · Rules for a team's coding agents: a person keeps each one, and none lifts a limit (2026-12-27)
 
 **Context.** People tell a coding agent how their team works in one chat, and the next chat starts without it. Some of it belongs in the repo's own guide, but much is said by people who never open a repo, and a team with several tools or repos has no one place for it. Work already reaches every coding agent on its keys. Work task 68.

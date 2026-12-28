@@ -52,7 +52,9 @@ export interface TaskFormProps {
   /** `name`: the organisation's, for who sees a whole business task added from the weekly retro. */
   screen: Pick<AddScreen, "nextRef" | "defaultBrandId" | "options" | "multiBrand" | "oneBrand" | "sessionBrand" | "ideaWords" | "kindHabits"> & { name?: string };
   suggestion?: SuggestionFill | null;
-  /** Where Cancel goes: the list, or Review for Edit then add. */
+  /** What the person's own new task starts with, such as a rule to put in the repo. The task is theirs, as any they type. */
+  start?: { title: string; description: string } | null;
+  /** Where Cancel goes: the list, Review for Edit then add, or the Log for a rule. */
   cancelHref?: string;
   /**
    * WORK_ADD_TOAST_ENABLED, from the page: once added, a toast says so and the form goes back to
@@ -89,15 +91,15 @@ export function measureBrandOf(brands: readonly BrandOption[], brandId: string |
 export function TaskForm(props: TaskFormProps) {
   // Add another starts a fresh form, the person's own.
   const [round, setRound] = useState(0);
-  return <TaskFormRound key={round} {...props} suggestion={round ? null : props.suggestion} onAnother={() => setRound(round + 1)} />;
+  return <TaskFormRound key={round} {...props} suggestion={round ? null : props.suggestion} start={round ? null : props.start} onAnother={() => setRound(round + 1)} />;
 }
 
-function TaskFormRound({ screen, suggestion = null, cancelHref = "/admin/work", addToast = false, onAnother }: TaskFormProps & { onAnother: () => void }) {
+function TaskFormRound({ screen, suggestion = null, start = null, cancelHref = "/admin/work", addToast = false, onAnother }: TaskFormProps & { onAnother: () => void }) {
   const router = useRouter();
   const toast = useToast();
   const { options } = screen;
-  const [title, setTitle] = useState(suggestion?.title ?? "");
-  const [description, setDescription] = useState(suggestion?.description ?? "");
+  const [title, setTitle] = useState(suggestion?.title ?? start?.title ?? "");
+  const [description, setDescription] = useState(suggestion?.description ?? start?.description ?? "");
   const [status, setStatus] = useState<WorkStatus>("todo");
   const [stage, setStage] = useState<CompanyStage | null>(suggestion?.stage ?? null);
   const [brandId, setBrandId] = useState<string | null>(suggestion ? suggestion.brandId : screen.defaultBrandId);

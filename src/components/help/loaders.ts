@@ -24,6 +24,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "connect-an-ai-app": () => import("./pages/connect-an-ai-app"),
   "grow-your-base44-app": () => import("./pages/grow-your-base44-app"),
   "grow-your-lovable-app": () => import("./pages/grow-your-lovable-app"),
+  "connect-your-n8n-product": () => import("./pages/connect-your-n8n-product"),
   "whats-new-from-pull-requests": () => import("./pages/whats-new-from-pull-requests"),
   "programmes-and-knowledge": () => import("./pages/programmes-and-knowledge"),
   "brand-map": () => import("./pages/brand-map"),

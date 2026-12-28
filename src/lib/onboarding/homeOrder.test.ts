@@ -195,8 +195,20 @@ describe("Home's card for whichever builder it is (Work task 85)", () => {
     expect(builderCard({ ...s, lovable: none }, SENDING)!.title).toBe("Grow your Base44 app");
   });
 
-  it("is no one's with nothing built on either", () => {
-    expect(builderCard({ ...base, base44: none, lovable: none }, SENDING)).toBeNull();
+  it("is n8n's in two steps, with no waitlist or domain: a workflow has no pages", () => {
+    const view = builderCard({ ...base, n8n: { productId: "pcn_7", sent: false } }, SENDING)!;
+    expect(view.title).toBe("Grow your n8n product");
+    expect(view.rows.map((r) => [r.key, r.href])).toEqual([
+      ["signups", "/admin/products/pcn_7"],
+      ["welcome", null],
+    ]);
+    expect(view.lead).toMatch(/^Two steps/);
+    expect(view.domain).toBeNull();
+    expect(builderCard({ ...base, n8n: { productId: "pcn_7", sent: true } }, SENDING)).toBeNull();
+  });
+
+  it("is no one's with nothing built on any", () => {
+    expect(builderCard({ ...base, base44: none, lovable: none, n8n: none }, SENDING)).toBeNull();
     expect(builderCard(base, SENDING)).toBeNull();
   });
 });

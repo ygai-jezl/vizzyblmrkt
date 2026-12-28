@@ -189,6 +189,29 @@ describe("loadGrowthSignals for Built with Base44", () => {
   });
 });
 
+describe("loadGrowthSignals for Built with n8n (Work task 85)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("names the product by n8n's own switch, and says nothing of a site: n8n hosts none", async () => {
+    vi.stubEnv("API_V2_ENABLED", "true");
+    const db = new FakeFirestore();
+    seed(db);
+    const builtWith = { platform: "n8n", appId: null, by: "chosen", at: "2026-12-28T09:00:00Z" };
+    db.seed("product_connections", "pc_n8n", { tenantId: "ten_A", kind: "custom", status: "active", createdAt: "2026-12-28T09:00:00Z", catalog: { onboardingSteps: [] }, health: {}, builtWith });
+    db.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", rev: 1, identity: { site: "https://acme.app.n8n.cloud" } });
+    const load = () => loadGrowthSignals(ctx, { lifecycle: true, setup: { emailStyle: false, brandMap: true } }, db);
+    vi.stubEnv("LOVABLE_CONNECT_ENABLED", "true");
+    const off = await load();
+    expect(off).not.toHaveProperty("n8n");
+    expect(off.setup?.siteOnLovable).toBe(false);
+
+    vi.stubEnv("N8N_CONNECT_ENABLED", "true");
+    const on = await load();
+    expect(on.n8n).toEqual({ productId: "pc_n8n", sent: false, connectedAt: "2026-12-28T09:00:00Z" });
+    expect(Object.keys(on.setup ?? {}).filter((k) => k.startsWith("siteOn") || k === "undefined")).toEqual(["siteOnLovable"]);
+  });
+});
+
 describe("loadGrowthSignals for Built with Lovable (Work task 85)", () => {
   afterEach(() => vi.unstubAllEnvs());
   const setup = { emailStyle: false, brandMap: true };

@@ -249,7 +249,7 @@ export const ConnectionHealthSchema = z.object({
  * entry in src/lib/connect/builders and its own switch.
  * src/lib/connect/builtWith.ts recognises it; `by` says how.
  */
-export const BUILT_WITH_PLATFORMS = ["base44", "lovable"] as const;
+export const BUILT_WITH_PLATFORMS = ["base44", "lovable", "n8n"] as const;
 export type BuiltWithPlatform = (typeof BUILT_WITH_PLATFORMS)[number];
 export const BUILT_WITH_BY = ["address", "chosen", "base44"] as const;
 export type BuiltWithBy = (typeof BUILT_WITH_BY)[number];

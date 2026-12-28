@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/admin/email/Modal";
 import { api, errorText, type PublicConnection } from "./api";
-import { builderOf, type BuilderFlags } from "@/lib/connect/builders";
+import { BUILDER_LIST, builderOf, newBuildersOn, type BuilderFlags } from "@/lib/connect/builders";
+import { BUILT_WORDS } from "@/lib/connect/builders/words";
+import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { KeyReveal } from "./KeyReveal";
 import { Banner, Button, Field, Section, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
@@ -48,6 +50,11 @@ export function ConnectionSettings({
   /** Built with a builder that is on: its secret is made new in the panel on its guide, not here. */
   const known = builderOf(connection.builtWith?.platform);
   const panel = known && builders[known.id] ? known.words.panel : null;
+  /** Built with (Work task 44), for a product connected before anyone said. The kept one, while its builder is on. */
+  const askBuilt = !sandbox && newBuildersOn(builders);
+  const keptBuilt = known && builders[known.id] ? known.id : "";
+  const [built, setBuilt] = useState<string>(keptBuilt);
+  const chosen = builderOf(built);
   const [name, setName] = useState(connection.name);
   const [environment, setEnvironment] = useState(connection.environment ?? "");
   const [ctxUrl, setCtxUrl] = useState(connection.contextEndpoint?.url ?? "");
@@ -129,6 +136,8 @@ export function ConnectionSettings({
       ...(PHASE3 && !sandbox ? { environment: environment || null } : {}),
       linkDomains: list,
       ...(INVITES && !sandbox ? { signupUrl: signupUrl.trim() || null } : {}),
+      // Only a change: a product kept as built with a builder that is off now stays as it is.
+      ...(askBuilt && built !== keptBuilt ? { builtWith: built || null } : {}),
       consentPolicy: { verifyCorporateDomain: verifyCorp, marketingBases: bases },
       // Only a change: new clocks restart today's check of this product's people.
       ...(showClocks && JSON.stringify(clocks) !== JSON.stringify(clocksOf(connection.stageClocks)) ? { stageClocks: clocks } : {}),
@@ -175,6 +184,21 @@ export function ConnectionSettings({
               <option value="staging">Staging</option>
               <option value="production">Production</option>
             </select>
+          </Field>
+        ) : null}
+        {askBuilt ? (
+          <Field label={BUILT_WORDS.setting.label} hint={BUILT_WORDS.setting.hint}>
+            <span className="flex items-center gap-2">
+              {chosen ? <ConnectorTile id={chosen.id} name={chosen.label} icon={chosen.icon} size="sm" /> : null}
+              <select className={inputClass} disabled={disabled} value={built} onChange={(e) => setBuilt(e.target.value)}>
+                {BUILDER_LIST.filter((b) => builders[b.id]).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+                <option value="">{BUILT_WORDS.other}</option>
+              </select>
+            </span>
           </Field>
         ) : null}
         <div className="flex items-center gap-2 text-sm">

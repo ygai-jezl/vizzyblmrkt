@@ -1,12 +1,17 @@
 /**
- * The words that name no one builder (Work task 85): the choice in Connect a product. Each builder's
- * own words are in its file, so a screen never says one builder's name for another.
+ * The words that name no one builder (Work task 85): the choice in Connect a product and in a
+ * product's settings. Each builder's own words are in its file, so a screen never says one builder's name for another.
  */
 export const BUILT_WORDS = {
   label: "How is your app built?",
   other: "Something else",
   /** With more than one builder to pick from. With one, its own hint (BuilderWords.builtHint) shows. */
   hint: "Pick the one that handles your sign ups. Each has its own steps, with no code to write.",
+  /** In a connected product's settings (Work task 44), for one connected before its builder was known. */
+  setting: {
+    label: "Built with",
+    hint: "Already connected? Say what it's built with, and its guide changes to match. Its key and secret stay the same.",
+  },
 } as const;
 
 /**

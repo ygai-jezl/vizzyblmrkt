@@ -61,9 +61,10 @@ def suggest_image_style(
     and only a style get_image_style lists as `built`. When it lists `teamPicks`, start
     from them and give the count in your reason: a pick is for its own channel, so give it
     in `channels` and keep the brand's default as it is. While the brand has no default, ask
-    which style the person wants for the rest first. Don't suggest a style again for what it
-    was `dismissed` for, or a new style for a channel in `keptAsIs`, unless the person asks
-    for it by name.
+    which style the person wants for the rest first, unless they left the pick to you: then
+    pick the default too, and say which style the rest would get. Don't suggest a style again
+    for what it was `dismissed` for, or a new style for a channel in `keptAsIs`, unless the
+    person asks for it by name.
 
     Args:
         default_style: A style id from get_image_style's `styles` (like

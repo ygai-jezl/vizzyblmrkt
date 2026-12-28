@@ -91,8 +91,10 @@ def test_the_tools_say_what_the_teams_choices_are_for():
     suggest = " ".join(tool.suggest_image_style.__doc__.split())
     assert "When it lists `teamPicks`, start from them and give the count in your reason" in suggest
     assert "a pick is for its own channel, so give it in `channels` and keep the brand's default as it is" in suggest
-    # A suggestion always names a default, so with none yet the person says what the rest get.
-    assert "While the brand has no default, ask which style the person wants for the rest first." in suggest
+    # A suggestion always names a default, so with none yet the person says what the rest get, or
+    # leaves it to Vizzy: told to ask and told "you pick it", it took minutes to choose between them.
+    assert "While the brand has no default, ask which style the person wants for the rest first, unless they left the pick to you" in suggest
+    assert "then pick the default too, and say which style the rest would get" in suggest
     assert "or a new style for a channel in `keptAsIs`" in suggest
     assert "Don't suggest a style again for what it was `dismissed` for" in suggest
     assert "unless the person asks for it by name" in suggest

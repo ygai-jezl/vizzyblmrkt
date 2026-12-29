@@ -34,6 +34,7 @@ beforeEach(() => {
   n = 0;
   seedKiln(db);
   vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");
   vi.stubEnv("LIFECYCLE_ENABLED", "true");
 });
 afterEach(() => {

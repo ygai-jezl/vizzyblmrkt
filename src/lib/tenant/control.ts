@@ -48,7 +48,7 @@ import {
 } from "@/lib/types/imageStyle";
 import { NotesRestSchema, type NotesRest } from "@/lib/types/brandNote";
 import { RuleNumbersSchema, type RuleNumbers } from "@/lib/types/ruleNumbers";
-import { ResultPickSchema, sameNumber, type ResultNumber, type ResultPick } from "@/lib/types/brandResult";
+import { RESULT_NAME_MAX, ResultPickSchema, sameNumber, type ResultNumber, type ResultPick } from "@/lib/types/brandResult";
 import { isDeckLookKey, isPageLookKey, type PageLookKey } from "@/lib/looks/keys";
 import {
   BusinessProfileSchema,
@@ -468,8 +468,8 @@ export async function setTenantResultPick(
     const who = kept ? kept.by : by;
     const pick: ResultPick = {
       number: input.number,
-      name: input.name.trim().slice(0, 120),
-      source: input.source.trim().slice(0, 120),
+      name: input.name.trim().slice(0, RESULT_NAME_MAX),
+      source: input.source.trim().slice(0, RESULT_NAME_MAX),
       ...(who ? { by: who } : {}),
       at: kept?.at ?? at,
     };

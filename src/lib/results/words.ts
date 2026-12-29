@@ -17,6 +17,8 @@ export const RESULT_WORDS = {
   from: (source: string) => `From ${source}`,
   /** One of several accounts with a tool, as Settings, Connections names it. */
   toolFor: (tool: string, account: string) => `${tool} for ${account}`,
+  /** Where the name alone doesn't say which: it has none, or another has it too. */
+  connectedOn: (day: string) => ` (connected on ${day})`,
   accountChoose: "Choose an account",
   connect: "Connect",
   connectTool: (tool: string) => `Connect ${tool}`,

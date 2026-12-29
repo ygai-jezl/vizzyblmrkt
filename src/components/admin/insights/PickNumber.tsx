@@ -12,6 +12,9 @@ const HERE = "/admin/analytics";
 const LINK = "text-sm font-medium text-blue-700 hover:underline dark:text-blue-300";
 const SMALL = "text-xs text-neutral-600 dark:text-neutral-400";
 
+/** "Kiln Club", "Kiln Club and Kiln Shop" or "Kiln Club, Kiln Shop and Kiln Fair". */
+const AND = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
 type Kind = ResultNumber["kind"];
 
 /** One thing they could want more of. With no `onPick` it can't be counted yet, and `children` says how to get there. */
@@ -153,14 +156,16 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
     setError(why === "not_offered" ? W.notOffered : res?.status === 403 ? W.member : W.failed);
   }
 
+  // While a choice is being saved no other can be made, so what comes back is about the one on screen.
+  const live = isAdmin && !busy;
   /** Takes a row. Why a save was turned down was said of the choice before it. */
   const take = (kind: Kind) => {
     setRow(kind);
     setError(null);
   };
-  const pick = (kind: Kind) => (isAdmin ? () => take(kind) : undefined);
+  const pick = (kind: Kind) => (live ? () => take(kind) : undefined);
   const choose = (kind: Kind, set: (key: string) => void) =>
-    isAdmin
+    live
       ? (chosen: string) => {
           set(chosen);
           take(kind);
@@ -200,7 +205,7 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
         {app?.state === "ready" ? (
           <Row
             name={W.app}
-            hint={actions.length === 1 ? W.oneAction(actions[0]!.name, actions[0]!.source) : W.from([...new Set(actions.map((o) => o.source))].join(" and "))}
+            hint={actions.length === 1 ? W.oneAction(actions[0]!.name, actions[0]!.source) : W.from(AND.format(new Set(actions.map((o) => o.source))))}
             checked={row === "event"}
             onPick={pick("event")}
           >

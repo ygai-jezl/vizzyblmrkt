@@ -1,6 +1,6 @@
 import { canSendEvent } from "@/lib/connect/v2/contract";
 import { coverageOf, MAX_CONNECTIONS } from "@/lib/connectors/outcomes";
-import { isConnectorsEnabled } from "@/lib/connectors/flags";
+import { isConnectorsChatEnabled } from "@/lib/connectors/flags";
 import type { ConnectorManifest } from "@/lib/connectors/manifest";
 import { listConnectors } from "@/lib/connectors/registry";
 import { liveProductConnections } from "@/lib/insights/overview";
@@ -8,8 +8,9 @@ import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { coverageFor, type CoverageTable, type OutcomeSource } from "@/lib/metrics/outcomes";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { numberKey, type ResultNumber } from "@/lib/types/brandResult";
+import { numberKey, RESULT_NAME_MAX, type ResultNumber } from "@/lib/types/brandResult";
 import type { DataConnection } from "@/lib/types/dataConnection";
+import { dayInWords } from "./say";
 import { OUR_NAME, RESULT_WORDS as W } from "./words";
 
 /**
@@ -60,21 +61,28 @@ export interface OptionDeps {
 export const PAYMENTS_SOURCE: OutcomeSource = { use: "signals.revenue", measures: ["monthlyRevenue"], by: "day", siteOnly: false };
 const PAYMENTS: CoverageTable<"payments"> = { payments: { sources: [PAYMENTS_SOURCE] } };
 
+/** A name with what tells it apart after it, which is never the part that is cut off. */
+const toldApart = (name: string, end: string) => name.slice(0, RESULT_NAME_MAX - end.length).trimEnd() + end;
+
 /**
  * A tool's name, and whose account it is too when the brand has connected more than one there. One that
- * isn't shared counts for that: the only one offered may be the wrong one.
+ * isn't shared counts for that: the only one offered may be the wrong one. The day it was connected tells
+ * apart two of one name, never the account's own id, which Connections shows to admins only.
  */
 function accountWith(tool: string, id: string, connections: readonly DataConnection[]): string {
   const own = connections.find((c) => c.id === id)!;
   const others = connections.filter((c) => c.id !== id && c.connectorId === own.connectorId);
   if (!others.length) return tool;
-  const nameOf = (c: DataConnection) => (c.label && c.label !== tool ? c.label : c.account);
+  const nameOf = (c: DataConnection) => (c.label && c.label !== tool ? W.toolFor(tool, c.label) : tool);
   const name = nameOf(own);
-  return W.toolFor(tool, name !== own.account && others.some((c) => nameOf(c) === name) ? `${name} (${own.account})` : name);
+  if (name !== tool && !others.some((c) => nameOf(c) === name)) return name;
+  const day = own.createdAt.slice(0, 10);
+  return toldApart(name, W.connectedOn(`${dayInWords(day)} ${day.slice(0, 4)}`));
 }
 
 async function paymentsChoice(ctx: TenantContext, deps: OptionDeps): Promise<PaymentsChoice | null> {
-  if (!isConnectorsEnabled()) return null;
+  // Both the team and Vizzy must be able to read it, and a copy where Vizzy reads no connection has no way to let it.
+  if (!isConnectorsChatEnabled()) return null;
   const connections = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
   const [c] = coverageFor(PAYMENTS, connections.map((x) => coverageOf(x)), (deps.catalog ?? listConnectors)());
   if (!c) return null;
@@ -98,7 +106,7 @@ async function appChoice(ctx: TenantContext, deps: OptionDeps): Promise<AppChoic
     // Its catalog can name sign-ups and steps too. Those reach YouGrow as a person's state, never as an event to count.
     const events = new Map((p.catalog?.events ?? []).filter((e) => canSendEvent(e.name)).map((e) => [e.name, e.label?.trim() || e.name] as const));
     // Two with one label say which is which by their own names too.
-    const nameOf = (event: string, label: string) => (label !== event && [...events.values()].filter((x) => x === label).length > 1 ? `${label} (${event})` : label);
+    const nameOf = (event: string, label: string) => (label !== event && [...events.values()].filter((x) => x === label).length > 1 ? toldApart(label, ` (${event})`) : label);
     return [...events].map(([event, label]): ResultOption => ({ number: { kind: "event", connectionId: p.id, event }, name: nameOf(event, label), source: p.name }));
   });
   if (options.length) return { state: "ready", options };

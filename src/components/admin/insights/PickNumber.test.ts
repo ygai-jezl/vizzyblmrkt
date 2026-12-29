@@ -212,6 +212,25 @@ describe("picking one", () => {
     expect(row("Something in your app").beside.textContent).not.toContain("last week");
   });
 
+  it("names three apps as a list", async () => {
+    await mount({ ...ALL, app: { state: "ready", options: ["Club", "Shop", "Fair"].map((name) => action("workshop.booked", "Workshop bookings", `pcn_${name}`, `Kiln ${name}`)) } });
+    expect(row("Something in your app").words[1]).toBe("From Kiln Club, Kiln Shop and Kiln Fair");
+  });
+
+  it("can't be changed while it is being saved, so what comes back is about what they see", async () => {
+    let answer!: (r: Response) => void;
+    saved = () => new Promise((resolve) => (answer = resolve));
+    said["payments|dcn_stripe"] = () => Response.json({ said: "£700 last week" });
+    await mount(ALL);
+    await choose("Payments taken");
+    await press();
+    expect([rows().map((r) => r.radio.disabled), host.querySelector("select")!.disabled]).toEqual([[true, true, true], true]);
+    await choose("Waitlist sign-ups");
+    expect(row("Payments taken").radio.checked).toBe(true);
+    await act(async () => answer(Response.json({ error: "not_offered" }, { status: 400 })));
+    expect([alert(), row("Payments taken").radio.checked, rows().map((r) => r.radio.disabled), host.querySelector("select")!.disabled]).toEqual([W.notOffered, true, [false, false, false], false]);
+  });
+
   it("saves it, then shows the page as it now is", async () => {
     await mount(NONE);
     await choose("Waitlist sign-ups");

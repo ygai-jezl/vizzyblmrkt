@@ -27,6 +27,7 @@ beforeEach(() => {
   oneNumberOn();
   vi.stubEnv("LIFECYCLE_ENABLED", "true");
   vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
   db = new FakeFirestore();
   seedKiln(db);

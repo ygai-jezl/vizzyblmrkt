@@ -20,6 +20,7 @@ beforeEach(() => {
   db = new FakeFirestore();
   seedKiln(db);
   vi.stubEnv("CONNECTORS_ENABLED", "true");
+  vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");
   vi.stubEnv("LIFECYCLE_ENABLED", "true");
 });
 afterEach(() => {
@@ -86,14 +87,32 @@ describe("what a brand can pick", () => {
   });
 
   it.each<[string, Record<string, unknown>, string[]]>([
-    ["by its id too when two have one name", { label: "Harbour Kiln Pottery" }, ["Stripe for Harbour Kiln Pottery (acct_sandbox)", "Stripe for Harbour Kiln Pottery (acct_real)"]],
-    ["by its id when it has no name", { label: "Stripe" }, ["Stripe for acct_sandbox", "Stripe for Harbour Kiln Pottery"]],
+    ["by the day it was connected too when two have one name", { label: "Harbour Kiln Pottery" }, ["Stripe for Harbour Kiln Pottery (connected on 1 October 2026)", "Stripe for Harbour Kiln Pottery (connected on 1 November 2026)"]],
+    ["by the day it was connected when it has no name", { label: "Stripe" }, ["Stripe (connected on 1 October 2026)", "Stripe for Harbour Kiln Pottery"]],
     // Only one can be read, and it may not be the one they mean.
     ["also when the other isn't shared", { grants: [] }, ["Stripe for Harbour Kiln Pottery"]],
     ["by the tool alone once the other is gone", { status: "disconnected" }, ["Stripe"]],
   ])("names an account %s", async (_how, over, sources) => {
     const payments = await sandbox(over);
     expect(payments?.state === "ready" && payments.options.map((o) => o.source)).toEqual(sources);
+    // Connections shows an account's own id to admins only, and these names go wherever the number does.
+    expect(JSON.stringify(payments)).not.toContain("acct_");
+  });
+
+  it("never cuts off what tells two of one name apart, however long the name is", async () => {
+    const long = "Harbour Kiln Pottery and the Workshops on the Quay ".repeat(3).trim();
+    await sandbox({ label: long.slice(0, 120) });
+    db.seed("data_connections", STRIPE_CONNECTION, { ...db.raw("data_connections", STRIPE_CONNECTION)!, label: long.slice(0, 120) });
+    app("pcn_club", { catalog: { ...NO_EVENTS, events: ["class.booked", "event.booked"].map((name) => ({ name, label: long.slice(0, 120) })) } });
+    const o = await resultOptions(KILN, deps());
+    const names = pickable(o).flatMap((x) => (x.number.kind === "payments" ? [x.source] : x.number.kind === "event" ? [x.name] : []));
+    expect(names.map((n) => n.slice(n.lastIndexOf(" (")))).toEqual([" (connected on 1 October 2026)", " (connected on 1 November 2026)", " (class.booked)", " (event.booked)"]);
+    for (const n of names) expect(n.length, n).toBeLessThanOrEqual(120);
+    // Kept as they are read, so the week's card still tells them apart.
+    for (const x of pickable(o)) {
+      await setTenantResultPick("ten_kiln", x, db);
+      expect((await getTenantById("ten_kiln", db))?.resultPick).toMatchObject({ name: x.name, source: x.source });
+    }
   });
 
   it("asks to share a tool the team and Vizzy can't both read, and to check one that turned YouGrow down", async () => {
@@ -157,6 +176,14 @@ describe("what a brand can pick", () => {
     expect(await resultOptions(KILN, { db, catalog: () => [] })).toMatchObject({ payments: null, app: null });
     vi.stubEnv("CONNECTORS_ENABLED", "");
     expect((await resultOptions(KILN, deps())).payments).toBeNull();
+  });
+
+  it("offers no payments on a copy where Vizzy reads no connection: nobody there could share a tool with Vizzy", async () => {
+    await seedStripe(KILN, db);
+    vi.stubEnv("CONNECTORS_CHAT_ENABLED", "");
+    const o = await resultOptions(KILN, deps());
+    expect(o.payments).toBeNull();
+    expect(pickable(o)).toEqual([o.signups]);
   });
 
   it("says a list couldn't be read, and still offers the rest", async () => {

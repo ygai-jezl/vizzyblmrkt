@@ -25,6 +25,9 @@ export function numberKey(n: ResultNumber): string {
 
 export const sameNumber = (a: ResultNumber, b: ResultNumber): boolean => numberKey(a) === numberKey(b);
 
+/** The longest a number's name, or what it comes from, can be. */
+export const RESULT_NAME_MAX = 120;
+
 /**
  * The brand's pick, on its own record (`tenants/{id}.resultPick`): the number, what screens call it
  * and where it comes from, both as they were when it was picked, so a week still reads right after
@@ -32,8 +35,8 @@ export const sameNumber = (a: ResultNumber, b: ResultNumber): boolean => numberK
  */
 export const ResultPickSchema = z.object({
   number: ResultNumberSchema,
-  name: z.string().min(1).max(120),
-  source: z.string().min(1).max(120),
+  name: z.string().min(1).max(RESULT_NAME_MAX),
+  source: z.string().min(1).max(RESULT_NAME_MAX),
   by: z.string().max(128).optional(),
   at: z.string().max(40),
 });

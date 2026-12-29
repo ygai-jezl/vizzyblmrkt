@@ -88,7 +88,7 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       <UL>
         <li>
           <strong>Your number</strong>, and how far it is from the week before. A sign-up you delete before the week shows isn&apos;t in it.
-          One you delete later still is.
+          One you delete later still is. An action counts each time your app sends it, so your team&apos;s own tests of it are in there too.
         </li>
         <li>
           <strong>The last {WEEKS_SHOWN} weeks</strong>, a bar for each. Point at a bar to see its number, or press{" "}

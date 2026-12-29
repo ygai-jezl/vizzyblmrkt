@@ -27,6 +27,15 @@ export function isSelfServeSignupOpen(): boolean {
   return process.env.SELF_SERVE_SIGNUP_ENABLED === "true" && SELF_SERVE_BRAND_CREATION_AVAILABLE;
 }
 
+/**
+ * Sign-up links (Work task 81): the people who run this copy make a link, and a founder who opens it
+ * makes a brand of their own. Off, no link is open and none can be made. A founder who has a brand
+ * still gets into it.
+ */
+export function isSignupLinksEnabled(): boolean {
+  return process.env.SIGNUP_LINKS_ENABLED === "true";
+}
+
 /** Whether an email provider is set up, so the confirmation code can reach a real inbox. */
 export function isEmailProviderConfigured(): boolean {
   return Boolean(process.env.MANDRILL_API_KEY?.trim() || process.env.RESEND_API_KEY?.trim());

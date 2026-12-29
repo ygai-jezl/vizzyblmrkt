@@ -42,6 +42,10 @@ export const EmailEventSchema = z.object({
   /** "control" or a variant id (which A/B arm the recipient was sent). */
   variantId: z.string(),
   type: EmailEventType,
+  /** On a send: it went to a journey's test recipient, while the journey was in test. A real one has none. */
+  test: z.literal(true).optional(),
+  /** On a send: whether its clicks were tracked. Without that, no click here doesn't mean nobody clicked. None on rows from before this was kept. */
+  clicksTracked: z.boolean().optional(),
   /** Mandrill message id (msg._id), for audit/debug. */
   mandrillMessageId: z.string().nullable().optional(),
   /** ISO timestamp of the Mandrill event. */

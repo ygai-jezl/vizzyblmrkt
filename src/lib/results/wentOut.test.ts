@@ -3,7 +3,7 @@ import { updateJourneyId } from "@/lib/raise/updates/send";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { CLUB, KILN, seedApp, seedKiln } from "./testing/kiln";
-import { codeFor, seedArticle, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, WEEK } from "./testing/week";
+import { codeFor, seedArticle, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, seedTracked, WEEK } from "./testing/week";
 import { INVESTOR_UPDATES, READ_MAX, wentOut } from "./wentOut";
 
 // One made-up pottery studio, and what it put out in the week of 9 to 15 November 2026.
@@ -166,6 +166,26 @@ describe("journeys' emails", () => {
     const out = await wentOut(KILN, WEEK, db);
     expect(out.items.map((i) => [i.id, i.sent])).toEqual([["lcj_first", 1]]);
     expect([...out.tests].sort()).toEqual(["pcn_marked", "pcn_sandbox", "pcn_staging"]);
+  });
+
+  it("leaves out what a journey in test sent, and lists the same journey once it is live", async () => {
+    seedJourney(db, "lcj_first", "First class");
+    for (const who of ["nia", "tom"]) seedTracked(db, "lcj_first", who, { test: true });
+    expect(await items()).toEqual([]);
+    seedTracked(db, "lcj_first", "u1");
+    expect((await items()).map((i) => [i.title, i.sent])).toEqual([["First class", 1]]);
+  });
+
+  it("knows the journeys whose every click would reach YouGrow, and whose users got them", async () => {
+    for (const id of ["lcj_first", "lcj_mixed", "lcj_shops", "lcj_quiet"]) seedJourney(db, id, id);
+    for (const who of ["u1", "u2"]) seedTracked(db, "lcj_first", who);
+    seedTracked(db, "lcj_first", "nia", { test: true, clicksTracked: false }); // A test says nothing of the rest.
+    seedTracked(db, "lcj_mixed", "u1");
+    seedTracked(db, "lcj_mixed", "u2", { clicksTracked: false });
+    seedTracked(db, "lcj_mixed", "u3");
+    seedTracked(db, "lcj_shops", "u1", { connectionId: "pcn_shop" });
+    seedEmail(db, "lcj_quiet", "u1", { connectionId: CLUB, recipientKind: "product_user" });
+    expect([...(await wentOut(KILN, WEEK, db)).tracked]).toEqual([["lcj_first", CLUB], ["lcj_shops", "pcn_shop"]]);
   });
 
   it("still lists a journey that has been deleted", async () => {

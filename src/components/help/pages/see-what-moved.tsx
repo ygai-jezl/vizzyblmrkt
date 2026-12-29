@@ -101,16 +101,22 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           <strong>{W.rest}</strong>: everyone else. {W.restWhy}.
         </li>
       </UL>
-      <P>A post you put up by hand isn&apos;t listed, because YouGrow can&apos;t see that it went out.</P>
+      <P>
+        A post you put up by hand isn&apos;t listed, because YouGrow can&apos;t see that it went out. The emails of a journey you were
+        testing aren&apos;t listed or counted either.
+      </P>
 
       <H2 id="traced">What counts as coming from it</H2>
       <UL>
         <li>
-          <strong>{W.signups}</strong>: someone opened a tagged link in it, or read the article, and signed up on that visit.
+          <strong>{W.signups}</strong>: someone opened a tagged link in it, or read the article, and signed up on that visit. An email
+          your own server adds doesn&apos;t say how that person got there, so in a week with one a post has a count only when it brought
+          someone.
         </li>
         <li>
-          <strong>{W.app}</strong>: someone clicked a link in a journey email and did it within a day. Your app can&apos;t say which post or
-          newsletter brought them, so those have no count.
+          <strong>{W.app}</strong>: someone clicked a link in a journey email and did it within a day. The journey needs{" "}
+          <strong>Track clicks</strong> on, in its Settings. Your app can&apos;t say which post or newsletter brought them, so those have
+          no count.
         </li>
         <li>
           <strong>{W.payments}</strong>: none can be matched. A payments tool doesn&apos;t say what brought a payment.

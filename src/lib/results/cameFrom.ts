@@ -1,3 +1,4 @@
+import { emailEventId } from "@/lib/email/events";
 import { isLinkCode } from "@/lib/linkTags/code";
 import { journeyEmailsWithCodes, sentWithCodes } from "@/lib/linkTags/names";
 import { forTenant } from "@/lib/tenant";
@@ -25,8 +26,9 @@ import { broadcastOut, INVESTOR_UPDATES, journeysOf, pageAt, postOut, type WeekO
  */
 export interface WeekItem extends WentOut {
   /**
-   * How many came from it. Null when that can't be seen, or when none seen wouldn't mean none, such
-   * as a post with no tagged link in it, or an article people can leave for a page on another site.
+   * How many came from it. Null when that can't be seen, or when none seen wouldn't mean none, such as
+   * a post with no tagged link in it, a journey whose clicks aren't tracked, or an article people can
+   * leave for a page on another site.
    */
   came: number | null;
   /** It went out before the week, and still brought something in it. */
@@ -42,6 +44,15 @@ export interface WeekTrace {
   more: { things: number; came: number } | null;
   /** There was more than is read here, so something may be missing. */
   capped: boolean;
+}
+
+/** What came from each thing, before it is laid out for a card. */
+interface Traced {
+  tally: Tally;
+  /** There were more than is read here. */
+  capped: boolean;
+  /** Whether whoever came from this would have been seen, so with none seen the card may say none. */
+  sees: (item: WentOut) => boolean;
 }
 
 /** The most kept with a week, so a card stays one somebody reads. */
@@ -80,10 +91,10 @@ async function behindCodes(ctx: TenantContext, codes: readonly string[], out: We
   return behind;
 }
 
-async function traceSignups(ctx: TenantContext, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<{ tally: Tally; capped: boolean }> {
+async function traceSignups(ctx: TenantContext, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<Traced> {
   const [investors, rows] = await Promise.all([
     investorLaunches(ctx, db),
-    forTenant(ctx, db).signups.findFields(["campaignId", "utm", "pageUrl", "referrerUrl"], {
+    forTenant(ctx, db).signups.findFields(["campaignId", "utm", "pageUrl", "referrerUrl", "joinedVia"], {
       where: [["createdAt", ">=", week.start], ["createdAt", "<", week.end]],
       orderBy: [["createdAt", "asc"]],
       limit: ROWS_MAX.signups,
@@ -97,7 +108,10 @@ async function traceSignups(ctx: TenantContext, week: ResultWeek, out: WeekOut, 
     const from = behind.get(s.code) ?? articleAt(s.pageUrl) ?? articleAt(s.referrerUrl);
     if (from) addTo(tally, from);
   }
-  return { tally, capped: rows.length >= ROWS_MAX.signups };
+  // A sign-up the brand's own form sends us says nothing of how they got there, so a post may have brought it. A
+  // newsletter's readers and a journey's people have already joined, and an article's can sign up from another page.
+  const allSay = !signups.some((s) => s.joinedVia === "site");
+  return { tally, capped: rows.length >= ROWS_MAX.signups, sees: (i) => allSay && (i.kind === "linkedin" || i.kind === "x") && Boolean(i.code) };
 }
 
 // ── An app's own event ───────────────────────────────────────────────────────
@@ -107,7 +121,16 @@ async function clicksAreSeen(ctx: TenantContext, db?: FirestoreLike): Promise<bo
   return (await forTenant(ctx, db).emailEvents.findFields(["type"], { where: [["type", "in", ["open", "click"]]], limit: 1 })).length > 0;
 }
 
-async function traceEvents(ctx: TenantContext, number: { connectionId: string; event: string }, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<{ tally: Tally; capped: boolean; seen: boolean }> {
+/** A click somebody made, with the id of the email's own send row. */
+interface Click {
+  at: number;
+  journeyId: string;
+  send: string;
+}
+/** The most send rows read at once. */
+const SENDS_AT_ONCE = 100;
+
+async function traceEvents(ctx: TenantContext, number: { connectionId: string; event: string }, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<Traced> {
   const repos = forTenant(ctx, db);
   const [start, end] = [Date.parse(week.start), Date.parse(week.end)];
   const [events, clicks] = await Promise.all([
@@ -117,7 +140,7 @@ async function traceEvents(ctx: TenantContext, number: { connectionId: string; e
       limit: ROWS_MAX.events,
     }),
     // A click can reach YouGrow a while after it was made, so a day more is read than the week holds.
-    repos.emailEvents.findFields(["journeyId", "recipientKind", "connectionId", "signupId", "personId", "ts"], {
+    repos.emailEvents.findFields(["journeyId", "nodeId", "variantId", "enrolmentId", "recipientKind", "connectionId", "signupId", "personId", "ts"], {
       where: [["type", "==", "click"], ["createdAt", ">=", new Date(start - DAY_MS).toISOString()], ["createdAt", "<", new Date(end + DAY_MS).toISOString()]],
       orderBy: [["createdAt", "asc"]],
       limit: ROWS_MAX.clicks,
@@ -126,43 +149,55 @@ async function traceEvents(ctx: TenantContext, number: { connectionId: string; e
   // The same person is the same record of the app's own user, or the same person in People.
   const user = (connectionId: string, id: string) => `user|${connectionId}|${id}`;
   const person = (id: string) => `person|${id}`;
-  const made = new Map<string, Array<{ at: number; journeyId: string }>>();
+  const made = new Map<string, Click[]>();
   for (const c of clicks) {
     if (c.journeyId.startsWith(INVESTOR_UPDATES) || (c.connectionId && out.tests.has(c.connectionId))) continue;
     const who = [...(c.recipientKind === "product_user" && c.connectionId ? [user(c.connectionId, c.signupId)] : []), ...(c.personId ? [person(c.personId)] : [])];
     for (const key of who) {
       const theirs = made.get(key) ?? [];
-      theirs.push({ at: Date.parse(c.ts), journeyId: c.journeyId });
+      theirs.push({ at: Date.parse(c.ts), journeyId: c.journeyId, send: emailEventId({ ...c, type: "send" }) });
       made.set(key, theirs);
     }
   }
-  const counted = new Set<string>();
-  const from: string[] = [];
-  for (const e of events) {
-    const who = [user(number.connectionId, e.productUserId), ...(e.personId ? [person(e.personId)] : [])];
-    if (who.some((key) => counted.has(key))) continue;
-    // When they did it, as the app says, and never after it told us.
-    const told = Date.parse(e.receivedAt);
-    const did = Math.min(Date.parse(e.timestamp) || told, told);
-    const last = who.flatMap((key) => made.get(key) ?? []).filter((c) => c.at <= did && c.at >= did - DAY_MS).sort((a, b) => b.at - a.at)[0];
-    if (!last) continue;
-    who.forEach((key) => counted.add(key));
-    from.push(last.journeyId);
+  /** The click behind each person who did it, leaving out those in a test. */
+  const behind = (tests: ReadonlySet<string>): Click[] => {
+    const counted = new Set<string>();
+    const found: Click[] = [];
+    for (const e of events) {
+      const who = [user(number.connectionId, e.productUserId), ...(e.personId ? [person(e.personId)] : [])];
+      const again = who.some((key) => counted.has(key));
+      // When they did it, as the app says, and never after it told us.
+      const told = Date.parse(e.receivedAt);
+      const did = Math.min(Date.parse(e.timestamp) || told, told);
+      const last = again ? undefined : who.flatMap((key) => made.get(key) ?? []).filter((c) => !tests.has(c.send) && c.at <= did && c.at >= did - DAY_MS).sort((a, b) => b.at - a.at)[0];
+      if (last) found.push(last);
+      // Every record of somebody already counted is theirs too.
+      if (last || again) who.forEach((key) => counted.add(key));
+    }
+    return found;
+  };
+  // A click doesn't say it was in a journey's test, but the email's send row does. Only those that would count are looked up.
+  const [tests, looked] = [new Set<string>(), new Set<string>()];
+  let from = behind(tests);
+  for (let ask: string[]; (ask = [...new Set(from.map((c) => c.send))].filter((id) => !looked.has(id)).slice(0, SENDS_AT_ONCE)).length; from = behind(tests)) {
+    const sends = await Promise.all(ask.map((id) => repos.emailEvents.getById(id)));
+    ask.forEach((id, i) => {
+      looked.add(id);
+      if (sends[i]?.test) tests.add(id);
+    });
   }
-  const journeys = await journeysOf(ctx, [...new Set(from)], db);
+  const journeys = await journeysOf(ctx, [...new Set(from.map((c) => c.journeyId))], db);
   const tally = tallyOf(out.items);
-  for (const id of from) addTo(tally, { kind: "journey", ...journeys.get(id)!, at: null, sent: 0 });
-  return { tally, capped: events.length >= ROWS_MAX.events || clicks.length >= ROWS_MAX.clicks, seen: clicks.length > 0 || (await clicksAreSeen(ctx, db)) };
+  for (const { journeyId } of from) addTo(tally, { kind: "journey", ...journeys.get(journeyId)!, at: null, sent: 0 });
+  const clicksReachUs = clicks.length > 0 || (await clicksAreSeen(ctx, db));
+  return {
+    tally,
+    capped: events.length >= ROWS_MAX.events || clicks.length >= ROWS_MAX.clicks,
+    sees: (i) => clicksReachUs && i.kind === "journey" && out.tracked.get(i.id) === number.connectionId,
+  };
 }
 
 // ── The week ─────────────────────────────────────────────────────────────────
-
-/** Whether nothing seen from a thing means nothing came from it, so the card may say so. */
-function noneMeansNone(item: WentOut, number: ResultNumber["kind"], clicksSeen: boolean): boolean {
-  // A newsletter's readers and a journey's people have already joined, so for sign-ups none says nothing.
-  if (number === "signups") return (item.kind === "linkedin" || item.kind === "x") && Boolean(item.code);
-  return number === "event" && item.kind === "journey" && clicksSeen;
-}
 
 const time = (i: WentOut) => (i.at ? Date.parse(i.at) : 0);
 
@@ -182,13 +217,13 @@ export async function cameFrom(ctx: TenantContext, number: ResultNumber, count: 
     count.state !== "counted" || number.kind === "payments"
       ? null
       : number.kind === "signups"
-        ? { ...(await traceSignups(ctx, week, out, db)), seen: false }
+        ? await traceSignups(ctx, week, out, db)
         : await traceEvents(ctx, number, week, out, db);
   if (!traced) return { ...arranged(out.items.map((item) => ({ ...item, came: null }))), traced: null, capped: out.capped };
   const start = Date.parse(week.start);
   const items = [...traced.tally.values()].map(({ item, own, n }): WeekItem => ({
     ...item,
-    came: n > 0 || noneMeansNone(item, number.kind, traced.seen) ? n : null,
+    came: n > 0 || (!traced.capped && traced.sees(item)) ? n : null,
     ...(own || time(item) >= start ? {} : { earlier: true as const }),
   }));
   const total = items.reduce((n, i) => n + (i.came ?? 0), 0);

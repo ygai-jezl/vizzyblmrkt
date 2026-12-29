@@ -3,10 +3,10 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultNumber } from "@/lib/types/brandResult";
-import { cameFrom, ITEMS_MAX, type WeekTrace } from "./cameFrom";
+import { cameFrom, ITEMS_MAX, ROWS_MAX, type WeekTrace } from "./cameFrom";
 import { countWeek, type WeekCount } from "./count";
-import { BOOKINGS, CLUB, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
-import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, seedSignup, WEEK } from "./testing/week";
+import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, seedSignup, seedTracked, WEEK } from "./testing/week";
 import { weekOf } from "./week";
 import { wentOut } from "./wentOut";
 
@@ -46,6 +46,21 @@ describe("sign-ups", () => {
     // In the order they went out. A newsletter's readers have already joined, so none says nothing.
     expect(rows(t)).toEqual([["Valentine's at the wheel", null], ["A team day in clay", 2], ["Glaze week", 0], ["No link in it", null]]);
     expect([t.count, t.traced, t.more, t.capped]).toEqual([{ state: "counted", value: 4 }, 2, null, false]);
+  });
+
+  it("says none of a post only when every sign-up says how it got there, and all of them were looked at", async () => {
+    seedPost(db, "A team day in clay");
+    seedPost(db, "Glaze week", {}, "2026-11-13T09:01:00.000Z");
+    seedSignup(db, "s1", by(codeFor.post("A team day in clay")));
+    expect(rows(await trace(SIGNUPS))).toEqual([["A team day in clay", 1], ["Glaze week", 0]]);
+    // One through the studio's own form, which keeps no tag: it may well have been the second post.
+    seedSignup(db, "s2", { joinedVia: "site" });
+    const t = await trace(SIGNUPS);
+    expect([rows(t), t.count, t.traced]).toEqual([[["A team day in clay", 1], ["Glaze week", null]], { state: "counted", value: 2 }, 1]);
+    // An investor's isn't in the number, so it says nothing of the rest.
+    db.seed("signups", "s2", { ...db.raw("signups", "s2")!, campaignId: "ul-investors" });
+    db.seed("campaigns", "ul-investors", { tenantId: "ten_kiln", raiseUpdates: true, createdAt: at });
+    expect(rows(await trace(SIGNUPS))).toEqual([["A team day in clay", 1], ["Glaze week", 0]]);
   });
 
   it("counts one a newsletter, a broadcast or a journey's email did bring", async () => {
@@ -136,7 +151,7 @@ describe("an app's own event", () => {
   beforeEach(() => {
     seedJourney(db, "lcj_first", "First class");
     seedJourney(db, "lcj_back", "Come back soon");
-    seedEmail(db, "lcj_first", "u0", { connectionId: CLUB });
+    seedTracked(db, "lcj_first", "u0");
     seedBooking(db, "b0", "u0", "2026-10-20T12:00:00.000Z"); // It had sent some before.
   });
 
@@ -229,6 +244,47 @@ describe("an app's own event", () => {
     seedEmail(db, "lcj_first", "long ago", { type: "open", createdAt: "2026-10-02T09:00:00.000Z" });
     expect(rows(await trace(NUMBER))).toEqual([["First class", 0]]);
   });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["clicks in one of its emails weren't tracked", { clicksTracked: false }],
+    ["one went out before that was kept", { clicksTracked: undefined }],
+    ["one went to another app's user", { connectionId: "pcn_shop" }],
+    ["one went to somebody on a waitlist, who may use the app by another name", { recipientKind: "signup", connectionId: undefined }],
+  ])("never says none of a journey when %s", async (_why, over) => {
+    seedEmail(db, "lcj_first", "long ago", { type: "open", createdAt: "2026-10-02T09:00:00.000Z" });
+    seedTracked(db, "lcj_first", "u9", over);
+    expect(rows(await trace(NUMBER))).toEqual([["First class", null]]);
+    // What did come from it is still there.
+    seedClick(db, "lcj_first", "u0", "2026-11-13T10:00:00.000Z");
+    seedBooking(db, "b1", "u0");
+    expect(rows(await trace(NUMBER))).toEqual([["First class", 1]]);
+  });
+
+  it("never credits a click in a journey's test, and finds the real one before it", async () => {
+    // Nia tries out a new journey on herself and books a place to see that it works.
+    seedTracked(db, "lcj_back", "nia", { test: true });
+    seedClick(db, "lcj_back", "nia", "2026-11-13T11:30:00.000Z");
+    seedBooking(db, "b1", "nia");
+    let t = await trace(NUMBER);
+    expect([rows(t), t.traced]).toEqual([[["First class", 0]], 0]);
+    // Two tests, and before both of them the email everybody gets.
+    seedJourney(db, "lcj_third", "Third class");
+    seedTracked(db, "lcj_third", "nia", { test: true });
+    seedClick(db, "lcj_third", "nia", "2026-11-13T11:00:00.000Z");
+    seedTracked(db, "lcj_first", "nia");
+    seedClick(db, "lcj_first", "nia", "2026-11-13T10:00:00.000Z");
+    t = await trace(NUMBER);
+    expect([rows(t), t.traced]).toEqual([[["First class", 1]], 1]);
+  });
+
+  it("counts somebody with two accounts once, though each account names another record of them", async () => {
+    for (const [who, personId] of [["u1", "ct_marta"], ["u2", "ct_marta_2"]] as const) seedClick(db, "lcj_first", who, "2026-11-13T08:00:00.000Z", { personId });
+    seedBooking(db, "b1", "u1", "2026-11-13T09:00:00.000Z", { personId: "ct_marta" });
+    seedBooking(db, "b2", "u1", "2026-11-13T10:00:00.000Z", { personId: "ct_marta_2" });
+    seedBooking(db, "b3", "u2", "2026-11-13T11:00:00.000Z", { personId: "ct_marta_2" });
+    const t = await trace(NUMBER);
+    expect([t.count, t.traced]).toEqual([{ state: "counted", value: 3 }, 1]);
+  });
 });
 
 describe("a week with no count to trace", () => {
@@ -256,6 +312,25 @@ it("keeps what brought somebody and then the newest when there's too much to lis
   names.forEach((id) => seedSignup(db, `more_${id}`, { utm: { content: codeFor.post(id) } }));
   const full = await trace(SIGNUPS);
   expect([full.items.length, full.more, full.traced]).toEqual([ITEMS_MAX, { things: 10, came: 10 }, 44]);
+});
+
+it("never says none came from anything while there was more than it could look through", async () => {
+  seedPost(db, "A team day in clay");
+  seedJourney(db, "lcj_first", "First class");
+  seedTracked(db, "lcj_first", "u0");
+  seedSignup(db, "s1");
+  seedClick(db, "lcj_first", "u0", "2026-11-13T09:00:00.000Z");
+  seedBooking(db, "b1", "u1");
+  const out = await wentOut(KILN, WEEK, db);
+  const all = async (number: ResultNumber) => (await cameFrom(KILN, number, await counted(KILN, number), WEEK, out, db)).items.map((i) => i.came);
+  expect([await all(SIGNUPS), await all(BOOKINGS.number)]).toEqual([[0, null], [null, 0]]);
+  const max = { ...ROWS_MAX };
+  try {
+    Object.assign(ROWS_MAX, { signups: 1, clicks: 1 });
+    expect([await all(SIGNUPS), await all(BOOKINGS.number)]).toEqual([[null, null], [null, null]]);
+  } finally {
+    Object.assign(ROWS_MAX, max);
+  }
 });
 
 it("always adds up, whatever a week held", async () => {

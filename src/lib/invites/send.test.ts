@@ -58,7 +58,7 @@ describe("sending an invite", () => {
     expect(db.raw("invites", inviteId)?.expiresAt).toBeTruthy();
     expect(db.raw("signups", "s1")).toMatchObject({ status: "offboarded", offboardReason: "invited", inviteId });
     expect(db.raw("email_jobs", jobId)).toMatchObject({ status: "done", mandrillMessageId: "msg_1" });
-    expect(db.dump("email_events")).toEqual([expect.objectContaining({ type: "send", journeyId: "invite_beta" })]);
+    expect(db.dump("email_events")).toEqual([expect.objectContaining({ type: "send", journeyId: "invite_beta", clicksTracked: true })]);
     expect(db.dump("email_jobs").filter((j) => j.type === "lifecycle")).toHaveLength(0);
   });
 

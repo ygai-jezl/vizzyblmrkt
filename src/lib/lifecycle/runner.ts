@@ -859,6 +859,8 @@ async function deliver(
           signupId: user.id,
           variantId: item.id,
           type: "send",
+          test: mode === "test",
+          clicksTracked: tracking.clicks,
           ts: iso(atMs),
           mandrillMessageId: result.id ?? null,
           personId,

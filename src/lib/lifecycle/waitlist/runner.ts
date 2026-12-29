@@ -458,6 +458,8 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
           signupId: signup.id,
           variantId: d.item.id,
           type: "send",
+          test: mode === "test",
+          clicksTracked: settings.tracking.clicks,
           ts: iso(atMs),
           mandrillMessageId: result.id ?? null,
           personId,

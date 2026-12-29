@@ -18,8 +18,8 @@ import { RESULT_WORDS as W } from "./words";
  * Only what really went out. A post YouGrow can't make itself is marked done with nothing sent, and
  * somebody posts it by hand: nothing here can say they did, so it isn't listed. One that LinkedIn or
  * X never confirmed may have gone out: it is listed, and says so. Emails to a test copy or a made-up
- * app aren't listed, and tests are never recorded at all. Nor are investor updates: they aren't
- * there to bring in customers.
+ * app aren't listed, nor are a journey's tests. Nor are investor updates: they aren't there to bring in
+ * customers.
  *
  * A read that fails throws. A list with a part missing would read as a quiet week, and it is kept.
  */
@@ -47,6 +47,8 @@ export interface WeekOut {
   articles: ReadonlyMap<string, WentOut>;
   /** The connected apps that are a test copy or made up: what they sent, or somebody did with it, is a test. */
   tests: ReadonlySet<string>;
+  /** The journeys whose clicks would all have reached YouGrow, each with the app whose users got every one of its emails that week. */
+  tracked: ReadonlyMap<string, string>;
   /** There was more than is read here, so something may be missing. */
   capped: boolean;
 }
@@ -178,20 +180,24 @@ export async function journeysOf(ctx: TenantContext, ids: readonly string[], db?
   return new Map(belongs.map(([from, id]) => [from, { id, title: titled(names.get(id) ?? "", W.goneJourney) }]));
 }
 
-async function journeyEmailsIn(ctx: TenantContext, week: ResultWeek, tests: ReadonlySet<string>, db?: FirestoreLike): Promise<{ items: WentOut[]; capped: boolean }> {
-  const sends = await forTenant(ctx, db).emailEvents.findFields(["journeyId", "connectionId", "createdAt"], {
+async function journeyEmailsIn(ctx: TenantContext, week: ResultWeek, tests: ReadonlySet<string>, db?: FirestoreLike): Promise<Pick<WeekOut, "items" | "tracked" | "capped">> {
+  const sends = await forTenant(ctx, db).emailEvents.findFields(["journeyId", "recipientKind", "connectionId", "test", "clicksTracked", "createdAt"], {
     where: [["type", "==", "send"], ["createdAt", ">=", week.start], ["createdAt", "<", week.end]],
     orderBy: [["createdAt", "asc"]],
     limit: READ_MAX.emails,
   });
-  const real = sends.filter((s) => !s.journeyId.startsWith(INVESTOR_UPDATES) && !(s.connectionId && tests.has(s.connectionId)));
+  const real = sends.filter((s) => !s.test && !s.journeyId.startsWith(INVESTOR_UPDATES) && !(s.connectionId && tests.has(s.connectionId)));
   const journeys = await journeysOf(ctx, [...new Set(real.map((s) => s.journeyId))], db);
   const items = new Map<string, WentOut & { sent: number }>();
+  const apps = new Map<string, string>();
   for (const s of real) {
     const journey = journeys.get(s.journeyId)!;
+    // The app this email's reader uses, if a click in it would be known. One that isn't, or another app's, and nothing can be said of the journey.
+    const app = (s.recipientKind === "product_user" && s.clicksTracked && s.connectionId) || "";
+    apps.set(journey.id, items.has(journey.id) && apps.get(journey.id) !== app ? "" : app);
     items.set(journey.id, { kind: "journey", ...journey, at: s.createdAt, sent: (items.get(journey.id)?.sent ?? 0) + 1 });
   }
-  return { items: [...items.values()], capped: sends.length >= READ_MAX.emails };
+  return { items: [...items.values()], tracked: new Map([...apps].filter(([, app]) => app)), capped: sends.length >= READ_MAX.emails };
 }
 
 /** What went out in the week, and what is needed to say what came of it (cameFrom.ts). */
@@ -203,6 +209,7 @@ export async function wentOut(ctx: TenantContext, week: ResultWeek, db?: Firesto
     items: [...posts.items, ...broadcasts.items, ...articles.map((a) => a.item).filter((a) => a.at && inWeek(a.at, week)), ...emails.items],
     articles: new Map(articles.flatMap((a) => (a.page ? [[a.page, a.item] as const] : []))),
     tests,
+    tracked: emails.tracked,
     capped: posts.capped || broadcasts.capped || emails.capped,
   };
 }

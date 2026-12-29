@@ -1007,6 +1007,7 @@ async function processJourneyStepJob(
         signupId: signup.id,
         variantId,
         type: "send",
+        clicksTracked: true,
         ts: new Date().toISOString(),
         mandrillMessageId: res.id ?? null,
         personId,

@@ -85,7 +85,7 @@ describe("opens and clicks for product journeys (LIFECYCLE_SEND_TRACKING)", () =
     expect((await w.enrolment()).sentItems[0]).toMatchObject({ itemId: "w", status: "sent", subject: "Welcome to Sandbox, Alex", tracked: ON });
     const rows = await forTenant(system, w.db).emailEvents.find({ where: [["signupId", "==", w.user.id]] });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: `evt:${w.journey.id}:email_welcome:${w.user.id}:w:${w.id}:send`, enrolmentId: w.id, type: "send" });
+    expect(rows[0]).toMatchObject({ id: `evt:${w.journey.id}:email_welcome:${w.user.id}:w:${w.id}:send`, enrolmentId: w.id, type: "send", clicksTracked: true });
 
     // The provider sends an open back with that metadata: it lands on the same journey, step, person and entry.
     const ref = readEnrolmentSendRef({ event: "open", msg: { metadata: w.sent[0]!.metadata } })!;

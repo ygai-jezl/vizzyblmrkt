@@ -1,7 +1,9 @@
 import { sampleHub, samplePlan } from "@/lib/content/blog/testing/samplePlan";
+import { emailEventId } from "@/lib/email/events";
 import { linkCode } from "@/lib/linkTags/tag";
 import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { BlogArticleMetaSchema } from "@/lib/types/contentPlan";
+import type { EmailEventType } from "@/lib/types/emailEvent";
 import { weekOf } from "../week";
 import { CLUB } from "./kiln";
 
@@ -61,12 +63,16 @@ export function seedArticle(db: FakeFirestore, id: string, url: string, publishe
   db.seed(`workspaces/${ws}/content_plans`, id, { ...samplePlan({ id, tenantId, workspaceId: ws, name: id, createdAt: at, updatedAt: at }, sampleHub({ body: `# ${id}\n\nWear something you can wash.`, blog })), ...over });
 }
 
-/** One email of a journey's: sent on the Friday, or what somebody did with it. */
+/** One email of a journey's: sent on the Friday, or what somebody did with it. A second of one kind to one person is another entry's. */
 export function seedEmail(db: FakeFirestore, journeyId: string, who: string, over: Over = {}): void {
   const at = (over.createdAt as string | undefined) ?? "2026-11-13T09:00:00.000Z";
-  const type = (over.type as string | undefined) ?? "send";
-  db.seed("email_events", `evt:${journeyId}:e1:${who}:control:${type}:${at}`, { tenantId: "ten_kiln", campaignId: "", journeyId, nodeId: "e1", signupId: who, variantId: "control", type, ts: at, createdAt: at, ...over });
+  const row = { tenantId: "ten_kiln", campaignId: "", journeyId, nodeId: "e1", signupId: who, variantId: "control", type: "send" as EmailEventType, ts: at, createdAt: at, ...over };
+  const id = emailEventId(row);
+  db.seed("email_events", db.raw("email_events", id) ? `${id}:${at}` : id, row);
 }
+
+/** A journey's email to one of Kiln Club's users, with its clicks tracked. */
+export const seedTracked = (db: FakeFirestore, journeyId: string, user: string, over: Over = {}): void => seedEmail(db, journeyId, user, { recipientKind: "product_user", connectionId: CLUB, clicksTracked: true, ...over });
 
 /** A click by one of Kiln Club's users in a journey's email. */
 export const seedClick = (db: FakeFirestore, journeyId: string, user: string, at: string, over: Over = {}): void =>

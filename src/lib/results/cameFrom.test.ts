@@ -295,8 +295,9 @@ describe("a week with no count to trace", () => {
   ])("still lists what went out, with no counts and nothing said to be traced: %s", async (_, number, count) => {
     seedPost(db, "A team day in clay");
     seedSignup(db, "s1", { utm: { content: codeFor.post("A team day in clay") } });
-    const t = await cameFrom(KILN, number, count, WEEK, await wentOut(KILN, WEEK, db), db);
-    expect([rows(t), t.traced, t.more]).toEqual([[["A team day in clay", null]], null, null]);
+    const out = { ...(await wentOut(KILN, WEEK, db)), capped: true };
+    const t = await cameFrom(KILN, number, count, WEEK, out, db);
+    expect([rows(t), t.traced, t.more, t.capped]).toEqual([[["A team day in clay", null]], null, null, true]);
   });
 });
 
@@ -322,12 +323,19 @@ it("never says none came from anything while there was more than it could look t
   seedClick(db, "lcj_first", "u0", "2026-11-13T09:00:00.000Z");
   seedBooking(db, "b1", "u1");
   const out = await wentOut(KILN, WEEK, db);
-  const all = async (number: ResultNumber) => (await cameFrom(KILN, number, await counted(KILN, number), WEEK, out, db)).items.map((i) => i.came);
-  expect([await all(SIGNUPS), await all(BOOKINGS.number)]).toEqual([[0, null], [null, 0]]);
+  const look = async (number: ResultNumber, given = out) => {
+    const t = await cameFrom(KILN, number, await counted(KILN, number), WEEK, given, db);
+    return [t.items.map((i) => i.came), t.capped];
+  };
+  expect([await look(SIGNUPS), await look(BOOKINGS.number)]).toEqual([[[0, null], false], [[null, 0], false]]);
+  // More of what went out than was read says nothing against the ones that were.
+  expect(await look(SIGNUPS, { ...out, capped: true })).toEqual([[0, null], true]);
   const max = { ...ROWS_MAX };
   try {
-    Object.assign(ROWS_MAX, { signups: 1, clicks: 1 });
-    expect([await all(SIGNUPS), await all(BOOKINGS.number)]).toEqual([[null, null], [null, null]]);
+    for (const [few, number] of [[{ signups: 1 }, SIGNUPS], [{ events: 1 }, BOOKINGS.number], [{ clicks: 1 }, BOOKINGS.number]] as const) {
+      Object.assign(ROWS_MAX, max, few);
+      expect(await look(number), JSON.stringify(few)).toEqual([[null, null], true]);
+    }
   } finally {
     Object.assign(ROWS_MAX, max);
   }

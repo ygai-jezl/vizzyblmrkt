@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { LIVE_ARTICLES } from "@/lib/content/blog/freshnessPages";
 import { updateJourneyId } from "@/lib/raise/updates/send";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -220,10 +221,17 @@ it.each(["campaign_scheduled_posts", "broadcasts", "workspaces", "workspaces/ws_
   await expect(wentOut(KILN, WEEK, failingFirestore(db, { collections: [collection] }))).rejects.toThrow(collection);
 });
 
-it("says when there was more than it reads", async () => {
+it.each<[string, number, (i: number) => void]>([
+  ["posts", READ_MAX.posts, (i) => seedPost(db, `p${i}`, { jobKind: "performance_fetch" })],
+  ["newsletters", READ_MAX.broadcasts, (i) => seedNewsletter(db, `n${i}`, { sentAt: "2026-10-06T09:00:00.000Z" })],
+  ["emails", READ_MAX.emails, (i) => seedEmail(db, "lcj_first", `u${i}`)],
+  ["plans in one programme", LIVE_ARTICLES.PLANS_PER_PROGRAMME, (i) => seedArticle(db, `a${i}`, `https://harbourkiln.example/a${i}`, undefined, { status: "archived" })],
+  ["programmes", LIVE_ARTICLES.MAX_PROGRAMMES + 1, (i) => db.seed("workspaces", `ws_${i}`, { tenantId: "ten_kiln", name: `Programme ${i}`, archivedAt: null })],
+])("says so when there are more %s than it reads", async (_what, most, seed) => {
   seedJourney(db, "lcj_first", "First class");
-  for (let i = 1; i < READ_MAX.posts; i++) seedPost(db, `p${i}`, { jobKind: "performance_fetch" });
+  db.seed("workspaces", "ws_put_away", { tenantId: "ten_kiln", name: "Last year", archivedAt: "2026-01-05T09:00:00.000Z" });
+  for (let i = 1; i < most; i++) seed(i);
   expect((await wentOut(KILN, WEEK, db)).capped).toBe(false);
-  seedPost(db, "one more", { jobKind: "performance_fetch" });
+  seed(most);
   expect((await wentOut(KILN, WEEK, db)).capped).toBe(true);
 });

@@ -203,13 +203,19 @@ async function journeyEmailsIn(ctx: TenantContext, week: ResultWeek, tests: Read
 /** What went out in the week, and what is needed to say what came of it (cameFrom.ts). */
 export async function wentOut(ctx: TenantContext, week: ResultWeek, db?: FirestoreLike): Promise<WeekOut> {
   const tests = await testApps(ctx, db);
-  const [posts, broadcasts, live, emails] = await Promise.all([postsIn(ctx, week, db), broadcastsIn(ctx, week, db), liveArticles(ctx, db, { strict: true }), journeyEmailsIn(ctx, week, tests, db)]);
+  let moreArticles = false;
+  const [posts, broadcasts, live, emails] = await Promise.all([
+    postsIn(ctx, week, db),
+    broadcastsIn(ctx, week, db),
+    liveArticles(ctx, db, { strict: true, onMore: () => void (moreArticles = true) }),
+    journeyEmailsIn(ctx, week, tests, db),
+  ]);
   const articles = articlesOf(live);
   return {
     items: [...posts.items, ...broadcasts.items, ...articles.map((a) => a.item).filter((a) => a.at && inWeek(a.at, week)), ...emails.items],
     articles: new Map(articles.flatMap((a) => (a.page ? [[a.page, a.item] as const] : []))),
     tests,
     tracked: emails.tracked,
-    capped: posts.capped || broadcasts.capped || emails.capped,
+    capped: posts.capped || broadcasts.capped || moreArticles || emails.capped,
   };
 }

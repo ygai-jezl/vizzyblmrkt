@@ -136,10 +136,19 @@ describe("inboxName, the name an email shows in an inbox", () => {
     expect(nameOf(founders(own), { emailFromAddress: "hello@bank.example" })).toBe("Tidewell via YouGrow");
   });
 
+  it("is the brand's own name until a founder gives a sender name, never this copy's alone", () => {
+    for (const senderName of [undefined, "", "  "]) {
+      expect(nameOf(founders({ senderName }))).toBe("Tidewell Bike Repairs via YouGrow");
+      expect(nameOf(founders({ ...own, senderName }))).toBe("Tidewell Bike Repairs");
+    }
+    // As their brand is made: with nothing set up for its emails at all.
+    expect(nameOf({ ...founders(), emailSenderConfig: undefined } as unknown as Tenant)).toBe("Tidewell Bike Repairs via YouGrow");
+  });
+
   it("leaves every other brand's name as it is, and a brand with none to this copy's own", () => {
     vi.stubEnv("SIGNUP_LINKS_ENABLED", "true");
     expect(nameOf(tenantWith({ senderName: "Acme Team", domains: [] }))).toBe("Acme Team");
-    expect(nameOf(founders({ senderName: undefined }))).toBeUndefined();
+    expect(nameOf({ ...tenantWith({ domains: [] }), tenantName: "Acme Inc" } as Tenant)).toBeUndefined();
   });
 
   it("says so for a brand that couldn't be read, only where this copy has sign-up links", () => {

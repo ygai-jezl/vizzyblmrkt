@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inboxName, resolveSender } from "@/lib/email/sender";
 import { activePlanOf } from "@/lib/plans/catalog";
 import { signupLinkToken, type SignupLink } from "@/lib/signupLinks/types";
 import { OrganisationChangeSchema, OrganisationSchema } from "@/lib/types/organisation";
@@ -71,6 +72,13 @@ describe("a brand made with a sign-up link", () => {
   it("keeps their site when they have one", async () => {
     await make({ rootDomain: "fernlane.example" });
     expect(await getTenantById("ten_fern-lane-suppers", db)).toMatchObject({ rootDomain: "fernlane.example", faviconUrl: expect.stringContaining("fernlane.example") });
+  });
+
+  it("sends its first email in its own name, before its founder has set anything up", async () => {
+    vi.stubEnv("EMAIL_FROM", "YouGrow <hello@yougrow.example>");
+    await make();
+    const brand = await getTenantById("ten_fern-lane-suppers", db);
+    expect(inboxName(brand, resolveSender(brand))).toBe("Fern Lane Suppers via YouGrow");
   });
 
   it("says nothing of an agreement on a copy that shows no such pages, and names only the one it shows", async () => {

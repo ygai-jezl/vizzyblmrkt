@@ -196,7 +196,8 @@ export function PasswordLogin({ selfServeSignup, founders, legal, onBrandStopped
       return finish(user, true);
     }
     setCodeEmail(user.email ?? email.trim());
-    setCodeSent(result.kind === "sent");
+    // Refused as one too many: the last one is in their inbox, and still works.
+    setCodeSent(result.kind === "sent" || result.kind === "rate_limited");
     setCodeFrom(from);
     setCode("");
     setCodesLocked(result.kind === "locked");

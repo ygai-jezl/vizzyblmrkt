@@ -591,6 +591,19 @@ describe("coming back by signing in, half way", () => {
     });
   }
 
+  it("still says where the last code went when it is too soon for another, links or none", async () => {
+    code = () => answer(429, { error: "rate_limited" });
+    fb.signInWithEmailAndPassword.mockImplementation(async () => ({ user: (auth.currentUser = { ...ADA, emailVerified: false, providerData: [{ providerId: "password" }] }) }));
+    await back({ passwordSignin: true, founders: "none" });
+    await type(AUTH_LABELS.email, "ada@example.com");
+    await type(AUTH_LABELS.password, "correct horse battery");
+    await click(AUTH_LABELS.signIn);
+    expect(heading()).toBe(AUTH_LABELS.codeTitle);
+    expect(text()).toContain(codeSentMessage("ada@example.com"));
+    expect(text()).toContain(AUTH_MESSAGES.codeRateLimited);
+    expect(text()).toContain(AUTH_MESSAGES.codeHelp);
+  });
+
   it("goes there from the link that confirms an address too", async () => {
     window.localStorage.setItem("vzb.signupLink", TOKEN);
     vi.unstubAllGlobals();

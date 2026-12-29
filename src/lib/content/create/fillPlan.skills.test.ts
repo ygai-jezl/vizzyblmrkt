@@ -197,6 +197,20 @@ describe("what each writer is given", () => {
     expect(told()).not.toContain("The skeleton above is the piece's shape");
   });
 
+  it("tells a newsletter with no web address yet to keep the skill's line and leave its link out", async () => {
+    // "Leaf note: … {{hub_url}}" would lose the whole line, the one the skill asked for.
+    const noAddress = "This piece has no web address yet, so never write {{hub_url}}";
+    await skill("Weekly letter", ["newsletters"], "End with a line that starts Leaf note:");
+    planOf([LETTER]);
+    db.seed(PLANS, "plan_1", { ...stored(), strategy: { ...stored().strategy, hubUrl: null } } as unknown as Record<string, unknown>);
+    await write("hub");
+    expect(told()).toContain(`</brand_skills>\n${noAddress}`);
+    db.seed(PLANS, "plan_1", { ...stored(), strategy: { ...stored().strategy, hubUrl: "https://acme.example/letter" } } as unknown as Record<string, unknown>);
+    await write("hub");
+    expect(told()).toContain("<brand_skills>");
+    expect(told()).not.toContain(noAddress);
+  });
+
   it("keeps the skill and its version with the AI's own copy, to compare edits by", async () => {
     vi.stubEnv("CONTENT_AI_ORIGINALS_ENABLED", "true");
     const skillId = await skill("Fern care", ["posts"]);

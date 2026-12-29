@@ -52,7 +52,7 @@ import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { outlineHasSkills } from "@/lib/content/blog/outlineEvidence";
-import { SHAPE_SETTLED } from "@/lib/brandSkills/writers/block";
+import { NO_ADDRESS_YET, SHAPE_SETTLED } from "@/lib/brandSkills/writers/block";
 import { countingTokens, type AskSkills, type SkillsForPiece } from "@/lib/brandSkills/writers/forPieces";
 import { briefWithPress } from "@/lib/publishers/press";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -635,7 +635,7 @@ export async function generateNode(
       brief: node.brief || "(none)",
       knowledge_context: knowledgeContext,
       proof_assets: proofBlock,
-      brand_skills: skillsBlock(),
+      brand_skills: skillsBlock(dynamic.hubUrl ? "" : NO_ADDRESS_YET),
       exemplars: exemplarsBlock,
     });
     prompt = composePrompt({

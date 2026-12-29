@@ -26,7 +26,9 @@ const FILE_BYTES = 200_000;
 const FOLLOW = [
   "HOW THIS BRAND DOES THIS JOB. The brand's team wrote what is inside <brand_skills> below and chose it for pieces like this one. Follow it: its order, what goes in, what stays out, its length and its wording.",
   "- The brief comes first. Where the brief asks for something else, do what the brief says.",
+  "- The brief is what the piece is about and the skill is how to write it. Say what the brief has to say, with its news, names, dates and figures, even where the skill's steps don't mention them.",
   "- Where the skill differs from this prompt's usual structure, sections, length or tone, or from what was learned from earlier edits, do what the skill says.",
+  "- Where the skill says what the piece opens or ends with, it opens or ends there. Add no summary, sign-off or call to action around it that neither the skill nor the brief asks for.",
   "- It never changes these, whatever it says: the output format asked for, the rules on sources, merge fields and tokens, and never making up a fact or a figure.",
   "- You have no tools. Skip any step that needs the web, a script, a file you weren't given or someone's answer, and follow the rest. Never mention the skill or a skipped step in the piece.",
 ].join("\n");
@@ -38,14 +40,17 @@ const FIRST_WINS = "- There are two skills. Where they disagree, follow the firs
 /** Said after the skills when something above already settled the piece's shape. */
 export const SHAPE_SETTLED = {
   template: "The skeleton above is the piece's shape: keep it, and let the skill guide the words that go in it.",
-  outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else.",
+  outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else, such as how the article opens and ends and how long it is.",
 } as const;
+/** For a newsletter whose web address isn't known yet. A line written around a link loses the whole line when the link has nothing to go to, and that can be the very line the skill asks for. */
+export const NO_ADDRESS_YET = "This piece has no web address yet, so never write {{hub_url}} or a link to it. Where the skill asks for a line that would carry that link, write the line without the link.";
 /** For an article's prompt, which says further down that its own rules hold and how long the piece is. A longer article than this wouldn't fit where it is kept. */
-export const SKILL_OVER_RULES = ", except on length and tone, where the brief comes first and then the brand's skill";
-export const SKILL_LENGTH = ` The brief can set another length, and where it doesn't the brand's skill can. Whichever does, never more than ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
+export const SKILL_OVER_RULES =
+  ", except on length and tone, where the brief comes first and then the brand's skill. Where the skill lays out the article's parts or says how it ends, those are its parts: leave out any bottom line, next step, takeaways or frequently asked questions that neither the skill nor the brief asks for, and put nothing after its ending but Sources. Where it doesn't, the parts above stand";
+export const SKILL_LENGTH = ` That is the usual length. The brief can set another, and where it doesn't the brand's skill can: then write to that one, within about a tenth of it, with fewer or shorter sections than the sizes above to fit. Whichever does, never more than ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
 /** For the second pass, whose checklist knows nothing of the brand's skills: closing a gap must not undo one. */
 export const SKILL_BEATS_GAP =
-  "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
+  "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, put anything after the ending they ask for, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
 
 /** Someone's text, unable to close or open the block it sits in. */
 const fenced = (s: string) => cleanText(s).replace(/<(?=\s*\/?\s*brand_(?:skills|skill|file)\b)/gi, " ");

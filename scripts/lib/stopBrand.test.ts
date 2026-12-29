@@ -261,6 +261,12 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     expect(await run("--tenant", "ten_main", ...APPLY)).toMatchObject({ failed: true, said: expect.stringContaining("main brand") });
     expect(await run(...TENANT, "--apply")).toMatchObject({ failed: true, said: expect.stringContaining("--apply needs --by <label>") });
     expect(await run("--tenant", "ten_nobody", ...APPLY)).toMatchObject({ failed: true, said: expect.stringContaining('No brand "ten_nobody"') });
+    // People are signed out by this computer's clock, so one that is an hour behind would leave some in.
+    db.readsAt = () => Date.now() + 3_600_000;
+    for (const words of [[], APPLY]) {
+      expect(await run(...TENANT, ...words)).toMatchObject({ failed: true, said: expect.stringContaining("This computer's clock is more than 30 seconds off") });
+    }
+    db.readsAt = undefined;
     vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "");
     expect(await run(...TENANT, ...APPLY)).toMatchObject({ failed: true, said: expect.stringContaining("ADMIN_BOOTSTRAP_TENANT_ID isn't set") });
     expect(all()).toBe(before);

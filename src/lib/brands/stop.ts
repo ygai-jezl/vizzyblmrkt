@@ -1,6 +1,6 @@
 import { accountsOfBrand, signOutAccounts } from "@/lib/auth/brandAccounts";
 import { mainBrandId } from "@/lib/platform/mainBrand";
-import { forTenant, getTenantById, hasLivePages, isStoppedBrand, keepAddress, livePageStoreOf, setBrandStopped } from "@/lib/tenant";
+import { clockGap, forTenant, getTenantById, hasLivePages, isStoppedBrand, keepAddress, livePageStoreOf, setBrandStopped } from "@/lib/tenant";
 import type { LivePageStores, TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import { holdBackOverdue, StartCutShort, whatIsOverdue, type HeldBack } from "./startAgain";
@@ -21,13 +21,17 @@ import { holdBackOverdue, StartCutShort, whatIsOverdue, type HeldBack } from "./
  */
 
 /** Why a brand can't be stopped. */
-export type StopRefusal = "no_brand" | "main_brand" | "main_brand_unknown" | "main_brand_missing";
+export type StopRefusal = "no_brand" | "main_brand" | "main_brand_unknown" | "main_brand_missing" | "clock_off";
+
+/** How far this computer's clock may be from Google's for Stop to go on (SETTLE_MS). */
+const CLOCK_LIMIT_MS = 30_000;
 
 export const STOP_REFUSAL_WORDS: Record<StopRefusal, string> = {
   no_brand: "There is no brand with that id.",
   main_brand: "That is this copy's main brand, the one its own admins are in. It can't be stopped.",
   main_brand_unknown: "ADMIN_BOOTSTRAP_TENANT_ID isn't set here, so this can't tell the copy's main brand from the others. Set it to the main brand's id, as the copy has it, then try again.",
   main_brand_missing: "ADMIN_BOOTSTRAP_TENANT_ID names a brand that isn't on this copy, so this can't tell its main brand from the others. Set it to the main brand's id, as the copy has it, then try again.",
+  clock_off: `This computer's clock is more than ${CLOCK_LIMIT_MS / 1000} seconds off, and people are signed out by it, so somebody could stay in. Set the clock right, then try again.`,
 };
 
 /**
@@ -35,7 +39,7 @@ export const STOP_REFUSAL_WORDS: Record<StopRefusal, string> = {
  * one that is. An id nobody has is as good as none: with it, the main brand would look like any other.
  * Null when neither.
  */
-export async function mainBrandInTheWay(tenantId: string): Promise<Exclude<StopRefusal, "no_brand"> | null> {
+export async function mainBrandInTheWay(tenantId: string): Promise<Exclude<StopRefusal, "no_brand" | "clock_off"> | null> {
   const main = mainBrandId();
   if (main === null) return "main_brand_unknown";
   if (main === tenantId) return "main_brand";
@@ -49,14 +53,18 @@ export async function mainBrandWords(): Promise<string> {
   return brand ? `This copy's main brand is ${brand.id} "${brand.tenantName}".` : "";
 }
 
-export type StopCheck = { ok: false; why: StopRefusal } | { ok: true; brand: Tenant };
+/** `behindMs`: how far this computer's clock can be behind Google's. */
+export type StopCheck = { ok: false; why: StopRefusal } | { ok: true; brand: Tenant; behindMs: number };
 
 /** Whether a brand can be stopped, and the brand as it is. Reads only. */
 export async function checkStop(tenantId: string): Promise<StopCheck> {
   const why = await mainBrandInTheWay(tenantId);
   if (why) return { ok: false, why };
   const brand = await getTenantById(tenantId);
-  return brand ? { ok: true, brand } : { ok: false, why: "no_brand" };
+  if (!brand) return { ok: false, why: "no_brand" };
+  const { least, most } = (await clockGap(tenantId)) ?? { least: 0, most: 0 };
+  if (least > CLOCK_LIMIT_MS || most < -CLOCK_LIMIT_MS) return { ok: false, why: "clock_off" };
+  return { ok: true, brand, behindMs: Math.max(0, most) };
 }
 
 /** Who a brand's closing reaches: how many have it as their own, and how many more work in it from another. */
@@ -69,7 +77,8 @@ export async function whoIsIn(brand: Pick<Tenant, "id" | "region">): Promise<{ o
 /**
  * How long Stop waits between closing the brand and signing people out. Firebase ends the sign-ins
  * made before a moment it keeps in whole seconds, by the clock of whoever asks. So someone who
- * signed in a moment before the brand closed would stay in without the wait.
+ * signed in a moment before the brand closed would stay in without the wait. By a clock that is
+ * behind, that moment is earlier still, so it waits that much longer.
  */
 export const SETTLE_MS = 2_000;
 
@@ -121,7 +130,7 @@ export async function stopBrand(
   // Beside the wait and the signing out, so slow storage holds up neither.
   const pages = followPages(check.brand, opts);
   const done = { ok: true as const, brand: check.brand, changed: closed === "changed" };
-  await (opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(SETTLE_MS);
+  await (opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(SETTLE_MS + check.behindMs);
   let people: string[];
   try {
     people = await accountsOfBrand(tenantId);

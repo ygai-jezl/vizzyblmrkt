@@ -54,6 +54,8 @@ export type OrderDir = "asc" | "desc";
 export interface DocSnapLike {
   readonly id: string;
   readonly exists: boolean;
+  /** When the server read it, by its own clock. */
+  readonly readTime?: { toMillis(): number };
   data(): Record<string, unknown> | undefined;
 }
 export interface QueryDocLike {

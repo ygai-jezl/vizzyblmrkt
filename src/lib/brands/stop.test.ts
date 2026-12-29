@@ -45,7 +45,12 @@ const BY = { actor: "script:sam" };
 const FERN_BRAND = { id: "ten_fernhill", region: "eu" } as const;
 let db: FakeFirestore;
 let waits: number[];
-const sleep = async (ms: number) => void waits.push(ms);
+/** What the brand was when the wait began: a wait before it closes would let people back in. */
+let closedThen: unknown[];
+const sleep = async (ms: number) => {
+  waits.push(ms);
+  closedThen.push(db.raw("tenants", "ten_tidewell")?.status);
+};
 const stop = (id = "ten_tidewell") => stopBrand(id, { ...BY, sleep });
 const brand = (id = "ten_tidewell") => db.raw("tenants", id)!;
 const log = () => Object.values(db.dump("organisation_changes")).map((row) => OrganisationChangeSchema.parse(row));
@@ -56,6 +61,7 @@ beforeEach(() => {
   db = new FakeFirestore();
   store.db = db;
   waits = [];
+  closedThen = [];
   seedBrand(db, "ten_main");
   // It joined another brand's organisation, so its own rows are on that one's log.
   seedBrand(db, "ten_tidewell", { tenantName: "Tidewell Bike Repairs", organisationId: "org_ten_quayside" });
@@ -87,6 +93,7 @@ describe("Stop", () => {
     await expect(stop()).resolves.toMatchObject({ ok: true, changed: true, signedOut: 2, left: 0 });
     expect(seen).toEqual([["suspended", 1], ["suspended", 1]]);
     expect(waits).toEqual([SETTLE_MS]);
+    expect(closedThen).toEqual(["suspended"]);
     expect(SETTLE_MS).toBeGreaterThan(1_000);
     expect(auth.ended).toEqual(["u_sam", "u_ana"]);
     expect(brand()).toMatchObject({ status: "suspended", stoppedAt: "2026-12-28T10:00:00.000Z", tenantName: "Tidewell Bike Repairs" });
@@ -139,6 +146,38 @@ describe("Stop", () => {
     // One letter out, and the real main brand would look like any other.
     vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_mian");
     for (const id of ["ten_main", "ten_tidewell"]) await expect(stop(id)).resolves.toEqual({ ok: false, why: "main_brand_missing" });
+    expect(JSON.stringify([db.dump("tenants"), db.dump("organisation_changes")])).toBe(before);
+    expect(auth.ended).toEqual([]);
+    expect(waits).toEqual([]);
+  });
+
+  it("waits as long as this computer's clock is behind Google's too, since Firebase signs out by this one", async () => {
+    // [Google's clock less this one's, how long it waits]
+    const clocks: Array<[number, number]> = [[0, SETTLE_MS], [4_500, SETTLE_MS + 4_500], [30_000, SETTLE_MS + 30_000], [-4_500, SETTLE_MS], [-30_000, SETTLE_MS]];
+    for (const [gap, wait] of clocks) {
+      waits = [];
+      db.readsAt = () => Date.now() + gap;
+      await expect(stop(), String(gap)).resolves.toMatchObject({ ok: true, left: 0 });
+      expect(waits, String(gap)).toEqual([wait]);
+    }
+    // A slow answer could have been read at any moment of it, so it allows for the most.
+    waits = [];
+    db.readsAt = () => {
+      const at = Date.now() + 35_000;
+      vi.setSystemTime(Date.now() + 40_000);
+      return at;
+    };
+    await expect(stop()).resolves.toMatchObject({ ok: true });
+    expect(waits).toEqual([SETTLE_MS + 35_000]);
+  });
+
+  it("does nothing by a clock that is far out, either way", async () => {
+    const before = JSON.stringify([db.dump("tenants"), db.dump("organisation_changes")]);
+    for (const gap of [30_001, 3_600_000, -30_001, -3_600_000]) {
+      db.readsAt = () => Date.now() + gap;
+      await expect(stop(), String(gap)).resolves.toEqual({ ok: false, why: "clock_off" });
+      await expect(checkStop("ten_tidewell"), String(gap)).resolves.toEqual({ ok: false, why: "clock_off" });
+    }
     expect(JSON.stringify([db.dump("tenants"), db.dump("organisation_changes")])).toBe(before);
     expect(auth.ended).toEqual([]);
     expect(waits).toEqual([]);

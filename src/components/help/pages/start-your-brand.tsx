@@ -96,8 +96,8 @@ export default function StartYourBrandHelp() {
       <H2 id="who-sees">Who sees your brand</H2>
       <P>
         Only you can open it. The people who run this YouGrow have a list of the brands made with a link: it shows your
-        brand&apos;s name, the day you made it and when it was last opened, and nothing inside it. They can stop your brand. Then
-        nobody can open it and nothing is sent, but your work is kept, and they can start it again.
+        brand&apos;s name, the link you used, the day you made it and when it was last opened, and nothing inside it. They can
+        stop your brand. Then nobody can open it and nothing is sent, but your work is kept, and they can start it again.
       </P>
 
       <H2 id="next">What to do next</H2>

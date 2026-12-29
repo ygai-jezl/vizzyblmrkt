@@ -138,21 +138,46 @@ describe("the brands made with a link", () => {
     await madeBrand("uid_quay", "Quayside Candles", "2027-01-07T10:00:00Z", { status: "suspended", stoppedAt: "2027-01-08T10:00:00.000Z", deletingAt: "2027-01-10T10:00:00.000Z" });
     const { brands: rows, links } = await read();
     expect(rows).toEqual([
-      { id: "ten_quayside-candles", name: "Quayside Candles", state: "deleting", madeAt: "2027-01-07T10:00:00.000Z", openedAt: null, stoppedAt: "2027-01-08T10:00:00.000Z" },
-      { id: "ten_tidewell-bike-repairs", name: "Tidewell Bike Repairs", state: "stopped", madeAt: "2027-01-06T10:00:00.000Z", openedAt: null, stoppedAt: "2027-01-09T10:00:00.000Z" },
-      { id: "ten_harbour-kiln-pottery", name: "Harbour Kiln Pottery", state: "open", madeAt: "2027-01-05T10:00:00.000Z", openedAt: null, stoppedAt: null },
-      { id: FERN, name: "Fern Lane Suppers", state: "open", madeAt: "2027-01-04T10:00:00.000Z", openedAt: "2027-01-12T08:00:00.000Z", stoppedAt: null },
+      { id: "ten_quayside-candles", name: "Quayside Candles", link: "First five founders", state: "deleting", madeAt: "2027-01-07T10:00:00.000Z", openedAt: null, stoppedAt: "2027-01-08T10:00:00.000Z" },
+      { id: "ten_tidewell-bike-repairs", name: "Tidewell Bike Repairs", link: "First five founders", state: "stopped", madeAt: "2027-01-06T10:00:00.000Z", openedAt: null, stoppedAt: "2027-01-09T10:00:00.000Z" },
+      { id: "ten_harbour-kiln-pottery", name: "Harbour Kiln Pottery", link: "First five founders", state: "open", madeAt: "2027-01-05T10:00:00.000Z", openedAt: null, stoppedAt: null },
+      { id: FERN, name: "Fern Lane Suppers", link: "First five founders", state: "open", madeAt: "2027-01-04T10:00:00.000Z", openedAt: "2027-01-12T08:00:00.000Z", stoppedAt: null },
     ]);
     expect(links[0]).toMatchObject({ used: 4 });
     // Nobody's brand that came any other way.
     expect(JSON.stringify(rows)).not.toContain("ten_main");
   });
 
+  it("say which link each came with, so two of the same name can be told apart", async () => {
+    await madeBrand("uid_fern", "My brand", "2027-01-04T10:00:00Z");
+    link = await makeSignupLink({ name: "Harbour expo", places: 5, days: 30 }, "uid_ops", db, NOW);
+    await madeBrand("uid_kiln", "My brand", "2027-01-05T10:00:00Z");
+    expect((await read()).brands).toMatchObject([{ id: "ten_my-brand-2", name: "My brand", link: "Harbour expo" }, { id: "ten_my-brand", name: "My brand", link: "First five founders" }]);
+    // One whose link isn't on the list says nothing of it.
+    db.cols.get("signup_links")!.delete(link.id);
+    expect((await read()).brands[0]).toMatchObject({ id: "ten_my-brand-2", link: null });
+  });
+
+  it("are the newest 200, as the links are, and say when there are more", async () => {
+    expect((await read()).more).toEqual({ links: false, brands: false });
+    const at = (n: number) => new Date(NOW - n * 1000).toISOString();
+    for (let n = 1; n <= 200; n++) {
+      seedBrand(db, `ten_${n}`, { signupLink: { id: link.id } });
+      db.seed("signup_places", `uid_${n}`, { tenantId: `ten_${n}`, at: at(n) });
+    }
+    expect(await read()).toMatchObject({ brands: { length: 200 }, more: { links: false, brands: false } });
+    seedBrand(db, "ten_201", { signupLink: { id: link.id } });
+    db.seed("signup_places", "uid_201", { tenantId: "ten_201", at: at(201) });
+    for (let n = 1; n <= 200; n++) await makeSignupLink({ name: "Friends", places: 1, days: 1 }, "uid_ops", db, NOW - n * 1000);
+    const { brands: rows, more } = await read();
+    expect([rows.length, rows[0]!.id, rows.some((b) => b.id === "ten_201"), more]).toEqual([200, "ten_1", false, { links: true, brands: true }]);
+  });
+
   it("say so when one can't be read, and leave out one taken away by hand", async () => {
     await madeBrand("uid_fern", "Fern Lane Suppers", "2027-01-04T10:00:00Z");
     const kiln = await madeBrand("uid_kiln", "Harbour Kiln Pottery", "2027-01-05T10:00:00Z");
     store.of = () => failingDocReads(db, "tenants", [FERN]);
-    expect((await read()).brands).toMatchObject([{ id: kiln, state: "open" }, { id: FERN, name: FERN, state: "unread" }]);
+    expect((await read()).brands).toMatchObject([{ id: kiln, state: "open" }, { id: FERN, name: FERN, link: null, state: "unread" }]);
     store.of = () => db;
     db.cols.get("tenants")!.delete(kiln);
     expect((await read()).brands).toMatchObject([{ id: FERN }]);

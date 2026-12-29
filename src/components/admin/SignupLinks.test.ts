@@ -18,9 +18,10 @@ const { AccountTabs } = await import("./AccountTabs");
 const NOW = "2027-01-12T09:00:00.000Z";
 const ADDRESS = "https://app.example.com/start/abcdefghijklmnopqrst234567abcdefghijklmn";
 const FIVE: SignupLinkRow = { id: "sul_five", name: "First five founders", state: "open", used: 3, places: 5, ends: "2027-01-30T23:59:59.999Z", address: ADDRESS };
-const FERN: SignupBrandRow = { id: "ten_fern", name: "Fern Lane Suppers", state: "open", madeAt: "2027-01-04T10:00:00.000Z", openedAt: NOW, stoppedAt: null };
-const BIKES: SignupBrandRow = { id: "ten_bikes", name: "Tidewell Bike Repairs", state: "stopped", madeAt: "2027-01-06T10:00:00.000Z", openedAt: "2027-01-08T10:00:00.000Z", stoppedAt: "2027-01-09T10:00:00.000Z" };
-const LISTS: SignupLinkLists = { links: [FIVE], brands: [FERN, BIKES], now: NOW };
+const FERN: SignupBrandRow = { id: "ten_fern", name: "Fern Lane Suppers", link: "First five founders", state: "open", madeAt: "2027-01-04T10:00:00.000Z", openedAt: NOW, stoppedAt: null };
+const BIKES: SignupBrandRow = { id: "ten_bikes", name: "Tidewell Bike Repairs", link: "Harbour expo", state: "stopped", madeAt: "2027-01-06T10:00:00.000Z", openedAt: "2027-01-08T10:00:00.000Z", stoppedAt: "2027-01-09T10:00:00.000Z" };
+const LISTS: SignupLinkLists = { links: [FIVE], brands: [FERN, BIKES], more: { links: false, brands: false }, now: NOW };
+const NONE: SignupLinkLists = { ...LISTS, links: [], brands: [] };
 
 const answer = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
 /** What the next change answers, and the lists after it. */
@@ -32,6 +33,9 @@ const buttons = () => [...document.querySelectorAll("button")].map((b) => b.text
 const button = (label: string, near?: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label && (!near || b.closest("li")?.textContent?.includes(near)));
 const click = (label: string, near?: string) => act(async () => button(label, near)!.click());
 const dialog = () => document.querySelector('[role="dialog"]');
+const row = (id: string) => document.getElementById(id)!;
+/** What a keyboard or a screen reader is on. */
+const focused = () => document.activeElement;
 const inDialog = (label: string) => act(async () => [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
 const sent = () => vi.mocked(fetch).mock.calls.flatMap(([, init]) => (init?.body ? [JSON.parse(String(init.body))] : []));
 async function type(label: string, value: string) {
@@ -66,7 +70,7 @@ describe("Settings › Sign-up links", () => {
     await open({
       ...LISTS,
       links: [FIVE, { ...FIVE, id: "sul_full", name: "One friend", state: "full", used: 1, places: 1, address: null }, { ...FIVE, id: "sul_past", name: "New year", state: "ended", ends: "2026-12-31T23:59:59.999Z", address: null }],
-      brands: [FERN, BIKES, { ...BIKES, id: "ten_quay", name: "Quayside Candles", state: "deleting" }, { ...FERN, id: "ten_gone", name: "ten_gone", state: "unread", madeAt: "", openedAt: null }],
+      brands: [FERN, BIKES, { ...BIKES, id: "ten_quay", name: "Quayside Candles", link: null, state: "deleting" }, { ...FERN, id: "ten_gone", name: "ten_gone", link: null, state: "unread", madeAt: "", openedAt: null }],
     });
     expect(text()).toContain(W.intro);
     expect(text()).not.toContain(W.everything);
@@ -74,30 +78,51 @@ describe("Settings › Sign-up links", () => {
       "First five foundersOpen3 of 5 places used. Ends 30 Jan.Copy linkEnd it",
       "One friendFull1 of 1 place used. Ends 30 Jan.",
       "New yearEnded3 of 5 places used. Ended 31 Dec 2026.",
-      "Fern Lane SuppersMade 4 Jan. Last opened today.Stop",
-      "Tidewell Bike RepairsMade 6 Jan. Stopped 9 Jan.Start again",
+      "Fern Lane SuppersMade 4 Jan. Last opened today. Link: First five founders.Stop",
+      "Tidewell Bike RepairsMade 6 Jan. Stopped 9 Jan. Link: Harbour expo.Start again",
       "Quayside CandlesMade 6 Jan. Being deleted.",
       "ten_goneThis brand couldn't be read just now.",
     ]);
     // Read out with the name it is about.
     expect(button(W.stop, "Fern Lane")?.getAttribute("aria-label")).toBe("Stop: Fern Lane Suppers");
+    expect(text()).not.toContain(W.newest);
+  });
+
+  it("says so under a list that leaves older ones out", async () => {
+    await open({ ...LISTS, more: { links: false, brands: true } });
+    const [links, brands] = [...document.querySelectorAll("section")].map((s) => s.textContent);
+    expect([links!.includes(W.newest), brands!.includes(W.newest)]).toEqual([false, true]);
   });
 
   it("says there are none yet, and that a brand gets everything where plans are off", async () => {
-    await open({ links: [], brands: [], now: NOW }, true);
+    await open(NONE, true);
     for (const words of [W.noLinks, W.noBrands, W.everything]) expect(text()).toContain(words);
     expect(buttons()).toEqual([W.newLink]);
   });
 
   it("makes a link, starting from five places and thirty days", async () => {
-    await open({ links: [], brands: [], now: NOW });
+    await open(NONE);
     await click(W.newLink);
     await type(W.name, "  First five founders ");
+    change = () => answer(201, { id: FIVE.id });
     await click(W.make);
     expect(sent()).toEqual([{ action: "make", name: "First five founders", places: 5, days: 30 }]);
-    // The form is gone and the link is there to copy.
+    // The form is gone and the link is there to copy, next for a keyboard too.
     expect(document.querySelector("form")).toBeNull();
     expect(button(W.copy)).toBeTruthy();
+    expect(focused()).toBe(row(FIVE.id));
+  });
+
+  it("makes one link however often it is pressed", async () => {
+    let made!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((r) => (made = r)) : Promise.resolve(after()))));
+    await open(NONE);
+    await click(W.newLink);
+    await type(W.name, "Friends");
+    await click(W.make);
+    await click(W.making);
+    await act(async () => made(answer(201, { id: FIVE.id })));
+    expect(sent()).toHaveLength(1);
   });
 
   it("keeps what they typed when a link can't be made, and says why", async () => {
@@ -132,9 +157,16 @@ describe("Settings › Sign-up links", () => {
     await open();
     await click(W.end);
     expect(dialog()?.textContent).toContain("End First five founders? Nobody else can make a brand with it.");
+    // Read out as it comes up, and its answers are next.
+    expect(focused()).toBe(dialog());
+    expect(document.getElementById(dialog()!.getAttribute("aria-describedby")!)?.textContent).toBe(W.endConfirm.replace("{name}", FIVE.name));
     await inDialog(W.cancel);
     expect(dialog()).toBeNull();
+    expect(focused()).toBe(row(FIVE.id));
     expect(fetch).not.toHaveBeenCalled();
+    await click(W.end);
+    await act(async () => void dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(dialog()).toBeNull();
     await click(W.end);
     after = () => answer(200, { ...LISTS, links: [{ ...FIVE, state: "ended", ends: NOW, address: null }] });
     await inDialog(W.end);
@@ -150,7 +182,9 @@ describe("Settings › Sign-up links", () => {
     after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
     await inDialog(W.stop);
     expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }]);
-    expect(text()).toContain("Made 4 Jan. Stopped today.");
+    // The row says how it stands now, and is what a screen reader reads next.
+    expect(focused()).toBe(row(FERN.id));
+    expect(focused()?.textContent).toContain("Made 4 Jan. Stopped today.");
     expect(button(W.start, "Fern Lane")).toBeTruthy();
   });
 
@@ -160,7 +194,9 @@ describe("Settings › Sign-up links", () => {
     change = () => answer(200, { left: "people_left" });
     after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
     await inDialog(W.stop);
-    expect(document.querySelector("[aria-live]")?.textContent).toContain("Fern Lane Suppers is stopped, but not everyone could be signed out of it.");
+    // Beside the brand it is about, and read out, with Try again next.
+    expect(row(FERN.id).contains(focused())).toBe(true);
+    expect(focused()?.textContent).toBe(`Fern Lane Suppers is stopped, but not everyone could be signed out of it.${W.tryAgain}`);
     change = () => answer(200, { left: null });
     await click(W.tryAgain);
     expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }, { action: "stop", brandId: "ten_fern" }]);
@@ -181,19 +217,52 @@ describe("Settings › Sign-up links", () => {
   });
 
   it.each([
-    ["a brand that couldn't be started", () => answer(503, { error: "not_started" }), "Tidewell Bike Repairs couldn't be started. It is still stopped"],
+    ["a brand that couldn't be started", () => answer(503, { error: "not_started" }), "Tidewell Bike Repairs couldn't be started. It is still stopped and nothing was sent. Try again."],
     ["one that is being deleted", () => answer(409, { error: "deleting" }), SIGNUP_LINKS_ERRORS.deleting],
-    ["a server that broke", () => new Response("<html>", { status: 500 }), SIGNUP_LINKS_ERRORS.failed],
-    ["no connection", () => { throw new TypeError("offline"); }, SIGNUP_LINKS_ERRORS.failed],
+    ["a server that broke", () => new Response("<html>", { status: 500 }), SIGNUP_LINKS_ERRORS.no_answer],
+    ["no connection", () => { throw new TypeError("offline"); }, SIGNUP_LINKS_ERRORS.no_answer],
     ["a word it doesn't know", () => answer(400, { error: "toString" }), SIGNUP_LINKS_ERRORS.failed],
   ])("says what happened with %s, and never that it worked", async (_, refusal, words) => {
     await open();
     await click(W.start);
     change = refusal;
     await inDialog(W.start);
-    expect(text()).toContain(words);
+    expect(dialog()).toBeNull();
+    // Beside the brand, and read out.
+    expect(row(BIKES.id).contains(focused())).toBe(true);
+    expect(focused()?.textContent).toBe(words);
     expect(button(W.start, "Tidewell")).toBeTruthy();
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    // Asking something else puts it away.
+    await click(W.stop);
+    expect(text()).not.toContain(words);
+  });
+
+  it("shows how it stands when the answer was lost on the way", async () => {
+    await open();
+    await click(W.stop);
+    change = () => { throw new TypeError("connection reset"); };
+    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
+    await inDialog(W.stop);
+    expect(row(FERN.id).textContent).toContain("Stopped today.");
+    expect(text()).toContain(SIGNUP_LINKS_ERRORS.no_answer);
+    // A link that may have been made is there to see before anybody makes another.
+    await click(W.newLink);
+    await type(W.name, "Friends");
+    after = () => answer(200, { ...LISTS, links: [{ ...FIVE, id: "sul_new", name: "Friends" }, FIVE] });
+    await click(W.make);
+    expect(row("sul_new").textContent).toContain("Friends");
+    expect(document.querySelector<HTMLInputElement>("form input")?.value).toBe("Friends");
+    expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.no_answer);
+  });
+
+  it("says so at the top about one that has gone meanwhile", async () => {
+    await open();
+    await click(W.start);
+    change = () => answer(404, { error: "not_found" });
+    after = () => answer(200, { ...LISTS, brands: [FERN] });
+    await inDialog(W.start);
+    expect(document.getElementById(BIKES.id)).toBeNull();
+    expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.not_found);
   });
 
   it("says a name as it is, whatever is in it", async () => {
@@ -228,8 +297,8 @@ describe("the words", () => {
     expect(linkLine({ ...FIVE, ends: "2027-01-12T23:59:59.999Z" }, NOW)).toBe("3 of 5 places used. Ends today.");
     expect(linkLine({ ...FIVE, state: "ended", ends: "2026-01-12T09:00:00.000Z" }, NOW)).toBe("3 of 5 places used. Ended 12 Jan 2026.");
     // Somebody marked it stopped by hand, or it was never opened.
-    expect(brandLine({ ...BIKES, stoppedAt: null }, NOW)).toBe("Made 6 Jan. Stopped.");
-    expect(brandLine({ ...FERN, openedAt: null }, NOW)).toBe("Made 4 Jan.");
+    expect(brandLine({ ...BIKES, stoppedAt: null }, NOW)).toBe("Made 6 Jan. Stopped. Link: Harbour expo.");
+    expect(brandLine({ ...FERN, openedAt: null, link: null }, NOW)).toBe("Made 4 Jan.");
   });
 
   it("keep the house rules", () => {

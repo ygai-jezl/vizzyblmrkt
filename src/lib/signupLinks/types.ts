@@ -14,6 +14,8 @@ export const SIGNUP_LINK_ID = /^sul_[a-z2-7]{20}$/;
 export const SIGNUP_LINK_KEY = /^[a-z2-7]{20}$/;
 
 export const SIGNUP_LINK_LIMITS = { name: 80, places: 50, days: 90 } as const;
+/** How many links, and how many brands made with one, the people who run the copy see: the newest. */
+export const SIGNUP_LISTED = 200;
 /** What New link starts from. */
 export const SIGNUP_LINK_DEFAULTS = { places: 5, days: 30 } as const;
 
@@ -79,6 +81,8 @@ export interface SignupLinkRow {
 export interface SignupBrandRow {
   id: string;
   name: string;
+  /** What the link it was made with is called, when that is on the list too. */
+  link: string | null;
   state: "open" | "stopped" | "deleting" | "unread";
   madeAt: string;
   /** When a person last opened it, when that is known (AI_CREDITS_ENABLED): kept once a day, so it can be a day behind. */
@@ -89,6 +93,8 @@ export interface SignupBrandRow {
 export interface SignupLinkLists {
   links: SignupLinkRow[];
   brands: SignupBrandRow[];
+  /** Whether there are older ones, which aren't listed. */
+  more: { links: boolean; brands: boolean };
   /** When these were read: what "today" means. */
   now: string;
 }

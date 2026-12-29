@@ -105,7 +105,7 @@ describe("a sign-up link", () => {
     const [link, fine] = [await make(), await make({ name: "Second five" }, NOW + 1)];
     db.seed("signup_links", link.id, { ...stored(link), places: "five" });
     expect(await open(signupLinkToken(link))).toBeNull();
-    expect((await listSignupLinks(db)).map((l) => l.id)).toEqual([fine.id]);
+    expect((await listSignupLinks(db)).links.map((l) => l.id)).toEqual([fine.id]);
     const words = said.mock.calls.flat().join(" ");
     expect(words).toContain(link.id);
     expect(words).not.toContain(link.key);
@@ -123,7 +123,7 @@ describe("a sign-up link", () => {
     await make({ name: "one" }, NOW);
     await make({ name: "three" }, NOW + 2);
     await make({ name: "two" }, NOW + 1);
-    expect((await listSignupLinks(db)).map((l) => l.name)).toEqual(["three", "two", "one"]);
+    expect((await listSignupLinks(db)).links.map((l) => l.name)).toEqual(["three", "two", "one"]);
   });
 });
 
@@ -196,7 +196,7 @@ describe("a place on a link", () => {
     await join(link, "uid_fern", "ten_fern", NOW);
     await join(link, "uid_kiln", "ten_kiln", NOW + 2);
     await join(link, "uid_lumen", "ten_lumen", NOW + 1);
-    expect(await listSignupBrandIds(db)).toEqual(["ten_kiln", "ten_lumen", "ten_fern"]);
+    expect(await listSignupBrandIds(db)).toEqual({ ids: ["ten_kiln", "ten_lumen", "ten_fern"], more: false });
   });
 });
 

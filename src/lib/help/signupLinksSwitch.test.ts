@@ -78,9 +78,11 @@ describe("the help on sign-up links", { timeout: 30_000 }, () => {
   it("names what the list says of a brand as the list does", async () => {
     const { helpPageMarkdown } = await load(true);
     const now = "2027-01-09T12:00:00.000Z";
-    const line = brandLine({ state: "open", madeAt: "2027-01-04T09:00:00.000Z", openedAt: now, stoppedAt: null }, now);
-    expect(line).toContain("Last opened");
-    expect(helpPageMarkdown("signup-links", ORIGIN)).toContain("**Last opened**");
+    const line = brandLine({ state: "open", madeAt: "2027-01-04T09:00:00.000Z", openedAt: now, stoppedAt: null, link: "Harbour expo" }, now);
+    expect(line).toContain("Last opened today. Link: Harbour expo.");
+    const md = helpPageMarkdown("signup-links", ORIGIN);
+    expect(md).toContain("**Last opened**");
+    expect(md).toContain("the name of its link");
   });
 
   it("sends a founder to Plan and usage only where there are plans", async () => {

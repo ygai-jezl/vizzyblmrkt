@@ -50,8 +50,8 @@ export default function SignupLinksHelp() {
           Open <Open href={TAB}>Settings › Sign-up links</Open> and press <strong>{W.newLink}</strong>.
         </li>
         <li>
-          Give it a <strong>{W.name}</strong>, such as the event or the person it is for. Only the people who run this copy see
-          it.
+          Give it a <strong>{W.name}</strong> that says who it is for, such as the event or the person. The list of brands says
+          which link each one came with. Only the people who run this copy see it.
         </li>
         <li>
           Set its <strong>{W.places}</strong>, how many brands can be made with it: {SIGNUP_LINK_DEFAULTS.places} unless you
@@ -94,9 +94,9 @@ export default function SignupLinksHelp() {
 
       <H2 id="brands">{W.brands}</H2>
       <P>
-        The list shows each brand&apos;s name, the day it was made and when somebody last opened it, and nothing inside it.{" "}
-        <strong>Last opened</strong> is kept once a day, and only on a copy with AI credits on. A brand nobody has opened for
-        weeks is worth a message.
+        The list shows each brand&apos;s name, the day it was made, when somebody last opened it and the name of its link, and
+        nothing inside it. <strong>Last opened</strong> is kept once a day, and only on a copy with AI credits on. A brand
+        nobody has opened for weeks is worth a message, and the link&apos;s name says who to.
       </P>
 
       <H2 id="stop">Stop a brand, and start it again</H2>
@@ -133,6 +133,7 @@ export default function SignupLinksHelp() {
           [SIGNUP_LINKS_ERRORS.main_brand_unknown, <>Put it in your settings file and roll out. <code>docs/self-host.md</code> says how to find the id, under &quot;Stop or delete a brand&quot;.</>],
           [SIGNUP_LINKS_ERRORS.deleting, "Somebody began to delete it from a terminal, and there is no way back from that."],
           [SIGNUP_LINKS_ERRORS.not_found, "Somebody else who runs this copy changed it meanwhile."],
+          [SIGNUP_LINKS_ERRORS.no_answer, "The answer was lost on the way back. Look for what you changed on the list: if it isn't there, try again."],
           ["This brand couldn't be read just now.", "Its record didn't answer. Reload the page in a minute."],
           [W.everything, "Turn plans on if founders should have Free's features and limits. Brands made with a link before that are on Free from then on too, and keep everything they made."],
         ]}

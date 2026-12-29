@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { isSignupLinksEnabled } from "@/lib/auth/flags";
-import { NewSignupLinkSchema, readSignupLinkToken, SignupLinkSchema, signupLinkState, type NewSignupLink, type SignupLink } from "@/lib/signupLinks/types";
+import { NewSignupLinkSchema, readSignupLinkToken, SIGNUP_LISTED, SignupLinkSchema, signupLinkState, type NewSignupLink, type SignupLink } from "@/lib/signupLinks/types";
 import { getDb } from "./firestore";
 import type { DocSnapLike, FirestoreLike, TransactionLike } from "./types";
 
@@ -19,8 +19,6 @@ import type { DocSnapLike, FirestoreLike, TransactionLike } from "./types";
 
 const LINKS = "signup_links";
 const PLACES = "signup_places";
-/** The tab lists the newest of each. */
-const LISTED = 200;
 const DAY_MS = 86_400_000;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -60,10 +58,10 @@ export async function makeSignupLink(input: NewSignupLink, by: string, db: Fires
   return link;
 }
 
-/** The newest links, for the people who run the copy. */
-export async function listSignupLinks(db: FirestoreLike = defaultDb()): Promise<SignupLink[]> {
-  const snap = await db.collection(LINKS).orderBy("createdAt", "desc").limit(LISTED).get();
-  return snap.docs.map(linkOf).filter((l): l is SignupLink => l !== null);
+/** The newest links, for the people who run the copy, and whether there are older ones. */
+export async function listSignupLinks(db: FirestoreLike = defaultDb()): Promise<{ links: SignupLink[]; more: boolean }> {
+  const { docs } = await db.collection(LINKS).orderBy("createdAt", "desc").limit(SIGNUP_LISTED + 1).get();
+  return { links: docs.slice(0, SIGNUP_LISTED).map(linkOf).filter((l): l is SignupLink => l !== null), more: docs.length > SIGNUP_LISTED };
 }
 
 /** End a link before its day, for good. The first to end it is the one it names. */
@@ -99,10 +97,10 @@ export async function signupBrandIdOf(accountId: string, db: FirestoreLike = def
   return brandOfPlace(await db.collection(PLACES).doc(accountId).get());
 }
 
-/** The newest brands made with a link, by id, for the people who run the copy. */
-export async function listSignupBrandIds(db: FirestoreLike = defaultDb()): Promise<string[]> {
-  const snap = await db.collection(PLACES).orderBy("at", "desc").limit(LISTED).get();
-  return snap.docs.flatMap((d) => (typeof d.data().tenantId === "string" ? [d.data().tenantId as string] : []));
+/** The newest brands made with a link, by id, for the people who run the copy, and whether there are older ones. */
+export async function listSignupBrandIds(db: FirestoreLike = defaultDb()): Promise<{ ids: string[]; more: boolean }> {
+  const { docs } = await db.collection(PLACES).orderBy("at", "desc").limit(SIGNUP_LISTED + 1).get();
+  return { ids: docs.slice(0, SIGNUP_LISTED).flatMap((d) => (typeof d.data().tenantId === "string" ? [d.data().tenantId as string] : [])), more: docs.length > SIGNUP_LISTED };
 }
 
 /** What an account can do with a link, read inside the transaction that makes its brand. */

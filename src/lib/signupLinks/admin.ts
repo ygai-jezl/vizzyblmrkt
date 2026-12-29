@@ -16,7 +16,8 @@ import { NewSignupLinkSchema, SIGNUP_LINK_ID, signupLinkState, signupLinkToken, 
  * Sign-up links for the people who run this copy (Work task 81, SIGNUP_LINKS_ENABLED,
  * LOOPS_OPERATOR_EMAILS): make a link and end it, see the brands made with one, and stop a brand or
  * start it again. Not found for anyone else and while the switch is off, so the screen's existence says
- * nothing. Of a brand it shows its name, its days and whether it is stopped, never anything inside it.
+ * nothing. Of a brand it shows its name, its days, its link and whether it is stopped, never anything
+ * inside it.
  */
 
 /** Whether this person sees sign-up links: the switch on, and named in LOOPS_OPERATOR_EMAILS with a verified address. */
@@ -27,9 +28,10 @@ export function seesSignupLinks(ctx: Pick<TenantContext, "email" | "emailVerifie
 /** Brands made with a link have every feature here: this copy has no plans to put them on. */
 export const signupBrandsGetEverything = (): boolean => !isPlansEnabled();
 
-/** Every link, newest first, and every brand made with one. */
+/** The links, newest first, and the brands made with one. */
 export async function signupLinkLists(origin: string, now: number = Date.now()): Promise<SignupLinkLists> {
-  const [links, brandIds] = await Promise.all([listSignupLinks(), listSignupBrandIds()]);
+  const [{ links, more: olderLinks }, { ids, more: olderBrands }] = await Promise.all([listSignupLinks(), listSignupBrandIds()]);
+  const linkNames = new Map(links.map((link) => [link.id, link.name]));
   const linkRow = (link: SignupLink): SignupLinkRow => {
     const state = signupLinkState(link, now);
     return { id: link.id, name: link.name, state, used: link.used, places: link.places, ends: link.endedAt ?? link.endsAt, address: state === "open" ? `${origin}/start/${signupLinkToken(link)}` : null };
@@ -38,11 +40,12 @@ export async function signupLinkLists(origin: string, now: number = Date.now()):
     // One that can't be read says so, and never hides the others. One taken away by hand is gone.
     const brand = await getTenantById(id).catch(() => undefined);
     if (brand === null) return null;
-    if (brand === undefined) return { id, name: id, state: "unread", madeAt: "", openedAt: null, stoppedAt: null };
+    if (brand === undefined) return { id, name: id, link: null, state: "unread", madeAt: "", openedAt: null, stoppedAt: null };
     const state = brand.deletingAt ? "deleting" : isStoppedBrand(brand) ? "stopped" : "open";
-    return { id, name: brand.tenantName, state, madeAt: brand.createdAt, openedAt: brand.lastAdminVisitAt ?? null, stoppedAt: brand.stoppedAt ?? null };
+    return { id, name: brand.tenantName, link: linkNames.get(brand.signupLink?.id ?? "") ?? null, state, madeAt: brand.createdAt, openedAt: brand.lastAdminVisitAt ?? null, stoppedAt: brand.stoppedAt ?? null };
   };
-  return { links: links.map(linkRow), brands: (await Promise.all(brandIds.map(brandRow))).filter((b): b is SignupBrandRow => b !== null), now: new Date(now).toISOString() };
+  const brands = (await Promise.all(ids.map(brandRow))).filter((b): b is SignupBrandRow => b !== null);
+  return { links: links.map(linkRow), brands, more: { links: olderLinks, brands: olderBrands }, now: new Date(now).toISOString() };
 }
 
 const json = (status: number, body: unknown) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });

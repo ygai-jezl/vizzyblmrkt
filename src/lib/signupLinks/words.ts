@@ -1,4 +1,4 @@
-import type { SignupBrandRow, SignupLinkRow } from "./types";
+import { SIGNUP_LISTED, type SignupBrandRow, type SignupLinkRow } from "./types";
 
 /**
  * The words of sign-up links (Work task 81, SIGNUP_LINKS_ENABLED), in one place so the screens and the
@@ -68,6 +68,9 @@ export const SIGNUP_LINKS_WORDS = {
   making: "Making…",
   cancel: "Cancel",
 
+  /** Under a list that stops there. */
+  newest: `Only the newest ${SIGNUP_LISTED} are listed.`,
+
   links: "Links",
   noLinks: "No links yet.",
   states: { open: "Open", full: "Full", ended: "Ended" },
@@ -92,7 +95,7 @@ export const SIGNUP_LINKS_WORDS = {
 /** What a refused change says, by the API's reason. */
 export const SIGNUP_LINKS_ERRORS = {
   invalid_input: "Enter a name, 1 to 50 places and 1 to 90 days.",
-  not_found: "That isn't there any more. Reload the page to see the list.",
+  not_found: "That isn't there any more, so nothing was changed.",
   main_brand: "That is this copy's main brand, the one its own admins are in. It can't be stopped.",
   main_brand_unknown: "Set ADMIN_BOOTSTRAP_TENANT_ID to your main brand's id first. Without it, no brand can be stopped.",
   deleting: "Its deletion has begun, so it can't be started again.",
@@ -104,6 +107,8 @@ export const SIGNUP_LINKS_ERRORS = {
   not_started: "{name} couldn't be started. It is still stopped and nothing was sent. Try again.",
   /** Done, and the list couldn't be read after. */
   not_shown: "That worked, but the list couldn't be loaded again. Reload the page to see it.",
+  /** Nothing came back, or nothing that says whether it was done. */
+  no_answer: "We got no answer, so it may have worked. Reload the page and look before you try again.",
   failed: "That didn't work. Try again in a minute.",
 } as const;
 
@@ -118,16 +123,19 @@ export function linkLine(link: Pick<SignupLinkRow, "used" | "places" | "state" |
   return `${link.used} of ${link.places} ${link.places === 1 ? "place" : "places"} used. ${link.state === "ended" ? "Ended" : "Ends"} ${dayOf(link.ends, now)}.`;
 }
 
-/** "Made 4 Jan. Last opened today.", or when it was stopped. */
-export function brandLine(brand: Pick<SignupBrandRow, "state" | "madeAt" | "openedAt" | "stoppedAt">, now: string): string {
+/** "Made 4 Jan. Last opened today. Link: First five founders.", or when it was stopped. */
+export function brandLine(brand: Pick<SignupBrandRow, "state" | "madeAt" | "openedAt" | "stoppedAt" | "link">, now: string): string {
   if (brand.state === "unread") return "This brand couldn't be read just now.";
-  const made = `Made ${dayOf(brand.madeAt, now)}.`;
+  return [`Made ${dayOf(brand.madeAt, now)}.`, ...sinceMade(brand, now), ...(brand.link ? [`Link: ${brand.link}.`] : [])].join(" ");
+}
+
+function sinceMade(brand: Pick<SignupBrandRow, "state" | "openedAt" | "stoppedAt">, now: string): string[] {
   switch (brand.state) {
     case "deleting":
-      return `${made} Being deleted.`;
+      return ["Being deleted."];
     case "stopped":
-      return brand.stoppedAt ? `${made} Stopped ${dayOf(brand.stoppedAt, now)}.` : `${made} Stopped.`;
+      return [brand.stoppedAt ? `Stopped ${dayOf(brand.stoppedAt, now)}.` : "Stopped."];
     default:
-      return brand.openedAt ? `${made} Last opened ${dayOf(brand.openedAt, now)}.` : made;
+      return brand.openedAt ? [`Last opened ${dayOf(brand.openedAt, now)}.`] : [];
   }
 }

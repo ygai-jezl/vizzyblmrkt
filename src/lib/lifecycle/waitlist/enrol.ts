@@ -195,6 +195,38 @@ export interface WaitlistReleaseSummary {
 }
 
 /**
+ * Before a paused waitlist journey is turned on: the people whose next email came due longer ago than
+ * WAITLIST_HOLD_MAX_AGE_DAYS leave it. The runner parks people as they come due, but it didn't run
+ * while the brand was stopped, and whoever isn't parked yet would get theirs the moment the journey is
+ * on. Says how many.
+ */
+export async function endLongOverdueWaitlistEnrolments(ctx: TenantContext, journeyId: string, opts: { now?: number; db?: FirestoreLike } = {}): Promise<number> {
+  const now = opts.now ?? Date.now();
+  const at = new Date(now).toISOString();
+  const tooOld = new Date(now - WAITLIST_HOLD_MAX_AGE_DAYS * DAY_MS).toISOString();
+  const repo = forTenant(ctx, opts.db);
+  const overdue = (e: Pick<WaitlistEnrolment, "status" | "heldReason" | "nextRunAt" | "leaseUntil">) =>
+    e.status === "active" && !e.heldReason && typeof e.nextRunAt === "string" && e.nextRunAt < tooOld && !(typeof e.leaseUntil === "string" && e.leaseUntil > at);
+  let ended = 0;
+  for (let last: string | null = null; ; ) {
+    const page: Array<Pick<WaitlistEnrolment, "id" | "status" | "heldReason" | "nextRunAt" | "leaseUntil">> = await repo.waitlistEnrolments.findFields(["status", "heldReason", "nextRunAt", "leaseUntil"], {
+      where: [
+        ["journeyId", "==", journeyId],
+        ["status", "==", "active"],
+      ],
+      orderBy: [["__name__", "asc"]],
+      limit: PAGE,
+      ...(last ? { startAfter: [last] } : {}),
+    });
+    for (const e of page.filter(overdue)) {
+      if (await repo.waitlistEnrolments.claim(e.id, (cur) => (overdue(cur) ? { status: "exited" as const, stopReason: "hold_expired", cursor: null, nextRunAt: null, updatedAt: at } : null))) ended += 1;
+    }
+    if (page.length < PAGE) return ended;
+    last = page[page.length - 1]!.id;
+  }
+}
+
+/**
  * Release a waitlist journey's parked people once it's live again and the launch
  * isn't archived: back into the queue, paced at one tick's worth at a time so a
  * big resume can't crowd out the tenant's other journeys. Idempotent.

@@ -186,4 +186,31 @@ describe("publishing a journey (engine move D1)", () => {
     expect(db.raw("email_jobs", held)).toMatchObject({ status: "pending" });
     expect(db.raw("email_jobs", "journey:journey_camp1:email1:s2")).toMatchObject({ status: "pending" });
   });
+
+  it("nobody gets an email that came due over 90 days ago, though no worker ever held it: the brand was stopped all that time", async () => {
+    const db = world("paused");
+    const waiting = (signupId: string, over: Record<string, unknown>) => {
+      const id = step(db, signupId, { status: "pending" });
+      db.seed("email_jobs", id, { ...db.raw("email_jobs", id), heldReason: null, heldAt: null, ...over });
+      return id;
+    };
+    const old = waiting("s1", { scheduledAt: daysAgo(91) });
+    const cut = waiting("s2", { scheduledAt: daysAgo(120), status: "processing", claimedAt: daysAgo(120) });
+    const recent = waiting("s3", { scheduledAt: daysAgo(89) });
+    const onIt = waiting("s4", { scheduledAt: daysAgo(91), status: "processing", claimedAt: new Date(NOW - 60_000).toISOString() });
+    const other = step(db, "s5", { status: "pending", journeyId: "journey_other", scheduledAt: daysAgo(120) });
+    // By the time it is on, and a worker could run, they have left.
+    let asItTurnedOn: unknown;
+    const update = db.collection.bind(db);
+    db.collection = (name: string) => {
+      if (name === "journeys" && db.raw("journeys", "journey_camp1")?.status === "paused") asItTurnedOn = db.raw("email_jobs", old)?.status;
+      return update(name);
+    };
+    expect(await setJourneyState(ctx, "camp1", "activate", db)).toMatchObject({ ok: true, held: { released: 0, expired: 2, stepRemoved: 0 } });
+    expect(asItTurnedOn).toBe("done");
+    for (const id of [old, cut]) expect(db.raw("email_jobs", id)).toMatchObject({ status: "done", endedReason: "hold_expired", claimedAt: null });
+    expect(db.raw("email_jobs", recent)).toMatchObject({ status: "pending", scheduledAt: daysAgo(89) });
+    expect(db.raw("email_jobs", onIt)).toMatchObject({ status: "processing" });
+    expect(db.raw("email_jobs", other)).toMatchObject({ status: "pending" });
+  });
 });

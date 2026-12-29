@@ -36,7 +36,7 @@ import { isLifecycleDateStartEnabled, isLifecycleJourneyLinksEnabled, isLifecycl
 import { versionDocId } from "./enrol";
 import { isOwnOrVerifiedAddress, lifecycleSender } from "./policy";
 import { waitlistJourneyId } from "./waitlist/ids";
-import { backfillWaitlistJourney, releaseHeldWaitlistEnrolments, type WaitlistReleaseSummary } from "./waitlist/enrol";
+import { backfillWaitlistJourney, endLongOverdueWaitlistEnrolments, releaseHeldWaitlistEnrolments, type WaitlistReleaseSummary } from "./waitlist/enrol";
 
 /**
  * Lifecycle journeys: create, edit the draft, publish immutable versions, and
@@ -563,11 +563,14 @@ export async function setLifecycleJourneyStatus(
   }
   const nowMs = deps.nowMs ?? Date.now();
   const patch = { status, updatedAt: new Date(nowMs).toISOString() };
+  const releases = status === "active" && isWaitlistJourney(journey);
+  // Nobody gets an email months late: whoever waited too long leaves before anything can go out.
+  const overdue = releases ? await endLongOverdueWaitlistEnrolments(ctx, journeyId, { now: nowMs, db: deps.db }) : 0;
   await repo.lifecycleJourneys.update(journeyId, patch);
   const next = { ...journey, ...patch };
-  if (status === "active" && isWaitlistJourney(journey)) {
+  if (releases) {
     const released = await releaseHeldWaitlistEnrolments(ctx, next, { now: nowMs, db: deps.db });
-    return ok({ ...next, released });
+    return ok({ ...next, released: { ...released, expired: released.expired + overdue } });
   }
   return ok(next);
 }

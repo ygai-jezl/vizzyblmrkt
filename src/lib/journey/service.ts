@@ -7,7 +7,7 @@ import {
   processEmailJobs,
   validateJourneyGraph,
 } from "@/lib/email/delivery";
-import { releaseHeldJourneySteps, type ReleaseSummary } from "./hold";
+import { endLongOverdueSteps, releaseHeldJourneySteps, type ReleaseSummary } from "./hold";
 import { legacyEditorMode } from "./flags";
 import { setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
@@ -137,12 +137,15 @@ export async function setJourneyState(
     return { ok: false, error: "journey_invalid", reason: valid.reason };
   }
 
+  // Nobody gets an email months late: whoever waited too long leaves before anything can go out.
+  const overdue = await endLongOverdueSteps(ctx, journey, { db });
   await repo.journeys.update(id, { status: "active", updatedAt: now });
   const fresh = (await repo.journeys.getById(id))!;
   // Vizzy's emails paired with what the team turned on, the first time (AI_DRAFTS_KEPT_ENABLED; soft).
   await pairDraft(ctx, { id: launchDraftId(id), parts: () => launchGraphParts(fresh.graph), trigger: "turn_on", keptBefore: now }, { db });
   // People who waited while it was paused carry on first, then anyone new joins.
   const held = await releaseHeldJourneySteps(ctx, fresh, { db });
+  held.expired += overdue;
   const { enqueued } = await activateJourney(ctx, fresh, db);
   const result = await processEmailJobs(ctx, 25, db);
   return { ok: true, status: "active", enqueued, held, result };
@@ -182,8 +185,10 @@ async function setMovedLaunchState(
   }
   let held: ReleaseSummary | undefined;
   if (original?.status === "paused" && !original.retiredAt) {
+    const overdue = await endLongOverdueSteps(ctx, original, { db });
     await repo.journeys.update(original.id, { status: "active", updatedAt: now });
     held = await releaseHeldJourneySteps(ctx, { ...original, status: "active" }, { db });
+    held.expired += overdue;
   }
   const result = await processEmailJobs(ctx, 25, db);
   return { ok: true, status: "active", enqueued: 0, ...(held ? { held } : {}), ...(movedRelease ? { moved: movedRelease } : {}), result };

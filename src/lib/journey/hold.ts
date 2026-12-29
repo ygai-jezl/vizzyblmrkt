@@ -36,6 +36,56 @@ export interface ReleaseSummary {
   stepRemoved: number;
 }
 
+/** A step nobody is on: waiting its turn, or left behind by a worker that died. */
+const waitsSince = (now: number) => {
+  const staleBefore = new Date(now - LEASE_MS).toISOString();
+  return (j: Pick<EmailJob, "status" | "claimedAt">) =>
+    j.status === "pending" || (j.status === "processing" && typeof j.claimedAt === "string" && j.claimedAt <= staleBefore);
+};
+
+/** A journey's steps that wait and that `also` picks, each changed as `claim` says. Says how many were. */
+async function changeWaiting(
+  ctx: TenantContext,
+  journey: Pick<Journey, "id" | "campaignId">,
+  opts: { now: number; db?: FirestoreLike; also?: (j: Pick<EmailJob, "scheduledAt">) => boolean },
+  claim: (cur: EmailJob) => Partial<EmailJob>,
+): Promise<number> {
+  const repo = forTenant(ctx, opts.db);
+  const waits = waitsSince(opts.now);
+  const picked = (j: Pick<EmailJob, "status" | "claimedAt" | "scheduledAt">) => waits(j) && (opts.also?.(j) ?? true);
+  let changed = 0;
+  for (const status of ["pending", "processing"] as const) {
+    const steps = (
+      await repo.emailJobs.findFields(["type", "status", "claimedAt", "scheduledAt", "payload"], {
+        where: [
+          ["campaignId", "==", journey.campaignId],
+          ["status", "==", status],
+        ],
+      })
+    ).filter((j) => j.type === "journey_step" && String(j.payload?.journeyId ?? "") === journey.id && picked(j));
+    for (let i = 0; i < steps.length; i += HOLD_AT_ONCE) {
+      const done = await Promise.all(steps.slice(i, i + HOLD_AT_ONCE).map((j) => repo.emailJobs.claim(j.id, (cur) => (picked(cur) ? claim(cur) : null))));
+      changed += done.filter(Boolean).length;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Before a paused journey is turned on: the people whose next step came due longer ago than
+ * HOLD_MAX_AGE_DAYS leave it. A worker holds a step as it comes due, but none ran while the brand was
+ * stopped, and one that isn't held yet would go out the moment the journey is on. Says how many.
+ */
+export function endLongOverdueSteps(ctx: TenantContext, journey: Pick<Journey, "id" | "campaignId">, opts: { now?: number; db?: FirestoreLike } = {}): Promise<number> {
+  const now = opts.now ?? Date.now();
+  return changeWaiting(ctx, journey, { now, db: opts.db, also: (j) => now - Date.parse(j.scheduledAt) > HOLD_MAX_AGE_DAYS * DAY }, () => ({
+    status: "done",
+    endedReason: "hold_expired",
+    processedAt: new Date(now).toISOString(),
+    claimedAt: null,
+  }));
+}
+
 /** Release a journey's held steps. Idempotent: a second run finds nothing held. */
 export async function releaseHeldJourneySteps(
   ctx: TenantContext,
@@ -104,32 +154,8 @@ export async function pauseAndHoldEveryone(
 ): Promise<number> {
   const now = opts.now ?? Date.now();
   const at = new Date(now).toISOString();
-  const staleBefore = new Date(now - LEASE_MS).toISOString();
-  const repo = forTenant(ctx, opts.db);
-  const waits = (j: Pick<EmailJob, "status" | "claimedAt">) =>
-    j.status === "pending" || (j.status === "processing" && typeof j.claimedAt === "string" && j.claimedAt <= staleBefore);
-  let held = 0;
-  for (const status of ["pending", "processing"] as const) {
-    const steps = (
-      await repo.emailJobs.findFields(["type", "status", "claimedAt", "payload"], {
-        where: [
-          ["campaignId", "==", journey.campaignId],
-          ["status", "==", status],
-        ],
-      })
-    ).filter((j) => j.type === "journey_step" && String(j.payload?.journeyId ?? "") === journey.id && waits(j));
-    for (let i = 0; i < steps.length; i += HOLD_AT_ONCE) {
-      const done = await Promise.all(
-        steps.slice(i, i + HOLD_AT_ONCE).map((j) =>
-          repo.emailJobs.claim(j.id, (cur) =>
-            waits(cur) ? { status: "held" as const, heldReason: "journey_paused" as const, heldAt: cur.scheduledAt, claimedAt: null } : null,
-          ),
-        ),
-      );
-      held += done.filter(Boolean).length;
-    }
-  }
-  await repo.journeys.claim(journey.id, (cur) => (cur.status === "active" ? { status: "paused" as const, updatedAt: at } : null));
+  const held = await changeWaiting(ctx, journey, { now, db: opts.db }, (cur) => ({ status: "held", heldReason: "journey_paused", heldAt: cur.scheduledAt, claimedAt: null }));
+  await forTenant(ctx, opts.db).journeys.claim(journey.id, (cur) => (cur.status === "active" ? { status: "paused" as const, updatedAt: at } : null));
   return held;
 }
 

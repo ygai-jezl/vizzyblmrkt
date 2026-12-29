@@ -260,7 +260,8 @@ export async function processEmailJobs(
         await forTenant(ctx, db).emailJobs.update(job.id, {
           status: "held",
           heldReason: outcome.slice("held:".length) as HeldReason,
-          heldAt: new Date().toISOString(),
+          // Since it came due: that is just now, or while the brand was stopped and no worker ran.
+          heldAt: job.scheduledAt,
           attempts: Math.max(0, attempts - 1),
           claimedAt: null,
         });

@@ -7,6 +7,7 @@ const session = vi.hoisted(() => ({
   destroySession: vi.fn(async () => {}),
   getHomeAdminContext: vi.fn(),
   revokeAllSessions: vi.fn(async (_uid: string) => {}),
+  switchedBrandClosed: vi.fn(async () => false),
 }));
 vi.mock("@/lib/auth/session", () => session);
 
@@ -75,6 +76,17 @@ describe("POST /api/auth/session", () => {
     expect(await res.json()).toEqual({ ok: true });
     expect(session.ensureAdminAccess).toHaveBeenCalledWith("t");
     expect(session.createSession).toHaveBeenCalledWith("t");
+  });
+
+  it("says when the brand they had switched to is closed: signed in, but the page left open must go", async () => {
+    session.ensureAdminAccess.mockResolvedValue("ready");
+    session.switchedBrandClosed.mockResolvedValueOnce(true);
+    expect(await (await POST(post({ idToken: "t" }))).json()).toEqual({ ok: true, brandClosed: true });
+    expect(session.createSession).toHaveBeenCalledWith("t");
+    // Not being able to tell doesn't keep them out.
+    session.switchedBrandClosed.mockRejectedValueOnce(new Error("registry down"));
+    const res = await POST(post({ idToken: "t" }));
+    expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
   });
 
   it.each([

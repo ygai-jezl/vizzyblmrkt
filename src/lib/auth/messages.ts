@@ -64,6 +64,8 @@ export const AUTH_MESSAGES = {
     "Your Google address changed, so we moved your YouGrow account to the new one. Sign in with Google again to get in.",
   brandStopped: "Its pages are closed and nothing is being sent. Your work is kept. To open it again, ask whoever runs your YouGrow.",
   brandUnreadable: "We couldn't check your brand just now. Try again in a minute.",
+  brandGoneTitle: "That brand isn't here any more",
+  brandGone: "It was deleted. Your own brand is as you left it.",
 } as const;
 
 export type AuthMessageKey = keyof typeof AUTH_MESSAGES;
@@ -71,6 +73,28 @@ export type AuthMessageKey = keyof typeof AUTH_MESSAGES;
 /** The stopped page's heading: "Tidewell Bike Repairs is stopped", over AUTH_MESSAGES.brandStopped. */
 export function brandStoppedTitle(brand: string): string {
   return `${brand.trim() || "Your brand"} is stopped`;
+}
+
+/** A brand somebody had open and can't open any more. */
+export interface ClosedBrand {
+  /** Its name, or null once it is deleted. */
+  brand: string | null;
+  /** Their own brand, when the closed one is another they had switched to: they are still signed in there. */
+  own: { id: string; name: string | null } | null;
+}
+
+/** The button on that page, when they have a brand of their own to go to. */
+export function goToBrandLabel(name: string | null): string {
+  return `Go to ${name?.trim() || "your own brand"}`;
+}
+
+/** What that page says, and its one button. */
+export function closedBrandWords({ brand, own }: ClosedBrand): { title: string; lead: string; button: string } {
+  return {
+    title: brand === null ? AUTH_MESSAGES.brandGoneTitle : brandStoppedTitle(brand),
+    lead: brand === null ? AUTH_MESSAGES.brandGone : AUTH_MESSAGES.brandStopped,
+    button: own ? goToBrandLabel(own.name) : AUTH_LABELS.signOut,
+  };
 }
 
 /** "Enter the 6-digit code we sent to …" on the code screen. */

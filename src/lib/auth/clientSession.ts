@@ -106,12 +106,21 @@ export function msSinceSessionMint(now = Date.now()): number | null {
  * the token so it carries tenant_id/region, then POST again).
  */
 export async function mintSession(user: User): Promise<MintResult> {
+  return (await mint(user)).result;
+}
+
+/** `brandClosed`: they are signed in, and the brand this browser had switched to was stopped or deleted. */
+async function mint(user: User): Promise<{ result: MintResult; brandClosed?: boolean }> {
   let r = await postIdToken(await user.getIdToken());
   if (r.needsRefresh) r = await postIdToken(await user.getIdToken(true));
   if (r.ok) {
     stampSessionMinted();
-    return "ok";
+    return { result: "ok", brandClosed: r.brandClosed };
   }
+  return { result: refusalOf(r) };
+}
+
+function refusalOf(r: { status: number; error?: string; brand?: string }): MintResult {
   if (r.status === 409 && r.error === "sign_in_again") return "sign_in_again";
   if (r.status === 409 && r.error === "address_updated") return "address_updated";
   if (r.status === 503 && r.error === "brand_unreadable") return "brand_unreadable";
@@ -140,7 +149,7 @@ export function mustSignOut(result: MintResult): boolean {
 
 async function postIdToken(
   idToken: string,
-): Promise<{ ok: boolean; needsRefresh: boolean; status: number; error?: string; brand?: string }> {
+): Promise<{ ok: boolean; brandClosed: boolean; needsRefresh: boolean; status: number; error?: string; brand?: string }> {
   const res = await fetch("/api/auth/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -148,12 +157,14 @@ async function postIdToken(
   });
   const body = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
+    brandClosed?: boolean;
     needsRefresh?: boolean;
     error?: unknown;
     brand?: unknown;
   };
   return {
     ok: body.ok === true,
+    brandClosed: body.brandClosed === true,
     needsRefresh: body.needsRefresh === true,
     status: res.status,
     ...(typeof body.error === "string" ? { error: body.error } : {}),
@@ -161,13 +172,13 @@ async function postIdToken(
   };
 }
 
-/** When this page set off for /login because its brand is stopped, and how long that may take. */
+/** When this page set off for /login because its brand is closed, and how long that may take. */
 let leftAt = 0;
 const LEAVING_MS = 5_000;
 const isLeaving = () => Date.now() - leftAt < LEAVING_MS;
 
 /**
- * Leave for /login, which says the brand is stopped. A full page load, so nothing on the page left
+ * Leave for /login, which says the brand is closed. A full page load, so nothing on the page left
  * open asks the door again. On the way, and only then, a 401 neither asks nor shows the sign back in
  * prompt; someone who chooses to stay for their unsaved words is told again after that.
  */
@@ -198,13 +209,13 @@ async function silentRefresh(): Promise<boolean> {
     if (!auth.currentUser) await auth.authStateReady();
     const user = auth.currentUser;
     if (!user) return false;
-    const result = await mintSession(user);
+    const { result, brandClosed } = await mint(user);
     // The door removed this account, or moved it to a renamed Google address (which revoked this
     // sign-in): the persisted sign-in can't be used again, so drop it.
     if (mustSignOut(result)) await signOut(auth).catch(() => undefined);
-    // Their brand was stopped while this page was open.
-    if (result === "brand_stopped") goToStoppedPage();
-    return result === "ok";
+    // Their brand was stopped while this page was open, or the one they had switched to was closed.
+    if (result === "brand_stopped" || brandClosed) goToStoppedPage();
+    return result === "ok" && !brandClosed;
   } catch {
     return false; // missing client config / network failure — not silently healable
   }

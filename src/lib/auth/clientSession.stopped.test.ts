@@ -125,6 +125,24 @@ describe("a page left open", () => {
     expect(takeStoppedBrand()).toBe(NAME);
   });
 
+  it("in a brand they had switched to goes there too, though they are still signed in: one ask, and nothing is tried again", async () => {
+    door = () => answer(200, { ok: true, brandClosed: true });
+    const { installSessionFetchInterceptor, mintSession, refreshSession, takeStoppedBrand } = await load();
+    installSessionFetchInterceptor();
+    const res = await Promise.all([win.fetch("/api/admin/signups"), win.fetch("/api/admin/usage")]);
+    expect(res.map((r) => r.status)).toEqual([401, 401]);
+    expect(calls).toEqual(["/api/admin/signups", "/api/admin/usage", DOOR]);
+    expect(win.assign.mock.calls).toEqual([["/login"]]);
+    expect(win.events).toEqual([]);
+    // The server names it there: nothing is kept here.
+    expect(takeStoppedBrand()).toBeNull();
+    vi.advanceTimersByTime(5_000);
+    await expect(refreshSession()).resolves.toBe(false);
+    expect(win.assign).toHaveBeenCalledTimes(2);
+    // Someone signing in is in: the page after that says it.
+    await expect(mintSession(user)).resolves.toBe("ok");
+  });
+
   it("goes there from its own regular check too", async () => {
     const { refreshSession } = await load();
     await expect(refreshSession()).resolves.toBe(false);

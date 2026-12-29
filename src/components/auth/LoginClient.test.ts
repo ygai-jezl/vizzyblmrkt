@@ -5,7 +5,7 @@ import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle, codeSentMessage, linkSen
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 // What the server knows of the session this browser had (src/lib/auth/session.stoppedHere.test.ts).
-const session = vi.hoisted(() => ({ stoppedBrandHere: vi.fn(async (): Promise<string | null> => null) }));
+const session = vi.hoisted(() => ({ closedBrandHere: vi.fn(async (): Promise<import("@/lib/auth/messages").ClosedBrand | null> => null) }));
 vi.mock("@/lib/auth/session", () => session);
 const { LoginClient } = await import("./LoginClient");
 const { CodeView, CreateView, ForgotView, SignInAgainView, SignInView } = await import("./views");
@@ -288,7 +288,7 @@ describe("the /login page reads the switches on the server", () => {
     for (const on of ["", "true"]) {
       vi.stubEnv("PASSWORD_SIGNIN_ENABLED", on);
       vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099");
-      session.stoppedBrandHere.mockResolvedValueOnce("Tidewell Bike Repairs");
+      session.closedBrandHere.mockResolvedValueOnce({ brand: "Tidewell Bike Repairs", own: null });
       const page = html(await LoginPage());
       expect(page).toContain(brandStoppedTitle("Tidewell Bike Repairs"));
       expect(page).toContain(AUTH_MESSAGES.brandStopped);

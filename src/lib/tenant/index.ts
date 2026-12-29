@@ -181,6 +181,7 @@ export type { CreditReferralResult } from "./referral";
 export { verifySignupByToken } from "./verification";
 export type { VerifyResult } from "./verification";
 export {
+  ActiveBrandClosedError,
   TenantError,
   TenantNotFoundError,
   TenantIsolationError,

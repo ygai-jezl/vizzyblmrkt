@@ -2,7 +2,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle, goToBrandLabel, type ClosedBrand } from "@/lib/auth/messages";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 // The stopped page, on every screen someone can sign in from. Made up people and brands; the
@@ -116,7 +116,7 @@ for (const [page, passwordSignin] of [["the Google only page", false], ["the pag
     });
 
     it("shows it when the server finds the session ended with the brand, and Sign out ends that session too", async () => {
-      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, stoppedBrand: NAME }));
+      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, closed: { brand: NAME, own: null } }));
       expectStoppedPage();
       expect(fetch).not.toHaveBeenCalled();
       await click(AUTH_LABELS.signOut);
@@ -130,7 +130,7 @@ for (const [page, passwordSignin] of [["the Google only page", false], ["the pag
     it("goes back to signing in though neither half could be signed out", async () => {
       vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
       fb.signOut.mockRejectedValueOnce(new Error("offline"));
-      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, stoppedBrand: NAME }));
+      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, closed: { brand: NAME, own: null } }));
       await click(AUTH_LABELS.signOut);
       expect(button(AUTH_LABELS.google)).toBeTruthy();
     });
@@ -148,6 +148,55 @@ for (const [page, passwordSignin] of [["the Google only page", false], ["the pag
     });
   });
 }
+
+describe("a brand they had switched to", () => {
+  // Sam is signed in still. Mainstay Tools is Sam's own brand.
+  const OWN = { id: "ten_main", name: "Mainstay Tools" };
+  const assign = vi.fn();
+  const show = (closed: ClosedBrand) => open(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, closed }));
+  beforeEach(() => {
+    assign.mockReset();
+    vi.stubGlobal("location", { ...window.location, assign });
+    door = () => answer(200, { ok: true });
+  });
+
+  it("names it, and its one button drops the switch and goes to their own", async () => {
+    await show({ brand: NAME, own: OWN });
+    expect(heading()).toBe(`${NAME} is stopped`);
+    expect(text()).toContain(AUTH_MESSAGES.brandStopped);
+    expect([...document.querySelectorAll("button, a, input")].map((el) => el.textContent)).toEqual(["Go to Mainstay Tools"]);
+    expect(document.activeElement).toBe(button("Go to Mainstay Tools"));
+    await click("Go to Mainstay Tools");
+    expect(vi.mocked(fetch).mock.calls).toEqual([
+      ["/api/admin/tenants/switch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tenantId: "ten_main" }) }],
+    ]);
+    expect(assign.mock.calls).toEqual([["/admin"]]);
+    expect(fb.signOut).not.toHaveBeenCalled();
+  });
+
+  it("says a deleted one is gone, also when their own can't be named", async () => {
+    await show({ brand: null, own: { id: "ten_main", name: null } });
+    expect(heading()).toBe(AUTH_MESSAGES.brandGoneTitle);
+    expect(text()).toContain(AUTH_MESSAGES.brandGone);
+    await click("Go to your own brand");
+    expect(assign).toHaveBeenCalledWith("/admin");
+  });
+
+  it("stays, and says so, when it couldn't go; and is the sign-in page once their session ran out", async () => {
+    await show({ brand: NAME, own: OWN });
+    door = () => answer(500);
+    await click("Go to Mainstay Tools");
+    expect(text()).toContain(AUTH_MESSAGES.somethingWentWrong);
+    expect(document.querySelector("[aria-live]")?.textContent).toBe(AUTH_MESSAGES.somethingWentWrong);
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
+    await click("Go to Mainstay Tools");
+    expect(heading()).toBe(`${NAME} is stopped`);
+    vi.stubGlobal("fetch", vi.fn(async () => answer(401, { error: "unauthorized" })));
+    await click("Go to Mainstay Tools");
+    expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
 
 describe("every other way in", () => {
   it("a password sign-in gets the stopped page too", async () => {
@@ -196,7 +245,7 @@ describe("the words", () => {
   it("name the brand, and keep the house rules", () => {
     expect(brandStoppedTitle(` ${NAME} `)).toBe(`${NAME} is stopped`);
     for (const blank of ["", "  "]) expect(brandStoppedTitle(blank)).toBe("Your brand is stopped");
-    for (const words of [AUTH_MESSAGES.brandStopped, AUTH_MESSAGES.brandUnreadable, brandStoppedTitle("")]) {
+    for (const words of [AUTH_MESSAGES.brandStopped, AUTH_MESSAGES.brandUnreadable, AUTH_MESSAGES.brandGoneTitle, AUTH_MESSAGES.brandGone, brandStoppedTitle(""), goToBrandLabel(null)]) {
       expect(dashesIn(words)).toEqual([]);
       expect(aiTellsIn(words)).toEqual([]);
     }

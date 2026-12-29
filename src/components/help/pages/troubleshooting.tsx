@@ -39,9 +39,14 @@ export default function TroubleshootingHelp({
         Whoever runs your YouGrow stopped it. Nobody can open the brand, its pages are closed and nothing goes out for it, but
         nothing is deleted. Ask them to start it again, then sign in as you always do.
       </P>
+      <P>
+        If it is a brand you had switched to, you are still signed in, and the button takes you to your own. What you typed in
+        the stopped brand after it closed wasn&apos;t saved, in it or in yours.
+      </P>
       <Messages
         rows={[
-          [AUTH_MESSAGES.brandStopped, "Your sign-in works: it's the brand that is closed. Press Sign out to sign in with another account."],
+          [AUTH_MESSAGES.brandStopped, "Your sign-in works: it's the brand that is closed. Press Sign out to sign in with another account, or the button that names your own brand."],
+          [AUTH_MESSAGES.brandGone, "The brand you had switched to was deleted by whoever runs your YouGrow. Your own brand is untouched."],
           [AUTH_MESSAGES.brandUnreadable, "YouGrow couldn't tell whether your brand is open, so it let nobody in. Wait a minute, then sign in again."],
         ]}
       />

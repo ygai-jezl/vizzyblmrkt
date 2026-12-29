@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import {
+  ActiveBrandClosedError,
   tenantContextFromClaims,
   resolveActiveTenant,
   getTenantById,
@@ -14,6 +15,7 @@ import type { Region } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
 import { adminAuth } from "./adminAuth";
 import { isAllowedAdmin } from "./allowlist";
+import type { ClosedBrand } from "./messages";
 import {
   emailDomain,
   GOOGLE_ID_CLAIM,
@@ -34,7 +36,8 @@ import {
  * the context. Per request, the ONLY Firestore read in this layer happens there,
  * and ONLY when that cookie is present and differs from the home tenant — an
  * unswitched session stays fully claim-based / Firestore-decoupled. The candidate
- * is never trusted: a stale/forged/non-member cookie falls back to the home tenant.
+ * is never trusted: one naming somebody else's brand falls back to the home tenant,
+ * and one naming a brand of theirs that was stopped or deleted answers nothing at all.
  * The door reads one record more, at sign in only (ownBrand below).
  *
  * This is the one door (ADR-0014, rule 1): only ensureAdminAccess gives an account its
@@ -425,37 +428,60 @@ export async function getHomeAdminContext(): Promise<TenantContext | null> {
   const session = readCookie(await cookies(), SESSION_COOKIE);
   if (!session) return null;
   try {
-    const decoded = await adminAuth().verifySessionCookie(session, true);
-    const claims: VerifiedClaims = {
-      uid: decoded.uid,
-      tenant_id: decoded.tenant_id as string | undefined,
-      region: decoded.region as Region | undefined,
-      role: decoded.role as TenantRole | undefined,
-      email: decoded.email,
-      emailVerified: decoded.email_verified,
-    };
-    return tenantContextFromClaims(claims);
+    return homeOf(await adminAuth().verifySessionCookie(session, true));
   } catch {
     return null; // expired/invalid/revoked, or missing tenant_id/region claims
   }
 }
 
+/** The home context a verified session's claims name. Throws when they name no brand or region. */
+function homeOf(decoded: DecodedIdToken): TenantContext {
+  const claims: VerifiedClaims = {
+    uid: decoded.uid,
+    tenant_id: decoded.tenant_id as string | undefined,
+    region: decoded.region as Region | undefined,
+    role: decoded.role as TenantRole | undefined,
+    email: decoded.email,
+    emailVerified: decoded.email_verified,
+  };
+  return tenantContextFromClaims(claims);
+}
+
 /**
- * The stopped brand this browser was signed in to, by name, for /login. A link on a page left open,
- * a reload or a bookmark comes there with the session Stop revoked, so they are told their brand is
- * stopped instead of signing in again to find out. Null for everything else, and then it is the
- * sign-in page: no session, one that still works or ran out, a brand that is open or deleted, or one
- * that can't be read. Never a way in.
+ * The closed brand this browser had open, for /login. A link on a page left open, a reload or a
+ * bookmark comes there, and is told which it is:
+ * - their own brand was stopped, and the session Stop revoked with it;
+ * - a brand they had switched to was stopped or deleted. Their session still works, and nothing is
+ *   answered with it until they go to their own brand, which drops the switch.
+ * Null for everything else, and then it is the sign-in page: no session, one that ran out, a brand
+ * that is open, or one that can't be read. Never a way in.
  */
-export async function stoppedBrandHere(): Promise<string | null> {
-  const session = readCookie(await cookies(), SESSION_COOKIE);
+export async function closedBrandHere(): Promise<ClosedBrand | null> {
+  const jar = await cookies();
+  const session = readCookie(jar, SESSION_COOKIE);
   if (!session) return null;
+  let decoded: DecodedIdToken;
   try {
-    await adminAuth().verifySessionCookie(session, true);
+    decoded = await adminAuth().verifySessionCookie(session, true);
+  } catch (err) {
+    const stopped = await stoppedSinceSignIn(session, err);
+    return stopped && { brand: stopped.stoppedBrand, own: null };
+  }
+  try {
+    await resolveActiveTenant(homeOf(decoded), readCookie(jar, ACTIVE_TENANT_COOKIE));
     return null;
   } catch (err) {
-    return (await stoppedSinceSignIn(session, err))?.stoppedBrand ?? null;
+    if (!(err instanceof ActiveBrandClosedError)) return null;
+    const id = decoded.tenant_id as string;
+    const own = await getTenantById(id).catch(() => null);
+    return { brand: err.brandName, own: { id, name: own?.tenantName ?? null } };
   }
+}
+
+/** Whether the brand this browser had switched to is closed, for a page that has just had its session renewed. */
+export async function switchedBrandClosed(): Promise<boolean> {
+  if (!readCookie(await cookies(), ACTIVE_TENANT_COOKIE)) return false;
+  return Boolean((await closedBrandHere())?.own);
 }
 
 /**
@@ -480,7 +506,7 @@ export async function sessionSignedInAt(): Promise<{ userId: string; at: Date } 
  * For Sign in with YouGrow's page and its Allow (website builder 9), from ONE verification of the
  * session: the person's home context, when they last signed in (`auth_time`, as sessionSignedInAt
  * reads it), and the context in `brandId` when they may open that brand, checked as a brand switch
- * is (resolveActiveTenant: their home brand, or a membership of a brand that isn't suspended).
+ * is (resolveActiveTenant: their home brand, or a membership of a brand that is open).
  * `ctx` is null for no brand, a brand they can't open, or a registry error: never their home brand
  * in place of the one asked for. Null with no session, or one that doesn't verify. Never reads or
  * sets the active brand cookie: picking a brand for an app doesn't switch the person's own.
@@ -496,14 +522,7 @@ export async function adminContextForBrand(
     const decoded = await adminAuth().verifySessionCookie(session, true);
     if (typeof decoded.auth_time !== "number" || !Number.isFinite(decoded.auth_time)) return null;
     signedInAt = new Date(decoded.auth_time * 1000);
-    home = tenantContextFromClaims({
-      uid: decoded.uid,
-      tenant_id: decoded.tenant_id as string | undefined,
-      region: decoded.region as Region | undefined,
-      role: decoded.role as TenantRole | undefined,
-      email: decoded.email,
-      emailVerified: decoded.email_verified,
-    });
+    home = homeOf(decoded);
   } catch {
     return null; // expired/invalid/revoked, or missing tenant_id/region claims
   }
@@ -530,11 +549,12 @@ export async function getAdminContextWithHome(): Promise<
   if (!home) return null;
   const active = readCookie(await cookies(), ACTIVE_TENANT_COOKIE);
   // resolveActiveTenant returns `home` cleanly when there's no cookie / it names
-  // the home tenant (no read) and on a benign mismatch (revoked membership,
-  // suspended, deleted). It only THROWS on a genuine registry error — which, by
-  // construction, happens only for a SWITCHED session. Silently returning `home`
-  // there would operate under the wrong tenant/region (a wrong-tenant write
-  // risk), so fail closed (null → re-auth) instead.
+  // the home tenant (no read) and when it names somebody else's brand. It THROWS
+  // when the brand they switched to was stopped or deleted, and on a genuine
+  // registry error — which, by construction, happens only for a SWITCHED session.
+  // Silently returning `home` there would operate under the wrong tenant/region
+  // (a wrong-tenant write risk), so fail closed (null → /login) instead. /login
+  // says which it is (closedBrandHere).
   try {
     const ctx = await resolveActiveTenant(home, active);
     // The home brand's role is the verified claims' (it has no tenant_users row): organisation

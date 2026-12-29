@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -60,6 +61,15 @@ export function legalPage(slug: LegalSlug): string | null {
   const text = readText(slug);
   if (!text || !text.trim() || hasPlaceholder(text)) return null;
   return text;
+}
+
+/**
+ * Which text a page shows, for the record of who agreed to it: the SHA-256 of its Markdown. A new text
+ * is a new version, whatever date it says. Null while the page doesn't show.
+ */
+export function legalVersion(slug: LegalSlug): string | null {
+  const text = legalPage(slug);
+  return text === null ? null : createHash("sha256").update(text).digest("hex");
 }
 
 /** The legal pages that show in this deployment, in footer order. */

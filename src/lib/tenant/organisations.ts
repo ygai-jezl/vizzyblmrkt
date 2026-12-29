@@ -260,6 +260,37 @@ export type EnsureOrganisationResult = {
 };
 
 /**
+ * Write a brand's first organisation, `org_<tenantId>`, in the transaction that puts the two fields
+ * this gives on the brand's record. Only for an id with no organisation: it creates.
+ */
+export function startOrganisation(
+  tx: TransactionLike,
+  db: FirestoreLike,
+  start: { tenantId: string; name: string; plan: PlanId; ownerIds: string[]; createdBy: string; actor: string; at: string },
+): { organisationId: string; orgPlan: PlanId } {
+  const { tenantId, plan, actor, at } = start;
+  const id = organisationIdFor(tenantId);
+  tx.create(
+    db.collection(ORGANISATIONS).doc(id),
+    stored({
+      id,
+      name: start.name,
+      plan,
+      planSince: at,
+      brandIds: [tenantId],
+      ownerIds: start.ownerIds,
+      createdBy: start.createdBy,
+      createdAt: at,
+      updatedAt: at,
+      workTranscripts: null,
+    }),
+  );
+  logChange(tx, db, { organisationId: id, kind: "organisation.created", to: plan, actor, at });
+  logChange(tx, db, { organisationId: id, kind: "brand.joined", tenantId, actor, at });
+  return { organisationId: id, orgPlan: plan };
+}
+
+/**
  * Give a brand an organisation of its own, `org_<tenantId>`, on `plan`. Safe to run again:
  * - a brand that already has an organisation is left where it is (exists), so a retry never
  *   moves a brand;
@@ -332,22 +363,8 @@ export async function ensureBrandOrganisation(
     }
 
     if (named) return { status: "conflict", organisationId: orgId };
-    const org: Organisation = {
-      id: orgId,
-      name: nameFor(opts.name ?? brandName, tenantId),
-      plan,
-      planSince: now,
-      brandIds: [tenantId],
-      ownerIds,
-      createdBy: opts.createdBy,
-      createdAt: now,
-      updatedAt: now,
-      workTranscripts: null,
-    };
-    tx.create(orgRef, stored(org));
-    tx.update(brandRef, { organisationId: orgId, orgPlan: plan, updatedAt: now });
-    logChange(tx, db, { organisationId: orgId, kind: "organisation.created", to: plan, actor, at: now });
-    logChange(tx, db, { organisationId: orgId, kind: "brand.joined", tenantId, actor, at: now });
+    const link = startOrganisation(tx, db, { tenantId, name: nameFor(opts.name ?? brandName, tenantId), plan, ownerIds, createdBy: opts.createdBy, actor, at: now });
+    tx.update(brandRef, { ...link, updatedAt: now });
     return { status: "created", organisationId: orgId };
   });
 }

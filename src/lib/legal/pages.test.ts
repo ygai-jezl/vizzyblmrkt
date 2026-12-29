@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hasPlaceholder, legalLinks, legalPage, legalTitle } from "./pages";
+import { hasPlaceholder, legalLinks, legalPage, legalTitle, legalVersion } from "./pages";
 
 let root: string;
 
@@ -90,5 +90,24 @@ describe("legalTitle", () => {
   it("uses the first heading, else the label", () => {
     expect(legalTitle("terms", "# Terms of Service\n\nx")).toBe("Terms of Service");
     expect(legalTitle("dpa", "No heading")).toBe("DPA");
+  });
+});
+
+describe("legalVersion", () => {
+  it("is the text's own: a new text is a new version, and the same text is the same one", () => {
+    const first = legalVersion("terms");
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(legalVersion("privacy")).not.toBe(first);
+    write("terms", "# Terms of Service\n\nBe nice, and kind.\n");
+    expect(legalVersion("terms")).not.toBe(first);
+    write("terms", "# Terms of Service\n\nBe nice.\n");
+    expect(legalVersion("terms")).toBe(first);
+  });
+
+  it("is null while the page doesn't show, so nobody is recorded as agreeing to it", () => {
+    write("terms", "# Terms of Service\n\nWith [Company name].\n");
+    expect(legalVersion("terms")).toBeNull();
+    vi.stubEnv("LEGAL_PAGES_ENABLED", "");
+    expect(legalVersion("privacy")).toBeNull();
   });
 });

@@ -106,6 +106,34 @@ describe("a founder's first idea", () => {
     expect(heroOf(ids[0]!).heading).toBe("夕食会");
   });
 
+  it("is finished by the next try under the name it has, when the brand was renamed meanwhile", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    region.createFails = (c) => c === "site_pages";
+    await make();
+    region.createFails = undefined;
+    brandWith({ tenantName: "Fern Lane Kitchen" });
+    expect(await make()).toBe(true);
+    expect(region.dump("campaigns")).toMatchObject([{ waitlistName: "Fern Lane Suppers", fromSignup: true }]);
+    expect(heroOf("fern-lane-suppers").lede).toBe(SENTENCE);
+    expect(kept()).toBeUndefined();
+  });
+
+  it("is never made beside an idea they made themselves before it could be, and the sentence is let go", async () => {
+    const own = { tenantId: FERN, waitlistName: "Fern Lane Suppers", configurationStyleJson: {}, createdAt: "2027-01-04T10:00:00Z" };
+    region.seed("campaigns", "fern-lane-suppers", own);
+    expect(await make()).toBe(true);
+    expect(region.dump("campaigns")).toHaveLength(1);
+    expect(region.raw("campaigns", "fern-lane-suppers")).toEqual(own);
+    expect(region.dump("site_pages")).toEqual([]);
+    expect(owesFirstIdea(await brand())).toBe(false);
+  });
+
+  it("is made for a brand that only has the list for its investor updates", async () => {
+    region.seed("campaigns", "ul-abcdefghij0123456789", { tenantId: FERN, waitlistName: "Updates from Fern Lane Suppers", linkOnly: true, raiseUpdates: true, configurationStyleJson: {}, createdAt: "2027-01-04T10:00:00Z" });
+    await make();
+    expect(heroOf("fern-lane-suppers").lede).toBe(SENTENCE);
+  });
+
   it("starts on the newer email engine with its welcome journey, for a brand on the pilot, and says nothing when asked again", async () => {
     for (const name of ["WAITLIST_ENGINE_ENABLED", "NEXT_PUBLIC_WAITLIST_ENGINE_UI_ENABLED"]) vi.stubEnv(name, "true");
     vi.stubEnv("WAITLIST_ENGINE_PILOT_TENANTS", "*");
@@ -115,6 +143,18 @@ describe("a founder's first idea", () => {
     await makeFirstIdea(before, deps());
     expect(region.dump("lifecycle_journeys")).toMatchObject([{ status: "draft", audience: { kind: "waitlist", campaignId: "fern-lane-suppers" } }]);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("stays on the engine it was made on, when the brand joins the pilot before the next try", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    region.createFails = (c) => c === "site_pages";
+    await make();
+    region.createFails = undefined;
+    for (const name of ["WAITLIST_ENGINE_ENABLED", "NEXT_PUBLIC_WAITLIST_ENGINE_UI_ENABLED"]) vi.stubEnv(name, "true");
+    vi.stubEnv("WAITLIST_ENGINE_PILOT_TENANTS", "*");
+    expect(await make()).toBe(true);
+    expect(region.dump("lifecycle_journeys")).toEqual([]);
+    expect(region.dump("site_pages")).toHaveLength(1);
   });
 });
 
@@ -134,6 +174,21 @@ describe("when it can't be made", () => {
     mends();
     expect(await make()).toBe(true);
     expect(kept()).toBeUndefined();
+    expect(region.dump("campaigns")).toHaveLength(1);
+    expect(region.dump("site_pages")).toHaveLength(1);
+    expect(heroOf("fern-lane-suppers").lede).toBe(SENTENCE);
+  });
+
+  it("isn't waited for when the region doesn't answer, and what lands late is the same idea", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    let answer = () => {};
+    region.createWaits = (c) => (c === "campaigns" ? new Promise((done) => (answer = done)) : undefined);
+    expect(await makeFirstIdea(await brand(), { ...deps(), waitMs: 20 })).toBe(false);
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/^\[start\].*too long$/), { tenantId: FERN }]]);
+    expect(kept()).toBe(SENTENCE);
+    region.createWaits = undefined;
+    answer();
+    expect(await make()).toBe(true);
     expect(region.dump("campaigns")).toHaveLength(1);
     expect(region.dump("site_pages")).toHaveLength(1);
     expect(heroOf("fern-lane-suppers").lede).toBe(SENTENCE);

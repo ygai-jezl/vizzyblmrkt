@@ -40,6 +40,9 @@ describe("newIdea", () => {
     expect(await first()).toEqual({ ok: true, id: "supper-club-2" });
     expect(db.raw("campaigns", "supper-club-2")).toMatchObject({ tenantId: "ten_fern", fromSignup: true });
     expect(db.dump("campaigns")).toHaveLength(2);
+    // Told which one an earlier try left, it finishes that one, whatever the name is now.
+    expect(await newIdea(FERN, { id: "", settings: settings("Kitchen") }, { db, nowMs: NOW, fromSignup: { id: "idea-1", earlier: { id: "supper-club-2" } } })).toEqual({ ok: true, id: "supper-club-2" });
+    expect(db.dump("campaigns")).toHaveLength(2);
   });
 
   it("starts one on the newer email engine, with its welcome journey waiting in draft, for a brand on the pilot", async () => {

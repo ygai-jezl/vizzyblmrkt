@@ -216,6 +216,29 @@ describe("POST /api/start/brand", () => {
       expect(JSON.stringify(error.mock.calls)).not.toContain("suppers from");
     });
 
+    it("gives them their brand when its record can't be read straight after, and leaves the idea to Home", async () => {
+      db.getFails = (collection, id) => collection === "tenants" && id === FERN && brands().includes(FERN);
+      expect(await press({ making })).toEqual({ status: 200, body: { ok: true } });
+      expect(brands()).toEqual([FERN]);
+      expect(kept()).toBe(making);
+      expect(eu.dump("campaigns")).toEqual([]);
+    });
+
+    it("answers while their region doesn't, before the page gives up waiting", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const waiting = new Promise<void>((yes) => {
+        eu.createWaits = () => (yes(), new Promise(() => {}));
+      });
+      vi.useRealTimers();
+      vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const answer = press({ making });
+      await waiting;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await answer).toEqual({ status: 200, body: { ok: true } });
+      expect(brands()).toEqual([FERN]);
+      expect(kept()).toBe(making);
+    });
+
     it("takes no notice of it with the switch off", async () => {
       vi.stubEnv("IDEA_START_ENABLED", "");
       expect(await press({ making })).toEqual({ status: 200, body: { ok: true } });

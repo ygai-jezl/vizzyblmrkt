@@ -2,6 +2,7 @@ import { isWaitlistEngineEnabled, isWaitlistEnginePilot, isWaitlistEngineUiEnabl
 import { createWaitlistJourney } from "@/lib/lifecycle/service";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
 import { newLaunchId, type CampaignSettings } from "./campaignSettings";
 import { createLaunch, LaunchIdTakenError } from "./createLaunch";
 
@@ -19,9 +20,10 @@ export interface NewIdeaOptions {
   nowMs?: number;
   /**
    * It is the idea a founder's sentence starts: marked so, and found again rather than made twice when
-   * it is asked for once more. `id` is for a brand's name that has no letter or number an id can hold.
+   * it is asked for once more. `id` is for a brand's name that has no letter or number an id can hold,
+   * and `earlier` the one an earlier try left, which is finished instead, whatever the name is now.
    */
-  fromSignup?: { id: string };
+  fromSignup?: { id: string; earlier?: Pick<Campaign, "id" | "waitlistEngine"> };
 }
 
 /** `asked.id` is what somebody typed for its address, or "" for one made from its name. */
@@ -34,10 +36,11 @@ export async function newIdea(ctx: TenantContext, asked: { id: string; settings:
   // Engine move (pilot): a pilot tenant's new launch starts on the lifecycle
   // engine, with a draft welcome journey there. Its first publish enrols everyone.
   const now = new Date(opts.nowMs ?? Date.now()).toISOString();
-  const onLifecycle = isWaitlistEngineEnabled() && isWaitlistEngineUiEnabled() && isWaitlistEnginePilot(ctx.tenantId);
-  let made: string;
+  const earlier = opts.fromSignup?.earlier;
+  const onLifecycle = earlier ? earlier.waitlistEngine === "lifecycle" : isWaitlistEngineEnabled() && isWaitlistEngineUiEnabled() && isWaitlistEnginePilot(ctx.tenantId);
+  let made = earlier?.id;
   try {
-    made = await createLaunch(
+    made ??= await createLaunch(
       forTenant(ctx, opts.db).campaigns,
       id.id,
       {

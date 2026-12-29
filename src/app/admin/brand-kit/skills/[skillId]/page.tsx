@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { BrandSkillEditor } from "@/components/admin/brand-kit/BrandSkillEditor";
 import { BrandSkillPastVersion } from "@/components/admin/brand-kit/BrandSkillPastVersion";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { checkVersion, getSkill, getVersion, listVersions, memberMayRemove } from "@/lib/brandSkills/store";
 import { skillsPageContext } from "../access";
 
@@ -29,6 +30,7 @@ export default async function BrandSkillRoute({ params, searchParams }: { params
       files={row.files.map(({ path, size, kind }) => ({ path, size, kind }))}
       canTurnOn={canTurnOn}
       canRemove={canTurnOn || memberMayRemove(skill, ctx.userId)}
+      writersOn={isBrandSkillsWritersEnabled()}
     />
   );
 }

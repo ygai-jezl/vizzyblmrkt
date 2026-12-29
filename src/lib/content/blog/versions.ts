@@ -2,6 +2,7 @@ import { forTenant } from "@/lib/tenant";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ArticleVersion, ArticleVersionsDoc, VersionReason } from "@/lib/types/articleRefresh";
+import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { BlogArticleMetaSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { countStamped } from "@/lib/loops/decisions";
@@ -125,7 +126,9 @@ export async function restoreVersion(
     unsupportedFigures: [],
     removedLinks: [],
   });
-  const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, nodeId, { body: version.body, status: "generated", blog, made: { unstamped: "person_restored" } }, deps.db, {
+  // Which skills that copy was written with isn't kept, so the line under it goes (BRAND_SKILLS_WRITERS_ENABLED).
+  const skills = node.skills ? { skills: PieceSkillsSchema.parse({}) } : {};
+  const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, nodeId, { body: version.body, status: "generated", blog, ...skills, made: { unstamped: "person_restored" } }, deps.db, {
     // Updated as it was with that copy; Published and the page's own dates stay.
     setDates: (stored) => {
       if (!stored) return stored;

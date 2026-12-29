@@ -6,8 +6,9 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import type { LookAnswer, SkillPreview } from "@/lib/brandSkills/importApi";
 import { BRAND_KIT_SKILLS_ROUTE } from "@/lib/content/brandKit";
-import { BRAND_SKILL_JOBS, BRAND_SKILL_JOB_LABEL, BRAND_SKILL_LIMITS, type BrandSkill, type BrandSkillJob } from "@/lib/types/brandSkill";
+import { BRAND_SKILL_LIMITS, type BrandSkill, type BrandSkillJob } from "@/lib/types/brandSkill";
 import { BrandSkillCheck, BrandSkillFiles } from "./BrandSkillCheck";
+import { BrandSkillJobs } from "./BrandSkillJobs";
 import { sendSkillForm } from "./brandSkillClient";
 
 const LABEL = "block text-xs font-medium text-neutral-600 dark:text-neutral-300";
@@ -28,7 +29,7 @@ function formFor(source: Source, pick: string | null): FormData {
 }
 
 /** Bring a skill in: choose or paste it, read what the check marked, then save it, always off. */
-export function BrandSkillImport() {
+export function BrandSkillImport({ writersOn = false }: { writersOn?: boolean }) {
   const router = useRouter();
   const id = useId();
   const [source, setSource] = useState<Source | null>(null);
@@ -145,7 +146,7 @@ export function BrandSkillImport() {
 
       {preview ? (
         <>
-          <BrandSkillCheck {...preview.check} />
+          <BrandSkillCheck {...preview.check} writersOn={writersOn} />
           <BrandSkillFiles files={preview.files} outside={choices ? 0 : preview.outside} />
           {preview.words > BRAND_SKILL_LIMITS.MAX_WORDS_ON ? (
             <p className="text-sm">
@@ -166,17 +167,7 @@ export function BrandSkillImport() {
             <textarea id={`${id}-when`} rows={3} className={FIELD} value={said.description} onChange={(e) => setSaid({ ...said, description: e.target.value })} aria-invalid={tooLongWhen} />
             {tooLongWhen ? <p className={HINT}>Keep it to {BRAND_SKILL_LIMITS.MAX_DESCRIPTION.toLocaleString("en")} characters.</p> : !said.description.trim() ? <p className={HINT}>The file doesn&rsquo;t say. Write what the skill does and when to use it.</p> : null}
           </div>
-          <fieldset className="space-y-1.5">
-            <legend className={LABEL}>Jobs it is for (optional). Change these if they&rsquo;re wrong.</legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-              {BRAND_SKILL_JOBS.map((job) => (
-                <label key={job} className="inline-flex items-center gap-1.5 text-sm">
-                  <input type="checkbox" checked={said.jobs.includes(job)} onChange={(e) => setSaid({ ...said, jobs: e.target.checked ? [...said.jobs, job] : said.jobs.filter((j) => j !== job) })} />
-                  {BRAND_SKILL_JOB_LABEL[job]}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <BrandSkillJobs legend="Jobs it is for (optional). Change these if they’re wrong." jobs={said.jobs} writersOn={writersOn} onChange={(jobs) => setSaid({ ...said, jobs })} />
           <details>
             <summary className="cursor-pointer text-sm">Read the instructions ({preview.words.toLocaleString("en")} words)</summary>
             <pre className="mt-2 max-h-96 overflow-auto rounded-lg border border-neutral-200 p-4 font-sans text-sm break-words whitespace-pre-wrap dark:border-neutral-800">{preview.instructions}</pre>

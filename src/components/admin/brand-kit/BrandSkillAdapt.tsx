@@ -17,7 +17,7 @@ const SECONDARY = "rounded-md border border-neutral-300 px-2.5 py-1 text-xs hove
 const HINT = "text-xs text-neutral-500 dark:text-neutral-400";
 
 /** Ask Vizzy to adapt a skill: its draft beside the original, to change, use or leave. */
-export function BrandSkillAdapt({ skillId, version, words, check }: { skillId: string; version: number; words: BrandSkillWords; check: SkillCheck }) {
+export function BrandSkillAdapt({ skillId, version, words, check, writersOn = false }: { skillId: string; version: number; words: BrandSkillWords; check: SkillCheck; writersOn?: boolean }) {
   const router = useRouter();
   const id = useId();
   const page = `${BRAND_KIT_SKILLS_ROUTE}/${skillId}`;
@@ -71,7 +71,7 @@ export function BrandSkillAdapt({ skillId, version, words, check }: { skillId: s
         </p>
       </div>
       <div className="max-w-3xl">
-        <BrandSkillCheck {...check} />
+        <BrandSkillCheck {...check} writersOn={writersOn} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {draft ? (

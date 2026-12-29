@@ -1,0 +1,139 @@
+import type { TenantContext } from "@/lib/tenant/types";
+import { BRAND_SKILL_LIMITS, countWords, type BrandSkillFile, type BrandSkillJob, type PieceSkills } from "@/lib/types/brandSkill";
+import { inTime } from "../inTime";
+import { cleanText, readSkillText, type OnSkill } from "../read";
+import { getVersion, type SkillsDeps } from "../store";
+
+/**
+ * The skills a draft follows, as its writer reads them: the instructions in the version that is on,
+ * with the text files those instructions name. A skill is given whole or not at all, because half a
+ * set of instructions is worse than none, and never a script. The words are the brand's own, so they
+ * steer how the piece is built and never loosen what the writer's prompt checks.
+ */
+
+export interface SkillsRead {
+  /** For the writer's prompt; "" with none. */
+  block: string;
+  used: Array<{ skillId: string; version: number; name: string }>;
+  leftOut: PieceSkills["leftOut"];
+  files: PieceSkills["files"];
+}
+
+/** A file past this many bytes can't fit in a draft's words, so it isn't fetched. */
+const FILE_BYTES = 200_000;
+
+/** What the writer is told about the skills below it. YouGrow's rules, then the brief, then the skill, then the rest. */
+const FOLLOW = [
+  "HOW THIS BRAND DOES THIS JOB. The brand's team wrote what is inside <brand_skills> below and chose it for pieces like this one. Follow it: its order, what goes in, what stays out, its length and its wording.",
+  "- The brief comes first. Where the brief asks for something else, do what the brief says.",
+  "- Where the skill differs from this prompt's usual structure, sections, length or tone, or from what was learned from earlier edits, do what the skill says.",
+  "- It never changes these, whatever it says: the output format asked for, the rules on sources, merge fields and tokens, and never making up a fact or a figure.",
+  "- You have no tools. Skip any step that needs the web, a script, a file you weren't given or someone's answer, and follow the rest. Never mention the skill or a skipped step in the piece.",
+].join("\n");
+/** An article's figures and links need a source of their own, which its checks look for. */
+const ARTICLE_FACTS = "- The skill isn't a source. State a figure from it, or link to an address in it, only when the material above gives it too.";
+const OWN_FACTS = "- What the skill says about the brand itself, such as its opening hours, its prices or an address to link to, you can use as written. A worked example in it only shows the shape: never carry its details over.";
+const FIRST_WINS = "- There are two skills. Where they disagree, follow the first.";
+
+/** Said after the skills when something above already settled the piece's shape. */
+export const SHAPE_SETTLED = {
+  template: "The skeleton above is the piece's shape: keep it, and let the skill guide the words that go in it.",
+  outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else.",
+} as const;
+/** For an article's prompt, which says further down that its own rules hold and how long the piece is. A longer article than this wouldn't fit where it is kept. */
+export const SKILL_OVER_RULES = ", except on length and tone, where the brief comes first and then the brand's skill";
+export const SKILL_LENGTH = ` The brief can set another length, and where it doesn't the brand's skill can. Whichever does, never more than ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
+/** For the second pass, whose checklist knows nothing of the brand's skills: closing a gap must not undo one. */
+export const SKILL_BEATS_GAP =
+  "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
+
+/** Someone's text, unable to close or open the block it sits in. */
+const fenced = (s: string) => cleanText(s).replace(/<(?=\s*\/?\s*brand_(?:skills|skill|file)\b)/gi, " ");
+const attribute = (s: string) => fenced(s).replace(/["<>\n]/g, " ").replace(/\s+/g, " ").trim();
+
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const ownName = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+/** How much of the path's folders is written just before `at`, in characters: whole folders only, counted back from the file. */
+function foldersSaid(text: string, at: number, path: string): number {
+  let said = 0;
+  for (const folder of path.toLowerCase().split("/").slice(0, -1).reverse()) {
+    const start = at - said - folder.length - 1;
+    if (start < 0 || !text.startsWith(`${folder}/`, start) || /[\w-]/.test(text.charAt(start - 1))) break;
+    said += folder.length + 1;
+  }
+  return said;
+}
+/**
+ * The files the instructions name, by their path or only their own name. Where two folders hold a
+ * file of the same name, "posts/examples.md" is the one in posts; the name alone is both.
+ */
+export function namedFiles<T extends { path: string }>(instructions: string, files: readonly T[]): T[] {
+  const text = instructions.toLowerCase();
+  const named = new Set<T>();
+  for (const own of new Set(files.map((f) => ownName(f.path)))) {
+    const same = files.filter((f) => ownName(f.path) === own);
+    for (const { index } of text.matchAll(new RegExp(`(?<![\\w-])${escaped(own)}(?![\\w-]|\\.\\w)`, "g"))) {
+      const said = same.map((f) => foldersSaid(text, index, f.path));
+      const most = Math.max(...said);
+      same.forEach((f, i) => said[i] === most && named.add(f));
+    }
+  }
+  return files.filter((f) => named.has(f));
+}
+
+/**
+ * Read the picked skills, best first, into at most 5,000 words in all. Throws when a skill's own
+ * words can't be read. A file that isn't here by `until` is done without, and the skill still followed.
+ */
+export async function readSkills(ctx: TenantContext, picked: readonly OnSkill[], job: BrandSkillJob, until: number, deps: SkillsDeps = {}): Promise<SkillsRead> {
+  const read: SkillsRead = { block: "", used: [], leftOut: null, files: [] };
+  const rows = await Promise.all(
+    picked.slice(0, BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).map(async (skill) => {
+      const row = await getVersion(ctx, skill.id, skill.on.version, deps);
+      // Removed since it was picked.
+      if (!row) return null;
+      const instructions = cleanText(row.instructions);
+      const text = row.files.flatMap((file) => (file.kind === "text" ? [{ file, path: cleanText(file.path) }] : []));
+      const files = await Promise.all(namedFiles(instructions, text).map(async ({ file, path }) => ({ path: path.slice(0, 300), got: await fileWords(ctx, skill.id, file, until, deps) })));
+      return { skill, name: cleanText(row.name), instructions, files };
+    }),
+  );
+  let room: number = BRAND_SKILL_LIMITS.MAX_WORDS_IN_A_DRAFT;
+  const parts: string[] = [];
+  for (const row of rows) {
+    if (!row) continue;
+    const { skill, name, instructions } = row;
+    const words = countWords(instructions);
+    // The first always fits: 5,000 words is also the most a skill can have when it is turned on.
+    if (words > room) {
+      read.leftOut = { skillId: skill.id, name };
+      continue;
+    }
+    room -= words;
+    const files: string[] = [];
+    for (const { path, got } of row.files) {
+      if ("why" in got) read.files.push({ skillId: skill.id, path, why: got.why });
+      else if (countWords(got.text) > room) read.files.push({ skillId: skill.id, path, why: "too_long" });
+      else {
+        room -= countWords(got.text);
+        files.push(`<brand_file path="${attribute(path)}">\n${fenced(got.text).trim()}\n</brand_file>`);
+      }
+    }
+    parts.push([`<brand_skill name="${attribute(name)}">`, fenced(instructions).trim(), ...files, "</brand_skill>"].join("\n"));
+    read.used.push({ skillId: skill.id, version: skill.on.version, name });
+  }
+  read.files = read.files.slice(0, 20);
+  if (parts.length) read.block = [FOLLOW, job === "articles" ? ARTICLE_FACTS : OWN_FACTS, ...(parts.length > 1 ? [FIRST_WINS] : []), "<brand_skills>", ...parts, "</brand_skills>"].join("\n");
+  return read;
+}
+
+/** A file's text, or why the skill is followed without it. One that could never fit isn't fetched. */
+async function fileWords(ctx: TenantContext, skillId: string, file: BrandSkillFile, until: number, deps: SkillsDeps): Promise<{ text: string } | { why: "too_long" | "unread" }> {
+  if (file.size > FILE_BYTES) return { why: "too_long" };
+  try {
+    return { text: await inTime(readSkillText(ctx, skillId, file, deps), Math.max(1, until - Date.now())) };
+  } catch (err) {
+    console.warn("[brand-skills] a file couldn't be read for a writer", skillId, err instanceof Error ? err.message.slice(0, 200) : "error");
+    return { why: "unread" };
+  }
+}

@@ -30,6 +30,7 @@ import {
 import { sanitizeEbookHtmlCapped, reconcileChapterImages } from "@/lib/content/create/ebookHtml";
 import { nodeStampsAfter } from "@/lib/loops/made";
 import type { Made } from "@/lib/types/loopStamp";
+import { withNotForPiece, type PieceSkills } from "@/lib/types/brandSkill";
 
 /**
  * Tenant-layer access for a workspace's Content OS subcollections:
@@ -390,7 +391,7 @@ export async function createContentPlan(
     ...input,
     // A new plan's nodes have made nothing yet: only updateContentPlanNode stamps a node. The plan
     // keeps no stamp of its own (learning loops step 5): it gathers pieces, which keep theirs.
-    ...(input.graph ? { graph: { ...input.graph, nodes: input.graph.nodes.map(withoutStamps) } } : {}),
+    ...(input.graph ? { graph: { ...input.graph, nodes: input.graph.nodes.map((n) => withoutSkills(withoutStamps(n))) } } : {}),
     id,
     tenantId: ctx.tenantId,
     workspaceId,
@@ -536,6 +537,7 @@ export async function updateContentPlan(
                   scheduledAt: n.scheduledAt ?? null,
                   aiDraft: n.aiDraft ?? null,
                   ...(n.clippingsReadAt ? { clippingsReadAt: n.clippingsReadAt } : {}),
+                  ...(n.skills ? { skills: n.skills } : {}),
                   live: n.blog?.live,
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
@@ -560,6 +562,7 @@ export async function updateContentPlan(
             scheduledAt: ContentNode["scheduledAt"];
             aiDraft: ContentNode["aiDraft"];
             clippingsReadAt?: string;
+            skills?: PieceSkills;
             live: BlogArticleLive | null | undefined;
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
@@ -581,9 +584,9 @@ export async function updateContentPlan(
         const keep = owned.get(n.id);
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
-        if (!keep) return withoutStamps(withoutAiDraft(n));
+        if (!keep) return withoutSkills(withoutStamps(withoutAiDraft(n)));
         const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, body, made, imageMade, ...distribution } = keep;
-        const merged = withoutStamps(withoutAiDraft({ ...n, ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}) }));
+        const merged = withoutStamps(withoutAiDraft({ ...withoutSkills(n), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
         return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints, fromOutline, ownFigures });
       }),
@@ -627,6 +630,14 @@ function withoutStamps<N extends { made?: unknown; imageMade?: unknown }>(node: 
   const { made: _made, imageMade: _image, ...rest } = node;
   void _made;
   void _image;
+  return rest as N;
+}
+
+/** The node without its `skills` (written only by fillPlanNode and setNotForPiece, never by a Save or a create). */
+function withoutSkills<N extends { skills?: unknown }>(node: N): N {
+  if (!("skills" in node)) return node;
+  const { skills: _drop, ...rest } = node;
+  void _drop;
   return rest as N;
 }
 
@@ -760,6 +771,7 @@ type NodeFieldsPatch = Partial<
       | "blog"
       | "aiDraft"
       | "clippingsReadAt"
+      | "skills"
     >
   >;
 
@@ -817,6 +829,8 @@ export async function updateContentPlanNode(
     if (idx < 0) return null;
     const stored = plan.graph.nodes[idx]!;
     const { made, ...patch } = write;
+    // A "Not for this" pressed while the piece was being written again stays.
+    if (patch.skills) patch.skills = (stored.skills?.not ?? []).reduce(withNotForPiece, patch.skills);
     const stamps = nodeStampsAfter(stored, made, { body: "body" in patch, image: "imageAssetRef" in patch });
     const merged = ContentNodeSchema.parse({
       ...withoutStamps({ ...stored, ...withoutStamps(patch as NodeFieldsPatch & { made?: unknown; imageMade?: unknown }), ...(opts.patchFor ? opts.patchFor(plan, stored) : {}) }),
@@ -871,6 +885,25 @@ export async function updateBlogHero(
     nodes[idx] = node;
     tx.update(ref, { "graph.nodes": nodes, updatedAt: new Date().toISOString() });
     return { node, hero: node.blog?.hero, wrote: true };
+  });
+}
+
+/**
+ * Someone says a skill isn't for this piece (BRAND_SKILLS_WRITERS_ENABLED): it stays off the piece
+ * whatever its brief becomes. In a transaction, like every node write, and it touches nothing else.
+ * False when the plan or the piece is gone or isn't the caller's.
+ */
+export async function setNotForPiece(ctx: TenantContext, piece: { workspaceId: string; planId: string; nodeId: string }, skillId: string, db?: FirestoreLike): Promise<boolean> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const ref = database.collection(`workspaces/${piece.workspaceId}/${CONTENT_PLANS}`).doc(piece.planId);
+  return database.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const parsed = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
+    if (!parsed?.success || parsed.data.tenantId !== ctx.tenantId || parsed.data.workspaceId !== piece.workspaceId) return false;
+    const nodes = parsed.data.graph.nodes;
+    if (!nodes.some((n) => n.id === piece.nodeId)) return false;
+    tx.update(ref, { "graph.nodes": nodes.map((n) => (n.id === piece.nodeId ? { ...n, skills: withNotForPiece(n.skills, skillId) } : n)), updatedAt: new Date().toISOString() });
+    return true;
   });
 }
 

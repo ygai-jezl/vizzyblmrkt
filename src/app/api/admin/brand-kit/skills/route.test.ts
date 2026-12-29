@@ -15,7 +15,7 @@ const store = vi.hoisted(() => ({
   exportSkill: vi.fn(),
 }));
 vi.mock("@/lib/brandSkills/store", () => store);
-const uses = vi.hoisted(() => ({ markNotForThis: vi.fn(async () => ({ ok: true, value: null })) }));
+const uses = vi.hoisted(() => ({ markNotForThis: vi.fn(async () => ({ ok: true, value: null })), markNotForPiece: vi.fn(async () => ({ ok: true, value: null })) }));
 vi.mock("@/lib/brandSkills/uses", () => uses);
 const plans = vi.hoisted(() => ({ brandCanUse: vi.fn(async () => true) }));
 vi.mock("@/lib/plans/brandAccess", () => plans);
@@ -34,6 +34,7 @@ const exported = await import("./[skillId]/export/route");
 
 const ID = `bs_${"a".repeat(32)}`;
 const USE = `bsu_${"b".repeat(32)}`;
+const PIECE = { workspaceId: "ws_1", planId: "plan_1", nodeId: "n1" };
 const params = { params: Promise.resolve({ skillId: ID }) };
 const WORDS = { name: " Product  drop ", description: "Use when restocking", jobs: ["posts"], instructions: "Go.\r\nNow." };
 const CLEAN = { ...WORDS, name: "Product drop", instructions: "Go.\nNow." };
@@ -52,8 +53,9 @@ const every = () => [
   back.POST(req("POST", { to: 1, base: 2 }), params),
   exported.GET(req("GET"), params),
   notForThis.POST(req("POST", { use: USE }), params),
+  notForThis.POST(req("POST", { use: null, piece: PIECE }), params),
 ];
-const untouched = () => [...Object.values(store), uses.markNotForThis].forEach((fn) => expect(fn).not.toHaveBeenCalled());
+const untouched = () => [...Object.values(store), ...Object.values(uses)].forEach((fn) => expect(fn).not.toHaveBeenCalled());
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -104,6 +106,20 @@ describe("the Skills APIs", () => {
     expect(uses.markNotForThis).toHaveBeenCalledWith(ctx, ID, USE);
     expect((await notForThis.POST(req("POST", { use: "../x" }), params)).status).toBe(400);
     expect(review.forgetReviewCount).not.toHaveBeenCalled();
+  });
+
+  it("take it for a piece a writer made too, with or without a kept use, and nothing that isn't an id", async () => {
+    live.isBrandAdminLive.mockResolvedValue(false);
+    for (const use of [USE, null]) {
+      expect((await notForThis.POST(req("POST", { use, piece: PIECE }), params)).status).toBe(200);
+      expect(uses.markNotForPiece).toHaveBeenLastCalledWith(ctx, ID, use, PIECE);
+    }
+    expect(uses.markNotForThis).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    for (const bad of [{ use: null }, { piece: PIECE }, { use: USE, piece: { ...PIECE, nodeId: "a/b" } }, { use: USE, piece: { workspaceId: "ws_1" } }]) {
+      expect((await notForThis.POST(req("POST", bad), params)).status).toBe(400);
+    }
+    untouched();
   });
 
   it("refuse to turn one on or off for someone whose session still says admin but who no longer is", async () => {

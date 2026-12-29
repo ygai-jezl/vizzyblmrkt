@@ -99,7 +99,8 @@ describe("what the blog hub sends and shows today (no brand map)", () => {
     // content.blog_draft v4 (never a figure from two or more years before today, 26 Nov 2026). v5
     // reads exactly the same with no team style (Work task 55), and v6 with no outline. v7: a
     // source's "we" is its authors, never the brand (Work task 72). v9: what a thing is made of,
-    // where it's made and its certificates, held to the brand's own material (Work task 87).
+    // where it's made and its certificates, held to the brand's own material (Work task 87). v10 reads
+    // exactly the same when no skill of the brand's is followed (Work task 86).
     expect(digest(prompts[0])).toBe("ce4da4e166c47f26");
     expect(digest(prompts[1])).toBe("85405956d457b577");
   });

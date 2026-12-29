@@ -146,6 +146,8 @@ export function ContentCanvas({
   freshnessOn = false,
   refreshOn = false,
   aiDraftOn = false,
+  skillsOn = false,
+  outlineSkillsChangedAt,
   openHub = false,
   editorialOn = false,
   seenOn = false,
@@ -188,6 +190,10 @@ export function ContentCanvas({
   refreshOn?: boolean;
   /** The AI draft of each piece and how a person changed it (CONTENT_AI_ORIGINALS_ENABLED). */
   aiDraftOn?: boolean;
+  /** The skills each piece was written with (BRAND_SKILLS_WRITERS_ENABLED). */
+  skillsOn?: boolean;
+  /** When the outline the page opened with was made, if a skill it was planned with has changed or been turned off since. */
+  outlineSkillsChangedAt?: string;
   /** Open with the hub selected (a link to an article's Freshness card). */
   openHub?: boolean;
   /** Blog articles are written in the editorial shape (CREATE_BLOG_EDITORIAL_ENABLED). */
@@ -1000,7 +1006,7 @@ export function ContentCanvas({
       await findSeen();
     }
     const hub = (nodesRef.current.find((n) => n.id === id)?.data as ContentNodeData | undefined)?.cn;
-    const planFirst = outlineOn && !fillsTemplate(hub) && !isFreshOutline(blogBriefRef.current);
+    const planFirst = outlineOn && !fillsTemplate(hub) && !isFreshOutline(blogBriefRef.current, skillsOn ? { not: hub?.skills?.not, changed: outlineSkillsChangedAt } : undefined);
     // Busy for the whole of it: the toolbar says which step runs only while one does.
     setBlogBusy("write");
     setBlogNote(planFirst ? OUTLINE_PLANNING : "Writing the article…", "research");
@@ -1318,6 +1324,7 @@ export function ContentCanvas({
                 outline: {
                   proofAssets: initial.knowledge.proofAssets,
                   ...(ownFigures?.length ? { figures: ownFigures } : {}),
+                  ...(skillsOn ? { skills: { not: selectedCn.skills?.not, changed: outlineSkillsChangedAt } } : {}),
                   ...(outlineHeld ? { held: true } : {}),
                   onMake: () => void onMakeOutline(),
                   onSave: onSaveOutline,
@@ -1459,6 +1466,7 @@ export function ContentCanvas({
           onGenerate={() => saveThenGenerate(selectedCn.id)}
           onSuggestBrief={() => suggestBrief(selectedCn.id)}
           onApprove={() => approveNode(selectedCn.id)}
+          skillsOn={skillsOn}
           readAiOriginal={aiDraftOn ? () => readAiOriginalOf(selectedCn.id) : undefined}
           onImageBusyChange={(b) => {
             // An in-flight image op persists the ref per-node server-side; block the whole-graph

@@ -4,6 +4,31 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0059 · A brand's skills steer the writers too: code reads the skill and puts it in the prompt, and the draft says which one it followed (2026-12-29)
+
+**Context.** Brands write down how they do a job as skills (ADR-0050), and only Vizzy followed them. An article started with Generate, or by the autopilot, ignored the same brand's own way of writing articles. The writers are single model calls with no tools, so they can't look a skill up the way Vizzy does. Work task 86.
+
+**Decision.**
+- Two steps choose a skill. The jobs a team ticks on it say which writers may follow it: with none ticked, only Vizzy does. Then one small model call (`skill_pick`) reads each ticked skill's "Use when" beside the brief, and answers with numbers from the list, at most two for a piece. With no skill ticked for the job there is no call. The brand isn't charged for it.
+- Code reads the skill and puts it in the prompt whole: the version that is on, with the text files its instructions name, up to 5,000 words in all. A second skill that doesn't fit is left out by name, and so is a file that doesn't fit or is slow to come. Nothing is cut short, since half a set of instructions can say the opposite of the whole. Scripts and drafts of a skill never go in.
+- The order is YouGrow's own rules, the brief, the skill, what was learned from the team's edits, then the usual defaults. The prompt says so, and says what a skill can't change: the output format, sources, merge fields, and never making up a figure. An article's length and tone are the skill's to set where the brief doesn't, up to 2,400 words, which is what an article has room for in any language. The checks that run on a draft in code are the same with a skill as without one. For an article a skill is never a source: a figure or a link in it needs one of its own.
+- An article's outline and its text share one pick, asked once. The outline keeps which skills it was planned with, and their versions. When one of them is changed, turned off or said not to be for the article, the next Generate makes a new outline, and the page says so beforehand, unless a person changed it: otherwise the sections would keep an order nobody asks for now. A changed brief makes no new outline, as before, even when another skill fits it now: the page has a button for that. The second pass over an article leaves a gap open where closing it would undo the skill, but always closes one about a link or a figure.
+- The pick is kept with what it was made from, the brief and the skills that were on. The same again reuses it with no call, so pressing Regenerate doesn't change the skill for no reason. It is made only from what a person or Vizzy asked for, and the clippings saved for a newsletter issue, never from what a writer wrote. An answer that leaves the piece out counts as not checked, never as "none fits".
+- A skill never stops a draft. A piece waits 6 seconds at most to know its skills and read them. Past that it is written without them, and the line under it says so.
+- The line under a draft comes from our record of what went into the prompt, never from what the model says. A canvas save can't write it. "Not for this" keeps a skill off that piece for good, and changes nothing else about the skill.
+- Each use is kept with the job, the time and the tokens, like Vizzy's (ADR-0050), for the testing lab.
+- One switch, `BRAND_SKILLS_WRITERS_ENABLED`, which needs `BRAND_SKILLS_ENABLED`. With it off every prompt is the same as before, letter for letter.
+
+**Why not use ticks alone.** A job is broad and a skill is narrow. Ticks alone would put a skill for restock posts on every post.
+
+**Why not pick by similar words, or by embeddings.** "Use when" often says when a skill doesn't fit, and similar words match that part just as well as the rest.
+
+**Why not give the writers a tool to load a skill, as Vizzy has.** Each writer would become a loop of several calls, slower and harder to hold to a deadline, to choose from a list that is nearly always short.
+
+**Consequences.** A draft in a brand with a ticked skill takes one more small call, beside the knowledge search rather than after it. Workflow emails, posts, newsletters and articles follow skills; journeys, one off emails, investor intros, pages and decks don't yet. The next pick doesn't learn from "Not for this" or from edits, and its line in the learning registry says so.
+
+---
+
 ## ADR-0058 · A brand's own figures go into an article by reference: a person approves the number, and no model ever writes it (2026-12-28)
 
 **Context.** What makes an article worth reading, and worth citing, is a number nobody else has, and a brand's connected product already sends YouGrow the events behind some. A model told such a number can round it, attach it to the wrong claim or make up one beside it. A total can also say something about one person when few are behind it, and a brand may not want a number out at all. Work task 72.

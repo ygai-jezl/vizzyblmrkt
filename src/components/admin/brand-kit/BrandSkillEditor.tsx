@@ -6,8 +6,6 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { BRAND_KIT_SKILLS_ROUTE, BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
 import {
-  BRAND_SKILL_JOBS,
-  BRAND_SKILL_JOB_LABEL,
   BRAND_SKILL_LIMITS,
   countWords,
   readsAsAlwaysTrue,
@@ -18,6 +16,7 @@ import {
 } from "@/lib/types/brandSkill";
 import type { SkillCheck } from "@/lib/brandSkills/check";
 import { BrandSkillCheck, BrandSkillFiles } from "./BrandSkillCheck";
+import { BrandSkillJobs } from "./BrandSkillJobs";
 import { skillState } from "./BrandSkillsList";
 import { SKILLS_API, sendSkill } from "./brandSkillClient";
 
@@ -44,6 +43,7 @@ export function BrandSkillEditor({
   files = [],
   canTurnOn,
   canRemove,
+  writersOn = false,
 }: {
   /** null = a new skill. */
   skill: BrandSkill | null;
@@ -54,6 +54,8 @@ export function BrandSkillEditor({
   files?: Array<Pick<BrandSkillFile, "path" | "size" | "kind">>;
   canTurnOn: boolean;
   canRemove: boolean;
+  /** Writers follow skills too (BRAND_SKILLS_WRITERS_ENABLED). */
+  writersOn?: boolean;
 }) {
   const router = useRouter();
   const id = useId();
@@ -158,17 +160,7 @@ export function BrandSkillEditor({
         </p>
       </div>
 
-      <fieldset className="space-y-1.5">
-        <legend className={LABEL}>Jobs it is for (optional)</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-          {BRAND_SKILL_JOBS.map((job) => (
-            <label key={job} className="inline-flex items-center gap-1.5 text-sm">
-              <input type="checkbox" checked={draft.jobs.includes(job)} onChange={(e) => set({ jobs: e.target.checked ? [...draft.jobs, job] : draft.jobs.filter((j) => j !== job) })} />
-              {BRAND_SKILL_JOB_LABEL[job]}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <BrandSkillJobs legend="Jobs it is for (optional)" jobs={draft.jobs} writersOn={writersOn} onChange={(jobs) => set({ jobs })} />
 
       <div className="space-y-1">
         <label htmlFor={`${id}-how`} className={LABEL}>
@@ -190,7 +182,7 @@ export function BrandSkillEditor({
         ) : null}
       </div>
 
-      {skill && check && (check.findings.length > 0 || skill.source === "imported") ? <BrandSkillCheck {...check} /> : null}
+      {skill && check && (check.findings.length > 0 || skill.source === "imported") ? <BrandSkillCheck {...check} writersOn={writersOn} /> : null}
       <BrandSkillFiles files={files} />
 
       <div className="flex flex-wrap items-center gap-2">

@@ -9,7 +9,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BrandSkillSaveSchema, BrandSkillWordsSchema } from "@/lib/types/brandSkill";
 import { adaptSkill } from "./adapt";
 import { isBrandSkillsEnabled } from "./flags";
-import { markNotForThis } from "./uses";
+import { markNotForPiece, markNotForThis } from "./uses";
 import { createSkill, declineVersion, exportSkill, goBack, listSkills, removeSkill, saveSkill, turnOff, turnOn, type SkillsResult } from "./store";
 
 /**
@@ -131,13 +131,22 @@ export const adaptFromRequest = (req: Request, id: string) =>
     { change: false },
   );
 
-/** "Not for this" on a Vizzy answer (anyone in the brand). */
+const UseId = z.string().regex(/^bsu_[a-f0-9]{32}$/);
+const PlaceId = z.string().regex(/^[\w-]{1,64}$/);
+/** A kept use, or a piece in a content workflow: the piece is told even when its use wasn't kept. */
+const NotForThisSchema = z
+  .object({ use: UseId.nullable(), piece: z.object({ workspaceId: PlaceId, planId: PlaceId, nodeId: PlaceId }).optional() })
+  .refine((v) => v.use || v.piece);
+
+/** "Not for this" on a Vizzy answer, or on a piece a writer made with the skill (anyone in the brand). */
 export const notForThisFromRequest = (req: Request, id: string) =>
   act(
     req,
     async (g) => {
-      const parsed = z.object({ use: z.string().regex(/^bsu_[a-f0-9]{32}$/) }).safeParse(await jsonOf(req));
-      return parsed.success ? markNotForThis(g.ctx, id, parsed.data.use) : invalid(parsed.error);
+      const parsed = NotForThisSchema.safeParse(await jsonOf(req));
+      if (!parsed.success) return invalid(parsed.error);
+      const { use, piece } = parsed.data;
+      return piece ? markNotForPiece(g.ctx, id, use, piece) : markNotForThis(g.ctx, id, use!);
     },
     () => ({ ok: true }),
     { change: false },

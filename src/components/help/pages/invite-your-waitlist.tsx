@@ -4,7 +4,7 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { REACH_WORDS } from "@/lib/consent/words";
-import { invitesStoppedText } from "@/lib/invites/lockText";
+import { invitesStoppedText, invitesUnsureText } from "@/lib/invites/lockText";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
@@ -152,6 +152,7 @@ export default function InviteYourWaitlistHelp({ ideaWords = isIdeaWordsEnabled(
             ? ["This idea is archived.", "On the idea's Settings tab, press Restore idea."]
             : ["This launch is archived.", "On the launch's Settings tab, press Restore launch."],
           [invitesStoppedText(1), "Whoever runs your YouGrow stopped the brand, then started it again. Start a new wave when you're ready: everyone who missed their invite can be picked for it."],
+          [invitesUnsureText(1), "The brand was stopped just as that invite was going out, so nobody can say whether it arrived. A new wave can pick that person too. If they get both, either link works."],
           [
             "Nobody left to invite: everyone verified has been invited or already uses the product.",
             "Wait for more people to join and verify, or untick Skip people who already use the product.",

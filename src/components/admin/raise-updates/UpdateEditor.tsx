@@ -7,7 +7,7 @@ import type { UpdateView } from "@/lib/raise/updates/adminApi";
 import { updateChecks } from "@/lib/raise/updates/checks";
 import { changeWords } from "@/lib/raise/updates/numberText";
 import { UPDATES_API, UPDATES_HREF } from "@/lib/raise/updates/paths";
-import { RAISE_UPDATE_LIMITS as L, UPDATE_SECTIONS, wentTo, type UpdateSection, type UpdateText } from "@/lib/raise/updates/types";
+import { heldBack, RAISE_UPDATE_LIMITS as L, UPDATE_SECTIONS, wentTo, type UpdateSection, type UpdateText } from "@/lib/raise/updates/types";
 import { refusalOf } from "@/lib/raise/updates/refusal";
 import { UPDATE_ERRORS, UPDATE_WORDS } from "@/lib/raise/updates/words";
 import { dayWords } from "@/lib/raise/docs/text";
@@ -158,6 +158,7 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
   const btn = "rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
   const primary = "rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50";
   const canSend = view.canAdmin && !sent && !dirty && live.blocks.length === 0;
+  const back = u.sent ? heldBack(u.sent) : { never: 0, unsure: 0 };
 
   return (
     <div className="grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -181,7 +182,12 @@ export function UpdateEditor({ initial, now = new Date() }: { initial: UpdateVie
         {error ? <p className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</p> : null}
         {notice ? <p className="rounded-md border border-green-300 bg-green-50 p-3 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300">{notice}</p> : null}
         {sent && u.sent ? <p className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">{UPDATE_WORDS.sentReadOnly(dayWords(u.sent.at, now), wentTo(u.sent))}</p> : null}
-        {u.sent?.stopped ? <p className="rounded-md border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">{UPDATE_WORDS.notSentStopped(u.sent.recipients - u.sent.queued)}</p> : null}
+        {back.never || back.unsure ? (
+          <div className="space-y-1 rounded-md border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+            {back.never ? <p>{UPDATE_WORDS.notSentStopped(back.never)}</p> : null}
+            {back.unsure ? <p>{UPDATE_WORDS.maybeSentStopped(back.unsure)}</p> : null}
+          </div>
+        ) : null}
 
         <label className="block space-y-1 text-sm font-medium">
           <span>{UPDATE_WORDS.subject}</span>

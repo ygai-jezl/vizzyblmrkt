@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Send } from "lucide-react";
 import type { Funnel } from "@/lib/invites/funnel";
 import type { InviteWave } from "@/lib/types/invite";
-import { inviteLockText, invitesStoppedText, type InviteLockReason } from "@/lib/invites/lockText";
+import { inviteLockText, invitesStoppedText, invitesUnsureText, type InviteLockReason } from "@/lib/invites/lockText";
 import { useWords } from "../nav/WordsProvider";
 import { api, errorText, timeAgo } from "../connect/api";
 import { Badge, Banner, Button, Field, Section, inputClass } from "../connect/ui";
@@ -29,8 +29,13 @@ export interface WaveProgress {
   skipped: number;
   /** Of the skipped, those due while the brand was stopped. */
   stopped: number;
+  /** Of the skipped, those on their way as the brand stopped, so they may have gone out. */
+  unsure: number;
   failed: number;
 }
+
+/** Skipped for a reason of the person's own, not because the brand was stopped, which has its own lines. */
+const otherSkipped = (p: WaveProgress) => Math.max(0, p.skipped - p.stopped - p.unsure);
 
 export interface LaunchInvitesView {
   lock: InviteLockReason | null;
@@ -315,7 +320,7 @@ export function InvitesClient({
                             `${w.progress.signedUp} signed up`,
                             `${w.progress.activated} activated`,
                             w.progress.queued ? `${w.progress.queued} sending` : null,
-                            w.progress.skipped > w.progress.stopped ? `${w.progress.skipped - w.progress.stopped} skipped` : null,
+                            otherSkipped(w.progress) ? `${otherSkipped(w.progress)} skipped` : null,
                             w.progress.failed ? `${w.progress.failed} failed` : null,
                           ]
                             .filter(Boolean)
@@ -323,6 +328,7 @@ export function InvitesClient({
                         : ""}
                   </p>
                   {w.progress?.stopped ? <p className="text-xs text-amber-800 dark:text-amber-300">{invitesStoppedText(w.progress.stopped)}</p> : null}
+                  {w.progress?.unsure ? <p className="text-xs text-amber-800 dark:text-amber-300">{invitesUnsureText(w.progress.unsure)}</p> : null}
                 </div>
                 {canSend ? (
                   <div className="flex gap-2">

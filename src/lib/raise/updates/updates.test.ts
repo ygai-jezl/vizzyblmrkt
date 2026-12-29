@@ -23,7 +23,7 @@ import { renderUpdateEmail, updateBodyHtml } from "./render";
 import { previewHash, processRaiseUpdateJob, sendTestUpdate, sendUpdate } from "./send";
 import { updateOut } from "./agentApi";
 import { createUpdate, deleteUpdate, lastSentOf, listAllUpdates, markSent, readUpdate, saveUpdate, setUnsent, summaryOf, type NewUpdate } from "./store";
-import type { RaiseUpdate, Sent } from "./types";
+import { heldBack, type RaiseUpdate, type Sent } from "./types";
 import { NUMBER_NOTES, UPDATE_WORDS } from "./words";
 
 // Investor updates (RAISE_UPDATES_ENABLED): the store beside the decks, the checks that stop Send,
@@ -390,14 +390,15 @@ describe("sending", () => {
     // Ann had it. Bo's email was still waiting when the brand was started again, so Start again took it out.
     db.seed("email_jobs", key("su_ann"), { ...db.raw("email_jobs", key("su_ann")), status: "done", emailSentAt: NOW.toISOString() });
     await forTenant(ACME, db).emailJobs.delete(key("su_bo"));
-    expect(await setUnsent(ACME, u.id, 1, { db })).toBe(true);
+    const one = { left: 1, unsure: 0, jobs: 2 };
+    expect(await setUnsent(ACME, u.id, one, { db })).toBe(true);
     const now = async () => (await readUpdate(ACME, u.id, { db }))!;
     expect((await now()).sent).toMatchObject({ recipients: 2, queued: 1, stopped: true });
     // It counts who had it, in the list and for Vizzy.
     expect(summaryOf(await now()).recipients).toBe(1);
     expect(updateOut(await now(), NOW).sent).toMatchObject({ recipients: 1, not_sent_brand_stopped: 1 });
     // Told again, it says the same.
-    await setUnsent(ACME, u.id, 1, { db });
+    await setUnsent(ACME, u.id, one, { db });
     expect((await now()).sent).toMatchObject({ queued: 1, stopped: true });
 
     const finished = await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, sendDeps());
@@ -408,15 +409,69 @@ describe("sending", () => {
     expect(db.raw("email_jobs", key("su_ann"))).toMatchObject({ status: "done" });
     expect(updateOut(await now(), NOW).sent).toEqual({ at: expect.any(String), recipients: 2 });
     // One that isn't there, or was never sent, has nobody left out.
-    expect(await setUnsent(ACME, "ru_zzzzzzzzzzzz", 1, { db })).toBe(false);
+    expect(await setUnsent(ACME, "ru_zzzzzzzzzzzz", one, { db })).toBe(false);
     const draft = await made({ month: "2026-12" });
-    expect(await setUnsent(ACME, draft.id, 1, { db })).toBe(false);
-    expect(await setUnsent(FERNHILL, u.id, 1, { db })).toBe(false);
+    expect(await setUnsent(ACME, draft.id, one, { db })).toBe(false);
+    expect(await setUnsent(FERNHILL, u.id, one, { db })).toBe(false);
     expect((await now()).sent).not.toHaveProperty("stopped");
-    for (const n of [1, 3]) {
-      expect(dashesIn(UPDATE_WORDS.notSentStopped(n))).toEqual([]);
-      expect(aiTellsIn(UPDATE_WORDS.notSentStopped(n))).toEqual([]);
+    for (const words of [UPDATE_WORDS.notSentStopped, UPDATE_WORDS.maybeSentStopped]) {
+      for (const n of [1, 3]) {
+        expect(dashesIn(words(n))).toEqual([]);
+        expect(aiTellsIn(words(n))).toEqual([]);
+      }
     }
+  });
+
+  it("one a worker was on as the brand stopped may have gone, and it says so until the send is finished", async () => {
+    await listWithPeople();
+    const u = await made();
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
+    const now = async () => (await readUpdate(ACME, u.id, { db }))!;
+    await setUnsent(ACME, u.id, { left: 2, unsure: 1, jobs: 2 }, { db });
+    expect((await now()).sent).toMatchObject({ recipients: 2, queued: 0, stopped: true, unsure: 1 });
+    // It is in the list's own reading of the update too, and Vizzy tells the two apart.
+    expect((await listAllUpdates(ACME, { db }))[0]!.sent).toMatchObject({ unsure: 1 });
+    expect(updateOut(await now(), NOW).sent).toEqual({ at: expect.any(String), recipients: 0, not_sent_brand_stopped: 1, may_have_it_brand_stopped: 1 });
+    // Asked again once that email is gone, it still says so.
+    await setUnsent(ACME, u.id, { left: 1, unsure: 0, jobs: 1 }, { db });
+    expect((await now()).sent).toMatchObject({ queued: 0, stopped: true, unsure: 1 });
+
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin" }, sendDeps());
+    expect((await now()).sent).toMatchObject({ recipients: 2, queued: 2 });
+    for (const field of ["stopped", "unsure"]) expect((await now()).sent).not.toHaveProperty(field);
+    expect(updateOut(await now(), NOW).sent).toEqual({ at: expect.any(String), recipients: 2 });
+  });
+
+  it("tells who never had it from who may have, and nobody of an update no stop held back", () => {
+    expect(heldBack({ recipients: 5, queued: 2, stopped: true, unsure: 1 })).toEqual({ never: 2, unsure: 1 });
+    expect(heldBack({ recipients: 5, queued: 4, stopped: true, unsure: 3 })).toEqual({ never: 0, unsure: 1 });
+    // A Send that is still queueing, or was cut off, with no stop.
+    expect(heldBack({ recipients: 5, queued: 2 })).toEqual({ never: 0, unsure: 0 });
+  });
+
+  it("counts whoever a Send that was cut off never queued, and nobody who had it", async () => {
+    await listWithPeople();
+    const u = await made();
+    await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, sendDeps())) ?? "x" }, sendDeps());
+    const people = Array.from({ length: 10 }, (_, i) => `su_${i}`);
+    const put = (over: Record<string, unknown>) => db.seed("raise_docs", u.id, { ...db.raw("raise_docs", u.id), sent: { ...(db.raw("raise_docs", u.id)!.sent as object), recipients: 10, to: people, ...over } });
+    const had = async (left: number, jobs: number) => {
+      await setUnsent(ACME, u.id, { left, unsure: 0, jobs }, { db });
+      return (await readUpdate(ACME, u.id, { db }))!.sent!.queued;
+    };
+    // Cut off after six of ten: two had it, four wait.
+    put({ queued: 0 });
+    expect(await had(4, 6)).toBe(2);
+    // The same once three of those four emails are gone.
+    expect(await had(1, 3)).toBe(2);
+    // And once the rest are, however few are left of those who had it.
+    expect(await had(0, 1)).toBe(2);
+    // One who had it was erased since: their id and their email are gone, and they still count as had.
+    put({ queued: 10, to: people.slice(1), stopped: undefined });
+    expect(await had(4, 9)).toBe(6);
+    // Two may have had it, and one of those emails was gone already when it was asked again.
+    for (const unsure of [2, 1]) await setUnsent(ACME, u.id, { left: unsure, unsure, jobs: 9 }, { db });
+    expect((await readUpdate(ACME, u.id, { db }))!.sent).toMatchObject({ unsure: 2 });
   });
 
   it("sends each job to its person only while they're still confirmed, and holds while updates are off", async () => {

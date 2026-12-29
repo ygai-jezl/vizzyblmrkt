@@ -1,7 +1,7 @@
 import { AUTO_PLUG_WINDOW_MS } from "@/lib/distribute/autoPlug";
 import { LEASE_MS as POST_LEASE_MS, reflectNodeDistribution } from "@/lib/distribute/scheduler";
 import { LEASE_MS as EMAIL_LEASE_MS } from "@/lib/email/delivery";
-import { neverSentWhileStopped } from "@/lib/invites/waves";
+import { heldBackByStop } from "@/lib/invites/waves";
 import { pauseAndHoldEveryone } from "@/lib/journey/hold";
 import { setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
 import { setUnsent } from "@/lib/raise/updates/store";
@@ -186,9 +186,10 @@ async function holdBackEmails(run: Run): Promise<void> {
         const id = String(job.payload.inviteId ?? "");
         const invite = id ? await repos.invites.getById(id) : null;
         // Cancelled, sent or skipped for another reason: its worker only closes the job.
-        if (!invite || !(invite.status === "queued" || neverSentWhileStopped(invite)) || (await waveCancelled(invite.waveId))) return;
+        if (!invite || !(invite.status === "queued" || heldBackByStop(invite)) || (await waveCancelled(invite.waveId))) return;
         if (apply) {
-          await repos.invites.claim(id, (cur) => (cur.status === "queued" ? { status: "skipped" as const, skipReason: STOPPED_WHEN_DUE, updatedAt: at } : null));
+          const skipReason = halfSent(job) ? STOPPED_AS_IT_WENT : STOPPED_WHEN_DUE;
+          await repos.invites.claim(id, (cur) => (cur.status === "queued" ? { status: "skipped" as const, skipReason, updatedAt: at } : null));
           // Its job goes, so a later wave can queue the invite again.
           await repos.emailJobs.deleteUnless(job.id, (cur) => !goes(cur));
         }
@@ -220,13 +221,15 @@ async function holdBackEmails(run: Run): Promise<void> {
   await eachOverdue(repos.emailJobs, ["type", "payload", "emailSentAt", "status"], overdue, (rows) => mapLimit(rows.filter((j) => !j.emailSentAt), AT_ONCE, one));
 
   for (const [updateId, jobs] of updates) {
+    const unsure = jobs.reduce((n, job) => n + halfSent(job), 0);
     if (apply) {
+      const all = await repos.emailJobs.count([["payload.updateId", "==", updateId]]);
       // The update first: a run that fails after this finds the same emails, and says the same.
-      if (!(await setUnsent(ctx, updateId, jobs.length))) continue; // No such update: its worker only closes the jobs.
+      if (!(await setUnsent(ctx, updateId, { left: jobs.length, unsure, jobs: all }))) continue; // No such update: its worker only closes the jobs.
       await mapLimit(jobs, AT_ONCE, ({ id }) => repos.emailJobs.deleteUnless(id, (cur) => !goes(cur)));
     }
     held.updates += jobs.length;
-    held.unsure += jobs.reduce((n, job) => n + halfSent(job), 0);
+    held.unsure += unsure;
   }
 }
 

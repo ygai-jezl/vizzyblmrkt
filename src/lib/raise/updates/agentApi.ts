@@ -8,7 +8,7 @@ import { isVizzyRaiseUpdatesEnabled } from "./flags";
 import { changeWords } from "./numberText";
 import { updateHref } from "./paths";
 import { listAllUpdates, readUpdate, summaryOf, type UpdateStoreDeps } from "./store";
-import { isRaiseUpdateId, wentTo, type RaiseUpdate } from "./types";
+import { heldBack, isRaiseUpdateId, wentTo, type RaiseUpdate } from "./types";
 
 /**
  * For Vizzy's get_raise_update (/api/agent/raise/updates, VIZZY_RAISE_ENABLED with
@@ -37,6 +37,7 @@ export async function updatesAgentGate(req: Request, deps: { limited?: (ctx: Ten
 /** One update as Vizzy reads it. */
 export function updateOut(u: RaiseUpdate, now: Date = new Date()) {
   const checks = updateChecks(u, null, now);
+  const back = u.sent ? heldBack(u.sent) : { never: 0, unsure: 0 };
   return {
     id: u.id,
     version: u.version,
@@ -50,7 +51,7 @@ export function updateOut(u: RaiseUpdate, now: Date = new Date()) {
     help: u.help,
     numbers: u.numbers.map((n) => ({ name: n.block.name, figure: n.block.display || "none", change: changeWords(n), source: labelWords(n.block, now) })),
     checks: [...checks.blocks, ...checks.warnings],
-    ...(u.sent ? { sent: { at: u.sent.at, recipients: wentTo(u.sent), ...(u.sent.stopped ? { not_sent_brand_stopped: u.sent.recipients - u.sent.queued } : {}) } } : {}),
+    ...(u.sent ? { sent: { at: u.sent.at, recipients: wentTo(u.sent), ...(back.never ? { not_sent_brand_stopped: back.never } : {}), ...(back.unsure ? { may_have_it_brand_stopped: back.unsure } : {}) } } : {}),
   };
 }
 

@@ -35,7 +35,7 @@ const DRAFTS_ONLY: WhereClause[] = [...UPDATES_ONLY, ["status", "==", "draft"]];
 export const LIST_FIELDS = [
   "tenantId", "kind", "status", "month", "title", "intro", "numbers", "wins", "hard", "help", "version", "made", "deleting",
   "createdAt", "createdBy", "updatedAt", "updatedBy",
-  "sent.at", "sent.by", "sent.recipients", "sent.queued", "sent.stopped", "sent.subject", "sent.from", "sent.fromName", "sent.fromEmail", "sent.replyTo", "sent.privacyUrl",
+  "sent.at", "sent.by", "sent.recipients", "sent.queued", "sent.stopped", "sent.unsure", "sent.subject", "sent.from", "sent.fromName", "sent.fromEmail", "sent.replyTo", "sent.privacyUrl",
 ];
 // The store's typed view is the deck's: an update is the other kind in the same collection.
 const repoOf = (ctx: TenantContext, deps: UpdateStoreDeps) => forTenant(ctx, deps.db).raiseDocs as unknown as TenantCollection<RaiseUpdate>;
@@ -234,23 +234,37 @@ export async function setQueued(ctx: TenantContext, id: string, queued: number, 
   await repoOf(ctx, deps).claim(id, (raw) => {
     const u = parseRaiseUpdate(raw);
     if (!u?.sent || u.sent.queued >= queued) return null;
-    const { stopped: _finished, ...sent } = u.sent;
+    const { stopped: _finished, unsure: _asked, ...sent } = u.sent;
     return { sent: { ...sent, queued: Math.min(queued, sent.recipients) } };
   });
 }
 
+export interface Unsent {
+  /** How many of its emails were due while the brand was stopped, and go. */
+  left: number;
+  /** How many of those a worker was on as it stopped, so they may have gone out. */
+  unsure: number;
+  /** Every email there is for it, those included. */
+  jobs: number;
+}
+
 /**
- * `left` of a sent update's people weren't sent it, as the brand was stopped when it was due
- * (src/lib/brands/startAgain.ts). The page says so, and Finish sending queues them. Asked twice, it
- * changes nothing. False when there is no such update.
+ * Some of a sent update's people weren't sent it, as the brand was stopped when it was due
+ * (src/lib/brands/startAgain.ts). Whoever a Send that was cut off never queued hasn't had it either.
+ * The page says how many and how sure, and Finish sending queues them. Asked again once some of those
+ * emails are gone, it says the same. False when there is no such update.
  */
-export async function setUnsent(ctx: TenantContext, id: string, left: number, deps: UpdateStoreDeps = {}): Promise<boolean> {
+export async function setUnsent(ctx: TenantContext, id: string, { left, unsure, jobs }: Unsent, deps: UpdateStoreDeps = {}): Promise<boolean> {
   let found = false;
   await repoOf(ctx, deps).claim(id, (raw) => {
     const u = parseRaiseUpdate(raw);
     found = Boolean(u?.sent);
     if (!u?.sent) return null;
-    return { sent: { ...u.sent, queued: Math.max(0, Math.min(u.sent.queued, u.sent.recipients - left)), stopped: true as const } };
+    const neverQueued = u.sent.queued < u.sent.recipients ? Math.max(0, (u.sent.to?.length ?? 0) - jobs) : 0;
+    // Whoever had it already still has.
+    const had = Math.max(0, u.sent.recipients - left - neverQueued, u.sent.stopped ? u.sent.queued : 0);
+    const maybe = Math.max(unsure, u.sent.unsure ?? 0);
+    return { sent: { ...u.sent, queued: had, stopped: true as const, ...(maybe ? { unsure: maybe } : {}) } };
   });
   return found;
 }

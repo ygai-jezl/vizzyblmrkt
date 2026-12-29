@@ -47,3 +47,9 @@ export const invitesStoppedText = (n: number): string =>
   n === 1
     ? "1 invite wasn't sent, because this brand was stopped when it was due. A new wave can invite that person."
     : `${n.toLocaleString("en-GB")} invites weren't sent, because this brand was stopped when they were due. A new wave can invite those people.`;
+
+/** Under a wave with invites that were on their way as the brand stopped, so nobody can say whether they went. */
+export const invitesUnsureText = (n: number): string =>
+  n === 1
+    ? "1 invite may have gone out, as it was on its way when this brand was stopped. A new wave can invite that person again, so they could get it twice."
+    : `${n.toLocaleString("en-GB")} invites may have gone out, as they were on their way when this brand was stopped. A new wave can invite those people again, so they could get it twice.`;

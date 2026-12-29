@@ -73,7 +73,7 @@ function update(to: string[], waiting: string[]) {
   });
   return waiting.map((id) => job(`raise_update:${UPDATE}:${id}`, "raise_update", { updateId: UPDATE, signupId: id }));
 }
-const updateNow = () => db.raw("raise_docs", UPDATE)?.sent as { recipients: number; queued: number; stopped?: true };
+const updateNow = () => db.raw("raise_docs", UPDATE)?.sent as { recipients: number; queued: number; stopped?: true; unsure?: number };
 
 /** A running journey on the original engine, with the steps people are waiting for. */
 function journey(launch: string, steps: Record<string, Record<string, unknown>> = {}, status = "active") {
@@ -147,6 +147,7 @@ describe("what came due while a brand was stopped", () => {
 
     // One of three had it. Finish sending on its page queues the two it says haven't.
     expect(updateNow()).toMatchObject({ recipients: 3, queued: 1, stopped: true });
+    expect(updateNow()).not.toHaveProperty("unsure");
     expect(jobNow(`raise_update:${UPDATE}:su_ben`)).toBeUndefined();
     expect(jobNow(`raise_update:${UPDATE}:su_cal`)).toBeUndefined();
 
@@ -209,7 +210,7 @@ describe("what came due while a brand was stopped", () => {
     post("p_blog", { channel: "blog", ...cut });
     newsletter("b_cut", { status: "sending", mailchimpCampaignId: "mc_1" }, cut);
     newsletter("b_early", { status: "sending" }, cut);
-    // The same for emails to one person, on the line Start says. A comment waiting under a post is only a look at the post.
+    // The same for emails to one person. A comment waiting under a post is only a look at the post.
     invite("i_cut", {}, cut);
     invite("i_due");
     update(["su_ann", "su_ben", "su_cal"], ["su_ben", "su_cal"]);
@@ -219,6 +220,24 @@ describe("what came due while a brand was stopped", () => {
     expect(postNow("c_cut")?.lastError).toBe("brand_stopped");
     expect(["p_x", "p_li", "p_blog"].map((id) => postNow(id)?.lastError)).toEqual(["brand_stopped_as_it_went", "brand_stopped_as_it_went", "brand_stopped"]);
     expect(["b_cut", "b_early"].map((id) => db.raw("broadcasts", id)?.lastError)).toEqual(["brand_stopped_as_it_went", "brand_stopped"]);
+    expect(["i_cut", "i_due"].map((id) => db.raw("invites", id))).toMatchObject([
+      { status: "skipped", skipReason: "brand_stopped_as_it_went" },
+      { status: "skipped", skipReason: "brand_stopped" },
+    ]);
+    expect(updateNow()).toMatchObject({ recipients: 3, queued: 1, stopped: true, unsure: 1 });
+  });
+
+  it("counts everyone who hasn't had an update its Send was still queueing", async () => {
+    const people = Array.from({ length: 100 }, (_, i) => `su_${i}`);
+    // Fifty were queued before the Send was cut off. Twenty of those had it.
+    update(people, people.slice(0, 50));
+    Object.assign(updateNow(), { queued: 0 });
+    for (const who of people.slice(0, 20)) Object.assign(jobNow(`raise_update:${UPDATE}:${who}`)!, { status: "done", emailSentAt: DUE });
+    // Last month's went to all of them.
+    for (const who of people) job(`raise_update:ru_bbbbbbbbbbbb:${who}`, "raise_update", { updateId: "ru_bbbbbbbbbbbb", signupId: who }, { status: "done", emailSentAt: DUE });
+    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, updates: 30 });
+    expect(updateNow()).toMatchObject({ recipients: 100, queued: 20, stopped: true });
+    expect(db.dump("email_jobs")).toHaveLength(20 + 100);
   });
 
   it("leaves what went out, what was cancelled, what a worker is on now, and what sends nothing", async () => {

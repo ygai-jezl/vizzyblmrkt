@@ -1,6 +1,6 @@
 import type { ConnectorManifest } from "@/lib/connectors/manifest";
 import { listConnectors } from "@/lib/connectors/registry";
-import { eraseResultWeeks, forTenant, readResultWeeks, writeResultWeek } from "@/lib/tenant";
+import { eraseResultWeeks, forTenant, isRateLimited, readResultWeeks, writeResultWeek } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
@@ -25,11 +25,16 @@ import { readyWeek, zoneOf, type ResultWeek } from "./week";
  * A tool that can't be read holds the week back a day, twice at most; the look after that keeps it
  * with the tool named. When it is YouGrow's own records that couldn't be read, the week waits an hour
  * and nothing is held against the tool. One brand's failure never stops the rest.
+ *
+ * A run keeps to its time: it asks a tool nothing it might not live to hear the answer to, and says in
+ * the log how many brands it left for the next one.
  */
 const TICK_MS = 120_000;
 const EVERY = 15;
 const OFFSET = 12;
 const BRANDS_PER_RUN = 3;
+/** How many brands' weeks are looked up at once. */
+export const LOOKUPS_AT_ONCE = 50;
 /** What a look needs left to start: time for our own reads, and with a tool to ask, for its slowest answer too. */
 const OWN_READS_MS = 5_000;
 const HOUR_MS = 3_600_000;
@@ -128,37 +133,54 @@ export async function runResultWeeks(opts: { deadlineMs: number; startedMs?: num
   const left = () => opts.deadlineMs - Date.now();
   const said = (err: unknown) => (err instanceof Error ? err.message.slice(0, 200) : "error");
 
-  const queue: Look[] = [];
-  for (const brand of await (deps.listTenants ?? (() => listAllTenants(deps.db)))()) {
-    if (!brand.resultPick || brand.status === "suspended") continue;
-    if (left() < OWN_READS_MS) break;
+  const picked = (await (deps.listTenants ?? (() => listAllTenants(deps.db)))()).filter((b): b is Picked => Boolean(b.resultPick) && b.status !== "suspended");
+  // Working out a zone's days takes a few milliseconds, and most brands share one.
+  const ready = new Map<string, ResultWeek>();
+  const lookFor = async (brand: Picked): Promise<Look | null> => {
     const ctx: TenantContext = { tenantId: brand.id, region: brand.region, source: "system" };
-    const week = readyWeek(now, zoneOf(brand.timeZone));
+    const zone = zoneOf(brand.timeZone);
+    const week = ready.get(zone) ?? readyWeek(now, zone);
+    ready.set(zone, week);
     try {
       const row = (await readResultWeeks(ctx, brand.resultPick.number, [week.week], deps.db)).get(week.week) ?? null;
-      if (row?.state === "kept" || (row?.retryAt && row.retryAt > now.toISOString())) continue;
-      queue.push({ brand: brand as Picked, ctx, week, row });
+      return row?.state === "kept" || (row?.retryAt && row.retryAt > now.toISOString()) ? null : { brand, ctx, week, row };
     } catch (err) {
       console.warn(`[result-weeks] ${brand.id} (${brand.region}) read failed: ${said(err)}`);
+      return null;
     }
+  };
+  const queue: Look[] = [];
+  let lookedFor = 0;
+  for (; lookedFor < picked.length && left() >= OWN_READS_MS; lookedFor += LOOKUPS_AT_ONCE) {
+    const looks = await Promise.all(picked.slice(lookedFor, lookedFor + LOOKUPS_AT_ONCE).map(lookFor));
+    queue.push(...looks.filter((look) => look !== null));
   }
   queue.sort((a, b) => (a.row?.retryAt ?? "").localeCompare(b.row?.retryAt ?? ""));
 
+  let noTime = Math.max(0, picked.length - lookedFor);
   const toolMs = slowestTool((deps.catalog ?? listConnectors)());
+  // One look asks a tool several things in turn, and a slow tool may take its whole wait over each. One there is
+  // no time left for isn't asked: YouGrow is too busy, which is nothing against the tool.
+  const limit: CountDeps["limit"] = async (subject, config) => left() < toolMs || (await (deps.limit ?? isRateLimited)(subject, config));
   for (const look of queue) {
     if (run.brands >= BRANDS_PER_RUN) break;
-    if (left() < OWN_READS_MS + (look.brand.resultPick.number.kind === "payments" ? toolMs : 0)) continue;
+    if (left() < OWN_READS_MS + (look.brand.resultPick.number.kind === "payments" ? toolMs : 0)) {
+      noTime += 1;
+      continue;
+    }
     try {
-      const done = await lookAt(look, now, deps);
+      const done = await lookAt(look, now, { ...deps, limit });
       // Nothing to say of this brand yet, so it takes nobody's place.
       if (done === "before") continue;
       run[done] += 1;
     } catch (err) {
       run.failed += 1;
       console.warn(`[result-weeks] ${look.brand.id} (${look.brand.region}) ${look.week.week} failed: ${said(err)}`);
-      await lookLater(look, now, deps).catch(() => null);
+      // With no note of when to look again it would come first every run, so it takes nobody's place.
+      if (!(await lookLater(look, now, deps).then(() => true, () => false))) continue;
     }
     run.brands += 1;
   }
+  if (noTime) console.warn(`[result-weeks] out of time: ${noTime} of ${picked.length} brands are left for the next run`);
   return run;
 }

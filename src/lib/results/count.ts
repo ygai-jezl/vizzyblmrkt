@@ -66,6 +66,8 @@ export interface CountDeps extends OptionDeps {
   now?: Date;
   /** The live read of a tool (tests pass their own). */
   live?: UseDeps["live"];
+  /** Whether a tool may not be asked anything more just now, as `isRateLimited` answers. */
+  limit?: UseDeps["limit"];
 }
 
 /** Whether a week could be counted from something that began at a moment: whole, from a day part way through, or not at all. */
@@ -147,7 +149,9 @@ function otherDays(zone: string | null, week: ResultWeek): { toolZone?: string }
 async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
   const connections = forTenant(ctx, deps.db).dataConnections;
   const missing = (why: MissingWhy, since: string | null, href = connectionHref(connectionId)): WeekCount => ({ state: "missing", missing: { tool: pick.source, why, since, href } });
-  const connection = isConnectorsEnabled() ? await connections.getById(connectionId) : null;
+  // Switched off on this copy, it is still there for when that ends.
+  if (!isConnectorsEnabled()) return missing("failed", null);
+  const connection = await connections.getById(connectionId);
   if (!connection || connection.status !== "connected") return missing("gone", connection?.disconnectedAt ?? null, "/admin/account/connections");
   if (connection.pausedAt) return missing("paused", connection.pausedAt);
   if (!feedsPlanning(connection.grants)) return missing("not_shared", null);
@@ -155,7 +159,7 @@ async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: st
     ctx,
     PAYMENTS_SOURCE.use,
     { measures: PAYMENTS_SOURCE.measures, by: PAYMENTS_SOURCE.by, period: { from: week.from, to: week.to }, connectionIds: [connectionId], limit: LIVE_LIMITS.maxRows },
-    { db: deps.db, now: deps.now, job: "brand_result", ...(deps.catalog ? { manifestOf: (id) => deps.catalog!().find((m) => m.id === id) ?? null } : {}), ...(deps.live ? { live: deps.live } : {}) },
+    { db: deps.db, now: deps.now, job: "brand_result", limit: deps.limit, ...(deps.catalog ? { manifestOf: (id) => deps.catalog!().find((m) => m.id === id) ?? null } : {}), ...(deps.live ? { live: deps.live } : {}) },
   );
   const read = result.reads.find((r) => r.connectionId === connectionId);
   if (!read) {

@@ -620,6 +620,18 @@ describe("each job's code loads only when its switch is on", () => {
     expect(startedMs).toBeLessThanOrEqual(after);
     expect(deadlineMs - before).toBeLessThanOrEqual(40_000 + 1000);
     expect(deadlineMs - before).toBeGreaterThan(35_000);
+    // After journeys that took 80 s it has what is left of the tick's 105, not 40 s more.
+    vi.stubEnv("LIFECYCLE_ENABLED", "true");
+    runner.runLifecycleTick.mockImplementationOnce(async () => {
+      const late = Date.now() + 80_000;
+      vi.spyOn(Date, "now").mockImplementation(() => late);
+      return { tenants: 2 };
+    });
+    await post(machine());
+    const last = resultWeeks.runResultWeeks.mock.calls.at(-1) as unknown as [{ deadlineMs: number; startedMs: number }];
+    expect(last[0].deadlineMs - last[0].startedMs).toBe(105_000);
+    vi.mocked(Date.now).mockRestore();
+    vi.stubEnv("LIFECYCLE_ENABLED", "");
     // A run that looked at no brand adds nothing, one that fails never fails the call, and a person's call never runs it.
     resultWeeks.runResultWeeks.mockResolvedValueOnce({ brands: 0, kept: 0, waiting: 0, failed: 0 });
     expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });

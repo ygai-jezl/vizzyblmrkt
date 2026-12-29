@@ -84,9 +84,11 @@ describe("sign-ups in a week", () => {
 
   it("say from which day they count in the brand's first week, and nothing of a week before it", async () => {
     signup("2026-12-10T12:00:00.000Z");
+    signup("2026-12-13T12:00:00.000Z");
+    expect(await countWeek(KILN, { createdAt: "2026-12-13T09:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 2, countedFrom: "2026-12-13" });
     // 23:30 on Tuesday in UTC is Wednesday in Berlin.
-    expect(await countWeek(KILN, { createdAt: "2026-12-08T23:30:00.000Z" }, SIGNUPS, weekOf("2026-W50", "Europe/Berlin"), deps())).toEqual({ state: "counted", value: 1, countedFrom: "2026-12-09" });
-    expect(await countWeek(KILN, { createdAt: "2026-12-07T08:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 1 });
+    expect(await countWeek(KILN, { createdAt: "2026-12-08T23:30:00.000Z" }, SIGNUPS, weekOf("2026-W50", "Europe/Berlin"), deps())).toEqual({ state: "counted", value: 2, countedFrom: "2026-12-09" });
+    expect(await countWeek(KILN, { createdAt: "2026-12-07T08:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 2 });
     expect(await countWeek(KILN, { createdAt: "2026-12-14T00:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "before" });
   });
 
@@ -212,7 +214,8 @@ describe("payments in a week", () => {
     return r.ok ? { ...r, value: { ...r.value, ...edit(r.value) } } : r;
   };
 
-  it("are the tool's seven days added up, in its currency", async () => {
+  it("are the tool's seven days added up, in its currency, from the account picked and no other", async () => {
+    await seedStripe(KILN, db, "dcn_sandboxaaaaaaaaaaaaa");
     const seen = vi.fn(live!);
     expect(await count({ live: seen })).toEqual({ state: "counted", value: 700, currency: "GBP" });
     expect(seen.mock.calls.map((c) => [c[1], c[2], c[3]])).toEqual([[{ kind: "job", job: "brand_result" }, STRIPE_CONNECTION, { stream: "payments_daily", from: "2026-12-07", to: "2026-12-13", by: "day", limit: expect.any(Number) }]]);
@@ -241,7 +244,7 @@ describe("payments in a week", () => {
   it.each<[string, string, () => CountDeps | void]>([
     ["it was disconnected", "gone", () => change({ status: "disconnected", disconnectedAt: "2026-12-08T10:00:00.000Z" })],
     ["it was deleted", "gone", () => change({ tenantId: "ten_other" })],
-    ["this copy has no connections any more", "gone", () => void vi.stubEnv("CONNECTORS_ENABLED", "")],
+    ["this copy's connections are switched off", "failed", () => void vi.stubEnv("CONNECTORS_ENABLED", "")],
     ["somebody paused it", "paused", () => change({ pausedAt: "2026-12-08T10:00:00.000Z" })],
     ["it is no longer shared with the team", "not_shared", () => change({ grants: [{ to: "agent:vizzy", can: "read" }] })],
     ["it is no longer shared with Vizzy", "not_shared", () => change({ grants: [{ to: "members", can: "read" }] })],

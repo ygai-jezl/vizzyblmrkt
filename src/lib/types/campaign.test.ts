@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultCampaignSettings } from "@/lib/admin/campaignSettings";
-import { CampaignSchema, IDEA_LIMITS, IDEA_STATUSES, IdeaSchema } from "./campaign";
+import { CampaignSchema, IDEA_LIMITS, IDEA_STATUSES, IdeaSchema, strategyPicks } from "./campaign";
 
 /** A launch as stored before ideas existed: no `idea` at all. */
 const legacy = {
@@ -51,5 +51,44 @@ describe("a launch's idea", () => {
     expect(IdeaSchema.safeParse({ hypothesis: "a".repeat(501) }).success).toBe(false);
     expect(IdeaSchema.safeParse({ outcome: "a".repeat(2000) }).success).toBe(true);
     expect(IdeaSchema.safeParse({ outcome: "a".repeat(2001) }).success).toBe(false);
+  });
+});
+
+describe("strategyPicks", () => {
+  const OLD = { targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER" } as const;
+
+  it("reads the two every idea used to be saved with as not set", () => {
+    expect(strategyPicks(OLD)).toEqual({});
+    expect(strategyPicks({ ...OLD, chosen: [] })).toEqual({});
+    expect(strategyPicks({})).toEqual({});
+    expect(strategyPicks(undefined)).toEqual({});
+    expect(strategyPicks(null)).toEqual({});
+  });
+
+  it("keeps them once a person picked them, each on its own", () => {
+    expect(strategyPicks({ ...OLD, chosen: ["audience", "tone"] })).toEqual({ ...OLD, chosen: ["audience", "tone"] });
+    expect(strategyPicks({ ...OLD, chosen: ["audience"] })).toEqual({ targetAudience: OLD.targetAudience, chosen: ["audience"] });
+    expect(strategyPicks({ ...OLD, chosen: ["tone"] })).toEqual({ brandTone: OLD.brandTone, chosen: ["tone"] });
+  });
+
+  it("takes any other value as a pick, marked or not", () => {
+    expect(strategyPicks({ targetAudience: "GENERAL_CONSUMERS", brandTone: "PRODUCT_LED_CASUAL" })).toEqual({
+      targetAudience: "GENERAL_CONSUMERS",
+      brandTone: "PRODUCT_LED_CASUAL",
+      chosen: ["audience", "tone"],
+    });
+    // Somebody changed the audience and never touched the tone.
+    expect(strategyPicks({ ...OLD, targetAudience: "GENERAL_CONSUMERS" })).toEqual({ targetAudience: "GENERAL_CONSUMERS", chosen: ["audience"] });
+  });
+
+  it("drops a mark with no value beside it", () => {
+    expect(strategyPicks({ chosen: ["audience", "tone"] })).toEqual({});
+  });
+
+  it("is a shape an idea can be stored with, picked or not", () => {
+    const stored = (picks: object) => CampaignSchema.safeParse({ ...legacy, strategy: { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 0, ...picks } }).success;
+    expect(stored(strategyPicks(OLD))).toBe(true);
+    expect(stored(strategyPicks({ ...OLD, chosen: ["audience", "tone"] }))).toBe(true);
+    expect(stored({ chosen: ["goal"] })).toBe(false);
   });
 });

@@ -4,7 +4,9 @@ import {
   CampaignGoalType,
   ConfigurationStyleSchema,
   RequiredContactDetail,
+  StrategySchema,
   TargetAudienceType,
+  strategyPicks,
   type Campaign,
 } from "@/lib/types/campaign";
 import {
@@ -93,17 +95,19 @@ const StyleSettingsSchema = ConfigurationStyleSchema.extend({
   );
 
 /**
- * Editable AI Strategy & Context. The enums (+ target count) carry sensible
- * defaults so a payload that omits the whole `strategy` object — or any field in
- * it — still saves cleanly; the free-text instructions are optional and may be
- * cleared to "".
+ * Editable AI Strategy & Context. The goal, target count and languages carry
+ * sensible defaults so a payload that omits the whole `strategy` object — or any
+ * field in it — still saves cleanly; the free-text instructions are optional and
+ * may be cleared to "". The audience and tone have no default: nobody's pick is
+ * stored as no pick, and a tab opened before that was so stores none either.
  */
 const StrategySettingsSchema = z
   .object({
     campaignGoal: CampaignGoalType.default("PRE_LAUNCH_WAITLIST"),
     targetCount: z.number().int().min(0).max(1_000_000_000).default(10_000),
-    targetAudience: TargetAudienceType.default("DEVELOPERS_TECHNICAL_FOUNDERS"),
-    brandTone: BrandToneType.default("TECHNICAL_PEER"),
+    targetAudience: TargetAudienceType.optional(),
+    brandTone: BrandToneType.optional(),
+    chosen: StrategySchema.shape.chosen,
     customToneInstructions: z.string().trim().max(2000).optional(),
     // Content language(s) the agents author in. `defaultLocale` is the base
     // content language; the multi-language picker + per-visitor resolution land
@@ -126,7 +130,11 @@ const StrategySettingsSchema = z
   .refine((s) => s.supportedLocales.includes(s.defaultLocale), {
     message: "the default language must be one of the supported languages",
     path: ["supportedLocales"],
-  });
+  })
+  .transform(({ targetAudience, brandTone, chosen, ...rest }) => ({
+    ...rest,
+    ...strategyPicks({ targetAudience, brandTone, chosen }),
+  }));
 
 /**
  * Editable post-signup AI conversation config. Defaulted (disabled, no bonus) so
@@ -240,6 +248,26 @@ export const CampaignSettingsSchema = z
 export type CampaignSettings = z.infer<typeof CampaignSettingsSchema>;
 
 /**
+ * The strategy with one pick made in the settings editor, marked as a person's. "" is the first
+ * choice, the brand's own words, which clears it. Pure.
+ */
+export function withStrategyPick(
+  { targetAudience, brandTone, chosen, ...rest }: CampaignSettings["strategy"],
+  field: "audience" | "tone",
+  value: string,
+): CampaignSettings["strategy"] {
+  const pick = value || undefined;
+  return {
+    ...rest,
+    ...strategyPicks({
+      targetAudience: field === "audience" ? (pick as TargetAudienceType | undefined) : targetAudience,
+      brandTone: field === "tone" ? (pick as BrandToneType | undefined) : brandTone,
+      chosen: [...(chosen ?? []), field],
+    }),
+  };
+}
+
+/**
  * A safe default settings object for a brand-new launch — the caller fills in
  * the name (and may tweak a few knobs); everything else gets a sensible default
  * that mirrors the seeded demo campaign. The full editor lives in the launch's
@@ -267,8 +295,6 @@ export function defaultCampaignSettings(): CampaignSettings {
     strategy: {
       campaignGoal: "PRE_LAUNCH_WAITLIST",
       targetCount: 10000,
-      targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS",
-      brandTone: "TECHNICAL_PEER",
       defaultLocale: DEFAULT_LOCALE,
       supportedLocales: [DEFAULT_LOCALE],
     },
@@ -373,12 +399,12 @@ export function toCampaignSettings(campaign: Campaign): CampaignSettings {
       body: campaign.offboardingEmail?.body,
     },
     configurationStyleJson: campaign.configurationStyleJson,
-    // Backfill defaults for any campaign created before `strategy` existed.
+    // Backfill defaults for any campaign created before `strategy` existed. The
+    // audience and tone have none: only what a person picked comes back.
     strategy: {
       campaignGoal: campaign.strategy?.campaignGoal ?? "PRE_LAUNCH_WAITLIST",
       targetCount: campaign.strategy?.targetCount ?? 10000,
-      targetAudience: campaign.strategy?.targetAudience ?? "DEVELOPERS_TECHNICAL_FOUNDERS",
-      brandTone: campaign.strategy?.brandTone ?? "TECHNICAL_PEER",
+      ...strategyPicks(campaign.strategy),
       customToneInstructions: campaign.strategy?.customToneInstructions,
       // Normalise stored codes and guarantee the default is in the supported set.
       defaultLocale: normalizeLocale(campaign.strategy?.defaultLocale) ?? DEFAULT_LOCALE,

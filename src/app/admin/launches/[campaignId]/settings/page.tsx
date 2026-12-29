@@ -18,6 +18,7 @@ import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isHoldOnPauseEnabled } from "@/lib/journey/flags";
 import { countHeldJourneySteps } from "@/lib/journey/hold";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { ownWords } from "@/lib/ideas/audience";
 import { ideaWord } from "@/lib/nav/terms";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { confirmWhy } from "@/lib/consent/confirmByRegion";
@@ -36,9 +37,10 @@ export default async function LaunchSettingsPage({
   const { campaignId } = await params;
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
   if (!campaign) notFound();
-  const [senderConfig, welcome] = await Promise.all([
+  const [senderConfig, welcome, own] = await Promise.all([
     getSenderConfig(ctx.tenantId),
     isNavV2Phase3Enabled() ? loadWelcomeJourney(ctx, campaign).catch(() => null) : null,
+    ownWords(ctx),
   ]);
   const journeyPaused = welcome?.view.status === "paused";
   // Engine move: how many people are waiting part-way through the paused journey —
@@ -67,6 +69,7 @@ export default async function LaunchSettingsPage({
         campaignId={campaign.id}
         initial={toCampaignSettings(campaign)}
         senderConfig={senderConfig}
+        ownWords={own}
         brandLanguages={isLanguageReadersEnabled() ? brandLanguages(await getTenantById(ctx.tenantId)) : undefined}
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}

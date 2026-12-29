@@ -14,7 +14,7 @@ Spine step 1. A hypothesis, its site and its waitlist.
 
 ### Idea (`idea`)
 
-A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
+A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
 
 - Status: built
 - Home: the brand's region
@@ -2835,11 +2835,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-162 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 75 none.
+163 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 76 none.
 
-211 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 101 none.
+212 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 102 none.
 
-Not learning: 155 of 211 call sites, under gap and none lines.
+Not learning: 156 of 212 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3227,6 +3227,8 @@ No line says this yet.
   - `src/lib/ontology/consent.ts`
 - `confirm_by_region` (rule, Confirming on for new ideas). Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens.
   - `src/lib/consent/confirmByRegion.ts`
+- `idea_audience` (rule, Who an idea is for until a person picks). Until a person picks who an idea is for, what we write uses the people on your brand map or its sentence about your brand, word for word, and nothing when neither is there, so there is no choice in it to learn.
+  - `src/lib/ideas/audience.ts`
 - `page_first_draft` (rule, An idea page's first draft). The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
   - `src/lib/sites/blocks/firstDraft.ts`
 - `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.

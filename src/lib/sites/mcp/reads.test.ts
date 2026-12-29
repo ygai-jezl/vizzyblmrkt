@@ -10,7 +10,7 @@ import { setHidden } from "@/lib/sites/blocks/order";
 import { fullPage } from "@/lib/sites/blocks/testing/fullPage";
 import { handleSitesMcp, type SitesMcpDeps } from "./server";
 import { SITE_SEARCH_KINDS } from "./reads";
-import { SITES_READ_WORDS, SITES_TOOL_NOTE } from "./words";
+import { SITES_AUDIENCE_FROM, SITES_READ_WORDS, SITES_TONE_FROM, SITES_TOOL_NOTE } from "./words";
 
 const search = vi.hoisted(() => ({ fn: vi.fn() }));
 vi.mock("@/lib/search/query", async (orig) => ({ ...(await orig<typeof import("@/lib/search/query")>()), searchBrand: search.fn }));
@@ -63,7 +63,7 @@ const idea = (tenantId: string, id: string, over: Record<string, unknown> = {}) 
   leaderboardLength: 10,
   configurationStyleJson: {},
   idea: { hypothesis: "Writers who travel want notes that work offline.", status: "testing", statusBy: NINA },
-  strategy: { campaignGoal: "signups", targetCount: 500, targetAudience: "b2c", brandTone: "friendly", customToneInstructions: "Short sentences.", defaultLocale: "en", supportedLocales: ["en", "de"] },
+  strategy: { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 500, targetAudience: "GENERAL_CONSUMERS", brandTone: "PRODUCT_LED_CASUAL", customToneInstructions: "Short sentences.", defaultLocale: "en", supportedLocales: ["en", "de"] },
   createdAt: T0,
   archivedAt: null,
   ...over,
@@ -159,7 +159,16 @@ describe("list_ideas and get_idea", () => {
       id: "spring",
       name: "Offline notes",
       hypothesis: "Writers who travel want notes that work offline.",
-      plan: { goal: "signups", target: 500, audience: "b2c", tone: "friendly", toneNotes: "Short sentences.", languages: ["en", "de"] },
+      plan: {
+        goal: "build a waitlist before launch",
+        target: 500,
+        audience: "the general public",
+        audienceFrom: SITES_AUDIENCE_FROM.idea,
+        tone: "warm, casual and easy to follow",
+        toneFrom: SITES_TONE_FROM.idea,
+        toneNotes: "Short sentences.",
+        languages: ["en", "de"],
+      },
       pages: [{ url: "https://notes.lumen.example/offline", connected: true, status: "live" }],
     });
     expect(JSON.stringify(i)).not.toContain(NINA);
@@ -167,6 +176,35 @@ describe("list_ideas and get_idea", () => {
       expect(await tool(key, "get_idea", { idea: id }), `${id}`).toEqual({ refused: SITES_READ_WORDS.ideaMissing });
     }
     expect((await tool(lumen, "get_idea", { idea: "../spring" })).refused).toContain("idea:");
+  });
+
+  it("says who an idea nobody picked for is for, in the brand's words with where they came from, and never a code", async () => {
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    const plan = async (key: string, id: string) => (await tool(key, "get_idea", { idea: id })).plan;
+    const old = { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 10000, targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER" };
+    w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { strategy: old }));
+    const own = { goal: "build a waitlist before launch", tone: null, toneFrom: SITES_TONE_FROM.brand };
+    expect(await plan(lumen, "spring")).toMatchObject({ ...own, audience: "Notes that work anywhere.", audienceFrom: SITES_AUDIENCE_FROM.brand_line });
+    const map = w.us.raw("brand_maps", brandMapDocId(LUMEN_US))!;
+    w.us.seed("brand_maps", brandMapDocId(LUMEN_US), { ...map, names: [{ id: "n_writers1", name: "Travel writers", kind: "audience" }, { id: "n_nurses01", name: "Nurses on nights", kind: "audience" }] });
+    expect(await plan(lumen, "spring")).toMatchObject({ ...own, audience: "Travel writers; Nurses on nights", audienceFrom: SITES_AUDIENCE_FROM.brand_map });
+    // Another brand, with no brand map, and an idea from before ideas had a strategy.
+    w.eu.seed("campaigns", "fern", idea(FERNHILL, "fern", { strategy: undefined }));
+    expect(await plan(fern, "fern")).toEqual({
+      goal: null,
+      target: null,
+      audience: null,
+      audienceFrom: SITES_AUDIENCE_FROM.nobody,
+      tone: null,
+      toneFrom: SITES_TONE_FROM.brand,
+      toneNotes: null,
+      language: null,
+      languages: [],
+    });
+    // A brand map that can't be read is not a brand that never said.
+    w.us.seed("brand_maps", brandMapDocId(LUMEN_US), { tenantId: LUMEN_US, names: "not a map" });
+    expect(await plan(lumen, "spring")).toMatchObject({ ...own, audience: null, audienceFrom: SITES_AUDIENCE_FROM.unread });
+    for (const answer of answers.slice(-4)) expect(answer).not.toMatch(/\b[A-Z]+(?:_[A-Z]+)+\b|developer/);
   });
 
   describe("the idea's page made from blocks (SITES_BLOCKS_ENABLED)", () => {

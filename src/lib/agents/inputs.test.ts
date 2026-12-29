@@ -389,11 +389,15 @@ describe("reading them back (readInputs)", () => {
     db.seed("tenants", hearth.tenantId, tenant(3));
     db.seed("business_facts", "bf_0000000000000001", { tenantId: hearth.tenantId, kind: "goal", text: "words" });
     db.seed("brand_notes", "bn_kept0001", { tenantId: hearth.tenantId, updatedAt: "2026-12-01T10:00:00.000Z" });
+    db.seed("brand_skills", "bs_kept", { tenantId: hearth.tenantId, on: { version: 2 } });
+    db.seed("brand_skills", "bs_newer", { tenantId: hearth.tenantId, on: { version: 3 } });
+    db.seed("brand_skills", "bs_off", { tenantId: hearth.tenantId, on: null });
+    db.seed("brand_skills", "bs_theirs", { tenantId: lumen.tenantId, on: { version: 1 } });
     db.seed("brand_notes", "bn_edited01", { tenantId: hearth.tenantId, updatedAt: "2026-12-05T10:00:00.000Z" });
     const reply = {
       status: 200,
       body: { ok: true },
-      refs: ["bp:profile@3", "bf:bf_0000000000000001", "bf:bf_00000000000000ff", "note:bn_kept0001@2026-12-01T10:00:00.000Z", "note:bn_edited01@2026-12-01T10:00:00.000Z", "hit:article:pl_1"],
+      refs: ["bp:profile@3", "bf:bf_0000000000000001", "bf:bf_00000000000000ff", "note:bn_kept0001@2026-12-01T10:00:00.000Z", "note:bn_edited01@2026-12-01T10:00:00.000Z", "hit:article:pl_1", "skill:bs_kept@2", "skill:bs_newer@2", "skill:bs_off@1", "skill:bs_theirs@1"],
     };
     const part = ((await withInputs(hearth, reply, deps())).body as { packPart: string }).packPart;
     const env = { refs: ["env:mode=fast"], part: partHash(["env:mode=fast"]) };
@@ -422,6 +426,10 @@ describe("reading them back (readInputs)", () => {
       "note:bn_kept0001@2026-12-01T10:00:00.000Z": "same",
       "note:bn_edited01@2026-12-01T10:00:00.000Z": "changed",
       "hit:article:pl_1": "unknown",
+      "skill:bs_kept@2": "same",
+      "skill:bs_newer@2": "changed",
+      "skill:bs_off@1": "changed",
+      "skill:bs_theirs@1": "gone",
       [hashedRef("r", JSON.stringify({ ok: true }))]: "unknown",
     });
   });

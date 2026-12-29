@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { BRAND_SKILL_LIMITS, type BrandSkill } from "@/lib/types/brandSkill";
-import { isBrandSkillsEnabled } from "./flags";
+import { BRAND_SKILL_JOBS, BRAND_SKILL_LIMITS, BRAND_SKILL_WRITERS, type BrandSkill, type BrandSkillJob } from "@/lib/types/brandSkill";
+import { isBrandSkillsEnabled, isBrandSkillsWritersEnabled } from "./flags";
 import { inTime } from "./inTime";
 import { cleanText as clean, mayUseSkills as mayUse, readSkillText, skillsOn, type OnSkill } from "./read";
 import { getVersion, type SkillsDeps } from "./store";
@@ -38,8 +38,13 @@ export async function brandSkillsAgentGate(req: Request): Promise<{ ok: true; ct
   return { ok: true, ctx };
 }
 
+/** The jobs whose writers read the brand's skills themselves (BRAND_SKILLS_WRITERS_ENABLED), so Vizzy leaves it to them. None with the switch off. */
+const writersNow = (): BrandSkillJob[] => (isBrandSkillsWritersEnabled() ? BRAND_SKILL_JOBS.filter((j) => BRAND_SKILL_WRITERS[j]) : []);
+
+/** The writers are part of it, so Vizzy reads the list again, with the words that go with it, when that switch moves. */
 const revOf = (rows: ReadonlyArray<Pick<BrandSkill, "id" | "on">>): string => {
   const on = rows.flatMap((r) => (r.on ? [`${r.id}@${r.on.version}`] : [])).sort();
+  if (on.length) on.push(...writersNow());
   return on.length ? createHash("sha256").update(on.join(" ")).digest("hex").slice(0, 12) : "";
 };
 const readRev = async (ctx: TenantContext, deps: SkillsDeps): Promise<string> =>
@@ -65,10 +70,15 @@ export async function skillsRevFor(ctx: TenantContext, deps: SkillsDeps = {}): P
 
 const faceOf = (s: OnSkill) => ({ id: s.id, version: s.on.version, name: clean(s.on.name), useWhen: clean(s.on.description), jobs: s.on.jobs });
 
-/** The names and "use when" of the skills that are on, with the rev they make, so Vizzy keeps the list only under its own. */
+/**
+ * The names and "use when" of the skills that are on, with the rev they make, so Vizzy keeps the list
+ * only under its own, and which jobs have a writer that reads skills. Left out with that switch off:
+ * then Vizzy says, as before, that writers don't.
+ */
 export async function agentListSkills(ctx: TenantContext, deps: SkillsDeps = {}): Promise<ApiResult> {
   const on = await skillsOn(ctx, deps);
-  return answer(200, { rev: revOf(on), skills: on.map(faceOf) });
+  const writers = writersNow();
+  return answer(200, { rev: revOf(on), skills: on.map(faceOf), ...(writers.length ? { writers } : {}) });
 }
 
 const plain = (s: string) => clean(s).replace(/\s+/g, " ").trim().toLowerCase();

@@ -1,3 +1,4 @@
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import { isBlogDatesEnabled } from "@/lib/brandMap/flags";
 import { isAiOriginalsEnabled } from "./create/flags";
@@ -196,6 +197,8 @@ export async function agentContentPlan(
             }
           : {}),
         ...(originals ? { edit: editBlock(originals.get(n.id) ?? null, n) } : {}),
+        // The brand's skills its writer followed, by name (BRAND_SKILLS_WRITERS_ENABLED), so Vizzy says which from our record.
+        ...(isBrandSkillsWritersEnabled() && n.skills?.used.length ? { followedSkills: n.skills.used.map((s) => s.name) } : {}),
       })),
   };
   return { status: 200, body: originals ? { ...body, meanings: meaningsOf(numberKeys(body)) } : body };

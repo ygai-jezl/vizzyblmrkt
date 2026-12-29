@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { describeChange, fold } from "./changes";
 import { checkProposal, parseMapProposal, proposeBrandMap, type ProposalContext } from "./research";
+import { getTenantById } from "@/lib/tenant";
 
 vi.mock("@/lib/tenant", () => ({
   getTenantById: vi.fn(async () => ({ id: "ten_acme", tenantName: "Acme", rootDomain: "acme.example", allowedOrigins: [], brandVoice: { summary: "Plain and direct." } })),
@@ -235,6 +236,75 @@ describe("research for the brand map", () => {
     );
     expect(r).toEqual({ ok: false, status: 429, error: "search_limit" });
     expect(counted.calls).toEqual([]);
+  });
+});
+
+describe("research for a brand with no website (IDEA_START_ENABLED)", () => {
+  const ctx = { tenantId: "ten_fern_lane", region: "eu", source: "idtoken" } as const;
+  const SUPPERS = "Friday suppers for twelve at one long table in York.";
+  const FOUND = [
+    "IS: Fern Lane Suppers cooks Friday suppers for twelve people in York.",
+    "CATEGORY: supper club",
+    "SUBJECT: Eating with strangers",
+    "NAME: Friday suppers | product |",
+    "NAME: Marmalade club | product |",
+    "NAME: Neighbours | audience |",
+    "HOME: Eating with strangers | 1",
+  ].join("\n");
+  const madeHere = vi.fn(async () => [{ title: "Fern Lane Suppers", text: SUPPERS }]);
+  const fetchHome = vi.fn(async () => null);
+  const nothingElse = {
+    modelReady: () => true,
+    retrieve: (async () => null) as never,
+    sitePages: async () => ({ pages: [], repoPaths: [] }),
+    fetchHome,
+    plans: (async () => []) as never,
+  };
+  const noWebsite = () => vi.mocked(getTenantById).mockResolvedValueOnce({ id: "ten_fern_lane", tenantName: "Fern Lane Suppers", rootDomain: null, allowedOrigins: [] } as never);
+  const on = () => {
+    for (const name of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "IDEA_START_ENABLED"]) vi.stubEnv(name, "true");
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("reads the pages it made here in place of a home page, and says so", async () => {
+    on();
+    noWebsite();
+    const grounded = vi.fn(async (_prompt: string) => ({ text: FOUND, model: "m", sources: [], supports: [] }));
+    const r = await proposeBrandMap(ctx, { current: BrandMapDecidedSchema.parse({}) }, { ...nothingElse, madeHere, grounded: grounded as never });
+    if (!r.ok) throw new Error(r.error);
+    expect(madeHere).toHaveBeenCalledWith(ctx, "Fern Lane Suppers", undefined);
+    expect(fetchHome).not.toHaveBeenCalled();
+    expect(grounded.mock.calls[0]![0]).toContain(`Fern Lane Suppers\n${SUPPERS}`);
+    expect(r.notes).toEqual(["Your account has no website, so research read the pages you made here instead. Home pages and profile links need a website."]);
+    // What it says each came from is the page, and a product still has to be named on it.
+    const reasons = r.items.map((i) => [i.change.type === "add_name" ? i.change.name : i.change.type === "set_identity" ? i.change.field : i.change.type, i.reason]);
+    expect(reasons).toContainEqual(["statement", "From your page"]);
+    expect(reasons).toContainEqual(["Friday suppers", "Named on your page"]);
+    expect(reasons).toContainEqual(["Neighbours", "From your page and search"]);
+    expect(reasons.map((x) => x[0])).not.toContain("Marmalade club");
+    expect(r.items.some((i) => i.change.type === "set_home" || i.reason?.includes("your site"))).toBe(false);
+  });
+
+  it("still says there's nothing to read when its pages say nothing, or can't be read", async () => {
+    on();
+    for (const pages of [async () => [], async () => Promise.reject(new Error("down"))]) {
+      noWebsite();
+      expect(await proposeBrandMap(ctx, { current: BrandMapDecidedSchema.parse({}) }, { ...nothingElse, madeHere: pages })).toEqual({ ok: false, status: 409, error: "nothing_to_read" });
+    }
+  });
+
+  it("reads a brand with a website as before, and any brand as before while the switch is off", async () => {
+    on();
+    const grounded = vi.fn(async (_prompt: string) => ({ text: ANSWER, model: "m", sources: [], supports: [] }));
+    const site = { html: "", text: "Acme. Marketing teams use it.", baseUrl: "https://acme.example/" };
+    const r = await proposeBrandMap({ ...ctx, tenantId: "ten_acme" }, { current: BrandMapDecidedSchema.parse({}) }, { ...nothingElse, madeHere, grounded: grounded as never, fetchHome: async () => site });
+    expect(r.ok && r.items.some((i) => i.reason === "From your site")).toBe(true);
+    // A home page that can't be read isn't a brand with no website.
+    expect(await proposeBrandMap({ ...ctx, tenantId: "ten_acme" }, { current: BrandMapDecidedSchema.parse({}) }, { ...nothingElse, madeHere })).toEqual({ ok: false, status: 409, error: "nothing_to_read" });
+    vi.stubEnv("IDEA_START_ENABLED", "");
+    noWebsite();
+    expect(await proposeBrandMap(ctx, { current: BrandMapDecidedSchema.parse({}) }, { ...nothingElse, madeHere })).toEqual({ ok: false, status: 409, error: "nothing_to_read" });
+    expect(madeHere).not.toHaveBeenCalled();
   });
 });
 

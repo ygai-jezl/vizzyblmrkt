@@ -13,11 +13,13 @@ import { stripFenceDelimiters } from "@/lib/content/create/siteText";
 import { normalizeUrl } from "@/lib/content/blog/brief";
 import { blogResearchThinkingBudget } from "@/lib/content/blog/flags";
 import { isLinkablePage, linkIntent, type KnownPage } from "@/lib/content/blog/links";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { BlogIntent } from "@/lib/types/contentPlan";
 import { BRAND_MAP_LIMITS, BrandMapChangeSchema, BrandMapNameKind, type BrandMapChange, type BrandMapDecided } from "@/lib/types/brandMap";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { findName, findSubject, fold } from "./changes";
 import { nearestSubjects, type EmbedDeps } from "./embed";
+import { pagesMadeHere, textMadeHere, type PageMadeHere } from "./madeHere";
 import { profileLinksFromHtml } from "./profileLinks";
 import { subjectIndex } from "./records";
 import type { SuggestionInput } from "./store";
@@ -28,6 +30,8 @@ import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
  * says about itself (its knowledge base, its home page, the pages it has indexed, the names
  * its articles already use) and searches how buyers talk about its category, in ONE
  * search-grounded call. Everything it finds becomes a SUGGESTION: nothing is decided here.
+ * A brand with no website has no home page to read, so the pages it made here are read in its
+ * place (IDEA_START_ENABLED, ./madeHere.ts).
  *
  * Code keeps the last word:
  *  - the model never writes an address: a subject's or name's home is a page NUMBER from
@@ -39,6 +43,8 @@ import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
  */
 
 const UA = "Vizzybl-BrandMap/1.0";
+/** Said when a brand with no website had the pages it made here read in its place. */
+const READ_MADE_HERE = "Your account has no website, so research read the pages you made here instead. Home pages and profile links need a website.";
 const MAX_WORKSPACES = 4;
 const MAX_KNOWLEDGE_WORKSPACES = 3;
 const MAX_PAGES = 100;
@@ -126,6 +132,8 @@ export interface ProposalContext {
   profiles: string[];
   brandName: string;
   site: string;
+  /** The brand has no website, and pages it made here were read in its place. */
+  madeHere?: boolean;
   /** The map at any size: subjects are proposals on the records (in batches), and these are on it already. */
   scale?: { known: string[] };
 }
@@ -141,9 +149,10 @@ export function checkProposal(p: MapProposal, ctx: ProposalContext): SuggestionI
     if (parsed.success) items.push({ change: parsed.data, ...extra });
   };
   const id = ctx.current.identity;
+  const yours = ctx.madeHere ? "your page" : "your site";
   if (!id.name && ctx.brandName) add({ type: "set_identity", field: "name", value: ctx.brandName }, { reason: "Your account's name", evidence: "site" });
   if (!id.site && ctx.site) add({ type: "set_identity", field: "site", value: ctx.site }, { reason: "Your account's domain", evidence: "site" });
-  if (!id.statement && p.is) add({ type: "set_identity", field: "statement", value: p.is }, { reason: "From your site", evidence: "site" });
+  if (!id.statement && p.is) add({ type: "set_identity", field: "statement", value: p.is }, { reason: `From ${yours}`, evidence: "site" });
   const category = id.category || p.category;
   if (!id.category && p.category) add({ type: "set_identity", field: "category", value: p.category }, { reason: "How buyers name your category", evidence: "search" });
   for (const text of p.not.slice(0, LIMIT.isNot)) add({ type: "add_is_not", text }, { inferred: true, reason: "Inferred: check it", evidence: "search" });
@@ -177,7 +186,7 @@ export function checkProposal(p: MapProposal, ctx: ProposalContext): SuggestionI
     kept.push(n);
     add(
       { type: "add_name", name: n.name, kind: n.kind, aliases: n.aliases },
-      { reason: n.kind === "product" || n.kind === "integration" ? "Named on your site" : n.kind === "alternative" ? "An alternative buyers compare" : "From your site and search", evidence: n.kind === "product" || n.kind === "integration" ? "site" : "search" },
+      { reason: n.kind === "product" || n.kind === "integration" ? `Named on ${yours}` : n.kind === "alternative" ? "An alternative buyers compare" : `From ${yours} and search`, evidence: n.kind === "product" || n.kind === "integration" ? "site" : "search" },
     );
   }
 
@@ -304,6 +313,7 @@ export interface ProposeDeps {
   retrieve?: typeof retrieveSemanticKnowledgeContext;
   sitePages?: typeof indexedSitePages;
   fetchHome?: (domain: string) => Promise<Homepage | null>;
+  madeHere?: typeof pagesMadeHere;
   plans?: typeof listContentPlans;
   now?: () => Date;
   /** The usage (tests); otherwise the brand's own. */
@@ -328,8 +338,11 @@ export interface BrandMaterial {
   pages: KnownPage[];
   knowledge: Array<KnowledgeContext | null>;
   knowledgeText: string;
+  /** Its home page's words, or those of the pages it made here when it has no website. */
   siteText: string;
   home: Homepage | null;
+  /** The pages it made here, read when it has no website (IDEA_START_ENABLED). */
+  madeHere: PageMadeHere[];
   /** Names a person typed on articles' briefs. */
   typedNames: string[];
   /** The names and questions its articles use, a line each ("NAME: …", "Q: …"). */
@@ -338,8 +351,8 @@ export interface BrandMaterial {
 
 /**
  * Read what the brand says about itself: its account, its programmes' crawled pages, its
- * knowledge (passages near `question`), its articles' briefs and its home page, each read
- * within a few seconds or left out.
+ * knowledge (passages near `question`), its articles' briefs and its home page (with no website,
+ * the pages it made here), each read within a few seconds or left out.
  */
 export async function gatherBrandMaterial(
   ctx: TenantContext,
@@ -362,7 +375,7 @@ export async function gatherBrandMaterial(
 
   const retrieve = deps.retrieve ?? retrieveSemanticKnowledgeContext;
   const queryText = question(brandName);
-  const [pageLists, knowledge, planLists, home] = await Promise.all([
+  const [pageLists, knowledge, planLists, home, madeHere] = await Promise.all([
     Promise.all(workspaces.map((w) => soft((deps.sitePages ?? indexedSitePages)(ctx, w.id), 8_000, { pages: [], repoPaths: [] }))),
     Promise.all(
       workspaces.slice(0, MAX_KNOWLEDGE_WORKSPACES).map((w) =>
@@ -371,6 +384,7 @@ export async function gatherBrandMaterial(
     ),
     Promise.all(workspaces.map((w) => soft((deps.plans ?? listContentPlans)(ctx, w.id, 30), 8_000, []))),
     root ? soft((deps.fetchHome ?? ((d: string) => fetchHomepage(d, { userAgent: UA, maxTextChars: MAX_SITE_TEXT })))(root), 8_000, null) : Promise.resolve(null),
+    !root && isIdeaStartEnabled() ? soft((deps.madeHere ?? pagesMadeHere)(ctx, brandName, deps.db), 8_000, []) : Promise.resolve([]),
   ]);
 
   const briefs = planLists.flat().flatMap((p) => (p.blog ? [p.blog] : []));
@@ -388,8 +402,9 @@ export async function gatherBrandMaterial(
       .filter(Boolean)
       .join("\n\n")
       .slice(0, MAX_KNOWLEDGE_CHARS),
-    siteText: stripFenceDelimiters(home?.text ?? "").slice(0, MAX_SITE_TEXT),
+    siteText: stripFenceDelimiters(home?.text ?? textMadeHere(madeHere, MAX_SITE_TEXT)).slice(0, MAX_SITE_TEXT),
     home,
+    madeHere,
     typedNames: briefs.flatMap((b) => b.entities.filter((e) => e.by === "operator").map((e) => e.name)),
     existing: [
       ...new Set([
@@ -416,15 +431,16 @@ export async function proposeBrandMap(
   const deadline = started + (args.timeoutMs ?? 60_000);
   const notes: string[] = [];
 
-  const { tenant, brandName, domains, root, site, pages, knowledgeText, siteText, home, typedNames, existing } = await gatherBrandMaterial(
+  const { tenant, brandName, domains, root, site, pages, knowledgeText, siteText, home, madeHere, typedNames, existing } = await gatherBrandMaterial(
     ctx,
     args.current.identity,
     (name) => `What is ${name || "this brand"}, what does it do, who is it for, and what category is it in?`,
     deps,
   );
   if (!knowledgeText && !siteText) return { ok: false, status: 409, error: "nothing_to_read" };
-  if (!root) notes.push("Your account has no website domain, so no home pages or profile links were found. Set it in Settings.");
-  if (!pages.length) notes.push("None of your programmes has crawled your site yet, so no subject or name has a home page.");
+  if (madeHere.length) notes.push(READ_MADE_HERE);
+  else if (!root) notes.push("Your account has no website domain, so no home pages or profile links were found. Set it in Settings.");
+  if (!pages.length && !madeHere.length) notes.push("None of your programmes has crawled your site yet, so no subject or name has a home page.");
 
   const prompt = renderPrompt(args.scale ? "brand.map_research_scale" : "brand.map_research", {
     brand_name: brandName.replace(/["\n]/g, " ").slice(0, 120) || "(not named)",
@@ -449,7 +465,7 @@ export async function proposeBrandMap(
 
   const firstParty = fold([knowledgeText, siteText, ...pages.map((p) => p.title), ...typedNames].join("\n"));
   const profiles = home ? withinTimeOr(() => profileLinksFromHtml(home.html, home.baseUrl, [...domains, site]), [], "a home page's profile links") : [];
-  const items = checkProposal(proposal, { current: args.current, firstParty, pages, profiles, brandName, site, ...(args.scale ? { scale: { known: args.scale.known } } : {}) });
+  const items = checkProposal(proposal, { current: args.current, firstParty, pages, profiles, brandName, site, madeHere: madeHere.length > 0, ...(args.scale ? { scale: { known: args.scale.known } } : {}) });
   // AI credits: research that answered counts once, a larger run at its own price.
   await countAction(ctx, args.scale ? "brand_map_large" : "research_google", 1, { db: deps.db });
   return { ok: true, items, notes: notes.slice(0, 5) };

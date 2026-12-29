@@ -925,7 +925,7 @@ export default function WriteAndScheduleHelp({
           <UL>
             <li>
               Link to the page with your sign-up form, and write the link in full, starting https://. If someone goes to another
-              page before they sign up, the tag is lost: their sign-up counts, without the name.
+              page before they sign up, the tag is usually lost: their sign-up counts, without the name.
               {brandResult ? " Your number's week can still count it for the post, when the form is on the very next page of the same site." : ""}
               {isSiteSignupsEnabled() ? " A form you built yourself with a site key can't send the tag yet, so its sign-ups have no name either." : ""}
             </li>

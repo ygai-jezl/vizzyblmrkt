@@ -308,6 +308,9 @@ function defineParts(win: Win): void {
   const own = doc.currentScript as HTMLScriptElement | null;
   const found = own?.src || Array.from(doc.querySelectorAll<HTMLScriptElement>("script[src]")).find((s) => /\/sites\.js(\?|$)/.test(s.src))?.src;
   const base = scriptOrigin(found, win.location.href);
+  // The address this page was opened at. A site made with React, Lovable or Base44 changes it on the way
+  // to the form without loading another page, and the tag on the link somebody came by goes with it.
+  const openedAt = win.location.search;
   // The visitor's language goes in the address, so the form settings answer can be cached by it.
   const visitorLang = (win.navigator.language || "").slice(0, 35) || null;
   const settingsCache = new Map<string, Promise<Loaded>>();
@@ -539,7 +542,7 @@ function defineParts(win: Win): void {
           recaptchaToken: token,
           pageUrl: pageUrlOf(win.location.href),
           test: this.hasAttribute("test"),
-          utm: utmFrom(win.location.search),
+          utm: utmFrom(win.location.search) ?? utmFrom(openedAt),
           referrer: doc.referrer || undefined,
         });
         const r = await call(url(`/api/waitlist/${encodeURIComponent(settings.launch)}/signup`, this.key), { method: "POST", body: JSON.stringify(body) });

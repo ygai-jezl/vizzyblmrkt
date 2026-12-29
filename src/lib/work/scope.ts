@@ -233,6 +233,16 @@ export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}, opts
   };
 }
 
+/**
+ * Whether the person sees the Work of an organisation with more than one brand. Then a task or a
+ * line of the Log says which brand it is for, or the whole business, and a form asks. A stopped
+ * brand still counts, as it does for who sees what (oneBrand): a task with no brand is the whole
+ * business's, which the open brand's members don't see, so a form never leaves it out unasked.
+ */
+export function multiBrandOf(scope: Pick<WorkScope, "view" | "oneBrand">): boolean {
+  return scope.view === "organisation" && !scope.oneBrand;
+}
+
 /** The brand with this id among those the person sees. */
 export function brandIn(scope: WorkScope, id: string | null | undefined): WorkBrand | undefined {
   return id ? scope.brands.find((b) => b.id === id) : undefined;

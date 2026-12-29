@@ -77,7 +77,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
                 {WORK_COPY.connectApp}
               </Link>
             ) : null}
-            {s.canImport && !s.empty ? <ImportButton brands={s.brands} wholeBusiness={s.view === "organisation" && !s.oneBrand} /> : null}
+            {s.canImport && !s.empty ? <ImportButton brands={s.brands} wholeBusiness={s.multiBrand} /> : null}
             <QuickAdd brandId={quickBrand} addToast={isWorkAddToastEnabled()} />
           </>
         }
@@ -89,7 +89,7 @@ export default async function WorkPage({ searchParams }: { searchParams: Promise
       {s.unreadable ? <WorkNote tone="warn">{unreadableText(s.unreadable)}</WorkNote> : null}
       {s.deliveryAccess ? <WorkNote tone="warn">{s.deliveryAccess}</WorkNote> : null}
       {s.empty ? (
-        <EmptyWork name={name} multiBrand={s.multiBrand} canImport={s.canImport} workVizzy={s.workVizzy} brands={s.brands} wholeBusiness={s.view === "organisation" && !s.oneBrand} />
+        <EmptyWork name={name} multiBrand={s.multiBrand} canImport={s.canImport} workVizzy={s.workVizzy} brands={s.brands} wholeBusiness={s.multiBrand} />
       ) : quick ? (
         <WorkQuickTable key={filtersHref(s.filters)} rows={s.rows} multiBrand={s.multiBrand} ideaWords={s.ideaWords} filters={s.filters} brands={s.brands} counts={s.counts} open={open} />
       ) : (

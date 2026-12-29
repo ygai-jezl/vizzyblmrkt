@@ -30,7 +30,7 @@ import {
   WORK_REVIEW_COPY,
 } from "./reviewCards";
 import { partOf } from "./schedule";
-import { brandForTask, brandIn, mapLimit, nowOf, seesBrand, seesTask, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, multiBrandOf, nowOf, seesBrand, seesTask, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { waitingAgentDrafts, waitingAgentSuggestions, type WaitingDraft, type WaitingSuggestion } from "./waiting";
 import { countsProductEvent, eventLabelsFor, type EventLabel } from "./counted";
 import { codingAgentWords, partLine, whoWords, WORK_COPY, type KeyWho } from "./screenWords";
@@ -479,7 +479,7 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
   const r = await soft("scope", workScopeFor(ctx, deps), null);
   if (!r || !r.ok) return [];
   const scope = r.scope;
-  const multiBrand = scope.brands.length > 1;
+  const multiBrand = multiBrandOf(scope);
   const keysOn = isWorkKeysEnabled();
   const [checks, ready, open] = await Promise.all([
     soft("checks", dueChecks(scope, deps), { tasks: [] as WorkTaskView[], regionsDown: [] }),

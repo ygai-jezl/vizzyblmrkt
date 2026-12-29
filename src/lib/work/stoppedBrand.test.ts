@@ -11,7 +11,7 @@ import { runKeyTool } from "./keyTools";
 import { addLogEntry, carryOver, logDay } from "./log";
 import type { WorkResult } from "./result";
 import { workReviewItems } from "./review";
-import { suggestionScreen, taskScreen } from "./screens";
+import { addScreen, listScreen, logScreen, suggestionScreen, taskScreen } from "./screens";
 import { addTask, listTasks, recordDecision } from "./service";
 import type { SuggestedTask } from "./suggestion";
 import { addSuggestion, dismissSuggestion, proposeWorkSuggestion, suggestionForForm } from "./suggestions";
@@ -149,6 +149,34 @@ describe("a stopped brand in Work", () => {
     setStopped(w.control, LUMEN_EU, false);
     expect(await carried()).toEqual(["Europe line"]);
     expect(await tries()).toEqual(["taken", "taken", "taken", "taken"]);
+  });
+
+  it("still asks which brand something new is for, so what is added meanwhile reaches the open brand's members", async () => {
+    setStopped(w.control, LUMEN_EU, true);
+    const scope = await nina();
+    const form = await addScreen(scope, w.deps);
+    expect(form).toMatchObject({ multiBrand: true, oneBrand: false, defaultBrandId: LUMEN_US });
+    expect([form.options.brands.map((b) => b.id), form.options.wholeBusiness]).toEqual([[LUMEN_US], true]);
+    // The add page sends the brand it shows, whenever it asks (TaskForm).
+    const add = async (title: string, brandId: string | null) => value(await addTask(scope, { title, stage: "market", ...(form.multiBrand ? { brandId } : {}) }, w.deps)).task.task;
+    const task = await add("Write the pricing page", form.defaultBrandId);
+    const whole = await add("Renew the insurance", null);
+    expect([task.brandId, whole.brandId]).toEqual([LUMEN_US, null]);
+    const sams = value(await listTasks(await w.scope(PEOPLE.sam), filtersOf(new URLSearchParams()), w.deps)).tasks.map((v) => v.task.title);
+    expect(sams).toEqual(["Write the pricing page"]);
+
+    // And wherever Work lists them, each says which brand it is for.
+    const words = { "Write the pricing page": "Lumen Notes", "Renew the insurance": "Whole business" };
+    const list = await listScreen(scope, new URLSearchParams(), w.deps);
+    expect([list.multiBrand, list.brands.map((b) => b.name)]).toEqual([true, ["Lumen Notes"]]);
+    const logged = await logScreen(scope, null, w.deps);
+    expect(logged).toMatchObject({ ok: true, screen: { multiBrand: true, wholeBusiness: true, logBrands: [{ id: LUMEN_US }] } });
+    const said = (rows: unknown) => Object.fromEntries((rows as Array<Record<string, unknown>>).map((t) => [JSON.stringify(t).includes("pricing") ? "Write the pricing page" : "Renew the insurance", t.brand]));
+    expect(said(((await agentGetWork(vizzy, {}, w.deps)).body as Record<string, unknown>).tasks)).toEqual(words);
+    const listed = await runKeyTool(await keyCall(w, PEOPLE.nina), "list_tasks", {});
+    expect(said(listed?.ok ? (listed.value as Record<string, unknown>).tasks : [])).toEqual(words);
+    const ready = (await workReviewItems(PEOPLE.nina, w.deps)).filter((i) => Object.keys(words).some((t) => i.title.includes(t)));
+    expect(ready.map((i) => i.detail).sort()).toEqual([expect.stringContaining("Lumen Notes"), expect.stringContaining("Whole business")]);
   });
 
   it("leaves the rest of a task added from its suggestion as it was, with no link to a row that doesn't show", async () => {

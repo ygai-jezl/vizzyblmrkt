@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import { LEO, makeWorld, PEOPLE, type World } from "../testing/world";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "../testing/fixtures";
 import { storedKey } from "../testing/keys";
@@ -68,6 +69,17 @@ describe("an owner's keys page", () => {
     const all = JSON.stringify(s);
     expect(all).not.toMatch(/[0-9a-f]{64}/);
     expect(all).not.toMatch(/ygw_[a-z2-7]{20}_/);
+  });
+
+  it("says which brand each key was made in while only one of its brands is open", async () => {
+    await storedKey(w.control, NINA, LUMEN_US, { name: "Laptop" });
+    await storedKey(w.control, NINA, LUMEN_EU, { name: "Old desk" });
+    setStopped(w.control, LUMEN_EU, true);
+    const s = await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps);
+    expect(s.yours.map((k) => [k.title, k.meta.split(" · ").at(-1)]).sort()).toEqual([
+      ["“Laptop”", "Lumen Notes"],
+      ["“Old desk”", "Lumen Europe"],
+    ]);
   });
 
   it("says when the sign in is fresh enough to make a key, and only for this person's own", async () => {

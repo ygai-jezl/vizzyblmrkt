@@ -22,7 +22,7 @@ import { meaningChoices, typedLinkWords } from "./form";
 import { dayIn, partOf } from "./schedule";
 import { countsProductEvent, eventLabelOf, eventLabelsFor } from "./counted";
 import { brandChoices, checkLineOf, countShownChecks, listTasks, loadTasks, pickerReadOf, readTaskPage, shownOn, type WorkTaskPage } from "./service";
-import { brandForTask, brandIn, mapLimit, nowOf, seesBrand, workNameOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, multiBrandOf, nowOf, seesBrand, workNameOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { codingAgentWords, logDraftHref, partLine, SUGGESTED_FIELD_LABEL, WORK_COPY, type OperatorCounting } from "./screenWords";
 import { namesFor } from "./agentApi";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
@@ -68,7 +68,7 @@ export interface WorkChrome {
   view: WorkScope["view"];
   owner: boolean;
   oneBrand: boolean;
-  /** The person sees more than one brand: the list has a Brand column and filter. */
+  /** The organisation the person sees has more than one brand (multiBrandOf): the list has a Brand column and filter, and forms ask. */
   multiBrand: boolean;
   /** Not an admin of the brand and not an owner: reads the member note. */
   member: boolean;
@@ -93,7 +93,7 @@ function chromeOf(scope: WorkScope): WorkChrome {
     view: scope.view,
     owner: scope.owner,
     oneBrand: scope.oneBrand,
-    multiBrand: scope.view === "organisation" && scope.brands.length > 1,
+    multiBrand: multiBrandOf(scope),
     member: !scope.owner && scope.ctx.role !== "admin",
     sessionBrand: { id: scope.session.id, name: scope.session.name },
     canImport: scope.canImport,

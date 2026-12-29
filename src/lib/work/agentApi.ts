@@ -24,7 +24,7 @@ import { logDay, type LogDayView } from "./log";
 import { seesRetroRow } from "./retro";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
-import { mapLimit, nowOf, seesBrand, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
+import { mapLimit, multiBrandOf, nowOf, seesBrand, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
 import { waitingAgentSuggestions } from "./waiting";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, taskPage } from "./service";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, codingAgentWords, ENTRY_STATE_LABEL, regionsFullText, WORK_COPY, whenWords, whoWords, type KeyWho } from "./screenWords";
@@ -234,7 +234,6 @@ function refused<T>(r: Extract<WorkResult<T>, { ok: false }>): ApiResult {
 
 const badBody = (error: z.ZodError): ApiResult => ({ status: 400, body: { error: "invalid_input", message: WORK_MESSAGES.invalid_input, issues: error.issues.slice(0, 5).map((i) => `${i.path.map(String).join(".")}: ${i.message}`) } });
 
-const multiBrandOf = (scope: WorkScope) => scope.brands.length > 1;
 const brandNameOf = (scope: WorkScope) => (id: string) => scope.brands.find((b) => b.id === id)?.name;
 
 /** A brand the person named, by id or name, "whole business", or left out for the session brand. */

@@ -35,8 +35,11 @@ const OWN_READS_MS = 5_000;
 const HOUR_MS = 3_600_000;
 /** How many times a week waits a day for a tool, before it is kept without it. */
 export const MAX_WAITS = 2;
-/** Waiting won't change these: a connection never comes back once it is gone, and money in no one currency can't be added up. */
-const FOR_GOOD: readonly MissingWhy[] = ["gone", "currency"];
+/**
+ * Waiting won't change these: a connection never comes back once it is gone, what an app sends from now on
+ * isn't in a week that is over, and money in no one currency can't be added up.
+ */
+const FOR_GOOD: readonly MissingWhy[] = ["gone", "never_sent", "currency"];
 
 export const isResultTick = (nowMs: number): boolean => Math.floor(nowMs / TICK_MS) % EVERY === OFFSET;
 

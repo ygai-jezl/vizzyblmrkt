@@ -4,6 +4,7 @@ import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { BOOKINGS, CLUB, KILN, OTHER, seedApp } from "./testing/kiln";
+import { seedBooking } from "./testing/week";
 import { readResultView } from "./view";
 import { weekOf, WEEKS_SHOWN, weeksTo } from "./week";
 
@@ -146,6 +147,9 @@ describe("while the newest week isn't in", () => {
     expect((await view({ resultPick: EVENT }))!.next).toEqual({ state: "first", from: "2026-11-16", to: "2026-11-22", on: "2026-11-25" });
     seedApp(db, CLUB, { createdAt: "2026-10-01T09:00:00.000Z" });
     expect((await view({ resultPick: EVENT }))!.next).toMatchObject({ state: "counting" });
+    // Connected before it, but its first booking only came after.
+    seedBooking(db, "b1", "pu_1", "2026-11-17T09:00:00.000Z");
+    expect((await view({ resultPick: EVENT }))!.next).toEqual({ state: "first", from: "2026-11-16", to: "2026-11-22", on: "2026-11-25" });
     // Payments go back as far as the tool does, whenever it was connected.
     expect((await view({ resultPick: STRIPE, createdAt: "2026-11-17T09:00:00.000Z" }))!.next).toMatchObject({ state: "counting" });
   });
@@ -153,5 +157,14 @@ describe("while the newest week isn't in", () => {
   it("nothing is said of a first week once there is one", async () => {
     await week("2026-W45", 3);
     expect((await view({ createdAt: "2026-11-17T09:00:00.000Z" }))!.next).toMatchObject({ state: "counting" });
+  });
+
+  it("the weeks an app hadn't sent it yet aren't a first one", async () => {
+    seedApp(db, CLUB);
+    const missing = { tool: "Kiln Club", why: "never_sent" as const, since: null, href: "/admin/products/pcn_club" };
+    await week("2026-W45", null, { number: EVENT.number, missing });
+    expect(await view({ resultPick: EVENT })).toMatchObject({ week: { week: "2026-W45", missing }, next: { state: "counting" } });
+    seedBooking(db, "b1", "pu_1", "2026-11-17T09:00:00.000Z");
+    expect((await view({ resultPick: EVENT }))!.next).toMatchObject({ state: "first", on: "2026-11-25" });
   });
 });

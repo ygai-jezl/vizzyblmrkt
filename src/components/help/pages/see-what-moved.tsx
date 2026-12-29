@@ -133,6 +133,10 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         Put the tool right and the next week is counted. The one that was missed stays empty.
       </P>
       <P>
+        An action your app has never sent has no number either, because a 0 would say nobody did it. Its first week starts on the day the
+        first one arrives.
+      </P>
+      <P>
         If you disconnect a payments tool, the weeks counted from it are deleted with everything else YouGrow kept from it.
       </P>
 
@@ -158,6 +162,13 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         rows={[
           [W.notCounted, <>You can still pick it. The week is counted again on its own.</>],
           [W.notChecked, <>Reload the page. The other choices still work.</>],
+          [
+            W.neverSent("Your app"),
+            <>
+              You can still pick it. Ask whoever builds your app to send it (<Open href="/help/connect-your-product">Connect your product</Open>
+              ).
+            </>,
+          ],
           [W.notOffered, <>The tool or the action was changed while you were choosing. Reload the page and pick again.</>],
           [W.member, <>Ask an admin of your brand to pick or change it.</>],
           [W.capped, <>Your number is right. Some of what went out, or what came from it, may not be listed.</>],

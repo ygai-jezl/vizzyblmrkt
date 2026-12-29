@@ -153,6 +153,14 @@ describe("a brand's week", () => {
     expect(await run(later(WEDNESDAY, 2))).toMatchObject({ brands: 0 });
   });
 
+  it("is kept without a number, and doesn't wait, when the app has never sent the action", async () => {
+    seedKiln(db, { resultPick: EVENT });
+    seedApp(db);
+    seedNewsletter(db, "Issue 4");
+    expect(await run(WEDNESDAY)).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
+    expect(await row(EVENT)).toMatchObject({ state: "kept", value: null, traced: null, missing: { tool: "Kiln Club", why: "never_sent" }, items: [{ title: "Issue 4", came: null }] });
+  });
+
   it("isn't counted for a brand that is stopped, or has picked nothing", async () => {
     seedKiln(db, { resultPick: SIGNUPS, status: "suspended" });
     seedKiln(db, {}, "ten_other");

@@ -93,6 +93,14 @@ describe("what a brand can pick", () => {
     for (const x of pickable(o)) expect(ResultNumberSchema.parse(x.number)).toEqual(x.number);
   });
 
+  it("never offers what an app tells YouGrow as a person's state, which can't arrive as an event", async () => {
+    const [signedUp, step, booked] = [{ name: "user.signed_up", label: "Sign-ups" }, { name: "onboarding.step_completed", label: "Steps" }, { name: "workshop.booked", label: "Workshop bookings" }];
+    app("pcn_club", { catalog: { ...NO_EVENTS, events: [signedUp, booked, step] } });
+    expect((await resultOptions(KILN, deps())).app).toMatchObject({ state: "ready", options: [{ name: "Workshop bookings" }] });
+    app("pcn_club", { catalog: { ...NO_EVENTS, events: [signedUp, step] } });
+    expect((await resultOptions(KILN, deps())).app).toMatchObject({ state: "no_events", product: "Kiln Club" });
+  });
+
   it("points at the app whose catalog names no events yet, also when it was saved before catalogs", async () => {
     app("pcn_club", { catalog: NO_EVENTS });
     expect((await resultOptions(KILN, deps())).app).toEqual({ state: "no_events", product: "Kiln Club", href: "/admin/products/pcn_club" });

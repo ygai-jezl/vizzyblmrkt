@@ -86,6 +86,8 @@ export function missingInWords(missing: WeekMissing, timeZone: string): string {
       return since ? `${tool} was disconnected on ${since}.` : `${tool} isn't connected any more.`;
     case "test_copy":
       return `${tool} is marked as a test copy, so what happens in it isn't counted.`;
+    case "never_sent":
+      return W.neverSent(tool);
     case "currency":
       return `${tool} gave amounts in more than one currency, or in none, so they can't be added up.`;
     case "partial":

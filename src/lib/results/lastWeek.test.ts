@@ -36,6 +36,7 @@ describe("what a number came to last week", () => {
     seedSignup(db, "ana");
     seedSignup(db, "bo", { createdAt: "2026-11-15T23:59:59.000Z" });
     seedSignup(db, "cy", { createdAt: "2026-11-16T00:00:00.000Z" });
+    seedBooking(db, "b0", "pu_1", "2026-10-20T12:00:00.000Z");
     seedBooking(db, "b1", "pu_1");
     expect(await said(SIGNUPS)).toBe("2 last week");
     expect(await said(BOOKINGS)).toBe("1 last week");
@@ -51,6 +52,12 @@ describe("what a number came to last week", () => {
   it("is why there is none when the tool can't be read, and never a zero", async () => {
     await seedStripe(KILN, db);
     expect(await said(PAYMENTS, { live: (async () => ({ ok: false, status: 502, error: "provider_error" })) as unknown as UseDeps["live"] })).toBe("We couldn't read Stripe.");
+  });
+
+  it("is why there is none for an action the app has never sent, and nothing for one it first sent since", async () => {
+    expect(await said(BOOKINGS)).toBe("Kiln Club hasn't sent this yet, so there's nothing to count.");
+    seedBooking(db, "b1", "pu_1", "2026-11-16T00:30:00.000Z");
+    expect(await said(BOOKINGS)).toBeNull();
   });
 
   it("is nothing for a brand that came since, and 0 for one that was here and got none", async () => {

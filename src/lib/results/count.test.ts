@@ -3,7 +3,7 @@ import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/
 import type { LiveAnswer } from "@/lib/connectors/live";
 import type { UseDeps } from "@/lib/connectors/byUse";
 import { setUpList } from "@/lib/raise/updates/list";
-import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { countWeek, type CountDeps, type WeekCount } from "./count";
@@ -100,11 +100,14 @@ describe("sign-ups in a week", () => {
 });
 
 describe("an app's own event in a week", () => {
-  beforeEach(() => seedApp(db));
+  beforeEach(() => {
+    seedApp(db);
+    booking("2026-10-20T12:00:00.000Z"); // It had sent some before.
+  });
 
   it("is each one that reached YouGrow in it, of that name, from that app", async () => {
     booking("2026-12-07T00:00:00.000Z");
-    booking("2026-12-13T23:59:59.999Z", { productUserId: "pu1" }); // The same person again: another booking.
+    booking("2026-12-13T23:59:59.999Z", { productUserId: "pu2" }); // The same person again: another booking.
     booking("2026-12-06T23:59:59.999Z");
     booking("2026-12-14T00:00:00.000Z");
     booking("2026-12-10T12:00:00.000Z", { event: "member.joined" });
@@ -146,11 +149,56 @@ describe("an app's own event in a week", () => {
     expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toMatchObject({ state: "missing", missing: { why: "gone" } });
   });
 
-  it("is counted later when only some of it could be", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (let i = 0; i < 2000; i++) booking("2026-12-10T12:00:00.000Z");
-    // The index that counts them all isn't there yet, so only the newest 2,000 can be looked at.
-    await expect(countWeek(KILN, BRAND, EVENT, WEEK, deps({ db: failingFirestore(db, { countsNeedIndex: ["product_events"] }) }))).rejects.toThrow("couldn't all be counted");
+  it("is counted later, never as nothing, while it can't be read", async () => {
+    // The index that counts them is still building, just after a deploy.
+    await expect(countWeek(KILN, BRAND, EVENT, WEEK, deps({ db: failingFirestore(db, { countsNeedIndex: ["product_events"] }) }))).rejects.toThrow("requires an index");
+    for (const c of ["product_events", "product_connections", "connection_diagnostics"]) {
+      await expect(countWeek(KILN, BRAND, EVENT, WEEK, deps({ db: failingDocReads(failingFirestore(db, { collections: [c] }), c, [CLUB]) })), c).rejects.toThrow();
+    }
+  });
+});
+
+describe("an app's action that hadn't always been sent", () => {
+  beforeEach(() => seedApp(db));
+  const count = () => countWeek(KILN, BRAND, EVENT, WEEK, deps());
+  /** What YouGrow has seen the app send since it was connected. The events themselves are kept for 90 days. */
+  const seen = (event: string, times: number, app = CLUB) =>
+    db.seed("connection_diagnostics", app, { tenantId: "ten_kiln", observedEvents: { [event]: { count: times, lastAt: at } }, observedTraits: {}, recentRejections: [], updatedAt: at });
+
+  it("is never a zero while it never has been, and says where to put it right", async () => {
+    booking("2026-12-10T12:00:00.000Z", { event: "member.joined" });
+    booking("2026-12-10T12:00:00.000Z", { connectionId: "pcn_shop" });
+    booking("2026-12-10T12:00:00.000Z", { tenantId: "ten_other" });
+    seen("member.joined", 1);
+    seen("workshop.booked", 9, "pcn_shop");
+    expect(await count()).toEqual({ state: "missing", missing: { tool: "Kiln Club", why: "never_sent", since: null, href: "/admin/products/pcn_club" } });
+    // Nor does it wait for an app that was only connected after the week.
+    seedApp(db, CLUB, { createdAt: "2026-12-15T15:00:00.000Z" });
+    expect(await count()).toEqual({ state: "before" });
+  });
+
+  it("counts from the day it first was, and says nothing of a week before that", async () => {
+    booking("2026-12-10T12:00:00.000Z");
+    booking("2026-12-12T12:00:00.000Z");
+    seen("workshop.booked", 2);
+    expect(await count()).toEqual({ state: "counted", value: 2, countedFrom: "2026-12-10" });
+    booking("2026-12-07T08:00:00.000Z");
+    expect(await count()).toEqual({ state: "counted", value: 3 });
+    db = new FakeFirestore();
+    seedApp(db);
+    booking("2026-12-14T00:00:00.000Z"); // Midnight on the Monday after.
+    expect(await count()).toEqual({ state: "before" });
+  });
+
+  it("is a real nothing in a quiet week once it has been, however long ago that was", async () => {
+    // A studio with one season a year: its last bookings are gone from the 90 days that are kept.
+    seen("workshop.booked", 40);
+    expect(await count()).toEqual({ state: "counted", value: 0 });
+    // The first of the new season isn't the first ever, in that week or for the one before it.
+    booking("2026-12-10T12:00:00.000Z");
+    seen("workshop.booked", 41);
+    expect(await count()).toEqual({ state: "counted", value: 1 });
+    expect(await countWeek(KILN, BRAND, EVENT, weekOf("2026-W49", "Europe/London"), deps())).toEqual({ state: "counted", value: 0 });
   });
 });
 
@@ -231,8 +279,9 @@ describe("payments in a week", () => {
 });
 
 describe("what a brand can pick", () => {
-  it("can always be counted", async () => {
+  it("can always be counted, once its app has sent it", async () => {
     seedApp(db);
+    for (const event of ["workshop.booked", "member.joined"]) booking("2026-10-20T12:00:00.000Z", { event });
     await seedStripe(KILN, db);
     const options = pickable(await resultOptions(KILN, deps()));
     expect(options.map((o) => o.number.kind)).toEqual(["signups", "payments", "event", "event"]);

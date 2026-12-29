@@ -5,10 +5,10 @@ import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { addDays, isTimeZone, todayIn } from "@/lib/connectors/period";
 import { liveProductConnections } from "@/lib/insights/overview";
 import { connectionHref } from "@/lib/metrics/outcomes";
-import { forTenant } from "@/lib/tenant";
-import type { TenantContext } from "@/lib/tenant/types";
+import { forTenant, type WhereClause } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
-import { productEventCount } from "@/lib/work/counted";
+import type { ProductConnection } from "@/lib/types/productConnection";
 import { PAYMENTS_SOURCE, type OptionDeps } from "./options";
 import { countSignups } from "./signups";
 import { weekOf, type ResultWeek } from "./week";
@@ -35,6 +35,8 @@ export type MissingWhy =
   | "gone"
   /** The product is now marked as its test copy. */
   | "test_copy"
+  /** The product has never sent this action, so its zero would say something nobody knows. */
+  | "never_sent"
   /** It gave amounts in no currency, or in more than one. */
   | "currency"
   /** It answered, but not with every day of the week. */
@@ -57,7 +59,7 @@ export type WeekCount =
    */
   | { state: "counted"; value: number; currency?: string; countedFrom?: string; toolZone?: string }
   | { state: "missing"; missing: WeekMissing }
-  /** The brand, or the product, was only here after the week: there is nothing to say of it. */
+  /** The brand, the product or its first of these only came after the week: there is nothing to say of it. */
   | { state: "before" };
 
 export interface CountDeps extends OptionDeps {
@@ -81,20 +83,38 @@ async function signupsIn(ctx: TenantContext, brandSince: string, week: ResultWee
   return { state: "counted", value: await countSignups(ctx, week, deps.db), ...since };
 }
 
+/**
+ * From when an app's action can be counted: from when the app was connected, or from the first time it
+ * sent the action, if that was later. Null while it never has. An event is kept for 90 days, so when more
+ * were sent than are still here, the oldest of those isn't the first.
+ */
+export async function actionSince(ctx: TenantContext, product: Pick<ProductConnection, "id" | "createdAt">, event: string, db?: FirestoreLike): Promise<string | null> {
+  const { productEvents, connectionDiagnostics } = forTenant(ctx, db);
+  const where: WhereClause[] = [["connectionId", "==", product.id], ["event", "==", event]];
+  const [[first], seen] = await Promise.all([
+    productEvents.findFields(["receivedAt"], { where, orderBy: [["receivedAt", "asc"]], limit: 1 }),
+    connectionDiagnostics.getById(product.id),
+  ]);
+  const sent = seen?.observedEvents?.[event]?.count ?? 0;
+  if (!first) return sent ? product.createdAt : null;
+  return first.receivedAt <= product.createdAt || sent > (await productEvents.count(where)) ? product.createdAt : first.receivedAt;
+}
+
 async function eventsIn(ctx: TenantContext, pick: ResultPick, number: { connectionId: string; event: string }, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
   const product = await forTenant(ctx, deps.db).productConnections.getById(number.connectionId);
-  const missing = (why: MissingWhy, since: string | null): WeekCount => ({ state: "missing", missing: { tool: product?.name ?? pick.source, why, since, href: "/admin/products" } });
+  const missing = (why: MissingWhy, since: string | null, href = "/admin/products"): WeekCount => ({ state: "missing", missing: { tool: product?.name ?? pick.source, why, since, href } });
   if (!product) return missing("gone", null);
-  const since = countedSince(product.createdAt, week);
-  if (!since) return { state: "before" };
+  if (!countedSince(product.createdAt, week)) return { state: "before" };
   // What it sent before it was cut off is still here, so a week that was over by then is counted whole.
   if (product.status === "revoked") {
     if (product.updatedAt < week.end) return missing("gone", product.updatedAt);
   } else if (!liveProductConnections([product]).length) return missing("test_copy", null);
-  const last = new Date(Date.parse(week.end) - 1).toISOString();
-  const counted = await productEventCount(ctx, { connectionId: number.connectionId, event: number.event, from: week.start, to: last }, deps.db);
-  if (counted.capped) throw new Error("the week's app events couldn't all be counted yet");
-  return { state: "counted", value: counted.n, ...since };
+  const began = await actionSince(ctx, product, number.event, deps.db);
+  if (!began) return missing("never_sent", null, `/admin/products/${encodeURIComponent(product.id)}`);
+  const since = countedSince(began, week);
+  if (!since) return { state: "before" };
+  const value = await forTenant(ctx, deps.db).productEvents.count([["connectionId", "==", product.id], ["event", "==", number.event], ["receivedAt", ">=", week.start], ["receivedAt", "<", week.end]]);
+  return { state: "counted", value, ...since };
 }
 
 /** The seven days of a tool's answer added up, in their one currency, or why they can't be. */

@@ -9,7 +9,7 @@ export const RESULT_WORDS = {
   signups: "Waitlist sign-ups",
   payments: "Payments taken",
   app: "Something in your app",
-  appHint: "Such as a sign-up or a first order",
+  appHint: "Such as a booking or a first order",
   appChoose: "Choose an action",
   /** The one action an app has named, where a product with several says only where they are from. */
   oneAction: (name: string, product: string) => `${name}, from ${product}`,
@@ -40,6 +40,8 @@ export const RESULT_WORDS = {
   unread: "We couldn't read this just now. Reload the page to see it.",
   noNumber: "No number for this week",
   checkTool: "Check it",
+  /** For an action in the catalog that has never arrived. */
+  neverSent: (product: string) => `${product} hasn't sent this yet, so there's nothing to count.`,
   wentOut: "What went out",
   nothingOut: "Nothing went out that week.",
   noneYet: "None yet",

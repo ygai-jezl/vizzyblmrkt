@@ -4,7 +4,7 @@ import { forTenant, readResultWeeks } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
-import type { WeekMissing } from "./count";
+import { actionSince, type WeekMissing } from "./count";
 import { readyOn, readyWeek, weekOf, WEEKS_SHOWN, weeksTo, zoneOf } from "./week";
 
 /**
@@ -36,7 +36,11 @@ type Brand = { createdAt: string; timeZone?: string | null; resultPick?: ResultP
 /** The day a number could first be counted. Null when it can be for as long as its tool goes back, or that isn't known. */
 async function firstDay(ctx: TenantContext, brand: Brand, pick: ResultPick, zone: string, db?: FirestoreLike): Promise<string | null> {
   const n = pick.number;
-  const at = n.kind === "signups" ? brand.createdAt : n.kind === "event" ? (await forTenant(ctx, db).productConnections.getById(n.connectionId))?.createdAt : null;
+  let at: string | null | undefined = n.kind === "signups" ? brand.createdAt : null;
+  if (n.kind === "event") {
+    const product = await forTenant(ctx, db).productConnections.getById(n.connectionId);
+    at = product && ((await actionSince(ctx, product, n.event, db)) ?? product.createdAt);
+  }
   return at && !Number.isNaN(Date.parse(at)) ? todayIn(new Date(at), zone) : null;
 }
 
@@ -46,8 +50,8 @@ async function nextWeek(ctx: TenantContext, brand: Brand, pick: ResultPick, rows
   if (row?.state === "kept") return null;
   const days = { from: ready.from, to: ready.to };
   if (row?.missing) return { state: "waiting", ...days, missing: row.missing, again: todayIn(row.retryAt ? new Date(row.retryAt) : now, zone) };
-  // With a week behind it there is something to count, so this one is on its way.
-  const first = rows.size ? null : await firstDay(ctx, brand, pick, zone, db);
+  // With a week counted behind it there is something to count, so this one is on its way.
+  const first = [...rows.values()].some((r) => r.value !== null) ? null : await firstDay(ctx, brand, pick, zone, db);
   if (!first || first <= ready.to) return { state: "counting", ...days };
   const theirs = weekOf(isoWeekOf(first), zone);
   return { state: "first", from: theirs.from, to: theirs.to, on: readyOn(theirs) };

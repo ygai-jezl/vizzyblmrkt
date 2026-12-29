@@ -137,6 +137,7 @@ describe("an app's own event", () => {
     seedJourney(db, "lcj_first", "First class");
     seedJourney(db, "lcj_back", "Come back soon");
     seedEmail(db, "lcj_first", "u0", { connectionId: CLUB });
+    seedBooking(db, "b0", "u0", "2026-10-20T12:00:00.000Z"); // It had sent some before.
   });
 
   it("counts somebody who clicked in an email and then did it within a day, for the last email they clicked in", async () => {

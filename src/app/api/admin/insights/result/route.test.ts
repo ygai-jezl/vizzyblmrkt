@@ -66,7 +66,7 @@ describe("GET, what a number came to last week", () => {
     db.seed("signups", "s2", { tenantId: "ten_other", status: "pending", createdAt: "2026-11-10T09:00:00.000Z" });
     const res = await get("signups");
     expect([res.status, await res.json(), res.headers.get("cache-control")]).toEqual([200, { said: "1 last week" }, "no-store"]);
-    expect(await (await get(BOOKED)).json()).toEqual({ said: "0 last week" });
+    expect(await (await get(BOOKED)).json()).toEqual({ said: "Kiln Club hasn't sent this yet, so there's nothing to count." });
     expect(db.dump("result_weeks")).toEqual([]);
     expect(picked()).toBeUndefined();
   });

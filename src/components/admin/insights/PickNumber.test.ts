@@ -81,7 +81,7 @@ describe("what there is to pick", () => {
     expect(rows().map((r) => [...r.words, r.radio.disabled])).toEqual([
       ["Waitlist sign-ups", "Counted by YouGrow", false],
       ["Payments taken", "From Stripe", true],
-      ["Something in your app", "Such as a sign-up or a first order", true],
+      ["Something in your app", "Such as a booking or a first order", true],
     ]);
     expect(links()).toEqual([["Connect", "/connect/stripe"], ["Connect", "/admin/products"]]);
     expect(row("Waitlist sign-ups").beside.textContent).toContain("6 last week");

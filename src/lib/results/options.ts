@@ -1,3 +1,4 @@
+import { canSendEvent } from "@/lib/connect/v2/contract";
 import { liveCoverage } from "@/lib/connectors/outcomes";
 import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import type { ConnectorManifest } from "@/lib/connectors/manifest";
@@ -34,7 +35,7 @@ export type PaymentsChoice =
 export type AppChoice =
   | { state: "ready"; options: ResultOption[] }
   | { state: "no_product"; href: string }
-  /** The product is connected, but its catalog names no events. */
+  /** The product is connected, but its catalog names no events it can send. */
   | { state: "no_events"; product: string; href: string }
   | { state: "unread" };
 
@@ -70,7 +71,8 @@ async function appChoice(ctx: TenantContext, deps: OptionDeps): Promise<AppChoic
   const live = liveProductConnections(await forTenant(ctx, deps.db).productConnections.find({ limit: 100 }));
   if (!live.length) return { state: "no_product", href: "/admin/products" };
   const options = live.flatMap((p) => {
-    const events = new Map((p.catalog?.events ?? []).map((e) => [e.name, e] as const));
+    // Its catalog can name sign-ups and steps too. Those reach YouGrow as a person's state, never as an event to count.
+    const events = new Map((p.catalog?.events ?? []).filter((e) => canSendEvent(e.name)).map((e) => [e.name, e] as const));
     return [...events.values()].map((e): ResultOption => ({ number: { kind: "event", connectionId: p.id, event: e.name }, name: e.label?.trim() || e.name, source: p.name }));
   });
   if (options.length) return { state: "ready", options };

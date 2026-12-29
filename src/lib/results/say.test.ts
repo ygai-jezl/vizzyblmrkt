@@ -70,6 +70,7 @@ describe("a week in words", () => {
     expect([say("failed", null), say("paused", null), say("gone", null), say("gone", "soon")]).toEqual(["We couldn't read Stripe.", "Stripe is paused.", "Stripe isn't connected any more.", "Stripe isn't connected any more."]);
     expect(say("not_shared")).toBe("Stripe isn't shared with your team and Vizzy.");
     expect(say("test_copy")).toBe("Stripe is marked as a test copy, so what happens in it isn't counted.");
+    expect(say("never_sent")).toBe("Stripe hasn't sent this yet, so there's nothing to count.");
     expect(say("currency")).toBe("Stripe gave amounts in more than one currency, or in none, so they can't be added up.");
     expect(say("partial")).toBe("Stripe answered, but not with every day of the week.");
   });

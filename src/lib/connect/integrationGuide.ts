@@ -4,7 +4,7 @@ import { isEntitiesEnabled } from "./v2/flags";
 import type { RepoAnalysis } from "@/lib/types/repoAnalysis";
 import type { ProductMap } from "./productMapSchema";
 import { RESERVED_EVENTS } from "./protocol";
-import { EventRequestSchema, UserPatchSchema, V2_PATHS } from "./v2/contract";
+import { canSendEvent, UserPatchSchema, V2_PATHS } from "./v2/contract";
 import { buildAgentPrompt } from "./agentPrompt";
 import { builderFor } from "./builders/on";
 import { buildBuilderPrompt, builderExtras } from "./builders/prompt";
@@ -92,8 +92,6 @@ const TRAIT_TYPE: Record<CatalogTrait["type"], string> = { string: "string", num
 
 /** The contract decides: identity keys (email, names, timezone, locale) are fields of their own, not traits. */
 const acceptedAsTrait = (key: string) => UserPatchSchema.safeParse({ traits: { [key]: "x" } }).success;
-/** …and which events v2 records (sign-ups, steps, opt-outs and deletion are state instead). */
-const acceptedAsEvent = (name: string) => EventRequestSchema.safeParse({ event: name }).success;
 
 const lcFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 
@@ -192,7 +190,7 @@ export function buildIntegrationGuide(input: {
         ? []
         : [{ event: RESERVED_EVENTS.onboardingCompleted, when: "When someone has finished getting started — it marks them activated." }]),
       ...cat.events
-        .filter((e) => e.name !== RESERVED_EVENTS.onboardingCompleted && acceptedAsEvent(e.name))
+        .filter((e) => e.name !== RESERVED_EVENTS.onboardingCompleted && canSendEvent(e.name))
         .map((e) => ({ event: e.name, when: e.description || e.label || "When it happens." })),
     ],
   };

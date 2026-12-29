@@ -742,7 +742,8 @@ name for who did it, such as `sam`, never an address.
 
 While a brand is stopped:
 
-- its people are signed out, can't open it, and are told it is stopped;
+- nobody can open it, and whoever tries is told it is stopped. People whose own brand it is are signed
+  out. Somebody who works in it from a brand of their own stays signed in there;
 - its pages, forms and invite links are closed, and its app's keys are refused;
 - nothing is sent, posted, read or written for it;
 - its work is kept, and what it owes people goes on: unsubscribe links, bounces, spam reports and

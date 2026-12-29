@@ -90,6 +90,8 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     expect(stop.failed).toBe(false);
     expect(stop.said).toContain('Brand ten_tidewell "Tidewell Bike Repairs" is open.');
     expect(stop.said).toContain("signs out 1 person whose own brand it is");
+    expect(stop.said).toContain('This copy\'s main brand is ten_main "ten_main".');
+    expect(stop.said).not.toContain("brand of their own");
     expect(stop.said).toContain("https://tidewell.test");
     expect(stop.said).toContain("Dry run: nothing was changed.");
     expect((await run(...TENANT, "--start")).said).toContain("There is nothing to start again.");
@@ -113,6 +115,14 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     expect((await run(...TENANT, "--start", ...APPLY)).said).toContain("Started again.");
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("active");
     expect(Object.values(db.dump("organisation_changes")).map((r) => [r.kind, r.actor])).toEqual([["brand.stopped", "script:sam"], ["brand.started", "script:sam"]]);
+  });
+
+  it("says who works in it from a brand of their own, before and after, and leaves them signed in", async () => {
+    db.seed("tenant_users", "ten_tidewell_u_main", { userId: "u_main", tenantId: "ten_tidewell", role: "admin", joinedAt: "2026-06-01T09:00:00.000Z" });
+    const words = "1 more person works in it from a brand of their own. They stay signed in there, and this one tells them it is stopped.";
+    expect((await run(...TENANT)).said).toContain(words);
+    expect((await run(...TENANT, ...APPLY)).said).toContain(words);
+    expect(auth.ended).toEqual(["u_sam"]);
   });
 
   it("starting again says what it holds back, before and after, and that it's still stopped when that fails", async () => {

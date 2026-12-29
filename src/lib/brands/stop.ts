@@ -1,6 +1,6 @@
 import { accountsOfBrand, signOutAccounts } from "@/lib/auth/brandAccounts";
-import { isMainBrand, mainBrandId } from "@/lib/platform/mainBrand";
-import { getTenantById, hasLivePages, isStoppedBrand, keepAddress, livePageStoreOf, setBrandStopped } from "@/lib/tenant";
+import { mainBrandId } from "@/lib/platform/mainBrand";
+import { forTenant, getTenantById, hasLivePages, isStoppedBrand, keepAddress, livePageStoreOf, setBrandStopped } from "@/lib/tenant";
 import type { LivePageStores, TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
 import { holdBackOverdue, whatIsOverdue, type HeldBack } from "./startAgain";
@@ -13,28 +13,57 @@ import { holdBackOverdue, whatIsOverdue, type HeldBack } from "./startAgain";
  * started again, since part of its work may be gone.
  *
  * Stop closes the brand first, then signs its people out, so nobody can sign back in between the two.
- * The pages at its own address here leave it in the meantime, and Start again puts them back.
- * The main brand can't be stopped: the copy's own admins are in it, and so is whoever would start it
- * again. When the copy hasn't said which brand that is, no brand can be stopped.
+ * Its people are the ones whose own brand it is. Somebody who works in it from a brand of their own
+ * stays signed in, since they may be at work there: this one answers them nothing, and says why
+ * (ActiveBrandClosedError). The pages at its own address here leave it in the meantime, and Start again
+ * puts them back. The main brand can't be stopped: the copy's own admins are in it, and so is whoever
+ * would start it again. While it isn't clear which brand that is, no brand can be stopped.
  */
 
 /** Why a brand can't be stopped. */
-export type StopRefusal = "no_brand" | "main_brand" | "main_brand_unknown";
+export type StopRefusal = "no_brand" | "main_brand" | "main_brand_unknown" | "main_brand_missing";
 
 export const STOP_REFUSAL_WORDS: Record<StopRefusal, string> = {
   no_brand: "There is no brand with that id.",
   main_brand: "That is this copy's main brand, the one its own admins are in. It can't be stopped.",
   main_brand_unknown: "ADMIN_BOOTSTRAP_TENANT_ID isn't set here, so this can't tell the copy's main brand from the others. Set it to the main brand's id, as the copy has it, then try again.",
+  main_brand_missing: "ADMIN_BOOTSTRAP_TENANT_ID names a brand that isn't on this copy, so this can't tell its main brand from the others. Set it to the main brand's id, as the copy has it, then try again.",
 };
+
+/**
+ * Why a brand is never to be closed, whatever its state: it is the main one, or it isn't clear which
+ * one that is. An id nobody has is as good as none: with it, the main brand would look like any other.
+ * Null when neither.
+ */
+export async function mainBrandInTheWay(tenantId: string): Promise<Exclude<StopRefusal, "no_brand"> | null> {
+  const main = mainBrandId();
+  if (main === null) return "main_brand_unknown";
+  if (main === tenantId) return "main_brand";
+  return (await getTenantById(main)) ? null : "main_brand_missing";
+}
+
+/** The copy's main brand in words, for whoever runs a script to see that it is the one they mean. "" when it isn't known. */
+export async function mainBrandWords(): Promise<string> {
+  const main = mainBrandId();
+  const brand = main ? await getTenantById(main) : null;
+  return brand ? `This copy's main brand is ${brand.id} "${brand.tenantName}".` : "";
+}
 
 export type StopCheck = { ok: false; why: StopRefusal } | { ok: true; brand: Tenant };
 
 /** Whether a brand can be stopped, and the brand as it is. Reads only. */
 export async function checkStop(tenantId: string): Promise<StopCheck> {
-  if (mainBrandId() === null) return { ok: false, why: "main_brand_unknown" };
-  if (isMainBrand(tenantId)) return { ok: false, why: "main_brand" };
+  const why = await mainBrandInTheWay(tenantId);
+  if (why) return { ok: false, why };
   const brand = await getTenantById(tenantId);
   return brand ? { ok: true, brand } : { ok: false, why: "no_brand" };
+}
+
+/** Who a brand's closing reaches: how many have it as their own, and how many more work in it from another. */
+export async function whoIsIn(brand: Pick<Tenant, "id" | "region">): Promise<{ own: number; visiting: number }> {
+  const own = await accountsOfBrand(brand.id);
+  const team = await forTenant(contextOf(brand)).members.find();
+  return { own: own.length, visiting: team.filter((m) => !own.includes(m.userId)).length };
 }
 
 /**
@@ -105,7 +134,7 @@ export async function stopBrand(
 }
 
 /** The brand's own data, for work no person's session asks for. */
-const contextOf = (brand: Tenant): TenantContext => ({ tenantId: brand.id, region: brand.region, source: "system" });
+const contextOf = (brand: Pick<Tenant, "id" | "region">): TenantContext => ({ tenantId: brand.id, region: brand.region, source: "system" });
 
 /** Why a brand can't be started again. */
 export type StartRefusal = "no_brand" | "open" | "deleting";

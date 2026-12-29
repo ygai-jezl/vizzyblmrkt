@@ -1,7 +1,6 @@
 import { memoryBankId } from "@/lib/agents/memoryBank";
 import { brandViewsStore } from "@/lib/analytics/brandViews";
 import { isShareAccessConfigured } from "@/lib/connectors/shareAccess";
-import { isMainBrand, mainBrandId } from "@/lib/platform/mainBrand";
 import {
   beginBrandDeletion,
   builtPageStoreOf,
@@ -27,7 +26,7 @@ import { Region, type Tenant } from "@/lib/types/tenant";
 import { brandFolderStore } from "@/lib/workspace/assetStore";
 import { byHandWords } from "./deleteByHand";
 import { keepsChats, LAST_LOOK, peopleOf, STEPS, type DeleteRun, type DeleteStores, type PeopleLeaving, type StepName } from "./deleteSteps";
-import { STOP_REFUSAL_WORDS } from "./stop";
+import { mainBrandInTheWay, STOP_REFUSAL_WORDS } from "./stop";
 
 /**
  * Delete a brand for good (Work task 81, scripts/delete-brand.ts), and everything ./deletePlan.ts says
@@ -127,8 +126,8 @@ type Opened = { ok: false; why: string } | { ok: true; run: DeleteRun; deletedAt
 
 /** The brand, or what is left of one that was deleted, ready to be looked at. */
 async function openRun(tenantId: string, by: string, opts: LookOptions, gone: DeleteRun["gone"]): Promise<Opened> {
-  if (mainBrandId() === null) return { ok: false, why: STOP_REFUSAL_WORDS.main_brand_unknown };
-  if (isMainBrand(tenantId)) return { ok: false, why: "That is this copy's main brand, the one its own admins are in. It can't be deleted." };
+  const main = await mainBrandInTheWay(tenantId);
+  if (main) return { ok: false, why: main === "main_brand" ? "That is this copy's main brand, the one its own admins are in. It can't be deleted." : STOP_REFUSAL_WORDS[main] };
   const brand = await getTenantById(tenantId);
   const before = brand ? null : await findDeletedBrand(tenantId);
   const region = brand?.region ?? before?.region;

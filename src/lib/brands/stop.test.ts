@@ -38,7 +38,7 @@ vi.mock("@/lib/auth/adminAuth", () => ({
   }),
 }));
 
-const { checkStart, checkStop, followPages, SETTLE_MS, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("./stop");
+const { checkStart, checkStop, followPages, mainBrandWords, SETTLE_MS, startBrand, stopBrand, STOP_REFUSAL_WORDS, whoIsIn } = await import("./stop");
 const { beginBrandDeletion, updateTenantConfig } = await import("@/lib/tenant");
 
 const BY = { actor: "script:sam" };
@@ -136,9 +136,20 @@ describe("Stop", () => {
       vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", unset);
       await expect(stop()).resolves.toEqual({ ok: false, why: "main_brand_unknown" });
     }
+    // One letter out, and the real main brand would look like any other.
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_mian");
+    for (const id of ["ten_main", "ten_tidewell"]) await expect(stop(id)).resolves.toEqual({ ok: false, why: "main_brand_missing" });
     expect(JSON.stringify([db.dump("tenants"), db.dump("organisation_changes")])).toBe(before);
     expect(auth.ended).toEqual([]);
     expect(waits).toEqual([]);
+  });
+
+  it("says who it reaches: the ones it signs out, and the rest of its team, who have a brand of their own", async () => {
+    for (const uid of ["u_sam", "u_main", "u_harbour"]) db.seed("tenant_users", `ten_tidewell_${uid}`, { userId: uid, tenantId: "ten_tidewell", role: "admin", joinedAt: "2026-06-01T09:00:00.000Z" });
+    await expect(whoIsIn({ id: "ten_tidewell", region: "us" })).resolves.toEqual({ own: 2, visiting: 2 });
+    await stop();
+    expect(auth.ended).toEqual(["u_sam", "u_ana"]);
+    await expect(whoIsIn({ id: "ten_harbour", region: "us" })).resolves.toEqual({ own: 1, visiting: 0 });
   });
 
   it("a look first writes nothing", async () => {
@@ -203,6 +214,7 @@ describe("the pages at a brand's own address", () => {
     w = new World();
     store.db = w.db;
     db = w.db;
+    seedBrand(db, "ten_main");
     auth.users = [{ uid: "u_nina", customClaims: { tenant_id: "ten_fernhill" } }];
     await w.live(FERN, "spring", "Spring");
     await w.live(LUMEN, "ride", "Rides");
@@ -258,6 +270,15 @@ describe("the pages at a brand's own address", () => {
 });
 
 describe("the words", () => {
+  it("name the main brand, so whoever runs this sees it is the one they mean", async () => {
+    seedBrand(db, "ten_main", { tenantName: "Mainstay Tools" });
+    await expect(mainBrandWords()).resolves.toBe('This copy\'s main brand is ten_main "Mainstay Tools".');
+    for (const none of ["", "ten_mian"]) {
+      vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", none);
+      await expect(mainBrandWords()).resolves.toBe("");
+    }
+  });
+
   it("keep the house rules", () => {
     for (const words of Object.values(STOP_REFUSAL_WORDS)) {
       expect(dashesIn(words)).toEqual([]);

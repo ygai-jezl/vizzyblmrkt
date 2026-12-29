@@ -43,10 +43,11 @@ async function main() {
   const { scriptActor } = await import("@/lib/tenant");
   const { deleteBrand, DeletionStoppedError, lookAtBrand, STORE_SETTINGS } = await import("@/lib/brands/delete");
   const { DELETE_PLAN, kindsIn } = await import("@/lib/brands/deletePlan");
+  const { mainBrandWords } = await import("@/lib/brands/stop");
   // The emulators keep files in .local, and must never reach a real copy's.
   if (local) for (const name of STORE_SETTINGS) delete process.env[name];
 
-  printHeader(TOOL, where, [`mode=${apply ? "APPLY" : "dry run"}`]);
+  printHeader(TOOL, where, [`mode=${apply ? "APPLY" : "dry run"}`, await mainBrandWords()].filter(Boolean));
   const by = args.get("by") ?? "";
   if (apply) {
     try {

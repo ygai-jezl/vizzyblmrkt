@@ -408,6 +408,9 @@ describe("what stands in the way", () => {
     expect(await lookAtBrand("ten_nobody", opts())).toMatchObject({ ok: false });
     vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", " ");
     expect(await refused(TIDEWELL.id)).toContain("ADMIN_BOOTSTRAP_TENANT_ID isn't set");
+    // Mistyped, nothing would tell the main brand from the rest.
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_mian");
+    for (const id of [MAIN.id, TIDEWELL.id]) expect(await refused(id)).toContain("ADMIN_BOOTSTRAP_TENANT_ID names a brand that isn't on this copy");
   });
 
   it("is a brand that is open, or stopped less than a day ago", async () => {

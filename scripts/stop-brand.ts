@@ -1,8 +1,9 @@
 /**
  * stop-brand.ts: stop one brand, or start it again (Work task 81, src/lib/brands/stop.ts).
  *
- * Stopped, nobody can open the brand: its people are signed out and told it is stopped, its pages
- * and forms are closed, its app's keys are refused, and nothing is sent, posted or written for it.
+ * Stopped, nobody can open the brand, and whoever tries is told it is stopped: people whose own brand
+ * it is are signed out, and the rest of its team stay signed in to theirs. Its pages and forms are
+ * closed, its app's keys are refused, and nothing is sent, posted or written for it.
  * Its work is kept. What it owes people goes on: unsubscribe links, bounces and erase requests.
  * Start again opens it, and its people sign in as before. Nothing goes out late: whatever came due
  * meanwhile is marked not sent, and its journeys come back paused for someone in it to turn on.
@@ -43,11 +44,10 @@ async function main() {
   const where = settleEnvironment(TOOL, args.has("local"));
   // Imported after the environment is settled, so the library reads it.
   const { getTenantById, hasLivePages, isStoppedBrand, livePageStoreOf, scriptActor } = await import("@/lib/tenant");
-  const { checkStart, checkStop, followPages, startBrand, stopBrand, STOP_REFUSAL_WORDS } = await import("@/lib/brands/stop");
+  const { checkStart, checkStop, followPages, mainBrandWords, startBrand, stopBrand, STOP_REFUSAL_WORDS, whoIsIn } = await import("@/lib/brands/stop");
   const { heldBackWords } = await import("@/lib/brands/startAgain");
-  const { accountsOfBrand } = await import("@/lib/auth/brandAccounts");
 
-  printHeader(TOOL, where, [`mode=${apply ? "APPLY" : "dry run"}${start ? ", start again" : ""}`]);
+  printHeader(TOOL, where, [`mode=${apply ? "APPLY" : "dry run"}${start ? ", start again" : ""}`, await mainBrandWords()].filter(Boolean));
   let actor = "";
   if (apply) {
     try {
@@ -95,9 +95,14 @@ async function main() {
 
   const check = await checkStop(tenantId);
   if (!check.ok) refuse(TOOL, STOP_REFUSAL_WORDS[check.why]);
+  /** Said before and after: they are signed out of nothing, so nobody should wonder at the number. */
+  const visitors = (n: number) => {
+    if (n) say(`${count(n, "more person works", "more people work")} in it from a brand of their own. They stay signed in there, and this one tells them it is stopped.`);
+  };
   if (!apply) {
-    const people = (await accountsOfBrand(tenantId)).length;
-    say(`Stopping it signs out ${count(people, "person", "people")} whose own brand it is, closes its pages, forms and app keys, and stops its emails, posts, journeys and AI. Its work is kept.`);
+    const { own, visiting } = await whoIsIn(brand);
+    say(`Stopping it signs out ${count(own, "person", "people")} whose own brand it is, closes its pages, forms and app keys, and stops its emails, posts, journeys and AI. Its work is kept.`);
+    visitors(visiting);
     if (brand.allowedOrigins.length) say(`Its pages and forms on ${brand.allowedOrigins.join(", ")} close too.`);
     if (await hasLivePages({ tenantId, region: brand.region })) say(pagesNow("close"));
     say("When it is started again, nothing goes out late: whatever came due meanwhile is marked not sent, and its journeys come back paused.");
@@ -107,7 +112,10 @@ async function main() {
   if (!done.ok) refuse(TOOL, STOP_REFUSAL_WORDS[done.why]);
   say(done.changed ? "Stopped. A job that is running can go on for about 2 minutes." : "It was stopped already.");
   if (done.pages === "done") say("The pages at its own address are closed. One that is open can show for a minute.");
-  if (done.left === 0) say(`${count(done.signedOut, "person", "people")} signed out.`);
+  if (done.left === 0) {
+    say(`${count(done.signedOut, "person", "people")} signed out.`);
+    visitors((await whoIsIn(brand)).visiting);
+  }
   const undone: string[] = [];
   if (done.pages === "later") undone.push(pagesLater("can still be seen", "closes them"));
   if (done.left !== 0) {

@@ -481,6 +481,12 @@ export const LifecycleJourneySchema = z.object({
     .nullable()
     .optional(),
   /**
+   * A launch's waitlist journey that was paused with its launch, or with its brand (stopped and
+   * started again): turning the launch's welcome emails on turns it on too (src/lib/journey/service.ts).
+   * Any other change of status clears it, so one somebody paused on its own page stays paused.
+   */
+  pausedWithLaunch: z.boolean().nullable().optional(),
+  /**
    * Journeys that start when a date passes (LIFECYCLE_DATE_START): today's check of the
    * product's people. `day` is the UTC day it's for; resumable across ticks (the cursor is the
    * `lastSeenAt` reached). `enrolled` counts that day's entries.

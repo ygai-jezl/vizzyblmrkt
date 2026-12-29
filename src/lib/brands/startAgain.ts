@@ -270,7 +270,7 @@ async function holdBackJourneys({ ctx, nowMs, apply, held }: Run): Promise<void>
     if (apply) {
       // Before it is paused: a run that fails in between finds it still running, and does both.
       if (journey.goLiveSweep) await repos.lifecycleJourneys.update(journey.id, { goLiveSweep: null });
-      await setLifecycleJourneyStatus(ctx, journey.id, "paused", { nowMs });
+      await setLifecycleJourneyStatus(ctx, journey.id, "paused", { nowMs, withLaunch: true });
     }
     // A launch that moved engines while people were still finishing on the first has both, as one
     // journey on its page. It counts once the original is paused too, which is why that goes last.

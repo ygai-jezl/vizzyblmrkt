@@ -8,14 +8,15 @@ import {
   processEmailJobs,
   validateJourneyGraph,
 } from "@/lib/email/delivery";
-import { endLongOverdueSteps, releaseHeldJourneySteps, type ReleaseSummary } from "./hold";
+import { countHeldJourneySteps, endLongOverdueSteps, releaseHeldJourneySteps, type ReleaseSummary } from "./hold";
 import { legacyEditorMode } from "./flags";
 import { setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { pairDraft } from "@/lib/aiDrafts/keep";
 import { launchGraphParts } from "@/lib/aiDrafts/places/launch";
 import { launchDraftId } from "@/lib/types/aiDraft";
-import type { WaitlistReleaseSummary } from "@/lib/lifecycle/waitlist/enrol";
+import { countHeldWaitlistEnrolments, type WaitlistReleaseSummary } from "@/lib/lifecycle/waitlist/enrol";
+import type { LifecycleJourney } from "@/lib/types/lifecycle";
 
 /**
  * Journey persistence service — the single source of truth for saving and
@@ -156,16 +157,32 @@ export async function setJourneyState(
 /**
  * A launch on the original engine can have a journey on the lifecycle engine too: its rehearsal, or
  * the people finishing there since it was switched back. Archiving the launch, and starting a stopped
- * brand again, pause both, so turning its emails on turns on both, this one first: if it fails, the
- * launch still says its emails are off. One whose rehearsal has ended stays off. Says who waited
- * there, unless it is a rehearsal, whose emails nobody gets.
+ * brand again, pause both, so turning its emails on turns on both. This is that other one, when they
+ * were paused together. One whose rehearsal has ended stays off, and so does one somebody paused on
+ * its own page.
+ */
+async function pausedOnOtherEngine(ctx: TenantContext, campaign: Pick<Campaign, "id" | "waitlistEngine">, db?: FirestoreLike): Promise<LifecycleJourney | null> {
+  const other = await forTenant(ctx, db).lifecycleJourneys.getById(waitlistJourneyId(campaign.id));
+  if (other?.status !== "paused" || !other.pausedWithLaunch || !other.publishedVersion) return null;
+  return campaign.waitlistEngine === "rehearsal" || other.deliveryMode === "live" ? other : null;
+}
+
+/**
+ * Turn that one on, before the launch's own: if it fails, the launch still says its emails are off.
+ * Says who waited there, unless it is a rehearsal, whose emails nobody gets.
  */
 async function turnOnOtherEngine(ctx: TenantContext, campaign: Campaign, db?: FirestoreLike): Promise<WaitlistReleaseSummary | undefined> {
-  const other = await forTenant(ctx, db).lifecycleJourneys.getById(waitlistJourneyId(campaign.id));
-  const rehearsal = campaign.waitlistEngine === "rehearsal";
-  if (other?.status !== "paused" || !other.publishedVersion || !(rehearsal || other.deliveryMode === "live")) return undefined;
-  const on = await setLifecycleJourneyStatus(ctx, other.id, "active", { db });
-  return on.ok && !rehearsal ? on.value.released : undefined;
+  const other = await pausedOnOtherEngine(ctx, campaign, db);
+  const on = other ? await setLifecycleJourneyStatus(ctx, other.id, "active", { db }) : null;
+  return on?.ok && campaign.waitlistEngine !== "rehearsal" ? on.value.released : undefined;
+}
+
+/** How many people wait part way through a launch's paused welcome emails, on either engine: who turning them back on lets go. */
+export async function countWaitingForLaunch(ctx: TenantContext, campaign: Pick<Campaign, "id" | "waitlistEngine">, db?: FirestoreLike): Promise<number> {
+  const newer =
+    campaign.waitlistEngine === "lifecycle" ? waitlistJourneyId(campaign.id) : campaign.waitlistEngine === "rehearsal" ? null : (await pausedOnOtherEngine(ctx, campaign, db))?.id;
+  const [there, here] = await Promise.all([newer ? countHeldWaitlistEnrolments(ctx, newer, db) : 0, countHeldJourneySteps(ctx, campaign.id, db)]);
+  return there + here;
 }
 
 /**
@@ -190,7 +207,7 @@ async function setMovedLaunchState(
   const now = new Date().toISOString();
 
   if (action === "pause") {
-    if (moved && moved.status === "active") await setLifecycleJourneyStatus(ctx, moved.id, "paused", { db });
+    if (moved && moved.status === "active") await setLifecycleJourneyStatus(ctx, moved.id, "paused", { db, withLaunch: true });
     if (original?.status === "active") await repo.journeys.update(original.id, { status: "paused", updatedAt: now });
     return { ok: true, status: "paused" };
   }

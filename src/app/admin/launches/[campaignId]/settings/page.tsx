@@ -13,10 +13,9 @@ import { DeleteLaunchSection } from "@/components/admin/DeleteLaunchSection";
 import { EngineSection } from "@/components/admin/EngineSection";
 import { isWaitlistEngineUiEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { loadWelcomeJourney } from "@/lib/journey/launchJourneyLoad";
-import { countHeldWaitlistEnrolments } from "@/lib/lifecycle/waitlist/enrol";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isHoldOnPauseEnabled } from "@/lib/journey/flags";
-import { countHeldJourneySteps } from "@/lib/journey/hold";
+import { countWaitingForLaunch } from "@/lib/journey/service";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ownWords } from "@/lib/ideas/audience";
 import { ideaWord } from "@/lib/nav/terms";
@@ -43,16 +42,11 @@ export default async function LaunchSettingsPage({
     ownWords(ctx),
   ]);
   const journeyPaused = welcome?.view.status === "paused";
-  // Engine move: how many people are waiting part-way through the paused journey —
-  // on the lifecycle engine (which always holds), plus any still finishing on the original.
+  // How many people are waiting part-way through the paused journey, on both engines (engine move).
   // Counted whatever WAITLIST_JOURNEY_HOLD_ON_PAUSE says: a brand that was stopped and started
   // again has everyone held (src/lib/brands/startAgain.ts). Null when it couldn't be counted.
   const moved = welcome?.view.engine === "lifecycle";
-  const waiting = !journeyPaused
-    ? null
-    : await Promise.all([moved && welcome?.view.journeyId ? countHeldWaitlistEnrolments(ctx, welcome.view.journeyId) : 0, countHeldJourneySteps(ctx, campaignId)])
-        .then(([a, b]) => a + b)
-        .catch(() => null);
+  const waiting = journeyPaused ? await countWaitingForLaunch(ctx, campaign).catch(() => null) : null;
   // Pausing ends people's sequences only on the original engine with that switch off, and then nobody waits.
   const holdOnPause = moved || isHoldOnPauseEnabled() || waiting !== 0 || welcome?.legacy?.keepsPlaces === true;
 

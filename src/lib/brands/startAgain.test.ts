@@ -178,6 +178,7 @@ describe("what came due while a brand was stopped", () => {
     expect(jobNow(`journey:${id}:email1:su_fay`)).toMatchObject({ status: "held", heldAt: LATER, scheduledAt: LATER });
     // Turned on again, it looks for the new users who came meanwhile.
     expect(db.raw("lifecycle_journeys", "lj_on")).toMatchObject({ status: "paused", updatedAt: at(0), goLiveSweep: null });
+    expect(db.raw("lifecycle_journeys", "lj_on")).not.toHaveProperty("pausedWithLaunch");
     expect(db.raw("lifecycle_journeys", "lj_draft")).toMatchObject({ status: "draft", updatedAt: DUE });
     // One that was paused already is as it was.
     expect(db.raw("journeys", "journey_lau_2")).toMatchObject({ status: "paused", updatedAt: DUE });
@@ -191,7 +192,7 @@ describe("what came due while a brand was stopped", () => {
     lifecycle("lj_other", { audience: { kind: "waitlist", campaignId: "lau_9" } });
     await expect(whatIsOverdue(TIDEWELL)).resolves.toMatchObject({ journeys: 2 });
     await expect(holdBackOverdue(TIDEWELL)).resolves.toMatchObject({ journeys: 2 });
-    expect(db.raw("lifecycle_journeys", "lj_moved")).toMatchObject({ status: "paused" });
+    expect(db.raw("lifecycle_journeys", "lj_moved")).toMatchObject({ status: "paused", pausedWithLaunch: true });
   });
 
   it("names the brand's own apps, one it had paused there too, and never a Sandbox or one it disconnected", async () => {

@@ -30,6 +30,7 @@ const { default: SettingsPage } = await import("./page");
 const { ArchiveLaunchSection } = await import("@/components/admin/ArchiveLaunchSection");
 const { startBrand } = await import("@/lib/brands/stop");
 const { setJourneyState } = await import("@/lib/journey/service");
+const { waitlistJourneyId } = await import("@/lib/lifecycle/waitlist/ids");
 
 const NOW = Date.parse("2026-12-28T10:00:00.000Z");
 const day = (d: number) => new Date(NOW + d * 86_400_000).toISOString();
@@ -91,6 +92,18 @@ describe("turning welcome emails back on", () => {
     expect(await says()).toContain("2 people are waiting part-way through. Turning it back on sends each of them their next email, and new signups get the welcome.");
     await turnOn();
     expect(went.to.sort()).toEqual(["ada@example.test", "ben@example.test"]);
+  });
+
+  it("of a launch switched back to the original engine: counts those finishing on the newer one, unless it was paused on its own page", async () => {
+    const id = waitlistJourneyId("camp1");
+    Object.assign(db.raw("tenants", "ten_tidewell")!, { status: "active" });
+    Object.assign(db.raw("campaigns", "camp1")!, { waitlistEngine: "legacy" });
+    Object.assign(db.raw("journeys", "journey_camp1")!, { status: "paused" });
+    db.seed("lifecycle_journeys", id, { tenantId: "ten_tidewell", audience: { kind: "waitlist", campaignId: "camp1" }, connectionId: "", status: "paused", pausedWithLaunch: true, publishedVersion: 1, deliveryMode: "live", createdAt: day(-20), updatedAt: day(-3) });
+    for (const who of ["cat", "dan", "eve"]) db.seed("waitlist_enrolments", `wle_${who}`, { tenantId: "ten_tidewell", journeyId: id, campaignId: "camp1", signupId: who, status: "active", heldReason: "journey_paused", heldAt: day(-2), nextRunAt: null, createdAt: day(-20) });
+    expect(await says()).toContain("3 people are waiting part-way through. Turning it back on sends each of them their next email, and new signups get the welcome.");
+    Object.assign(db.raw("lifecycle_journeys", id)!, { pausedWithLaunch: null });
+    expect(await says()).not.toContain("waiting part-way through.");
   });
 
   it("after that, never says that somebody's emails are over, even when nobody waits yet", async () => {

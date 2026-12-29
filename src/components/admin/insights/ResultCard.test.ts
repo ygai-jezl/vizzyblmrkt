@@ -15,7 +15,8 @@ vi.mock("../nav/ShellProvider", () => ({ useShell: () => h.shell }));
 const { ResultCard } = await import("./ResultCard");
 
 const NUMBER = { kind: "signups" as const };
-const item = (id: string, came: number | null, over: Partial<WeekItem> = {}): WeekItem => ({ kind: "linkedin", id, title: id, at: "2026-11-12T09:01:00.000Z", code: "yg-7k2m9qab", came, ...over });
+/** A post with a tagged link in it, unless it is something that never has one. */
+const item = (id: string, came: number | null, over: Partial<WeekItem> = {}): WeekItem => ({ kind: "linkedin", id, title: id, at: "2026-11-12T09:01:00.000Z", ...(over.kind === "article" || over.kind === "journey" ? {} : { code: "yg-7k2m9qab" }), came, ...over });
 const WEEK: ResultWeekDoc = {
   id: "rw_1", tenantId: "ten_kiln", week: "2026-W46", from: "2026-11-09", to: "2026-11-15", timeZone: "Europe/London",
   number: NUMBER, name: "Waitlist sign-ups", source: "YouGrow", state: "kept", waits: 0, retryAt: null, value: 19, missing: null,
@@ -46,7 +47,8 @@ const html = (over: Partial<ResultView> = {}, week: Partial<ResultWeekDoc> = {},
 /** The card as somebody reads it: each piece of text on a line of its own. */
 const lines = (markup: string) => markup.replace(/<[^>]+>/g, "\n").replaceAll("&#x27;", "'").replaceAll("&quot;", '"').split("\n").map((l) => l.trim()).filter(Boolean);
 const read = (...args: Parameters<typeof html>) => lines(html(...args));
-const bars = (markup: string) => [...markup.matchAll(/<span title="([^"]+)"[^>]*>(?:<span[^>]*style="height:([\d.]+)%")?/g)].map((m) => [m[1], m[2] ? Number(m[2]) : null]);
+/** Each week's words, and how tall its bar is: a line for a week of 0, null for no bar. */
+const bars = (markup: string) => [...markup.matchAll(/<span title="([^"]+)"[^>]*>(?:<span class="([^"]*)"(?: style="height:([\d.]+)%")?)?/g)].map((m) => [m[1], m[3] ? Number(m[3]) : m[2]?.split(" ").includes("h-px") ? "a line" : null]);
 
 beforeEach(() => {
   h.shell = { ask: vi.fn() };
@@ -64,7 +66,7 @@ describe("a week", () => {
       "What went out", "Waitlist sign-ups",
       "Newsletter: Mugs for winter", "Tuesday 10 November, to 212 people",
       "LinkedIn post: A team day in clay", "Thursday 12 November", "6",
-      "LinkedIn post: Glaze week", "Friday 13 November", "None yet",
+      "LinkedIn post: Glaze week", "Friday 13 November", "None traced",
       "Article: What to wear to your first class", "Live since 3 November", "1",
       "We can't trace the rest", "They came another way or later, or we couldn't see how", "12",
       "Came from it: 7", `${W.howSignups} ${W.cantTell}`,
@@ -72,11 +74,11 @@ describe("a week", () => {
     ]);
   });
 
-  it("draws a bar a week, tall by its number, with the figure on each and none for a week with no number", () => {
+  it("draws a bar a week, tall by its number, with a line for a week of 0, the figure on each and none for a week with no number", () => {
     const weeks = [{ ...VIEW.weeks[0]!, value: null }, { ...VIEW.weeks[1]!, value: 0 }, { ...VIEW.weeks[1]!, week: "2026-W45b", value: 1 }, { ...VIEW.weeks[2]!, value: 100 }];
     expect(bars(html({ weeks }))).toEqual([
       ["Week of 26 October: No number for this week", null],
-      ["Week of 2 November: 0", null],
+      ["Week of 2 November: 0", "a line"],
       // A small one is still seen.
       ["Week of 2 November: 1", 3],
       ["Week of 9 November: 100", 100],
@@ -98,7 +100,7 @@ describe("a week", () => {
       { pick: { ...VIEW.pick, name: "Payments taken", source: "Stripe" }, change: -120, currency: "GBP", weeks: VIEW.weeks.map((w) => ({ ...w, currency: "GBP" })) },
       { number: { kind: "payments", connectionId: "dcn_stripe" }, currency: "GBP", source: "Stripe", value: 700, traced: null, toolZone: "UTC", items: [item("A team day in clay", null)] },
     );
-    expect(said).toEqual(expect.arrayContaining(["£700", "Payments taken", "£120 less than the week before", "Stripe's days start at midnight UTC", "£3", W.noTrace("Stripe")]));
+    expect(said).toEqual(expect.arrayContaining(["£700", "Payments taken", "£120 less than the week before", "Stripe starts its days at midnight UTC", "£3", W.noTrace("Stripe")]));
     // Nothing is counted beside what went out, so nothing says whose counts they are, or that there is a rest.
     expect(said.slice(said.indexOf(W.wentOut), said.indexOf(W.wentOut) + 4)).toEqual(["What went out", "LinkedIn post: A team day in clay", "Thursday 12 November", W.noTrace("Stripe")]);
     expect(said.join(" ")).not.toMatch(/trace the rest|trace these|Came from it/);
@@ -137,46 +139,63 @@ describe("a week", () => {
 
   it("speaks of no tagged link on a copy that doesn't tag them", () => {
     const untagged = [item("A team day in clay", null, { code: undefined }), item("What to wear", 6, { kind: "article", at: "2026-11-10T09:00:00.000Z" })];
-    expect(read({}, { items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November. It had no tagged link in it", `${W.howSignups} ${W.cantTell}`]));
+    expect(read({}, { traced: 6, items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November. It had no tagged link in it", `${W.howSignups} ${W.cantTell}`]));
     vi.stubEnv("LINK_TAGS_ENABLED", "false");
-    expect(read({}, { items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November", `People who signed up from your article. ${W.cantTell}`]));
-    expect(read({}, { items: untagged }).join(" ")).not.toMatch(/tagged|your link/);
+    expect(read({}, { traced: 6, items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November", `People who signed up from your article. ${W.cantTell}`]));
+    expect(read({}, { traced: 6, items: untagged }).join(" ")).not.toMatch(/tagged|your link/);
+    // A week counted while they were tagged is still explained by them.
+    expect(read().join(" ")).toContain(W.howSignups);
   });
 
   it("says that a blank beside something means we can't tell, and only where there is one", () => {
     expect(read().join(" ")).toContain(W.cantTell);
-    expect(read({}, { items: [item("A team day in clay", 6), item("Glaze week", 0)] }).join(" ")).not.toContain(W.cantTell);
+    expect(read({}, { traced: 6, items: [item("A team day in clay", 6), item("Glaze week", 0)] }).join(" ")).not.toContain(W.cantTell);
     // Payments say why of all of them at once.
-    expect(read({}, { traced: null, items: [item("A team day in clay", null)] }).join(" ")).not.toContain(W.cantTell);
+    expect(read({}, { number: { kind: "payments", connectionId: "dcn_stripe" }, source: "Stripe", traced: null, items: [item("A team day in clay", null)] }).join(" ")).not.toContain(W.cantTell);
   });
 });
 
 describe("too few to judge", () => {
   it("says so under five, and not from five", () => {
     expect(read({}, { traced: 4 })).toContain(`${W.howSignups} ${W.tooFew} ${W.cantTell}`);
-    expect(read({}, { traced: 0 })).toContain(`${W.howSignups} ${W.tooFew} ${W.cantTell}`);
     expect(read({}, { traced: 5 }).join(" ")).not.toContain(W.tooFew);
   });
 
-  it("says all of it can't be traced when none is, and nothing about a rest there isn't", () => {
-    const none = read({}, { traced: 0, items: [item("Glaze week", 0)] });
-    expect(none.slice(none.indexOf("None yet"), none.indexOf("None yet") + 4)).toEqual(["None yet", "We can't trace these", "They came another way or later, or we couldn't see how", "19"]);
-    expect(read({}, { value: 7 }).join(" ")).not.toMatch(/can't trace/);
-  });
-
-  it("gives no total, no rest and no judgement when nobody any of it brought would have been seen", () => {
+  it("says that nobody was seen to come, with no total and no rest, and never that nothing brought anybody", () => {
     const untagged = [item("A team day in clay", null, { code: undefined }), item("Mugs for winter", null, { kind: "newsletter", code: undefined, sent: 212 })];
     for (const number of [NUMBER, { kind: "event" as const, connectionId: "pcn_club", event: "workshop.booked" }]) {
-      const said = read({}, { number, traced: null, items: untagged });
-      expect(said.slice(said.indexOf("Newsletter: Mugs for winter"))).toEqual(["Newsletter: Mugs for winter", "Thursday 12 November, to 212 people", W.noneSeen, "Ask Vizzy what to do next", "Change the number"]);
-      expect(said[said.indexOf(W.wentOut) + 1]).toBe("LinkedIn post: A team day in clay");
-      expect(said.join(" ")).not.toMatch(/Came from it|can't trace|came another way|too few|None yet/);
+      // Beside a post that somebody could have been traced to, it is said there too.
+      const seen = read({}, { number, traced: 0, items: [item("Glaze week", 0)] });
+      expect(seen.slice(seen.indexOf("LinkedIn post: Glaze week"))).toEqual(["LinkedIn post: Glaze week", "Thursday 12 November", "None traced", `${W.noneSeen} ${W.tooFew}`, "Ask Vizzy what to do next", "Change the number"]);
+      expect(seen[seen.indexOf(W.wentOut) + 1]).toBe("Waitlist sign-ups");
+      const unseen = read({}, { number, traced: 0, items: untagged });
+      expect(unseen.slice(unseen.indexOf("Newsletter: Mugs for winter"))).toEqual(["Newsletter: Mugs for winter", "Thursday 12 November, to 212 people", `${W.noneSeen} ${W.tooFew}`, "Ask Vizzy what to do next", "Change the number"]);
+      // With no figure beside anything, nothing says whose figures they are.
+      expect(unseen[unseen.indexOf(W.wentOut) + 1]).toBe("LinkedIn post: A team day in clay");
+      for (const said of [seen, unseen]) expect(said.join(" ")).not.toMatch(/Came from it|can't trace the rest|came another way|Where there's no number/);
     }
   });
 
-  it("judges nothing in a week nothing went out", () => {
-    const said = read({}, { traced: null, items: [] });
+  it("says nothing about a rest there isn't", () => {
+    expect(read({}, { value: 7 }).join(" ")).not.toMatch(/can't trace/);
+  });
+
+  it("says of a week of 0 that none came from any of it, whatever could be seen", () => {
+    const said = read({ change: null }, { value: 0, traced: 0, items: [item("Glaze week", 0), item("Mugs for winter", 0, { kind: "newsletter", code: undefined, sent: 212 })] });
+    expect(said.slice(said.indexOf(W.wentOut))).toEqual([
+      W.wentOut, "Waitlist sign-ups",
+      "LinkedIn post: Glaze week", "Thursday 12 November", "None traced",
+      "Newsletter: Mugs for winter", "Thursday 12 November, to 212 people", "None traced",
+      "Came from it: 0", `${W.howSignups} ${W.tooFew}`,
+      "Ask Vizzy what to do next", "Change the number",
+    ]);
+  });
+
+  it("judges nothing in a week we saw nothing go out", () => {
+    const said = read({}, { traced: 0, items: [] });
     expect(said.slice(said.indexOf(W.wentOut))).toEqual([W.wentOut, W.nothingOut, "Ask Vizzy what to do next", "Change the number"]);
+    // They may have put something up by hand.
+    expect(W.nothingOut).toBe("We didn't see anything go out that week.");
   });
 });
 
@@ -207,7 +226,7 @@ describe("a week with no number", () => {
     expect(said.slice(0, 3)).toEqual(["What we did, what moved", "9 to 15 November", "Waitlist sign-ups"]);
     expect(said).toContain("LinkedIn post: A team day in clay");
     // Its own bar aside: that week has none, and the others are still there.
-    expect(said.join(" ")).not.toMatch(/Came from it|can't trace|doesn't say which link|None yet/);
+    expect(said.join(" ")).not.toMatch(/Came from it|can't trace|doesn't say which link|None traced|didn't see anyone come|too few|Where there's no number|People who/);
   });
 
   it("is also said of the newest week, over the one that is in", () => {

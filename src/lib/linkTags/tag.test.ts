@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyToHtml, escapeHtml, htmlToText } from "@/lib/email/emailRender";
 import { isLinkCode, isShownAddressTagged } from "./code";
-import { campaignSlug, codeOf, linkCode, linksIn, makeLinkTagger, ownPages, type OwnPages } from "./tag";
+import { campaignSlug, codeOf, linkCode, makeLinkTagger, ownPages, type OwnPages } from "./tag";
 
 /** Harbour Kiln, a pottery studio. Its site is harbourkiln.example; YouGrow's own address is launch.example. */
 const SEND = { kind: "post", channel: "linkedin", id: "post:ws_1:plan_1:node_1", title: "A team day in clay" } as const;
@@ -443,14 +443,6 @@ describe("a post's words", () => {
     const words = "Clay day 🎨\r\n\r\n  Café “spin” – 50% off & more…  \u00a0\t<3 #clay @harbourkiln\n1. one\n2. two";
     expect(text(words)).toBe(words);
     expect(text(`${words} ${A} ${words}`)).toBe(`${words} ${T} ${words}`);
-  });
-});
-
-describe("the addresses in a post's words", () => {
-  it("are all of them, with those no tag goes on, and without what the sentence adds", () => {
-    const words = "Book (https://kiln.example/join?seats=2#form), read https://other.example/caf\u00e9 or open kilnclub://book. Write to nia@example.com, or see kiln.example/prices";
-    expect(linksIn(words)).toEqual(["https://kiln.example/join?seats=2#form", "https://other.example/caf", "kilnclub://book"]);
-    expect(linksIn("See the link in our profile.")).toEqual([]);
   });
 });
 

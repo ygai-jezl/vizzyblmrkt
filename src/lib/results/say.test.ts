@@ -69,20 +69,31 @@ describe("a week in words", () => {
     // For an app's own event no post is ever counted, tagged or not.
     expect(itemNotes({ ...post, code: undefined }, { ...WEEK, number: { kind: "event", connectionId: "pcn_club", event: "workshop.booked" } })).toEqual(["Thursday 12 November"]);
     expect(countNotes(WEEK)).toEqual([]);
-    expect(countNotes({ ...WEEK, source: "Stripe", countedFrom: "2026-11-11", toolZone: "UTC" })).toEqual(["Counted from Wednesday 11 November", "Stripe's days start at midnight UTC"]);
+    expect(countNotes({ ...WEEK, source: "Stripe", countedFrom: "2026-11-11", toolZone: "UTC" })).toEqual(["Counted from Wednesday 11 November", "Stripe starts its days at midnight UTC"]);
+    // Whose account it is comes after the tool, so its name is never made a possessive.
+    expect(countNotes({ ...WEEK, source: "Stripe for Harbour Kiln Studios", toolZone: "UTC" })).toEqual(["Stripe for Harbour Kiln Studios starts its days at midnight UTC"]);
   });
 
-  it("leaves what can't be traced as the rest of the number, and says nothing when nothing could be", () => {
+  it("leaves what wasn't traced as the rest of the number, and gives no rest of one that can't be", () => {
     expect([untraced(WEEK), untraced({ value: 7, traced: 7 }), untraced({ value: 700, traced: null }), untraced({ value: null, traced: null })]).toEqual([12, 0, null, null]);
   });
 
-  it("says how each count was seen, and that it can't tell when nobody any of it brought would have been", () => {
-    const how = (number: ResultWeekDoc["number"], traced: number | null) => howTraced({ number, traced, source: "Stripe" });
+  it("says how each count was seen, and with nobody seen only that", () => {
+    const how = (number: ResultWeekDoc["number"], traced: number | null, items: WeekItem[] = [], value = 19) => howTraced({ number, value, traced, source: "Stripe", items });
     const [signups, event, payments]: ResultWeekDoc["number"][] = [{ kind: "signups" }, { kind: "event", connectionId: "pcn_club", event: "workshop.booked" }, { kind: "payments", connectionId: "dcn_stripe" }];
-    expect([how(signups!, 0), how(event!, 3), how(payments!, null)]).toEqual([W.howSignups, W.howEvent, W.noTrace("Stripe")]);
-    expect([how(signups!, null), how(event!, null)]).toEqual([W.noneSeen, W.noneSeen]);
+    expect([how(signups!, 3), how(event!, 3), how(payments!, null)]).toEqual([W.howSignups, W.howEvent, W.noTrace("Stripe")]);
+    expect([how(signups!, 0), how(event!, 0)]).toEqual([W.noneSeen, W.noneSeen]);
+    // In a week with none at all there is nobody to have come from anywhere.
+    expect([how(signups!, 0, [], 0), how(event!, 0, [], 0)]).toEqual([W.howSignups, W.howEvent]);
+  });
+
+  it("speaks of links on a copy that tags none only for a week that was counted by them", () => {
     vi.stubEnv("LINK_TAGS_ENABLED", "false");
-    expect([how(signups!, 0), how(signups!, null)]).toEqual([W.howArticles, W.noneSeen]);
+    const how = (items: WeekItem[]) => howTraced({ number: { kind: "signups" }, value: 19, traced: 3, source: "YouGrow", items });
+    const article = item({ kind: "article", came: 3 });
+    expect([how([article]), how([article, item({ kind: "linkedin", came: null })]), how([article, item({ kind: "journey", came: null })])]).toEqual([W.howArticles, W.howArticles, W.howArticles]);
+    // Counted while links were tagged: a post's by its code, and a journey's by the one in its email.
+    expect([how([item({ kind: "linkedin", came: 3, code: "yg-7k2m9qab" })]), how([item({ kind: "journey", came: 3 })])]).toEqual([W.howSignups, W.howSignups]);
   });
 
   it("names the tool, and since when, for every reason a week has no number", () => {

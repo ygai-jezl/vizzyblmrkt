@@ -48,11 +48,12 @@ export const RESULT_WORDS = {
   /** For an action in the catalog that has never arrived. */
   neverSent: (product: string) => `${product} hasn't sent this yet, so there's nothing to count.`,
   wentOut: "What went out",
-  nothingOut: "Nothing went out that week.",
-  noneYet: "None yet",
+  /** What somebody put up by hand can't be seen from here. */
+  nothingOut: "We didn't see anything go out that week.",
+  /** Never that it brought nobody: somebody it brought can come without being seen. */
+  noneTraced: "None traced",
   noLink: "It had no tagged link in it",
   rest: "We can't trace the rest",
-  restAll: "We can't trace these",
   /** What is left may have come from a link with no tag, or through the brand's own form, which says nothing of how. */
   restWhy: "They came another way or later, or we couldn't see how",
   /** An app's action: the number holds each time, and a person is only counted once beside what brought them. */
@@ -65,8 +66,8 @@ export const RESULT_WORDS = {
   howArticles: "People who signed up from your article.",
   howEvent: "People who clicked a link in an email from one of your journeys, and did it within a day.",
   noTrace: (tool: string) => `${tool} doesn't say which link a payment came from, so we can't tell what brought it.`,
-  /** Nobody any of it brought would have been seen, so there is no total either: a 0 would say it brought no one. */
-  noneSeen: "Nothing that went out that week can be traced, so we can't tell what brought them.",
+  /** In place of a total and a rest: a 0 would read as if it had brought nobody. */
+  noneSeen: "We didn't see anyone come from what went out, so we can't tell what brought them.",
   tooFew: "That's too few to judge by. Keep going before you drop anything.",
   /** Of what went out with no count beside it: an app can't see a post, and a newsletter's readers have joined. */
   cantTell: "Where there's no number, we can't tell.",
@@ -76,7 +77,7 @@ export const RESULT_WORDS = {
   askVizzy: "What should we do this week?",
   // Home and the quarter's goal.
   homePick: "Pick one number",
-  homePickHint: "See it here every week, with what you did to move it",
+  homePickHint: "See it here every week",
   homeUnread: "We couldn't read this just now",
   goalKnow: "How we'll know",
   goalPick: "Pick your one number",

@@ -15,8 +15,8 @@ const IN_VIEW = 8;
 
 /**
  * The weeks so far, one bar each. One series, so the number's name above says what it is; a hover on
- * each week and a table say the figures; a week with no number has no bar, and is never a zero. Nor has
- * one in other money, whose height would say something that isn't so.
+ * each week and a table say the figures; a week with no number has no bar, and one of 0 has a line. Nor
+ * has one in other money, whose height would say something that isn't so.
  */
 function Weeks({ view }: { view: ResultView }) {
   const { weeks, pick, currency } = view;
@@ -31,7 +31,7 @@ function Weeks({ view }: { view: ResultView }) {
       <div role="img" aria-label={`${pick.name}, ${dayInWords(weeks[0]!.from)} to ${dayInWords(weeks.at(-1)!.from)}`} className="flex h-20 items-end gap-0.5 border-b border-neutral-200 dark:border-neutral-800">
         {weeks.map((w) => (
           <span key={w.week} title={inFull(w)} className="flex h-full flex-1 items-end">
-            {tall(w) ? <span className="block w-full rounded-t bg-blue-600 dark:bg-blue-500" style={{ height: `${Math.max(3, (tall(w) / max) * 100)}%` }} /> : null}
+            {tall(w) ? <span className="block w-full rounded-t bg-blue-600 dark:bg-blue-500" style={{ height: `${Math.max(3, (tall(w) / max) * 100)}%` }} /> : w.value === 0 ? <span className="block h-px w-full bg-blue-600 dark:bg-blue-500" /> : null}
           </span>
         ))}
       </div>
@@ -69,7 +69,7 @@ function Line({ title, notes, count }: { title: string; notes: string; count: nu
         <span className="block font-medium">{title}</span>
         {notes ? <span className={`block ${SMALL}`}>{notes}</span> : null}
       </span>
-      {count === null ? null : <span className={`shrink-0 tabular-nums ${count ? "font-medium" : "text-neutral-500"}`}>{count ? valueInWords(count) : W.noneYet}</span>}
+      {count === null ? null : <span className={`shrink-0 tabular-nums ${count ? "font-medium" : "text-neutral-500"}`}>{count ? valueInWords(count) : W.noneTraced}</span>}
     </li>
   );
 }
@@ -81,7 +81,8 @@ function WhatWentOut({ week, name }: { week: ResultWeekDoc; name: string }) {
   // In a long week what brought most stays in view, in the order it all went out.
   const first = new Set([...items].sort((a, b) => (b.came ?? 0) - (a.came ?? 0)).slice(0, IN_VIEW));
   const rest = items.filter((i) => !first.has(i));
-  const left = untraced(week);
+  // With nobody traced there is no rest: all of it is said in words below.
+  const left = week.traced ? untraced(week) : null;
   return (
     <div>
       <div className={`flex justify-between gap-4 pb-1 ${SMALL}`}>
@@ -99,7 +100,7 @@ function WhatWentOut({ week, name }: { week: ResultWeekDoc; name: string }) {
           </li>
         ) : null}
         {more ? <Line title={W.leftOut(valueInWords(more.things))} notes="" count={more.came || null} /> : null}
-        {left ? <Line title={week.traced ? W.rest : W.restAll} notes={week.number.kind === "event" ? W.restWhyApp : W.restWhy} count={left} /> : null}
+        {left ? <Line title={W.rest} notes={week.number.kind === "event" ? W.restWhyApp : W.restWhy} count={left} /> : null}
       </ul>
     </div>
   );
@@ -109,12 +110,14 @@ function WhatWentOut({ week, name }: { week: ResultWeekDoc; name: string }) {
 function HowTraced({ week }: { week: ResultWeekDoc }) {
   if (week.value === null || !week.items.length) return null;
   if (week.traced === null) return <p>{howTraced(week)}</p>;
+  // With nobody traced, that is said in words in place of a total.
+  const total = week.traced > 0 || week.value === 0;
   return (
     <p>
-      <strong className="mr-1.5 font-medium text-neutral-900 dark:text-neutral-100">{W.cameFromIt(valueInWords(week.traced))}</strong>
+      {total ? <strong className="mr-1.5 font-medium text-neutral-900 dark:text-neutral-100">{W.cameFromIt(valueInWords(week.traced))}</strong> : null}
       {howTraced(week)}
       {week.traced < TOO_FEW ? ` ${W.tooFew}` : ""}
-      {week.items.some((i) => i.came === null) ? ` ${W.cantTell}` : ""}
+      {total && week.items.some((i) => i.came === null) ? ` ${W.cantTell}` : ""}
     </p>
   );
 }

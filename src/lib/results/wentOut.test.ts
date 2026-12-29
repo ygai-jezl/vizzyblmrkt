@@ -57,18 +57,6 @@ describe("posts", () => {
     seedArticle(db, "Spring team days", "https://harbourkiln.example/team-days", "2026-01-05");
     expect(await titles()).toEqual(["Spring team days"]);
   });
-
-  it("knows every address in each one's words and in the comment under it, by the code they carry", async () => {
-    seedPost(db, "Two links", { body: "Six bowls: https://harbourkiln.example/join?seats=2#form. Prices (https://harbourkiln.example/prices)" });
-    seedPost(db, "In the comment", { body: "Link below." });
-    seedPost(db, "Its comment", { jobKind: "auto_plug_comment", body: "Book: http://harbourkiln.example/join", linkTag: codeFor.post("In the comment"), publishedRef: null });
-    seedPost(db, "No link in it", { body: "Six bowls", linkTag: undefined });
-    seedPost(db, "Their post", { tenantId: "ten_other" });
-    expect(Object.fromEntries((await wentOut(KILN, WEEK, db)).links)).toEqual({
-      [codeFor.post("Two links")]: ["https://harbourkiln.example/join?seats=2#form", "https://harbourkiln.example/prices"],
-      [codeFor.post("In the comment")]: ["http://harbourkiln.example/join"],
-    });
-  });
 });
 
 describe("newsletters and broadcasts", () => {
@@ -197,16 +185,16 @@ describe("journeys' emails", () => {
     expect((await items()).map((i) => [i.title, i.sent])).toEqual([["First class", 1]]);
   });
 
-  it("knows the journeys whose every click would reach YouGrow, and whose users got them", async () => {
-    for (const id of ["lcj_first", "lcj_mixed", "lcj_shops", "lcj_quiet"]) seedJourney(db, id, id);
+  it("knows the journeys whose clicks reach YouGrow, and whose users got their emails", async () => {
+    for (const id of ["lcj_first", "lcj_mixed", "lcj_shops", "lcj_quiet", "lcj_tested"]) seedJourney(db, id, id);
     for (const who of ["u1", "u2"]) seedTracked(db, "lcj_first", who);
-    seedTracked(db, "lcj_first", "nia", { test: true, clicksTracked: false }); // A test says nothing of the rest.
+    seedTracked(db, "lcj_tested", "nia", { test: true }); // A test says nothing of the rest.
+    seedTracked(db, "lcj_tested", "u1", { clicksTracked: false });
     seedTracked(db, "lcj_mixed", "u1");
     seedTracked(db, "lcj_mixed", "u2", { clicksTracked: false });
-    seedTracked(db, "lcj_mixed", "u3");
     seedTracked(db, "lcj_shops", "u1", { connectionId: "pcn_shop" });
     seedEmail(db, "lcj_quiet", "u1", { connectionId: CLUB, recipientKind: "product_user" });
-    expect([...(await wentOut(KILN, WEEK, db)).tracked]).toEqual([["lcj_first", CLUB], ["lcj_shops", "pcn_shop"]]);
+    expect([...(await wentOut(KILN, WEEK, db)).tracked]).toEqual([["lcj_first", CLUB], ["lcj_mixed", CLUB], ["lcj_shops", "pcn_shop"]]);
   });
 
   it("still lists a journey that has been deleted", async () => {

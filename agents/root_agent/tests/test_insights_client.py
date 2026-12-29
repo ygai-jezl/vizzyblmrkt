@@ -55,7 +55,7 @@ def test_root_starts_from_the_brands_one_number_and_never_judges_by_a_few():
     assert '"what should we do this week?"' in line
     assert "When its answer has `oneNumber`" in line
     assert "too few to judge by" in line
-    assert "`cameFromIt` of null can't be seen" in line
+    assert "`cameFromIt` of 0 means none was traced and null that it can't be seen" in line
 
 
 def test_the_brands_one_number_reaches_the_model_as_the_app_gave_it(monkeypatch):

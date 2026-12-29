@@ -6,7 +6,7 @@ import type { ResultNumber } from "@/lib/types/brandResult";
 import { cameFrom, ITEMS_MAX, ROWS_MAX, type WeekTrace } from "./cameFrom";
 import { countWeek, type WeekCount } from "./count";
 import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
-import { codeFor, JOIN, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, seedSignup, seedTracked, WEEK } from "./testing/week";
+import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, seedSignup, seedTracked, WEEK } from "./testing/week";
 import { weekOf } from "./week";
 import { wentOut } from "./wentOut";
 
@@ -34,7 +34,7 @@ type Fields = Record<string, unknown>;
 describe("sign-ups", () => {
   const by = (code: string, over: Fields = {}) => ({ utm: { source: "linkedin", content: code }, ...over });
 
-  it("counts them by the tag on the link they came by, and says none yet only of a post that carried one", async () => {
+  it("counts them by the tag on the link they came by, and says none was traced only to a post that carried one", async () => {
     seedPost(db, "A team day in clay");
     seedPost(db, "Glaze week", { publishedRef: { platform: "linkedin", publishedAt: "2026-11-13T09:01:00.000Z" } });
     seedPost(db, "No link in it", { linkTag: undefined, publishedRef: { platform: "x", publishedAt: "2026-11-14T09:01:00.000Z" } });
@@ -49,68 +49,16 @@ describe("sign-ups", () => {
     expect([t.count, t.traced, t.more, t.capped]).toEqual([{ state: "counted", value: 4 }, 2, null, false]);
   });
 
-  it("says none of a post only when every sign-up says how it got there, and all of them were looked at", async () => {
-    seedPost(db, "A team day in clay");
-    seedPost(db, "Glaze week", {}, "2026-11-13T09:01:00.000Z");
-    seedSignup(db, "s1", by(codeFor.post("A team day in clay")));
-    expect(rows(await trace(SIGNUPS))).toEqual([["A team day in clay", 1], ["Glaze week", 0]]);
-    // One through the studio's own form, which keeps no tag: it may well have been the second post.
-    seedSignup(db, "s2", { joinedVia: "site" });
-    const t = await trace(SIGNUPS);
-    expect([rows(t), t.count, t.traced]).toEqual([[["A team day in clay", 1], ["Glaze week", null]], { state: "counted", value: 2 }, 1]);
-    // An investor's isn't in the number, so it says nothing of the rest.
-    db.seed("signups", "s2", { ...db.raw("signups", "s2")!, campaignId: "ul-investors" });
-    db.seed("campaigns", "ul-investors", { tenantId: "ten_kiln", raiseUpdates: true, createdAt: at });
-    expect(rows(await trace(SIGNUPS))).toEqual([["A team day in clay", 1], ["Glaze week", 0]]);
-  });
-
   const SITE = "https://harbourkiln.example";
   const ARTICLE = `${SITE}/what-to-wear`;
-  const HOSTED = "https://yougrow.example/waitlist/cmp_studio";
-  /** What a post says that brought nobody we can see, beside somebody nothing was seen of. */
-  const beside = async (links: string, theirs: Fields, after?: () => void) => {
-    seedArticle(db, "What to wear", ARTICLE, "2026-10-01");
-    seedPost(db, "Glaze week", { body: `Glaze week\n\n${links}` });
-    seedSignup(db, "s1", theirs);
-    after?.();
+
+  it("says none was traced to a post whoever is left untold, and wherever its links go", async () => {
+    seedPost(db, "A team day in clay", { body: `A team day in clay\n\nWhat to wear: ${ARTICLE}` });
+    seedPost(db, "Glaze week", { body: "Glaze week\n\nThe link is in the comments." }, "2026-11-13T09:01:00.000Z");
+    // Through the studio's own form, over from another page of its site, and from LinkedIn with no tag left: any of them may have been either post's.
+    for (const [id, over] of Object.entries<Fields>({ s1: { joinedVia: "site" }, s2: { referrerUrl: `${SITE}/prices` }, s3: { referrerUrl: "https://www.linkedin.com/" } })) seedSignup(db, id, over);
     const t = await trace(SIGNUPS);
-    expect(t.count).toEqual({ state: "counted", value: 1 });
-    return t.items.find((i) => i.id === "Glaze week")!.came;
-  };
-
-  it.each<[string, string, Fields]>([
-    ["the page people sign up on", `${JOIN}/?from=post#form.`, {}],
-    ["a front page with the form on it", "https://www.harbourkiln.example", { pageUrl: `${SITE}/` }],
-    ["a hosted page", HOSTED, { pageUrl: null, referrerUrl: "https://www.google.com/" }],
-    ["a hosted page in French, when somebody came to it from the studio's own site", `${HOSTED}/fr`, { pageUrl: null, referrerUrl: `${SITE}/` }],
-    ["the page people sign up on, twice", `${JOIN} or ${JOIN}`, { referrerUrl: "https://www.google.com/" }],
-  ])("says none of a post that links to %s", async (_page, links, theirs) => {
-    expect(await beside(links, theirs)).toBe(0);
-  });
-
-  it.each<[string, string, Fields]>([
-    // A browser gives another site only the origin somebody came from, so the article's own tag is lost.
-    ["an article, whose button goes to a form on another site", ARTICLE, { pageUrl: null, referrerUrl: `${SITE}/` }],
-    ["an article, whose button opens the form in a new tab that says nothing", ARTICLE, { pageUrl: null, referrerUrl: null }],
-    ["a front page, when the form is on another page", SITE, { referrerUrl: "https://www.google.com/" }],
-    ["the form, when somebody came to it from another page of the site", JOIN, { referrerUrl: `${SITE}/prices` }],
-    ["the form, when somebody came to it from another part of the site", JOIN, { referrerUrl: "https://shop.harbourkiln.example/" }],
-    ["the form and an article", `${JOIN} and ${ARTICLE}`, {}],
-    ["the form and somebody else's page", `${JOIN} and https://other.example/`, {}],
-    ["the form and their own app", `${JOIN} or kilnclub://book`, {}],
-    ["the form and an address we don't read to its end", `${JOIN} or https://other.example/caf\u00e9`, {}],
-    ["nothing we can find in it", "See the link in our profile.", {}],
-    ["something that isn't an address", "https://:80/", {}],
-  ])("never says none of a post that links to %s", async (_page, links, theirs) => {
-    expect(await beside(links, theirs)).toBeNull();
-  });
-
-  it("reads the link in the comment under a post, which carries its code", async () => {
-    const comment = (link: string) => () => seedPost(db, "Its comment", { jobKind: "auto_plug_comment", body: `Book here: ${link}`, linkTag: codeFor.post("Glaze week") });
-    expect(await beside("Link in the comments.", {}, comment(JOIN))).toBe(0);
-    expect(await beside("Link in the comments.", {}, comment(ARTICLE))).toBeNull();
-    // Whoever read the article may have come from the post itself.
-    expect(await beside(ARTICLE, {}, comment(JOIN))).toBeNull();
+    expect([rows(t), t.traced, t.count]).toEqual([[["A team day in clay", 0], ["Glaze week", 0]], 0, { state: "counted", value: 3 }]);
   });
 
   it("counts somebody for the post that sent them to the page before the form", async () => {
@@ -124,7 +72,7 @@ describe("sign-ups", () => {
     seedSignup(db, "a tag that names nothing here, then ours", { referrerUrl: tagged, utm: { content: "yg-00000000" } });
     // The page they signed up on goes first.
     seedSignup(db, "by the other post", { referrerUrl: tagged, utm: { content: codeFor.post("Glaze week") } });
-    // Nobody any of these brought is left untold, so none is true of a post that brought nobody.
+    // Three of them were seen on the article, so none isn't said of it, though each is counted for the post before it.
     seedPost(db, "Open day", {}, "2026-11-14T09:01:00.000Z");
     expect(rows(await trace(SIGNUPS))).toEqual([["What to wear", null], ["A team day in clay", 3], ["Glaze week", 1], ["Open day", 0]]);
   });
@@ -139,18 +87,14 @@ describe("sign-ups", () => {
     expect([t.items.map((i) => i.came), t.traced]).toEqual([[0, 0, 0, 0], 0]);
   });
 
-  it("gives no total when nobody any of it brought would have been seen", async () => {
-    // No tag on anything, and six people from LinkedIn.
+  it("says nothing beside a post with no tag, or beside what only went to people who have joined", async () => {
     seedPost(db, "A team day in clay", { linkTag: undefined });
-    seedNewsletter(db, "Valentine's at the wheel", { linkTag: undefined });
-    for (const id of ["s1", "s2", "s3", "s4", "s5", "s6"]) seedSignup(db, id, { referrerUrl: "https://www.linkedin.com/" });
-    let t = await trace(SIGNUPS);
-    expect([rows(t), t.traced, t.count]).toEqual([[["Valentine's at the wheel", null], ["A team day in clay", null]], null, { state: "counted", value: 6 }]);
-    // One post whose people would have been seen, and there is one again: of all that went out, though the card has no room for it.
-    seedPost(db, "Glaze week", {}, WEEK.start);
-    for (let i = 0; i < ITEMS_MAX; i++) seedPost(db, `p${i}`, { linkTag: undefined });
-    t = await trace(SIGNUPS);
-    expect([t.items.every((i) => i.came === null), t.more, t.traced]).toEqual([true, { things: 3, came: 0 }, 0]);
+    seedNewsletter(db, "Valentine's at the wheel");
+    seedJourney(db, "lcj_first", "First class");
+    seedTracked(db, "lcj_first", "u0");
+    for (const id of ["s1", "s2", "s3"]) seedSignup(db, id, { referrerUrl: "https://www.linkedin.com/" });
+    const t = await trace(SIGNUPS);
+    expect([rows(t), t.traced, t.count]).toEqual([[["Valentine's at the wheel", null], ["A team day in clay", null], ["First class", null]], 0, { state: "counted", value: 3 }]);
   });
 
   it("counts one a newsletter, a broadcast or a journey's email did bring", async () => {
@@ -179,9 +123,37 @@ describe("sign-ups", () => {
     seedSignup(db, "not an address", { referrerUrl: "about:blank" });
     seedSignup(db, "somebody else's page", { referrerUrl: "https://other.example/what-to-wear" });
     const t = await trace(SIGNUPS);
-    // Nobody can say none came from an article: people can leave it for a page on another site.
-    expect(rows(t)).toEqual([["New, and nothing yet", null], ["A team day in clay", 1], ["What to wear", 3, "earlier"]]);
+    expect(rows(t)).toEqual([["New, and nothing yet", 0], ["A team day in clay", 1], ["What to wear", 3, "earlier"]]);
     expect([t.count, t.traced]).toEqual([{ state: "counted", value: 8 }, 4]);
+  });
+
+  it("goes by the article somebody signed up on before the one they came from, and says none of neither", async () => {
+    seedArticle(db, "What to wear", ARTICLE);
+    seedArticle(db, "First class", `${SITE}/first-class`);
+    seedSignup(db, "s1", { pageUrl: ARTICLE, referrerUrl: `${SITE}/first-class` });
+    expect(rows(await trace(SIGNUPS))).toEqual([["First class", null], ["What to wear", 1]]);
+  });
+
+  it("says nothing beside a post that sent somebody on their way, when another post's link brought them to the form", async () => {
+    seedPost(db, "A team day in clay");
+    seedPost(db, "Glaze week", {}, "2026-11-13T09:01:00.000Z");
+    seedPost(db, "Open day", {}, "2026-11-14T09:01:00.000Z");
+    seedSignup(db, "s1", { ...by(codeFor.post("Glaze week")), referrerUrl: `${SITE}/?utm_content=${codeFor.post("A team day in clay")}` });
+    expect(rows(await trace(SIGNUPS))).toEqual([["A team day in clay", null], ["Glaze week", 1], ["Open day", 0]]);
+  });
+
+  it("says none was traced to an article only when its page can be told from others", async () => {
+    seedArticle(db, "What to wear", ARTICLE);
+    seedArticle(db, "By number", `${SITE}/?p=12`, "2026-11-12T08:00:00.000Z");
+    seedSignup(db, "s1");
+    expect(rows(await trace(SIGNUPS))).toEqual([["What to wear", 0], ["By number", null]]);
+  });
+
+  it("calls nothing earlier that went out in the week, however long it had been due", async () => {
+    // Held up since September, so it isn't among the posts looked for: the tag on it finds it.
+    seedPost(db, "Held up", { scheduledAt: "2026-09-20T09:00:00.000Z" });
+    seedSignup(db, "s1", by(codeFor.post("Held up")));
+    expect(rows(await trace(SIGNUPS))).toEqual([["Held up", 1]]);
   });
 
   it("lists what went out before and still brought somebody, the most first, and never what brought nobody", async () => {
@@ -202,7 +174,7 @@ describe("sign-ups", () => {
     const week = weekOf("2026-W46", "America/New_York");
     seedArticle(db, "Monday's", "https://harbourkiln.example/monday", "2026-11-09");
     const t = await cameFrom(KILN, SIGNUPS, { state: "counted", value: 1 }, week, await wentOut(KILN, week, db), db);
-    expect(rows(t)).toEqual([["Monday's", null]]);
+    expect(rows(t)).toEqual([["Monday's", 0]]);
   });
 
   it("can't trace a tag that names nothing here: deleted, typed, or another brand's", async () => {
@@ -210,7 +182,7 @@ describe("sign-ups", () => {
     seedSignup(db, "s1", by(codeFor.post("Theirs")));
     seedSignup(db, "s2", by("yg-00000000"));
     const t = await trace(SIGNUPS);
-    expect([t.items, t.traced, t.count]).toEqual([[], null, { state: "counted", value: 2 }]);
+    expect([t.items, t.traced, t.count]).toEqual([[], 0, { state: "counted", value: 2 }]);
   });
 
   it("never looks at an investor's sign-up, one from another week, or another brand's", async () => {
@@ -226,7 +198,7 @@ describe("sign-ups", () => {
     expect([rows(t), t.count]).toEqual([[["A team day in clay", 1]], { state: "counted", value: 1 }]);
     // Their sign-up came by our tag on a site we share: it isn't ours to count, and names nothing of theirs.
     const other = await trace(SIGNUPS, OTHER);
-    expect([other.items, other.traced, other.count]).toEqual([[], null, { state: "counted", value: 1 }]);
+    expect([other.items, other.traced, other.count]).toEqual([[], 0, { state: "counted", value: 1 }]);
   });
 
   it("starts over when somebody is removed while it is being counted", async () => {
@@ -334,16 +306,35 @@ describe("an app's own event", () => {
     expect((await trace(NUMBER)).items.map((i) => i.came)).toEqual([0, 0, 0, 0]);
   });
 
-  it("says none of a journey only while opens or clicks reach YouGrow at all, and of no total until then", async () => {
+  it("says none was traced to a journey only while opens or clicks reach YouGrow at all", async () => {
     seedBooking(db, "b1", "u1");
-    let t = await trace(NUMBER);
-    expect([rows(t), t.traced]).toEqual([[["First class", null]], null]);
+    expect(rows(await trace(NUMBER))).toEqual([["First class", null]]);
     seedEmail(db, "lcj_first", "long ago", { type: "open", createdAt: "2026-10-02T09:00:00.000Z" });
-    t = await trace(NUMBER);
-    expect([rows(t), t.traced]).toEqual([[["First class", 0]], 0]);
+    expect(rows(await trace(NUMBER))).toEqual([["First class", 0]]);
   });
 
-  it("never says none of another app's journey, whose users the number says nothing of", async () => {
+  it("counts somebody brought by two journeys once, for the first, and says none of neither", async () => {
+    // Ana booked on the Monday from one email, and again on the Thursday from another journey's.
+    seedJourney(db, "lcj_quiet", "Quiet month");
+    for (const journey of ["lcj_back", "lcj_quiet"]) seedTracked(db, journey, "u9");
+    seedClick(db, "lcj_first", "ana", "2026-11-09T10:00:00.000Z");
+    seedBooking(db, "b1", "ana", "2026-11-09T10:05:00.000Z");
+    seedTracked(db, "lcj_back", "ana");
+    seedClick(db, "lcj_back", "ana", "2026-11-12T10:00:00.000Z");
+    seedBooking(db, "b2", "ana", "2026-11-12T10:05:00.000Z");
+    let t = await trace(NUMBER);
+    expect([rows(t), t.traced, t.count]).toEqual([[["First class", 1], ["Come back soon", null], ["Quiet month", 0]], 1, { state: "counted", value: 2 }]);
+    // Unless that second click was only in a test.
+    db.cols.get("email_events")!.clear();
+    for (const journey of ["lcj_first", "lcj_quiet", "lcj_back"]) seedTracked(db, journey, "u9");
+    seedClick(db, "lcj_first", "ana", "2026-11-09T10:00:00.000Z");
+    seedTracked(db, "lcj_back", "ana", { test: true });
+    seedClick(db, "lcj_back", "ana", "2026-11-12T10:00:00.000Z");
+    t = await trace(NUMBER);
+    expect(Object.fromEntries(rows(t) as Array<[string, number]>)).toEqual({ "First class": 1, "Come back soon": 0, "Quiet month": 0 });
+  });
+
+  it("says nothing beside another app's journey, whose users the number says nothing of", async () => {
     seedApp(db, "pcn_shop", { name: "Kiln Shop" });
     seedJourney(db, "lcj_shop", "Come and buy");
     seedTracked(db, "lcj_shop", "u1", { connectionId: "pcn_shop" });
@@ -353,31 +344,30 @@ describe("an app's own event", () => {
     expect(rows(await trace(NUMBER))).toEqual([["Come and buy", null], ["First class", 0]]);
   });
 
-  it("finds the click behind something the app told of up to a day before the week, and never says none once it told of anything older", async () => {
+  it("finds the click behind something the app told of up to a day before the week, and no older one", async () => {
     seedClick(db, "lcj_first", "u1", "2026-11-07T10:00:00.000Z");
     seedBooking(db, "b1", "u1", "2026-11-09T08:00:00.000Z", { timestamp: "2026-11-08T09:00:00.000Z" });
     expect(rows(await trace(NUMBER))).toEqual([["First class", 1]]);
     // Clicked at eleven on the Friday, booked at noon, and told on the Monday.
     seedClick(db, "lcj_first", "u2", "2026-11-06T11:00:00.000Z");
     seedBooking(db, "b1", "u2", "2026-11-09T08:00:00.000Z", { timestamp: "2026-11-06T12:00:00.000Z" });
-    const t = await trace(NUMBER);
-    expect([rows(t), t.traced]).toEqual([[["First class", null]], null]);
+    expect(rows(await trace(NUMBER))).toEqual([["First class", 0]]);
   });
 
-  it.each<[string, Record<string, unknown>]>([
-    ["clicks in one of its emails weren't tracked", { clicksTracked: false }],
-    ["one went out before that was kept", { clicksTracked: undefined }],
-    ["one went to another app's user", { connectionId: "pcn_shop" }],
-    ["one went to somebody on a waitlist, who may use the app by another name", { recipientKind: "signup", connectionId: undefined }],
-  ])("never says none of a journey when %s", async (_why, over) => {
+  it("says nothing beside a journey whose clicks weren't tracked, or that only went to people on a waitlist", async () => {
     seedEmail(db, "lcj_first", "long ago", { type: "open", createdAt: "2026-10-02T09:00:00.000Z" });
-    seedTracked(db, "lcj_first", "u9", over);
-    seedBooking(db, "b0 again", "u8");
-    expect(rows(await trace(NUMBER))).toEqual([["First class", null]]);
-    // What did come from it is still there.
-    seedClick(db, "lcj_first", "u0", "2026-11-13T10:00:00.000Z");
-    seedBooking(db, "b1", "u0");
-    expect(rows(await trace(NUMBER))).toEqual([["First class", 1]]);
+    seedJourney(db, "lcj_untracked", "Untracked");
+    for (const over of [{ clicksTracked: false }, { clicksTracked: undefined }]) seedTracked(db, "lcj_untracked", `u${String(over.clicksTracked)}`, over);
+    seedJourney(db, "lcj_waitlist", "Waitlist");
+    seedTracked(db, "lcj_waitlist", "s1", { recipientKind: "signup", connectionId: undefined });
+    seedBooking(db, "b1", "u8");
+    const said = async () => Object.fromEntries(rows(await trace(NUMBER)) as Array<[string, number | null]>);
+    expect(await said()).toEqual({ "First class": 0, Untracked: null, Waitlist: null });
+    // One of its emails is enough to say that nobody was traced to it, and what did come from it is counted.
+    seedTracked(db, "lcj_untracked", "u9");
+    expect(await said()).toEqual({ "First class": 0, Untracked: 0, Waitlist: null });
+    seedClick(db, "lcj_untracked", "u8", "2026-11-13T10:00:00.000Z");
+    expect(await said()).toEqual({ "First class": 0, Untracked: 1, Waitlist: null });
   });
 
   it("never credits a click in a journey's test, and finds the real one before it", async () => {
@@ -435,7 +425,7 @@ it("keeps what brought somebody and then the newest when there's too much to lis
   expect([full.items.length, full.more, full.traced]).toEqual([ITEMS_MAX, { things: 10, came: 10 }, 44]);
 });
 
-it("never says none came from anything while there was more than it could look through", async () => {
+it("never says none was traced to anything while there was more than it could look through", async () => {
   seedPost(db, "A team day in clay");
   seedJourney(db, "lcj_first", "First class");
   seedTracked(db, "lcj_first", "u0");
@@ -480,9 +470,8 @@ it("always adds up, whatever a week held", async () => {
     for (const number of [SIGNUPS, BOOKINGS.number]) {
       const t = await trace(number);
       const value = t.count.state === "counted" ? t.count.value : NaN;
-      expect(t.traced ?? 0).toBeGreaterThanOrEqual(0);
-      expect(t.traced ?? 0).toBeLessThanOrEqual(value);
-      expect(t.traced === null).toBe(t.items.every((i) => i.came === null));
+      expect(t.traced).toBeGreaterThanOrEqual(0);
+      expect(t.traced).toBeLessThanOrEqual(value);
     }
   }
 });

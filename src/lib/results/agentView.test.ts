@@ -91,25 +91,28 @@ describe("the one number for Vizzy", () => {
 
   const six = (over: Record<string, unknown> = {}) => ["ana", "bo", "cy", "di", "ed", "flo"].forEach((who) => seedSignup(db, who, over));
   const untagged = { linkTag: undefined };
-  it.each<[string, ResultPick, () => void]>([
-    ["the links had no tag", SIGNUPS, () => (seedPost(db, "A team day in clay", untagged), seedNewsletter(db, "Mugs", untagged), six({ referrerUrl: "https://www.linkedin.com/" }))],
-    ["this copy tags none", SIGNUPS, () => (vi.stubEnv("LINK_TAGS_ENABLED", "false"), seedPost(db, "A team day in clay", untagged), six({ referrerUrl: "https://www.linkedin.com/" }))],
-    ["the brand's own form sent the sign-ups", SIGNUPS, () => (seedPost(db, "A team day in clay"), six({ joinedVia: "site" }))],
-    ["only a welcome email went out", SIGNUPS, () => (seedLaunch(db, "cmp_studio", "Kiln waitlist"), six(), seedEmail(db, "journey_cmp_studio", "ana"))],
-    ["an app's action is counted, and only a post and a newsletter went out", BOOKED, () => (seedApp(db), seedPost(db, "A team day in clay"), seedNewsletter(db, "Mugs"), seedBooking(db, "b0", "pu_0", "2026-10-20T12:00:00.000Z"), ["1", "2"].forEach((n) => seedBooking(db, `b${n}`, `pu_${n}`)))],
-  ])("says that it can't tell, and never that nothing came or how it did, when %s", async (_why, pick, seed) => {
+  it.each<[string, ResultPick, Array<0 | null>, () => void]>([
+    ["the links had no tag", SIGNUPS, [null, null], () => (seedPost(db, "A team day in clay", untagged), seedNewsletter(db, "Mugs", untagged), six({ referrerUrl: "https://www.linkedin.com/" }))],
+    ["this copy tags none", SIGNUPS, [null], () => (vi.stubEnv("LINK_TAGS_ENABLED", "false"), seedPost(db, "A team day in clay", untagged), six({ referrerUrl: "https://www.linkedin.com/" }))],
+    ["the brand's own form sent the sign-ups", SIGNUPS, [0], () => (seedPost(db, "A team day in clay"), six({ joinedVia: "site" }))],
+    ["a tagged post opened the front page and they joined from another", SIGNUPS, [0], () => (seedPost(db, "A team day in clay"), six({ pageUrl: "https://harbourkiln.example/join", referrerUrl: "https://harbourkiln.example/prices" }))],
+    ["an article went live and nobody signed up from it", SIGNUPS, [0], () => (seedArticle(db, "What to wear", "https://harbourkiln.example/what-to-wear"), six())],
+    ["only a welcome email went out", SIGNUPS, [null], () => (seedLaunch(db, "cmp_studio", "Kiln waitlist"), six(), seedEmail(db, "journey_cmp_studio", "ana"))],
+    ["an app's action is counted, and only a post and a newsletter went out", BOOKED, [null, null], () => (seedApp(db), seedPost(db, "A team day in clay"), seedNewsletter(db, "Mugs"), seedBooking(db, "b0", "pu_0", "2026-10-20T12:00:00.000Z"), ["1", "2", "3", "4", "5", "6"].forEach((n) => seedBooking(db, `b${n}`, `pu_${n}`)))],
+  ])("says that nobody was seen to come, and never that nothing brought anybody, when %s", async (_why, pick, each, seed) => {
     vi.stubEnv("LIFECYCLE_ENABLED", "true");
-    seedKiln(db, { resultPick: pick });
+    seedKiln(db, { resultPick: pick, allowedOrigins: ["https://harbourkiln.example"] });
     seed();
     expect(await runResultWeeks({ deadlineMs: Date.now() + 60_000 }, { db })).toMatchObject({ kept: 1 });
     const { week: said } = await answer();
-    expect(said).toMatchObject({ howTraced: W.noneSeen });
-    expect(said.wentOut.map((i) => i.cameFromIt)).toEqual(said.wentOut.map(() => null));
-    for (const never of ["cameFromIt", "notTraced", "tooFew"]) expect(said).not.toHaveProperty(never);
+    expect(said).toMatchObject({ cameFromIt: 0, notTraced: 6, tooFew: W.tooFew, howTraced: W.noneSeen });
+    // 0 beside what could have been traced, and null beside what can't be. The note says what each means.
+    expect(said.wentOut.map((i) => i.cameFromIt)).toEqual(each);
     const view = (await readResultView(KILN, (await getTenantById("ten_kiln", db))!, { db, now: NOW }))!;
     const card = renderToStaticMarkup(createElement(ResultCard, { view, isAdmin: true })).replaceAll("&#x27;", "'");
-    expect(card).toContain(W.noneSeen);
-    for (const never of ["Came from it", "came another way", W.tooFew, W.noneYet, W.rest, W.restAll]) expect(card).not.toContain(never);
+    expect(card).toContain(`${W.noneSeen} ${W.tooFew}`);
+    expect(card.split(W.noneTraced)).toHaveLength(1 + each.filter((n) => n === 0).length);
+    for (const never of ["Came from it", W.restWhy, W.restWhyApp, W.rest, W.cantTell]) expect(card).not.toContain(never);
   });
 
   it("names nobody, and gives nothing only the app needs", async () => {
@@ -144,7 +147,7 @@ describe("the one number for Vizzy", () => {
       currency: "GBP",
       shown: "£700.50",
       change: "£119.50 less than the week before",
-      counted: ["Stripe's days start at midnight UTC"],
+      counted: ["Stripe starts its days at midnight UTC"],
       wentOut: [{ what: "LinkedIn post: Glaze week", about: "Thursday 12 November", cameFromIt: null }],
       leftOut: { what: "2 more that there was no room for", cameFromIt: null },
       howTraced: W.noTrace("Stripe"),
@@ -153,15 +156,15 @@ describe("the one number for Vizzy", () => {
     explained(paid);
   });
 
-  it("says a week in which nothing went out as that, with no word on tracing or on too few", async () => {
+  it("says a week in which nothing was seen to go out as that, with no word on tracing or on too few", async () => {
     seedKiln(db, { resultPick: SIGNUPS });
-    await week(SIGNUPS, "2026-W46", 4, { traced: null });
+    await week(SIGNUPS, "2026-W46", 4);
     expect((await answer()).week).toEqual({ dates: "9 to 15 November", waitlistSignups: 4, shown: "4", change: null, wentOut: [] });
   });
 
-  it("gives no total when nobody any of it brought would have been seen, and says that it can't tell", async () => {
+  it("explains each of its figures when nobody was traced", async () => {
     seedKiln(db, { resultPick: SIGNUPS });
-    await week(SIGNUPS, "2026-W46", 6, { traced: null, items: [item("Glaze week", null, { code: undefined })] });
+    await week(SIGNUPS, "2026-W46", 6, { items: [item("Glaze week", null, { code: undefined })] });
     const said = await answer();
     expect(said.week).toEqual({
       dates: "9 to 15 November",
@@ -169,6 +172,9 @@ describe("the one number for Vizzy", () => {
       shown: "6",
       change: null,
       wentOut: [{ what: "LinkedIn post: Glaze week", about: "Thursday 12 November. It had no tagged link in it", cameFromIt: null }],
+      cameFromIt: 0,
+      notTraced: 6,
+      tooFew: W.tooFew,
       howTraced: W.noneSeen,
     });
     explained(said);
@@ -243,7 +249,9 @@ describe("its notes", () => {
 
   it("hold what keeps an answer true, whatever else is said in them", () => {
     for (const said of [
-      "null means it can't be seen, never that nothing came",
+      "0 means none was traced to it and null that it can't be seen, never that it brought nobody.",
+      "`wentOut` is only what YouGrow sent or saw go live, never a post somebody put up by hand, so an empty one doesn't mean they did nothing.",
+      "With `change` null the two weeks can't be set side by side: say nothing of how it changed.",
       "With `tooFew` there is too little to judge anything by: say so, and never tell them to stop doing something for it.",
       "A week with `noNumber` has none: say why, and never call it zero.",
       "One counted from a day after its Monday isn't a whole week: never set it beside one that is.",

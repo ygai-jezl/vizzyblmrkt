@@ -104,8 +104,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         </li>
       </UL>
       <P>
-        A post you put up by hand isn&apos;t listed, because YouGrow can&apos;t see that it went out. The emails of a journey you were
-        testing aren&apos;t listed or counted either.
+        A post you put up by hand, or an email you sent from another tool, isn&apos;t listed, because YouGrow can&apos;t see that it went
+        out. The emails of a journey you were testing aren&apos;t listed or counted either.
       </P>
 
       <H2 id="traced">What counts as coming from it</H2>
@@ -114,9 +114,9 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           <strong>{W.signups}</strong>:{" "}
           {linkTags ? (
             <>
-              someone signed up on the page a tagged link in it opened or the next one after it, or on the article or straight from it. A post
-              says <strong>{W.noneYet}</strong> only when each link in it opens your YouGrow page, or another that people signed up on that
-              week. An email your own server adds doesn&apos;t say how that person got there, so in a week with one no post says it.
+              someone signed up on the page a tagged link in it opened or the next one after it, or on the article or straight from it. A form
+              embedded on your own page sees only a tag on that page&apos;s address, so it can&apos;t count for an article it sits on. An
+              email your own server adds doesn&apos;t say how that person got there.
             </>
           ) : (
             <>someone signed up on the article, or straight from it. Posts and emails have no count.</>
@@ -133,8 +133,12 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       </UL>
       <P>
         The real figure is often higher. Someone who comes back on their own a week later isn&apos;t in it, and for each email YouGrow keeps
-        only a person&apos;s first click. <strong>{W.cantTell}</strong>
-        {linkTags ? <> Newsletters usually have none for sign-ups, because the people who read them have already joined.</> : null}
+        only a person&apos;s first click.
+      </P>
+      <P>
+        So <strong>{W.noneTraced}</strong> means YouGrow saw nobody come from it, never that nobody did. In a week when your number is 0,
+        everything says it. <strong>{W.cantTell}</strong>
+        {linkTags ? <> Newsletters usually have no number for sign-ups, because the people who read them have already joined.</> : null}
       </P>
       <P>
         When fewer than {TOO_FEW} came from everything together, the card says <strong>{W.tooFew}</strong> Two people more or less can be
@@ -192,14 +196,17 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           [W.member, <>Ask an admin of your brand to pick or change it.</>],
           [
             W.noneSeen,
-            linkTags ? (
-              <>
-                Your number is right. What went out had no tagged link in it, or your own form can&apos;t say how people got there. Tick{" "}
-                <strong>{LINK_TAGS_WORDS.toggle}</strong> and new posts can show who they brought.
-              </>
-            ) : (
-              <>Your number is right. Only an article can show who it brought, or for something in your app a journey email.</>
-            ),
+            <>
+              Your number is right. They may have come another way, or later.{" "}
+              {linkTags ? (
+                <>
+                  For sign-ups, tick <strong>{LINK_TAGS_WORDS.toggle}</strong> if it isn&apos;t ticked, so new posts can show who they brought.
+                </>
+              ) : (
+                <>For sign-ups, only an article can show who it brought.</>
+              )}{" "}
+              For something in your app, turn on <strong>Track clicks</strong> in the Settings of the journeys you send.
+            </>,
           ],
           [W.capped, <>Your number is right. Some of what went out, or what came from it, may not be listed.</>],
           [W.unread, <>If it keeps happening, whoever runs your YouGrow can look at the logs.</>],

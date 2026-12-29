@@ -112,14 +112,19 @@ describe("the See what moved help switch", { timeout: 30_000 }, () => {
     const all = (await load(true)).text("see-what-moved");
     expect(all).toContain(`Tick **${LINK_TAGS_WORDS.toggle}**.`);
     expect(all).toContain("someone signed up on the page a tagged link in it opened or the next one after it");
-    expect(all).toContain(`Tick **${LINK_TAGS_WORDS.toggle}** and new posts can show who they brought.`);
+    const right = "Your number is right. They may have come another way, or later.";
+    const clicks = "For something in your app, turn on **Track clicks** in the Settings of the journeys you send.";
+    expect(all).toContain(`${right} For sign-ups, tick **${LINK_TAGS_WORDS.toggle}** if it isn't ticked, so new posts can show who they brought. ${clicks}`);
+    // Never that something brought nobody.
+    expect(all).toContain(`So **${words.noneTraced}** means YouGrow saw nobody come from it, never that nobody did.`);
     expect(all).toContain(`shows it as **${words.goalKnow}**`);
     vi.unstubAllEnvs();
     const { text } = await load(true, { NEXT_PUBLIC_BRAND_STRATEGY_ENABLED: "", LINK_TAGS_ENABLED: "" });
     const less = text("see-what-moved");
     expect(less).not.toContain(LINK_TAGS_WORDS.toggle);
     expect(less).toContain("someone signed up on the article, or straight from it. Posts and emails have no count.");
-    expect(less).toContain("Only an article can show who it brought, or for something in your app a journey email.");
+    expect(less).toContain(`${right} For sign-ups, only an article can show who it brought. ${clicks}`);
+    expect(less).toContain(`So **${words.noneTraced}** means YouGrow saw nobody come from it, never that nobody did.`);
     expect(less).not.toMatch(/tagged/i);
     expect(less).not.toContain("quarter's goal");
     // The drawer can't read a server switch, so it is told.

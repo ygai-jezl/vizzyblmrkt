@@ -1101,11 +1101,11 @@ export const MEANINGS = {
   // ----- The Raise kit's number blocks (src/lib/raise/docs/metrics.ts) -----
   waitlistSignups: {
     name: "Waitlist sign-ups",
-    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts, in whole weeks (Monday to Sunday in the brand's time zone) for its one number, or in whole calendar months (UTC), with removed sign-ups left out.",
+    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts, in whole weeks (Monday to Sunday in the brand's time zone) or in whole calendar months (UTC), with removed sign-ups left out.",
     grain: "one sign up",
     unit: "count",
     source: "the app's own sign-up records",
-    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. The brand's one number also leaves out investors who joined for its updates. At most the last 12 weeks, or the last 12 whole months before this one.",
+    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. In whole weeks, investors who joined for the brand's updates are left out too. At most the last 12 weeks, or the last 12 whole months before this one.",
   },
   launchSignups: {
     name: "People on a launch",
@@ -1604,7 +1604,7 @@ export const MEANINGS = {
     grain: "one time a person did the brand's win",
     unit: "count",
     source: "the brand's own product or site",
-    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. When it is the brand's one number, its app's events are counted each week, by when they reached YouGrow. A Work task's measure isn't counted yet.",
+    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. By the week, it is what the brand's app told YouGrow in that week. A Work task's measure isn't counted yet.",
     better: "higher",
     family: "result",
   },
@@ -1624,7 +1624,7 @@ export const MEANINGS = {
     grain: "one sign-up, or one person who did something in the brand's app",
     unit: "count",
     source: "the articles people signed up from, the clicks in its journeys' emails and, where its links are tagged, their tags",
-    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the article or straight from it, or on the page a tagged link opened or the next one after it. In an app, each person counts once, when they did it within a day of a click in one of those emails. With no figure it can't be seen, which is never none. Payments can't be traced.",
+    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the article or straight from it, or on the page a tagged link opened or the next one after it. In an app, each person counts once, when they did it within a day of a click in one of those emails. 0 means none was traced, never that it brought nobody, and with no figure it can't be seen. Payments can't be traced.",
   },
   notTraced: {
     name: "Can't be traced",

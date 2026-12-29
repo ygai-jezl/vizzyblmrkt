@@ -24,8 +24,9 @@ def get_insights_summary(tool_context: ToolContext) -> dict:
     - where the brand can pick one number it wants more of, `oneNumber`: that
       number week by week, as the card on Insights shows it, with what went out in
       the newest week (`wentOut`), how many can be traced to each (`cameFromIt`,
-      null when that can't be seen), how many can't be traced (`notTraced`), the
-      `meanings` of its figures and a `note` on how far to lean on them.
+      0 when none was and null when that can't be seen), how many can't be traced
+      (`notTraced`), the `meanings` of its figures and a `note` on how far to lean on
+      them.
       `picked: null` means nobody has picked one yet.
 
     Call this BEFORE answering any question about performance, results, trends,

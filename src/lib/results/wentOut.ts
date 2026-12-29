@@ -4,7 +4,6 @@ import { articlePageKey, liveArticles, type LiveArticle } from "@/lib/content/bl
 import { outlineArticle } from "@/lib/content/blog/outline";
 import { emailNames } from "@/lib/insights/names";
 import { postTitle } from "@/lib/linkTags/load";
-import { linksIn } from "@/lib/linkTags/tag";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Broadcast } from "@/lib/types/broadcast";
@@ -46,11 +45,9 @@ export interface WeekOut {
   items: WentOut[];
   /** The articles that are live, whenever they went up, by their page: as many as the freshness watch looks at. One whose page can't be told from others isn't here. */
   articles: ReadonlyMap<string, WentOut>;
-  /** The addresses each post's words hold, its comment's with them, by the code its tagged links carry. */
-  links: ReadonlyMap<string, readonly string[]>;
   /** The connected apps that are a test copy or made up: what they sent, or somebody did with it, is a test. */
   tests: ReadonlySet<string>;
-  /** The journeys whose clicks would all have reached YouGrow, each with the app whose users got every one of its emails that week. */
+  /** The journeys that sent emails that week whose clicks reach YouGrow, each with the app whose users got them. */
   tracked: ReadonlyMap<string, string>;
   /** There was more than is read here, so something may be missing. */
   capped: boolean;
@@ -91,7 +88,7 @@ export async function postOut(ctx: TenantContext, post: Pick<ScheduledPost, "id"
   };
 }
 
-async function postsIn(ctx: TenantContext, week: ResultWeek, db?: FirestoreLike): Promise<Pick<WeekOut, "items" | "links" | "capped">> {
+async function postsIn(ctx: TenantContext, week: ResultWeek, db?: FirestoreLike): Promise<Pick<WeekOut, "items" | "capped">> {
   const since = new Date(Date.parse(week.start) - LATE_DAYS * DAY_MS).toISOString();
   // One that may have gone out is kept as failed: only a person can say.
   const read = await Promise.all(
@@ -106,10 +103,7 @@ async function postsIn(ctx: TenantContext, week: ResultWeek, db?: FirestoreLike)
   // The queue also holds jobs about a post (the comment under it, its numbers): those aren't posts.
   const posts = read.flat().filter((p) => (p.jobKind ?? "publish") === "publish" && p.publishedRef && inWeek(p.publishedRef.publishedAt, week));
   const items = await Promise.all(posts.map((p) => postOut(ctx, p, db)));
-  // The comment under a post carries the post's code, and can hold the only link.
-  const links = new Map<string, string[]>();
-  for (const p of read.flat()) if (p.linkTag) links.set(p.linkTag, [...(links.get(p.linkTag) ?? []), ...linksIn(p.body)]);
-  return { items: items.filter((i): i is WentOut => i !== null), links, capped: read.some((r) => r.length >= READ_MAX.posts) };
+  return { items: items.filter((i): i is WentOut => i !== null), capped: read.some((r) => r.length >= READ_MAX.posts) };
 }
 
 // ── Newsletters and broadcasts ───────────────────────────────────────────────
@@ -192,15 +186,13 @@ async function journeyEmailsIn(ctx: TenantContext, week: ResultWeek, tests: Read
   const real = sends.filter((s) => !s.test && !s.journeyId.startsWith(INVESTOR_UPDATES) && !(s.connectionId && tests.has(s.connectionId)));
   const journeys = await journeysOf(ctx, [...new Set(real.map((s) => s.journeyId))], db);
   const items = new Map<string, WentOut & { sent: number }>();
-  const apps = new Map<string, string>();
+  const tracked = new Map<string, string>();
   for (const s of real) {
     const journey = journeys.get(s.journeyId)!;
-    // The app this email's reader uses, if a click in it would be known. One that isn't, or another app's, and nothing can be said of the journey.
-    const app = (s.recipientKind === "product_user" && s.clicksTracked && s.connectionId) || "";
-    apps.set(journey.id, items.has(journey.id) && apps.get(journey.id) !== app ? "" : app);
+    if (s.recipientKind === "product_user" && s.clicksTracked && s.connectionId) tracked.set(journey.id, s.connectionId);
     items.set(journey.id, { kind: "journey", ...journey, at: s.createdAt, sent: (items.get(journey.id)?.sent ?? 0) + 1 });
   }
-  return { items: [...items.values()], tracked: new Map([...apps].filter(([, app]) => app)), capped: sends.length >= READ_MAX.emails };
+  return { items: [...items.values()], tracked, capped: sends.length >= READ_MAX.emails };
 }
 
 /** What went out in the week, and what is needed to say what came of it (cameFrom.ts). */
@@ -217,7 +209,6 @@ export async function wentOut(ctx: TenantContext, week: ResultWeek, db?: Firesto
   return {
     items: [...posts.items, ...broadcasts.items, ...articles.map((a) => a.item).filter((a) => a.at && inWeek(a.at, week)), ...emails.items],
     articles: new Map(articles.flatMap((a) => (a.page ? [[a.page, a.item] as const] : []))),
-    links: posts.links,
     tests,
     tracked: emails.tracked,
     capped: posts.capped || broadcasts.capped || moreArticles || emails.capped,

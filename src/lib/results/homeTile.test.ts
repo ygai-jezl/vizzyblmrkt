@@ -88,7 +88,7 @@ describe("the number on Home", () => {
 
 describe("before a number is picked", () => {
   it("points an admin to the question, and leaves a member's Home as it was", async () => {
-    expect(await tile({ resultPick: undefined })).toEqual({ label: "Pick one number", value: "—", hint: "See it here every week, with what you did to move it", href: "/admin/analytics" });
+    expect(await tile({ resultPick: undefined })).toEqual({ label: "Pick one number", value: "—", hint: "See it here every week", href: "/admin/analytics" });
     expect(await tile({ resultPick: undefined }, MEMBER)).toBeNull();
   });
 

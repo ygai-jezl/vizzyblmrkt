@@ -10,7 +10,8 @@ import { OUR_NAME, RESULT_WORDS as W } from "./words";
 /**
  * A week in words (BRAND_RESULT_ENABLED), for the card on Insights, for Home and for Vizzy. Every date
  * is a day already, or is put in the brand's own time zone here. Where this copy doesn't tag links
- * (LINK_TAGS_ENABLED), nothing speaks of a tagged one: there is no tick to go and find.
+ * (LINK_TAGS_ENABLED), nothing speaks of a tagged one unless the week has one: there is no tick to go
+ * and find.
  */
 
 /** Under this many, what came from the things a brand sent is too few to judge any of them by. */
@@ -74,12 +75,14 @@ export function itemNotes(item: WeekItem, week: Pick<ResultWeekDoc, "number" | "
   return notes;
 }
 
-/** How what came from each thing was seen, or why it can't be. */
-export function howTraced(week: Pick<ResultWeekDoc, "number" | "traced" | "source">): string {
+/** How what came from each thing was seen, or that nobody was, or why nobody can be. */
+export function howTraced(week: Pick<ResultWeekDoc, "number" | "value" | "traced" | "source" | "items">): string {
   if (week.number.kind === "payments") return W.noTrace(week.source);
-  if (week.traced === null) return W.noneSeen;
+  if (week.value && !week.traced) return W.noneSeen;
   if (week.number.kind === "event") return W.howEvent;
-  return isLinkTagsEnabled() ? W.howSignups : W.howArticles;
+  // Links were tagged when this week was counted if it holds one, whatever the switch says now.
+  const tagged = (i: WeekItem) => !!i.code || (i.kind === "journey" && !!i.came);
+  return isLinkTagsEnabled() || week.items.some(tagged) ? W.howSignups : W.howArticles;
 }
 
 /**
@@ -128,9 +131,9 @@ export function countNotes(week: ResultWeekDoc): string[] {
   const from = countedFromInWords(week);
   return [
     ...(from ? [from] : []),
-    ...(week.toolZone ? [`${week.source}'s days start at midnight ${zoneWords(week.toolZone)}`] : []),
+    ...(week.toolZone ? [`${week.source} starts its days at midnight ${zoneWords(week.toolZone)}`] : []),
   ];
 }
 
-/** How many of a week's number can't be traced to anything sent. Null when none of it can be. */
+/** How many of a week's number weren't traced to anything sent. Null when it isn't one that can be. */
 export const untraced = (week: Pick<ResultWeekDoc, "value" | "traced">): number | null => (week.value === null || week.traced === null ? null : week.value - week.traced);

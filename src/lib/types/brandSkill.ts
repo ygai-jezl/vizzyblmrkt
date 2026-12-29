@@ -200,6 +200,8 @@ export const PieceSkillsSchema = z.object({
   from: z.string().max(64).default(""),
   /** Skills someone said weren't for this piece. They stay off it, whatever its brief becomes. */
   not: z.array(SkillId).max(BRAND_SKILL_LIMITS.MAX_SKILLS).default([]),
+  /** The skills of a draft that failed a check, when plain words that followed none stand in its place. */
+  stopped: z.array(z.object({ skillId: SkillId, name: z.string().max(200) })).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).optional(),
 });
 export type PieceSkills = z.infer<typeof PieceSkillsSchema>;
 

@@ -56,6 +56,11 @@ describe("the skills an email's options followed", () => {
     expect(host.textContent).not.toContain("Used:");
     await press("Draft copy options");
     expect(sent.at(-1)).not.toHaveProperty("notSkills");
+
+    // Back on the first email, it still isn't for that one.
+    await show("welcome", true);
+    await press("Draft copy options");
+    expect(sent.at(-1)).toMatchObject({ notSkills: ["bs_1"] });
   });
 
   it("say nothing of a journey for an email sent on its own", async () => {

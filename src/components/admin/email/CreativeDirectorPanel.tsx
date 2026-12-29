@@ -51,10 +51,13 @@ export function CreativeDirectorPanel({
   const [brief, setBrief] = useState("");
   const [variants, setVariants] = useState<CopyVariant[]>([]);
   const [source, setSource] = useState<"agent3" | "fallback" | null>(null);
-  // The brand's skills these options follow, and the ones someone said aren't for this email. The
-  // panel stays open as a person moves between a journey's emails, so both are only ever this one's.
-  const [last, setFollowed] = useState<{ emailId?: string; skills: PieceSkills | null; not: string[] }>({ emailId, skills: null, not: [] });
-  const { skills, not: notSkills } = last.emailId === emailId ? last : { skills: null, not: [] };
+  // The panel stays open as a person moves between a journey's emails, so what it knows of the brand's
+  // skills goes by email: which the options on screen followed and which email they are for, and the
+  // ones someone said aren't for each.
+  const [followed, setFollowed] = useState<{ emailId?: string; skills: PieceSkills | null }>({ emailId, skills: null });
+  const skills = followed.emailId === emailId ? followed.skills : null;
+  const [notFor, setNotFor] = useState<Record<string, string[]>>({});
+  const notSkills = notFor[emailId ?? ""] ?? [];
   const [loadingCopy, setLoadingCopy] = useState(false);
   const [loadingImage, setLoadingImage] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -79,7 +82,7 @@ export function CreativeDirectorPanel({
       }
       setVariants(Array.isArray(data.variants) ? data.variants : []);
       setSource(data.source ?? null);
-      setFollowed((now) => ({ emailId, skills: data.skills ?? null, not: now.emailId === emailId ? now.not : [] }));
+      setFollowed({ emailId, skills: data.skills ?? null });
       if (data.source === "fallback") {
         setNote("Model unavailable — showing a templated draft you can edit.");
       }
@@ -188,7 +191,7 @@ export function CreativeDirectorPanel({
               </span>
             </button>
           ))}
-          <ScreenDraftSkills skills={skills} not={notSkills} press="Draft copy options" onNot={(id) => setFollowed((now) => (now.emailId === emailId ? { ...now, not: [...now.not, id] } : now))} />
+          <ScreenDraftSkills skills={skills} not={notSkills} press="Draft copy options" onNot={(id) => setNotFor((now) => ({ ...now, [emailId ?? ""]: [...(now[emailId ?? ""] ?? []), id] }))} />
         </div>
       ) : null}
 

@@ -165,8 +165,9 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
               email alone.
             </li>
             <li>
-              In an intro to an investor, a length of time you wrote in the skill can be used, such as 6 weeks of updates. Any other figure has to be
-              on your deck, and your valuation and other terms stay out, even when the skill has them.
+              An intro to an investor can offer or ask for a length of time you wrote in the skill, such as 6 weeks of updates or 20 minutes. Any other
+              figure has to be on your deck, such as months of runway or hours you save a customer. Your valuation and other terms stay out, even when
+              the skill has them.
             </li>
             <li>
               A draft follows at most two skills, and {L.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all with the text files they name. A skill

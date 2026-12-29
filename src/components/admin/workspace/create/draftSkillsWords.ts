@@ -6,6 +6,7 @@ import type { JourneySkills, PieceSkills } from "@/lib/types/brandSkill";
  */
 
 export const DRAFT_SKILLS_COPY = {
+  tried: "Tried:",
   noted: (press = "Regenerate") => `Noted. Press ${press} to write it without this skill.`,
   unread: (press = "Regenerate") => `YouGrow couldn't check your skills this time, so it wrote this without them. Press ${press} to try again.`,
   inEmails: (n: number, of: number) => `, in ${n} of ${of} ${of === 1 ? "email" : "emails"}`,

@@ -54,10 +54,8 @@ interface Draft {
   deck: string | null;
   /** Intro learning: whether this fresh draft followed the channel's learned rules (absent on a kept draft). */
   learned?: { scope: IntroScope; arm: "learned" | "holdback" | "none"; rules: number };
-  /** The brand's skills its words followed; absent when none fitted. */
+  /** The brand's skills its words followed, or the ones tried (`stopped`) when these are the plain words; absent when none fitted. */
   skills?: PieceSkills;
-  /** The skills of a draft that failed a check, when these are the plain words in its place. */
-  stopped?: string[];
 }
 
 /** How long typing pauses before the draft is saved. */
@@ -423,7 +421,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ) : draft.warm ? (
             <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.warm(draft.warm)}</p>
           ) : null}
-          {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{draft.stopped?.length ? W.skillStopped(draft.stopped.join(" and ")) : W.outline}</p> : null}
+          {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{draft.skills?.stopped?.length ? W.skillStopped(draft.skills.stopped.map((s) => s.name).join(" and ")) : W.outline}</p> : null}
           {namesOther ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.namesOther(ctx.otherCompany!.shown)}</p> : null}
           {numbers?.old.length ? (
             <div className="space-y-0.5 text-xs text-amber-800 dark:text-amber-300">

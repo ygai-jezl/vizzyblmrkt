@@ -36,8 +36,11 @@ export function DraftSkills({ skills, piece, onNoted }: { skills: PieceSkills | 
  * and the screen sends it with the next draft it asks for (`not`). `press` is that button's name.
  */
 export function ScreenDraftSkills({ skills, not, press, onNot }: { skills: PieceSkills | JourneySkills | null | undefined; not: readonly string[]; press: string; onNot: (skillId: string) => void }) {
-  if (!skills || (!skills.used.length && !skills.unread && !("of" in skills && skills.unreadIn))) return null;
+  if (!skills) return null;
   const journey = "of" in skills ? skills : null;
+  // The draft written with these failed a check: the words above are plain ones, and the screen says so.
+  const stopped = "stopped" in skills ? (skills.stopped ?? []) : [];
+  if (!skills.used.length && !skills.unread && !stopped.length && !journey?.unreadIn) return null;
   return (
     <div className={SKILLS_USED_LINE}>
       {skills.unread ? <p>{DRAFT_SKILLS_COPY.unread(press)}</p> : skills.used.length ? <span>{SKILLS_USED_COPY.used}</span> : null}
@@ -51,6 +54,10 @@ export function ScreenDraftSkills({ skills, not, press, onNot }: { skills: Piece
           after={journey && "emails" in s ? inJourney(journey, s) : withoutFiles(skills.files, s.skillId)}
           onNoted={() => onNot(s.skillId)}
         />
+      ))}
+      {stopped.length ? <span>{DRAFT_SKILLS_COPY.tried}</span> : null}
+      {stopped.map((s) => (
+        <UsedSkill key={s.skillId} skill={{ ...s, useId: null }} tell="here" noted={DRAFT_SKILLS_COPY.noted(press)} already={not.includes(s.skillId)} onNoted={() => onNot(s.skillId)} />
       ))}
       {skills.leftOut ? <p className="basis-full">{DRAFT_SKILLS_COPY.leftOut(skills.leftOut.name)}</p> : null}
       {journey?.unreadIn ? <p className="basis-full">{DRAFT_SKILLS_COPY.unreadIn(journey.unreadIn, journey.of)}</p> : null}

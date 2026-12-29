@@ -116,7 +116,7 @@ export const INTRO_WORDS = {
   outline: "Vizzy couldn't write it just now, so this is a short starting point. Change it before you send it.",
   /** The same when a draft written with the brand's skills failed a check. */
   skillStopped: (skills: string) =>
-    `Vizzy wrote one with your skill ${skills}, but it had something YouGrow keeps out of a first intro: a figure your deck doesn't have, terms, a dash or a stock phrase. This is a short starting point instead. Change it, or draft it again.`,
+    `Vizzy wrote one with your skill ${skills}, but it had something YouGrow keeps out of a first intro: a figure your deck doesn't have, terms, a dash or a stock phrase. This is a short starting point instead. Change it, or draft it again. To leave the skill out of the next one, press Not for this.`,
   askVizzy: "Ask Vizzy to change it",
 } as const;
 

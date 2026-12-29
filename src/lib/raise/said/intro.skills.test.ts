@@ -3,7 +3,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { PieceSkills } from "@/lib/types/brandSkill";
 
 // First intros to investors follow the brand's skills (BRAND_SKILLS_WRITERS_ENABLED, Work task 86):
-// a figure written in the skill counts as the founder's own, and every other check stays.
+// they may offer or ask for a length of time written in the skill (./offeredTime.test.ts), and every
+// other check stays.
 
 vi.mock("@/lib/plans/brandAccess", () => ({ brandCanUse: async () => true }));
 const pick = vi.hoisted(() => vi.fn(async (_prompt: string): Promise<string | null> => '{"pieces":[{"piece":1,"skills":[1]}]}'));
@@ -11,7 +12,7 @@ vi.mock("@/lib/agents/gemini", async (orig) => ({ ...(await orig<typeof import("
 
 const { memoryFiles, writeSkill } = await import("@/lib/brandSkills/testing/skills");
 const { boardWorld } = await import("@/lib/raise/pipeline/testing/world");
-const { introRequest, introProblem } = await import("./intro");
+const { introRequest } = await import("./intro");
 const { introContext } = await import("./introContext");
 const { keepMessage } = await import("./messages");
 const { reasonsOn } = await import("./testing/env");
@@ -30,7 +31,7 @@ const skill = (instructions = OURS, jobs: Array<"investors" | "emails"> = ["inve
 const draft = async (body: string, ask: object = {}) => {
   const generate = vi.fn(async (_prompt: string) => JSON.stringify({ subject: "Acme", body }));
   const r = await introRequest(w.ctx, { personId: jo, channel: "email", ...ask }, { db, now: () => NOW, loadTenant: async () => ({ tenantName: "Acme" }) as never, granted: async () => true, limited: async () => false, generate: generate as never });
-  return { status: r.status, body: r.body as { body: string; drafted: boolean; draftId?: string; skills?: PieceSkills; stopped?: string[] }, prompt: generate.mock.calls[0]?.[0] ?? "" };
+  return { status: r.status, body: r.body as { body: string; drafted: boolean; draftId?: string; skills?: PieceSkills }, prompt: generate.mock.calls[0]?.[0] ?? "" };
 };
 
 beforeEach(async () => {
@@ -52,10 +53,11 @@ describe("a first intro written with a brand's skill", () => {
     const { body, prompt } = await draft("Hi Jo, could I send you 6 weeks of updates first?");
     expect(body).toMatchObject({ drafted: true, body: "Hi Jo, could I send you 6 weeks of updates first?", skills: { used: [{ skillId: id, version: 1, name: "Investor intro" }] } });
     expect(prompt).toContain("Offer 6 weeks of updates");
-    // The rules that come after the skill allow no figure but the deck's: the one exception is said, and nothing else.
-    expect(prompt).toContain("There is one exception. A length of time the skill tells you to write");
-    expect(prompt.indexOf("There is one exception.")).toBeGreaterThan(prompt.indexOf("</brand_skills>"));
-    expect(prompt.indexOf("There is one exception.")).toBeLessThan(prompt.indexOf("At most one number, copied exactly"));
+    // The rules that come after the skill allow no figure but the deck's, and set the ask: what the skill may change is said between them.
+    for (const said of ["One kind of figure may come from the skill: a length of time it tells you to offer or ask for", "What to ask for, and how to end, come from the skill where it says"]) {
+      expect(prompt.indexOf(said)).toBeGreaterThan(prompt.indexOf("</brand_skills>"));
+      expect(prompt.indexOf(said)).toBeLessThan(prompt.indexOf("At most one number, copied exactly"));
+    }
     expect(pick.mock.calls[0]![0]).toContain("A first intro to an investor, by email.");
     expect(pick.mock.calls[0]![0]).toContain("Meadow Seed Fund");
     expect(pick.mock.calls[0]![0]).not.toMatch(/\bJo\b|jo@example/);
@@ -63,7 +65,7 @@ describe("a first intro written with a brand's skill", () => {
   });
 
   it("refuses every other figure the skill has, and terms: the plain draft followed none, and says which skill the refused one had", async () => {
-    await skill();
+    const id = await skill();
     const refused = [
       "Hi Jo, we're raising £2m to open more clinics.",
       "Hi Jo, we're raising £2m on a valuation cap.",
@@ -73,14 +75,18 @@ describe("a first intro written with a brand's skill", () => {
       "Hi Jo, 17 clinics use it.",
       "Hi Jo, 6 clinics use it.",
       "Hi Jo, could I send you 8 weeks of updates first?",
+      "Hi Jo, clinics wait 6 weeks less with us.",
       "Hi Jo - could I send you 6 weeks of updates first?",
     ];
     for (const said of refused) {
       const { body } = await draft(said);
       expect(body.drafted, said).toBe(false);
-      expect(body.skills, said).toBeUndefined();
-      expect(body.stopped, said).toEqual(["Investor intro"]);
+      expect(body.skills, said).toMatchObject({ used: [], stopped: [{ skillId: id, name: "Investor intro" }] });
     }
+    // Kept with the plain words, so the panel still says why after a reload, and nothing says they followed it.
+    expect((await introContext(w.ctx, jo, { db, granted: async () => true }))?.draft).toMatchObject({ drafted: false, skills: { used: [], stopped: [{ skillId: id }] } });
+    const contact = (await forTenant(w.ctx, db).contacts.getById(jo))!;
+    expect(vizzyIntros(contact, (s) => s)?.draft).not.toHaveProperty("followedSkills");
     expect(db.dump("brand_skill_uses")).toEqual([]);
   });
 
@@ -146,24 +152,5 @@ describe("a first intro written with a brand's skill", () => {
     expect(prompt).not.toContain("6 weeks");
     expect(body.skills).toBeUndefined();
     expect(pick).not.toHaveBeenCalled();
-  });
-
-  it("reads a length of time however it is written, and only that length", () => {
-    const facts = { brand: "Acme", firstName: "Jo", firm: "", routeIn: "", fund: [], deckTitle: "", cover: "", numbers: [] };
-    const problem = (body: string, skill: string) => introProblem({ subject: "", body }, facts, [], skill);
-    for (const [body, skill] of [
-      ["I can send 6 weeks of updates.", "Offer six weeks of updates."],
-      ["Here is a 6-week trial.", "Offer 6 weeks."],
-      ["Could I send updates for 4 to 6 weeks?", "Offer 4-6 weeks of updates."],
-      ["I'll reply within 45 mins.", "Say you reply within 45 minutes."],
-    ] as const) expect(problem(body, skill), body).toBeNull();
-    for (const [body, skill] of [
-      ["I can send 60 weeks of updates.", "Offer 6 weeks of updates."],
-      ["I can send 6 months of updates.", "Offer 6 weeks of updates."],
-      ["We grew £1.6 weeks in.", "Offer 6 weeks of updates."],
-      ["We have 6 clinics.", "Offer 6 weeks of updates."],
-      ["Updates for 4 to 6 weeks.", "Offer 6 weeks of updates."],
-      ["6 weeks of updates \u2014 yours.", "Offer 6 weeks of updates."],
-    ] as const) expect(problem(body, skill), body).not.toBeNull();
   });
 });

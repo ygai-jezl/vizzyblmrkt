@@ -90,11 +90,10 @@ function copyName(): string {
 /** App-default brand, used only when a tenant has configured no sender identity. */
 const APP_BRAND_FALLBACK = "YouGrow.ai";
 
-/** Display name parsed out of the env EMAIL_FROM ("Name <addr>"), if any. */
+/** Display name parsed out of the env EMAIL_FROM ("Name <addr>"), if any, without the quotes a name with a comma is written in. */
 function envFromName(): string | undefined {
-  const from = process.env.EMAIL_FROM;
-  const m = from?.match(/^\s*(.*?)\s*<[^>]+>\s*$/);
-  return m?.[1]?.trim() || undefined;
+  const m = process.env.EMAIL_FROM?.match(/^\s*(?:"(.*)"|(.*?))\s*<[^>]+>\s*$/);
+  return (m?.[1] ?? m?.[2])?.trim() || undefined;
 }
 
 /**

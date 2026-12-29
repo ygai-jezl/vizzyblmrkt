@@ -165,6 +165,11 @@ describe("inboxName, the name an email shows in an inbox", () => {
       vi.stubEnv("EMAIL_FROM", from);
       expect(nameOf(founders())).toBe("Tidewell via mail.example.com");
     }
+    // Quotes are how an address writes such a name, not part of it.
+    vi.stubEnv("EMAIL_FROM", '"YouGrow, by Acme" <hello@mail.example.com>');
+    expect(nameOf(founders())).toBe("Tidewell via YouGrow, by Acme");
+    vi.stubEnv("EMAIL_FROM", '"" <hello@mail.example.com>');
+    expect(nameOf(founders())).toBe("Tidewell via mail.example.com");
     vi.stubEnv("EMAIL_FROM", undefined);
     expect(nameOf(founders())).toBe("Tidewell via YouGrow.ai");
   });

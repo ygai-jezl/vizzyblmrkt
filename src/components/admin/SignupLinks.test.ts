@@ -372,8 +372,10 @@ describe("the words", () => {
     expect(linkLine({ ...FIVE, ends: "2027-01-12T23:59:59.999Z" }, NOW)).toBe("3 of 5 places used. Ends today.");
     expect(linkLine({ ...FIVE, state: "ended", ends: "2026-01-12T09:00:00.000Z" }, NOW)).toBe("3 of 5 places used. Ended 12 Jan 2026.");
     // Its last day is one by UTC, wherever this is read.
-    expect(linkLine({ ...FIVE, ends: "2027-01-30T00:30:00.000Z" }, NOW)).toContain("Ends 30 Jan.");
-    expect(linkLine({ ...FIVE, ends: "2027-01-30T23:30:00.000Z" }, NOW)).toContain("Ends 30 Jan.");
+    for (const zone of ["America/Los_Angeles", "Asia/Tokyo"]) {
+      vi.stubEnv("TZ", zone);
+      for (const at of ["00:30", "23:30"]) expect(linkLine({ ...FIVE, ends: `2027-01-30T${at}:00.000Z` }, NOW), `${at} in ${zone}`).toContain("Ends 30 Jan.");
+    }
     // Somebody marked it stopped by hand, or it was never opened.
     expect(brandLine({ ...BIKES, stoppedAt: null }, NOW)).toBe("Made 6 Jan. Stopped. Link: Harbour expo.");
     expect(brandLine({ ...FERN, openedAt: null, link: null }, NOW)).toBe("Made 4 Jan.");

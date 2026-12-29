@@ -417,6 +417,14 @@ describe("a room of founders behind one address", () => {
     expect(checked).toEqual([...Array(10).fill(400), 429, 429]);
   });
 
+  it("has a limit of its own before Firebase is asked anything, whatever link they say they have", async () => {
+    const made = { idToken: "nope", ...at0, signupLink: "made-up" };
+    for (let i = 0; i < 60; i += 1) expect((await requestEmailCode(made, deps)).status).toBe(401);
+    expect((await requestEmailCode(made, deps)).status).toBe(429);
+    for (let i = 0; i < 60; i += 1) expect((await confirmEmailCode({ ...made, code: "000000" }, deps)).status).toBe(401);
+    expect((await confirmEmailCode({ ...made, code: "000000" }, deps)).status).toBe(429);
+  });
+
   it("counts everybody as usual on a copy with no sign-up links", async () => {
     vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
     for (let i = 0; i < 5; i += 1) expect(await ask(i, { idToken: "nope" })).toBe(401);

@@ -67,6 +67,16 @@ describe("the sign-up link a browser came with", () => {
     expect(rememberedSignupLink()).toBe(TOKEN);
   });
 
+  it("goes with a code, and with a link in its place, asked for and checked: without it a newcomer is sent neither", async () => {
+    (await load()).rememberSignupLink(TOKEN);
+    const { checkEmailCode, checkEmailLink, requestEmailCode, requestEmailLink } = await import("./passwordClient");
+    await requestEmailCode("id-token");
+    await requestEmailLink("id-token");
+    await checkEmailCode("id-token", "123456");
+    await checkEmailLink("id-token", "opened");
+    expect(bodies).toEqual([{}, { via: "link" }, { code: "123456" }, { link: "opened" }].map((own) => ({ idToken: "id-token", signupLink: TOKEN, ...own })));
+  });
+
   it("is the newest one they opened", async () => {
     const { rememberSignupLink, rememberedSignupLink } = await load();
     rememberSignupLink("one");
@@ -95,6 +105,18 @@ describe("the sign-up link a browser came with", () => {
     });
     await expect(mintSession(user, late.signal)).rejects.toThrow();
     expect(rememberedSignupLink()).toBe(TOKEN);
+  });
+
+  it("goes nowhere more once nobody waits: every step of making a brand and opening it can be called off", async () => {
+    const { startBrand } = await load();
+    const late = new AbortController().signal;
+    const asked: [string, boolean][] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      asked.push([url, init.signal === late]);
+      return answer(200, asked.length === 2 ? { needsRefresh: true } : { ok: true })();
+    });
+    await expect(startBrand(user, TOKEN, { name: "Harbour Kiln", website: "", region: "eu" }, late)).resolves.toBe("ok");
+    expect(asked).toEqual([["/api/start/brand", true], ["/api/auth/session", true], ["/api/auth/session", true]]);
   });
 
   it("lasts as long as the page in a browser that keeps nothing", async () => {

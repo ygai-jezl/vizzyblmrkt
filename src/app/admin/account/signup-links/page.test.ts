@@ -1,4 +1,5 @@
 import { isValidElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Settings › Sign-up links: the people who run the copy only, with the switch on.
@@ -8,11 +9,14 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
+  usePathname: () => "/admin/account",
 }));
+vi.mock("@/lib/connectors/organisationPage", () => ({ loadOrganisationPageOwner: async () => null }));
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => m.ctx }));
 vi.mock("@/lib/signupLinks/admin", async (orig) => ({ ...(await orig<object>()), signupLinkLists: m.lists }));
 
 const { default: SignupLinksPage } = await import("./page");
+const { default: AccountLayout } = await import("../layout");
 const operator = { tenantId: "ten_main", region: "us", role: "admin", email: "ops@example.com", emailVerified: true };
 
 beforeEach(() => {
@@ -41,5 +45,15 @@ describe("Sign-up links", () => {
     vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
     await expect(SignupLinksPage()).rejects.toThrow("NOT_FOUND");
     expect(m.lists).not.toHaveBeenCalled();
+  });
+
+  it("has a tab for the same people, and for nobody else", async () => {
+    const tabs = async () => renderToStaticMarkup(await AccountLayout({ children: null })).includes('href="/admin/account/signup-links"');
+    expect(await tabs()).toBe(true);
+    m.ctx = { ...operator, email: "owner@example.com" };
+    expect(await tabs()).toBe(false);
+    m.ctx = operator;
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
+    expect(await tabs()).toBe(false);
   });
 });

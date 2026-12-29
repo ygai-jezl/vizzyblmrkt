@@ -183,6 +183,8 @@ describe("the invitation", () => {
     // The server sends a newcomer a code only when they came with a link.
     expect(sent("/api/auth/email-code")).toEqual([{ idToken: "id-token", signupLink: TOKEN }]);
     expect(fetch).toHaveBeenCalledTimes(1);
+    // They came with one, so there is no admin to ask and no link to open again.
+    expect(text()).toContain(AUTH_MESSAGES.codeHelpOpen);
     await type(AUTH_LABELS.code, "123456");
     await click(AUTH_LABELS.confirmEmail);
     expect(sent("/api/auth/email-code")[1]).toEqual({ idToken: "id-token", code: "123456", signupLink: TOKEN });
@@ -273,6 +275,22 @@ describe("the invitation", () => {
     await click(AUTH_LABELS.google);
     expect(assign.mock.calls).toEqual([["/login"]]);
     expect(window.sessionStorage.getItem("vzb.stoppedBrand")).toBe("Tidewell Bike Repairs");
+    // The same when this browser was still signed in to it.
+    await close();
+    assign.mockClear();
+    auth.currentUser = ADA;
+    await start();
+    expect(assign.mock.calls).toEqual([["/login"]]);
+  });
+
+  it.each(["sign_in_again", "address_updated"])("drops a sign-in this browser still had when the door can't use it (%s), so they can start afresh", async (error) => {
+    auth.currentUser = ADA;
+    door = [() => answer(409, { error }), NAME_IT];
+    await start();
+    expect(fb.signOut).toHaveBeenCalledTimes(1);
+    expect(heading()).toBe(START_WORDS.title);
+    await click(AUTH_LABELS.google);
+    expect(heading()).toBe(START_WORDS.nameTitle);
   });
 
   it("opens after a while when no answer comes, and an answer that comes later changes nothing", async () => {

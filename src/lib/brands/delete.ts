@@ -1,3 +1,4 @@
+import { agentLocation } from "@/lib/agents/agentRuntime";
 import { memoryBankId } from "@/lib/agents/memoryBank";
 import { brandViewsStore } from "@/lib/analytics/brandViews";
 import { isShareAccessConfigured } from "@/lib/connectors/shareAccess";
@@ -9,6 +10,7 @@ import {
   findDeletedBrand,
   gcsAuditSink,
   getTenantById,
+  hasLivePages,
   isStoppedBrand,
   livePageStoreOf,
   organisationRows,
@@ -22,6 +24,7 @@ import {
   writeAuditOutcome,
   type BrandDeletionAudit,
 } from "@/lib/tenant";
+import { bucketsElsewhere } from "@/lib/tenant/builtPageStore";
 import { Region, type Tenant } from "@/lib/types/tenant";
 import { brandFolderStore } from "@/lib/workspace/assetStore";
 import { byHandWords } from "./deleteByHand";
@@ -68,6 +71,8 @@ interface Setting {
   name: string;
   holds: string;
   set: boolean;
+  /** Kept in a bucket this deletes from. */
+  bucket?: true;
 }
 
 /** The settings this needs for a brand. Without one, what it names would be left behind and nobody told. */
@@ -77,10 +82,10 @@ async function settingsFor(run: DeleteRun): Promise<Setting[]> {
   const transcripts = transcriptStoreOf(stores);
   const settings: Setting[] = [
     { name: AUDIT_LOG, holds: "the record that it was deleted, which nobody can change", set: Boolean(stores.audit || process.env[AUDIT_LOG]) },
-    { name: "EMAIL_ASSET_BUCKET", holds: "its pictures and its brand kit's files", set: (stores.files ?? brandFolderStore).ready() },
-    { name: "SITES_LIVE_BUCKET", holds: "the pages at its own address", set: livePageStoreOf(stores).ready() },
-    { name: DRAFT_BUCKET_ENV[region], holds: "the files of pages built in an editor", set: builtPageStoreOf(stores).ready(region) },
-    { name: TRANSCRIPT_BUCKET_ENV[region], holds: "what was said in its coding sessions", set: transcripts.ready(region) },
+    { name: "EMAIL_ASSET_BUCKET", holds: "its pictures and its brand kit's files", set: (stores.files ?? brandFolderStore).ready(), bucket: true },
+    { name: "SITES_LIVE_BUCKET", holds: "the pages at its own address", set: livePageStoreOf(stores).ready(), bucket: true },
+    { name: DRAFT_BUCKET_ENV[region], holds: "the files of pages built in an editor", set: builtPageStoreOf(stores).ready(region), bucket: true },
+    { name: TRANSCRIPT_BUCKET_ENV[region], holds: "what was said in its coding sessions", set: transcripts.ready(region), bucket: true },
     { name: viewsSetting(region), holds: "the views of its forms", set: (stores.views ?? brandViewsStore).ready(region) },
     { name: "VIZZY_MEMORY_BANK_ID", holds: "what Vizzy remembers about how its people edit", set: memoryBankId() !== null },
     { name: "ROOT_AGENT_RESOURCE_ID", holds: "its people's chats with Vizzy", set: keepsChats() },
@@ -89,7 +94,11 @@ async function settingsFor(run: DeleteRun): Promise<Setting[]> {
   // Its organisation may have had brands in other regions, and keep their coding sessions there.
   const { own } = await organisationsOfBrand(tenantId);
   for (const other of provisionedRegions()) {
-    if (other === region || transcripts.ready(other)) continue;
+    if (other === region) continue;
+    if (transcripts.ready(other)) {
+      settings.push({ name: TRANSCRIPT_BUCKET_ENV[other], holds: "what was said in its organisation's coding sessions there", set: true, bucket: true });
+      continue;
+    }
     const there = await Promise.all(own.map((id) => organisationRows(id, {}, [other]).count("work_sessions")));
     if (there.some(Boolean)) settings.push({ name: TRANSCRIPT_BUCKET_ENV[other], holds: "what was said in its organisation's coding sessions there", set: false });
   }
@@ -114,6 +123,8 @@ async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<string
   const unknown = [...without].filter((name) => name !== AUDIT_LOG && !settings.some((s) => s.name === name));
   if (unknown.length) words.push(`--without doesn't know ${unknown.join(", ")}. It takes: ${settings.flatMap((s) => (s.name === AUDIT_LOG ? [] : [s.name])).join(", ")}.`);
   for (const s of settings) if (s.set && s.name !== AUDIT_LOG && without.has(s.name)) words.push(`${s.name} is set here, so this copy has it. Leave it out of --without.`);
+  if (without.has("SITES_LIVE_BUCKET") && brand && (await hasLivePages({ tenantId: brand.id, region: brand.region }, run.stores))) words.push("SITES_LIVE_BUCKET can't be left out: this brand has pages at its own address, so this copy has it.");
+  words.push(...(await notItsOwnBuckets(settings, run.stores)));
   const missing = settings.filter((s) => !s.set && !without.has(s.name));
   if (missing.length) {
     words.push(
@@ -121,6 +132,28 @@ async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<string
     );
   }
   return words;
+}
+
+/** The buckets it would delete from that aren't this copy's, in words. The audit log is only added to, and may be anywhere. */
+async function notItsOwnBuckets(settings: readonly Setting[], stores: DeleteStores): Promise<string[]> {
+  const named = settings.flatMap((s) => (s.bucket && process.env[s.name]?.trim() ? [{ setting: s.name, bucket: process.env[s.name]!.trim() }] : []));
+  if (!named.length) return [];
+  const project = process.env.GOOGLE_CLOUD_PROJECT;
+  try {
+    const elsewhere = new Set(await (stores.bucketsElsewhere ?? bucketsElsewhere)(named.map((n) => n.bucket)));
+    return named.filter((n) => elsewhere.has(n.bucket)).map((n) => `${n.setting} is ${n.bucket}, which isn't in ${project}, so it may be another copy's. Set it as this copy has it.`);
+  } catch (err) {
+    return [`Couldn't check that the buckets are in ${project} (${codeOf(err)}), so nothing is deleted on a guess. Whoever runs this has to be able to list its buckets.`];
+  }
+}
+
+/** Where this would delete from, as the settings here say, for whoever runs it to read before anything goes. */
+export function placesSet(): string[] {
+  const agent = process.env.VIZZY_MEMORY_BANK_ID?.trim() || process.env.ROOT_AGENT_RESOURCE_ID?.trim();
+  return [
+    ...STORE_SETTINGS.flatMap((name) => (process.env[name]?.trim() ? [`${name}=${process.env[name]!.trim()}`] : [])),
+    ...(agent ? [`ROOT_AGENT_LOCATION=${agentLocation()}${process.env.ROOT_AGENT_LOCATION ? "" : " (not set, so this)"}`] : []),
+  ];
 }
 
 type Opened = { ok: false; why: string } | { ok: true; run: DeleteRun; deletedAt: string | null };
@@ -170,7 +203,7 @@ export async function lookAtBrand(tenantId: string, opts: LookOptions = {}): Pro
     for (const [place, n] of found) counts.set(place, (counts.get(place) ?? 0) + n);
   }
   const there = [...counts].flatMap(([place, n]) => (n ? [{ place, n }] : []));
-  const people = brand ? await peopleOf(run) : { deleted: 0, moved: 0, leaving: 0 };
+  const people = brand ? await peopleOf(run) : { deleted: 0, moved: 0, leaving: 0, ownerless: [] };
   const { shared: organisationId, own } = brand ? await organisationsOfBrand(tenantId) : { shared: null, own: [] };
   return {
     ok: true,

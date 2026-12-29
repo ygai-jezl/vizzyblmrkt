@@ -95,6 +95,21 @@ export function builtPageName(owner: Pick<BuiltPageOwner, "tenantId" | "campaign
   return `${builtPageFolder(owner)}${draftId}.zip`;
 }
 
+/**
+ * Which of these buckets aren't in this copy's own project (GOOGLE_CLOUD_PROJECT). A bucket's name is
+ * the same whichever project asks for it, and two copies can hold a brand with the same id. So a name
+ * copied from another copy's settings would have Delete a brand empty that one's folders and leave this
+ * one's. Throws when the project's buckets can't be listed.
+ */
+export async function bucketsElsewhere(names: readonly string[]): Promise<string[]> {
+  const elsewhere: string[] = [];
+  for (const name of new Set(names)) {
+    const [its] = await getStorage(adminStorageApp()).bucket(name).storage.getBuckets({ prefix: name, project: process.env.GOOGLE_CLOUD_PROJECT });
+    if (!its.some((bucket) => bucket.name === name)) elsewhere.push(name);
+  }
+  return elsewhere;
+}
+
 /** The region's bucket, or null when this copy takes no drafts there. */
 export function draftBucketFor(region: Region): string | null {
   return (process.env[DRAFT_BUCKET_ENV[region]] ?? "").trim() || null;

@@ -1,4 +1,4 @@
-import { deleteAgentSession, getAccessToken, listBrandChats } from "@/lib/agents/agentRuntime";
+import { agentLocation, deleteAgentSession, getAccessToken, listBrandChats } from "@/lib/agents/agentRuntime";
 import { deleteBrandMemory, listBrandMemories, memoryBankId } from "@/lib/agents/memoryBank";
 import { brandViewsStore, type BrandViewsStore } from "@/lib/analytics/brandViews";
 import { accountsOfBrand, rehomeAccount, type NextHome } from "@/lib/auth/brandAccounts";
@@ -15,6 +15,7 @@ import {
   eraseBrandKeys,
   eraseOrganisationTraces,
   forgetFormerBrand,
+  forgetWorkShipPaths,
   forTenant,
   getTenantById,
   getTenantsForUser,
@@ -24,8 +25,10 @@ import {
   logDomainGrant,
   moveBrandToNewOrganisation,
   organisationIdFor,
+  organisationMembership,
   organisationRows,
   organisationsOfBrand,
+  organisationsOwnedBy,
   removeBrandRecord,
   repointBrandWork,
   workLeftBehindIn,
@@ -37,8 +40,11 @@ import {
   type TenantContext,
   type TranscriptStores,
 } from "@/lib/tenant";
+import type { bucketsElsewhere } from "@/lib/tenant/builtPageStore";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { Tenant } from "@/lib/types/tenant";
+import { brandOf } from "@/lib/work/scope";
+import { shipRepoKey, type ShipRepo } from "@/lib/work/shipPath/types";
 import { brandFolderStore, type BrandFolderStore } from "@/lib/workspace/assetStore";
 import { foldersOf, placesThat, rowsPlace, type DeleteStep } from "./deletePlan";
 
@@ -55,6 +61,8 @@ export interface DeleteStores extends BuiltPageStores, LivePageStores, Transcrip
   views?: BrandViewsStore;
   /** Google's Agent Engine, which keeps Vizzy's chats and memories. */
   google?: { fetch: typeof fetch; token: () => Promise<string> };
+  /** Which of these buckets aren't this copy's own. */
+  bucketsElsewhere?: typeof bucketsElsewhere;
 }
 
 /** A brand being looked at, or deleted. */
@@ -213,21 +221,30 @@ function googleOf(run: DeleteRun): { fetch: typeof fetch; token: () => Promise<s
 
 type Google = ReturnType<typeof googleOf>;
 
-const googleKeeps = (what: string, place: string, isSet: () => boolean, list: (tenantId: string, io: Google) => Promise<string[]>, remove: (id: string, io: Google) => Promise<void>): Step => ({
-  what,
-  count: async (run) => (isSet() ? [[place, (await list(run.ctx.tenantId, googleOf(run))).length]] : []),
-  async remove(run) {
-    if (!isSet()) return;
-    const io = googleOf(run);
-    const all = await list(run.ctx.tenantId, io);
-    for (const id of all) await remove(id, io);
-    for (let look = 1; all.length && (await list(run.ctx.tenantId, io)).length; look++) {
-      if (look === LOOKS) throw new SomeLeftError("google_still_deleting", `Google hasn't finished deleting ${what}. Give it a few minutes.`);
-      await sleepOf(run)(LOOK_WAIT_MS);
-    }
-    run.gone(place, all.length);
-  },
-});
+const googleKeeps = (what: string, place: string, setting: string, isSet: () => boolean, list: (tenantId: string, io: Google) => Promise<string[]>, remove: (id: string, io: Google) => Promise<void>): Step => {
+  /** Google says 404 of a whole agent when it isn't where the settings say, which its code alone wouldn't tell anyone. */
+  const listed = (run: DeleteRun, io: Google) =>
+    list(run.ctx.tenantId, io).catch((err: unknown) => {
+      const code = (err as Error | null)?.message ?? "";
+      if (!code.endsWith("_404")) throw err;
+      throw new SomeLeftError(code, `Google has nothing by the id in ${setting} in ${agentLocation()}. Set it, and ROOT_AGENT_LOCATION, as the copy has them.`);
+    });
+  return {
+    what,
+    count: async (run) => (isSet() ? [[place, (await listed(run, googleOf(run))).length]] : []),
+    async remove(run) {
+      if (!isSet()) return;
+      const io = googleOf(run);
+      const all = await listed(run, io);
+      for (const id of all) await remove(id, io);
+      for (let look = 1; all.length && (await listed(run, io)).length; look++) {
+        if (look === LOOKS) throw new SomeLeftError("google_still_deleting", `Google hasn't finished deleting ${what}. Give it a few minutes.`);
+        await sleepOf(run)(LOOK_WAIT_MS);
+      }
+      run.gone(place, all.length);
+    },
+  };
+};
 
 /** Whether this copy says where Vizzy runs. */
 export const keepsChats = () => Boolean(process.env.ROOT_AGENT_RESOURCE_ID?.trim());
@@ -251,6 +268,8 @@ async function nextHome(uid: string, tenantId: string): Promise<NextHome | null>
 
 /** What becomes of the people in a brand when it is deleted. */
 export interface PeopleLeaving {
+  /** Organisations that stay, and whose only owners' accounts go. */
+  ownerless: string[];
   /** In no other brand, so their account goes. */
   deleted: number;
   /** In another brand, which becomes their own. */
@@ -265,8 +284,11 @@ export async function peopleOf(run: DeleteRun): Promise<PeopleLeaving> {
   const own = await accountsOfBrand(tenantId);
   const homes = await inTens(own, (uid) => nextHome(uid, tenantId));
   const members = await forTenant(run.ctx).members.find();
-  const moved = homes.filter(Boolean).length;
-  return { deleted: own.length - moved, moved, leaving: members.filter((m) => !own.includes(m.userId)).length };
+  const going = new Set(own.filter((_, i) => !homes[i]));
+  const its = new Set((await organisationsOfBrand(tenantId)).own);
+  const owned = (await inTens([...going], (uid) => organisationsOwnedBy(uid))).flat();
+  const ownerless = new Set(owned.filter((o) => !its.has(o.id) && o.ownerIds.every((uid) => going.has(uid))).map((o) => o.id));
+  return { deleted: going.size, moved: own.length - going.size, leaving: members.filter((m) => !own.includes(m.userId)).length, ownerless: [...ownerless].sort() };
 }
 
 const MEMBERS = "control:tenant_users";
@@ -321,7 +343,10 @@ const connections: Step = {
   what: "what it connected",
   count: nothing,
   async remove(run) {
-    const report = await purgeConnections(run.ctx, purgeWith(run));
+    const report = await purgeConnections(run.ctx, { ...purgeWith(run), partsMustEnd: true }).catch((err: unknown) => {
+      if ((err as Error | null)?.message !== "part_still_listed") throw err;
+      throw new SomeLeftError("part_still_listed", "An organisation that gave it part of a connection still lists that part. Run this again once that organisation's region answers.");
+    });
     const sum = (of: "activityDeleted" | "snapshotsDeleted" | "signalsDeleted") => report.removed.reduce((n, x) => n + x[of], 0);
     run.gone("regional:data_connection_activity", sum("activityDeleted"));
     run.gone("regional:metric_snapshots", sum("snapshotsDeleted"));
@@ -366,6 +391,16 @@ export async function leftBehindByOthers(run: DeleteRun, own: readonly string[])
   return found;
 }
 
+/** Its repos that no other brand in an organisation has: what was learned there of how they ship is its own. */
+async function onlyItsRepos(run: DeleteRun, organisationId: string): Promise<ShipRepo[]> {
+  const reposOf = (brand: Tenant | null) => (brand ? brandOf(brand).repos.map(({ provider, fullPath }) => ({ provider, repo: fullPath })) : []);
+  const theirs = new Set<string>();
+  for (const id of (await organisationMembership(organisationId)).brandIds) {
+    if (id !== run.ctx.tenantId) for (const repo of reposOf(await getTenantById(id))) theirs.add(shipRepoKey(repo));
+  }
+  return reposOf(run.brand).filter((repo) => !theirs.has(shipRepoKey(repo)));
+}
+
 /**
  * Leave an organisation it shares, for one of its own, with its Work: what its people put on the
  * team's list for this brand goes with it, and the other brands keep theirs. Does the same for what
@@ -383,6 +418,7 @@ const leave: Step = {
     for (const from of [...left, ...(shared ? [shared] : [])]) {
       await repointBrandWork({ tenantId, region }, from, home, run.actor, run.stores);
       const stayed = await countBrandWork({ tenantId, region }, from, run.stores);
+      run.gone("regional:work_ship_paths", await forgetWorkShipPaths(region, from, await onlyItsRepos(run, from)));
       if (stayed) throw new SomeLeftError("tasks_unread", `${stayed} of its tasks couldn't be taken out of ${from}: this copy of the code can't read them. Run this from the version the copy itself runs, or have somebody there delete them.`);
       await forgetFormerBrand(from, tenantId);
     }
@@ -472,8 +508,8 @@ export const STEPS = {
   search,
   built_pages: builtPages,
   views,
-  memories: googleKeeps("what Vizzy remembers", "memory_bank:edit memories", () => memoryBankId() !== null, listBrandMemories, (id, io) => deleteBrandMemory(id, io)),
-  chats: googleKeeps("its people's chats with Vizzy", "agent_sessions:sessions", keepsChats, listBrandChats, (name, io) => deleteAgentSession(name, io)),
+  memories: googleKeeps("what Vizzy remembers", "memory_bank:edit memories", "VIZZY_MEMORY_BANK_ID", () => memoryBankId() !== null, listBrandMemories, (id, io) => deleteBrandMemory(id, io)),
+  chats: googleKeeps("its people's chats with Vizzy", "agent_sessions:sessions", "ROOT_AGENT_RESOURCE_ID", keepsChats, listBrandChats, (name, io) => deleteAgentSession(name, io)),
   keys,
   history,
   sign_ins: signIns,
@@ -485,4 +521,4 @@ export const STEPS = {
 export type StepName = keyof typeof STEPS;
 
 /** What to look through once more when the record has gone: something could have arrived meanwhile, such as a bounce. */
-export const LAST_LOOK: readonly StepName[] = ["live_pages", "under", "rows", "history"];
+export const LAST_LOOK: readonly StepName[] = ["live_pages", "under", "rows", "history", "sign_ins"];

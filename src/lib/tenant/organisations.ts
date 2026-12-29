@@ -159,6 +159,12 @@ export async function organisationMembership(id: string, db: FirestoreLike = def
   return snap.exists ? { exists: true, brandIds: idsOf(snap.data()?.brandIds) } : { exists: false, brandIds: [] };
 }
 
+/** The organisations a person is an owner of, each with all its owners, as stored. */
+export async function organisationsOwnedBy(userId: string, db: FirestoreLike = defaultDb()): Promise<Array<{ id: string; ownerIds: string[] }>> {
+  const snap = await db.collection(ORGANISATIONS).where("ownerIds", "array-contains", userId).get();
+  return snap.docs.map((d) => ({ id: d.id, ownerIds: idsOf(d.data().ownerIds) }));
+}
+
 /** Every organisation that parses (for the backfill's --check and --replan). */
 export async function listOrganisations(db: FirestoreLike = defaultDb()): Promise<Organisation[]> {
   const snap = await db.collection(ORGANISATIONS).get();

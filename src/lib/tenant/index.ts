@@ -118,6 +118,7 @@ export {
   getOrganisation,
   organisationMembership,
   listOrganisations,
+  organisationsOwnedBy,
   ensureBrandOrganisation,
   attachBrandToOrganisation,
   moveBrandToNewOrganisation,
@@ -454,7 +455,7 @@ export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";
 // Work's delivery line (ADR-0038): what this copy knows about itself, one control plane document per backend.
 export { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "./deliveryCopy";
 // How you ship (WORK_SHIP_PATH_ENABLED): one learned path per organisation and repo, beside its tasks, and the daily run's bookmark.
-export { WORK_SHIP_PATHS, workShipPathId, getWorkShipPath, listWorkShipPaths, writeWorkShipPath } from "./workShipPaths";
+export { WORK_SHIP_PATHS, workShipPathId, forgetWorkShipPaths, getWorkShipPath, listWorkShipPaths, writeWorkShipPath } from "./workShipPaths";
 export type { WorkShipPathRead } from "./workShipPaths";
 // Rules for a brand's coding agents (WORK_RULES_ENABLED): one document a rule, in the brand's region.
 export { WORK_RULES, listWorkRules, changeWorkRule } from "./workRules";

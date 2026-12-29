@@ -28,6 +28,7 @@ import {
   newWorkTaskId,
   pageWorkLogSteps,
   repointBrandWork,
+  workLeftBehindIn,
   brandWorkHome,
   WORK_LOG,
   WORK_LOG_LEAN_FIELDS,
@@ -658,6 +659,15 @@ describe("a brand moving to another organisation", () => {
     return [a.task.id, b.task.id];
   }
   const everyRowWith = (ids: string[], org: string) => rowsOf(us).filter((x) => ids.includes(x.taskId as string)).every((x) => x.organisationId === org);
+
+  it("leaves a task that somebody gives to another brand in that moment", async () => {
+    const ids = await twoTasksWithRows();
+    us.onBeforeCommit = () => us.collection(WORK_TASKS).doc(ids[0]!).update({ brandId: "ten_other" }) as Promise<void>;
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toMatchObject({ tasks: 1 });
+    expect(ids.map((id) => us.raw(WORK_TASKS, id)?.organisationId)).toEqual([ORG, OTHER_ORG]);
+    // It is what another brand keeps there now, with the rows about it.
+    expect(await workLeftBehindIn(ORG, LUMEN_US, stores)).toEqual(new Map([["ten_other", 1]]));
+  });
 
   it("run again after it stopped between two tasks, moves the rest and every row of both", async () => {
     const ids = await twoTasksWithRows();

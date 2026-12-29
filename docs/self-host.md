@@ -775,7 +775,8 @@ until it knows every place your copy keeps things.
    ```
 
    It names each setting it still needs and what is kept there. Put those in front as your settings
-   file has them. For one your copy doesn't have, add `--without` and its name.
+   file has them. For one your copy doesn't have, add `--without` and its name. The first lines say
+   where it would delete from: check that each is this copy's. A bucket outside your project stops it.
 3. Read what it shows: how much there is of each kind, what becomes of the brand's people, what stays
    and why, and what only you can remove, such as its domain at your email provider. Keep that last
    list.

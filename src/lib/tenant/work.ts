@@ -1705,14 +1705,14 @@ export async function workLeftBehindIn(organisationId: string, except: string, s
   for (const region of provisionedRegions()) {
     await ifRegionIsHere(undefined, async () => {
       const store = regionStore(region, stores);
-      const under = (collection: string, ...fields: string[]) => {
-        const all: QueryLike = store.collection(collection).where(ORG_FIELD, "==", organisationId);
+      const under = (col: CollectionLike, ...fields: string[]) => {
+        const all: QueryLike = col.where(ORG_FIELD, "==", organisationId);
         return allPages(() => all.select?.(...fields) ?? all, Number.MAX_SAFE_INTEGER);
       };
-      const tasks = new Map((await under(WORK_TASKS, "brandId")).map((d) => [d.id, d.data.brandId]));
+      const tasks = new Map((await under(store.collection(WORK_TASKS), "brandId")).map((d) => [d.id, d.data.brandId]));
       for (const brandId of tasks.values()) count(brandId);
-      for (const d of await under(WORK_SESSIONS, "brandId")) count(d.data.brandId);
-      for (const d of await under(WORK_LOG, "brandId", "taskId")) {
+      for (const d of await under(store.collection(WORK_SESSIONS), "brandId")) count(d.data.brandId);
+      for (const d of await under(store.collection(WORK_LOG), "brandId", "taskId")) {
         const about = d.data.taskId;
         if (typeof about !== "string" || !tasks.has(about) || tasks.get(about) === d.data.brandId) count(d.data.brandId);
       }

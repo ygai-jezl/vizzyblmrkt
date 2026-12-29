@@ -99,6 +99,23 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     expect(copy.audit).toEqual([]);
   });
 
+  it("says first where it would delete from and which brand is the main one, by name", async () => {
+    vi.stubEnv("EMAIL_ASSET_BUCKET", "example-files");
+    copy.stores.bucketsElsewhere = async () => [];
+    const { said } = await run(...TENANT);
+    expect(said.slice(0, said.indexOf("Brand ten_tidewell"))).toMatch(/EMAIL_ASSET_BUCKET=example-files\n.*VIZZY_MEMORY_BANK_ID=4242\n.*ROOT_AGENT_RESOURCE_ID=4242\n.*ROOT_AGENT_LOCATION=us-central1 \(not set, so this\)\n.*This copy's main brand is ten_main "mainstay bikes"\./);
+    vi.stubEnv("ROOT_AGENT_LOCATION", "europe-west4");
+    expect((await run(...TENANT)).said).toContain("ROOT_AGENT_LOCATION=europe-west4\n");
+  });
+
+  it("says whose Work somebody left in its organisation, and which organisation nobody will own", async () => {
+    await copy.work(HARBOUR, orgOf(TIDEWELL));
+    Object.assign(copy.control.raw("organisations", orgOf(HARBOUR))!, { ownerIds: ["u-sam"] });
+    const { said } = await run(...TENANT);
+    expect(said).toContain('3 records of ten_harbour "harbour bikes" stayed in org_ten_tidewell when that brand moved out. They are counted above, and taken to where it is now first.');
+    expect(said).toContain("Nobody will own org_ten_harbour any more: the accounts of all its owners go. Give it another first, with scripts/set-plan.ts --organisation org_ten_harbour --add-owner <user id>.");
+  });
+
   it("deletes it, says where it is and what went, and gives the list to do by hand again at the end", async () => {
     const { said, failed } = await run(...TENANT, ...APPLY);
     expect(failed).toBe(false);
@@ -138,6 +155,11 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     expect(look.said).toContain('The deletion of ten_tidewell "tidewell bikes" began on 2026-12-30T10:00:00.000Z and hasn\'t finished. This is what is left.');
     expect(look.said).toContain("For you to remove by hand, outside YouGrow. The first run's list may name more, since some of what this is made from has gone:\n");
     expect(look.said).toContain("Nothing of it is in the ");
+    // A run that can't even begin says nothing about what an earlier one deleted.
+    const put = copy.stores.audit.put;
+    copy.stores.audit.put = async () => Promise.reject(new Error("no log"));
+    expect((await run(...TENANT, ...APPLY)).said).toMatch(/Nothing more was deleted: no log\.$/);
+    copy.stores.audit.put = put;
     expect(await run(...TENANT, ...APPLY)).toMatchObject({ failed: false, said: expect.stringContaining("Deleted. Its id is never used again.") });
     expect([tidewell(), copy.chats.size]).toEqual([undefined, 0]);
   });

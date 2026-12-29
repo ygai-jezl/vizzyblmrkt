@@ -161,6 +161,14 @@ describe("the brand's own record", () => {
     ]);
   });
 
+  it("leaves the one it is in empty, never deletes it, when nobody said it was its own", async () => {
+    organisation("org_ten_kiln", ["ten_tidewell"]);
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln", status: "suspended", stoppedAt: STOPPED });
+    await begin();
+    await removeBrandRecord("ten_tidewell", { ...BY, own: [] }, db);
+    expect(db.raw("organisations", "org_ten_kiln")).toMatchObject({ brandIds: [] });
+  });
+
   it("keeps its id from ever being used again", async () => {
     const make = () => createTenant({ id: "ten_tidewell", tenantName: "Tidewell", rootDomain: "tidewell.test", status: "active", region: "us", allowedOrigins: [], ownerId: "u_new", createdAt: STOPPED, updatedAt: STOPPED });
     databases.set(DEFAULT_DATABASE_ID, db);

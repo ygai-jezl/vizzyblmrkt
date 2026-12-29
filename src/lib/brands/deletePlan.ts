@@ -260,7 +260,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "bigquery:signups": MIRROR,
   "bigquery:email_events": MIRROR,
   "external:audience members": { stays: "The people in its Mailchimp audience. What to take out there by hand is listed at the end." },
-  "external:messages": { stays: "Mandrill's own log of the emails it sent, kept for as long as Mandrill keeps them." },
+  "external:messages": { stays: "Your email provider's own log of the emails it sent, kept for as long as the provider keeps them." },
 };
 
 /** A place, as this list and the data map name it: `regional:signups`, `gcs:brand/{tenantId}/{file}`. */

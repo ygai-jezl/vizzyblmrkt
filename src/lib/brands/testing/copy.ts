@@ -200,7 +200,7 @@ export class MadeUpCopy {
     this.going.clear();
   }
 
-  readonly stores: Required<Pick<DeleteStores, "builtPages" | "livePages" | "transcripts" | "audit" | "files" | "views" | "google" | "sleep">> = {
+  readonly stores: Required<Pick<DeleteStores, "builtPages" | "livePages" | "transcripts" | "audit" | "files" | "views" | "google" | "sleep" | "bucketsElsewhere">> = {
     builtPages: this.built as BuiltPageStore,
     livePages: this.live,
     transcripts: this.transcripts,
@@ -209,6 +209,7 @@ export class MadeUpCopy {
     views: this.viewsStore,
     google: { fetch: this.google as typeof fetch, token: async () => "made-up" },
     sleep: async (ms) => void this.slept.push(ms),
+    bucketsElsewhere: async () => [],
   };
 
   // --- Its brands and people ----------------------------------------------------------------------

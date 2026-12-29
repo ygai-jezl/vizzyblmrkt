@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
 const authError = (code: string) => Object.assign(new Error(code), { code });
 vi.mock("./adminAuth", () => ({
   adminAuth: () => ({
+    listUsers: async () => ({ users: [...auth.users].map(([uid, customClaims]) => ({ uid, customClaims })) }),
     getUser: async (uid: string) => {
       if (auth.fails) throw authError(auth.fails);
       if (!auth.users.has(uid)) throw authError("auth/user-not-found");
@@ -26,7 +27,7 @@ vi.mock("./adminAuth", () => ({
   }),
 }));
 
-const { rehomeAccount } = await import("./brandAccounts");
+const { accountsOfBrand, rehomeAccount } = await import("./brandAccounts");
 
 const harbour = { tenantId: "ten_harbour", region: "eu", role: "member" } as const;
 
@@ -37,6 +38,12 @@ beforeEach(() => {
     ["u_ana", { tenant_id: "ten_harbour", region: "eu", role: "admin" }],
     ["u_new", undefined],
   ]);
+});
+
+it("a brand's accounts are never those of one whose id starts the same", async () => {
+  auth.users.set("u_too", { tenant_id: "ten_tidewell-2" });
+  expect(await accountsOfBrand("ten_tidewell")).toEqual(["u_sam"]);
+  expect(await accountsOfBrand("ten_tide")).toEqual([]);
 });
 
 describe("an account whose own brand is being deleted", () => {

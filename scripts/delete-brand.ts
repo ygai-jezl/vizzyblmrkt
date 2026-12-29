@@ -41,13 +41,14 @@ async function main() {
   const where = settleEnvironment(TOOL, local);
   // Imported after the environment is settled, so the library reads it.
   const { scriptActor } = await import("@/lib/tenant");
-  const { deleteBrand, DeletionStoppedError, lookAtBrand, STORE_SETTINGS } = await import("@/lib/brands/delete");
+  const { deleteBrand, DeletionStoppedError, lookAtBrand, placesSet, STORE_SETTINGS } = await import("@/lib/brands/delete");
   const { DELETE_PLAN, kindsIn } = await import("@/lib/brands/deletePlan");
   const { mainBrandWords } = await import("@/lib/brands/stop");
   // The emulators keep files in .local, and must never reach a real copy's.
   if (local) for (const name of STORE_SETTINGS) delete process.env[name];
 
-  printHeader(TOOL, where, [`mode=${apply ? "APPLY" : "dry run"}`, await mainBrandWords()].filter(Boolean));
+  // Every place it reaches, by name: a setting copied from another copy would have it delete there.
+  printHeader(TOOL, where, [`mode=${apply ? "APPLY" : "dry run"}`, ...placesSet(), await mainBrandWords()].filter(Boolean));
   const by = args.get("by") ?? "";
   if (apply) {
     try {
@@ -81,6 +82,7 @@ async function main() {
   }
   if (brand) {
     say(`Its people: ${count(people.deleted, "account goes", "accounts go")} with it, ${people.moved.toLocaleString("en-US")} ${people.moved === 1 ? "moves" : "move"} to another brand they are in, and ${count(people.leaving, "person keeps", "people keep")} a brand of their own and only ${people.leaving === 1 ? "leaves" : "leave"} this one.`);
+    for (const id of people.ownerless) say(`Nobody will own ${id} any more: the accounts of all its owners go. Give it another first, with scripts/set-plan.ts --organisation ${id} --add-owner <user id>.`);
     if (look.shared) say(`It shares ${look.shared.organisationId} with other brands. It leaves that first and takes its ${count(look.shared.tasks, "task")} along. The rest stays with them, and their history still says by its id that it was there.`);
     for (const { organisationId, brand: other, n } of look.leftBehind) say(`${count(n, "record")} of ${other.id} "${other.tenantName}" stayed in ${organisationId} when that brand moved out. ${n === 1 ? "It is" : "They are"} counted above, and taken to where it is now first.`);
     say("What stays, and why:");
@@ -98,7 +100,8 @@ async function main() {
 
   say("Deleting, one after another:");
   const done = await deleteBrand(tenantId, { ...opts, by, onStep: (what) => each([what]) }).catch((err: unknown) => {
-    if (!(err instanceof DeletionStoppedError)) return refuse(TOOL, `Nothing was deleted: ${err instanceof Error ? err.message : String(err)}.`);
+    // An earlier run may have got further than this one, which stopped before it began.
+    if (!(err instanceof DeletionStoppedError)) return refuse(TOOL, `Nothing ${brand?.deletingAt ? "more " : ""}was deleted: ${err instanceof Error ? err.message : String(err)}.`);
     return refuse(TOOL, `It stopped at ${err.what}: ${err.message}\nWhat is gone is gone, and it can't be started again. Run this again to carry on from there.`);
   });
   if (!done.ok) refuse(TOOL, done.why);

@@ -139,11 +139,16 @@ function stepOf(raw: unknown, c: CheckContext): Candidate | { fail: FallbackReas
   return { fail: "schema" };
 }
 
-/** The step at the top, if one goes first: never one the founder dismissed, or had on the card they asked to replace. */
-function leadOf(steps: readonly Candidate[], { first, quiet, replaced }: CheckContext): Candidate | null {
-  if (!first) return null;
-  const key = stepActionKey(first);
-  return steps.find((s) => stepActionKey(s) === key) ?? (quiet.has(key) || replaced?.has(key) ? null : first);
+/** Whether a step goes first on this card: never one the founder dismissed, or had on the card they asked to replace. */
+export function leads({ first, quiet, replaced }: Pick<CheckContext, "first" | "quiet" | "replaced">): boolean {
+  return !!first && !quiet.has(stepActionKey(first)) && !replaced?.has(stepActionKey(first));
+}
+
+/** The step at the top: the model's own that does the same where it wrote one, else ours if it leads. */
+function leadOf(steps: readonly Candidate[], c: CheckContext): Candidate | null {
+  if (!c.first) return null;
+  const key = stepActionKey(c.first);
+  return steps.find((s) => stepActionKey(s) === key) ?? (leads(c) ? c.first : null);
 }
 
 /**

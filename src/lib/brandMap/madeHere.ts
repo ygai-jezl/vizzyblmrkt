@@ -1,6 +1,6 @@
 import type { RetrievedChunk } from "@/lib/agents/knowledgeRetrieval";
 import { catalogLocales, getMessage } from "@/lib/i18n/messages";
-import { CLOSING_STATUSES } from "@/lib/ideas/service";
+import { ideaIsOver } from "@/lib/ideas/service";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { blockOf, type PageDraft } from "@/lib/sites/blocks/schema";
 import { STARTING_WORD_KEYS } from "@/lib/sites/blocks/starting";
@@ -67,7 +67,7 @@ export async function pagesMadeHere(ctx: TenantContext, brandName: string, db?: 
         repo.campaigns.getById(page.campaignId),
         page.liveVersion ? repo.sitePageVersions.getById(sitePageVersionId(page.campaignId, page.liveVersion)) : null,
       ]);
-      if (!idea || idea.archivedAt || (idea.idea?.status && CLOSING_STATUSES.includes(idea.idea.status))) return null;
+      if (!idea || ideaIsOver(idea)) return null;
       for (const draft of [live?.draft, page.draftBy === "vizzy" ? undefined : page.draft]) {
         const text = draft ? ownWords(draft, brandName) : "";
         if (draft && text) return { title: blockOf(draft, "hero").heading, text };

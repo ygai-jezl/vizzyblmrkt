@@ -3,6 +3,7 @@ import { NO_USAGE } from "@/lib/agents/gemini";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { openFactSuggestions } from "@/lib/onboarding/factSuggestions";
 import { deleteConversation, listBusinessFacts, removeBusinessFact } from "@/lib/onboarding/store";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { forTenant, getTenantById, readNextActionCard } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -491,7 +492,16 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
     ],
     note: "",
   };
-  const page = (liveVersion: number | null) => db.seed("site_pages", "suppers", { tenantId: "ten_A", campaignId: "suppers", draft: {}, liveVersion, updatedAt: "2026-11-25T00:00:00.000Z" });
+  const SENTENCE = "Home cooked suppers from local cooks, delivered every Friday.";
+  /** The idea's page, with their sentence under its name unless told otherwise. */
+  const page = (liveVersion: number | null, making = SENTENCE, id = "suppers") =>
+    db.seed("site_pages", id, {
+      tenantId: "ten_A",
+      campaignId: id,
+      draft: firstDraft({ waitlistName: "Fern Lane Suppers", hideCounts: false, configurationStyleJson: {}, fromSignup: true }, { tenantName: "Fernhill Plants", signupLink: { making } }, "en"),
+      liveVersion,
+      updatedAt: "2026-11-25T00:00:00.000Z",
+    });
   const brand = (over: Record<string, unknown>) => db.seed("tenants", "ten_A", { ...(db.raw("tenants", "ten_A") as object), ...over });
 
   beforeEach(() => {
@@ -528,9 +538,54 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
     const without = { steps: [CARD.steps[0], CARD.steps[2]], note: "" };
     const { r } = await offered(without);
     expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.open_page", "page.welcome_email", "page.share_waitlist"]);
-    await recordStepOutcome(A, { cardId: r.record!.cardId!, step: "s1", outcome: "dismissed" }, deps());
+    // Another card than this one has it neither at the top nor in what Vizzy is told comes first.
     clock += 60_000;
-    expect((await offered(without)).r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+    const other = await offered(without);
+    expect(other.r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+    expect(other.prompt).toContain("written but not published");
+    expect(other.prompt).not.toContain("comes first");
+    clock += 60_000;
+    const again = await offered(without);
+    expect(again.prompt).toContain("comes first");
+    await recordStepOutcome(A, { cardId: again.r.record!.cardId!, step: "s1", outcome: "dismissed" }, deps());
+    clock += 60_000;
+    const after = await offered(without);
+    expect(after.r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+    expect(after.prompt).not.toContain("comes first");
+  });
+
+  it("leaves a page with only its name on it for Vizzy to bring up, and says nothing of it being written", async () => {
+    brand({ rootDomain: "fernhill.example", orgPlan: "ultra" });
+    page(null, "");
+    const { r, ids, prompt } = await offered();
+    expect(ids).toContain("page.open_page");
+    expect(prompt).not.toContain("written but not published");
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.open_page", "page.share_waitlist"]);
+  });
+
+  it.each(["parked", "killed"])("has nothing to publish for an idea they %s", async (status) => {
+    db.seed("campaigns", "suppers", { ...(db.raw("campaigns", "suppers") as object), idea: { status, statusAt: "2026-11-26T08:00:00.000Z" } });
+    const { r, ids, prompt } = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    expect(ids).not.toContain("page.open_page");
+    expect(prompt).not.toContain("not published");
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+  });
+
+  it("writes another card when they add an idea, since its buttons open the newest one", async () => {
+    const first = await offered();
+    const state = () => ({ tenant: first.r.state.tenant, signals: { ...first.r.state.signals, firstLaunchId: "pantry", activeLaunches: 2 } });
+    db.seed("campaigns", "pantry", { tenantId: "ten_A", waitlistName: "Fern Lane Pantry", createdAt: "2026-11-26T10:00:00.000Z", archivedAt: null });
+    page(null, SENTENCE, "pantry");
+    expect((await homeNextAction(A, state(), deps())).stale).toBe(true);
+  });
+
+  it("never takes a page that can't be read for no page", async () => {
+    brand({ orgPlan: "ultra" });
+    page(1);
+    const { r } = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    db.getFails = (collection) => collection === "site_pages";
+    // Home then lists the steps (HomeV2), rather than offer to write a page that is live.
+    await expect(homeNextAction(A, { tenant: r.state.tenant, signals: r.state.signals }, deps())).rejects.toThrow();
   });
 
   it("with more ideas than one, leaves the order to Vizzy", async () => {
@@ -565,10 +620,12 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
 
   it("offers exactly what it did before while the switch is off", async () => {
     vi.stubEnv("IDEA_START_ENABLED", "");
-    const { ids, prompt } = await offered(GOOD);
+    const { r, ids, prompt } = await offered(GOOD);
     expect(ids).not.toContain("page.open_page");
     expect(ids).toEqual(expect.arrayContaining(["ask.waitlist_page", "ask.brand_voice"]));
     expect(prompt).not.toContain("not published");
+    // Nothing that a card's hash is made of is new either, so shipping this writes nobody another one.
+    expect(r.state.inputs).not.toHaveProperty("newest");
   });
 });
 

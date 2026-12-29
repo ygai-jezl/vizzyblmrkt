@@ -2,7 +2,7 @@ import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agen
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { FACT_KINDS } from "@/lib/onboarding/choices";
 import { GOAL_METRICS, type ActionId } from "@/lib/types/nextAction";
-import { cardFromModel, type CardCheck, type CheckContext } from "./card";
+import { cardFromModel, leads, type CardCheck, type CheckContext } from "./card";
 import {
   actionsForPrompt,
   answersForPrompt,
@@ -60,13 +60,14 @@ export function responseSchema(allowed: readonly ActionId[]): Record<string, unk
 /**
  * The prompt for these inputs; on Show another, with the titles of the card set aside. `offer`: the
  * ids the model may use, the brand's list less what the founder dismissed (default: the list).
+ * `pageFirst`: publishing the page that waits goes first on this card.
  */
-export function composePrompt(inputs: NextActionInputs, replacedTitles: readonly string[] = [], offer: readonly ActionId[] = inputs.allowed): string {
+export function composePrompt(inputs: NextActionInputs, replacedTitles: readonly string[] = [], offer: readonly ActionId[] = inputs.allowed, pageFirst = false): string {
   return renderPrompt("next_action.compose", {
     brand_name: brandForPrompt(inputs.brandName),
     answers: answersForPrompt(inputs.answers),
     facts: factsForPrompt(inputs.facts),
-    state: stateForPrompt(inputs.growth, inputs.signals, inputs.pageWaits),
+    state: stateForPrompt(inputs.growth, inputs.signals, { waits: !!inputs.newest?.pageWaits, first: pageFirst }),
     outcomes: outcomesForPrompt(inputs.outcomes),
     another: anotherForPrompt(replacedTitles),
     actions: actionsForPrompt(offer),
@@ -92,7 +93,7 @@ export async function writeCard(
 ): Promise<CardCheck> {
   const generate = deps.generate ?? generateJsonWithSchema;
   const offer = inputs.allowed.filter((id) => !check.quiet.has(id));
-  const raw = await generate(await inBrandLanguage(composePrompt(inputs, opts.another ? (opts.replacedTitles ?? []) : [], offer), usage), {
+  const raw = await generate(await inBrandLanguage(composePrompt(inputs, opts.another ? (opts.replacedTitles ?? []) : [], offer, leads(check)), usage), {
     schema: responseSchema(offer),
     timeoutMs: COMPOSE_TIMEOUT_MS,
     temperature: opts.another ? 0.8 : 0.3,

@@ -171,9 +171,9 @@ export default function GetSetUpHelp({
               </P>
               {ideaStart ? (
                 <P>
-                  While you have one {ideaWords ? "idea" : "launch"} and its page waits to be published, the first step opens that
-                  page. Opening it isn&apos;t publishing it, so the step stays on the card until you do. Vizzy offers to write a
-                  page only where your plan includes it, and suggests nothing that needs a website while you have none.
+                  While you have one {ideaWords ? "idea" : "launch"} and its page is written but not published, the first step
+                  opens that page. Opening it isn&apos;t publishing it, so the step stays on the card until you do. Vizzy offers to
+                  write a page only where your plan includes it, and suggests nothing that needs a website while you have none.
                 </P>
               ) : null}
               <P>
@@ -182,11 +182,11 @@ export default function GetSetUpHelp({
                 different card.
               </P>
               <P>
-                Vizzy writes a new card when something changes, such as your first idea, your first sign-ups or a fact you kept,
-                and once every step on the card is done or dismissed. It never writes one on every visit, and Home never waits for
-                it. Removing a fact or deleting a conversation clears the card and everything it said, and Vizzy writes a new one;
-                a step you dismissed still stays off it. When Vizzy can&apos;t write one, Home lists the steps of the stage that
-                fits your answers instead, and tries again later.
+                Vizzy writes a new card when something changes, such as {ideaStart ? "a new idea" : "your first idea"}, your first
+                sign-ups or a fact you kept, and once every step on the card is done or dismissed. It never writes one on every
+                visit, and Home never waits for it. Removing a fact or deleting a conversation clears the card and everything it
+                said, and Vizzy writes a new one; a step you dismissed still stays off it. When Vizzy can&apos;t write one, Home
+                lists the steps of the stage that fits your answers instead, and tries again later.
               </P>
               <Messages
                 rows={[

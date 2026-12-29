@@ -70,7 +70,7 @@ const withLifecycle = (path: string) => (env: ActionEnv) => (env.signals.lifecyc
 export const PAGE_ACTIONS: Record<PageActionId, PageAction> = {
   "page.create_launch": { what: "create a launch: an idea with its own waitlist page", label: "Create it", path: always("/admin/launches/new") },
   "page.open_page": {
-    what: "open the newest idea's page, which is written but not published yet, to check its words and publish it",
+    what: "open the newest idea's page, which isn't published yet, to go through its words and publish it",
     label: "Open your page",
     path: (env) => (env.start?.page === "draft" ? launchPage("page")(env) : null),
     done: (env) => env.start?.page === "live",

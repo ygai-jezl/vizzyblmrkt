@@ -62,8 +62,11 @@ describe("the prompt", () => {
 
   it("says that a page waits to be published, and nothing of one otherwise", () => {
     const waits = "Their idea's page is written but not published, so its address still shows a plain sign-up page that says nothing about the idea.";
-    expect(composePrompt(inputs({ pageWaits: true }))).toContain(waits);
-    expect(composePrompt(inputs())).not.toContain("page is written");
+    const waiting = inputs({ newest: { id: "suppers", pageWaits: true } });
+    expect(composePrompt(waiting)).toContain(waits);
+    expect(composePrompt(waiting)).not.toContain("comes first");
+    expect(composePrompt(waiting, [], ALLOWED, true)).toContain(`${waits} Opening the page, to check the words and publish it, comes first.`);
+    for (const none of [inputs(), inputs({ newest: { id: "suppers", pageWaits: false } })]) expect(composePrompt(none, [], ALLOWED, true)).not.toContain("page is written");
   });
 
   it("keeps a fact that tries to give orders inside its fence, as data", () => {

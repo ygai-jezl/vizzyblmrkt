@@ -3,8 +3,10 @@ import type { AiUsage } from "@/lib/agents/gemini";
 import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isBrandMapEnabled, isBrandMapUiEnabled } from "@/lib/brandMap/flags";
+import { ownWords } from "@/lib/brandMap/madeHere";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { ideaIsOver } from "@/lib/ideas/service";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { countMade } from "@/lib/loops/count";
@@ -17,11 +19,13 @@ import { tidyFactText } from "@/lib/onboarding/learn";
 import { listBusinessFacts } from "@/lib/onboarding/store";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
+import { PageDraftSchema } from "@/lib/sites/blocks/schema";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import {
   claimNextActionWrite,
   commitNextActionWrite,
+  forTenant,
   getTenantById,
   proposeAgentAction,
   readNextActionCard,
@@ -106,13 +110,21 @@ export function actionEnv(ctx: Pick<TenantContext, "role">, signals: ActionEnv["
   };
 }
 
-/** What works for this brand as it is now: its newest idea's page, its plan and whether it has a website. */
-async function startNow(ctx: TenantContext, tenant: Tenant | null, launchId: string | null, db?: FirestoreLike): Promise<NonNullable<ActionEnv["start"]>> {
-  const [page, vizzyWrites] = await Promise.all([
+/**
+ * What works for this brand as it is now: its newest idea's page, its plan and whether it has a
+ * website. `written` is whether a page that waits says something of its own, and not only its name.
+ */
+async function startNow(ctx: TenantContext, tenant: Tenant | null, launchId: string | null, db?: FirestoreLike): Promise<{ start: NonNullable<ActionEnv["start"]>; written: boolean }> {
+  const [idea, page, vizzyWrites] = await Promise.all([
+    launchId ? forTenant(ctx, db).campaigns.getById(launchId) : null,
     launchId ? getSitePage(ctx, launchId, { db }) : null,
     canAskVizzyForPages(ctx, { granted: (c) => brandCanUse(c, "site_build", async () => tenant) }),
   ]);
-  return { page: !page ? "none" : page.liveVersion ? "live" : "draft", vizzyWrites, website: !!tenant?.rootDomain?.trim() };
+  const waiting = page && !page.liveVersion && idea && !ideaIsOver(idea) ? PageDraftSchema.safeParse(page.draft) : null;
+  return {
+    start: { page: page?.liveVersion ? "live" : waiting ? "draft" : "none", vizzyWrites, website: !!tenant?.rootDomain?.trim() },
+    written: !!waiting?.success && !!ownWords(waiting.data, tenant?.tenantName ?? ""),
+  };
 }
 
 type Counts = Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">;
@@ -156,10 +168,8 @@ export async function loadNextActionState(
     listBusinessFacts(ctx, { db: deps.db }),
     readNextActionCard(ctx, { db: deps.db, nowMs }),
   ]);
-  const env: ActionEnv = {
-    ...actionEnv(ctx, signals),
-    ...(isIdeaStartEnabled() ? { start: await startNow(ctx, tenant, signals.firstLaunchId, deps.db) } : {}),
-  };
+  const now = isIdeaStartEnabled() ? await startNow(ctx, tenant, signals.firstLaunchId, deps.db) : null;
+  const env: ActionEnv = { ...actionEnv(ctx, signals), ...(now ? { start: now.start } : {}) };
   const allowed = allowedActions(env);
   const inputs: NextActionInputs = {
     brandName: tenant?.tenantName ?? "",
@@ -170,7 +180,7 @@ export async function loadNextActionState(
     outcomes: record?.outcomes ?? [],
     allowed,
     // With more ideas than one, whether the newest one's page comes first is Vizzy's to say.
-    ...(env.start?.page === "draft" && signals.activeLaunches === 1 ? { pageWaits: true } : {}),
+    ...(now ? { newest: { id: signals.firstLaunchId, pageWaits: now.written && signals.activeLaunches === 1 } } : {}),
     current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, signals, env) } : null,
     model: TEXT_MODEL,
   };
@@ -302,7 +312,7 @@ export async function composeNextAction(ctx: TenantContext, opts: { reason: "sta
       {
         allowed: new Set(state.allowed),
         // Until it's published its address says nothing about the idea, so it goes before anything that sends people there.
-        ...(state.inputs.pageWaits ? { first: OPEN_PAGE_STEP } : {}),
+        ...(state.inputs.newest?.pageWaits ? { first: OPEN_PAGE_STEP } : {}),
         quiet: quietKeys(outcomes, now()),
         doneSinceLast: doneSince(outcomes, record?.cardId ?? null) || reached.size > 0,
         ...(replaced.length ? { replaced: new Set(replaced.map(stepActionKey)) } : {}),

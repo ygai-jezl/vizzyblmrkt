@@ -113,13 +113,37 @@ async function inTens<A, B>(all: readonly A[], work: (one: A) => Promise<B>): Pr
   return out;
 }
 
+/** How much there is in each place, all that was found there added up. */
+export function byPlace(found: readonly Found[]): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const [place, n] of found) sums.set(place, (sums.get(place) ?? 0) + n);
+  return sums;
+}
+
+/**
+ * Take what `count` finds, and say how much of it went. When it stops part way, what is still there is
+ * counted once more, so what the audit log says of each run adds up.
+ */
+async function take(run: DeleteRun, count: Step["count"], all: () => Promise<unknown>): Promise<void> {
+  const there = byPlace(await count(run));
+  let left = new Map<string, number>();
+  try {
+    await all();
+  } catch (err) {
+    left = await count(run).then(byPlace, () => there);
+    throw err;
+  } finally {
+    for (const [place, n] of there) run.gone(place, Math.max(0, n - (left.get(place) ?? 0)));
+  }
+}
+
 // --- Rows and files -------------------------------------------------------------------------------
 
 const rowsThat = (goes: "rows" | "under", what: string): Step => ({
   what,
   count: (run) => inTens(placesThat(goes), async (place) => [place, await run.rows.count(rowsPlace(place))]),
   async remove(run) {
-    for (const place of placesThat(goes)) run.gone(place, await run.rows.deleteAll(rowsPlace(place)));
+    for (const place of placesThat(goes)) await run.rows.deleteAll(rowsPlace(place), (n) => run.gone(place, n));
   },
 });
 
@@ -130,38 +154,30 @@ const folderPlace = (run: DeleteRun, folder: string) => `gcs:${folder.replace(ru
 const files: Step = {
   what: "its files",
   count: async (run) => (filesOf(run).ready() ? inTens(foldersOf(run.ctx.tenantId), async (folder) => [folderPlace(run, folder), await filesOf(run).count(folder)]) : []),
-  async remove(run) {
-    for (const folder of filesOf(run).ready() ? foldersOf(run.ctx.tenantId) : []) {
-      const n = await filesOf(run).count(folder);
-      if (n) await filesOf(run).deleteAll(folder);
-      run.gone(folderPlace(run, folder), n);
-    }
-  },
+  remove: (run) =>
+    take(run, files.count, async () => {
+      for (const folder of filesOf(run).ready() ? foldersOf(run.ctx.tenantId) : []) await filesOf(run).deleteAll(folder);
+    }),
 };
 
 const LIVE_PAGES = "gcs:live pages";
 const livePages: Step = {
   what: "the pages at its own address",
   count: async (run) => (livePageStoreOf(run.stores).ready() ? [[LIVE_PAGES, (await livePagesOf(run.ctx.tenantId, run.stores)).count]] : []),
-  async remove(run) {
-    if (!livePageStoreOf(run.stores).ready()) return;
-    const its = await livePagesOf(run.ctx.tenantId, run.stores);
-    await its.deleteAll();
-    run.gone(LIVE_PAGES, its.count);
-  },
+  remove: (run) =>
+    take(run, livePages.count, async () => {
+      if (livePageStoreOf(run.stores).ready()) await (await livePagesOf(run.ctx.tenantId, run.stores)).deleteAll();
+    }),
 };
 
 const BUILT_PAGES = "gcs:built page drafts";
 const builtPages: Step = {
   what: "the files of pages built in an editor",
   count: async (run) => (builtPageStoreOf(run.stores).ready(run.ctx.region) ? [[BUILT_PAGES, await builtPageStoreOf(run.stores).countForBrand(run.ctx)]] : []),
-  async remove(run) {
-    const store = builtPageStoreOf(run.stores);
-    if (!store.ready(run.ctx.region)) return;
-    const n = await store.countForBrand(run.ctx);
-    if (n) await store.removeForBrand(run.ctx);
-    run.gone(BUILT_PAGES, n);
-  },
+  remove: (run) =>
+    take(run, builtPages.count, async () => {
+      if (builtPageStoreOf(run.stores).ready(run.ctx.region)) await builtPageStoreOf(run.stores).removeForBrand(run.ctx);
+    }),
 };
 
 const SEARCH_DOCS = "search:brands/{tenantId}/search_docs";
@@ -183,19 +199,14 @@ const search: Step = {
 };
 
 const VIEWS = "bigquery:widget_views";
+const viewsOf = (run: DeleteRun) => run.stores.views ?? brandViewsStore;
 const views: Step = {
   what: "the views of its forms",
-  async count(run) {
-    const store = run.stores.views ?? brandViewsStore;
-    return store.ready(run.ctx.region) ? [[VIEWS, await store.count(run.ctx)]] : [];
-  },
-  async remove(run) {
-    const store = run.stores.views ?? brandViewsStore;
-    if (!store.ready(run.ctx.region)) return;
-    const n = await store.count(run.ctx);
-    await store.deleteAll(run.ctx);
-    run.gone(VIEWS, n);
-  },
+  count: async (run) => (viewsOf(run).ready(run.ctx.region) ? [[VIEWS, await viewsOf(run).count(run.ctx)]] : []),
+  remove: (run) =>
+    take(run, views.count, async () => {
+      if (viewsOf(run).ready(run.ctx.region)) await viewsOf(run).deleteAll(run.ctx);
+    }),
 };
 
 // --- What Google keeps of Vizzy -------------------------------------------------------------------
@@ -232,20 +243,21 @@ const googleKeeps = (what: string, place: string, setting: string, isSet: () => 
       if (!code.endsWith("_404")) throw err;
       throw new SomeLeftError(code, `Google has nothing by the id in ${setting} in ${agentLocation()}. Set it, and ROOT_AGENT_LOCATION, as the copy has them.`);
     });
+  const count: Step["count"] = async (run) => (isSet() ? [[place, (await listed(run, googleOf(run))).length]] : []);
   return {
     what,
-    count: async (run) => (isSet() ? [[place, (await listed(run, googleOf(run))).length]] : []),
-    async remove(run) {
-      if (!isSet()) return;
-      const io = googleOf(run);
-      const all = await listed(run, io);
-      for (const id of all) await remove(id, io);
-      for (let look = 1; all.length && (await listed(run, io)).length; look++) {
-        if (look === LOOKS) throw new SomeLeftError("google_still_deleting", `Google hasn't finished deleting ${what}. Give it a few minutes.`);
-        await sleepOf(run)(LOOK_WAIT_MS);
-      }
-      run.gone(place, all.length);
-    },
+    count,
+    remove: (run) =>
+      take(run, count, async () => {
+        if (!isSet()) return;
+        const io = googleOf(run);
+        const all = await listed(run, io);
+        for (const id of all) await remove(id, io);
+        for (let look = 1; all.length && (await listed(run, io)).length; look++) {
+          if (look === LOOKS) throw new SomeLeftError("google_still_deleting", `Google hasn't finished deleting ${what}. Give it a few minutes.`);
+          await sleepOf(run)(LOOK_WAIT_MS);
+        }
+      }),
   };
 };
 
@@ -306,7 +318,7 @@ const signIns: Step = {
     for (const uid of await accountsOfBrand(tenantId)) {
       if ((await rehomeAccount(uid, tenantId, await nextHome(uid, tenantId))) === "deleted") run.gone(ACCOUNTS, 1);
     }
-    run.gone(MEMBERS, await run.rows.deleteAll(rowsPlace(MEMBERS)));
+    await run.rows.deleteAll(rowsPlace(MEMBERS), (n) => run.gone(MEMBERS, n));
   },
 };
 
@@ -316,21 +328,14 @@ const keys: Step = {
     const its = await countBrandKeys(run.ctx.tenantId);
     return [["control:work_keys", its.keys], ["control:oauth_tokens", its.tokens]];
   },
-  async remove(run) {
-    const its = await eraseBrandKeys(run.ctx.tenantId);
-    run.gone("control:oauth_tokens", its.tokens);
-    run.gone("control:work_keys", its.keys);
-  },
+  remove: (run) => take(run, keys.count, () => eraseBrandKeys(run.ctx.tenantId)),
 };
 
+const HISTORY = { ontologyEvents: "regional:ontology_events", agentActions: "regional:agent_actions" } as const;
 const history: Step = {
   what: "its history",
   count: (run) => inTens(placesThat("history"), async (place) => [place, await run.rows.count(rowsPlace(place))]),
-  async remove(run) {
-    const its = await eraseBrandHistory(run.ctx);
-    run.gone("regional:ontology_events", its.events);
-    run.gone("regional:agent_actions", its.agentActions);
-  },
+  remove: (run) => eraseBrandHistory(run.ctx, (from, n) => run.gone(HISTORY[from], n)),
 };
 
 // --- What it connected, and its organisation ------------------------------------------------------
@@ -494,16 +499,16 @@ const organisation: Step = {
     // All of it once more. The last other brand in the first one it had may have left that since, and a
     // move of this one that was still going may have put its Work in another.
     const own = await partWays(run);
-    const there = await organisation.count(run);
-    for (const id of own) {
-      const report = await purgeOrganisations(id, purgeWith(run));
-      if (addressesUnread(report) || report.removed.some((x) => x.partsLeft || x.addressDeleted === false) || report.orphans.some((x) => x.deleted === false)) {
-        throw new SomeLeftError("organisation_connections_left", `Not all its organisation connected could be ended:\n${organisationPurgeLines(report).join("\n")}`);
+    await take(run, organisation.count, async () => {
+      for (const id of own) {
+        const report = await purgeOrganisations(id, purgeWith(run));
+        if (addressesUnread(report) || report.removed.some((x) => x.partsLeft || x.addressDeleted === false) || report.orphans.some((x) => x.deleted === false)) {
+          throw new SomeLeftError("organisation_connections_left", `Not all its organisation connected could be ended:\n${organisationPurgeLines(report).join("\n")}`);
+        }
+        await clearOrganisationIdForReuse(id, run.actor, run.stores);
+        for (const place of ORGANISATION_ROWS) await organisationRows(id).deleteAll(rowsPlace(place).collection);
       }
-      await clearOrganisationIdForReuse(id, run.actor, run.stores);
-      for (const place of ORGANISATION_ROWS) await organisationRows(id).deleteAll(rowsPlace(place).collection);
-    }
-    for (const [place, n] of there) run.gone(place, n);
+    });
     run.gone("control:loop_lane", await eraseOrganisationTraces(run.ctx.tenantId, own));
   },
 };

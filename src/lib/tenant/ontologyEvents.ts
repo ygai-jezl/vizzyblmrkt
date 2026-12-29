@@ -463,12 +463,14 @@ export async function eraseHistory(ctx: TenantContext, by: HistoryKey, opts: { d
   return { events, agentActions };
 }
 
-/** Delete every row a brand has in both history stores, when the whole brand is deleted (src/lib/brands/delete.ts). Safe to repeat. Counts only. */
-export async function eraseBrandHistory(ctx: TenantContext, opts: { db?: FirestoreLike } = {}): Promise<{ events: number; agentActions: number }> {
+/**
+ * Delete every row a brand has in both history stores, when the whole brand is deleted
+ * (src/lib/brands/delete.ts). Safe to repeat. Counts only, told to `onDeleted` as they go.
+ */
+export async function eraseBrandHistory(ctx: TenantContext, onDeleted: (from: HistoryStore, n: number) => void, opts: { db?: FirestoreLike } = {}): Promise<void> {
   const repo = forTenant(ctx, opts.db);
-  const events = await repo.ontologyEvents.deleteWhere([]);
-  const agentActions = await repo.agentActions.deleteWhere([]);
-  return { events, agentActions };
+  await repo.ontologyEvents.deleteWhere([], { onDeleted: (n) => onDeleted("ontologyEvents", n) });
+  await repo.agentActions.deleteWhere([], { onDeleted: (n) => onDeleted("agentActions", n) });
 }
 
 // --- Repointing --------------------------------------------------------------------------------

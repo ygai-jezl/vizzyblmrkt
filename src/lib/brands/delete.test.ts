@@ -168,6 +168,8 @@ afterEach(() => {
 
 describe("Delete a brand", () => {
   it("takes one of everything from every place, and nothing of anybody else's", async () => {
+    // More of one kind of history than of the other, so each is seen to be counted as itself.
+    for (const n of [1, 2, 3]) copy.eu.seed("ontology_events", `tidewell-more-${n}`, { tenantId: TIDEWELL.id });
     const before = copy.all();
     const seen = await look();
     // The made-up brand has something in every place that is counted, so none is passed over unseen.
@@ -290,10 +292,17 @@ describe("a run that stops half way", () => {
     ["in an organisation of its own", { shared: false }],
     ["in one it shares", { shared: true }],
   ])("is carried on by the next, wherever it stopped: %s", { timeout: 60_000 }, async (_, world) => {
+    /** What the audit log's lines add up to, but for the two things a run again writes more of: that it ended a connection, and its weekly marks. */
+    const inAll = () => {
+      const sums: Record<string, number> = {};
+      for (const { entry } of copy.audit) for (const [place, k] of Object.entries(entry.deleted as Record<string, number>)) if (!/connection_activity|loop_lane/.test(place)) sums[place] = (sums[place] ?? 0) + k;
+      return sums;
+    };
     await madeUp(world);
     await remove();
-    const writes = copy.writes;
+    const [writes, whole] = [copy.writes, inAll()];
     expect(writes).toBeGreaterThan(180);
+    expect(Object.keys(whole).length).toBeGreaterThan(130);
     const stoppedAt = new Set<string>();
     const codes = new Set<string>();
     for (let n = 1; n <= writes; n++) {
@@ -315,6 +324,7 @@ describe("a run that stops half way", () => {
         copy.failAt = null;
         vi.setSystemTime(Date.now() + 60_000);
         await expect(remove(), `after write ${n}`).resolves.toMatchObject({ ok: true, audited: true });
+        expect(inAll(), `write ${n}`).toEqual(whole);
       } else {
         expect(first, `write ${n}`).toMatchObject({ ok: true });
       }
@@ -917,6 +927,19 @@ describe("the audit log", () => {
     await expect(remove()).rejects.toThrow("the audit bucket said no");
     await expect(remove()).rejects.not.toBeInstanceOf(DeletionStoppedError);
     expect(copy.all()).toEqual(before);
+  });
+
+  it("says no more went than is known, when what a step left can't be counted either", async () => {
+    const files = copy.stores.files;
+    let down = false;
+    const ifUp = async <T>(answer: Promise<T>): Promise<T> => {
+      if (down) throw new Error("the bucket doesn't answer");
+      return answer;
+    };
+    copy.stores.files = { ready: files.ready, count: (folder) => ifUp(files.count(folder)), deleteAll: (folder) => ifUp(files.deleteAll(folder).then(() => void (down = true))) };
+    await expect(remove()).rejects.toMatchObject({ what: "its files" });
+    const { deleted } = copy.audit.at(-1)!.entry as { deleted: Record<string, number> };
+    expect([deleted["gcs:live pages"], Object.keys(deleted).filter((place) => place.includes("{tenantId}"))]).toEqual([4, []]);
   });
 
   it("is said to be missing its last entry when it won't take that one", async () => {

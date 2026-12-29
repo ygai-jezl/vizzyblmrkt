@@ -78,6 +78,22 @@ describe("a brand's rows in a place", () => {
     expect(db.raw("campaigns/idea_gone_too/knowledge_bases", "b")).toBeDefined();
   });
 
+  it("are said as they go, and when one is turned down the rest of that round is waited for", async () => {
+    for (let i = 10; i < 34; i++) {
+      db.seed("campaigns", `idea_${i}`, { tenantId: "ten_tidewell", waitlistName: "An idea" });
+      db.seed(`campaigns/idea_${i}/knowledge_bases`, "chunk", { tenantId: "ten_tidewell" });
+    }
+    // One in the second round has more pages to go when another is turned down.
+    for (let i = 1; i < 450; i++) db.seed("campaigns/idea_25/knowledge_bases", `more_${i}`, { tenantId: "ten_tidewell" });
+    let asked = 0;
+    db.writeFails = () => (asked += 1) === 13;
+    let went = 0;
+    const cut = await wholeBrandRows(tidewell, db).deleteAll(knowledge, (n) => (went += n)).catch((err: Error) => [err.message.slice(0, 11), went]);
+    // Ten, then all but one of the next round, by the time it says so.
+    expect(cut).toEqual(["UNAVAILABLE", 10 + 8 + 450]);
+    expect(await wholeBrandRows(tidewell, db).count(knowledge)).toBe(5);
+  });
+
   it("are looked for where that place is kept: the control database, or the brand's own region", async () => {
     const control = new FakeFirestore();
     const eu = new FakeFirestore();

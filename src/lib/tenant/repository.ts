@@ -434,10 +434,13 @@ export class TenantCollection<T extends TenantScoped> {
    *
    * Intended for irreversible cleanup (purging a launch's children), NOT a hot
    * path. `maxPages` is a runaway backstop, not an expected limit.
+   *
+   * When a delete is refused, the rest of its page is waited for and then this
+   * throws. `onDeleted` hears how many of each page went, that page included.
    */
   async deleteWhere(
     where: WhereClause[],
-    opts: { pageSize?: number; maxPages?: number } = {},
+    opts: { pageSize?: number; maxPages?: number; onDeleted?: (n: number) => void } = {},
   ): Promise<number> {
     const pageSize = opts.pageSize ?? 200;
     const maxPages = opts.maxPages ?? 100_000;
@@ -445,9 +448,12 @@ export class TenantCollection<T extends TenantScoped> {
     for (let page = 0; page < maxPages; page += 1) {
       const snap = await this.applyWhere(this.base(), where).limit(pageSize).get();
       if (snap.empty) break;
-      await Promise.all(
+      const tried = await Promise.allSettled(
         snap.docs.map((d) => this.db.collection(this.name).doc(d.id).delete()),
       );
+      const refused = tried.filter((t) => t.status === "rejected");
+      opts.onDeleted?.(tried.length - refused.length);
+      if (refused.length) throw refused[0]!.reason;
       total += snap.docs.length;
       if (snap.docs.length < pageSize) break; // last (partial) page
     }

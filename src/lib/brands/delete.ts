@@ -29,7 +29,7 @@ import { Region, type Tenant } from "@/lib/types/tenant";
 import { brandFolderStore } from "@/lib/workspace/assetStore";
 import { byHandWords, connectionsThatGo } from "./deleteByHand";
 import { rowsPlace } from "./deletePlan";
-import { homelessWords, keepsChats, LAST_LOOK, leftBehindByOthers, peopleOf, STEPS, tangledWords, type DeleteRun, type DeleteStores, type LeftBehind, type PeopleLeaving, type StepName } from "./deleteSteps";
+import { byPlace, homelessWords, keepsChats, LAST_LOOK, leftBehindByOthers, peopleOf, STEPS, tangledWords, type DeleteRun, type DeleteStores, type Found, type LeftBehind, type PeopleLeaving, type StepName } from "./deleteSteps";
 import { mainBrandInTheWay, STOP_REFUSAL_WORDS } from "./stop";
 
 /**
@@ -211,13 +211,14 @@ export async function lookAtBrand(tenantId: string, opts: LookOptions = {}): Pro
   const { run, deletedAt } = opened;
   const { brand } = run;
   const { words: inTheWay, notLookedIn } = await whatIsInTheWay(run, opts);
-  const counts = new Map<string, number>();
+  const found: Found[] = [];
   for (const name of brand ? (Object.keys(STEPS) as StepName[]) : LAST_LOOK) {
-    const found = await STEPS[name].count(run).catch((err: unknown) => {
+    const its = await STEPS[name].count(run).catch((err: unknown) => {
       throw new Error(`Couldn't look at ${STEPS[name].what}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
     });
-    for (const [place, n] of found) counts.set(place, (counts.get(place) ?? 0) + n);
+    found.push(...its);
   }
+  const counts = byPlace(found);
   const there = [...counts].flatMap(([place, n]) => (n ? [{ place, n }] : []));
   const people = brand ? await peopleOf(run) : { deleted: 0, moved: 0, leaving: 0, ownerless: [] };
   const { shared: organisationId, own } = brand ? await organisationsOfBrand(tenantId) : { shared: null, own: [] };

@@ -312,11 +312,14 @@ describe("eraseBrandHistory", () => {
     fake.seed("agent_actions", "aa_2", { tenantId: "ten_demo", status: "done" });
     fake.seed("agent_actions", "aa_3", { tenantId: "ten_other", status: "done" });
 
-    expect(await eraseBrandHistory(ctx, { db })).toEqual({ events: 300, agentActions: 2 });
+    const went: Array<[string, number]> = [];
+    await eraseBrandHistory(ctx, (from, n) => went.push([from, n]), { db });
+    expect(went).toEqual([["ontologyEvents", 200], ["ontologyEvents", 100], ["agentActions", 2]]);
     expect(rows(fake).map((r) => r.tenantId)).toEqual(["ten_other"]);
     expect(fake.dump("agent_actions").map((r) => r.tenantId)).toEqual(["ten_other"]);
     // Run again, for a delete that stopped part way: nothing is left to take.
-    expect(await eraseBrandHistory(ctx, { db })).toEqual({ events: 0, agentActions: 0 });
+    await eraseBrandHistory(ctx, (from, n) => went.push([from, n]), { db });
+    expect(went).toHaveLength(3);
   });
 });
 

@@ -34,8 +34,8 @@ export interface RowsPlace {
 
 export interface BrandRows {
   count(place: RowsPlace): Promise<number>;
-  /** Delete them all, a page at a time, and say how many. Stopped half way, run it again. */
-  deleteAll(place: RowsPlace): Promise<number>;
+  /** Delete them all, a page at a time, and say how many. Stopped half way, run it again: `onDeleted` has heard how many went by then. */
+  deleteAll(place: RowsPlace, onDeleted?: (n: number) => void): Promise<number>;
 }
 
 const PAGE = 300;
@@ -83,15 +83,18 @@ export function wholeBrandRows(ctx: TenantContext, db?: FirestoreLike): BrandRow
     const ids = await parents.get(under)!;
     let total = 0;
     for (let i = 0; i < ids.length; i += AT_ONCE) {
-      const counts = await Promise.all(ids.slice(i, i + AT_ONCE).map((id) => work(new TenantCollection<Row>(regional, `${under}/${id}/${collection}`, ctx.tenantId))));
-      total += counts.reduce((a, b) => a + b, 0);
+      // All ten are waited for, so nothing is still going once this throws.
+      for (const done of await Promise.allSettled(ids.slice(i, i + AT_ONCE).map((id) => work(new TenantCollection<Row>(regional, `${under}/${id}/${collection}`, ctx.tenantId))))) {
+        if (done.status === "rejected") throw done.reason;
+        total += done.value;
+      }
     }
     return total;
   };
 
   return {
     count: (place) => inEach(place, (rows) => rows.count()),
-    deleteAll: (place) => inEach(place, (rows) => rows.deleteWhere([])),
+    deleteAll: (place, onDeleted) => inEach(place, (rows) => rows.deleteWhere([], { onDeleted })),
   };
 }
 

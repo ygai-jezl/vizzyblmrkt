@@ -122,6 +122,8 @@ describe("a week", () => {
     const said = read({}, { number: { kind: "event", connectionId: "pcn_club", event: "workshop.booked" } }).join(" ");
     expect(said).toContain(W.howEvent);
     expect(said).not.toContain(W.howSignups);
+    // One person's second booking didn't come another way.
+    expect(said).toContain("We can't trace the rest They came another way or later, or did it more than once");
   });
 
   it("says that a blank beside something means we can't tell, and only where there is one", () => {

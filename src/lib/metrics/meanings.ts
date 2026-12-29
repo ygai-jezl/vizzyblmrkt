@@ -1270,7 +1270,7 @@ export const MEANINGS = {
     grain: "one brand in one calendar month (UTC)",
     unit: "money",
     source: "from your payments tool, or typed by the brand",
-    caveat: "From a payments tool it is the payments taken each month, before refunds. As the brand's one number it is a week's, Monday to Sunday by the tool's own days. Read by day it reaches the last 3 months; where the copy reads payments by month, the last 12. Older months are typed. It is money in, before any costs.",
+    caveat: "From a payments tool it is the payments taken each month, before refunds. Read by day it reaches the last 3 months; where the copy reads payments by month, the last 12. Older months are typed. It is money in, before any costs.",
   },
   payingCustomers: {
     name: "Paying customers",
@@ -1608,14 +1608,23 @@ export const MEANINGS = {
     better: "higher",
     family: "result",
   },
-  // What came from the things a brand put out (BRAND_RESULT_ENABLED), for Vizzy's get_insights_summary.
+  // The brand's one number when it is payments, and what came from the things it put out
+  // (BRAND_RESULT_ENABLED), for Vizzy's get_insights_summary.
+  paymentsTaken: {
+    name: "Payments taken",
+    definition: "Money the brand's payments tool took in one whole week, from sales and subscriptions alike, in one currency.",
+    grain: "one brand in one week (Monday to Sunday)",
+    unit: "money",
+    source: "from your payments tool",
+    caveat: "Before refunds and before any costs. The days are the tool's own, so a week can start at another hour than the brand's: the answer says so when it does. Four of these aren't a month's revenue.",
+  },
   cameFromIt: {
     name: "Came from it",
     definition: "Of the brand's one number in a week, how many can be traced to something it sent or published: to one thing, or to all of them together.",
     grain: "one sign-up, or one person who did something in the brand's app",
     unit: "count",
     source: "the tags on the brand's own links, the articles people signed up from and the clicks in its emails",
-    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when its visit started at the link or the article. In an app, each person counts once, when they did it within a day of a click in an email. Payments can't be traced.",
+    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the page the link opened, or on the article or straight from it. In an app, each person counts once, when they did it within a day of a click in an email. Payments can't be traced.",
   },
   notTraced: {
     name: "Can't be traced",
@@ -1623,7 +1632,7 @@ export const MEANINGS = {
     grain: "one sign-up, or one time a person did something in the brand's app",
     unit: "count",
     source: "the week's number less what came from it",
-    caveat: "It doesn't mean nothing worked: these people came another way, or came back later.",
+    caveat: "It doesn't mean nothing worked: these people came another way, or came back later. In an app it also holds each time somebody did it again, since a person counts once.",
   },
   // The investor and funding board on People (RAISE_PIPELINE_ENABLED), for Vizzy's get_raise_pipeline.
   pipelinePeople: {

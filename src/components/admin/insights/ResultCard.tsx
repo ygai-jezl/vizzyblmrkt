@@ -99,7 +99,7 @@ function WhatWentOut({ week, name }: { week: ResultWeekDoc; name: string }) {
           </li>
         ) : null}
         {more ? <Line title={W.leftOut(valueInWords(more.things))} notes="" count={more.came || null} /> : null}
-        {left ? <Line title={week.traced ? W.rest : W.restAll} notes={W.restWhy} count={left} /> : null}
+        {left ? <Line title={week.traced ? W.rest : W.restAll} notes={week.number.kind === "event" ? W.restWhyApp : W.restWhy} count={left} /> : null}
       </ul>
     </div>
   );

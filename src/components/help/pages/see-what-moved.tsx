@@ -99,7 +99,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           many came from each. Something you sent earlier is there too if it brought someone that week.
         </li>
         <li>
-          <strong>{W.rest}</strong>: everyone else. {W.restWhy}.
+          <strong>{W.rest}</strong>: the rest of your number. {W.restWhy}. For something in your app, this includes each time
+          someone did it again.
         </li>
       </UL>
       <P>
@@ -110,14 +111,14 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       <H2 id="traced">What counts as coming from it</H2>
       <UL>
         <li>
-          <strong>{W.signups}</strong>: someone opened a tagged link in it, or read the article, and signed up on that visit. An email
-          your own server adds doesn&apos;t say how that person got there, so in a week with one a post has a count only when it brought
+          <strong>{W.signups}</strong>: someone signed up on the page a tagged link in it opened, or on the article or straight from it. An
+          email your own server adds doesn&apos;t say how that person got there, so in a week with one a post has a count only when it brought
           someone.
         </li>
         <li>
-          <strong>{W.app}</strong>: someone clicked a link in a journey email and did it within a day. The journey needs{" "}
-          <strong>Track clicks</strong> on, in its Settings. Your app can&apos;t say which post or newsletter brought them, so those have
-          no count.
+          <strong>{W.app}</strong>: someone clicked a link in a journey email and did it within a day. Each person counts once, however
+          often they did it. The journey needs <strong>Track clicks</strong> on, in its Settings. Your app can&apos;t say which post or
+          newsletter brought them, so those have no count.
         </li>
         <li>
           <strong>{W.payments}</strong>: none can be matched. A payments tool doesn&apos;t say what brought a payment.
@@ -144,7 +145,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         first one arrives.
       </P>
       <P>
-        If you disconnect a payments tool, the weeks counted from it are deleted with everything else YouGrow kept from it.
+        If you disconnect a payments tool, the weeks counted from it are deleted with everything else YouGrow kept from it. Connected again, it
+        counts as new, and so does an app: press <strong>{W.change}</strong> and pick your number again.
       </P>
 
       <H2 id="elsewhere">Where else you see it</H2>

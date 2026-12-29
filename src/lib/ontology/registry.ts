@@ -779,7 +779,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { none: NOT_PERSONAL },
     search: { none: "numbers; the posts, newsletters and articles are searched as themselves" },
-    numbers: { meanings: ["waitlistSignups", "monthlyRevenue", "conversions", "cameFromIt", "notTraced"], tool: "get_insights_summary" },
+    numbers: { meanings: ["waitlistSignups", "paymentsTaken", "conversions", "cameFromIt", "notTraced"], tool: "get_insights_summary" },
   },
   {
     id: "trending_topic",

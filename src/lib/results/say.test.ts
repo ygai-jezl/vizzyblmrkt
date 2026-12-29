@@ -66,8 +66,10 @@ describe("a week in words", () => {
     const say = (why: MissingWhy, since: string | null = "2026-11-09T23:30:00.000Z") => missingInWords({ tool: "Stripe", why, since, href: "/x" }, "Europe/Berlin");
     expect(say("failed")).toBe("We couldn't read Stripe. It hasn't worked since 10 November.");
     expect(say("paused")).toBe("Stripe has been paused since 10 November.");
-    expect(say("gone")).toBe("Stripe was disconnected on 10 November.");
-    expect([say("failed", null), say("paused", null), say("gone", null), say("gone", "soon")]).toEqual(["We couldn't read Stripe.", "Stripe is paused.", "Stripe isn't connected any more.", "Stripe isn't connected any more."]);
+    // A tool connected again is a new connection, so the number doesn't come back by itself.
+    expect(say("gone")).toBe("Stripe was disconnected on 10 November. If it's connected again, pick your number again.");
+    const noLonger = "Stripe isn't connected any more. If it's connected again, pick your number again.";
+    expect([say("failed", null), say("paused", null), say("gone", null), say("gone", "soon")]).toEqual(["We couldn't read Stripe.", "Stripe is paused.", noLonger, noLonger]);
     expect(say("not_shared")).toBe("Stripe isn't shared with your team and Vizzy.");
     expect(say("test_copy")).toBe("Stripe is marked as a test copy, so what happens in it isn't counted.");
     expect(say("never_sent")).toBe("Stripe hasn't sent this yet, so there's nothing to count.");

@@ -83,7 +83,8 @@ export function missingInWords(missing: WeekMissing, timeZone: string): string {
     case "not_shared":
       return `${tool} isn't shared with your team and Vizzy.`;
     case "gone":
-      return since ? `${tool} was disconnected on ${since}.` : `${tool} isn't connected any more.`;
+      // Connected again it is a new connection, so nothing goes on by itself.
+      return `${since ? `${tool} was disconnected on ${since}` : `${tool} isn't connected any more`}. If it's connected again, pick your number again.`;
     case "test_copy":
       return `${tool} is marked as a test copy, so what happens in it isn't counted.`;
     case "never_sent":

@@ -247,8 +247,9 @@ describe("the meanings", () => {
     expect(money.filter((k) => all[k]!.unit !== "money")).toEqual([]);
     // The cap table's money (equity.cap_table) is Carta's, read live for the connection only: never a Raise kit number.
     const capTable = ["capFmvPerShare", "capCashRaised", "capPostMoney", "capConvertiblesInvested", "capNotesOutstanding"];
-    for (const k of capTable) expect([all[k]!.unit, all[k]!.family, all[k]!.better], k).toEqual(["money", undefined, undefined]);
-    expect(Object.keys(all).filter((k) => all[k]!.unit === "money").sort()).toEqual([...money, ...capTable].sort());
+    // Nor is a week's payments, a brand's one number (BRAND_RESULT_ENABLED): a month's revenue is another figure.
+    for (const k of [...capTable, "paymentsTaken"]) expect([all[k]!.unit, all[k]!.family, all[k]!.better], k).toEqual(["money", undefined, undefined]);
+    expect(Object.keys(all).filter((k) => all[k]!.unit === "money").sort()).toEqual([...money, ...capTable, "paymentsTaken"].sort());
     // Shares are 0 to 100, as a deck shows them.
     for (const k of ["activationRate", "inviteSignupRate", "retainedShare", "grossMargin", "customerChurn"]) expect([all[k]!.unit, all[k]!.definition.includes("from 0 to 100")], k).toEqual(["percent", true]);
     // Net retention is the one that can pass 100, and says so.

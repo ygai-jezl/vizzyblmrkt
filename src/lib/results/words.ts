@@ -52,10 +52,12 @@ export const RESULT_WORDS = {
   rest: "We can't trace the rest",
   restAll: "We can't trace these",
   restWhy: "They came another way, or came back later",
+  /** An app's action: the number holds each time, and a person is only counted once beside what brought them. */
+  restWhyApp: "They came another way or later, or did it more than once",
   showMore: (n: string) => `Show ${n} more`,
   leftOut: (n: string) => `${n} more that there was no room for`,
   cameFromIt: (n: string) => `Came from it: ${n}`,
-  howSignups: "People who opened your link, or read your article, and signed up on that visit.",
+  howSignups: "People who signed up on the page your link opened, or from your article.",
   howEvent: "People who clicked a link in one of your emails, and did it within a day.",
   noTrace: (tool: string) => `${tool} doesn't say which link a payment came from, so we can't tell what brought it.`,
   tooFew: "That's too few to judge by. Keep going before you drop anything.",

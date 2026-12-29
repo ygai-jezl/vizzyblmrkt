@@ -116,7 +116,7 @@ describe("the one number for Vizzy", () => {
     const paid = await answer();
     expect(paid.week).toEqual({
       dates: "9 to 15 November",
-      monthlyRevenue: 700.5,
+      paymentsTaken: 700.5,
       currency: "GBP",
       shown: "£700.50",
       change: "£119.50 less than the week before",
@@ -125,7 +125,7 @@ describe("the one number for Vizzy", () => {
       leftOut: { what: "2 more that there was no room for", cameFromIt: null },
       howTraced: W.noTrace("Stripe"),
     });
-    expect(paid.weeks).toEqual([{ weekOf: "2 November", monthlyRevenue: 820, currency: "GBP" }, { weekOf: "9 November", monthlyRevenue: 700.5, currency: "GBP" }]);
+    expect(paid.weeks).toEqual([{ weekOf: "2 November", paymentsTaken: 820, currency: "GBP" }, { weekOf: "9 November", paymentsTaken: 700.5, currency: "GBP" }]);
     explained(paid);
   });
 
@@ -140,7 +140,7 @@ describe("the one number for Vizzy", () => {
     await week(PAID, "2026-W46", null, { traced: 0, items: [item("Glaze week", null)], missing: { tool: "Stripe", why: "failed", since: "2026-11-10T09:00:00.000Z", href: "/admin/account/connections" } });
     expect((await answer()).week).toEqual({
       dates: "9 to 15 November",
-      monthlyRevenue: null,
+      paymentsTaken: null,
       noNumber: "We couldn't read Stripe. It hasn't worked since 10 November.",
       change: null,
       wentOut: [{ what: "LinkedIn post: Glaze week", about: "Thursday 12 November", cameFromIt: null }],

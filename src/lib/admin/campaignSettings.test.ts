@@ -5,6 +5,7 @@ import {
   defaultCampaignSettings,
   newLaunchId,
   toCampaignSettings,
+  withStrategyPick,
 } from "./campaignSettings";
 import { createLaunch } from "./createLaunch";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -195,12 +196,65 @@ describe("CampaignSettingsSchema — AI Strategy & Context", () => {
       expect(parsed.data.strategy).toEqual({
         campaignGoal: "PRE_LAUNCH_WAITLIST",
         targetCount: 10000,
-        targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS",
-        brandTone: "TECHNICAL_PEER",
         defaultLocale: "en",
         supportedLocales: ["en"],
       });
     }
+  });
+
+  it("stores no audience and no tone however an idea is made or saved, until a person picks one", async () => {
+    const oldDefaults = { targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER" };
+    const saved = (strategy?: object) => CampaignSettingsSchema.parse({ ...(VALID as object), ...(strategy ? { strategy } : {}) });
+    const stored = { ...(VALID as object), id: "biscuits", tenantId: "ten_x", createdAt: "2026-06-18T00:00:00Z" } as Campaign;
+    const ways = {
+      "a new idea": defaultCampaignSettings(),
+      "a new idea, saved": CampaignSettingsSchema.parse({ ...defaultCampaignSettings(), waitlistName: "Dog biscuits" }),
+      "a save that leaves strategy out": saved(),
+      "a save with an empty strategy": saved({}),
+      "a tab opened before this change": saved(oldDefaults),
+      "an idea made before strategy existed": toCampaignSettings(stored),
+      "an idea stored with the old defaults": toCampaignSettings({ ...stored, strategy: { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 10000, ...oldDefaults } as Campaign["strategy"] }),
+    };
+    for (const [way, settings] of Object.entries(ways)) {
+      for (const field of ["targetAudience", "brandTone", "chosen"]) expect(settings.strategy, way).not.toHaveProperty(field);
+    }
+    // And what reaches the store when one is made.
+    const db = new FakeFirestore();
+    const ctx = { tenantId: "ten_x", region: "us", source: "system" } as const;
+    const id = await createLaunch(forTenant(ctx, db).campaigns, "dog-biscuits", { ...ways["a new idea, saved"], createdAt: "2026-06-18T00:00:00Z" }, { explicit: false });
+    expect(db.raw("campaigns", id)!.strategy).toEqual({ campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 10000, defaultLocale: "en", supportedLocales: ["en"] });
+  });
+
+  it("keeps a pick a person made, developers included, through a save and back", () => {
+    const pick = (strategy: object) => {
+      const settings = CampaignSettingsSchema.parse({ ...(VALID as object), strategy });
+      const back = toCampaignSettings({ ...settings, id: "x", tenantId: "ten_x", createdAt: "2026-06-18T00:00:00Z" } as Campaign);
+      expect(back.strategy).toEqual(settings.strategy);
+      const { targetAudience, brandTone, chosen } = back.strategy;
+      return { targetAudience, brandTone, chosen };
+    };
+    expect(pick({ targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER", chosen: ["audience", "tone"] })).toEqual({
+      targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS",
+      brandTone: "TECHNICAL_PEER",
+      chosen: ["audience", "tone"],
+    });
+    expect(pick({ targetAudience: "GENERAL_CONSUMERS", brandTone: "TECHNICAL_PEER" })).toEqual({ targetAudience: "GENERAL_CONSUMERS", brandTone: undefined, chosen: ["audience"] });
+  });
+
+  it("marks what a person picks in Settings, and clears it when they choose the brand's own words", () => {
+    const { strategy } = defaultCampaignSettings();
+    const developers = withStrategyPick(strategy, "audience", "DEVELOPERS_TECHNICAL_FOUNDERS");
+    expect(developers).toEqual({ ...strategy, targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", chosen: ["audience"] });
+    const both = withStrategyPick(developers, "tone", "BOLD_CHALLENGER");
+    expect(both).toEqual({ ...developers, brandTone: "BOLD_CHALLENGER", chosen: ["audience", "tone"] });
+    expect(withStrategyPick(both, "tone", "")).toEqual(developers);
+    expect(withStrategyPick(developers, "audience", "")).toEqual(strategy);
+    // Touching one never turns the other's old default into a pick.
+    expect(withStrategyPick({ ...strategy, brandTone: "TECHNICAL_PEER" }, "audience", "GENERAL_CONSUMERS")).toEqual({ ...strategy, targetAudience: "GENERAL_CONSUMERS", chosen: ["audience"] });
+  });
+
+  it("rejects a mark for anything but the audience and the tone", () => {
+    expect(CampaignSettingsSchema.safeParse({ ...(VALID as object), strategy: { chosen: ["goal"] } }).success).toBe(false);
   });
 
   it("accepts and round-trips explicit strategy values (trimming instructions)", () => {
@@ -364,9 +418,9 @@ describe("toCampaignSettings", () => {
     expect(settings).not.toHaveProperty("id");
     expect(settings).not.toHaveProperty("tenantId");
     expect(settings).not.toHaveProperty("createdAt");
-    // A legacy campaign with no `strategy` backfills sensible defaults.
+    // A legacy campaign with no `strategy` backfills sensible defaults, and no pick nobody made.
     expect(settings.strategy.campaignGoal).toBe("PRE_LAUNCH_WAITLIST");
-    expect(settings.strategy.brandTone).toBe("TECHNICAL_PEER");
+    expect(settings.strategy.brandTone).toBeUndefined();
     // A legacy campaign with no `aiConversation` backfills the disabled default.
     expect(settings.aiConversation).toEqual({
       enabled: false,

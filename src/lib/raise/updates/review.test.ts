@@ -233,6 +233,11 @@ describe("14. and 15. the drafts cap and list reads", () => {
 });
 
 describe("6. the list keeps what makes it private", () => {
+  it("is for no audience and in no tone nobody picked, so our AI uses the brand's own words", () => {
+    const { strategy } = listLaunch("Acme", NOW.toISOString());
+    for (const field of ["targetAudience", "brandTone", "chosen"]) expect(strategy).not.toHaveProperty(field);
+  });
+
   it("names every locked setting a save would change", () => {
     const l = listLaunch("Acme", NOW.toISOString());
     expect(lockedListFields(l)).toEqual([]);

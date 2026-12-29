@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { LaunchLanguages } from "./LaunchLanguages";
 import { useRouter } from "next/navigation";
-import type { CampaignSettings } from "@/lib/admin/campaignSettings";
+import { withStrategyPick, type CampaignSettings } from "@/lib/admin/campaignSettings";
 import { buildSettingsPayload, type UiQuestion } from "@/lib/admin/campaignSettingsPayload";
 import type { EmailSenderConfig } from "@/lib/types/tenant";
 import { LOCALES, isLiveSupportedLocale, languageName } from "@/lib/i18n/locale";
@@ -36,7 +36,8 @@ const CAMPAIGN_GOAL_OPTIONS: { value: Strategy["campaignGoal"]; label: string }[
   { value: "EVENT_REGISTRATION", label: "Event / Webinar Registration" },
 ];
 
-const TARGET_AUDIENCE_OPTIONS: { value: Strategy["targetAudience"]; label: string }[] = [
+const TARGET_AUDIENCE_OPTIONS: { value: NonNullable<Strategy["targetAudience"]> | ""; label: string }[] = [
+  { value: "", label: "Use the brand's own words" },
   { value: "DEVELOPERS_TECHNICAL_FOUNDERS", label: "Developers & Technical Founders" },
   { value: "ENTERPRISE_DECISION_MAKERS", label: "Enterprise Decision Makers" },
   { value: "STARTUPS_INDIE_HACKERS", label: "Startups & Indie Hackers" },
@@ -44,7 +45,8 @@ const TARGET_AUDIENCE_OPTIONS: { value: Strategy["targetAudience"]; label: strin
   { value: "GENERAL_CONSUMERS", label: "General Consumers" },
 ];
 
-const BRAND_TONE_OPTIONS: { value: Strategy["brandTone"]; label: string }[] = [
+const BRAND_TONE_OPTIONS: { value: NonNullable<Strategy["brandTone"]> | ""; label: string }[] = [
+  { value: "", label: "Use your brand voice" },
   { value: "TECHNICAL_PEER", label: "Developer-to-Developer" },
   { value: "BOLD_CHALLENGER", label: "Bold & Disruptive" },
   { value: "ENTERPRISE_TRUST", label: "Enterprise Polish" },
@@ -137,6 +139,12 @@ export function CampaignSettingsForm({
       ...f,
       strategy: { ...f.strategy, [key]: value },
     }));
+    setDirty(true);
+    setStatus("idle");
+  }
+  // Who it's for and the tone: a pick is marked as a person's, and the first choice clears it.
+  function setPick(field: "audience" | "tone", value: string) {
+    setForm((f) => ({ ...f, strategy: withStrategyPick(f.strategy, field, value) }));
     setDirty(true);
     setStatus("idle");
   }
@@ -370,14 +378,14 @@ export function CampaignSettingsForm({
         </div>
         <SelectField
           label="Target audience / CRM filter"
-          value={form.strategy.targetAudience}
-          onChange={(v) => setStrategy("targetAudience", v)}
+          value={form.strategy.targetAudience ?? ""}
+          onChange={(v) => setPick("audience", v)}
           options={TARGET_AUDIENCE_OPTIONS}
         />
         <SelectField
           label="Brand tone & voice"
-          value={form.strategy.brandTone}
-          onChange={(v) => setStrategy("brandTone", v)}
+          value={form.strategy.brandTone ?? ""}
+          onChange={(v) => setPick("tone", v)}
           options={BRAND_TONE_OPTIONS}
         />
         <SelectField

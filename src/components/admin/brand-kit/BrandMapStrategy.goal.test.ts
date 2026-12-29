@@ -69,13 +69,13 @@ afterEach(() => {
 
 describe("how they'll know", () => {
   it("is the number the brand picked, with where to change it, in place of what was typed", async () => {
-    await mount(viewOf({ goalNumber: NUMBER }));
+    await mount(viewOf({ goalNumber: { picked: NUMBER } }));
     expect(words()).toEqual(["“Fill the February classes”", "How we'll know: Workshop bookings · From Kiln Club Change the number"]);
     expect(link()!.getAttribute("href")).toBe("/admin/analytics?number=change");
   });
 
   it("isn't typed here: the box is gone, and saving the goal leaves what was typed before as it was", async () => {
-    await mount(viewOf({ goalNumber: NUMBER }));
+    await mount(viewOf({ goalNumber: { picked: NUMBER } }));
     await press("Edit");
     expect(field("The goal")!.value).toBe("Fill the February classes");
     expect(field("How we'll know")).toBeNull();
@@ -86,20 +86,28 @@ describe("how they'll know", () => {
   });
 
   it("asks an admin to pick one while there is none, beside what was typed", async () => {
-    await mount(viewOf({ goalNumber: null }));
+    await mount(viewOf({ goalNumber: { picked: null } }));
     expect(words()).toEqual(["“Fill the February classes” · measure: enquiries", "How we'll know: Pick your one number"]);
     expect(link()!.textContent).toBe(W.goalPick);
     expect(link()!.getAttribute("href")).toBe("/admin/analytics?number=change");
   });
 
   it("is shown to a member, who can't change it, and says nothing to one while none is picked", async () => {
-    await mount(viewOf({ goalNumber: NUMBER }), false);
+    await mount(viewOf({ goalNumber: { picked: NUMBER } }), false);
     expect(words()).toEqual(["“Fill the February classes”", "How we'll know: Workshop bookings · From Kiln Club"]);
     expect(link()).toBeNull();
     await act(async () => root.unmount());
     root = createRoot(host);
-    await mount(viewOf({ goalNumber: null }), false);
+    await mount(viewOf({ goalNumber: { picked: null } }), false);
     expect(words()).toEqual(["“Fill the February classes” · measure: enquiries"]);
+  });
+
+  it("asks nobody to pick one when it couldn't be looked up: they may have one", async () => {
+    await mount(viewOf({ goalNumber: { unread: true } }));
+    expect(words()).toEqual(["“Fill the February classes” · measure: enquiries", `How we'll know: ${W.unread}`]);
+    expect(link()).toBeNull();
+    await press("Edit");
+    expect(field("How we'll know")).toBeNull();
   });
 
   it("is what somebody typed, in its own box, with the switch off", async () => {

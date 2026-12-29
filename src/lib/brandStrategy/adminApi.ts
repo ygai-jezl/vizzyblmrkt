@@ -11,7 +11,7 @@ import { answerLabel } from "@/lib/onboarding/choices";
 import { listBusinessFacts } from "@/lib/onboarding/store";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { brandMonthlyLimit } from "@/lib/plans/limits";
-import { goalNumber } from "@/lib/results/goal";
+import { goalNumber, type GoalNumber } from "@/lib/results/goal";
 import { getTenantById, isRateLimited } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandMapSituation } from "@/lib/types/brandMapRecords";
@@ -108,8 +108,8 @@ export interface StrategyView {
   identity: { category: string; statement: string; isNot: string[]; avoid: Array<{ term: string; useInstead: string }> };
   /** Where the goal starts: what the brand wants first, and the goals its people told Vizzy. */
   goalStart: { want: string; goals: string[] };
-  /** How they'll know (BRAND_RESULT_ENABLED): the brand's one number, null while none is picked. Not there while it is off: the goal then says what somebody typed. */
-  goalNumber?: { name: string; source: string } | null;
+  /** How they'll know (BRAND_RESULT_ENABLED): the brand's one number. Not there while it is off: the goal then says what somebody typed. */
+  goalNumber?: GoalNumber;
   finder: FinderState;
   canPropose: boolean;
   canMonitor: boolean;

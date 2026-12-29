@@ -29,6 +29,7 @@ import { OPEN_PLAN_TAB, PLAN_TAB_POINTER } from "./contentPlanMessages";
 import { BrandMapHowItWent } from "./BrandMapHowItWent";
 import { SuggestNotNow } from "@/components/admin/review/SuggestNotNow";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
+import type { GoalNumber } from "@/lib/results/goal";
 import { RESULT_WORDS as RW } from "@/lib/results/words";
 import { CompetitorGroupPicker } from "./CompetitorGroupPicker";
 import { FLAG_TEXT } from "./CompetitorCoverage";
@@ -90,16 +91,19 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 }
 
 /** How we'll know (BRAND_RESULT_ENABLED): the one number Insights shows each week, picked there and never typed here. */
-function GoalNumber({ number, canEdit }: { number: { name: string; source: string } | null; canEdit: boolean }) {
+function KnownBy({ number, canEdit }: { number: GoalNumber; canEdit: boolean }) {
+  // Never "pick one" when it couldn't be looked up: they may have one.
+  if ("unread" in number) return <p className="text-sm">{RW.goalKnow}: <span className="text-neutral-500">{RW.unread}</span></p>;
+  const { picked } = number;
   const pick = canEdit ? (
     <Link href="/admin/analytics?number=change" className="font-medium underline">
-      {number ? RW.change : RW.goalPick}
+      {picked ? RW.change : RW.goalPick}
     </Link>
   ) : null;
-  if (!number) return pick ? <p className="text-sm">{RW.goalKnow}: {pick}</p> : null;
+  if (!picked) return pick ? <p className="text-sm">{RW.goalKnow}: {pick}</p> : null;
   return (
     <p className="text-sm">
-      {RW.goalKnow}: {number.name} <span className="text-neutral-500">· {number.source}</span> {pick}
+      {RW.goalKnow}: {picked.name} <span className="text-neutral-500">· {picked.source}</span> {pick}
     </p>
   );
 }
@@ -179,6 +183,7 @@ export function BrandMapStrategy({
 
   if (!view) return <p className="text-xs text-neutral-500">{note ? note.text : "Loading…"}</p>;
   const draft = view.draft;
+  const oneNumber = view.goalNumber && "picked" in view.goalNumber ? view.goalNumber.picked : null;
   const editable = canEdit && Boolean(draft);
   const focus = new Set(draft?.focusSituationIds ?? []);
   const claims = draft?.claims ?? [];
@@ -586,12 +591,12 @@ export function BrandMapStrategy({
           </div>
         ) : draft?.goal ? (
           <p className="text-sm">
-            &ldquo;{draft.goal.text}&rdquo;{draft.goal.measure && !view.goalNumber ? <span className="text-neutral-500"> · measure: {draft.goal.measure}</span> : null}
+            &ldquo;{draft.goal.text}&rdquo;{draft.goal.measure && !oneNumber ? <span className="text-neutral-500"> · measure: {draft.goal.measure}</span> : null}
           </p>
         ) : (
           <p className="text-xs text-neutral-500">No goal yet.</p>
         )}
-        {view.goalNumber === undefined ? null : <GoalNumber number={view.goalNumber} canEdit={canEdit} />}
+        {view.goalNumber ? <KnownBy number={view.goalNumber} canEdit={canEdit} /> : null}
         {!draft?.goal && (view.goalStart.want || view.goalStart.goals.length) ? (
           <p className="text-[11px] text-neutral-500">
             It starts from what you told Vizzy: {[view.goalStart.want, ...view.goalStart.goals].filter(Boolean).join("; ")}.

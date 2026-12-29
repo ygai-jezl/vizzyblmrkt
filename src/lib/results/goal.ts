@@ -17,9 +17,17 @@ export function goalBy<G extends { measure: string; measureKey: string | null }>
   return goal && pick ? { ...goal, measure: pick.name, measureKey: null } : goal;
 }
 
-/** How they'll know, as the Strategy tab shows it: the number and where it comes from, null with nothing picked, undefined with the switch off. */
-export function goalNumber(brand: Brand): { name: string; source: string } | null | undefined {
+/** How they'll know: the number and where it comes from, none while nobody has picked one, or that it couldn't be looked up. */
+export type GoalNumber = { picked: { name: string; source: string } | null } | { unread: true };
+
+/**
+ * How they'll know, for the Strategy tab and for Vizzy. `brand` is null when its record couldn't be read:
+ * that is never "none picked", or a brand would be asked for a number it has. Undefined with the switch
+ * off, when the goal says what somebody typed.
+ */
+export function goalNumber(brand: Brand): GoalNumber | undefined {
   if (!isBrandResultEnabled()) return undefined;
+  if (!brand) return { unread: true };
   const pick = pickOf(brand);
-  return pick ? { name: pick.name, source: sourceInWords(pick.source) } : null;
+  return { picked: pick && { name: pick.name, source: sourceInWords(pick.source) } };
 }

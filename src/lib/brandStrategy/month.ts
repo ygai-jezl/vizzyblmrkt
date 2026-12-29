@@ -10,6 +10,7 @@ import { isContentStrategyEnabled } from "@/lib/contentStrategy/flags";
 import { questionsNow } from "@/lib/contentStrategy/questions";
 import { readContentStrategyDoc } from "@/lib/contentStrategy/store";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
+import { goalBy } from "@/lib/results/goal";
 import { forTenant } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -222,7 +223,8 @@ export async function lookAtMonth(ctx: TenantContext, tenant: Tenant | null, dep
       monthsRetryAt: null,
       monthsRetries: 0,
       // The month's suggestion, worked out from the record as it is at the write (a Not now that lands meanwhile counts).
-      ...(suggestOn ? suggestAfterLook(fresh, look, input, now.toISOString()) : {}),
+      // How they'll know, in its words, is the brand's one number once it has one (BRAND_RESULT_ENABLED).
+      ...(suggestOn ? suggestAfterLook({ ...fresh, approved: { ...fresh.approved, goal: goalBy(fresh.approved.goal, tenant) } }, look, input, now.toISOString()) : {}),
     };
   });
   if (!kept) return null;

@@ -71,8 +71,10 @@ describe("the Strategy tab's view", () => {
     // Off, the tab is told nothing of it: the goal says what somebody typed.
     expect(JSON.parse(JSON.stringify(await strategyView(A, as(picked))))).not.toHaveProperty("goalNumber");
     oneNumberOn();
-    for (const who of [A, MEMBER]) expect((await strategyView(who, as(picked))).goalNumber).toEqual({ name: "Workshop bookings", source: "From Kiln Club" });
-    expect((await strategyView(A, as({}))).goalNumber).toBeNull();
+    for (const who of [A, MEMBER]) expect((await strategyView(who, as(picked))).goalNumber).toEqual({ picked: { name: "Workshop bookings", source: "From Kiln Club" } });
+    expect((await strategyView(A, as({}))).goalNumber).toEqual({ picked: null });
+    // A brand that has one is never asked to pick it when its record can't be read.
+    expect((await strategyView(A, { ...view(db), loadTenant: () => Promise.reject(new Error("down")) })).goalNumber).toEqual({ unread: true });
   });
 
   it("refuses focus on a situation the brand doesn't have, and reads approved, then changed", async () => {

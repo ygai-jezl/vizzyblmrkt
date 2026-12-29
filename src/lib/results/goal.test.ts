@@ -33,10 +33,11 @@ describe("how they'll know, on the quarter's goal", () => {
 describe("the number the Strategy tab shows", () => {
   it("is its name and where it comes from, none with nothing picked, and not there with the switch off", () => {
     expect([goalNumber({ resultPick: BOOKED }), goalNumber({ resultPick: SIGNUPS })]).toEqual([
-      { name: "Workshop bookings", source: "From Kiln Club" },
-      { name: "Waitlist sign-ups", source: "Counted by YouGrow" },
+      { picked: { name: "Workshop bookings", source: "From Kiln Club" } },
+      { picked: { name: "Waitlist sign-ups", source: "Counted by YouGrow" } },
     ]);
-    expect([goalNumber({}), goalNumber(null)]).toEqual([null, null]);
+    // A record that couldn't be read is never "none picked".
+    expect([goalNumber({}), goalNumber(null)]).toEqual([{ picked: null }, { unread: true }]);
     vi.stubEnv("BRAND_RESULT_ENABLED", "false");
     expect([goalNumber({ resultPick: BOOKED }), goalNumber({})]).toEqual([undefined, undefined]);
   });

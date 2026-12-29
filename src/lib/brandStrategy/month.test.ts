@@ -12,6 +12,8 @@ import { BlogArticleMetaSchema } from "@/lib/types/contentPlan";
 import { sampleHub, samplePlan } from "@/lib/content/blog/testing/samplePlan";
 import { isMonthTick, lookAtMonth, lookNeedsMs, runStrategyMonths, type MonthDeps } from "./month";
 import { allConnectors } from "@/lib/connectors/catalog";
+import { BOOKINGS } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
 import { liveArticles } from "@/lib/content/blog/freshnessPages";
 import { approveStrategy, deleteBrandStrategy, readBrandStrategyDoc, saveProposal, type ProposedStrategy } from "./store";
 
@@ -389,6 +391,23 @@ describe("the month's suggestion, kept with the month (STRATEGY_SUGGEST_ENABLED)
       },
       basedOn: { builtIn: ["articles", "roadmap"], measured: [] },
     });
+  });
+
+  it("says what people do in the words of the brand's one number, once it has picked one (BRAND_RESULT_ENABLED)", async () => {
+    vi.stubEnv("STRATEGY_SUGGEST_ENABLED", "true");
+    const keyWord = async (picked: Partial<Tenant>) => {
+      const db = new FakeFirestore();
+      const ctx = await brand("ten_A", db, { approve: true });
+      const { approved } = (await readBrandStrategyDoc(ctx, { db }))!;
+      const goal = { text: "Fill the February classes", measure: "enquiries", measureKey: null, from: "person" as const, setAt: APPROVED_AT.toISOString() };
+      await forTenant(ctx, db).brandStrategy.claim(brandStrategyDocId("ten_A"), () => ({ approved: { ...approved!, goal } }));
+      await lookAtMonth(ctx, { ...tenantRow("ten_A"), ...picked }, { db, now: () => T1, ...withCould });
+      return (await readBrandStrategyDoc(ctx, { db }))!.suggestion?.keyWord;
+    };
+    const picked = { resultPick: { ...BOOKINGS, at: "2026-11-01T09:00:00.000Z" } };
+    expect(await keyWord(picked)).toBe("enquiries");
+    oneNumberOn();
+    expect([await keyWord(picked), await keyWord({})]).toEqual(["bookings", "enquiries"]);
   });
 
   it("skips what a person put off with Not now, and a new month's suggestion replaces the open one", async () => {

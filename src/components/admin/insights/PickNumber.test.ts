@@ -31,7 +31,7 @@ let host: HTMLDivElement;
 let asked: string[];
 let sent: unknown[];
 /** What the server says of last week, by key, and of a save. */
-let said: Record<string, () => Response | Promise<Response>>;
+let said: Record<string, (init?: RequestInit) => Response | Promise<Response>>;
 let saved: () => Response | Promise<Response>;
 
 const rows = () => [...host.querySelectorAll("label")].map((l) => ({ words: [...l.querySelectorAll("span span")].map((s) => s.textContent), radio: l.querySelector("input")!, beside: l.parentElement! }));
@@ -68,7 +68,7 @@ beforeEach(() => {
       }
       const key = new URL(url, "http://localhost").searchParams.get("number")!;
       asked.push(key);
-      return said[key]!();
+      return said[key]!(init);
     }),
   );
 });
@@ -145,6 +145,17 @@ describe("picking one", () => {
     expect(asked).toEqual(["payments|dcn_stripe"]);
   });
 
+  it("asks again for one they went away from before it was counted", async () => {
+    // A browser fails a request that is let go of.
+    said["payments|dcn_stripe"] = (init) => new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(new DOMException("Let go of", "AbortError"))));
+    await mount(ALL);
+    await choose("Payments taken");
+    await choose("Waitlist sign-ups");
+    said["payments|dcn_stripe"] = () => Response.json({ said: "£700 last week" });
+    await choose("Payments taken");
+    expect(row("Payments taken").beside.textContent).toContain("£700 last week");
+  });
+
   it("says when last week couldn't be counted, and still lets them pick it", async () => {
     said["payments|dcn_stripe"] = () => Response.json({ error: "unread" }, { status: 503 });
     await mount(ALL);
@@ -209,6 +220,18 @@ describe("picking one", () => {
     expect(router.replace).toHaveBeenCalledWith("/admin/analytics");
     expect(router.refresh).toHaveBeenCalledTimes(1);
     expect(alert()).toBeNull();
+  });
+
+  it("is saved once, however often the button is pressed", async () => {
+    let answer!: (r: Response) => void;
+    saved = () => new Promise((resolve) => (answer = resolve));
+    await mount(NONE);
+    await choose("Waitlist sign-ups");
+    await press();
+    expect(use()!.disabled).toBe(true);
+    await press();
+    await act(async () => answer(Response.json({})));
+    expect([sent.length, use()!.disabled]).toEqual([1, false]);
   });
 
   it.each<[string, () => Response | Promise<Response>, string]>([

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultPick } from "@/lib/types/brandResult";
-import { goalBy, goalNumber } from "./goal";
+import { countedFromConnection, goalBy, goalNumber } from "./goal";
 import { BOOKINGS } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 
@@ -27,6 +27,15 @@ describe("how they'll know, on the quarter's goal", () => {
 
   it("makes no goal of a number alone", () => {
     expect(goalBy(null, { resultPick: BOOKED })).toBeNull();
+  });
+});
+
+describe("the connection the number is counted from", () => {
+  it("is the payments tool's alone: an app isn't a connection anyone is let read, and with the switch off there is no number", () => {
+    const paid: ResultPick = { number: { kind: "payments", connectionId: "dcn_stripe" }, name: "Payments taken", source: "Stripe", at };
+    expect([{ resultPick: paid }, { resultPick: BOOKED }, { resultPick: SIGNUPS }, {}, null].map(countedFromConnection)).toEqual(["dcn_stripe", null, null, null, null]);
+    vi.stubEnv("BRAND_RESULT_ENABLED", "false");
+    expect(countedFromConnection({ resultPick: paid })).toBeNull();
   });
 });
 

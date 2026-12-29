@@ -7,9 +7,18 @@ import { changedCutoffs } from "@/lib/connectors/signals/cutoffs";
 import { requireAdminContext } from "@/lib/auth/session";
 import { FIND_PATH, hasInvestorBoard } from "@/lib/raise/find/find";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
+import { isBrandResultEnabled } from "@/lib/results/flags";
+import { countedFromConnection } from "@/lib/results/goal";
+import { getTenantById } from "@/lib/tenant";
 import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 
 export const dynamic = "force-dynamic";
+
+/** The connection the brand's one number is counted from (BRAND_RESULT_ENABLED). A brand that can't be read only leaves the note out. */
+async function numberFrom(): Promise<string | null> {
+  if (!isBrandResultEnabled()) return null;
+  return countedFromConnection(await requireAdminContext().then((ctx) => getTenantById(ctx.tenantId)).catch(() => null));
+}
 
 /**
  * Settings › Connections › Connected (NEXT_PUBLIC_CONNECTORS_ENABLED): the brand's connections,
@@ -46,6 +55,7 @@ export default async function ConnectedPage({ searchParams }: { searchParams: Pr
       owner={screen.owner}
       findPath={findPath}
       cutoffs={cutoffs}
+      numberFrom={screen.isAdmin ? await numberFrom() : null}
       now={new Date().toISOString()}
     />
   );

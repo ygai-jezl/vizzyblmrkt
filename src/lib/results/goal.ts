@@ -17,6 +17,12 @@ export function goalBy<G extends { measure: string; measureKey: string | null }>
   return goal && pick ? { ...goal, measure: pick.name, measureKey: null } : goal;
 }
 
+/** The payments connection the brand's one number is counted from, for the screen that says who can read it. */
+export function countedFromConnection(brand: Brand): string | null {
+  const number = pickOf(brand)?.number;
+  return number?.kind === "payments" ? number.connectionId : null;
+}
+
 /** How they'll know: the number and where it comes from, none while nobody has picked one, or that it couldn't be looked up. */
 export type GoalNumber = { picked: { name: string; source: string } | null } | { unread: true };
 

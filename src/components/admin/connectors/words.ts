@@ -565,6 +565,8 @@ export const CONNECTED_COPY = {
   grantsLead: "Choose who can read it. Admins always can.",
   members: "Members can read it",
   vizzy: "Vizzy can read it when someone asks",
+  /** On the tool the brand's one number is counted from (BRAND_RESULT_ENABLED). */
+  oneNumber: "Your one number is counted from this, and needs both. Without them no new week is counted. The weeks you have stay on Insights until you disconnect it.",
   /** A tool that finds investors: only admins search with it, so the one choice is Vizzy, for an admin. */
   firmsAdmins: "Only admins search with it.",
   firmsLead: "Only admins search with it. Choose whether Vizzy can search it for them.",

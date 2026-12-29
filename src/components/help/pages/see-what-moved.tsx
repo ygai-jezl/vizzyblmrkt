@@ -153,8 +153,9 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         first one arrives.
       </P>
       <P>
-        If you disconnect a payments tool, the weeks counted from it are deleted with everything else YouGrow kept from it. Connected again, it
-        counts as new, and so does an app: press <strong>{W.change}</strong> and pick your number again.
+        If you stop your team or Vizzy reading a payments tool, no new week is counted, and the weeks you have stay for everyone to see. If you
+        disconnect it, they are deleted with everything else YouGrow kept from it. Connected again, it counts as new, and so does an app:
+        press <strong>{W.change}</strong> and pick your number again.
       </P>
 
       <H2 id="elsewhere">Where else you see it</H2>

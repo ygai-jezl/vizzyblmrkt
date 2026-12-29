@@ -2,14 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionsScreen } from "@/lib/connectors/screens";
 import { connectionView } from "@/components/admin/connectors/testing";
 
-const state = vi.hoisted(() => ({ screen: null as unknown }));
+const state = vi.hoisted(() => ({ screen: null as unknown, brand: vi.fn() }));
 vi.mock("@/lib/connectors/screenLoader", () => ({ loadConnectionsScreen: async () => state.screen }));
+vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => ({ tenantId: "ten_kiln", region: "us", role: "admin", source: "idtoken" }) }));
+vi.mock("@/lib/tenant", async (original) => ({ ...(await original<typeof import("@/lib/tenant")>()), getTenantById: state.brand }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("not_found");
   },
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
+const { oneNumberOn } = await import("@/lib/results/testing/on");
 const { default: ConnectedPage } = await import("./page");
 const { default: BrowsePage } = await import("../browse/page");
 
@@ -64,6 +67,29 @@ describe("the Connected and Browse pages", () => {
     expect((await pick("not-an-id")).selected).toBeNull();
     expect((await pick(["dcn_aaaaaaaaaaaaaaaaaaaa"])).selected).toBeNull();
     expect((await pick(undefined)).selected).toBeNull();
+  });
+
+  it("tell an admin's view which connection the brand's one number is counted from (BRAND_RESULT_ENABLED)", async () => {
+    const from = async () => ((await ConnectedPage(none())) as { props: { numberFrom: string | null } }).props.numberFrom;
+    const picked = (number: Record<string, unknown>) => state.brand.mockResolvedValue({ resultPick: { number, name: "Payments taken", source: "Stripe", at: "2026-11-01T09:00:00.000Z" } });
+    state.brand.mockReset();
+    picked({ kind: "payments", connectionId: "dcn_stripe" });
+    state.screen = base({ isAdmin: true });
+    // Off, the brand's record isn't even read.
+    expect([await from(), state.brand.mock.calls.length]).toEqual([null, 0]);
+    oneNumberOn();
+    expect([await from(), state.brand.mock.calls]).toEqual(["dcn_stripe", [["ten_kiln"]]]);
+    picked({ kind: "signups" });
+    expect(await from()).toBeNull();
+    // An app's own connection is another kind, with its own screen.
+    picked({ kind: "event", connectionId: "dcn_stripe", event: "workshop.booked" });
+    expect(await from()).toBeNull();
+    // Nothing is lost but the note when it can't be read.
+    state.brand.mockRejectedValue(new Error("down"));
+    expect(await from()).toBeNull();
+    picked({ kind: "payments", connectionId: "dcn_stripe" });
+    state.screen = base();
+    expect(await from()).toBeNull();
   });
 
   it("say so when the core switch is off or the list didn't load", async () => {

@@ -67,7 +67,7 @@ export const stripeManifest: ConnectorManifestInput = {
   // Stripe's own icon, the one its site names in its pages, unchanged (public/marks/NOTICE.md).
   icon: { light: "/marks/connectors/stripe/icon.svg", owner: "Stripe, Inc." },
   home: "https://dashboard.stripe.com/",
-  summary: "Monthly recurring revenue, paying subscribers and payments taken, read from Stripe when a deck or Vizzy asks.",
+  summary: "Monthly recurring revenue, paying subscribers and payments taken, read from Stripe when a part of YouGrow needs them, such as a deck or Vizzy.",
   category: "payments",
   publisher: "yougrow",
   switch: "CONNECTOR_STRIPE_ENABLED",
@@ -115,7 +115,7 @@ export const stripeManifest: ConnectorManifestInput = {
       what: "Recurring revenue, paying subscribers and payments taken",
       detail: "one total a day, in your account's currency",
       direction: "read",
-      where: "Read live when a deck or Vizzy asks. A deck keeps only the totals it shows.",
+      where: "Read live when a part of YouGrow needs them, such as a deck or Vizzy. It keeps only the totals it shows.",
       needs: ["Data, Metrics Read"],
     },
     {

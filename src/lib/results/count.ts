@@ -5,7 +5,7 @@ import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { addDays, isTimeZone, todayIn } from "@/lib/connectors/period";
 import { liveProductConnections } from "@/lib/insights/overview";
 import { connectionHref } from "@/lib/metrics/outcomes";
-import { forTenant, type WhereClause } from "@/lib/tenant";
+import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ProductConnection } from "@/lib/types/productConnection";
@@ -86,20 +86,19 @@ async function signupsIn(ctx: TenantContext, brandSince: string, week: ResultWee
 }
 
 /**
- * From when an app's action can be counted: from when the app was connected, or from the first time it
- * sent the action, if that was later. Null while it never has. An event is kept for 90 days, so when more
- * were sent than are still here, the oldest of those isn't the first.
+ * From when an app's action can be counted: the earliest moment it is known to have sent one, which is
+ * never before it was connected. Null while it never has. The oldest event here can't say it alone: they
+ * are kept for 90 days, and a person's go when they are erased, such as whoever built the app and tried it.
  */
 export async function actionSince(ctx: TenantContext, product: Pick<ProductConnection, "id" | "createdAt">, event: string, db?: FirestoreLike): Promise<string | null> {
   const { productEvents, connectionDiagnostics } = forTenant(ctx, db);
-  const where: WhereClause[] = [["connectionId", "==", product.id], ["event", "==", event]];
-  const [[first], seen] = await Promise.all([
-    productEvents.findFields(["receivedAt"], { where, orderBy: [["receivedAt", "asc"]], limit: 1 }),
+  const [[oldest], diagnostics] = await Promise.all([
+    productEvents.findFields(["receivedAt"], { where: [["connectionId", "==", product.id], ["event", "==", event]], orderBy: [["receivedAt", "asc"]], limit: 1 }),
     connectionDiagnostics.getById(product.id),
   ]);
-  const sent = seen?.observedEvents?.[event]?.count ?? 0;
-  if (!first) return sent ? product.createdAt : null;
-  return first.receivedAt <= product.createdAt || sent > (await productEvents.count(where)) ? product.createdAt : first.receivedAt;
+  const seen = diagnostics?.observedEvents?.[event];
+  const [first = null] = [oldest?.receivedAt, seen?.firstAt, seen?.lastAt].filter((at) => at !== undefined).sort();
+  return first && first <= product.createdAt ? product.createdAt : first;
 }
 
 async function eventsIn(ctx: TenantContext, pick: ResultPick, number: { connectionId: string; event: string }, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
@@ -107,10 +106,10 @@ async function eventsIn(ctx: TenantContext, pick: ResultPick, number: { connecti
   const missing = (why: MissingWhy, since: string | null, href = "/admin/products"): WeekCount => ({ state: "missing", missing: { tool: product?.name ?? pick.source, why, since, href } });
   if (!product) return missing("gone", null);
   if (!countedSince(product.createdAt, week)) return { state: "before" };
-  // What it sent before it was cut off is still here, so a week that was over by then is counted whole.
-  if (product.status === "revoked") {
-    if (product.updatedAt < week.end) return missing("gone", product.updatedAt);
-  } else if (!liveProductConnections([product]).length) return missing("test_copy", null);
+  // A test copy is one whether or not it was cut off since. What another app sent before it was cut off is still here,
+  // so a week that was over by then is counted whole.
+  if (!liveProductConnections([{ ...product, status: "active" }]).length) return missing("test_copy", null);
+  if (product.status === "revoked" && product.updatedAt < week.end) return missing("gone", product.updatedAt);
   const began = await actionSince(ctx, product, number.event, deps.db);
   if (!began) return missing("never_sent", null, `/admin/products/${encodeURIComponent(product.id)}`);
   const since = countedSince(began, week);

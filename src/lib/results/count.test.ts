@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import type { LiveAnswer } from "@/lib/connectors/live";
 import type { UseDeps } from "@/lib/connectors/byUse";
+import { deleteUser, patchUser, recordUserEvent } from "@/lib/connect/v2/users";
 import { setUpList } from "@/lib/raise/updates/list";
+import { forTenant } from "@/lib/tenant";
 import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
@@ -147,6 +149,9 @@ describe("an app's own event in a week", () => {
     booking("2026-12-10T12:00:00.000Z");
     seedApp(db, CLUB, { environment: "staging" });
     expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toMatchObject({ state: "missing", missing: { why: "test_copy" } });
+    // Cut off since, it was still a test copy.
+    seedApp(db, CLUB, { environment: "staging", status: "revoked", updatedAt: "2026-12-15T10:00:00.000Z" });
+    expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toMatchObject({ state: "missing", missing: { why: "test_copy" } });
     seedApp(db, CLUB, { tenantId: "ten_other" });
     expect(await countWeek(KILN, BRAND, EVENT, WEEK, deps())).toMatchObject({ state: "missing", missing: { why: "gone" } });
   });
@@ -162,17 +167,18 @@ describe("an app's own event in a week", () => {
 
 describe("an app's action that hadn't always been sent", () => {
   beforeEach(() => seedApp(db));
-  const count = () => countWeek(KILN, BRAND, EVENT, WEEK, deps());
+  const count = (week = WEEK) => countWeek(KILN, BRAND, EVENT, week, deps());
+  const BEFORE = weekOf("2026-W49", "Europe/London");
   /** What YouGrow has seen the app send since it was connected. The events themselves are kept for 90 days. */
-  const seen = (event: string, times: number, app = CLUB) =>
-    db.seed("connection_diagnostics", app, { tenantId: "ten_kiln", observedEvents: { [event]: { count: times, lastAt: at } }, observedTraits: {}, recentRejections: [], updatedAt: at });
+  const seen = (event: string, lastAt: string, app = CLUB) =>
+    db.seed("connection_diagnostics", app, { tenantId: "ten_kiln", observedEvents: { [event]: { count: 40, lastAt } }, observedTraits: {}, recentRejections: [], updatedAt: lastAt });
 
   it("is never a zero while it never has been, and says where to put it right", async () => {
     booking("2026-12-10T12:00:00.000Z", { event: "member.joined" });
     booking("2026-12-10T12:00:00.000Z", { connectionId: "pcn_shop" });
     booking("2026-12-10T12:00:00.000Z", { tenantId: "ten_other" });
-    seen("member.joined", 1);
-    seen("workshop.booked", 9, "pcn_shop");
+    seen("member.joined", at);
+    seen("workshop.booked", at, "pcn_shop");
     expect(await count()).toEqual({ state: "missing", missing: { tool: "Kiln Club", why: "never_sent", since: null, href: "/admin/products/pcn_club" } });
     // Nor does it wait for an app that was only connected after the week.
     seedApp(db, CLUB, { createdAt: "2026-12-15T15:00:00.000Z" });
@@ -182,7 +188,7 @@ describe("an app's action that hadn't always been sent", () => {
   it("counts from the day it first was, and says nothing of a week before that", async () => {
     booking("2026-12-10T12:00:00.000Z");
     booking("2026-12-12T12:00:00.000Z");
-    seen("workshop.booked", 2);
+    seen("workshop.booked", "2026-12-12T12:00:00.000Z");
     expect(await count()).toEqual({ state: "counted", value: 2, countedFrom: "2026-12-10" });
     booking("2026-12-07T08:00:00.000Z");
     expect(await count()).toEqual({ state: "counted", value: 3 });
@@ -194,13 +200,36 @@ describe("an app's action that hadn't always been sent", () => {
 
   it("is a real nothing in a quiet week once it has been, however long ago that was", async () => {
     // A studio with one season a year: its last bookings are gone from the 90 days that are kept.
-    seen("workshop.booked", 40);
+    seen("workshop.booked", at);
     expect(await count()).toEqual({ state: "counted", value: 0 });
     // The first of the new season isn't the first ever, in that week or for the one before it.
-    booking("2026-12-10T12:00:00.000Z");
-    seen("workshop.booked", 41);
+    await guestBooks("guest", "2026-12-10T12:00:00.000Z");
     expect(await count()).toEqual({ state: "counted", value: 1 });
-    expect(await countWeek(KILN, BRAND, EVENT, weekOf("2026-W49", "Europe/London"), deps())).toEqual({ state: "counted", value: 0 });
+    expect(await count(BEFORE)).toEqual({ state: "counted", value: 0 });
+  });
+
+  const app = async () => (await forTenant(KILN, db).productConnections.getById(CLUB))!;
+  /** A booking as the app sends it, by somebody it has just told YouGrow of. */
+  async function guestBooks(who: string, when: string): Promise<void> {
+    await patchUser(KILN, await app(), who, { email: `${who}@example.com` }, { db, nowMs: Date.parse(when) - 60_000 });
+    expect(await recordUserEvent(KILN, await app(), who, { event: "workshop.booked" }, { db, nowMs: Date.parse(when) })).toMatchObject({ recorded: true });
+  }
+
+  it("still knows when it first was once whoever did it is deleted, as somebody trying the app out is", async () => {
+    seedApp(db, CLUB, { consentPolicy: { marketingBases: ["consent"], verifyCorporateDomain: false } });
+    await guestBooks("developer", "2026-12-10T10:00:00.000Z");
+    await deleteUser(KILN, await app(), "developer", { db, nowMs: Date.parse("2026-12-10T11:00:00.000Z") });
+    expect(db.dump("product_events").filter((e) => e.event === "workshop.booked")).toEqual([]);
+    // Nobody has booked since. The app could send it from the Thursday, and never a day of the week before.
+    expect(await count()).toEqual({ state: "counted", value: 0, countedFrom: "2026-12-10" });
+    expect(await count(BEFORE)).toEqual({ state: "before" });
+    await guestBooks("guest", "2026-12-11T10:00:00.000Z");
+    expect(await count()).toEqual({ state: "counted", value: 1, countedFrom: "2026-12-10" });
+    expect(await count(BEFORE)).toEqual({ state: "before" });
+    // One first seen before that day was kept: it had been sent by the last time YouGrow had heard of.
+    seen("workshop.booked", "2026-12-09T09:00:00.000Z");
+    await guestBooks("guest", "2026-12-12T10:00:00.000Z");
+    expect(await count()).toEqual({ state: "counted", value: 2, countedFrom: "2026-12-09" });
   });
 });
 

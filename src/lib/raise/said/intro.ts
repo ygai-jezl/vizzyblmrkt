@@ -9,7 +9,7 @@ import { aiUsage, countAction } from "@/lib/plans/meter";
 import { introNote } from "@/lib/brandSkills/writers/block";
 import { countingTokens, keptForDraft, skillsForPiece } from "@/lib/brandSkills/writers/forPieces";
 import { aboutIntro } from "@/lib/brandSkills/writers/piece";
-import { NotSkillsSchema } from "@/lib/types/brandSkill";
+import { NotSkillsSchema, PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { countMade } from "@/lib/loops/count";
 import { keptMade } from "@/lib/loops/made";
 import { learnedFor } from "@/lib/loops/read";
@@ -49,8 +49,9 @@ import { FOLLOW_UP_NEWS_MAX, PRIVACY_LINE, typedAtFirm } from "./words";
  * learned rules, as those are about intros.
  *
  * With BRAND_SKILLS_WRITERS_ENABLED, an intro follows the brand's skills for investors that fit it. A
- * figure written in the skill counts as the founder's own; everything else is checked as before, and
- * one that fails a check becomes the plain draft, which followed no skill. Follow-ups follow none.
+ * length of time written in the skill counts as the founder's own; everything else is checked as
+ * before, and one that fails a check becomes the plain draft, which followed no skill and says which
+ * one the refused draft had. Follow-ups follow none.
  */
 
 export const INTRO_PROMPT = { id: "raise.intro_draft", version: 3 } as const;
@@ -161,19 +162,34 @@ export function madeUpFigures(text: string, facts: readonly string[], more = isR
 /**
  * Why a model draft can't be used, or null: a figure that isn't exactly one of the facts' figures
  * (a figure with no currency sign may match one with), words about terms, a dash as punctuation,
- * or an AI tell. `more`: other lines its figures may come from. Pure.
+ * or an AI tell. `more`: other lines its figures may come from. `skills`: the brand's skills it was
+ * written with, whose lengths of time it may use. Pure.
  */
-export function introProblem(d: { subject: string; body: string }, f: IntroFacts, more: readonly string[] = []): string | null {
+export function introProblem(d: { subject: string; body: string }, f: IntroFacts, more: readonly string[] = [], skills = ""): "figure" | "terms" | "dashes" | "ai_tells" | null {
   const text = `${d.subject}\n${d.body}`;
-  if (madeUpFigures(text, [f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand, ...more]).length) return "figure";
+  if (madeUpFigures(skills ? withoutTheirTimes(text, skills) : text, [f.firm, f.routeIn, ...f.fund, ...f.numbers, f.deckTitle, f.cover, f.brand, ...more]).length) return "figure";
   if (termsIn({ title: d.subject, intro: d.body, wins: [], hard: [], help: [] }).length) return "terms";
   if (dashesIn(text).length) return "dashes";
   if (aiTellsIn(text).length) return "ai_tells";
   return null;
 }
 
-/** A skill's words as somewhere a figure may come from, without the numbers of its own steps ("3. Ask for a call"). */
-const figuresIn = (skills: string): string => skills.replace(/^\s*(?:#+\s*)?\d{1,3}[.)]\s/gm, " ");
+const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const COUNT = `\\d{1,3}|${NUMBER_WORDS.join("|")}`;
+/** A length of time, or two: "6 weeks", "a 6-week trial", "six weeks", "4 to 6 weeks". */
+const LENGTH_OF_TIME = new RegExp(`(?<![\\p{L}\\p{N}.,£$€₹])(?:(${COUNT})\\s*(?:to|or|-)\\s*)?(${COUNT})[\\s-]+(min(?:ute)?|hour|day|week|month|year)s?(?![\\p{L}\\p{N}])`, "giu");
+const lengthsIn = (m: RegExpMatchArray): string[] =>
+  [m[1], m[2]].flatMap((n) => (n ? [`${NUMBER_WORDS.indexOf(n.toLowerCase()) + 1 || Number(n)} ${m[3]!.toLowerCase().replace(/^min$/, "minute")}`] : []));
+
+/**
+ * The draft without the lengths of time a skill has too, for the figure check: "offer 6 weeks of
+ * updates" is the founder's to say. Nothing else in a skill counts as a figure of theirs, since an
+ * amount, a percentage or a count there may be a worked example, an old number, or what never to say. Pure.
+ */
+function withoutTheirTimes(text: string, skills: string): string {
+  const theirs = new Set([...skills.matchAll(LENGTH_OF_TIME)].flatMap(lengthsIn));
+  return text.replace(LENGTH_OF_TIME, (...m) => (lengthsIn(m as unknown as RegExpMatchArray).every((l) => theirs.has(l)) ? " " : (m[0] as string)));
+}
 
 /** A LinkedIn note cut at a sentence so it fits with the privacy line, in a connection note unless `max` says otherwise. Pure. */
 export function fitNote(body: string, privacy: string | null, max: number = LINKEDIN_NOTE_MAX): string {
@@ -245,6 +261,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   if (followUp && !follow) return { status: 409, body: { error: "nothing_sent" } };
 
   let words: { subject: string; body: string } | null = null;
+  let stopped: string[] = [];
   // What was learned from how the team changed intros on this channel (src/lib/loops/read.ts), read
   // once with the draft's own id, minted here, so about 1 draft in 20 is written without it. With
   // RAISE_INTRO_KEEP_ENABLED the draft is kept on the person's record (./kept.ts) under that id, with
@@ -292,8 +309,10 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     const draft = { subject: clip(str(parsed.subject), L.subject), body: follow && channel === "linkedin" ? fitNote(whole, privacyLine, followUpRoom(follow)) : whole };
     const problem = follow
       ? (followUpProblem(draft, follow, facts) ?? introProblem({ subject: followUpWords(draft.subject, follow), body: followUpWords(draft.body, follow) }, { ...facts, numbers: [] }, followUpFigures(follow, `${draft.subject}\n${draft.body}`)))
-      : introProblem(draft, facts, skills?.block ? [figuresIn(skills.block)] : []);
+      : introProblem(draft, facts, [], skills?.block);
     if (!problem) words = draft;
+    // The skill's own wording can be what the check refuses, so the panel names it rather than blame the moment.
+    else if (skills?.used.length) stopped = skills.used.map((s) => s.name);
   }
   const plain = follow ? plainFollowUp(follow, facts) : plainIntro(facts, channel);
   const out = words ?? plain;
@@ -307,10 +326,12 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   if (stamp) await countMade(ctx, "raise_intro", stamp, { db: deps.db, now });
   // The skills it followed, only when the words are the ones written with them.
   const followed = words ? await keptForDraft(ctx, skills, { job: "investors", ms: Date.now() - started, tokens: tokens() }, { db: deps.db }) : null;
+  // The kept draft also holds the ones said not to be for this person, so they stay out after a reload.
+  const keptWith = notSkills?.length ? { ...(followed ?? PieceSkillsSchema.parse({})), not: notSkills } : followed;
   // Keeping intros: the words offered become the person's draft (never throws), with the deck's numbers
   // they were written from, so one the deck changes later can be pointed out (./oldNumbers.ts).
   const from = isStaleIntrosEnabled() ? (follow ? follow.numbers : numbersFrom(doc, L.numbers)) : undefined;
-  const kept = await keepOffered(ctx, personId, { id: draftId, channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), warm: facts.routeIn || null, made: keptMade(stamp), numbersFrom: from, followUp, skills: followed }, { db: deps.db, now: () => now });
+  const kept = await keepOffered(ctx, personId, { id: draftId, channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), warm: facts.routeIn || null, made: keptMade(stamp), numbersFrom: from, followUp, skills: keptWith }, { db: deps.db, now: () => now });
   return {
     status: 200,
     body: {
@@ -326,6 +347,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
       // Keeping intros: the kept draft's id, which the panel's saves name (null: not kept).
       ...(isRaiseIntroKeepEnabled() ? { kept: kept !== null, draftId: kept } : {}),
       ...(followed ? { skills: followed } : {}),
+      ...(stopped.length ? { stopped } : {}),
       // Intro learning: whether this draft in Vizzy's words followed the channel's rules, for the panel's line.
       ...(words && learned && isIntroLearningOn() ? { learned: { scope: introScopeOf(channel), arm: "arm" in learned.stamp ? learned.stamp.arm : "none", rules: learned.block.rules?.rules.length ?? 0 } } : {}),
     },

@@ -107,13 +107,10 @@ def format_brand_skills_block(skills: Any, writers: Any = None) -> str:
     skill ticked for one of those jobs names its writers."""
     rows = []
     for item in skills if isinstance(skills, list) else []:
-        # Square brackets are the app's own, for the writers: a name can't pretend to have them.
         name = _clean(item.get("name"), _NAME_MAX_CHARS) if isinstance(item, dict) else ""
         if name:
             ticked = item.get("jobs") if isinstance(item.get("jobs"), list) else []
             follow = [WRITER_NAMES[job] for job in _writers(writers) if job in ticked]
-            if _writers(writers):
-                name = name.replace("[", "(").replace("]", ")")
             rows.append((name, f" [writers: {', '.join(follow)}]" if follow else "", item.get("useWhen")))
     if not rows:
         return ""

@@ -35,9 +35,13 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types
  * Agent 3 (Creative Director) — it adds no new persistence or validation logic.
  */
 
+/** Keeps the brand's skills the emails followed (BRAND_SKILLS_WRITERS_ENABLED), and says which. */
+type Followed = () => Promise<JourneySkills | null>;
+
 /** Fill each email node's copy via Agent 3, node by node. Never clobbers copy a
  *  human already wrote, so re-running on a partly-edited graph is safe. Each email
- *  follows the brand's skills that fit it, checked for all of them in one go. */
+ *  follows the brand's skills that fit it, checked for all of them in one go:
+ *  `followed` keeps which, and is asked once the journey is saved. */
 async function fillContentWithAgent3(
   ctx: CanvasAuthorArgs["ctx"],
   campaign: Campaign,
@@ -46,7 +50,7 @@ async function fillContentWithAgent3(
   audience: IdeaAudience | null,
   brandVoice: string | null,
   usage: AiUsage,
-): Promise<{ graph: JourneyGraph; skills: JourneySkills | null }> {
+): Promise<{ graph: JourneyGraph; followed: Followed }> {
   const at = new Date().toISOString();
   const started = Date.now();
   const emails = graph.nodes.filter((n) => n.type === "email");
@@ -59,7 +63,7 @@ async function fillContentWithAgent3(
       about: aboutEmail({ what: `Email ${emails.indexOf(n) + 1} of ${emails.length} in a waitlist's welcome journey.`, launch: resolveProductName(campaign) || campaign.waitlistName, step: n.data.label, brief }),
     })),
   );
-  const followed: WrittenEmail[] = [];
+  const written: WrittenEmail[] = [];
   const nodes = await Promise.all(
     graph.nodes.map(async (node) => {
       if (node.type !== "email") return node;
@@ -82,7 +86,7 @@ async function fillContentWithAgent3(
         usage: counted.usage,
       });
       const variant = variants[0];
-      if (its && source === "agent3") followed.push({ key: node.id, skills: its, tokens: counted.tokens() });
+      if (its && source === "agent3") written.push({ key: node.id, skills: its, tokens: counted.tokens() });
 
       return {
         ...node,
@@ -100,7 +104,8 @@ async function fillContentWithAgent3(
       };
     }),
   );
-  return { graph: { ...graph, nodes }, skills: await keptForJourney(ctx, followed, emails.length, Date.now() - started) };
+  const ms = Date.now() - started;
+  return { graph: { ...graph, nodes }, followed: () => keptForJourney(ctx, written, emails.length, ms) };
 }
 
 /** The journey kind's request: its scope is a launch (legacy top-level `campaignId`, or `scope`). */
@@ -148,7 +153,7 @@ export const journeyCanvasKind: CanvasKind<"journey"> = {
     const converged = appendConvergentExit(parsed.data);
     // Who the launch is for, and the tenant-global authored brand voice (each resolved once; null leaves it out).
     const [audience, brandVoice] = await Promise.all([ideaAudience(ctx, campaign), activeBrandVoiceText(ctx.tenantId)]);
-    const { graph: filled, skills } = await fillContentWithAgent3(ctx, campaign, converged, brief, audience, brandVoice, aiUsage(ctx, "journeys"));
+    const { graph: filled, followed } = await fillContentWithAgent3(ctx, campaign, converged, brief, audience, brandVoice, aiUsage(ctx, "journeys"));
 
     // Defense-in-depth: convergence adds a node + edges and upsertJourneyDraft
     // does NOT re-validate, so re-check the SAME schema (incl. the node/edge
@@ -175,7 +180,7 @@ export const journeyCanvasKind: CanvasKind<"journey"> = {
 
     // A launch moved to the lifecycle engine (engine move): the same journey is
     // saved there as a DRAFT. Its live version only changes when a human publishes.
-    if (campaign.waitlistEngine === "lifecycle") return saveMovedLaunchDraft(ctx, campaign, filled, warnings, made, skills);
+    if (campaign.waitlistEngine === "lifecycle") return saveMovedLaunchDraft(ctx, campaign, filled, warnings, made, followed);
     // Engine move D6: the original editor is retired; the launch has to move first.
     if (legacyEditorMode() !== "edit") return { ok: false, status: 409, error: "original_editor_retired" };
 
@@ -198,6 +203,7 @@ export const journeyCanvasKind: CanvasKind<"journey"> = {
       // Vizzy's stamp: the person's answer counts once, where the record closes (learning loops step 5).
       made,
     });
+    const skills = await followed();
     // Vizzy's emails kept beside what the team turns on (AI_DRAFTS_KEPT_ENABLED; soft, never fails the save).
     await keepDraft(ctx, { id: launchDraftId(saved.journey.id), kind: "canvas.journey", parts: () => launchGraphParts(filled), made, campaignId, skills: followedByEmail(skills) });
     return {
@@ -228,7 +234,7 @@ async function saveMovedLaunchDraft(
   graph: JourneyGraph,
   warnings: string[],
   made: CanvasAuthorArgs["made"],
-  skills: JourneySkills | null,
+  followed: Followed,
 ): Promise<CanvasAuthorOutcome> {
   const { draft, report } = convertLegacyJourney({ graph }, { lenient: true });
   if (!draft) {
@@ -243,6 +249,7 @@ async function saveMovedLaunchDraft(
   const journey = saved.value.journey;
   // The agent record: the launch's welcome emails, in the store it used (soft, never fails the save).
   const recorded = await recordJourneyDraft(ctx, "launch_journey.draft", journey, { label: resolveProductName(campaign) || campaign.waitlistName, made });
+  const skills = await followed();
   // Kept beside what the team publishes: Publish pairs it, as it does a product journey's.
   await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.journey", parts: () => lifecycleDraftParts(journey.draft), made, journeyId: journey.id, campaignId: campaign.id, skills: followedByEmail(skills, (nodeId) => `email:${poolIdFor(nodeId)}:control`) });
   const issues = saved.value.issues.map((i) => `${i.code}${i.nodeId ? `@${i.nodeId}` : ""}`);

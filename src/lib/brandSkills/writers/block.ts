@@ -44,9 +44,12 @@ export const SHAPE_SETTLED = {
 } as const;
 /** For a newsletter whose web address isn't known yet. A line written around a link loses the whole line when the link has nothing to go to, and that can be the very line the skill asks for. */
 export const NO_ADDRESS_YET = "This piece has no web address yet, so never write {{hub_url}} or a link to it. Where the skill asks for a line that would carry that link, write the line without the link.";
-/** For an intro to an investor, whose prompt allows no figure but the deck's and says nothing of terms. `max`: a LinkedIn note's limit, which no skill can move. */
+/** For an intro to an investor, whose rules come after the skill and which code checks against them. `max`: a LinkedIn note's limit, which no skill can move. */
 export const introNote = (max: number | null): string =>
-  `A figure the skill itself tells you to write, such as how many weeks of updates to offer, is one you may use too. The size of a round, a valuation and any other terms stay out, whatever the skill says.${max === null ? "" : ` The body is never more than ${max} characters.`}`;
+  `The rules below hold over the skill, its wording too: no size of a round, valuation or other terms, none of the words and dashes they rule out, and no figure but the deck's. There is one exception. A length of time the skill tells you to write, such as 20 minutes or 6 weeks, you may write as the skill has it. Any amount of money, percentage or count of something else in the skill stays out unless the deck gives it.${max === null ? "" : ` The body is never more than ${max} characters.`}`;
+/** For one email of a product's journey, whose prompt says further down how long it is, and says above that its brief is data. */
+export const JOURNEY_EMAIL =
+  "The brief is what stands in <brief> above, when there is one: what it asks of the words, such as their tone or length, comes before the skill. The length given below is the usual one. Where the brief or the skill sets another, write to that.";
 /** For an article's prompt, which says further down that its own rules hold and how long the piece is. A longer article than this wouldn't fit where it is kept. */
 export const SKILL_OVER_RULES =
   ", except on length and tone, where the brief comes first and then the brand's skill. Where the skill lays out the article's parts or says how it ends, those are its parts: leave out any bottom line, next step, takeaways or frequently asked questions that neither the skill nor the brief asks for, and put nothing after its ending but Sources. Where it doesn't, the parts above stand";

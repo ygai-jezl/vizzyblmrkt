@@ -150,7 +150,8 @@ export async function authorInviteWaveDraft(
   let copy = req.data.subject && req.data.body ? { subject: req.data.subject, body: req.data.body } : null;
   const tenant = await getTenantById(ctx.tenantId, deps.db).catch(() => null);
   const locale = resolveCampaignLocale(setup.campaign, tenant);
-  let said = "";
+  // The brand's skills it followed, kept once the wave is saved, for Vizzy to say.
+  let said = async () => "";
   if (!copy) {
     const started = Date.now();
     const productName = inviteProductName(connection);
@@ -170,7 +171,8 @@ export async function authorInviteWaveDraft(
       ...(skills?.block ? { brandSkills: skills.block } : {}),
       usage,
     }).catch(() => null);
-    if (copy) said = skillsSaid(await keptForDraft(ctx, skills, { job: "emails", ms: Date.now() - started, tokens: tokens() }, { db: deps.db }));
+    const ms = Date.now() - started;
+    if (copy) said = async () => skillsSaid(await keptForDraft(ctx, skills, { job: "emails", ms, tokens: tokens() }, { db: deps.db }));
   }
   copy ??= defaultInviteCopy(locale);
   const body = ensureInviteLink(copy.body);
@@ -192,7 +194,7 @@ export async function authorInviteWaveDraft(
     );
     if (!r.ok) return { ok: false, status: r.status, error: r.error };
     await recorded(ctx, r.value, deps.db);
-    return outcome(r.value, setup.campaign, said, true, vizzyStamped(current.made));
+    return outcome(r.value, setup.campaign, await said(), true, vizzyStamped(current.made));
   }
 
   const waiting = await forTenant(ctx, deps.db)
@@ -216,7 +218,7 @@ export async function authorInviteWaveDraft(
   );
   if (!r.ok) return { ok: false, status: r.status, error: r.error, issues: r.detail ? [r.detail] : undefined };
   await recorded(ctx, r.value, deps.db);
-  return outcome(r.value, setup.campaign, said, false);
+  return outcome(r.value, setup.campaign, await said(), false);
 }
 
 export const inviteWaveCanvasKind: CanvasKind<"invite_wave"> = {

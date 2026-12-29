@@ -166,6 +166,7 @@ export function EmailComposer({
       <CreativeDirectorPanel
         campaignId={campaignId}
         emailId={emailId}
+        inJourney={mode === "journey-node"}
         performanceHint={performanceHint}
         onApplyVariant={applyVariant}
         onApplyImage={applyImage}

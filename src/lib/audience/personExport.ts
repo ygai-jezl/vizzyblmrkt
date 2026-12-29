@@ -272,11 +272,12 @@ export async function exportWholePerson(
   const { searchTokens: _tokens, ...person } = plain(contact);
   // The intro draft's loop stamp is YouGrow's own working mark, as on the messages, and so are the
   // deck's numbers it was written from and the skills it followed: the brand's, nothing about this person.
-  const intro = person.raiseIntro as { draft?: Record<string, unknown> | null } | undefined;
+  const intro = person.raiseIntro as { draft?: Record<string, unknown> | null; sent?: Array<Record<string, unknown>> } | undefined;
   if (intro?.draft && ("made" in intro.draft || "numbersFrom" in intro.draft || "skills" in intro.draft)) {
     const { made: _made, numbersFrom: _numbersFrom, skills: _skills, ...draft } = intro.draft;
     person.raiseIntro = { ...intro, draft };
   }
+  if (intro?.sent?.some((s) => "skills" in s)) person.raiseIntro = { ...(person.raiseIntro as object), sent: intro.sent.map(({ skills: _skills, ...s }) => s) };
   return {
     found: true,
     document: {

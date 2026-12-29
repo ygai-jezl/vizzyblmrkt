@@ -3,6 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { BRAND_SKILL_LIMITS as L } from "@/lib/types/brandSkill";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
+import { INTRO_WORDS } from "@/lib/raise/said/words";
 import { OUTLINE_SKILL_CHANGED, OUTLINE_SKILL_REFUSED } from "@/lib/content/blog/outlineView";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -164,8 +165,8 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
               email alone.
             </li>
             <li>
-              In an intro to an investor, a figure you wrote in the skill can be used, such as how many weeks of updates you offer. The size of your
-              round, your valuation and any other terms never are, even when the skill says to.
+              In an intro to an investor, a length of time you wrote in the skill can be used, such as 6 weeks of updates. Any other figure has to be
+              on your deck, and your valuation and other terms stay out, even when the skill has them.
             </li>
             <li>
               A draft follows at most two skills, and {L.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all with the text files they name. A skill
@@ -183,7 +184,7 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
           </P>
           <P>
             A one-off email, a journey and an intro have the same line. A journey&apos;s says how many of its emails followed each skill. There,{" "}
-            <strong>Not for this</strong> leaves the skill out of the next draft you ask for on that page: press <strong>Draft copy options</strong> for an
+            <strong>Not for this</strong> leaves the skill out of the next draft of it you ask for on that page: press <strong>Draft copy options</strong> for an
             email, <strong>Generate</strong> for a journey or <strong>Draft it again</strong> for an intro.
           </P>
           <P>
@@ -218,6 +219,7 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
             ? ([
                 [DRAFT_SKILLS_COPY.unread(), "The check took too long or didn't work. The draft is complete, just not written with a skill. On an email, a journey or an intro it names the button to press there."],
                 [DRAFT_SKILLS_COPY.unreadIn(2, 7), "In a journey, the check worked for the other emails. Every email is complete. Generate the journey again to try those too."],
+                [INTRO_WORDS.skillStopped("Investor intro"), "On an intro to an investor. The skill's own wording may ask for one of these. Change the skill, or write the intro from the short one."],
                 [OUTLINE_SKILL_REFUSED, "On an article's outline, after a Not for this. Do nothing and the next draft plans again without the skill. Change the outline to keep it."],
                 [OUTLINE_SKILL_CHANGED, "On an article's outline. Do nothing and the next draft plans again with the skills that are on now. Change the outline to keep it."],
               ] as Array<[string, string]>)

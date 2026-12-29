@@ -7,6 +7,7 @@ import { generateTextWithDeadline, type AiUsage } from "@/lib/agents/gemini";
 import { draftEmailCopy } from "@/lib/content/create/emailCopy";
 import { buildProductOnboardingDraft } from "./templates/productOnboarding";
 import { buildFollowOnDraft, startingAfter } from "./templates/followOn";
+import { JOURNEY_EMAIL } from "@/lib/brandSkills/writers/block";
 import { countingTokens, type SkillsForPiece, type WrittenEmail } from "@/lib/brandSkills/writers/forPieces";
 import { aboutJourneyEmail } from "@/lib/brandSkills/writers/piece";
 import type { SkillAsk } from "@/lib/brandSkills/writers/pick";
@@ -234,7 +235,7 @@ async function writeItem(
     required_blocks: required.length
       ? `This email MUST include these blocks, each on its own line:\n${required.map((b) => `- ${BLOCK_HELP[b] ?? `{{${b}}}`}`).join("\n")}`
       : "",
-    brand_skills: a.brandSkills ? `\n\n${a.brandSkills}` : "",
+    brand_skills: a.brandSkills ? `\n\n${a.brandSkills}\n${JOURNEY_EMAIL}` : "",
   });
   const drafted = await draftEmailCopy({ task, brandVoice: a.brandVoice, generate: a.generate, usage: a.usage });
   if (!drafted || !drafted.subject) return { item, fellBack: true };

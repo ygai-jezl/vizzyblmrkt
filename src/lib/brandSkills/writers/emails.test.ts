@@ -113,6 +113,13 @@ describe("a one-off email", () => {
     expect(model.pick).not.toHaveBeenCalled();
   });
 
+  it("is told apart from an email of the welcome journey, which other skills may be for", async () => {
+    await skill(admin);
+    await draft({ inJourney: true });
+    expect(askedAbout()).toContain("One email in a waitlist's welcome journey.");
+    expect(askedAbout()).not.toContain("one-off");
+  });
+
   it("refuses anything but a list of skills to leave out", async () => {
     expect((await draft({ notSkills: "x" })).status).toBe(400);
   });
@@ -134,9 +141,14 @@ describe("an invite wave", () => {
 
     // Words Vizzy wrote itself went through no writer, so nothing says a skill shaped them.
     model.pick.mockClear();
-    const own = await author({ waveId: r.id, subject: "You're in", body: "Hi {{first_name}}" });
+    const own = await author({ scope: { campaignId: "beta", waveId: r.id }, subject: "You're in", body: "Hi {{first_name}}" });
     expect(own.ok && own.summary).toMatch(/Invites page\.$/);
     expect(model.pick).not.toHaveBeenCalled();
+
+    // A wave that can't be saved leaves no use behind.
+    const before = uses().length;
+    expect(await author({ scope: { campaignId: "beta", waveId: "gone" } })).toMatchObject({ ok: false, status: 404 });
+    expect(uses()).toHaveLength(before);
   });
 });
 
@@ -168,10 +180,20 @@ describe("a launch's welcome emails", () => {
     expect(askedAbout()).toContain("Email 2 of 3 in a waitlist's welcome journey.");
     const prompts = model.copy.mock.calls.map(([p]) => p);
     expect(prompts.map((p) => p.includes("Say the day first."))).toEqual([false, true]);
+    expect(uses()).toHaveLength(1);
     expect(r.summary).toContain('Skills followed: "Booking reminder" in 1 of 3 emails.');
     const kept = await readDraft(launches.ctx, launchDraftId(`journey_${launches.CAMPAIGN_ID}`), { db });
     expect(kept?.original.skills).toEqual([{ skillId: id, version: 1, emails: ["email:e2"] }]);
     expect(kept?.original.parts.some((p) => p.key.startsWith("email:e2:"))).toBe(true);
+  });
+
+  it("leave no use behind when the journey can't be saved", async () => {
+    launches.seedLaunch(db);
+    await skill(launches.ctx);
+    vi.stubEnv("WAITLIST_LEGACY_EDITOR", "retired");
+    expect(await author()).toMatchObject({ ok: false, status: 409 });
+    expect(model.pick).toHaveBeenCalled();
+    expect(uses()).toEqual([]);
   });
 
   it("keep the same record once the launch moved to the journey engine", async () => {

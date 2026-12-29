@@ -23,6 +23,8 @@ const AssistSchema = z.object({
   campaignId: z.string().min(1),
   brief: z.string().min(1).max(2000),
   variantCount: z.number().int().min(1).max(5).optional(),
+  /** It is one of the launch's welcome emails, not one sent on its own. */
+  inJourney: z.boolean().optional(),
   /** Skills someone said aren't for this email (BRAND_SKILLS_WRITERS_ENABLED). */
   notSkills: NotSkillsSchema,
 });
@@ -48,7 +50,7 @@ export async function POST(req: Request) {
   const started = Date.now();
   const asking = skillsForPiece(ctx, {
     job: "emails",
-    about: aboutEmail({ what: "A one-off email to a waitlist.", launch: resolveProductName(campaign) || campaign.waitlistName, brief: parsed.data.brief }),
+    about: aboutEmail({ what: parsed.data.inJourney ? "One email in a waitlist's welcome journey." : "A one-off email to a waitlist.", launch: resolveProductName(campaign) || campaign.waitlistName, brief: parsed.data.brief }),
     not: parsed.data.notSkills,
   });
 

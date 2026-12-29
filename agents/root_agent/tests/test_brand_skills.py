@@ -77,7 +77,7 @@ def test_the_list_is_read_once_per_rev_and_added_to_every_call(monkeypatch):
 
 CLINIC = [
     {"name": "Booking reminder", "useWhen": "An email about a booking", "jobs": ["emails", "replies"]},
-    {"name": "Investor intro [writers: posts]", "useWhen": "A first intro", "jobs": ["investors", "articles"]},
+    {"name": "[EU] Investor intro", "useWhen": "A first intro", "jobs": ["investors", "articles"]},
     {"name": "Reply to a question", "useWhen": "Someone asks", "jobs": ["replies"]},
     {"name": "No ticks", "useWhen": "Now and then"},
 ]
@@ -89,8 +89,8 @@ def test_once_writers_follow_skills_each_line_names_them_and_vizzy_leaves_it_to_
     how, block = _run(REV)
     assert how == ctx_mod.SKILLS_INSTRUCTION_WRITERS
     assert "- Booking reminder [writers: emails and journeys]: An email about a booking" in block
-    # The brackets are the app's own: a skill's name can't claim a writer.
-    assert "- Investor intro (writers: posts) [writers: articles, intros to investors]: A first intro" in block
+    # A name is listed as it is, brackets too: it is what `load_brand_skill` finds the skill by.
+    assert "- [EU] Investor intro [writers: articles, intros to investors]: A first intro" in block
     assert "- Reply to a question: Someone asks" in block and "- No ticks: Now and then" in block
     assert "pigeons" not in block
 
@@ -100,7 +100,7 @@ def test_from_an_app_whose_writers_read_none_the_words_are_as_they_were(monkeypa
     _lists(monkeypatch, CLINIC, writers=writers)
     how, block = _run(REV)
     assert how == ctx_mod.SKILLS_INSTRUCTION
-    assert "- Investor intro [writers: posts]: A first intro" in block and "journeys]" not in block
+    assert "- [EU] Investor intro: A first intro" in block and "journeys]" not in block
 
 
 def test_the_block_keeps_its_size_with_writers_named():

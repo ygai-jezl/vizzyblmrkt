@@ -388,6 +388,21 @@ describe("the Raise kit's first send in an export", () => {
     expect(r.found && (r.document.person as Record<string, unknown>).raiseFirstSent).toEqual(firstSent);
   });
 
+  it("leaves out which of the brand's skills an intro followed, on the draft and on each one sent", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const id = personIdOf(TENANT_ID, "jo@fund.example.test");
+    const at = new Date(T0).toISOString();
+    const words = { channel: "email", subject: "Acme", body: "Hi Jo", privacyLine: null, offered: null, drafted: true, at, by: null };
+    const skills = [{ skillId: "bs_1", version: 1 }];
+    db.seed("contacts", id, { tenantId: TENANT_ID, email: "jo@fund.example.test", contactKey: "jo@fund.example.test", memberOf: ["all"], firstSeenAt: at, createdAt: at, updatedAt: at, raiseIntro: { draft: { ...words, id: "ind_1", rev: 1, skills: { used: skills } }, sent: [{ ...words, edited: false, docId: null, n: null, skills }, { ...words, edited: true, docId: null, n: null }] } });
+    const r = await exportWholePerson(ctx, id, { db, nowMs: T0 });
+    const { raiseIntro } = (r.found ? r.document.person : {}) as { raiseIntro: { draft: object; sent: object[] } };
+    expect(JSON.stringify(raiseIntro)).not.toMatch(/skill|bs_1/);
+    expect(raiseIntro.draft).toMatchObject({ body: "Hi Jo" });
+    expect(raiseIntro.sent).toHaveLength(2);
+  });
+
   it("lists the data room items whose Papermark check names them, hidden ones too, whatever any switch says", async () => {
     const db = new FakeFirestore();
     seedWorld(db);

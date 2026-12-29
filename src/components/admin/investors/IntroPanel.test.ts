@@ -491,6 +491,14 @@ describe("the skills an intro followed (BRAND_SKILLS_WRITERS_ENABLED)", () => {
     expect(host.textContent).not.toContain("Used:");
   });
 
+  it("are named when the draft written with one failed a check, in place of the usual reason", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ subject: "Acme", body: "Hi Jo, could I send you our deck?", privacyLine: null, to: "jo@example.com", profile: null, warm: null, drafted: false, stopped: ["Investor intro"] }), { status: 200 }));
+    await show(JO);
+    await press(INTRO_WORDS.draft);
+    expect(host.textContent).toContain(INTRO_WORDS.skillStopped("Investor intro"));
+    expect(host.textContent).not.toContain(INTRO_WORDS.outline);
+  });
+
   it("send no list when nobody said so", async () => {
     await show(JO);
     await press(INTRO_WORDS.draft);

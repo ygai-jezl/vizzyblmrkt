@@ -56,6 +56,8 @@ interface Draft {
   learned?: { scope: IntroScope; arm: "learned" | "holdback" | "none"; rules: number };
   /** The brand's skills its words followed; absent when none fitted. */
   skills?: PieceSkills;
+  /** The skills of a draft that failed a check, when these are the plain words in its place. */
+  stopped?: string[];
 }
 
 /** How long typing pauses before the draft is saved. */
@@ -134,7 +136,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   // Follow-ups: what the admin typed as new, and whether they asked for a new intro instead.
   const [news, setNews] = useState("");
   const [asIntro, setAsIntro] = useState(false);
-  // Skills someone said aren't for this person: the kept draft's, and any said here since.
+  // Skills someone said aren't for this person: those kept with their draft, and any said here since.
   const [notSkills, setNotSkills] = useState<string[]>(kept?.skills?.not ?? []);
   // Keeping intros: the newest words not yet saved, the timer that saves them, and the saves in order.
   const pending = useRef<SaveBody | null>(null);
@@ -421,7 +423,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ) : draft.warm ? (
             <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.warm(draft.warm)}</p>
           ) : null}
-          {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.outline}</p> : null}
+          {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{draft.stopped?.length ? W.skillStopped(draft.stopped.join(" and ")) : W.outline}</p> : null}
           {namesOther ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.namesOther(ctx.otherCompany!.shown)}</p> : null}
           {numbers?.old.length ? (
             <div className="space-y-0.5 text-xs text-amber-800 dark:text-amber-300">

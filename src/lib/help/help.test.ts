@@ -822,16 +822,22 @@ describe("ideas on Launch and waitlist", () => {
     for (const word of ["Hypothesis", "Idea card", "Just a list", "Hand off", "Compare"]) expect(text).not.toContain(word);
   });
 
-  it("say whose words are used for who an idea is for, and point to the brand map only while it shows", () => {
-    expect(md(true)).not.toContain("/admin/brand-kit/map");
+  it("say whose words are used for who an idea is for, and promise the brand map's only while it shows", () => {
+    const section = (text: string) => text.slice(text.indexOf("## Say who it's for"), text.indexOf("## Turn on the welcome email"));
+    const off = section(md(true));
+    expect(off).toContain("Until then, we leave it out.");
+    expect(off).not.toMatch(/brand map|brand-kit|own words|needs nothing here/);
     vi.stubEnv("NEXT_PUBLIC_BRAND_MAP_ENABLED", "true");
-    const text = md(true);
-    expect(text).toContain("## Say who it's for");
-    expect(text).toContain("/admin/brand-kit/map");
-    for (const label of ["Who it's for", "Tone", "Use the brand's own words", "Use your brand voice"]) expect(text).toContain(`**${label}**`);
-    for (const line of text.split("\n")) {
-      expect(dashesIn(line), line).toEqual([]);
-      expect(aiTellsIn(line), line).toEqual([]);
+    const on = section(md(true));
+    expect(on).toContain("/admin/brand-kit/map");
+    expect(on).toContain("If it says neither, we leave it out.");
+    for (const label of ["Use the brand's own words", "Use your brand voice"]) expect(on).toContain(`**${label}**`);
+    for (const text of [off, on]) {
+      for (const label of ["Settings", "Strategy & Context", "Who it's for", "Tone", "Save changes"]) expect(text).toContain(`**${label}**`);
+      for (const line of text.split("\n")) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
     }
   });
 

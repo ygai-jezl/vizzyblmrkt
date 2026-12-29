@@ -201,7 +201,10 @@ describe("list_ideas and get_idea", () => {
       language: null,
       languages: [],
     });
-    for (const answer of answers.slice(-3)) expect(answer).not.toMatch(/\b[A-Z]+(?:_[A-Z]+)+\b|developer/);
+    // A brand map that can't be read is not a brand that never said.
+    w.us.seed("brand_maps", brandMapDocId(LUMEN_US), { tenantId: LUMEN_US, names: "not a map" });
+    expect(await plan(lumen, "spring")).toMatchObject({ ...own, audience: null, audienceFrom: SITES_AUDIENCE_FROM.unread });
+    for (const answer of answers.slice(-4)) expect(answer).not.toMatch(/\b[A-Z]+(?:_[A-Z]+)+\b|developer/);
   });
 
   describe("the idea's page made from blocks (SITES_BLOCKS_ENABLED)", () => {

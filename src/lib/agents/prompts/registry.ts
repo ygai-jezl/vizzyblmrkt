@@ -23,7 +23,7 @@ const THEIR_WE =
 
 /** Claims about a thing somebody makes, which only the brand's own material can back (both article writers and the fact check; Work task 87). */
 const MADE_CLAIMS = "what it is made of, where and how it is made, who or what it is safe for, and its certificates";
-const CLAIM_WORDS = "A word such as organic, vegan or recycled is one of these claims.";
+const CLAIM_WORDS = "A word such as vegan, recycled or certified organic, said of the product, is one of these claims.";
 
 /** The brand's own product, said once for both article writers. */
 const OWN_PRODUCT =

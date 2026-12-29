@@ -100,8 +100,8 @@ describe("what the blog hub sends and shows today (no brand map)", () => {
     // reads exactly the same with no team style (Work task 55), and v6 with no outline. v7: a
     // source's "we" is its authors, never the brand (Work task 72). v9: what a thing is made of,
     // where it's made and its certificates, held to the brand's own material (Work task 87).
-    expect(digest(prompts[0])).toBe("eb57126596f63dba");
-    expect(digest(prompts[1])).toBe("2d588c73694b698a");
+    expect(digest(prompts[0])).toBe("ce4da4e166c47f26");
+    expect(digest(prompts[1])).toBe("85405956d457b577");
   });
 
   it("gives both passes the team's style after the pages when there is one, and lets it ask for another arrangement", async () => {
@@ -138,7 +138,7 @@ describe("what the blog hub sends and shows today (no brand map)", () => {
     );
     // content.blog_fact_check v2: at most 12 corrections, and a source's finding told as the brand's own (Work task 72).
     // v3: it checks what a thing is made of, where it's made and its certificates too (Work task 87).
-    expect(digest(String((generate.mock.calls[0] as unknown[])[0]))).toBe("7d2163ef39f68873");
+    expect(digest(String((generate.mock.calls[0] as unknown[])[0]))).toBe("dd0b54ac53257372");
   });
 
   it("scores an article the same way", () => {

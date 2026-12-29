@@ -59,7 +59,7 @@ const screens: Array<[string, ReactElement]> = [
       campaignId: "team-spaces",
       initial: { ...defaultCampaignSettings(), waitlistName: "Team spaces" },
       senderConfig: { senderName: "Lumen Notes" } as Parameters<typeof CampaignSettingsForm>[0]["senderConfig"],
-      ownWords: { audience: null, mapOn: true, voice: false },
+      ownWords: { audience: null, unread: false, mapOn: true, voice: false },
     }),
   ],
   [

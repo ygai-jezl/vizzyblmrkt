@@ -111,8 +111,6 @@ export const WHO_WORDS = {
   ownAudience: "Use the brand's own words",
   tone: "Tone",
   ownTone: "Use your brand voice",
-  /** Nothing picked, and the brand hasn't said. */
-  noAudience: "Nobody has said who it's for yet, so we leave it out of what we write.",
   noVoice: "Your brand voice isn't written yet, so we have no tone to keep to.",
 } as const;
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
-import { ideaAudience } from "@/lib/ideas/audience";
+import { readIdeaAudience } from "@/lib/ideas/audience";
 import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { IDEA_STATUS_LABEL } from "@/lib/ideas/words";
 import { lookViewOf } from "@/lib/looks/view";
@@ -253,7 +253,7 @@ const getIdea = sitesTool({
   run: async (call, args) => {
     const c = await ideaOf(call, args.idea);
     if (!c) return missing();
-    const [pages, hostedPage, audience] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c), ideaAudience(call.ctx, c, dbOf(call))]);
+    const [pages, hostedPage, { audience, unread }] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c), readIdeaAudience(call.ctx, c, dbOf(call))]);
     const s = c.strategy;
     const tone = strategyPicks(s).brandTone;
     return sitesDone({
@@ -264,7 +264,7 @@ const getIdea = sitesTool({
         goal: s ? GOAL_WORDS[s.campaignGoal] : null,
         target: s?.targetCount ?? null,
         audience: audience?.words.join("; ") ?? null,
-        audienceFrom: SITES_AUDIENCE_FROM[audience?.from ?? "nobody"],
+        audienceFrom: SITES_AUDIENCE_FROM[unread ? "unread" : (audience?.from ?? "nobody")],
         tone: tone ? TONE_WORDS[tone] : null,
         toneFrom: SITES_TONE_FROM[tone ? "idea" : "brand"],
         toneNotes: cap(s?.customToneInstructions, 1000),

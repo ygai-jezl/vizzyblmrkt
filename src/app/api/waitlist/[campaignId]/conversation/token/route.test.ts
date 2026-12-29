@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateAuthTokenParameters } from "@google/genai";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
-const { db, create, live, isRateLimited, brand } = vi.hoisted(() => {
+const { db, create, live, isRateLimited, brand, voice } = vi.hoisted(() => {
   const create = vi.fn(async (_params: unknown) => ({ name: "auth_tokens/abc" }));
   return {
     db: { current: null as unknown },
@@ -11,6 +11,8 @@ const { db, create, live, isRateLimited, brand } = vi.hoisted(() => {
     isRateLimited: vi.fn(async (_subject: string, _config: unknown) => false),
     // The brand's registry record, for the per brand check with AI credits (decision 34).
     brand: { current: { id: "ten_A", orgPlan: "free", grantedFeatures: [] as string[] } as Record<string, unknown> },
+    // The brand's voice, as text. Null: it hasn't written one.
+    voice: { current: null as string | null },
   };
 });
 vi.mock("@/lib/tenant", async (orig) => {
@@ -24,10 +26,11 @@ vi.mock("@/lib/tenant", async (orig) => {
   };
 });
 vi.mock("@/lib/agents/gemini", () => ({ getLiveTokenClient: () => live.current }));
-vi.mock("@/lib/content/create/activeBrandVoice", () => ({ activeBrandVoiceText: async () => null }));
+vi.mock("@/lib/content/create/activeBrandVoice", () => ({ activeBrandVoiceText: async () => voice.current }));
 
 import { POST } from "./route";
 import { LIVE_MODEL } from "@/lib/agents/liveConversation";
+import { languageDirective } from "@/lib/i18n/locale";
 import { brandMapDocId } from "@/lib/types/brandMap";
 
 let fake: FakeFirestore;
@@ -69,6 +72,7 @@ beforeEach(() => {
   live.current = { authTokens: { create } };
   isRateLimited.mockResolvedValue(false);
   brand.current = { id: "ten_A", orgPlan: "free", grantedFeatures: [] };
+  voice.current = null;
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -90,6 +94,25 @@ describe("who the voice chat is told the launch is for (Work task 87)", () => {
     const picked = await told();
     expect(picked).toContain("Target audience: developers and technical founders");
     expect(picked).not.toContain("Dog owners");
+  });
+
+  it("comes with the brand's voice and the launch's language", async () => {
+    voice.current = "Warm and plain";
+    seed();
+    fake.seed("campaigns", "beta", { ...fake.raw("campaigns", "beta")!, strategy: { ...strategy, defaultLocale: "fr" } });
+    const said = await told();
+    expect(said).toContain("<brand_voice>\nWarm and plain\n</brand_voice>");
+    expect(said).toContain(languageDirective("fr"));
+  });
+
+  it("still opens the chat when the brand map can't be read, and leaves out who it's for", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    seed();
+    fake.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", names: "not a map" });
+    expect(await told()).not.toMatch(/<audience>|Target audience/);
+    expect(warn).toHaveBeenCalledWith("[ideas] the brand map couldn't be read, so what we write leaves out who the idea is for");
+    warn.mockRestore();
   });
 });
 

@@ -4,7 +4,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandMapDecidedSchema, brandMapDocId } from "@/lib/types/brandMap";
 import { BrandToneType, CampaignGoalType, TargetAudienceType, type Strategy } from "@/lib/types/campaign";
-import { MAX_PEOPLE, brandAudience, ideaAudience, ownWords } from "./audience";
+import { MAX_PEOPLE, brandAudience, ideaAudience, ownWords, readIdeaAudience } from "./audience";
 import { AUDIENCE_WORDS, GOAL_WORDS, TONE_WORDS } from "./strategyWords";
 import { SEVEN_IDEAS } from "./testing/sevenIdeas";
 
@@ -80,33 +80,54 @@ describe("who an idea is for", () => {
     expect(await ideaAudience(ACME, { strategy: OLD }, db)).toEqual({ from: "brand_map", words: ["Dog owners"] });
   });
 
-  it("leaves out a brand map that is switched off, can't be read, or nobody saved", async () => {
+  it("leaves out a brand map that is switched off or that nobody saved", async () => {
     await saveMap(ACME, { people: ["Dog owners"] });
     vi.stubEnv("BRAND_MAP_ENABLED", "");
-    expect(await brandAudience(ACME, db)).toBeNull();
+    expect(await brandAudience(ACME, db)).toEqual({ audience: null, unread: false });
     vi.stubEnv("BRAND_MAP_ENABLED", "true");
     const stored = db.raw("brand_maps", brandMapDocId(ACME.tenantId))!;
     db.seed("brand_maps", brandMapDocId(ACME.tenantId), { ...stored, rev: 0 });
-    expect(await brandAudience(ACME, db)).toBeNull();
+    expect(await brandAudience(ACME, db)).toEqual({ audience: null, unread: false });
+  });
+
+  it("says when the brand map couldn't be read, never throws for it, and still takes a person's pick", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const picked = { strategy: { ...OLD, chosen: ["audience" as const] } };
+    const couldNotLook = async (from: FakeFirestore) => {
+      store.db = from;
+      expect(await readIdeaAudience(ACME, { strategy: OLD }, from)).toEqual({ audience: null, unread: true });
+      expect(await ideaAudience(ACME, { strategy: OLD }, from)).toBeNull();
+      expect(await ownWords(ACME)).toMatchObject({ audience: null, unread: true, mapOn: true });
+      expect(await readIdeaAudience(ACME, picked, from)).toEqual({ audience: { from: "idea", words: ["developers and technical founders"] }, unread: false });
+    };
+    // A map that doesn't read as one.
     db.seed("brand_maps", brandMapDocId(ACME.tenantId), { tenantId: ACME.tenantId, names: "not a map" });
-    expect(await brandAudience(ACME, db)).toBeNull();
+    await couldNotLook(db);
+    // The database is down.
+    const down = new FakeFirestore();
+    vi.spyOn(down, "collection").mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    await couldNotLook(down);
+    expect(warn).toHaveBeenCalledWith("[ideas] the brand map couldn't be read, so what we write leaves out who the idea is for");
+    warn.mockRestore();
   });
 
   it("passes on up to 8 kinds of people, as the brand strategy does", async () => {
     const people = Array.from({ length: 12 }, (_, i) => `People ${i + 1}`);
     await saveMap(ACME, { people });
-    expect((await brandAudience(ACME, db))!.words).toEqual(people.slice(0, MAX_PEOPLE));
+    expect((await ideaAudience(ACME, {}, db))!.words).toEqual(people.slice(0, MAX_PEOPLE));
   });
 });
 
 describe("what Settings says stands in for a pick", () => {
   it("gives the brand's words, whether there is a brand map to point to, and whether its voice is written", async () => {
-    expect(await ownWords(ACME)).toEqual({ audience: null, mapOn: true, voice: false });
+    expect(await ownWords(ACME)).toEqual({ audience: null, unread: false, mapOn: true, voice: false });
     await saveMap(ACME, { people: ["Dog owners"] });
     store.voice = { summary: "Warm and plain" };
-    expect(await ownWords(ACME)).toEqual({ audience: { from: "brand_map", words: ["Dog owners"] }, mapOn: true, voice: true });
+    expect(await ownWords(ACME)).toEqual({ audience: { from: "brand_map", words: ["Dog owners"] }, unread: false, mapOn: true, voice: true });
     vi.stubEnv("BRAND_MAP_ENABLED", "");
-    expect(await ownWords(ACME)).toEqual({ audience: null, mapOn: false, voice: true });
+    expect(await ownWords(ACME)).toEqual({ audience: null, unread: false, mapOn: false, voice: true });
   });
 });
 

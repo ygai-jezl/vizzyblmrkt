@@ -49,9 +49,11 @@ describe("no dashes in our copy", () => {
 
   it("holds what a thing is made of, where it's made and its certificates to the brand's own material, in both article writers and the fact check", () => {
     const claims = "what it is made of, where and how it is made, who or what it is safe for, and its certificates";
+    // "Certified", and "said of the product", so an article about organic traffic isn't flagged for it.
+    const words = "A word such as vegan, recycled or certified organic, said of the product, is one of these claims.";
     for (const id of ["content.blog_draft", "content.blog_draft_editorial"])
-      expect(getPrompt(id).template, id).toContain(`${claims} are ONLY what the reference material states. A word such as organic, vegan or recycled is one of these claims.`);
-    expect(getPrompt("content.blog_fact_check").template).toContain(`results, ${claims}. A word such as organic, vegan or recycled is one of these claims.`);
+      expect(getPrompt(id).template, id).toContain(`${claims} are ONLY what the reference material states. ${words}`);
+    expect(getPrompt("content.blog_fact_check").template).toContain(`results, ${claims}. ${words}`);
     // How a shirt or a biscuit is made may be the point. Only software's insides stay out.
     expect(getPrompt("content.blog_draft_editorial").template).toContain("Never describe how software is built, nor walk through its screens");
   });

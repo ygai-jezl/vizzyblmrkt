@@ -877,15 +877,13 @@ function HintLink({ href, children }: { href: string; children: React.ReactNode 
 }
 
 /** Whose words stand in while nobody has picked who the idea is for, and where to change them. */
-function OwnAudienceHint({ audience, mapOn }: OwnWords) {
+function OwnAudienceHint({ audience, unread, mapOn }: OwnWords) {
   const map = <HintLink href="/admin/brand-kit/map">your brand map</HintLink>;
   if (audience?.from === "brand_line") return <>Now: the sentence on {map}, “{audience.words[0]}”</>;
   if (audience) return <>Now: {peopleLine(audience)}, from {map}.</>;
-  return (
-    <>
-      {WHO_WORDS.noAudience} {mapOn ? <>Add it to {map}, or pick one here.</> : "Pick one here if you know."}
-    </>
-  );
+  if (unread) return <>We couldn&apos;t read {map} just now, so what we write leaves out who it&apos;s for. Reload this page to try again, or pick one here.</>;
+  if (mapOn) return <>Nobody has picked one, and {map} doesn&apos;t say, so what we write leaves it out. Add it there, or pick one here.</>;
+  return <>Nobody has picked one, so what we write leaves it out. Pick one here if you know.</>;
 }
 
 function SelectField<T extends string>({

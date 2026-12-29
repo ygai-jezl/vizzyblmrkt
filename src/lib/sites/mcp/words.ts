@@ -41,12 +41,13 @@ export const SITES_AUDIENCE_FROM = {
   idea: "A person picked it for this idea.",
   brand_map: "Who the brand is for, from its brand map. This idea may be for only some of them.",
   brand_line: "What the brand map says the brand is. This idea may be for only some of its people.",
-  nobody: "Nobody has said yet. Ask your person, and don't guess.",
+  nobody: "Nobody has picked, and no brand map says. The hypothesis may. If it doesn't, ask your person, and don't guess.",
+  unread: "YouGrow couldn't read the brand map just now, so this isn't known. Call get_idea again in a minute, or ask your person.",
 } as const;
 
 /** Where an idea's tone came from. */
 export const SITES_TONE_FROM = {
-  idea: "A person picked it for this idea.",
+  idea: "A person picked it for this idea. It comes before the brand's voice where they differ.",
   brand: "Nobody picked one for this idea. Write in the brand's voice, from get_brand.",
 } as const;
 

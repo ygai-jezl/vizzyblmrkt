@@ -4,6 +4,9 @@ vi.mock("@/lib/tenant", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/tenant")>();
   return { ...actual, getTenantById: vi.fn(async () => null) };
 });
+// Only the writer of its own reaches the model: every other test here hands in `write`.
+const model = vi.hoisted(() => ({ generateText: vi.fn(async (_prompt: string) => '{"variants":[{"subject":"You are in","body":"<p>Hi</p>"}]}') }));
+vi.mock("@/lib/agents/gemini", async (orig) => ({ ...(await orig<typeof import("@/lib/agents/gemini")>()), generateText: model.generateText }));
 
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
@@ -86,6 +89,11 @@ describe("invite_wave canvas kind", () => {
     seedLaunch(db, { strategy: { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 0, targetAudience: "GENERAL_CONSUMERS" } });
     await author(db, { scope: { campaignId: "beta" } });
     expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ audience: { from: "idea", words: ["the general public"] } }));
+    // The writer it has of its own puts them in the prompt.
+    const r = await authorInviteWaveDraft({ ctx, input: { scope: { campaignId: "beta" } }, made: LOOPS_OFF, brief: "" }, { db });
+    expect(r).toMatchObject({ ok: true });
+    expect(model.generateText).toHaveBeenCalledOnce();
+    expect(model.generateText.mock.calls[0]![0]).toContain("\nTarget audience: the general public\n");
   });
 
   it("falls back to the default invite copy, and edits an existing draft in place", async () => {

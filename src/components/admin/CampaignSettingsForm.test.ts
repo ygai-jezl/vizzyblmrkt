@@ -11,7 +11,7 @@ import type { OwnWords } from "@/lib/ideas/audience";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 const { CampaignSettingsForm } = await import("./CampaignSettingsForm");
 
-const NONE: OwnWords = { audience: null, mapOn: true, voice: true };
+const NONE: OwnWords = { audience: null, unread: false, mapOn: true, voice: true };
 const settings = (strategy = defaultCampaignSettings().strategy): CampaignSettings => ({ ...defaultCampaignSettings(), waitlistName: "Dog biscuits", strategy });
 const html = (initial: CampaignSettings, ownWords: OwnWords) =>
   renderToStaticMarkup(createElement(CampaignSettingsForm, { campaignId: "biscuits", initial, senderConfig: {} as never, ownWords }));
@@ -53,13 +53,17 @@ describe("who an idea is for, and its tone, in Settings", () => {
     });
   });
 
-  it("says when nobody has said, and points to the brand map only while there is one", () => {
+  it("says only what it knows when there's nothing to use, and points to the brand map only while there is one", () => {
     expect(field(html(settings(), NONE), WHO)).toMatchObject({
-      hint: "Nobody has said who it's for yet, so we leave it out of what we write. Add it to your brand map, or pick one here.",
+      hint: "Nobody has picked one, and your brand map doesn't say, so what we write leaves it out. Add it there, or pick one here.",
+      links: ["/admin/brand-kit/map"],
+    });
+    expect(field(html(settings(), { ...NONE, unread: true }), WHO)).toMatchObject({
+      hint: "We couldn't read your brand map just now, so what we write leaves out who it's for. Reload this page to try again, or pick one here.",
       links: ["/admin/brand-kit/map"],
     });
     expect(field(html(settings(), { ...NONE, mapOn: false }), WHO)).toMatchObject({
-      hint: "Nobody has said who it's for yet, so we leave it out of what we write. Pick one here if you know.",
+      hint: "Nobody has picked one, so what we write leaves it out. Pick one here if you know.",
       links: [],
     });
     expect(field(html(settings(), { ...NONE, voice: false }), "Tone")).toMatchObject({
@@ -70,18 +74,21 @@ describe("who an idea is for, and its tone, in Settings", () => {
 
   it("shows a person's pick, developers included, and no words of the brand's under it", () => {
     const picked = withStrategyPick(withStrategyPick(settings().strategy, "audience", "DEVELOPERS_TECHNICAL_FOUNDERS"), "tone", "TECHNICAL_PEER");
-    const page = html(settings(picked), { audience: { from: "brand_map", words: ["Dog owners"] }, mapOn: true, voice: false });
+    const page = html(settings(picked), { ...NONE, audience: { from: "brand_map", words: ["Dog owners"] }, voice: false });
     expect(field(page, WHO)).toMatchObject({ chosen: "Developers & Technical Founders", hint: "" });
     expect(field(page, "Tone")).toMatchObject({ chosen: "Developer-to-Developer", hint: "" });
     expect(buildSettingsPayload(settings(picked), [], "").strategy).toMatchObject({ targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER", chosen: ["audience", "tone"] });
   });
 
   it("suggests nothing about software, and keeps to our writing rules", () => {
-    const page = html(settings(), { ...NONE, voice: false });
-    expect(page).not.toMatch(/\bAPIs?\b/);
-    for (const label of [WHO, "Tone"]) {
-      expect(dashesIn(field(page, label).hint)).toEqual([]);
-      expect(aiTellsIn(field(page, label).hint)).toEqual([]);
+    expect(html(settings(), NONE)).not.toMatch(/\bAPIs?\b/);
+    for (const own of [{ voice: false }, { voice: false, unread: true }, { voice: false, mapOn: false }]) {
+      const page = html(settings(), { ...NONE, ...own });
+      for (const label of [WHO, "Tone"]) {
+        expect(field(page, label).hint).not.toBe("");
+        expect(dashesIn(field(page, label).hint)).toEqual([]);
+        expect(aiTellsIn(field(page, label).hint)).toEqual([]);
+      }
     }
   });
 });

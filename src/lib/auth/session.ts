@@ -252,17 +252,21 @@ async function ownBrand(tenantId: string): Promise<"open" | "gone" | StoppedBran
  * all the same, since listing a domain takes nobody's brand away, and nothing else.
  */
 async function offTheList(decoded: DecodedIdToken, account: UserRecord, verdict: Extract<TrustVerdict, { kind: "pass" }>, googleOnly: boolean, signupLink: unknown): Promise<AdminAccess> {
-  const brand = await check("brand_unreadable", { provider: verdict.provider, email: account.email }, async () => {
-    const id = await signupBrandIdOf(decoded.uid);
-    return id ? getTenantById(id) : null;
-  });
+  const theirs = () =>
+    check("brand_unreadable", { provider: verdict.provider, email: account.email }, async () => {
+      const id = await signupBrandIdOf(decoded.uid);
+      return id ? getTenantById(id) : null;
+    });
+  let brand = await theirs();
   if (!brand) {
     if (googleOnly) return "google_only";
     const start = await mayStart(decoded.uid, account, verdict.provider, signupLink);
     // They may stop here and come back tomorrow, when Google's having made the account just now no
     // longer explains it. The Google account that did is what will.
     if (start === "name_your_brand") await backfillGoogleId(decoded.uid, account, googleIdToBackfill(decoded, account, verdict));
-    return start;
+    // Pressed twice, the first press may have made their brand since that look, and used the last place.
+    if (start !== "name_your_brand" && signupLink) brand = await theirs();
+    if (!brand) return start;
   }
   if (isStoppedBrand(brand)) return { stoppedBrand: brand.tenantName };
   if (decoded.tenant_id === brand.id && decoded.region) {

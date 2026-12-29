@@ -26,6 +26,7 @@ import { endSignupLink, makeSignupBrand, makeSignupLink } from "@/lib/tenant";
 import { seedBrand, setStopped } from "@/lib/tenant/testing/brand";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { beforeFirstRead } from "@/lib/tenant/testing/timing";
 import { ensureAdminAccess } from "./session";
 
 const CREATED = Date.parse("2027-01-04T10:00:00Z");
@@ -144,6 +145,21 @@ describe("2. someone who made a brand with a link", () => {
     const another = await makeSignupLink({ name: "More", places: 1, days: 1 }, "uid_operator", db, NOW);
     expect(await knock(signupLinkToken(another))).toBe("ready");
     expect(db.raw("signup_links", another.id)?.used).toBe(0);
+  });
+
+  it.each([
+    ["their team is read", "tenant_users", 5],
+    ["the link is, and it used the last place", "signup_links", 1],
+  ])("gets into it when an earlier press makes it while this one looks, before %s", async (_what, collection, places) => {
+    link = await makeSignupLink({ name: "Friends", places, days: 1 }, "uid_operator", db, NOW);
+    token = signupLinkToken(link);
+    signIn();
+    const earlier = vi.fn(makeBrand);
+    beforeFirstRead(db, collection, earlier);
+    expect(await knock(token)).toBe("needs_refresh");
+    expect(earlier).toHaveBeenCalledTimes(1);
+    expect(auth.setCustomUserClaims).toHaveBeenLastCalledWith("uid_ada", expect.objectContaining({ tenant_id: FERN }));
+    expect(db.raw("signup_links", link.id)?.used).toBe(1);
   });
 
   it("is told when it is stopped, and gets back in once it is started again", async () => {

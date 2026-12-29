@@ -1,3 +1,4 @@
+import { MAKING_MAX } from "@/lib/signupLinks/types";
 import { MAX_TAG_CLAIMS_KEPT, TAG_ORIGIN_RE } from "./pageTag";
 import { SiteAddressSchema } from "./siteAddress";
 import { SearchMarketSchema } from "./brandSignal";
@@ -795,10 +796,13 @@ export type BrandStop = z.infer<typeof BrandStopSchema>;
  * How a brand made with a sign-up link came to be (Work task 81, src/lib/tenant/signupBrand.ts): the
  * link's id, and when its owner agreed to the copy's Terms and Privacy Policy. Which text each was is
  * the SHA-256 of it (legalVersion, src/lib/legal/pages.ts). A copy that shows neither has no `agreed`.
+ * `making` is the sentence they typed about what they are making, only until the page of their first
+ * idea has it (src/lib/signupLinks/firstIdea.ts).
  */
 export const BrandSignupLinkSchema = z.object({
   id: z.string().max(40),
   agreed: z.object({ at: z.string().max(40), terms: z.string().max(64).optional(), privacy: z.string().max(64).optional() }).optional(),
+  making: z.string().max(MAKING_MAX).optional().catch(undefined),
 });
 export type BrandSignupLink = z.infer<typeof BrandSignupLinkSchema>;
 

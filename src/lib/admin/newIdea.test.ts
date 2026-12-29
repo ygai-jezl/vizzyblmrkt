@@ -32,6 +32,16 @@ describe("newIdea", () => {
     expect(db.dump("campaigns")).toHaveLength(1);
   });
 
+  it("finds a founder's first idea again rather than make another, and never takes one they made themselves for it", async () => {
+    const first = () => newIdea(FERN, { id: "", settings: settings("Supper club") }, { db, nowMs: NOW, fromSignup: { id: "idea-1" } });
+    await make("Supper club");
+    expect(db.raw("campaigns", "supper-club")).not.toHaveProperty("fromSignup");
+    expect(await first()).toEqual({ ok: true, id: "supper-club-2" });
+    expect(await first()).toEqual({ ok: true, id: "supper-club-2" });
+    expect(db.raw("campaigns", "supper-club-2")).toMatchObject({ tenantId: "ten_fern", fromSignup: true });
+    expect(db.dump("campaigns")).toHaveLength(2);
+  });
+
   it("starts one on the newer email engine, with its welcome journey waiting in draft, for a brand on the pilot", async () => {
     for (const name of ["WAITLIST_ENGINE_ENABLED", "NEXT_PUBLIC_WAITLIST_ENGINE_UI_ENABLED"]) vi.stubEnv(name, "true");
     vi.stubEnv("WAITLIST_ENGINE_PILOT_TENANTS", "ten_fern");

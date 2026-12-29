@@ -233,6 +233,8 @@ export interface NewBrand {
   /** Their website, or "" for none yet. */
   website: string;
   region: Region;
+  /** The sentence they typed about what they are making, where they are asked for one. */
+  making?: string;
 }
 
 /**

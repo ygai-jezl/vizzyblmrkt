@@ -59,7 +59,7 @@ describe("/start/<token>", () => {
     const before = JSON.stringify(db.raw("signup_links", link.id));
     const page = await open();
     expect(page.type).toBe(StartBrand);
-    expect(page.props).toEqual({ token, passwordSignin: false, legal: { terms: null, privacy: null }, regions: ["us", "eu"] });
+    expect(page.props).toEqual({ token, passwordSignin: false, legal: { terms: null, privacy: null }, regions: ["us", "eu"], asksMaking: false });
     expect(JSON.stringify(db.raw("signup_links", link.id))).toBe(before);
     // Its words are in the page itself, so they are there before any script runs.
     const html = renderToStaticMarkup(page);
@@ -77,6 +77,13 @@ describe("/start/<token>", () => {
     // Their brand keeps which text it was, so the page has to say that they agree to it.
     legal.links = [{ href: "/privacy", label: "Privacy" }, { href: "/terms", label: "Terms" }];
     expect((await open()).props).toMatchObject({ legal: { terms: "/terms", privacy: "/privacy" } });
+  });
+
+  it("asks what they are making only where a page can be made of it", async () => {
+    vi.stubEnv("IDEA_START_ENABLED", "true");
+    expect((await open()).props).toMatchObject({ asksMaking: false });
+    for (const name of ["SITES_EDITOR_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED"]) vi.stubEnv(name, "true");
+    expect((await open()).props).toMatchObject({ asksMaking: true });
   });
 
   it("is one page for every link that can't be used, whatever is wrong with it", async () => {

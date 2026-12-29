@@ -112,7 +112,7 @@ export { clockGap, googleNow } from "./serverClock";
 export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClaim, dropPageTagClaim } from "./pageTags";
 export type { AddPageTagClaimResult } from "./pageTags";
 export { siteAddressNamesOf, siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
-export { makeSignupBrand, type SignupBrand, type SignupBrandResult } from "./signupBrand";
+export { forgetMaking, makeSignupBrand, type SignupBrand, type SignupBrandResult } from "./signupBrand";
 export { anySignupBrand, endSignupLink, listSignupBrandIds, listSignupLinks, makeSignupLink, openSignupLink, signupBrandIdOf } from "./signupLinks";
 export {
   ORGANISATIONS,

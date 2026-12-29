@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessDeniedMessage, type FoundersHere } from "@/lib/auth/accessDenied";
 import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage, forAddressMessage } from "@/lib/auth/messages";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { MAKING_MAX } from "@/lib/signupLinks/types";
 import { signedInAs, START_WORDS } from "@/lib/signupLinks/words";
 
 // A sign-up link's page in the browser, from the invitation to the new brand (Work task 81). Made up
@@ -55,7 +56,7 @@ const link = (label: string) => [...document.querySelectorAll("a")].find((a) => 
 const heading = () => document.querySelector("h1")?.textContent;
 const field = (label: string) => {
   const named = [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label));
-  return document.getElementById(named?.htmlFor ?? "") as HTMLInputElement | HTMLSelectElement | null;
+  return document.getElementById(named?.htmlFor ?? "") as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
 };
 /** What is on the screen, without what only a screen reader is given. */
 function seen(): string {
@@ -86,13 +87,13 @@ async function close() {
 const click = (label: string) => act(async () => button(label)!.click());
 async function type(label: string, value: string) {
   const el = field(label)!;
-  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   await act(async () => {
     Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
     el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   });
 }
-const start = (over: Partial<Parameters<typeof StartBrand>[0]> = {}) => open(createElement(StartBrand, { token: TOKEN, passwordSignin: true, legal: LEGAL, regions: ["us", "eu", "asia"], ...over }));
+const start = (over: Partial<Parameters<typeof StartBrand>[0]> = {}) => open(createElement(StartBrand, { token: TOKEN, passwordSignin: true, legal: LEGAL, regions: ["us", "eu", "asia"], asksMaking: false, ...over }));
 /** From the invitation to Name your brand, with Google. */
 async function toNaming(over: Parameters<typeof start>[0] = {}) {
   await start(over);
@@ -372,6 +373,37 @@ describe("Name your brand", () => {
     await click(START_WORDS.make);
     expect(sent("/api/start/brand")).toMatchObject([{ signupLink: TOKEN }]);
     for (const body of sent("/api/auth/session")) expect(body.signupLink).toBe(TOKEN);
+  });
+
+  it("asks what they are making between the name and the website, where their sentence can become an idea", async () => {
+    await toNaming({ asksMaking: true });
+    const labels = [...document.querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels).toEqual([START_WORDS.brandName, `${START_WORDS.idea} ${START_WORDS.optional}`, `${START_WORDS.website} ${START_WORDS.optional}`, START_WORDS.region]);
+    const box = field(START_WORDS.idea) as HTMLTextAreaElement;
+    expect(box.maxLength).toBe(MAKING_MAX);
+    expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe(START_WORDS.ideaHint);
+    await type(START_WORDS.brandName, "Fern Lane Suppers");
+    await type(START_WORDS.idea, " Home cooked suppers. ");
+    make = [() => answer(503, { error: "brand_not_made" }), IN];
+    await click(START_WORDS.make);
+    // Still there to press again with.
+    expect(field(START_WORDS.idea)?.value).toBe(" Home cooked suppers. ");
+    await click(START_WORDS.make);
+    expect(sent("/api/start/brand").map((b) => b.making)).toEqual(["Home cooked suppers.", "Home cooked suppers."]);
+  });
+
+  it("needs no sentence, and asks for none where it could become nothing", async () => {
+    await toNaming({ asksMaking: true });
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    door = [IN];
+    await click(START_WORDS.make);
+    expect(assign.mock.calls).toEqual([[HOME]]);
+    await close();
+    auth.currentUser = null;
+    door = [NAME_IT];
+    await toNaming();
+    expect(field(START_WORDS.idea)).toBeNull();
+    expect(text()).not.toContain(START_WORDS.ideaHint);
   });
 
   it("needs only a name, and picks the region from this browser's time zone until they change it", async () => {

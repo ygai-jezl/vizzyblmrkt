@@ -173,6 +173,57 @@ describe("POST /api/start/brand", () => {
     expect((await press()).status).toBe(200);
   });
 
+  describe("with the sentence they typed", () => {
+    const making = "Home cooked suppers from local cooks, delivered every Friday.";
+    /** The brand's own region, apart from the registry. */
+    let eu: FakeFirestore;
+    beforeEach(() => {
+      for (const name of ["IDEA_START_ENABLED", "SITES_EDITOR_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED"]) vi.stubEnv(name, "true");
+      eu = new FakeFirestore();
+      store.of = (id) => (id === "signups-eu" ? eu : db);
+    });
+    const kept = () => (db.raw("tenants", FERN)?.signupLink as { making?: string }).making;
+
+    it("makes their first idea too, in their own region, with a page that isn't published", async () => {
+      expect(await press({ making: `  ${making} ` })).toEqual({ status: 200, body: { ok: true } });
+      expect(eu.raw("campaigns", "fern-lane-suppers")).toMatchObject({ tenantId: FERN, waitlistName: "Fern Lane Suppers", fromSignup: true });
+      expect(eu.raw("site_pages", "fern-lane-suppers")).toMatchObject({ tenantId: FERN, liveVersion: null, draft: { blocks: expect.arrayContaining([expect.objectContaining({ kind: "hero", lede: making })]) } });
+      expect(db.dump("campaigns")).toEqual([]);
+      expect(kept()).toBeUndefined();
+    });
+
+    it("makes one idea however often it is pressed, also from two tabs at once", async () => {
+      expect((await Promise.all([press({ making }), press({ making })])).map((a) => a.status)).toEqual([200, 200]);
+      await press({ making: "Something else" });
+      expect(eu.dump("campaigns")).toHaveLength(1);
+      expect(eu.dump("site_pages")).toHaveLength(1);
+    });
+
+    it("makes the brand alone when they typed nothing, and says no to more than a page's line holds", async () => {
+      expect(await press({ making: "x".repeat(241) })).toEqual({ status: 400, body: { error: "invalid_input" } });
+      expect(brands()).toEqual([]);
+      for (const nothing of [undefined, "", "  "]) expect((await press({ making: nothing })).status).toBe(200);
+      expect(brands()).toEqual([FERN]);
+      expect(eu.dump("campaigns")).toEqual([]);
+    });
+
+    it("gives them their brand when the idea can't be made, and keeps the sentence for Home to try again", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      eu.createFails = () => true;
+      expect(await press({ making })).toEqual({ status: 200, body: { ok: true } });
+      expect(brands()).toEqual([FERN]);
+      expect(kept()).toBe(making);
+      expect(JSON.stringify(error.mock.calls)).not.toContain("suppers from");
+    });
+
+    it("takes no notice of it with the switch off", async () => {
+      vi.stubEnv("IDEA_START_ENABLED", "");
+      expect(await press({ making })).toEqual({ status: 200, body: { ok: true } });
+      expect(kept()).toBeUndefined();
+      expect(eu.dump("campaigns")).toEqual([]);
+    });
+  });
+
   it("has room for a link's worth of founders behind one address, and stops a visitor who keeps pressing", async () => {
     vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
     const answers: number[] = [];

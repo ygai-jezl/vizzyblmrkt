@@ -310,6 +310,9 @@ export const CampaignSchema = z.object({
   // Investor updates (RAISE_UPDATES_ENABLED): the brand's updates list, made by Set up updates
   // (src/lib/raise/updates/list.ts). Written there only, never by the settings editor.
   raiseUpdates: z.literal(true).optional(),
+  // A founder's first idea, made from the sentence they typed as they named their brand
+  // (IDEA_START_ENABLED). Written once by src/lib/signupLinks/firstIdea.ts, never by the settings editor.
+  fromSignup: z.literal(true).optional(),
   // A page reachable only by its link (RAISE_UPDATES_ENABLED): kept out of search by a page tag and
   // a header, with no counts, leaderboard, referrals or status check, and its people never sent to
   // Mailchimp. Only an updates list has it today.

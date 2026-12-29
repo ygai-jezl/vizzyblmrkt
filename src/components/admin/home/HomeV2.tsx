@@ -14,6 +14,7 @@ import { cardFits, homeNextAction, homeSignalOptions } from "@/lib/nextAction/se
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { computeGrowth, nextStepOf, type StageView } from "@/lib/nav/growth";
 import { ideaWord } from "@/lib/nav/terms";
+import { makeFirstIdea, owesFirstIdea } from "@/lib/signupLinks/firstIdea";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { loadGrowthSignals, loadWeekCounts } from "@/lib/nav/growthSignals";
 import { homeTiles } from "@/lib/nav/homeTiles";
@@ -238,15 +239,18 @@ export async function HomeV2() {
   const lifecycle = isLifecycleEnabled();
   const guide = isSetupGuideEnabled();
   const brand = getTenantById(ctx.tenantId).catch(() => null);
-  const [signals, week, tenant, review, number] = await Promise.all([
-    // The same reads Your next action hashes (homeSignalOptions), so Home and its route agree.
-    loadGrowthSignals(ctx, homeSignalOptions()),
+  // The same reads Your next action hashes (homeSignalOptions), so Home and its route agree.
+  const readSignals = () => loadGrowthSignals(ctx, homeSignalOptions());
+  const [asRead, week, tenant, review, number] = await Promise.all([
+    readSignals(),
     loadWeekCounts(ctx, { lifecycle }),
     brand,
     loadReview(ctx, { lifecycle, includeContent: false }).catch(() => ({ aiLines: 0, items: [] as ReviewItem[] })),
     // The one number they want more of (BRAND_RESULT_ENABLED), first of the tiles. Null while it is off.
     brand.then((b) => numberTile(ctx, b)),
   ]);
+  // A founder's first idea that couldn't be made as they named their brand: made now, then read.
+  const signals = tenant && owesFirstIdea(tenant) && (await makeFirstIdea(tenant)) ? await readSignals() : asRead;
   // A new brand's first admin meets Vizzy first. Home only redirects: the welcome marks itself shown
   // when it renders (markWelcomeShown), so a redirect lost to a racing refresh comes back on the next
   // visit to Home. redirect() throws, so never in a try.

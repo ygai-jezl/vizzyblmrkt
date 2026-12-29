@@ -65,7 +65,7 @@ function signIn({ email = EMAIL, claims, tokenClaims, signedInAt = CREATED, prov
   } as unknown as UserRecord);
 }
 const knock = (signupLink?: unknown, now = NOW) => ensureAdminAccess("t", now, signupLink);
-const makeBrand = () => makeSignupBrand({ token, accountId: "uid_ada", name: "Fern Lane Suppers", rootDomain: "", region: "eu", terms: null, privacy: null }, db, NOW);
+const makeBrand = () => makeSignupBrand({ token, accountId: "uid_ada", name: "Fern Lane Suppers", rootDomain: "", region: "eu", terms: null, privacy: null, making: "" }, db, NOW);
 const logged = () => JSON.stringify(warn.mock.calls);
 
 beforeEach(async () => {

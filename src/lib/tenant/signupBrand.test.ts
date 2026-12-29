@@ -5,7 +5,7 @@ import { signupLinkToken, type SignupLink } from "@/lib/signupLinks/types";
 import { OrganisationChangeSchema, OrganisationSchema } from "@/lib/types/organisation";
 import { updateTenantConfig } from "./control";
 import { getTenantById, getTenantsForUser } from "./registry";
-import { makeSignupBrand, type SignupBrand } from "./signupBrand";
+import { forgetMaking, makeSignupBrand, type SignupBrand } from "./signupBrand";
 import { endSignupLink, makeSignupLink, signupBrandIdOf } from "./signupLinks";
 import { seedBrand } from "./testing/brand";
 import { FakeFirestore } from "./testing/fakeFirestore";
@@ -19,7 +19,7 @@ let link: SignupLink;
 
 const make = (over: Partial<SignupBrand> = {}, on: FakeFirestore = db) =>
   makeSignupBrand(
-    { token: signupLinkToken(link), accountId: "uid_fern", name: "Fern Lane Suppers", rootDomain: "", region: "eu", terms: "a".repeat(64), privacy: "b".repeat(64), ...over },
+    { token: signupLinkToken(link), accountId: "uid_fern", name: "Fern Lane Suppers", rootDomain: "", region: "eu", terms: "a".repeat(64), privacy: "b".repeat(64), making: "", ...over },
     on,
     NOW,
   );
@@ -91,6 +91,21 @@ describe("a brand made with a sign-up link", () => {
     expect((await getTenantById("ten_fern-lane-suppers", db))?.signupLink).toEqual({ id: link.id });
     await make({ accountId: "uid_kiln", name: "Harbour Kiln", terms: null });
     expect((await getTenantById("ten_harbour-kiln", db))?.signupLink?.agreed).toEqual({ at: AT, privacy: "b".repeat(64) });
+  });
+
+  it("keeps the sentence they typed until it is asked to forget it, and the rest of how they came after", async () => {
+    await make({ making: "  Home cooked suppers\n from local cooks. " });
+    const came = async () => (await getTenantById("ten_fern-lane-suppers", db))?.signupLink;
+    expect(await came()).toMatchObject({ id: link.id, making: "Home cooked suppers from local cooks." });
+    await forgetMaking("ten_fern-lane-suppers", db);
+    expect(await came()).toEqual({ id: link.id, agreed: { at: AT, terms: "a".repeat(64), privacy: "b".repeat(64) } });
+    await make({ accountId: "uid_kiln", name: "Harbour Kiln", making: " \n " });
+    expect(db.raw("tenants", "ten_harbour-kiln")?.signupLink).not.toHaveProperty("making");
+  });
+
+  it("still knows its link when the sentence on its record can't be read", async () => {
+    seedBrand(db, "ten_harbour-kiln", { signupLink: { id: link.id, making: "x".repeat(241) } });
+    expect((await getTenantById("ten_harbour-kiln", db))?.signupLink?.id).toBe(link.id);
   });
 
   it("isn't made with a link that isn't open, and nothing is written", async () => {

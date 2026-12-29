@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GrowthSignals } from "@/lib/nav/growth";
 
-const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSignals, loadWeekCounts, loadReview, redirect, homeNextAction, numberTile } = vi.hoisted(() => ({
+const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSignals, loadWeekCounts, loadReview, redirect, homeNextAction, numberTile, owesFirstIdea, makeFirstIdea } = vi.hoisted(() => ({
   requireAdminContext: vi.fn(),
   getTenantById: vi.fn(),
   startBusinessProfile: vi.fn(),
@@ -13,8 +13,11 @@ const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSign
   redirect: vi.fn(),
   homeNextAction: vi.fn(),
   numberTile: vi.fn(),
+  owesFirstIdea: vi.fn(() => false),
+  makeFirstIdea: vi.fn(),
 }));
 
+vi.mock("@/lib/signupLinks/firstIdea", () => ({ owesFirstIdea, makeFirstIdea }));
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext }));
 vi.mock("@/lib/tenant", () => ({ getTenantById }));
 vi.mock("@/lib/tenant/control", () => ({ startBusinessProfile }));
@@ -124,6 +127,26 @@ describe("Home's card of steps", () => {
     expect(redirect).toHaveBeenCalledWith("/admin/welcome");
     // A redirect can be lost to a racing refresh: Home writes nothing, so the next visit sends them again.
     expect(startBusinessProfile).not.toHaveBeenCalled();
+  });
+
+  it("makes the idea a founder is still owed before it reads what the brand has", async () => {
+    const tenant = { tenantName: "Fern Lane Suppers", businessProfile: profile({}) };
+    getTenantById.mockResolvedValue(tenant);
+    loadGrowthSignals.mockResolvedValueOnce({ ...SIGNALS, activeLaunches: 0, firstLaunchId: null, recordsEver: 0 });
+    owesFirstIdea.mockReturnValueOnce(true);
+    makeFirstIdea.mockResolvedValueOnce(true);
+    expect(await renderHome()).toContain("4 signups");
+    expect(makeFirstIdea.mock.calls).toEqual([[tenant]]);
+    expect(loadGrowthSignals).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads once for everybody else, and for a founder whose idea still can't be made", async () => {
+    await renderHome();
+    expect(makeFirstIdea).not.toHaveBeenCalled();
+    owesFirstIdea.mockReturnValueOnce(true);
+    makeFirstIdea.mockResolvedValueOnce(false);
+    await renderHome();
+    expect(loadGrowthSignals).toHaveBeenCalledTimes(2);
   });
 
   it("is Your next action on the current stage after a skip", async () => {

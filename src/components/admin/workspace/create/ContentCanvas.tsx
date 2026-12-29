@@ -1003,7 +1003,7 @@ export function ContentCanvas({
       await findSeen();
     }
     const hub = (nodesRef.current.find((n) => n.id === id)?.data as ContentNodeData | undefined)?.cn;
-    const planFirst = outlineOn && !fillsTemplate(hub) && !isFreshOutline(blogBriefRef.current);
+    const planFirst = outlineOn && !fillsTemplate(hub) && !isFreshOutline(blogBriefRef.current, skillsOn ? hub?.skills?.not : undefined);
     // Busy for the whole of it: the toolbar says which step runs only while one does.
     setBlogBusy("write");
     setBlogNote(planFirst ? OUTLINE_PLANNING : "Writing the article…", "research");
@@ -1321,6 +1321,7 @@ export function ContentCanvas({
                 outline: {
                   proofAssets: initial.knowledge.proofAssets,
                   ...(ownFigures?.length ? { figures: ownFigures } : {}),
+                  ...(skillsOn && selectedCn.skills ? { notSkills: selectedCn.skills.not } : {}),
                   ...(outlineHeld ? { held: true } : {}),
                   onMake: () => void onMakeOutline(),
                   onSave: onSaveOutline,

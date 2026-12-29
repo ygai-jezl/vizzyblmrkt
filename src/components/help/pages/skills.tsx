@@ -3,6 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { BRAND_SKILL_LIMITS as L } from "@/lib/types/brandSkill";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
+import { OUTLINE_SKILL_REFUSED } from "@/lib/content/blog/outlineView";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -167,6 +168,10 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
             <strong>Regenerate</strong>: the skill stays off that piece from then on, and nothing else changes. Turn a skill off or change it, and the
             next draft follows what is on then. Drafts already written stay as they are.
           </P>
+          <P>
+            An article&apos;s outline follows the skill too. Press <strong>Not for this</strong> on the article and YouGrow makes a new outline before it
+            writes again, unless your team changed the outline: that one stays as you left it.
+          </P>
         </>
       ) : null}
 
@@ -191,7 +196,12 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
           ["There is no SKILL.md in it, so it isn't a skill.", "Make the .zip from the folder that holds SKILL.md, or bring the SKILL.md on its own."],
           ["Only an admin can do that.", "Ask an admin of the brand to turn the skill on or off."],
           ["That wasn't kept. Try again.", skillsWriters ? "Your Not for this didn't reach YouGrow. Press it again. On an answer from Vizzy you can also leave it: nothing depends on it." : "Your Not for this didn't reach YouGrow. Press it again, or leave it: nothing depends on it."],
-          ...(skillsWriters ? ([[DRAFT_SKILLS_COPY.unread, "The check took too long or didn't work. The draft is complete, just not written with a skill."]] as Array<[string, string]>) : []),
+          ...(skillsWriters
+            ? ([
+                [DRAFT_SKILLS_COPY.unread, "The check took too long or didn't work. The draft is complete, just not written with a skill."],
+                [OUTLINE_SKILL_REFUSED, "On an article's outline, after a Not for this. Do nothing and the next draft plans again without the skill. Change the outline to keep it."],
+              ] as Array<[string, string]>)
+            : []),
         ]}
       />
       <P>Does Vizzy say it couldn&apos;t read the brand&apos;s skills? It carried on without them. Send your message again.</P>

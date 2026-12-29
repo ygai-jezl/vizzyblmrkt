@@ -1,12 +1,14 @@
 import type { AiUsage } from "@/lib/agents/gemini";
 import type { TenantContext } from "@/lib/tenant/types";
 import { PieceSkillsSchema, type BrandSkillJob, type PieceSkills } from "@/lib/types/brandSkill";
+import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { isBrandSkillsWritersEnabled } from "../flags";
 import { inTime } from "../inTime";
 import { keepWriterUses } from "../uses";
 import type { SkillsDeps } from "../store";
 import { readSkills, type SkillsRead } from "./block";
 import { pickSkills, type PickDeps, type SkillAsk } from "./pick";
+import { aboutNode, isArticle, jobOfNode } from "./piece";
 
 /**
  * What a writer does about the brand's skills (BRAND_SKILLS_WRITERS_ENABLED, Work task 86): ask for
@@ -52,9 +54,24 @@ export async function skillsForPiece(ctx: TenantContext, ask: Omit<SkillAsk, "id
   return (await skillsForPieces(ctx, [{ ...ask, id: "1" }], deps))?.get("1") ?? null;
 }
 
-/** A piece's last pick, for the next one to reuse. */
-export function lastPick(skills: PieceSkills | null | undefined): SkillAsk["last"] {
+/** The pick as a piece or an article's outline keeps it, for the next one to use again. Null when there was nothing to pick from. */
+export function lastPick(skills: { from: string; used: ReadonlyArray<{ skillId: string }>; leftOut: PieceSkills["leftOut"] } | null | undefined): { from: string; skillIds: string[] } | null {
   return skills?.from ? { from: skills.from, skillIds: [...skills.used.map((u) => u.skillId), ...(skills.leftOut ? [skills.leftOut.skillId] : [])] } : null;
+}
+
+/**
+ * Asks which skills a piece in a content workflow follows, once however many times it is called: an
+ * article's outline and its text share the answer. Null for a piece no writer drafts on its own, or
+ * with the switch off: then nothing is read. Never throws.
+ */
+export type AskSkills = () => Promise<SkillsForPiece | null>;
+
+export function skillsForNode(ctx: TenantContext, plan: Pick<ContentPlan, "name" | "scope" | "strategy" | "blog">, node: Pick<ContentNode, "type" | "channel" | "role" | "brief" | "skills">, deps: PickDeps = {}): AskSkills | null {
+  const job = jobOfNode(node);
+  if (!job || !isBrandSkillsWritersEnabled()) return null;
+  let asked: Promise<SkillsForPiece | null> | null = null;
+  const last = [lastPick(node.skills), isArticle(node) ? plan.blog?.outline?.skills : null];
+  return () => (asked ??= skillsForPiece(ctx, { job, about: aboutNode(plan, node), not: node.skills?.not, last }, deps));
 }
 
 /** What the piece keeps once it is written, with each use kept for the testing lab. */

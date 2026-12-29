@@ -68,18 +68,23 @@ export function keptEvidence(evidence: readonly OutlineEvidence[], items: readon
 }
 
 /**
- * Whether the brief's outline still speaks for the brief: a person's always does, until they make it
- * again; the model's only while nothing was researched after it, since research can change the
- * sources it points to.
+ * Why the next draft makes a new outline first, or null while the brief's still speaks for it. A
+ * person's always does, until they make it again. The model's doesn't once it was planned with a
+ * skill someone then said isn't for this article (`notSkills`, BRAND_SKILLS_WRITERS_ENABLED), or
+ * once anything was researched after it, since research can change the sources it points to.
  */
-export function isFreshOutline(brief: Pick<BlogBrief, "outline" | "researchedAt">): boolean {
+export function outlineIsOld(brief: Pick<BlogBrief, "outline" | "researchedAt">, notSkills: readonly string[] = []): "skill" | "research" | null {
   const outline = brief.outline;
-  if (!outline) return false;
-  if (outline.by === "person" || !brief.researchedAt) return true;
+  if (!outline || outline.by === "person") return null;
+  if (outline.skills?.skillIds.some((id) => notSkills.includes(id))) return "skill";
+  if (!brief.researchedAt) return null;
   const made = Date.parse(outline.at);
   const researched = Date.parse(brief.researchedAt);
-  return Number.isFinite(made) && (!Number.isFinite(researched) || made >= researched);
+  return Number.isFinite(made) && (!Number.isFinite(researched) || made >= researched) ? null : "research";
 }
+
+/** Whether the brief has an outline the next draft can be written from. */
+export const isFreshOutline = (brief: Pick<BlogBrief, "outline" | "researchedAt">, notSkills?: readonly string[]): boolean => Boolean(brief.outline) && !outlineIsOld(brief, notSkills);
 
 /** What each format is, for the maker's prompt and the writer's block: the same words in both. */
 export const FORMAT_MEANS: Record<OutlineFormat, string> = {

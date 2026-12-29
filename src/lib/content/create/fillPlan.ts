@@ -15,6 +15,10 @@ import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { saveVersion } from "@/lib/content/blog/versions";
 import { keepArticleFigures } from "@/lib/brandFigures/articles";
+import { keptSkills, skillsForNode, type AskSkills } from "@/lib/brandSkills/writers/forPieces";
+import { jobOfNode } from "@/lib/brandSkills/writers/piece";
+import type { PickDeps } from "@/lib/brandSkills/writers/pick";
+import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { pinOriginal } from "./aiOriginals";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
@@ -65,6 +69,8 @@ export interface FillDeps {
   by?: AgentName;
   /** Making an article's outline (tests inject stubs). */
   outline?: Pick<OutlineDeps, "canUse"> & { make?: typeof makeOutline };
+  /** Picking and reading the brand's skills (tests inject the model and the files). */
+  skills?: Pick<PickDeps, "generate" | "files">;
 }
 
 type WorkspaceBits = Pick<Workspace, "id" | "brandVoice" | "audience"> & Partial<Pick<Workspace, "name">>;
@@ -72,17 +78,19 @@ type WorkspaceBits = Pick<Workspace, "id" | "brandVoice" | "audience"> & Partial
 /**
  * The outline an article is written from (CREATE_BLOG_OUTLINE_ENABLED and the brand granted), or null:
  * then it is written as before. A fresh one on the brief is used by every writer. When there is none,
+ * or it was planned with a skill someone said isn't for this article (`skills` set: the switch is on),
  * only a person's Generate makes one, and keeps it on the brief: an agent's write (Vizzy, the
  * autopilot) has a deadline the writing needs, and the autopilot makes its own in a step before.
  */
 export async function outlineForWrite(
   ctx: TenantContext,
-  args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null },
+  args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null; skills?: AskSkills | null },
   deps: Pick<FillDeps, "db" | "quick" | "deadlineMs" | "by" | "outline"> = {},
 ): Promise<{ outline: BlogOutline; made: boolean } | null> {
   if (!(await outlineOn(ctx, deps.outline))) return null;
   const { plan } = args;
-  if (plan.blog?.outline && isFreshOutline(plan.blog)) return { outline: plan.blog.outline, made: false };
+  const notSkills = args.skills ? plan.graph.nodes.find((n) => n.type === "hub")?.skills?.not : undefined;
+  if (plan.blog?.outline && isFreshOutline(plan.blog, notSkills)) return { outline: plan.blog.outline, made: false };
   if (deps.quick || deps.deadlineMs || deps.by) return null;
   const outline = await (deps.outline?.make ?? makeOutline)(ctx, args, { db: deps.db }).catch(() => null);
   if (!outline) return null;
@@ -151,8 +159,11 @@ export async function fillPlanNode(
     // Empty unless learning from post edits is on and this is a LinkedIn or X post.
     (deps.preferences ?? postEditPreferencesFor)(ctx, node.channel),
   ]);
+  // Which of the brand's skills it follows (BRAND_SKILLS_WRITERS_ENABLED): asked when the writing starts,
+  // or its outline's, and the two share the answer.
+  const skills = issue?.leaveOpening ? null : skillsForNode(ctx, plan, node, { ...deps.skills, ...(deps.db ? { db: deps.db } : {}) });
   // Planned before it is written: a CITABLE article only, never one filling a template's skeleton.
-  const planned = blogHub && !skeletonBody?.trim() && isBlogCitableEnabled() ? await outlineForWrite(ctx, { workspaceId: ws.id, plan, map: brandMap }, deps) : null;
+  const planned = blogHub && !skeletonBody?.trim() && isBlogCitableEnabled() ? await outlineForWrite(ctx, { workspaceId: ws.id, plan, map: brandMap, ...(skills ? { skills } : {}) }, deps) : null;
   // Nothing to write an opening from: no model call, and the words on the hub stay as they are.
   const patch: GeneratedNodePatch = issue?.leaveOpening
     ? { body: node.body, placeholderValues: node.placeholderValues, status: "generated", warnings: [], format: "newsletter-section" }
@@ -172,6 +183,7 @@ export async function fillPlanNode(
     ...(editPreferences.length ? { editPreferences } : {}),
     ...(deps.by ? { by: deps.by } : {}),
     ...(deps.db ? { db: deps.db } : {}),
+    ...(skills ? { skills } : {}),
     ...(issue ? { issue: { newsletterName: issue.name, clippings: clippingsBlock(issue.clippings), titles: issue.clippings.map((c) => c.title).join(", ").slice(0, 1000) } } : {}),
   });
 
@@ -213,6 +225,10 @@ export async function fillPlanNode(
   const section = hubWritten && !issue ? await approvedSectionFor(ctx, plan.whatsNewFrom, { db: deps.db }) : null;
   const withSection = composed?.body ?? (section ? bodyWithSection(patch.body, section.markdown, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) : null);
   const tracksSection = newsletterHub && !issue && (!!plan.whatsNewFrom || !!node.whatsNewDraftId);
+  // What the words were written with (BRAND_SKILLS_WRITERS_ENABLED), for the line under them. Words
+  // written without skills, or not written at all, lose the line that spoke for the ones before.
+  const followed = patch.followed && (await keptSkills(ctx, patch.followed.skills, { job: jobOfNode(node)!, ms: patch.followed.ms, tokens: patch.followed.tokens }, { db: deps.db }));
+  const nodeSkills = followed?.from || followed?.unread ? followed : node.skills && !issue?.leaveOpening ? PieceSkillsSchema.parse({}) : null;
   // A rewrite of an article that has copy keeps that copy as a version first (article refresh),
   // so Regenerate can be undone. Nothing is kept for a first draft.
   if (blogHub) await saveVersion(ctx, { plan, node, reason: "regenerate" }, { db: deps.db }).catch(() => null);
@@ -246,6 +262,7 @@ export async function fillPlanNode(
         ...(tracksSection ? { whatsNewDraftId: withSection && section ? section.draftId : null } : {}),
         // The next issue's clippings start after the ones read for this one.
         ...(composed?.body && issue?.readAt ? { clippingsReadAt: issue.readAt } : {}),
+        ...(nodeSkills ? { skills: nodeSkills } : {}),
         made,
       },
       deps.db,

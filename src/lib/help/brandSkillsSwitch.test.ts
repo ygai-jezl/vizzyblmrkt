@@ -5,6 +5,7 @@ import { docToMarkdown } from "@/lib/developers/markdown";
 import { drawerBodyProps } from "@/components/help/HowToDrawer";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { OUTLINE_SKILL_REFUSED } from "@/lib/content/blog/outlineView";
 import { helpLlmsTxt } from "./agentFiles";
 import { shownHelpPages } from "./pages";
 import { helpFor } from "./places";
@@ -40,7 +41,7 @@ describe("the skills help page", () => {
   it("says which writers follow a skill only while they do", () => {
     const text = (skillsWriters?: boolean) => docToMarkdown(HELP_BODIES.skills!(skillsWriters === undefined ? {} : { skillsWriters }), "https://app.example.com");
     const [on, off] = [text(true), text(false)];
-    for (const words of ["How your writers follow it", "Journeys and one-off emails don't follow skills yet", `${BRAND_SKILL_LIMITS.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all`, DRAFT_SKILLS_COPY.unread]) {
+    for (const words of ["How your writers follow it", "Journeys and one-off emails don't follow skills yet", `${BRAND_SKILL_LIMITS.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all`, DRAFT_SKILLS_COPY.unread, OUTLINE_SKILL_REFUSED]) {
       expect(on).toContain(words);
       expect(off).not.toContain(words);
     }

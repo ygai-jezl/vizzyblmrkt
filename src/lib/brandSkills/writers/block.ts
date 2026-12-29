@@ -34,6 +34,15 @@ const ARTICLE_FACTS = "- The skill isn't a source. State a figure from it, or li
 const OWN_FACTS = "- What the skill says about the brand itself, such as its opening hours, its prices or an address to link to, you can use as written. A worked example in it only shows the shape: never carry its details over.";
 const FIRST_WINS = "- There are two skills. Where they disagree, follow the first.";
 
+/** Said after the skills when something above already settled the piece's shape. */
+export const SHAPE_SETTLED = {
+  template: "The skeleton above is the piece's shape: keep it, and let the skill guide the words that go in it.",
+  outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else.",
+} as const;
+/** For the second pass, whose checklist knows nothing of the brand's skills: closing a gap must not undo one. */
+export const SKILL_BEATS_GAP =
+  "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
+
 /** Someone's text, unable to close or open the block it sits in. */
 const fenced = (s: string) => cleanText(s).replace(/<(?=\s*\/?\s*brand_(?:skills|skill|file)\b)/gi, " ");
 const attribute = (s: string) => fenced(s).replace(/["<>\n]/g, " ").replace(/\s+/g, " ").trim();

@@ -38,6 +38,7 @@ import { isNotEnglish, withWritingLanguage, writingLanguage } from "@/lib/i18n/w
 import { mapMaterial, writerMapBlock, type ArticleMap } from "./articleMap";
 import { focusedBrief, writerLinks } from "./focus";
 import { evidenceItems, outlineBlock } from "./outlineEvidence";
+import { SKILL_BEATS_GAP } from "@/lib/brandSkills/writers/block";
 import { asciiTablesToMarkdown } from "./asciiTables";
 import { asWritten, figureDates, namesFigure, ownFiguresBlock, renderFigures, roomForFigures, sentencesWithoutReferences, type OwnFigures } from "@/lib/brandFigures/render";
 import { numberIn } from "@/lib/brandFigures/stated";
@@ -122,6 +123,12 @@ export interface BlogDraftInput {
    * is, in afterwards. Absent: as before.
    */
   ownFigures?: OwnFigures | null;
+  /**
+   * The brand's own skills for this article (BRAND_SKILLS_WRITERS_ENABLED), as the block readSkills
+   * built. They steer how it is built and are never a source: a figure or a link that is only in
+   * one is still flagged or taken out. Absent or "": as before.
+   */
+  brandSkills?: string;
   /** The brand's usage: every pass's tokens are counted. */
   usage: AiUsage;
 }
@@ -461,6 +468,7 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
   const byline = editorial ? bylineOf(brief) : "";
   const outline = outlineBlock(input.outline, input.outline ? evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: input.press, notes: editorial, ...(input.ownFigures ? { figures: input.ownFigures.figures.map(asWritten) } : {}) }) : []);
   const ownFigures = ownFiguresBlock(input.ownFigures);
+  const may = [input.brandSkills ? "the brand's skill" : "", input.teamStyle?.trim() ? "the team's style" : ""].filter(Boolean);
   return renderPrompt(editorial ? "content.blog_draft_editorial" : "content.blog_draft", {
     brand_name: input.brandName.replace(/["\n]/g, " ").slice(0, 120),
     primary_question: primary,
@@ -485,10 +493,11 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
     sources_note: sourcesNote(sources, ownHosts(brief, [plan.strategy.hubUrl])),
     links: formatLinks(editorial ? writerLinks(brief.links) : brief.links),
     outline: outline ? `\n${outline}\n` : "",
-    // A blank line either side when there is a block, and the team's style may then ask for another
-    // arrangement too; with none, the prompt reads exactly as before.
+    // A blank line either side of each block there is, and it may then ask for another arrangement
+    // too; with none, the prompt reads exactly as before.
+    brand_skills: input.brandSkills ? `\n${input.brandSkills}\n` : "",
     team_style: input.teamStyle?.trim() ? `\n${input.teamStyle.trim()}\n` : "",
-    team_style_or: input.teamStyle?.trim() ? " or the team's style" : "",
+    or_theirs: may.length ? `${may.length > 1 ? `, ${may[0]}` : ""} or ${may.at(-1)}` : "",
     brand_map: writerMapBlock(input.map ?? null, brief),
     competitors: competitorAnglesBlock(input.competitorAngles, coveredPoints(input.theirCoverage).length > 0) + theirPointsBlock(input.theirCoverage) + theirBarBlock(input.theirCoverage) + (input.contextPack ?? ""),
     press: input.press ? pressBlock(brief) : "",
@@ -660,6 +669,7 @@ export async function draftBlogArticle(input: BlogDraftInput, deps: BlogDraftDep
     const repair = renderPrompt("content.blog_repair", {
       draft_task: task,
       gaps: gaps.map((g) => `- ${g}`).join("\n"),
+      skill_beats_gap: input.brandSkills ? SKILL_BEATS_GAP : "",
       draft: best.source.replace(/<\/?\s*draft\s*>/gi, " "),
     });
     const second = await generate(compose(repair), thinking).catch(() => null);

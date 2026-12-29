@@ -15,6 +15,12 @@ import type { SkillsDeps } from "../store";
  * put a restock skill on every post. No skill ticked for the job means no call.
  */
 
+/** A pick as a piece or an outline keeps it. */
+export interface LastPick {
+  from: string;
+  skillIds: readonly string[];
+}
+
 /** One piece about to be written. */
 export interface SkillAsk {
   /** The caller's own id for the piece. */
@@ -24,8 +30,8 @@ export interface SkillAsk {
   about: string;
   /** Skills someone said aren't for it. */
   not?: readonly string[];
-  /** Its last pick: the same brief and the same skills reuse it, with no call. */
-  last?: { from: string; skillIds: readonly string[] } | null;
+  /** Earlier picks for it: one from the same brief and the same skills is used again, with no call. */
+  last?: ReadonlyArray<LastPick | null | undefined>;
 }
 
 export interface SkillPick {
@@ -81,9 +87,10 @@ export async function pickSkills(ctx: TenantContext, asks: readonly SkillAsk[], 
   for (const ask of asks) {
     const fits = on.filter((s) => s.on.jobs.includes(ask.job) && !ask.not?.includes(s.id));
     const from = fits.length ? fromOf(ask, fits) : "";
+    const last = ask.last?.find((l) => l?.from === from);
     if (!fits.length) picked.set(ask.id, { skills: [], from });
     // The same brief and the same skills, in the same versions: what was picked then still holds.
-    else if (ask.last?.from === from) picked.set(ask.id, { skills: ask.last.skillIds.flatMap((id) => fits.find((s) => s.id === id) ?? []), from });
+    else if (last) picked.set(ask.id, { skills: last.skillIds.flatMap((id) => fits.find((s) => s.id === id) ?? []), from });
     else open.push({ ask, fits, from });
   }
   if (!open.length) return picked;

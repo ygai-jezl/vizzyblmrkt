@@ -119,14 +119,14 @@ describe("which skill a draft follows", () => {
     const generate = model(1);
     const first = (await pick(generate))!;
     const kept = await keptSkills(A, first, { job: "posts", ms: 1, tokens: 1 }, deps);
-    const again = await pick(generate, { ...post(), last: lastPick(kept) });
+    const again = await pick(generate, { ...post(), last: [lastPick(kept)] });
     expect(again).toEqual(first);
     expect(generate).toHaveBeenCalledTimes(1);
-    await pick(generate, { ...post("Another brief"), last: lastPick(kept) });
+    await pick(generate, { ...post("Another brief"), last: [lastPick(kept)] });
     expect(generate).toHaveBeenCalledTimes(2);
     await saveSkill(A, id, { name: "Restock post", description: "x", jobs: ["posts"], instructions: "New." }, 1, { admin: true }, deps);
     await turnOn(A, id, 2, deps);
-    expect((await pick(generate, { ...post(), last: lastPick(kept) }))?.used[0]?.version).toBe(2);
+    expect((await pick(generate, { ...post(), last: [lastPick(kept)] }))?.used[0]?.version).toBe(2);
     expect(generate).toHaveBeenCalledTimes(3);
   });
 
@@ -134,7 +134,7 @@ describe("which skill a draft follows", () => {
     const id = await writeSkill(A, { name: "Restock post", jobs: ["posts"] }, deps);
     const none = model();
     const kept = await keptSkills(A, (await pick(none))!, { job: "posts", ms: 1, tokens: 1 }, deps);
-    await pick(none, { ...post(), last: lastPick(kept) });
+    await pick(none, { ...post(), last: [lastPick(kept)] });
     expect(none).toHaveBeenCalledTimes(1);
     const generate = model(1);
     const not = withNotForPiece(kept, id).not;

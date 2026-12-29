@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { textMark } from "@/lib/content/blog/brief";
-import { OUTLINE_CHANGE, OUTLINE_EMPTY, OUTLINE_HELD, OUTLINE_MADE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_MAKING, OUTLINE_REPLACES, OUTLINE_SAVED, OUTLINE_STALE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
+import { OUTLINE_CHANGE, OUTLINE_EMPTY, OUTLINE_HELD, OUTLINE_MADE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_MAKING, OUTLINE_REPLACES, OUTLINE_SAVED, OUTLINE_SKILL_REFUSED, OUTLINE_STALE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
 import { BlogBriefSchema, type BlogBrief } from "@/lib/types/contentPlan";
 import { BlogBriefPanel } from "./BlogBriefPanel";
 import type { BlogHubControls, OutlineControls } from "./types";
@@ -80,6 +80,19 @@ describe("The outline in the article's brief (CREATE_BLOG_OUTLINE_ENABLED)", () 
     expect(theirs).toContain(OUTLINE_WRITE);
     expect(theirs).toContain(words(OUTLINE_REPLACES));
     expect(theirs).not.toContain(OUTLINE_STALE);
+  });
+
+  it("planned with a skill someone said isn't for the article, says so and isn't offered to write from", () => {
+    const skills = { from: "f", skillIds: ["bs_1"] };
+    const refused = html({ brief: briefWith({ skills }), outline: outlined({ notSkills: ["bs_1"] }) });
+    expect(refused).toContain(words(OUTLINE_SKILL_REFUSED));
+    expect(refused).toContain("made after research");
+    expect(refused).not.toContain(OUTLINE_STALE);
+    expect(refused).not.toContain(OUTLINE_WRITE);
+    for (const fine of [html({ brief: briefWith({ skills }), outline: outlined({ notSkills: ["bs_2"] }) }), html({ brief: briefWith({ skills }) }), html({ brief: briefWith({ skills, by: "person" }), outline: outlined({ notSkills: ["bs_1"] }) })]) {
+      expect(fine).not.toContain(words(OUTLINE_SKILL_REFUSED));
+      expect(fine).toContain(OUTLINE_WRITE);
+    }
   });
 
   it("is only shown while the autopilot or a refresh review works on the article", () => {

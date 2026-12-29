@@ -12,16 +12,18 @@ export function jobOfNode(node: Pick<ContentNode, "type" | "channel">): BrandSki
   return node.channel === "blog" ? "articles" : "posts";
 }
 
+/** The article itself, the one piece with a brief and an outline of its own. */
+export const isArticle = (node: Pick<ContentNode, "type" | "channel">) => node.type === "hub" && node.channel === "blog";
+
 /**
  * The piece in words: only what a person or Vizzy asked for, never what a writer made, so writing
  * the same brief again finds the same pick, and an article's outline and its text share one.
  */
 export function aboutNode(plan: Pick<ContentPlan, "name" | "scope" | "strategy" | "blog">, node: Pick<ContentNode, "type" | "channel" | "role" | "brief">): string {
-  const article = node.type === "hub" && node.channel === "blog";
   const said: Array<[string, string | null | undefined]> = [
     ["For", plan.name],
     ["Aim", plan.strategy.objective.replace(/_/g, " ")],
-    ["Question it answers", article ? plan.blog?.primaryQuestion : ""],
+    ["Question it answers", isArticle(node) ? plan.blog?.primaryQuestion : ""],
     ["Brief", node.brief],
     ["Angle", plan.scope.spark],
   ];

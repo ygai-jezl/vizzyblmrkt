@@ -51,6 +51,8 @@ import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
+import { SHAPE_SETTLED } from "@/lib/brandSkills/writers/block";
+import { countingTokens, type AskSkills, type SkillsForPiece } from "@/lib/brandSkills/writers/forPieces";
 import { briefWithPress } from "@/lib/publishers/press";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BlogArticleMeta, BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
@@ -123,6 +125,9 @@ export interface GenerateNodeInput {
    * written as before.
    */
   issue?: { newsletterName: string; clippings: string; titles: string } | null;
+  /** Asks which of the brand's skills this piece follows (BRAND_SKILLS_WRITERS_ENABLED), beside the
+   *  knowledge lookup; absent = written as before. */
+  skills?: AskSkills | null;
   /** The agent writing it (Vizzy's canvas, the autopilot), for the stamp's `by`; none for a person. */
   by?: AgentName;
   /** Where what was learned is read from (tests inject one). */
@@ -153,6 +158,12 @@ export interface GeneratedNodePatch {
    * node's stamp instead of reading after the call. Never named `made`, for the same reason as madeBy.
    */
   learnedStamp?: Made;
+  /**
+   * What the writer was given of the brand's skills, with the draft's time and tokens
+   * (BRAND_SKILLS_WRITERS_ENABLED): fillPlan keeps it as the node's `skills`. Never named `skills`,
+   * for the same reason as madeBy.
+   */
+  followed?: { skills: SkillsForPiece; ms: number; tokens: number };
 }
 
 /** The names of what a writer read, in WRITER_SOURCES' words. */
@@ -308,7 +319,10 @@ export async function generateNode(
   // The answers to its questions are read live: one changed on Brand › What we've seen wins. What the
   // press says is written from only with PUBLISHER_SOURCES_ENABLED and for a brand with publisher articles.
   const brief = citableBlog ? await briefWithPress(ctx, await refreshAnswers(ctx, briefOf(plan), {}, `${workspaceId}/${plan.id}`)) : briefOf(plan);
-  const usage = aiUsage(ctx, writingPurposeOf(node.type, citableBlog));
+  const started = Date.now();
+  const metered = aiUsage(ctx, writingPurposeOf(node.type, citableBlog));
+  const counted = input.skills ? countingTokens(metered) : null;
+  const usage = counted?.usage ?? metered;
 
   // Ground: scoped → pre-filter by the first scope topic (findNearest takes one).
   const scopedTopic =
@@ -323,7 +337,7 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, theirs, pack, coverage, learned, ownFigures] = await Promise.all([
+  const [rag, theirs, pack, coverage, learned, ownFigures, skills] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
     citableBlog
@@ -343,7 +357,11 @@ export async function generateNode(
       : Promise.resolve(null),
     // The brand's own approved figures (BRAND_FIGURES_ENABLED): null with none, and then as before.
     citableBlog ? figuresForWriting(ctx, { db: input.db }) : Promise.resolve(null),
+    // How the brand does this job, in its own words (BRAND_SKILLS_WRITERS_ENABLED).
+    input.skills?.() ?? null,
   ]);
+  const skillsUsed = (skills?.used ?? []).map(({ skillId, version }) => ({ skillId, version }));
+  const followedSkills = () => (skills && counted ? { followed: { skills, ms: Date.now() - started, tokens: counted.tokens() } } : {});
   const knowledgeContext = rag?.formatted ?? "";
   const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
 
@@ -352,6 +370,9 @@ export async function generateNode(
     const covers = coveredPoints(coverage).length > 0;
     const writerPack = packPromptBlock(pack, "writer", covers ? { covers } : {});
     const teamStyle = learned?.block.rules ? articlePromptBlock(learned.block.rules) : "";
+    // An outline a person changed, or one planned with these skills, already has their order.
+    const planned = input.outline?.by === "person" || skillsUsed.every((s) => input.outline?.skills?.skillIds.includes(s.skillId));
+    const brandSkills = skills?.block && planned ? `${skills.block}\n${SHAPE_SETTLED.outline}` : skills?.block;
     const drafted = await draftBlog({
       plan,
       node,
@@ -379,6 +400,7 @@ export async function generateNode(
       ...(teamStyle ? { teamStyle } : {}),
       ...(input.outline ? { outline: input.outline } : {}),
       ...(ownFigures ? { ownFigures } : {}),
+      ...(brandSkills ? { brandSkills } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {
@@ -425,6 +447,7 @@ export async function generateNode(
       format,
       blog,
       ...(learned ? { learnedStamp: learned.stamp } : {}),
+      ...followedSkills(),
       madeBy: {
         ...(inputsPack ? { pack: inputsPack } : {}),
         purpose: writingPurposeOf(node.type, citableBlog),
@@ -440,7 +463,9 @@ export async function generateNode(
           proof: proofBlock,
           own_figures: ownFigures?.figures ?? [],
           brief: true,
+          brand_skill: skillsUsed,
         }),
+        ...(skillsUsed.length ? { skills: skillsUsed } : {}),
       },
     };
   }
@@ -458,8 +483,10 @@ export async function generateNode(
     ...(ownSource ? { skipSourceId: ownSource } : {}),
   }).catch(() => null);
   const exemplarsBlock = exemplarCtx?.formatted ?? "";
-  // The approved pieces this draft followed, kept on its AI original for Vizzy to read.
-  const followed = exemplarCtx?.followed?.length ? { examples: exemplarCtx.followed } : {};
+  // The approved pieces and the brand's skills this draft followed, kept on its AI original.
+  const followed = { ...(exemplarCtx?.followed?.length ? { examples: exemplarCtx.followed } : {}), ...(skillsUsed.length ? { skills: skillsUsed } : {}) };
+  // On its own lines after the proof, or nothing at all.
+  const skillsBlock = (note = "") => (skills?.block ? `\n\n${skills.block}${note && `\n${note}`}` : "");
   // Learned-pattern DIRECTIVE (abstract "what performs") + optional TRENDING topics — both fenced
   // DATA, both separately flag-gated (POST_PATTERNS_INJECT_ENABLED / TRENDING_TOPICS_ENABLED), the
   // directive additionally skipped for holdout nodes so lift stays measurable. Empty when off.
@@ -492,6 +519,7 @@ export async function generateNode(
       spark: plan.scope.spark || "(none)",
       knowledge_context: knowledgeContext,
       proof_assets: proofBlock,
+      brand_skills: skillsBlock(),
       exemplars: exemplarsBlock,
     });
     const drafted = await draftEmailCopy({ task, brandVoice: input.brandVoice, audience: input.audience, usage });
@@ -531,6 +559,7 @@ export async function generateNode(
     }
 
     const emailPatch = {
+      ...followedSkills(),
       placeholderValues: applied,
       status: "generated" as const,
       format,
@@ -540,7 +569,7 @@ export async function generateNode(
       madeBy: {
         purpose: writingPurposeOf(node.type, citableBlog),
         promptId: "content.email_fill",
-        sources: sourcesOf({ brand_voice: input.brandVoice ?? "", audience: input.audience ?? "", knowledge: rag?.chunks ?? [], proof: proofBlock, exemplars: exemplarsBlock }),
+        sources: sourcesOf({ brand_voice: input.brandVoice ?? "", audience: input.audience ?? "", knowledge: rag?.chunks ?? [], proof: proofBlock, exemplars: exemplarsBlock, brand_skill: skillsUsed }),
         ...followed,
       } satisfies MadeBy,
     };
@@ -589,6 +618,7 @@ export async function generateNode(
       clippings: clippings || "(no clippings)",
       knowledge_context: knowledgeContext,
       proof_assets: proofBlock,
+      brand_skills: skillsBlock(),
       exemplars: exemplarsBlock,
     });
     prompt = composePrompt({
@@ -605,6 +635,7 @@ export async function generateNode(
       brief: node.brief || "(none)",
       knowledge_context: knowledgeContext,
       proof_assets: proofBlock,
+      brand_skills: skillsBlock(),
       exemplars: exemplarsBlock,
     });
     prompt = composePrompt({
@@ -644,6 +675,7 @@ export async function generateNode(
       skeleton: useSkeleton ? skeleton : "(none)",
       knowledge_context: knowledgeContext,
       proof_assets: [proofBlock, clippings].filter(Boolean).join("\n\n"),
+      brand_skills: skillsBlock(useSkeleton ? SHAPE_SETTLED.template : ""),
       token_rule: tokenRule(dynamic, node.type !== "hub"),
       // Directive first (abstract rules), then trending (topicality), then instance exemplars,
       // then how this person edits Vizzy's posts (after everything about the brand).
@@ -689,6 +721,7 @@ export async function generateNode(
     status: "generated",
     warnings,
     format,
+    ...followedSkills(),
     madeBy: {
       purpose: writingPurposeOf(node.type, citableBlog),
       promptId: !hubDraft ? "content.fill" : input.issue ? "content.newsletter_opening" : "content.hub_draft",
@@ -698,6 +731,7 @@ export async function generateNode(
         knowledge: rag?.chunks ?? [],
         proof: proofBlock,
         exemplars: exemplarsBlock,
+        brand_skill: skillsUsed,
         ...(hubDraft
           ? {}
           : {

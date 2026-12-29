@@ -117,6 +117,8 @@ export interface OutlineControls {
   proofAssets: readonly string[];
   /** The brand's own approved figures, which a section can stand on too (BRAND_FIGURES_ENABLED). */
   figures?: readonly FigureEvidence[];
+  /** Skills someone said aren't for this article (BRAND_SKILLS_WRITERS_ENABLED). */
+  notSkills?: readonly string[];
   /** The autopilot or a refresh review is working on the article: the outline is only shown. */
   held?: boolean;
   /** Make it from the brief as it is on screen, over the one there. */

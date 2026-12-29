@@ -3,7 +3,7 @@ import { EmailLayoutSchema, MAX_EMAIL_BLOCKS } from "@/lib/types/emailLayout";
 import { ChartSchema, FormatInputsSchema, ImageFormatIdSchema } from "@/lib/types/imageStyle";
 import { MadeSchema } from "@/lib/types/loopStamp";
 import type { ArticleFormat } from "@/lib/types/competitor";
-import { PieceSkillsSchema } from "@/lib/types/brandSkill";
+import { BRAND_SKILL_LIMITS, PieceSkillsSchema } from "@/lib/types/brandSkill";
 
 /**
  * A ContentPlan — the "Create" pillar's saved, recallable workflow. An operator
@@ -618,6 +618,9 @@ export const BlogOutlineSchema = z.object({
   format: z.enum(OUTLINE_FORMATS).catch("other"),
   sections: z.array(BlogOutlineSectionSchema).min(2).max(9),
   missing: z.array(z.string().max(160)).max(3).default([]),
+  /** The brand's skills it was planned with, and what they were picked from (BRAND_SKILLS_WRITERS_ENABLED), so its
+   *  article follows the same ones. Absent = none, or they couldn't be checked. */
+  skills: z.object({ from: z.string().min(1).max(64), skillIds: z.array(z.string().max(64)).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT) }).optional().catch(undefined),
   by: OutlineBy.default("model"),
   /** When it was made or last changed (ISO). */
   at: z.string().max(40).default(""),

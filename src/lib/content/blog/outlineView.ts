@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FORMAT_LABEL } from "@/lib/competitors/view";
 import { OUTLINE_FORMATS, OutlineEvidenceSchema, type BlogBrief, type BlogOutline, type BlogOutlineSection } from "@/lib/types/contentPlan";
 import { textKey } from "./brief";
-import { isFreshOutline, keptEvidence, type EvidenceItem } from "./outlineEvidence";
+import { keptEvidence, outlineIsOld, type EvidenceItem } from "./outlineEvidence";
 
 /**
  * An article's outline (CREATE_BLOG_OUTLINE_ENABLED) in words, for the box on the brief, and what a
@@ -12,6 +12,8 @@ import { isFreshOutline, keptEvidence, type EvidenceItem } from "./outlineEviden
 export const OUTLINE_TITLE = "The outline";
 export const OUTLINE_EMPTY = "It plans the article before it is written: what it argues, section by section, and what backs each one. Generate makes one first when there is none.";
 export const OUTLINE_STALE = "Research has run since this was made, so the next draft makes a new one first. Change it to keep it.";
+/** The same, when "Not for this" was pressed on a skill it was planned with (BRAND_SKILLS_WRITERS_ENABLED). */
+export const OUTLINE_SKILL_REFUSED = "This was planned with a skill someone said isn't for this article, so the next draft makes a new one first. Change it to keep it.";
 export const OUTLINE_MAKE = "Make the outline";
 export const OUTLINE_MAKE_AGAIN = "Make it again";
 export const OUTLINE_MAKING = "Making the outline…";
@@ -55,7 +57,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function outlineBadge(brief: Pick<BlogBrief, "outline" | "researchedAt">): string {
   const o = brief.outline;
   if (!o) return "";
-  const made = o.by === "person" ? "changed by your team" : isFreshOutline(brief) ? "made after research" : "made before the last research";
+  const made = o.by === "person" ? "changed by your team" : outlineIsOld(brief) ? "made before the last research" : "made after research";
   return [o.format === "other" ? "" : FORMAT_LABEL[o.format], plural(o.sections.length, "section", "sections"), made].filter(Boolean).join(" · ");
 }
 
@@ -117,7 +119,7 @@ export function editOf(o: BlogOutline): OutlineEdit {
 /**
  * A person's change as the outline to keep: theirs from now on. Evidence that is neither on the
  * brief nor on the stored outline is dropped, whoever sent it, and the figures that would make the
- * article stronger stay as they were.
+ * article stronger and the skills it was planned with stay as they were.
  */
 export function changedOutline(edit: OutlineEdit, stored: BlogOutline, items: readonly EvidenceItem[], at: string): BlogOutline {
   const known = [...items, ...stored.sections.flatMap((s) => s.evidence.map((e) => ({ ...e, name: "", text: "" })))];
@@ -125,6 +127,7 @@ export function changedOutline(edit: OutlineEdit, stored: BlogOutline, items: re
     ...edit,
     sections: edit.sections.map((s) => ({ ...s, evidence: keptEvidence(s.evidence, known) })),
     missing: stored.missing,
+    ...(stored.skills ? { skills: stored.skills } : {}),
     by: "person",
     at,
   };

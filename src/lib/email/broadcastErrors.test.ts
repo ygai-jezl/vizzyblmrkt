@@ -16,6 +16,13 @@ describe("why a broadcast didn't send", () => {
     expect(broadcastErrorText("launch_archived", null, true)).toBe("This idea is archived, so nothing was sent.");
   });
 
+  it("says what to do when Mailchimp never said whether it went out, by what can be sent again", () => {
+    const issue = broadcastErrorText("send_unconfirmed", "newsletter");
+    expect(issue).toContain("If it didn't go out, connect that account again and send it from there.");
+    expect(broadcastErrorText("send_unconfirmed", "launch")).toContain("copy the words into a new one");
+    expect(broadcastErrorText("stop_catch_up:unreadable")).toMatch(/^Mailchimp didn't answer .* so nothing was sent\. Try again in a few minutes\.$/);
+  });
+
   it("say the rest the same way in both words", () => {
     for (const code of ["mailchimp_config:shared_not_configured", "must_be_future", "not_schedulable", "nope", null]) {
       expect(broadcastErrorText(code, "weekly", true)).toBe(broadcastErrorText(code, "weekly"));

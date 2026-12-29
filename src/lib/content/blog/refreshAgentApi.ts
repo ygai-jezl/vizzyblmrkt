@@ -12,7 +12,7 @@ import { refreshHref } from "./freshnessHref";
 import { readFreshnessWatch } from "./freshnessPages";
 import { mayStartReview } from "./refreshGate";
 import { advanceReview, readReview, startReview, type ReviewDeps } from "./refreshReview";
-import { evidenceLine, KIND_SAID, STEP_SAID } from "./refreshWords";
+import { evidenceLine, KIND_SAID, putSaid, STEP_SAID } from "./refreshWords";
 
 /**
  * For Vizzy's review_article (/api/agent/article-review, BLOG_REFRESH_CHAT_ENABLED): start a
@@ -82,12 +82,14 @@ function view(review: ArticleReviewDoc | null, article: { planId: string; worksp
               ? review.proposals.map((p) => ({
                   kind: KIND_SAID[p.kind],
                   replaces: p.old,
-                  with: p.new,
+                  with: putSaid(p),
+                  ...(p.also?.length ? { also: p.also.map((s) => ({ replaces: s.old, with: putSaid(s) })) } : {}),
                   why: p.why,
                   evidence: p.evidenceIds.map((id) => evidence.get(id)).filter((e) => Boolean(e)).map((e) => evidenceLine(e!)),
                   movesUpdated: p.real,
                 }))
               : [],
+          ...(review.byHand?.length && review.state !== "dismissed" ? { toChangeByHand: review.byHand } : {}),
           couldNotRead: review.notes,
         }
       : null,

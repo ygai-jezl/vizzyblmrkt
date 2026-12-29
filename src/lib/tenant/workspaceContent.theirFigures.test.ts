@@ -100,6 +100,23 @@ describe("an article's competitor numbers through saves", () => {
     expect(updated?.blog).not.toHaveProperty("fromOutline");
   });
 
+  it("a canvas Save keeps the brand's own figures the article states, and can't add or change one", async () => {
+    const db = new FakeFirestore();
+    const ownFigures = {
+      figures: [{ id: "bfg_clinics_nov", said: "1,437", dates: "November 2026", ref: "F1" }],
+      lines: [{ text: "1,437 clinics did.", source: "{{F1}} clinics did." }],
+    };
+    seed(db, [hub({ slug: "why", ownFigures })]);
+    for (const sent of [{ slug: "why-now" }, { slug: "why-now", ownFigures: { figures: [{ ...ownFigures.figures[0], id: "bfg_other", said: "9" }], lines: [] } }]) {
+      await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub(sent)], edges: [] }) }, db);
+      expect(stored(db)).toMatchObject({ blog: { slug: "why-now", ownFigures } });
+    }
+    const fresh = new FakeFirestore();
+    seed(fresh, [hub({ slug: "why" })]);
+    await updateContentPlan(ctx, WS, PLAN, { graph: ContentGraphSchema.parse({ nodes: [hub({ slug: "why", ownFigures })], edges: [] }) }, fresh);
+    expect(stored(fresh).blog as Record<string, unknown>).not.toHaveProperty("ownFigures");
+  });
+
   it("the writer's node write stores its list", async () => {
     const db = new FakeFirestore();
     seed(db, [hub({ slug: "why", theirFigures: ["40"] })]);

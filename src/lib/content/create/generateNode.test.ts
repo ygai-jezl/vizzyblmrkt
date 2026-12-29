@@ -600,6 +600,18 @@ describe("generateNode — a blog hub written to the CITABLE structure", () => {
     expect(mocked).not.toHaveBeenCalled();
   });
 
+  it("keeps the lines that state the brand's own figures as the article has them, links filled in", async () => {
+    vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+    const text = "1,437 clinics booked at {{hub_url}} (Acme's own data, November 2026).";
+    const ownFigures = { figures: [{ id: "bfg_1", said: "1,437", dates: "November 2026", ref: "F1" }], lines: [{ text, source: "{{F1}} clinics booked at {{hub_url}}{{F1:note}}." }] };
+    draftBlog.mockResolvedValue({ body: `# A question?\n\n${text}`, meta: { ...meta, ownFigures }, warnings: [], report: {} });
+    const hub = blogHub();
+    const patch = await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan(hub), node: hub, quick: true }, rag, undefined, draftBlog as never);
+    const [line] = patch.blog!.ownFigures!.lines;
+    expect(patch.body).toContain(line!.text);
+    expect(line).toEqual({ text: "1,437 clinics booked at https://acme.example/blog/visibility (Acme's own data, November 2026).", source: "{{F1}} clinics booked at https://acme.example/blog/visibility{{F1:note}}." });
+  });
+
   it("keeps what went into the draft by id with STAMP_INPUTS_ENABLED on, and gives its pack, never words", async () => {
     vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
     inputs.kept = [];
@@ -985,7 +997,7 @@ describe("generateNode: a blog article with what the team's edits taught (BLOG_E
     expect(told.teamStyle).toContain("<team_style>");
     expect(told.teamStyle).toContain(RULE);
     expect(patch.learnedStamp).toMatchObject({ kind: "blog_write", scope: "article", v: 1, arm: "learned", items: ["r1"], by: "autopilot" });
-    expect(patch.learnedStamp).toHaveProperty("prompt", expect.stringMatching(/^content\.blog_draft@7#/));
+    expect(patch.learnedStamp).toHaveProperty("prompt", expect.stringMatching(/^content\.blog_draft@9#/));
   });
 
   it("holds an article back by its id, the same on every rewrite, and says so on the stamp", async () => {

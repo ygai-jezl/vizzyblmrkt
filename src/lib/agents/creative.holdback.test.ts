@@ -194,7 +194,7 @@ describe("an image whose library row can't be written (4.1)", () => {
 
 describe("an email hero", () => {
   const hero = (learnedImageStyle?: string | null) =>
-    generateHeroImage({ campaign: { id: "camp" } as never, brief: "Opening day", tenantId: "ten_hearth", baseUrl: "https://app.example.com", usage: NO_USAGE, learnedImageStyle });
+    generateHeroImage({ campaign: { id: "camp" } as never, brief: "Opening day", tenantId: "ten_hearth", baseUrl: "https://app.example.com", audience: null, usage: NO_USAGE, learnedImageStyle });
 
   it("takes the learned look into its brief once versions give it one; with none, the brief is as before", async () => {
     await hero("Warm daylight on flour.");

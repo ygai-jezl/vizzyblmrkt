@@ -4,6 +4,7 @@ import { getBrandNewsletter, makeBrandNewsletter, saveNewsletterSettings } from 
 import { listRecentContentPlans } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
+import { isMailchimpConnectable } from "@/lib/mailchimp/connectable";
 import { tagSizes } from "@/lib/mailchimp/client";
 import { weeklyTag } from "@/lib/mailchimp/sync";
 import type { ResolvedMailchimpConfig } from "@/lib/mailchimp/types";
@@ -12,9 +13,12 @@ import { isWhatsNewOn } from "@/lib/types/whatsNew";
 import { resolveSender } from "@/lib/email/sender";
 import type { Tenant } from "@/lib/types/tenant";
 import { NEWSLETTER_MAX_LISTS, NEWSLETTER_MAX_PRODUCTS, NEWSLETTER_SECTION_KINDS, type Workspace } from "@/lib/types/workspace";
+import { welcomeJourney } from "@/lib/journey/launchJourney";
+import { weeklyStepOf, type WeeklyStep } from "@/lib/journey/weeklyStep";
 import { isOneNewsletterEnabled } from "./flags";
 import { suggestNewsletterHome, type PickCandidate } from "./pick";
 import { defaultNewsletterName, normalizeNewsletterSettings, normalizeSections, type NewsletterSettingsView } from "./settings";
+import type { SETTINGS_WORDS } from "./words";
 
 /**
  * The brand's newsletter's admin API (Work task 57), behind /api/admin/newsletter and
@@ -52,12 +56,20 @@ export interface NewsletterLaunch {
   siteSignups: boolean;
   /** People on its weekly list, or null when Mailchimp couldn't say. */
   count: number | null;
+  /** Whether new people reach that list. Null when it wasn't asked: an archived launch, or no newsletter yet. */
+  feed: ListFeed | null;
 }
 
 export interface NewsletterProduct {
   id: string;
   name: string;
   whatsNewOn: boolean;
+}
+
+/** Whether new people reach a launch's list, and where its welcome journey is edited. */
+export interface ListFeed {
+  state: "ok" | keyof typeof SETTINGS_WORDS.notFilling;
+  href: string;
 }
 
 export type CountsState = { ok: true } | { ok: false; why: "no_mailchimp" | "unreadable" };
@@ -68,6 +80,8 @@ export interface NewsletterView {
   /** Products with What's new to offer; empty when the brand doesn't have What's new. */
   products: NewsletterProduct[];
   counts: CountsState;
+  /** An admin can connect the brand's own Mailchimp account on Settings › Connections. */
+  mailchimpConnect: boolean;
   /** Only while there is no newsletter: the programmes that already have newsletter hubs. */
   pick: { suggested: string | null; programmes: PickCandidate[] } | null;
   /** The name a new newsletter gets. */
@@ -89,8 +103,31 @@ async function launchesOf(ctx: TenantContext, db?: FirestoreLike) {
   const withKey = new Set(keys.map((k) => k.campaignId));
   return campaigns
     .filter((c) => !c.linkOnly)
-    .map((c) => ({ id: c.id, name: c.waitlistName, archived: !!c.archivedAt, siteSignups: withKey.has(c.id) }))
+    .map((c) => ({ id: c.id, name: c.waitlistName, archived: !!c.archivedAt, siteSignups: withKey.has(c.id), engine: c.waitlistEngine }))
     .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name));
+}
+
+type BrandLaunch = Awaited<ReturnType<typeof launchesOf>>[number];
+
+/**
+ * Whether each launch's welcome journey fills its list, so Settings can say when a ticked one gets
+ * nobody new. An archived launch takes nobody new and its row says so already. Not asked (`ask`
+ * false) while there is no newsletter to tick a list for.
+ */
+async function withFeeds(ctx: TenantContext, launches: BrandLaunch[], ask: boolean, db?: FirestoreLike): Promise<Array<Omit<NewsletterLaunch, "count">>> {
+  return Promise.all(
+    launches.map(async ({ engine, ...l }) => {
+      if (!ask || l.archived) return { ...l, feed: null };
+      const campaign = { id: l.id, waitlistEngine: engine };
+      const weekly = await weeklyStepOf(ctx, campaign, db).catch(() => null);
+      return { ...l, feed: weekly ? { state: feedState(weekly), href: weekly.href } : { state: "unreadable" as const, href: welcomeJourney(campaign, null, null).href } };
+    }),
+  );
+}
+
+function feedState({ running, step }: WeeklyStep): ListFeed["state"] {
+  if (running) return step ? "ok" : "no_step";
+  return step ? "not_running" : "neither";
 }
 
 async function productsOf(ctx: TenantContext, deps: NewsletterApiDeps): Promise<NewsletterProduct[]> {
@@ -148,7 +185,8 @@ export async function getNewsletter(ctx: TenantContext, deps: NewsletterApiDeps 
   if (!tenant) return err(404, "not_found");
   const ws = await getBrandNewsletter(ctx, deps.db);
   const [launches, products] = await Promise.all([launchesOf(ctx, deps.db), productsOf(ctx, deps)]);
-  const counted = ws ? await countLists(launches, tenant, deps) : { launches: launches.map((l) => ({ ...l, count: null })), counts: { ok: true } as CountsState };
+  const fed = await withFeeds(ctx, launches, ws !== null, deps.db);
+  const counted = ws ? await countLists(fed, tenant, deps) : { launches: fed.map((l) => ({ ...l, count: null })), counts: { ok: true } as CountsState };
   let pick: NewsletterView["pick"] = null;
   if (!ws) {
     const programmes = await pickCandidates(ctx, deps.db);
@@ -160,6 +198,7 @@ export async function getNewsletter(ctx: TenantContext, deps: NewsletterApiDeps 
     launches: counted.launches,
     products,
     counts: counted.counts,
+    mailchimpConnect: isMailchimpConnectable(),
     pick,
     defaultName: defaultNewsletterName(tenant.tenantName),
     sendsAs: { name: sender.fromName ?? null, replyTo: sender.replyTo ?? null },

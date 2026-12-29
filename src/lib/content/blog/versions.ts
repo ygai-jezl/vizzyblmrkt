@@ -5,6 +5,8 @@ import type { ArticleVersion, ArticleVersionsDoc, VersionReason } from "@/lib/ty
 import { BlogArticleMetaSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { countStamped } from "@/lib/loops/decisions";
+import { keepArticleFigures } from "@/lib/brandFigures/articles";
+import { withStated } from "@/lib/brandFigures/stated";
 
 /**
  * A blog article's earlier versions (BLOG_REFRESH_ENABLED): the copy is kept just before Apply,
@@ -38,6 +40,7 @@ function versionOf(node: ContentNode, reason: VersionReason, byUid: string | nul
     slug: blog?.slug ?? "",
     checkedAt: blog?.checkedAt ?? null,
     updated: blog?.dates?.updated ?? null,
+    ...(blog?.ownFigures ? { ownFigures: blog.ownFigures } : {}),
   };
 }
 
@@ -112,7 +115,8 @@ export async function restoreVersion(
 
   const kept = await saveVersion(ctx, { plan, node, reason: "restore" }, deps);
   const blog = BlogArticleMetaSchema.parse({
-    ...(node.blog ?? {}),
+    // The brand's own figures that copy states come back with it (BRAND_FIGURES_ENABLED).
+    ...withStated(node.blog ?? {}, version.ownFigures),
     metaTitle: version.metaTitle,
     metaDescription: version.metaDescription,
     slug: version.slug,
@@ -131,6 +135,7 @@ export async function restoreVersion(
     },
   });
   if (!updated) return { ok: false, error: "not_found" };
+  await keepArticleFigures(ctx, { plan, before: node, after: updated }, { db: deps.db, now: deps.now });
   // The copy a person turned away from counts undone against its stamp (learning loops step 5).
   await countStamped(ctx, node.made, { undone: 1 }, { db: deps.db });
   return { ok: true, node: updated, kept };

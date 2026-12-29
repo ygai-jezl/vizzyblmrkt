@@ -5,7 +5,7 @@ import { isOneNewsletterEnabled } from "./flags";
 import { getNewsletter, type ApiResult, type NewsletterApiDeps, type NewsletterView } from "./adminApi";
 import { reachOf } from "./form";
 import { loadThisWeek } from "./thisWeek";
-import { GENERATE_AGAIN_NOTE, SECTION_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
+import { GENERATE_AGAIN_NOTE, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
 
 /**
  * Vizzy's get_newsletter (Work task 57), behind /api/agent/newsletter: the brand's one newsletter,
@@ -19,6 +19,9 @@ const LIMIT = { prefix: "newsletter_agent", burstLimit: 10, hourlyLimit: 120 };
 export const AGENT_WORDS = {
   none: "This brand has no newsletter yet. A person makes it once on Content, then ticks who gets it in its Settings.",
   copies: "Someone on two lists gets one copy. People who asked to stop never get it.",
+  /** Why the counts are missing when there is no Mailchimp, and who can fix it. */
+  connectMailchimp: "Mailchimp isn't connected, so there are no counts and newsletters can't send. An admin connects it in Settings › Connections, never in the chat.",
+  noMailchimp: "Mailchimp isn't set up on this YouGrow, so there are no counts and newsletters can't send. Whoever runs it needs to add it.",
   readOnly: "Read only. People write, send and schedule issues on This week; the newsletter's Settings change who gets it and what goes in.",
   sections: "These are the sections switched on in Settings. One with nothing new to show is left out when an issue is written: what this week's issue holds is in thisWeek.issue.",
 } as const;
@@ -54,11 +57,12 @@ export async function agentNewsletter(ctx: TenantContext, deps: NewsletterApiDep
       // In the order Settings keep them; a list whose launch is gone is left out.
       lists: lists
         .flatMap((id) => view.launches.filter((l) => l.id === id))
-        .map((l) => ({ launchId: l.id, name: l.name, archived: l.archived, siteSignups: l.siteSignups, listPeople: counted ? l.count : null })),
+        .map((l) => ({ launchId: l.id, name: l.name, archived: l.archived, siteSignups: l.siteSignups, listPeople: counted ? l.count : null, ...(l.feed && l.feed.state !== "ok" ? { problem: SETTINGS_WORDS.notFilling[l.feed.state], journeyUrl: l.feed.href } : {}) })),
       notTicked: view.launches.filter((l) => !lists.includes(l.id) && !l.archived).map((l) => ({ launchId: l.id, name: l.name })),
       newsletterReach: counted ? reach.people : null,
       /** yes, or why the counts are missing: no_mailchimp or unreadable. */
       counted: view.counts.ok ? "yes" : view.counts.why,
+      ...(!view.counts.ok && view.counts.why === "no_mailchimp" ? { countsNote: view.mailchimpConnect ? AGENT_WORDS.connectMailchimp : AGENT_WORDS.noMailchimp } : {}),
       note: AGENT_WORDS.copies,
     },
     sections: nl.settings.sections.map((s) => ({ kind: s.kind, label: SECTION_WORDS[s.kind].label, on: s.on })),

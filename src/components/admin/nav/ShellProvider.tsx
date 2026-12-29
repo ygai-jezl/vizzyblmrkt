@@ -145,6 +145,8 @@ interface Shell {
   workKeys: boolean;
   /** Work's delivery line is on (isWorkDeliveryEnabled(), from the server), for the How to drawer. */
   workDelivery: boolean;
+  /** The Mailchimp row on Settings › Connections is on (isMailchimpConnectEnabled(), from the server), for the How to drawer. */
+  mailchimpConnect: boolean;
   /** Work asks for the signals coding sessions leave (WORK_SIGNALS_ENABLED): the How to drawer's help says so. */
   workSignals: boolean;
   /** Work learns how each repo ships (isWorkShipPathEnabled(), from the server), for the How to drawer. */
@@ -153,6 +155,8 @@ interface Shell {
   workRules: boolean;
   /** Rules are suggested from recorded chats too (isWorkSessionLearningEnabled(), from the server), for the How to drawer. */
   workSessionLearning: boolean;
+  /** Your figures is on (isBrandFiguresEnabled(), from the server), for the How to drawer. */
+  brandFigures: boolean;
   /** A key can open Sites too (isSitesMcpEnabled(), from the server), for the How to drawer. */
   sitesKeys: boolean;
   /** Build in your editor sets up Claude Code, Grok Build and VS Code too (isSitesMoreEditorsEnabled(), from the server), for the How to drawer. */
@@ -318,10 +322,12 @@ export function ShellProvider({
   workQuickEdit = false,
   workKeys = false,
   workDelivery = false,
+  mailchimpConnect = false,
   workSignals = false,
   workShipPath = false,
   workRules = false,
   workSessionLearning = false,
+  brandFigures = false,
   sitesKeys = false,
   moreEditors = false,
   mcpSignIn = false,
@@ -478,10 +484,13 @@ export function ShellProvider({
   workKeys?: boolean;
   /** Work's delivery line is on (isWorkDeliveryEnabled(), from the server): the How to drawer says so. */
   workDelivery?: boolean;
+  /** The Mailchimp row on Settings › Connections is on (isMailchimpConnectEnabled(), from the server): the How to drawer says so. */
+  mailchimpConnect?: boolean;
   workSignals?: boolean;
   workShipPath?: boolean;
   workRules?: boolean;
   workSessionLearning?: boolean;
+  brandFigures?: boolean;
   /** A key can open Sites too (isSitesMcpEnabled(), from the server): the How to drawer says so. */
   sitesKeys?: boolean;
   /** Build in your editor sets up Claude Code, Grok Build and VS Code too (isSitesMoreEditorsEnabled(), from the server): the How to drawer says so. */
@@ -677,10 +686,12 @@ export function ShellProvider({
       workQuickEdit,
       workKeys,
       workDelivery,
+      mailchimpConnect,
       workSignals,
       workShipPath,
       workRules,
       workSessionLearning,
+      brandFigures,
       sitesKeys,
       moreEditors,
       mcpSignIn,
@@ -717,7 +728,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomPath, sendCheck, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, staleIntros, followUpDrafts, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, workSignals, workShipPath, workRules, workSessionLearning, sitesKeys, moreEditors, mcpSignIn, sitesHosting, builders, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomPath, sendCheck, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, staleIntros, followUpDrafts, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, mailchimpConnect, workSignals, workShipPath, workRules, workSessionLearning, brandFigures, sitesKeys, moreEditors, mcpSignIn, sitesHosting, builders, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

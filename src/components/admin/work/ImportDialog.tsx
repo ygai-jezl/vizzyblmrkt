@@ -117,7 +117,7 @@ export function ImportDialog({ start, brands, wholeBusiness, onClose }: { start:
   );
 
   return (
-    <WorkDialog open onClose={onClose} title="Import tasks" about={WORK_COPY.importIntro} footer={footer} wide>
+    <WorkDialog open onClose={onClose} title="Import tasks" about={WORK_COPY.importIntro} footer={footer} wide error={error} onDismissError={() => setError(null)}>
       {done ? (
         <div className="space-y-3">
           <p role="status" className="font-medium">
@@ -178,11 +178,6 @@ export function ImportDialog({ start, brands, wholeBusiness, onClose }: { start:
                 {wholeBusiness ? <option value="none">Whole business</option> : null}
               </select>
             </label>
-          ) : null}
-          {error ? (
-            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
-              {error}
-            </p>
           ) : null}
           {preview ? <PreviewView preview={preview} missing={missing} onPick={pick} busy={busy} /> : null}
         </>

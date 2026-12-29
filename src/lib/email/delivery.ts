@@ -40,6 +40,8 @@ import {
   DEFAULT_BRANCH,
 } from "@/lib/journey/conditions";
 import { allocateVariant, resolveArmContent } from "@/lib/journey/allocation";
+import { mailchimpConfigCode } from "@/lib/mailchimp/connectable";
+import { catchUpStops } from "@/lib/consent/mailchimpCatchUp";
 import { syncBroadcastStats } from "@/lib/mailchimp/reports";
 import { enqueueEmailJob } from "./jobs";
 import { recordEmailEvent } from "./events";
@@ -191,7 +193,7 @@ export async function processEmailJobs(
       let outcome: JobOutcome = "done";
       switch (job.type) {
         case "broadcast":
-          await processBroadcastJob(ctx, job, db);
+          outcome = await processBroadcastJob(ctx, job, db);
           break;
         case "journey_step":
           outcome = await processJourneyStepJob(ctx, job, rankCache, db, loops, consentTally);
@@ -427,7 +429,7 @@ export async function broadcastAudienceProblem(
 ): Promise<string | null> {
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) return `mailchimp_config:${cfg.reason}`;
+  if (!cfg.ok) return mailchimpConfigCode(cfg.reason);
   try {
     const segmentId = await findTagSegmentId(cfg.config, broadcastAudienceTag(b.audienceMode, campaignId));
     return segmentId == null ? "no_audience_segment_for_launch" : null;
@@ -447,14 +449,14 @@ async function processBroadcastJob(
   ctx: TenantContext,
   job: EmailJob,
   db?: FirestoreLike,
-): Promise<void> {
+): Promise<JobOutcome> {
   const broadcastId = String(job.payload.broadcastId ?? "");
   const repo = forTenant(ctx, db).broadcasts;
   const b = await repo.getById(broadcastId);
   if (!b) throw new Error("broadcast_not_found");
-  if (b.status === "sent") return; // idempotent re-run
+  if (b.status === "sent") return "done"; // idempotent re-run
   // The brand's newsletter goes to its own tag, not one launch's (Work task 57).
-  if (b.audienceMode === "newsletter") return processNewsletterBroadcast(ctx, b, db);
+  if (b.audienceMode === "newsletter") return processNewsletterBroadcast(ctx, b, job, db);
   const campaign = b.campaignId ? await forTenant(ctx, db).campaigns.getById(b.campaignId) : null;
   if (!campaign) throw new Error("campaign_not_found");
   // Archived (closed) launch: don't dispatch queued broadcasts. Skip WITHOUT
@@ -474,17 +476,21 @@ async function processBroadcastJob(
         scheduledAt: null,
       });
     }
-    return;
+    return "done";
   }
 
-  const tenant = await getTenantById(ctx.tenantId).catch(() => null);
+  // A read that fails throws, so the job retries: without the brand's record it would go out from the
+  // shared account.
+  const tenant = await getTenantById(ctx.tenantId, db);
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) throw new Error(`mailchimp_config:${cfg.reason}`);
+  if (!cfg.ok) throw new Error(mailchimpConfigCode(cfg.reason));
+  await catchUpStops(ctx, tenant, cfg.config, { db });
+  if (claimRunsOut(job)) return "again";
 
   // Reuse a campaign from a prior (interrupted) attempt instead of creating a
   // second one — a fresh createCampaign on each retry is what would double-send.
   // The id is persisted BEFORE dispatch, so any retry lands here with it set.
-  let mcId = b.mailchimpCampaignId ?? null;
+  let mcId = await earlierCampaign(cfg.config, b);
   if (!mcId) {
     // Scope recipients to THIS launch's audience: the weekly-newsletter segment
     // for a weekly send, else the whole-launch waitlist segment. Fail safe: if
@@ -525,12 +531,37 @@ async function processBroadcastJob(
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     }
     mcId = created.data.id;
-    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId });
+    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false });
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
 
   await dispatchCampaign(ctx, cfg.config, broadcastId, mcId, db);
+  return "done";
+}
+
+/** What Mailchimp says of a campaign that went out, or is on its way. */
+const WENT_OUT = ["sent", "sending", "schedule"];
+
+/** Catching up a very large brand can use most of the job's claim: send on a fresh one, so no other worker takes the job over meanwhile. */
+function claimRunsOut(job: EmailJob): boolean {
+  return !!job.claimedAt && Date.now() - Date.parse(job.claimedAt) > LEASE_MS / 2;
+}
+
+/**
+ * The Mailchimp campaign an earlier try of this broadcast made, or null to make one. One made for an
+ * audience the brand has since left is never sent: a fresh one goes to the audience in use. Unless
+ * Mailchimp never answered when it was asked to send the old one, which may have gone out: then only
+ * a clear answer about it now lets anything happen, and otherwise the send stops and says so.
+ */
+async function earlierCampaign(cfg: ResolvedMailchimpConfig, b: Broadcast): Promise<string | null> {
+  const id = b.mailchimpCampaignId ?? null;
+  if (!id || !b.mailchimpAudienceId || b.mailchimpAudienceId === cfg.audienceId) return id;
+  if (!b.sendUnanswered) return null;
+  const status = await getCampaignStatus(cfg, id);
+  if (status === "save") return null;
+  if (status && WENT_OUT.includes(status)) return id;
+  throw new Error("send_unconfirmed");
 }
 
 /**
@@ -551,23 +582,23 @@ async function dispatchCampaign(ctx: TenantContext, cfg: ResolvedMailchimpConfig
   const repo = forTenant(ctx, db).broadcasts;
   // Don't re-dispatch a campaign MailChimp already sent (interrupted retry).
   const mcStatus = await getCampaignStatus(cfg, mcId);
-  if (mcStatus && ["sent", "sending", "schedule"].includes(mcStatus)) {
-    await repo.update(broadcastId, {
-      status: "sent",
-      sentAt: new Date().toISOString(),
-      lastError: null,
-    });
+  const markSent = () => repo.update(broadcastId, { status: "sent", sentAt: new Date().toISOString(), lastError: null, sendUnanswered: false });
+  if (mcStatus && WENT_OUT.includes(mcStatus)) {
+    await markSent();
     return;
   }
 
+  // Noted before asking, so a worker that stops here leaves it too, and taken back only on a clear
+  // no. An earlier ask with no answer stays noted, unless Mailchimp says the campaign is a draft.
+  const before = mcStatus !== "save" && !!(await repo.getById(broadcastId))?.sendUnanswered;
+  await repo.update(broadcastId, { sendUnanswered: true });
   const sent = await sendCampaign(cfg, mcId);
-  if (!sent.ok) throw new Error(`send:${sent.reason}`);
-
-  await repo.update(broadcastId, {
-    status: "sent",
-    sentAt: new Date().toISOString(),
-    lastError: null,
-  });
+  if (!sent.ok) {
+    const refused = !!sent.status && sent.status < 500;
+    if (refused && !before) await repo.update(broadcastId, { sendUnanswered: false });
+    throw new Error(`send:${sent.reason}`);
+  }
+  await markSent();
 }
 
 /**
@@ -576,18 +607,21 @@ async function dispatchCampaign(ctx: TenantContext, cfg: ResolvedMailchimpConfig
  * minus the stop tag, so someone on two lists gets one copy. A newsletter that is gone or archived
  * fails it without retries; nothing ticked or nobody on the lists refuses it, never a wider send.
  */
-async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, db?: FirestoreLike): Promise<void> {
+async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job: EmailJob, db?: FirestoreLike): Promise<JobOutcome> {
   const repo = forTenant(ctx, db).broadcasts;
   const ws = b.newsletterId ? await forTenant(ctx, db).workspaces.getById(b.newsletterId) : null;
   if (!ws || ws.archivedAt || workspaceKind(ws) !== "newsletter") {
     await repo.update(b.id, { status: "failed", lastError: "newsletter_missing", scheduledAt: null });
-    return;
+    return "done";
   }
-  const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
+  // Throws like a launch's: never the shared account because the brand's record couldn't be read.
+  const tenant = await getTenantById(ctx.tenantId, db);
   const cfg = resolveMailchimpConfig(tenant);
-  if (!cfg.ok) throw new Error(`mailchimp_config:${cfg.reason}`);
+  if (!cfg.ok) throw new Error(mailchimpConfigCode(cfg.reason));
+  await catchUpStops(ctx, tenant, cfg.config, { db });
+  if (claimRunsOut(job)) return "again";
 
-  let mcId = b.mailchimpCampaignId ?? null;
+  let mcId = await earlierCampaign(cfg.config, b);
   // A campaign from an earlier try that Mailchimp still holds as a draft never went out: make a
   // fresh one, so a send after a failure uses the issue's words and lists as they are now. Any other
   // answer (sent, sending, or unreadable) keeps it, and dispatchCampaign never sends it twice.
@@ -614,11 +648,12 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, db?:
     });
     if (!created.ok || !created.data?.id) throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     mcId = created.data.id;
-    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, campaignIds: lists });
+    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists });
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
   await dispatchCampaign(ctx, cfg.config, b.id, mcId, db);
+  return "done";
 }
 
 // ---- Journey step (per-recipient, Mandrill) -------------------------------

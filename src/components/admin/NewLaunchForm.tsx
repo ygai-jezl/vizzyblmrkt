@@ -168,7 +168,7 @@ export function NewLaunchForm({
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder={ideas ? "Developer API" : "Developer API Launch"}
+          placeholder="Plant care box"
           required
           disabled={madeId !== null}
           className={inputClass}
@@ -209,7 +209,7 @@ export function NewLaunchForm({
         <input
           value={slug}
           onChange={(e) => setSlug(e.target.value)}
-          placeholder={slugifyCampaignId(name) || "developer-api-launch"}
+          placeholder={slugifyCampaignId(name) || "plant-care-box"}
           disabled={madeId !== null}
           className={inputClass}
         />

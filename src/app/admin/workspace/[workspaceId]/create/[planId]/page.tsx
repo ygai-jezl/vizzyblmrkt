@@ -17,6 +17,7 @@ import { AutopilotBanner } from "@/components/admin/autopilot/AutopilotBanner";
 import { autopilotHolds } from "@/lib/autopilot/planLock";
 import { isBlogBarEnabled, isBlogBrandMapEnabled, isBlogEditorialEnabled } from "@/lib/content/blog/flags";
 import { outlineOn as brandHasOutlines } from "@/lib/content/blog/articleOutline";
+import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { reviewHolds } from "@/lib/content/blog/refreshHold";
 import { isAiOriginalsEnabled } from "@/lib/content/create/flags";
 import { isSeenOn, isSeenQuestionsOn, isSeenRestOn } from "@/lib/content/blog/hubActions";
@@ -83,6 +84,8 @@ export default async function ContentPlanPage({
   // the autopilot or a refresh review works on the article.
   const outlineOn = plan.topology.hubChannel === "blog" ? await brandHasOutlines(ctx) : false;
   const outlineHeld = outlineOn && (autopilotHolds(plan) || (await reviewHolds(ctx, plan.id)));
+  // The brand's own approved figures (BRAND_FIGURES_ENABLED), as an outline points to them: what each says, never its number.
+  const ownFigures = outlineOn ? ((await figuresForWriting(ctx))?.figures ?? []).map((f) => ({ key: f.key, text: f.text })) : [];
   // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): a competitor's new points show on the Freshness card only with both grants.
   const theirPointsOn = theirCoverageOn && isRefreshTheirPointsEnabled() ? await brandCanUse(ctx, "article_refresh").catch(() => false) : false;
   // What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED): only for a brand that has publisher articles.
@@ -154,6 +157,7 @@ export default async function ContentPlanPage({
         barOn={barOn}
         outlineOn={outlineOn}
         outlineHeld={outlineHeld}
+        ownFigures={ownFigures}
         theirPointsOn={theirPointsOn}
         pressOn={pressOn}
         newerSourceOn={newerSourceOn}

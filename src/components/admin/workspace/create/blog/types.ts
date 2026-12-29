@@ -8,6 +8,7 @@ import type { AddressSaved } from "@/lib/content/blog/address";
 import type { LiveAction, LiveCheck } from "@/lib/content/blog/live";
 import type { FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 import type { SeenAnswers } from "./useSeenAnswers";
+import type { FigureEvidence } from "@/lib/content/blog/outlineEvidence";
 import type { OutlineEdit } from "@/lib/content/blog/outlineView";
 
 /** What a Make again asks for: this article's own style ("brand" = the brand's), a format and its words. */
@@ -114,6 +115,8 @@ export interface BlogHubControls {
 export interface OutlineControls {
   /** The plan's proof, which a section can stand on. */
   proofAssets: readonly string[];
+  /** The brand's own approved figures, which a section can stand on too (BRAND_FIGURES_ENABLED). */
+  figures?: readonly FigureEvidence[];
   /** The autopilot or a refresh review is working on the article: the outline is only shown. */
   held?: boolean;
   /** Make it from the brief as it is on screen, over the one there. */

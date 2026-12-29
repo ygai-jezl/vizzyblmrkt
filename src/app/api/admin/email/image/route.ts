@@ -8,6 +8,7 @@ import { forTenant } from "@/lib/tenant";
 import { generateHeroImage } from "@/lib/agents";
 import { aiUsage } from "@/lib/plans/meter";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
+import { ideaAudience } from "@/lib/ideas/audience";
 import { getTenantById } from "@/lib/tenant";
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
 import { keepStylePick } from "@/lib/content/imageStyle/picks";
@@ -80,6 +81,7 @@ export async function POST(req: Request) {
     brief: parsed.data.brief,
     tenantId: ctx.tenantId,
     baseUrl,
+    audience: await ideaAudience(ctx, campaign),
     brandVoice: await activeBrandVoiceText(ctx.tenantId),
     direction: choice.model.direction,
     learnedImageStyle: learned.block.look,

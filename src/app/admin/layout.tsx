@@ -41,6 +41,7 @@ import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnable
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
+import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
 import { isAiAnswersPlanningEnabled, isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isOrganisationJoinEnabled } from "@/lib/plans/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
@@ -63,6 +64,7 @@ import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { workspaceKind } from "@/lib/types/workspace";
 import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesHostingEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
@@ -304,10 +306,12 @@ export default async function AdminLayout({
               workQuickEdit={isWorkQuickEditEnabled()}
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
+              mailchimpConnect={isMailchimpConnectEnabled()}
               workSignals={isWorkSignalsEnabled()}
               workShipPath={isWorkShipPathEnabled()}
               workRules={isWorkRulesEnabled()}
               workSessionLearning={isWorkSessionLearningEnabled()}
+              brandFigures={isBrandFiguresEnabled()}
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}

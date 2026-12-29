@@ -114,6 +114,11 @@ import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEE
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
+import { KIND_SAID, NOTHING_FITS_SAID } from "@/lib/content/blog/refreshWords";
+import { figureLine, ownDataNote } from "@/lib/brandFigures/words";
+import { ARRIVED_FROM } from "@/lib/connect/arrivals";
+import { FIGURE_FLOOR, TOTAL_LIMITS } from "@/lib/metrics/productTotals";
+import { BRAND_FIGURE_LIMITS } from "@/lib/types/brandFigure";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
 import { CHAT_CHOICE_COPY, DRAFT_DAYS } from "@/lib/work/draft";
@@ -350,6 +355,8 @@ vi.hoisted(() => {
   process.env.BASE44_CONNECT_ENABLED = "true";
   // Grow your Lovable app (Work task 85): its page, its links from those two, and Built with in a product's Settings.
   process.env.LOVABLE_CONNECT_ENABLED = "true";
+  // Connect your n8n product (Work task 85): its page and its link from Connect your product.
+  process.env.N8N_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
@@ -358,6 +365,8 @@ vi.hoisted(() => {
   process.env.CONSENT_WORDING_ENABLED = "true";
   // What's new from pull requests (Work task 39): its page, and its lines on Connect your product and Write and schedule.
   process.env.NEWSLETTER_WHATS_NEW_ENABLED = "true";
+  // Your figures (Work task 72): its sections on Connect your product and Write and schedule, and the messages it quotes.
+  process.env.BRAND_FIGURES_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -808,9 +817,28 @@ describe("ideas on Launch and waitlist", () => {
 
   it("say nothing about ideas while they are off", () => {
     vi.stubEnv("NEXT_PUBLIC_NAV_V2_ENABLED", "true");
-    expect(ids(false)).toEqual(["create", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
+    expect(ids(false)).toEqual(["create", "who-its-for", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
     const text = md(false);
     for (const word of ["Hypothesis", "Idea card", "Just a list", "Hand off", "Compare"]) expect(text).not.toContain(word);
+  });
+
+  it("say whose words are used for who an idea is for, and promise the brand map's only while it shows", () => {
+    const section = (text: string) => text.slice(text.indexOf("## Say who it's for"), text.indexOf("## Turn on the welcome email"));
+    const off = section(md(true));
+    expect(off).toContain("Until then, we leave it out.");
+    expect(off).not.toMatch(/brand map|brand-kit|own words|needs nothing here/);
+    vi.stubEnv("NEXT_PUBLIC_BRAND_MAP_ENABLED", "true");
+    const on = section(md(true));
+    expect(on).toContain("/admin/brand-kit/map");
+    expect(on).toContain("If it says neither, we leave it out.");
+    for (const label of ["Use the brand's own words", "Use your brand voice"]) expect(on).toContain(`**${label}**`);
+    for (const text of [off, on]) {
+      for (const label of ["Settings", "Strategy & Context", "Who it's for", "Tone", "Save changes"]) expect(text).toContain(`**${label}**`);
+      for (const line of text.split("\n")) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+    }
   });
 
   it("show In more than one launch on the People list's page only while ideas are on", () => {
@@ -1643,6 +1671,40 @@ describe("Search", () => {
     vi.stubEnv("CREATE_BLOG_OUTLINE_ENABLED", "");
     expect(md()).not.toContain(`## ${OUTLINE_TITLE}`);
     vi.unstubAllEnvs();
+  });
+
+  it("explains approving a product's figures and how an article states them, in the server's own limits, only with Your figures on", () => {
+    const md = (slug: string, props: HelpBodyProps = {}) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
+    const section = (text: string, heading: string) => {
+      const at = text.indexOf(`## ${heading}`);
+      return at < 0 ? "" : text.slice(at, text.indexOf("\n## ", at + 1));
+    };
+    const tab = section(md("connect-your-product"), "What we can say");
+    for (const words of ["Approve", "In an article", "Approve for articles", "Too few", "Not yet", "Too old for new articles", "Withdraw", "Withdraw it"]) expect(tab).toContain(`**${words}**`);
+    // The limits the server keeps.
+    expect(tab).toContain(`at least ${FIGURE_FLOOR} different people behind it, and no count in it is under ${FIGURE_FLOOR}`);
+    expect(tab).toContain(`A share has ${FIGURE_FLOOR} or more on each side`);
+    expect(tab.replace(/\s+/g, " ")).toContain(`begin once it has come from ${ARRIVED_FROM} different people`);
+    expect(tab).toContain(`reads up to ${TOTAL_LIMITS.EVENT_ROWS.toLocaleString("en-GB")} of one event for a month`);
+    expect(tab).toContain(`${TOTAL_LIMITS.LATE_DAYS} days after it ends, and what people do in their first week ${TOTAL_LIMITS.LATE_DAYS + TOTAL_LIMITS.FIRST_DAYS} days after`);
+    expect(tab).toContain(`the ${TOTAL_LIMITS.EVENTS} events that happen most`);
+    expect(tab).toContain(`still counts for ${TOTAL_LIMITS.SETTLE_DAYS} days`);
+    expect(tab).toContain(`After ${BRAND_FIGURE_LIMITS.MONTHS_USABLE} months`);
+    expect(tab).toContain(`up to ${BRAND_FIGURE_LIMITS.MAX_APPROVED} approved figures`);
+    // The figure and the note as the code writes them.
+    const clinics = { kind: "who", event: "booking.made", step: null, label: "Booking made", thing: "clinics", value: 140, unit: "count", part: null, base: null, people: 140, clockDays: null, period: { from: "2026-11-01", to: "2026-11-30" }, productName: "Acme app" } as const;
+    const line = figureLine(clinics, "clinics took a booking");
+    expect(tab.replace(/\s+/g, " ")).toContain(`"${line}"`);
+    const written = section(md("write-and-schedule"), "Your own figures in an article");
+    expect(written.replace(/\s+/g, " ")).toContain(`"${line} (${ownDataNote(clinics, { brand: "Acme", sayPeriod: false })})."`);
+    expect(written).toContain("(https://app.example.com/help/connect-your-product.md)");
+    for (const kind of ["own_newer", "own_withdrawn"] as const) expect(written).toContain(`**${KIND_SAID[kind]}**`);
+    expect(written).toContain("then press **Done**");
+    expect(md("write-and-schedule")).toContain(NOTHING_FITS_SAID);
+    // The drawer is told by the shell; off, neither page says a word of it.
+    expect(drawerBodyProps({ brandFigures: true } as never).brandFigures).toBe(true);
+    expect(drawerBodyProps(null as never).brandFigures).toBe(false);
+    for (const slug of ["connect-your-product", "write-and-schedule"]) expect(md(slug, { brandFigures: false })).not.toMatch(/What we can say|approved figures|Your own figures/);
   });
 
   it("explains newer sources on Write and schedule's #freshness and #refresh, only with PUBLISHER_REFRESH_ENABLED on", () => {

@@ -88,6 +88,7 @@ export const RULE_DECISIONS = {
   retro_measure: { label: "Weekly retro measure", file: "src/lib/loops/retro/measure.ts" },
   consent_check: { label: "Who may be emailed", file: "src/lib/ontology/consent.ts" },
   confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
+  idea_audience: { label: "Who an idea is for until a person picks", file: "src/lib/ideas/audience.ts" },
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   built_page_checks: { label: "What stops a page from your editor going live", file: "src/lib/sites/built/checks.ts" },
@@ -97,6 +98,7 @@ export const RULE_DECISIONS = {
   whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/picks.ts" },
   newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
   newsletter_clippings: { label: "Clippings a newsletter's opening is written from", file: "src/lib/newsletter/clippings.ts" },
+  figures_offered: { label: "Product figures offered for articles", file: "src/lib/brandFigures/offers.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -580,6 +582,7 @@ export const LOOPS = {
   ),
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
+  idea_audience: none("Until a person picks who an idea is for, what we write uses the people on your brand map or its sentence about your brand, word for word, and nothing when neither is there, so there is no choice in it to learn."),
   page_first_draft: none(
     "The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.",
   ),
@@ -605,6 +608,7 @@ export const LOOPS = {
   newsletter_clippings: none(
     "The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.",
   ),
+  figures_offered: none("The figures are offered by how often each thing happened, most frequent first, and an admin approves each one before an article may state it, so there is no choice in it to learn."),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),

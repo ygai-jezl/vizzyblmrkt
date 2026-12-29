@@ -36,6 +36,21 @@ export const SITES_READ_WORDS = {
   noOrigins: "No site is verified for this brand yet. A person adds one on the idea's Page & widget tab, and the waitlist takes sign ups only there.",
 } as const;
 
+/** Where an idea's audience came from, so an agent never takes the brand's words for a pick, or a gap for a fact. */
+export const SITES_AUDIENCE_FROM = {
+  idea: "A person picked it for this idea.",
+  brand_map: "Who the brand is for, from its brand map. This idea may be for only some of them.",
+  brand_line: "What the brand map says the brand is. This idea may be for only some of its people.",
+  nobody: "Nobody has picked, and no brand map says. The hypothesis may. If it doesn't, ask your person, and don't guess.",
+  unread: "YouGrow couldn't read the brand map just now, so this isn't known. Call get_idea again in a minute, or ask your person.",
+} as const;
+
+/** Where an idea's tone came from. */
+export const SITES_TONE_FROM = {
+  idea: "A person picked it for this idea. It comes before the brand's voice where they differ.",
+  brand: "Nobody picked one for this idea. Write in the brand's voice, from get_brand.",
+} as const;
+
 /** What the write tools say. */
 export const SITES_WRITE_WORDS = {
   componentsOff: "The waitlist parts aren't switched on in this copy of YouGrow, so there's no kit to give yet.",

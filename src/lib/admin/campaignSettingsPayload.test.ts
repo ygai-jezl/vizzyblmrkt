@@ -43,6 +43,15 @@ describe("buildSettingsPayload", () => {
     expect(payload.offboardingEmail.body).toBe("");
   });
 
+  it("sends who it's for and the tone only when a person picked them, with the mark", () => {
+    const { strategy } = defaultCampaignSettings();
+    const none = buildSettingsPayload(form(), [], "").strategy;
+    for (const field of ["targetAudience", "brandTone", "chosen"]) expect(none).not.toHaveProperty(field);
+    const picked = buildSettingsPayload(form({ strategy: { ...strategy, targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", chosen: ["audience"] } }), [], "").strategy;
+    expect(picked).toMatchObject({ targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", chosen: ["audience"] });
+    expect(picked).not.toHaveProperty("brandTone");
+  });
+
   it("normalises questions and probe topics (trims, drops blanks)", () => {
     const questions: UiQuestion[] = [
       { id: "1", question_value: "  Why?  ", optional: true, isChoice: false, optionsText: "" },

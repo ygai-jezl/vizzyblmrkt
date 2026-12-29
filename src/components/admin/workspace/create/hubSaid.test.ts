@@ -11,9 +11,20 @@ describe("what the canvas says after Generate hub", () => {
     expect(hubSaid(undefined, true)).toContain("wasn't written");
   });
 
+  it("speaks of the issue on an issue, never of a hub or spokes", () => {
+    const said = [
+      hubSaid(undefined, false, true),
+      hubSaid({ body: "", status: "empty", warnings: ["opening_no_clippings"] }, false, true),
+      hubSaid({ body: "# Hi", status: "generated", warnings: [] }, true, true),
+    ];
+    expect(said[0]).toContain("The issue wasn't written");
+    expect(said[1]).toContain("Click the issue to see why");
+    for (const s of said) expect(s).not.toMatch(/hub|spoke/i);
+  });
+
   it("in house style", () => {
-    for (const body of ["", "x"]) for (const status of ["empty", "error"] as const) for (const rest of [true, false]) {
-      const said = hubSaid({ body, status, warnings: ["opening_no_clippings"] }, rest);
+    for (const body of ["", "x"]) for (const status of ["empty", "error"] as const) for (const rest of [true, false]) for (const issue of [true, false]) {
+      const said = hubSaid({ body, status, warnings: ["opening_no_clippings"] }, rest, issue);
       expect([...dashesIn(said), ...aiTellsIn(said)], said).toEqual([]);
     }
   });

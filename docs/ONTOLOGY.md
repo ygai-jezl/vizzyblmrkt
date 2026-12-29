@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-138 types: 120 built and 18 planned.
+139 types: 121 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -14,7 +14,7 @@ Spine step 1. A hypothesis, its site and its waitlist.
 
 ### Idea (`idea`)
 
-A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
+A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
 
 - Status: built
 - Home: the brand's region
@@ -622,7 +622,7 @@ A product connected to the brand: its keys, endpoints, catalog and what has arri
 - Stores:
   - `product_connections`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `connection_keys`, control plane Firestore, in `src/lib/tenant/connectionKeys.ts`. The lookup from key id to brand, no secret.
-  - `connection_diagnostics`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Event names, trait keys and recent rejections.
+  - `connection_diagnostics`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Event names, trait keys, recent rejections, how many of each month's accounts are deleted, and since when each step and event has been arriving.
 - Links: `product_user` through connectionId (many); `catalog` through the connection's catalog; `repo_map` through connectionId (many); `whats_new_draft` through connectionId, its What's new drafts (whatsNew holds the product's setting) (many); `idea` through campaigns.idea.productConnectionId, the ideas handed off to it (many)
 - Erase:
   - `deleteConnectionKey` in `src/lib/tenant/connectionKeys.ts`, on removing the record (when the connection's key is replaced or removed)
@@ -1199,7 +1199,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). Public pages and names, never a person.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). Public pages and names, never a person.
 
 - Status: built
 - Home: the brand's region
@@ -1477,6 +1477,22 @@ The brand's plan for the quarter, one record per brand, approved by a person: it
 - Search: none. One record per brand, read whole by Next up, the autopilot and Vizzy.
 - Numbers: `slotCount`, `liveSlots`, `openSlots`, `questionsInPlan`, `questionsInSlot`, `roadmapSharePercent`, `articlesPerWeek`, `refreshSharePercent`, `targetPercent`, `questionsPercent`, `roadmapPercent`, `fitScore`, `demandScore`, `gapScore`, `depthScore`, `balanceScore`, `slotScore`, through `get_content_strategy`
 - Made by: `content_strategy`, `slot_merge`, `roadmap_order` (see Learning)
+
+### Your figure (`brand_figure`)
+
+A total YouGrow counted from what the brand's own product sends, such as how many clinics took a booking in a month, that an admin approved for the brand's articles. Every figure has at least 10 different people behind it and names none of them.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `brand_figures`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per figure and period, at most 20 approved at once; `approvedBy` and `withdrawnBy` are user ids, never an address, and no person of the product is in it.
+- Links: `product` through connectionId; `content_plan` through the articles that state it (many); `member` through approvedBy and withdrawnBy
+- Erase: gap. A withdrawn figure is kept, so an article that states it can be flagged, and no path removes a team member's user id in `approvedBy` or `withdrawnBy` when they leave the team; it stays an id and shows as Former team member.
+- Export: gap. Team member ids in `approvedBy` and `withdrawnBy` stay as ids, with no export by team member.
+- Search: none. A short list read whole on the product's page, not searched.
+- Numbers: `figurePeople`, `figureTimes`, `figureFirstWeek`, through `get_brand_figures`
+- Made by: `figures_offered` (see Learning)
 
 ### What we've seen note (`brand_note`)
 
@@ -2644,6 +2660,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: team member ids in `by` stay as ids, with no export by team member
 - Author (`brand_author`):
   - Erase: no path removes an author when the person leaves the team
+- Your figure (`brand_figure`):
+  - Erase: a withdrawn figure is kept, so an article that states it can be flagged, and no path removes a team member's user id in `approvedBy` or `withdrawnBy` when they leave the team; it stays an id and shows as Former team member
+  - Export: team member ids in `approvedBy` and `withdrawnBy` stay as ids, with no export by team member
 - What we've seen note (`brand_note`):
   - Erase: a person's erase does not find notes that name them: notes are free text
   - Export: a person's export does not include notes that name them
@@ -2816,11 +2835,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-161 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 74 none.
+163 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 76 none.
 
-210 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 100 none.
+212 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 102 none.
 
-Not learning: 154 of 210 call sites, under gap and none lines.
+Not learning: 156 of 212 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3208,6 +3227,8 @@ No line says this yet.
   - `src/lib/ontology/consent.ts`
 - `confirm_by_region` (rule, Confirming on for new ideas). Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens.
   - `src/lib/consent/confirmByRegion.ts`
+- `idea_audience` (rule, Who an idea is for until a person picks). Until a person picks who an idea is for, what we write uses the people on your brand map or its sentence about your brand, word for word, and nothing when neither is there, so there is no choice in it to learn.
+  - `src/lib/ideas/audience.ts`
 - `page_first_draft` (rule, An idea page's first draft). The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
   - `src/lib/sites/blocks/firstDraft.ts`
 - `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.
@@ -3224,6 +3245,8 @@ No line says this yet.
   - `src/lib/newsletter/pick.ts`
 - `newsletter_clippings` (rule, Clippings a newsletter's opening is written from). The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.
   - `src/lib/newsletter/clippings.ts`
+- `figures_offered` (rule, Product figures offered for articles). The figures are offered by how often each thing happened, most frequent first, and an admin approves each one before an article may state it, so there is no choice in it to learn.
+  - `src/lib/brandFigures/offers.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

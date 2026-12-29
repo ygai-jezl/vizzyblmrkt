@@ -143,13 +143,23 @@ export function NewsletterSettings({ workspaceId, canEdit }: { workspaceId: stri
                   </span>
                   {l.count !== null ? <span className="tabular-nums text-neutral-600 dark:text-neutral-400">{l.count}</span> : null}
                 </label>
+                {l.feed && l.feed.state !== "ok" && form.lists.includes(l.id) ? (
+                  <p className="pb-2 pl-9 pr-3 text-xs text-amber-700 dark:text-amber-400">
+                    {SETTINGS_WORDS.notFilling[l.feed.state]}{" "}
+                    <Link href={l.feed.href} className="underline">
+                      {SETTINGS_WORDS.openJourney}
+                    </Link>
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>
         )}
         {!view.counts.ok ? (
           <p className="text-xs text-neutral-500">
-            {view.counts.why === "no_mailchimp" ? (
+            {view.counts.why === "no_mailchimp" && !view.mailchimpConnect ? (
+              SETTINGS_WORDS.countsMailchimpMissing
+            ) : view.counts.why === "no_mailchimp" ? (
               <>
                 {SETTINGS_WORDS.countsNoMailchimp}{" "}
                 <Link href={connections.href} className="underline">

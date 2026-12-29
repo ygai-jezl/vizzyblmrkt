@@ -4,18 +4,28 @@ import { answeredQuestions } from "./citable";
 
 /**
  * What an article's outline (CREATE_BLOG_OUTLINE_ENABLED) may point at: the brief's own sources, the
- * plan's proof and What we've seen notes, each known by what it is rather than where it sat in a
- * list. Read by the maker, which numbers them for the model, by the writer's block and by the box on
+ * plan's proof, the brand's own approved figures (BRAND_FIGURES_ENABLED) and What we've seen notes,
+ * each known by what it is rather than where it sat in a list. Read by the maker, which numbers them for the model, by the writer's block and by the box on
  * the brief, so all three agree on what still backs a section. Pure and client-safe.
  */
 
 export interface EvidenceItem extends OutlineEvidence {
-  /** What it is called: the citation's name for a source; "" for proof and notes. */
+  /** What it is called: the citation's name for a source, the writer's reference for a figure ("F1"); "" for proof and notes. */
   name: string;
   text: string;
 }
 
+/** An approved figure as an outline sees it: known by what it counts, whatever its month, and told with no number. */
+export interface FigureEvidence {
+  key: string;
+  text: string;
+  /** The writer's reference ("F1"). */
+  ref?: string;
+}
+
 export interface EvidenceOptions extends PressOption {
+  /** The brand's own figures a new article may state (figuresForWriting). None: as before. */
+  figures?: readonly FigureEvidence[];
   /** False leaves the notes out: only the editorial writer is given them. */
   notes?: boolean;
 }
@@ -31,6 +41,7 @@ export function evidenceItems(brief: BlogBrief, proofAssets: readonly string[], 
   return [
     ...usableSources(brief, opts).map((s) => ({ kind: "source" as const, ref: s.url, name: `${citationName(s)}${s.year ? `, ${s.year}` : ""}`, text: oneLine(s.fact) })),
     ...proofAssets.filter((a) => a.trim()).map((a) => ({ kind: "proof" as const, ref: textMark(a), name: "", text: oneLine(a) })),
+    ...(opts.figures ?? []).map((f) => ({ kind: "figure" as const, ref: f.key, name: f.ref ?? "", text: oneLine(f.text) })),
     ...(seen
       ? [
           ...seen.notes.map((n) => ({ kind: "note" as const, ref: n.id, name: "", text: oneLine(n.text) })),
@@ -106,6 +117,7 @@ export function outlineBlock(outline: BlogOutline | null | undefined, items: rea
     const item = byKey.get(evidenceKey(e))!;
     if (e.kind === "source") return `the source ${clean(item.name)} (${item.ref})`;
     const text = clean(item.text);
+    if (e.kind === "figure") return `the brand's own figure {{${item.name}}}: ${text}`;
     return `${e.kind === "proof" ? "the brand's own proof" : "what the brand has seen"}: "${text.length > SHOWN_CHARS ? `${text.slice(0, SHOWN_CHARS).trimEnd()}…` : text}"`;
   };
   const lines = [

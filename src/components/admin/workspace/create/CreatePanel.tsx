@@ -49,6 +49,7 @@ export function CreatePanel({
   prefillNumbers = null,
   suggestAngle = false,
   newsletter = null,
+  figuresHref = null,
 }: {
   workspaceId: string;
   initialPlans: ContentPlan[];
@@ -78,6 +79,8 @@ export function CreatePanel({
   suggestAngle?: boolean;
   /** Where the brand's one newsletter is (NEWSLETTER_ONE_PER_BRAND_ENABLED); null with the switch off. */
   newsletter?: CreateNewsletterView | null;
+  /** Where the brand's product figures are approved (BRAND_FIGURES_ENABLED); null with none to point to. */
+  figuresHref?: string | null;
 }) {
   const router = useRouter();
   const [plans] = useState<ContentPlan[]>(initialPlans);
@@ -143,6 +146,7 @@ export function CreatePanel({
           prefillSituation={prefillSituation}
           suggestAngle={suggestAngle}
           newsletter={newsletter}
+          figuresHref={figuresHref}
           onCreated={onCreated}
           onCancel={() => setShowWizard(false)}
         />

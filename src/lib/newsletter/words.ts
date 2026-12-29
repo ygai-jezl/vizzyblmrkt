@@ -55,7 +55,17 @@ export const SETTINGS_WORDS = {
   siteSignups: "Includes sign-ups from your site",
   archived: "Archived",
   noLists: "No sign-up lists yet. A launch's weekly step makes one.",
+  /** Under a ticked list its launch's welcome emails don't fill. */
+  notFilling: {
+    not_running: "New people don't reach this list: its welcome emails aren't running.",
+    no_step: "New people don't reach this list: its welcome emails end without adding them to the newsletter.",
+    neither: "New people don't reach this list: its welcome emails aren't running, and they end without adding anyone to the newsletter.",
+    unreadable: "YouGrow couldn't check if new people reach this list. Try again in a minute.",
+  },
+  openJourney: "Open its welcome emails",
   countsNoMailchimp: "Connect Mailchimp to see how many people are on each list.",
+  /** Where a brand can't connect its own account (MAILCHIMP_CONNECT_ENABLED off). */
+  countsMailchimpMissing: "Mailchimp isn't set up on this YouGrow, so there are no counts and newsletters can't send. Whoever runs it needs to add it.",
   countsUnreadable: "Mailchimp didn't answer, so the counts are missing. Reload the page to try again.",
   sectionsTitle: "Sections",
   sectionsLine: "In this order in every issue. Use the arrows to change the order.",
@@ -146,7 +156,7 @@ export const THIS_WEEK_WORDS = {
       const none = firstIssue ? "No clippings with words in them yet" : "No clippings with words in them since your last issue";
       return hasBrief ? `${none}, so the opening is written from the issue's brief.` : `${none}, so the opening is yours to write. Save some first and it's written from them.`;
     }
-    const what = `${count} ${count === 1 ? "clipping" : "clippings"}`;
+    const what = count === 1 ? "clipping" : `${count} clippings`;
     const from = firstIssue ? `your newest ${what}` : `the ${what} saved since your last issue`;
     return `The opening is written from ${from}${hasBrief ? " and the issue's brief" : ""}.`;
   },
@@ -185,6 +195,8 @@ export const ISSUES_WORDS = {
   newDraft: "+ New draft",
   none: "No issues yet. Start this week's on This week.",
   issue: "Newsletter issue",
+  /** On the canvas, where any other draft says Generate hub. */
+  generate: "Generate the issue",
   written: "written",
   notWritten: "not written yet",
   back: "← All issues",

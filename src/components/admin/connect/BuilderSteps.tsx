@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { Check, Copy, Eye, EyeOff } from "lucide-react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { ArrowRight, Check, Copy, Eye, EyeOff } from "lucide-react";
 import type { Builder } from "@/lib/connect/builders";
 import { connectStatus } from "@/lib/connect/builders/status";
 import { BetaTag, ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
@@ -119,11 +119,14 @@ export function BuilderSteps({
         ) : (
           <>
             <Row n={1} done={open} title={W.prompt.title} body={W.prompt.body}>
+              {W.prompt.picture ? <StepPicture {...W.prompt.picture} /> : null}
+              {W.prompt.note ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{W.prompt.note}</p> : null}
               <CopyAgentPrompt connectionId={connectionId} which={builder.id} onCopied={() => setOpen(true)} />
             </Row>
             <Row n={2} title={W.secret.title} body={open ? W.secret.body : null}>
               <BuilderSecretStep
                 builder={builder}
+                keyId={keyId}
                 open={open}
                 secret={secret}
                 shown={shown}
@@ -221,6 +224,28 @@ function Row({ n, done = false, title, body, children }: { n: number; done?: boo
   );
 }
 
+/** What goes after what, as boxes joined in a row: the person's own step first, then the ones they paste. */
+function StepPicture({ label, boxes }: { label: string; boxes: readonly string[] }) {
+  return (
+    <div role="img" aria-label={label} className="flex flex-wrap items-center gap-2 text-xs font-medium">
+      {boxes.map((box, i) => (
+        <Fragment key={box}>
+          {i ? <ArrowRight size={14} className="shrink-0 text-neutral-400" /> : null}
+          <span
+            className={
+              i
+                ? "rounded-md border border-violet-300 bg-violet-50 px-2.5 py-1.5 text-violet-900 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-200"
+                : "rounded-md border border-dashed border-neutral-300 px-2.5 py-1.5 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400"
+            }
+          >
+            {box}
+          </span>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 function DoneRow({ children }: { children: ReactNode }) {
   return (
     <li className="flex items-center gap-3 text-sm text-neutral-600 dark:text-neutral-400">
@@ -246,11 +271,13 @@ function Bubble({ done, children }: { done: boolean; children: ReactNode }) {
 export const MASKED_SECRET = "•".repeat(30);
 
 /**
- * Step 2: the secret as the builder's own form asks for it, a Name and a Value. Closed until the
- * prompt is copied (with a way to open it by hand), masked until Show, Copy always copies it whole.
+ * Step 2: the secret as the builder's own form asks for it, a Name and a Value, or where it is a login a
+ * User and a Password, with the key id as the User. Closed until the prompt is copied (with a way to open
+ * it by hand), masked until Show, Copy always copies it whole.
  */
 export function BuilderSecretStep({
   builder,
+  keyId,
   open,
   secret,
   shown,
@@ -261,6 +288,7 @@ export function BuilderSecretStep({
   onMakeNew,
 }: {
   builder: Builder;
+  keyId: string;
   open: boolean;
   secret: string;
   shown: boolean;
@@ -284,7 +312,7 @@ export function BuilderSecretStep({
   return (
     <div className="space-y-2">
       <div className="space-y-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
-        <SecretLine label={W.name} value={builder.secretName} copyLabel={W.copyName} copiedLabel={W.copied} />
+        <SecretLine label={W.name} value={builder.secretName ?? keyId} copyLabel={W.copyName} copiedLabel={W.copied} wide={!builder.secretName} />
         <SecretLine
           label={W.value}
           value={secret}
@@ -292,6 +320,7 @@ export function BuilderSecretStep({
           copyLabel={W.copySecret}
           copiedLabel={W.copied}
           primary
+          wide={!builder.secretName}
           extra={
             <Button aria-pressed={shown} aria-label={shown ? W.hide : W.show} onClick={onToggle}>
               {shown ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
@@ -317,6 +346,7 @@ export function SecretLine({
   copyLabel,
   copiedLabel,
   primary = false,
+  wide = false,
   extra = null,
 }: {
   label: string;
@@ -325,6 +355,8 @@ export function SecretLine({
   copyLabel: string;
   copiedLabel: string;
   primary?: boolean;
+  /** Room for a longer label, such as Password. */
+  wide?: boolean;
   extra?: ReactNode;
 }) {
   const [copied, setCopied] = useState(false);
@@ -339,7 +371,7 @@ export function SecretLine({
   };
   return (
     <div className="flex items-center gap-2">
-      <span className="w-12 shrink-0 text-xs text-neutral-600 dark:text-neutral-400">{label}</span>
+      <span className={`${wide ? "w-16" : "w-12"} shrink-0 text-xs text-neutral-600 dark:text-neutral-400`}>{label}</span>
       <code
         aria-label={label}
         className="min-w-0 flex-1 select-all overflow-x-auto whitespace-nowrap rounded-md border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 font-mono text-xs dark:border-neutral-800 dark:bg-neutral-900"

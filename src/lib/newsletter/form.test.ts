@@ -101,6 +101,7 @@ describe("the newsletter's words", () => {
     const texts: string[] = [
       ...plain(CARD_WORDS),
       ...plain(SETTINGS_WORDS),
+      ...Object.values(SETTINGS_WORDS.notFilling),
       ...Object.values(SECTION_WORDS).flatMap((w) => [w.label, w.line]),
       CARD_WORDS.reach(2, 3),
       CARD_WORDS.pickLine("Acme weekly"),

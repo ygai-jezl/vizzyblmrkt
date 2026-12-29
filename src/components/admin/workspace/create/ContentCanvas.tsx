@@ -29,7 +29,7 @@ import { isBlogCitableUiEnabled } from "@/lib/content/blog/flags";
 import { CITE_TAG, isCiteSourcesUiEnabled } from "@/lib/knowledge/cite";
 import { isBlogHeroUiEnabled } from "@/lib/content/imageStyle/flags";
 import { EMPTY_BLOG_BRIEF } from "@/lib/content/blog/brief";
-import { isFreshOutline } from "@/lib/content/blog/outlineEvidence";
+import { isFreshOutline, type FigureEvidence } from "@/lib/content/blog/outlineEvidence";
 import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
 import {
   HubNode,
@@ -50,6 +50,8 @@ import { isEditModeEnabled } from "@/lib/content/editor/flags";
 import { CitableChecklist } from "./blog/CitableChecklist";
 import { splitBlogTitle } from "./preview/contentPreviewHelpers";
 import { hubSaid } from "./hubSaid";
+import { isIssuePlan } from "@/lib/newsletter/issuesTab";
+import { ISSUES_WORDS } from "@/lib/newsletter/words";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
@@ -153,6 +155,7 @@ export function ContentCanvas({
   barOn = false,
   outlineOn = false,
   outlineHeld = false,
+  ownFigures,
   theirPointsOn = false,
   pressOn = false,
   newerSourceOn = false,
@@ -204,6 +207,8 @@ export function ContentCanvas({
   outlineOn?: boolean;
   /** The autopilot or a refresh review was working on the article when the page opened: its outline is only shown. */
   outlineHeld?: boolean;
+  /** The brand's own approved figures a section can stand on (BRAND_FIGURES_ENABLED, with outlineOn). */
+  ownFigures?: readonly FigureEvidence[];
   /** Keep up with them (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows a competitor's new points. */
   theirPointsOn?: boolean;
   /** What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles). */
@@ -1165,6 +1170,7 @@ export function ContentCanvas({
   const hubApproved = hubCn?.status === "approved";
   // An issue of the brand's newsletter is only its hub: there is nothing after it to generate.
   const hasRest = nodes.some((n) => cnOf(n).type !== "hub");
+  const isIssue = isIssuePlan(planId);
 
   async function genHub() {
     if (!hubCn) return;
@@ -1174,13 +1180,13 @@ export function ContentCanvas({
     const ok = await save();
     if (!ok) {
       setBusy(false);
-      setMsg("Save failed — hub not generated.");
+      setMsg(`Saving failed, so the ${isIssue ? "issue" : "hub"} wasn't generated.`);
       return;
     }
     if (citableBlog && hubCn.channel === "blog") await writeBlogHub(hubCn.id);
     else await generateOne(hubCn.id);
     setBusy(false);
-    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest));
+    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest, isIssue));
   }
 
   async function genRest() {
@@ -1311,6 +1317,7 @@ export function ContentCanvas({
             ? {
                 outline: {
                   proofAssets: initial.knowledge.proofAssets,
+                  ...(ownFigures?.length ? { figures: ownFigures } : {}),
                   ...(outlineHeld ? { held: true } : {}),
                   onMake: () => void onMakeOutline(),
                   onSave: onSaveOutline,
@@ -1383,7 +1390,7 @@ export function ContentCanvas({
             disabled={busy}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-60 dark:bg-white dark:text-neutral-900"
           >
-            {busy ? "Generating…" : "✨ Generate hub"}
+            {busy ? "Generating…" : isIssue ? `✨ ${ISSUES_WORDS.generate}` : "✨ Generate hub"}
           </button>
         ) : !hasRest ? null : (
           <button

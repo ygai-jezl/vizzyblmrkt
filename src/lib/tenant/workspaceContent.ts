@@ -544,6 +544,7 @@ export async function updateContentPlan(
                   theirPoints: n.blog?.theirPoints,
                   pressPoints: n.blog?.pressPoints,
                   fromOutline: n.blog?.fromOutline,
+                  ownFigures: n.blog?.ownFigures,
                   status: n.status,
                   body: n.body,
                   made: n.made,
@@ -567,6 +568,7 @@ export async function updateContentPlan(
             theirPoints: BlogTheirPoints | undefined;
             pressPoints: BlogTheirPoints | undefined;
             fromOutline: BlogArticleMeta["fromOutline"];
+            ownFigures: BlogArticleMeta["ownFigures"];
             status: ContentNode["status"];
             body: string;
             made: ContentNode["made"];
@@ -580,10 +582,10 @@ export async function updateContentPlan(
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
         if (!keep) return withoutStamps(withoutAiDraft(n));
-        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, aiDraft, status, body, made, imageMade, ...distribution } = keep;
+        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, body, made, imageMade, ...distribution } = keep;
         const merged = withoutStamps(withoutAiDraft({ ...n, ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
-        return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints, fromOutline });
+        return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints, fromOutline, ownFigures });
       }),
     };
     tx.update(ref, { ...fields, ...strategy, graph, updatedAt: new Date().toISOString() });
@@ -685,15 +687,16 @@ function withStoredBlog<N extends Pick<ContentNode, "blog">>(
 /**
  * The competitors' numbers an article's checks read (`blog.theirFigures`, CONTENT_THEIR_FIGURES_ENABLED),
  * which of their points it covers (`blog.theirPoints`, COMPETITOR_COVERAGE_ENABLED) and which of the
- * press's points it covers (`blog.pressPoints`, PUBLISHER_SOURCES_ENABLED) are the writer's, and so is
- * the outline it was written from (`blog.fromOutline`, CREATE_BLOG_OUTLINE_ENABLED): a canvas Save keeps
- * the stored ones, whatever it sends. The writer and the fact check write them with the meta they save.
+ * press's points it covers (`blog.pressPoints`, PUBLISHER_SOURCES_ENABLED) are the writer's, and so are
+ * the outline it was written from (`blog.fromOutline`, CREATE_BLOG_OUTLINE_ENABLED) and the brand's own
+ * figures it states (`blog.ownFigures`, BRAND_FIGURES_ENABLED): a canvas Save keeps the stored ones,
+ * whatever it sends. The writer and the fact check write them with the meta they save.
  */
 function withStoredTheirFigures<N extends Pick<ContentNode, "blog">>(
   node: N,
-  stored: { theirFigures: string[] | undefined; theirPoints: BlogTheirPoints | undefined; pressPoints: BlogTheirPoints | undefined; fromOutline?: BlogArticleMeta["fromOutline"] },
+  stored: { theirFigures: string[] | undefined; theirPoints: BlogTheirPoints | undefined; pressPoints: BlogTheirPoints | undefined; fromOutline?: BlogArticleMeta["fromOutline"]; ownFigures?: BlogArticleMeta["ownFigures"] },
 ): N {
-  const { theirFigures, theirPoints, pressPoints, fromOutline } = stored;
+  const { theirFigures, theirPoints, pressPoints, fromOutline, ownFigures } = stored;
   if (
     theirFigures === undefined &&
     node.blog?.theirFigures === undefined &&
@@ -702,7 +705,9 @@ function withStoredTheirFigures<N extends Pick<ContentNode, "blog">>(
     pressPoints === undefined &&
     node.blog?.pressPoints === undefined &&
     fromOutline === undefined &&
-    node.blog?.fromOutline === undefined
+    node.blog?.fromOutline === undefined &&
+    ownFigures === undefined &&
+    node.blog?.ownFigures === undefined
   )
     return node;
   const blog = { ...(node.blog ?? BlogArticleMetaSchema.parse({})) };
@@ -714,6 +719,8 @@ function withStoredTheirFigures<N extends Pick<ContentNode, "blog">>(
   else blog.pressPoints = pressPoints;
   if (fromOutline === undefined) delete blog.fromOutline;
   else blog.fromOutline = fromOutline;
+  if (ownFigures === undefined) delete blog.ownFigures;
+  else blog.ownFigures = ownFigures;
   return { ...node, blog };
 }
 

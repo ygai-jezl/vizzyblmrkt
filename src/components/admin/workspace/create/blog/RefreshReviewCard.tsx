@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ArticleReviewDoc, ReviewEvidence, ReviewProposal } from "@/lib/types/articleRefresh";
-import { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, STEP_SAID } from "@/lib/content/blog/refreshWords";
+import { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, NOTHING_FITS_SAID, putSaid, SKIPPED_SAID, STEP_SAID } from "@/lib/content/blog/refreshWords";
 
 export { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, STEP_SAID };
 
@@ -18,6 +18,8 @@ export const REAL_UPDATE_SAID = "A real update: Updated becomes today and Publis
 export const LINKS_ONLY_SAID = "Link fixes only: Updated stays, and the clock starts again. The copy now is kept as a version.";
 export const APPLIED_SAID = (n: number, real: boolean) =>
   `Applied ${n} change${n === 1 ? "" : "s"}. ${real ? "Updated is today." : "Updated stays as it is."} The article is back with you to approve.`;
+export const BY_HAND_SAID = (n: number) => `Review done · ${n} of your figures to change yourself`;
+export const BY_HAND_DONE_SAID = "Done. The clock starts again, and the next review looks at your figures again.";
 export const DISMISSED_SAID = "Dismissed. None of these comes back on this article, and the clock starts again.";
 
 const START_ERRORS: Record<string, string> = {
@@ -26,6 +28,7 @@ const START_ERRORS: Record<string, string> = {
   rate_limited: "Too many reviews at once. Try again in a few minutes.",
   not_live: "Mark the article live first: a review looks at the live page.",
   autopilot_running: "The autopilot is writing this article. Take over first.",
+  nothing_fits: NOTHING_FITS_SAID,
 };
 
 export type RefreshAction = { action: "start" | "step" | "stop" | "dismiss" } | { action: "apply"; ids: string[] };
@@ -109,6 +112,7 @@ export function RefreshReviewCard({ nodeId, controls, disabled = false, onAnswer
   }
 
   const proposals = review?.state === "ready" ? review.proposals : [];
+  const byHand = review && (review.state === "ready" || review.state === "applied") ? (review.byHand ?? []) : [];
   const evidence = new Map((review?.evidence ?? []).map((e) => [e.id, e] as const));
   const chosen = proposals.filter((p) => ticked.has(p.id));
   const toggle = (p: ReviewProposal) =>
@@ -165,8 +169,12 @@ export function RefreshReviewCard({ nodeId, controls, disabled = false, onAnswer
                   <input type="checkbox" checked={ticked.has(p.id)} onChange={() => toggle(p)} disabled={busy} className="mt-0.5" />
                   <span className="min-w-0 space-y-0.5">
                     <span className="block font-mono text-[10.5px] uppercase tracking-wide text-neutral-500">{KIND_SAID[p.kind]}</span>
-                    {p.old ? <span className="block text-neutral-500 line-through">{p.old}</span> : null}
-                    <span className="block whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">{p.new}</span>
+                    {[{ old: p.old, new: p.new, reads: p.reads }, ...(p.also ?? [])].map((s, i) => (
+                      <span key={i} className="block space-y-0.5">
+                        {s.old ? <span className="block text-neutral-500 line-through">{s.old}</span> : null}
+                        <span className="block whitespace-pre-wrap text-neutral-800 dark:text-neutral-200">{putSaid(s)}</span>
+                      </span>
+                    ))}
                     {p.evidenceIds.length ? (
                       <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
                         Evidence: {p.evidenceIds.map((id) => evidence.get(id)).filter((e): e is ReviewEvidence => Boolean(e)).map(evidenceLine).join("; ")}
@@ -180,7 +188,7 @@ export function RefreshReviewCard({ nodeId, controls, disabled = false, onAnswer
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void run({ action: "apply", ids: chosen.map((p) => p.id) }, (a) => APPLIED_SAID(a.applied ?? chosen.length, Boolean(a.real)))}
+              onClick={() => void run({ action: "apply", ids: chosen.map((p) => p.id) }, (a) => APPLIED_SAID(a.applied ?? chosen.length, Boolean(a.real)) + (a.skipped ? ` ${SKIPPED_SAID(a.skipped)}` : ""))}
               disabled={disabled || busy || !chosen.length}
               className="rounded-md bg-neutral-900 px-3 py-1 font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
             >
@@ -192,6 +200,22 @@ export function RefreshReviewCard({ nodeId, controls, disabled = false, onAnswer
           </div>
           {chosen.length ? <p className="text-neutral-500 dark:text-neutral-400">{chosen.some((p) => p.real) ? REAL_UPDATE_SAID : LINKS_ONLY_SAID}</p> : null}
         </>
+      ) : null}
+
+      {byHand.length ? (
+        <div className="space-y-2">
+          {proposals.length || review?.state !== "ready" ? null : <p className="text-neutral-600 dark:text-neutral-300">{BY_HAND_SAID(byHand.length)}</p>}
+          <ul className="list-disc space-y-0.5 pl-4 text-neutral-800 dark:text-neutral-200">
+            {byHand.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+          {proposals.length || review?.state !== "ready" ? null : (
+            <button type="button" onClick={() => void run({ action: "dismiss" }, () => BY_HAND_DONE_SAID)} disabled={busy} className="underline disabled:opacity-50">
+              Done
+            </button>
+          )}
+        </div>
       ) : null}
 
       {review?.notes.length ? (

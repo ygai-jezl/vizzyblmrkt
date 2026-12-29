@@ -6,7 +6,8 @@ import {
 } from "@/lib/i18n/locale";
 import { LIVE_MODEL } from "./modelConfig";
 import { renderPrompt } from "./prompts/registry";
-import { brandVoiceSection } from "./prompts/compose";
+import { ideaSection } from "./prompts/compose";
+import type { IdeaAudience } from "@/lib/ideas/audience";
 import { resolveProductName, type Campaign } from "@/lib/types/campaign";
 
 /**
@@ -30,25 +31,29 @@ function isCascadedLiveModel(model: string): boolean {
   return model.startsWith("gemini-live-2.5-flash") && !model.includes("native-audio");
 }
 
+/** What a session is told besides the campaign's own settings. */
+export interface LiveContext {
+  /** Who the launch is for, from `ideaAudience`. Null leaves it out. Never optional, so no caller forgets to ask. */
+  audience: IdeaAudience | null;
+  /**
+   * The resolved tenant-global authored voice (plaintext), fenced as untrusted before it enters
+   * the instruction. Absent ⇒ the assistant keeps to the tone a person picked, if they did.
+   */
+  brandVoice?: string | null;
+  /**
+   * Base code, e.g. "fr": steers the spoken language via a system-prompt directive — the only
+   * lever for the native-audio Live model, which cannot take `speech_config.language_code`.
+   * Defaults to the launch's resolved locale.
+   */
+  locale?: string;
+}
+
 /**
  * Build the spoken-conversation system instruction from the campaign's strategy
- * (brand tone / audience / goal) and its `aiConversation` config (goal + probe
+ * (tone / goal), who it's for, and its `aiConversation` config (goal + probe
  * topics), with sensible fallbacks so a sparsely-configured launch still runs.
- *
- * `locale` (base code, e.g. "fr") steers the spoken language via a system-prompt
- * directive — the only lever for the native-audio Live model, which cannot take
- * `speech_config.language_code`. Defaults to the launch's resolved locale.
- *
- * `brandVoice` is the resolved tenant-global authored voice (plaintext); it's fenced as
- * untrusted before it enters the instruction. Absent ⇒ the `[[brand_voice]]` slot renders
- * empty and the assistant embodies the campaign tone enum only, exactly as before.
  */
-export function buildLiveSystemInstruction(
-  campaign: Campaign,
-  locale?: string,
-  brandVoice?: string | null,
-): string {
-  const s = campaign.strategy;
+export function buildLiveSystemInstruction(campaign: Campaign, { audience, brandVoice, locale }: LiveContext): string {
   const c = campaign.aiConversation;
   const topics = (c?.probeTopics ?? []).map((t) => `- ${t}`).join("\n");
   const lang = locale ?? resolveCampaignLocale(campaign);
@@ -58,11 +63,7 @@ export function buildLiveSystemInstruction(
     conversation_goal:
       c?.conversationGoal?.trim() ||
       "Understand why this person joined the waitlist and what problem they want solved.",
-    brand_tone: s?.brandTone ?? "PRODUCT_LED_CASUAL",
-    target_audience: s?.targetAudience ?? "GENERAL_CONSUMERS",
-    campaign_goal: s?.campaignGoal ?? "PRE_LAUNCH_WAITLIST",
-    custom_tone: s?.customToneInstructions?.trim() ?? "",
-    brand_voice: brandVoiceSection(brandVoice),
+    idea: ideaSection({ strategy: campaign.strategy, audience, brandVoice }),
     probe_topics:
       topics ||
       "- Why they signed up\n- What they use today\n- What would make this a must-have",
@@ -79,12 +80,8 @@ export function buildLiveSystemInstruction(
  * well inside one Live connection, and the browser never reconnects with a
  * resumption handle).
  */
-export function buildLiveConnectConfig(
-  campaign: Campaign,
-  locale?: string,
-  brandVoice?: string | null,
-): LiveConnectConfig {
-  const lang = locale ?? resolveCampaignLocale(campaign);
+export function buildLiveConnectConfig(campaign: Campaign, context: LiveContext): LiveConnectConfig {
+  const lang = context.locale ?? resolveCampaignLocale(campaign);
   const liveCode = liveCodeFor(lang);
 
   // Transcription stays enabled (golden data) but with NO `languageCodes` hint: that
@@ -95,7 +92,7 @@ export function buildLiveConnectConfig(
   // model accepts).
   const config: LiveConnectConfig = {
     responseModalities: [Modality.AUDIO],
-    systemInstruction: buildLiveSystemInstruction(campaign, lang, brandVoice),
+    systemInstruction: buildLiveSystemInstruction(campaign, { ...context, locale: lang }),
     inputAudioTranscription: {},
     outputAudioTranscription: {},
   };

@@ -68,6 +68,10 @@ export const ConnectionDiagnosticsSchema = z.object({
     .default([]),
   /** API v2 writes that left the state as it was: counted here, not listed. */
   unchangedWrites: z.object({ count: z.number().int(), lastAt: z.string() }).optional(),
+  /** How many accounts first heard of in each month ("2026-11") are deleted now (BRAND_FIGURES_ENABLED): counts only, since a deleted account's own record goes after 30 days. */
+  deletedByMonth: z.record(z.string(), z.number().int()).optional(),
+  /** For each step ("s:add_clinic") and event ("e:booking_made"): how many different accounts it has come from, up to 10, and the day it got there (BRAND_FIGURES_ENABLED, connect/arrivals.ts). */
+  arrivals: z.record(z.string(), z.object({ accounts: z.number().int(), day: z.string().optional() })).optional(),
   updatedAt: z.string(),
 });
 export type ConnectionDiagnostics = z.infer<typeof ConnectionDiagnosticsSchema>;

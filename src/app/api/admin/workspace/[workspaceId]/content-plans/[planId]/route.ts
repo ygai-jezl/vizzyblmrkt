@@ -23,6 +23,7 @@ import { isBrandMapPagesEnabled } from "@/lib/brandMap/flags";
 import { articleAddressProblem } from "@/lib/content/blog/address";
 import { removePlanPageSoftly, syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { syncSeenHolds } from "@/lib/content/blog/seen";
+import { blogHubOf, keepArticleFigures } from "@/lib/brandFigures/articles";
 import { indexPlanAfterSave, removePlanAfterDelete } from "@/lib/search/writeThrough";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { closePlanDraft } from "@/lib/agentRecord/drafts";
@@ -116,6 +117,9 @@ export async function PUT(req: Request, { params }: RouteParams) {
   }
   // An autopilot draft's notes count as used once a person approves it.
   await keepApprovedSeen(ctx, { workspaceId, before: plan, after: updated });
+  // The brand's own figures list this article while its words still state them (BRAND_FIGURES_ENABLED).
+  const [hubBefore, hubAfter] = [blogHubOf(plan), updated ? blogHubOf(updated) : undefined];
+  if (hubBefore?.body !== hubAfter?.body) await keepArticleFigures(ctx, { plan: updated ?? plan, before: hubBefore, after: hubAfter });
   // Each piece approved in this save keeps its AI original beside the approved copy (CONTENT_AI_ORIGINALS_ENABLED).
   await recordApprovals(ctx, { before: plan, after: updated });
   // Each email approved in this save pairs the layout the AI made for it (AI_DRAFTS_KEPT_ENABLED).
@@ -158,6 +162,7 @@ export async function DELETE(req: Request, { params }: RouteParams) {
   await closePlanDraft(ctx, workspaceId, plan, null);
   await removePlanPageSoftly(ctx, planId);
   await syncSeenHolds(ctx, { article: { ref: `${workspaceId}/${planId}`, title: plan.name }, before: plan.blog, after: null });
+  await keepArticleFigures(ctx, { plan, before: blogHubOf(plan), after: null });
   removePlanAfterDelete(ctx, plan);
   return NextResponse.json({ ok: true });
 }

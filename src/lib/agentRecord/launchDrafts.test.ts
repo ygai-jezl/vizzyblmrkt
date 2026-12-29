@@ -22,8 +22,10 @@ vi.mock("@/lib/content/create/activeBrandVoice", () => ({ activeBrandVoiceText: 
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
+import { draftCopy } from "@/lib/agents/creative";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
+import { brandMapDocId } from "@/lib/types/brandMap";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { journeyCanvasKind } from "@/lib/canvas/kinds/journey";
 import { publishJourney } from "@/lib/lifecycle/adminApi";
@@ -83,6 +85,14 @@ describe("a launch's welcome emails Vizzy drafts, in the store the launch uses",
     const res = await activate(req, { params: Promise.resolve({ campaignId: CAMPAIGN_ID }) });
     expect(res.status).toBe(200);
     expect((await records())[0]).toMatchObject({ state: "acted", actedBy: { type: "member", id: "usr_2" }, result: { label: "Fernlight", edited: false }, proposal: null });
+  });
+
+  it("are written for the people on the brand map until a person picks who the launch is for", async () => {
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    seedLaunch(fake);
+    fake.seed("brand_maps", brandMapDocId(admin.tenantId), { tenantId: admin.tenantId, rev: 1, names: [{ id: "n_owners01", name: "Dog owners", kind: "audience" }] });
+    await journeyCanvasKind.authorDraft({ ctx: agent, input: { scope: { campaignId: CAMPAIGN_ID }, graph: graph() }, made: LOOPS_OFF, brief: "Warm welcome" });
+    expect(draftCopy).toHaveBeenLastCalledWith(expect.objectContaining({ audience: { from: "brand_map", words: ["Dog owners"] } }));
   });
 
   it("on the new engine: recorded on the launch's lifecycle journey, and kept by the admin who publishes it", async () => {

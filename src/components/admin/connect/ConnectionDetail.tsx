@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { api, errorText, timeAgo, type ConnectionDiagnostics, type PublicConnection } from "./api";
 import { EventDebugger } from "./EventDebugger";
+import { FiguresPanel } from "./FiguresPanel";
 import { UsersTable } from "./UsersTable";
 import { ContextTester } from "./ContextTester";
 import { CatalogEditor } from "./CatalogEditor";
@@ -20,7 +21,7 @@ import { ENVIRONMENT_LABEL, environmentOf } from "@/lib/connect/environments";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import type { ProductNewsletterView } from "@/lib/newsletter/productNote";
 
-type Tab = "setup" | "sandbox" | "events" | "users" | "test" | "learn" | "catalog" | "guide" | "settings";
+type Tab = "setup" | "sandbox" | "events" | "users" | "figures" | "test" | "learn" | "catalog" | "guide" | "settings";
 
 // Nav v2 phase 3: a Setup checklist opens real products (sandboxes keep their own tab).
 const PHASE3 = isNavV2Phase3Enabled();
@@ -50,11 +51,14 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
   // The brand's one newsletter, which holds What's new's heading (Work task 57); null with its switch off.
   const [newsletter, setNewsletter] = useState<ProductNewsletterView | null>(null);
 
+  /** What we can say, while BRAND_FIGURES_ENABLED is on, for a live product only. */
+  const [figures, setFigures] = useState(false);
+
   const load = useCallback(async () => {
     const r = await api<{
       connection: PublicConnection;
       diagnostics: ConnectionDiagnostics | null;
-      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean; whatsNew?: boolean; newsletter?: ProductNewsletterView } & BuilderFlags;
+      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean; whatsNew?: boolean; newsletter?: ProductNewsletterView; figures?: boolean } & BuilderFlags;
     }>(
       `/api/admin/connections/${connectionId}`,
     );
@@ -70,10 +74,11 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
     setWhatsNew(Boolean(r.data.features?.whatsNew));
     setNewsletter(r.data.features?.newsletter ?? null);
     setBuilders(Object.fromEntries(BUILDER_LIST.map((b) => [b.id, Boolean(r.data.features?.[b.id])])));
+    setFigures(Boolean(r.data.features?.figures));
     // ?tab=learn (etc.) opens a tab directly — e.g. from the setup wizard.
     const asked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    const valid: Tab[] = ["setup", "sandbox", "events", "users", "test", "learn", "catalog", "guide", "settings"];
-    const fromUrl = valid.find((v) => v === asked && (v !== "setup" || PHASE3)) ?? null;
+    const valid: Tab[] = ["setup", "sandbox", "events", "users", "figures", "test", "learn", "catalog", "guide", "settings"];
+    const fromUrl = valid.find((v) => v === asked && (v !== "setup" || PHASE3) && (v !== "figures" || Boolean(r.data.features?.figures))) ?? null;
     const fallback: Tab = r.data.connection.kind === "sandbox" ? "sandbox" : PHASE3 ? "setup" : "events";
     setTab((t) => t ?? fromUrl ?? fallback);
   }, [connectionId]);
@@ -110,6 +115,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
     ...(connection.kind === "sandbox" ? [{ id: "sandbox" as const, label: "Sandbox" }] : []),
     { id: "events", label: "Events" },
     { id: "users", label: "Users" },
+    ...(figures ? [{ id: "figures" as const, label: "What we can say" }] : []),
     { id: "test", label: "Test connection" },
     ...(connection.kind === "custom" ? [{ id: "learn" as const, label: "Learn from repo" }] : []),
     { id: "catalog", label: "Catalog" },
@@ -147,6 +153,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
       {tab === "sandbox" ? <SandboxPanel connection={connection} canEdit={canEdit} onChanged={() => void load()} personView={personView} /> : null}
       {tab === "events" ? <EventDebugger connectionId={connection.id} /> : null}
       {tab === "users" ? <UsersTable connection={connection} canEdit={canEdit} onOpenCatalog={() => openTab("catalog")} personView={personView} /> : null}
+      {tab === "figures" && figures ? <FiguresPanel connectionId={connection.id} onOpenCatalog={() => openTab("catalog")} /> : null}
       {tab === "test" ? <ContextTester connection={connection} canEdit={canEdit} /> : null}
       {tab === "learn" ? (
         <LearnFromRepo

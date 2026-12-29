@@ -568,5 +568,9 @@ export const STEPS = {
 
 export type StepName = keyof typeof STEPS;
 
-/** What to look through once more when the record has gone: something could have arrived meanwhile, such as a bounce. */
-export const LAST_LOOK: readonly StepName[] = ["live_pages", "under", "rows", "history", "sign_ins"];
+/**
+ * What to look through once more when the record has gone: all that is found by the brand's id alone.
+ * Something could have arrived meanwhile, such as a bounce, or an earlier run was told wrongly that the
+ * copy doesn't have one of these places.
+ */
+export const LAST_LOOK: readonly StepName[] = ["live_pages", "under", "rows", "files", "search", "built_pages", "views", "memories", "chats", "keys", "history", "sign_ins"];

@@ -75,10 +75,17 @@ async function main() {
   if (!brand) say(`${tenantId} was deleted on ${look.deletedAt}. This looks for anything that arrived since.`);
   else if (brand.deletingAt) say(`The deletion of ${tenantId} "${brand.tenantName}" began on ${brand.deletingAt} and hasn't finished. This is what is left.`);
   else say(`Brand ${tenantId} "${brand.tenantName}", in ${brand.region}${brand.stoppedAt ? `, stopped since ${brand.stoppedAt}` : ""}.`);
+  const notLookedIn = () => {
+    if (!look.notLookedIn.length) return;
+    const it = look.notLookedIn.length === 1 ? "it" : "them";
+    say(`Not looked in, as --without says this copy doesn't have ${it}. If it has, run this again with ${it} set, and what is there goes too:`);
+    each(look.notLookedIn);
+  };
   if (!apply) {
     say(look.there.length ? "Deleting it takes:" : "There is nothing to delete.");
     byKind(look.there);
     if (look.there.length && look.empty) say(`Nothing of it is in the ${count(look.empty, "other place")} this looks in.`);
+    notLookedIn();
   }
   if (brand) {
     say(`Its people: ${count(people.deleted, "account goes", "accounts go")} with it, ${people.moved.toLocaleString("en-US")} ${people.moved === 1 ? "moves" : "move"} to another brand they are in, and ${count(people.leaving, "person keeps", "people keep")} a brand of their own and only ${people.leaving === 1 ? "leaves" : "leave"} this one.`);
@@ -108,8 +115,10 @@ async function main() {
     return refuse(TOOL, `It stopped at ${err.what}: ${err.message}\nWhat is gone is gone, and it can't be started again. Run this again to carry on from there.`);
   });
   if (!done.ok) refuse(TOOL, done.why);
-  say(brand ? "Deleted. Its id is never used again. What went:" : "Nothing of it is left. What went:");
-  byKind(Object.entries(done.deleted).map(([place, n]) => ({ place, n })));
+  const went = Object.entries(done.deleted).map(([place, n]) => ({ place, n }));
+  say(brand ? "Deleted. Its id is never used again. What went:" : went.length ? "Deleted what was still there:" : "Nothing more of it was found.");
+  byKind(went);
+  notLookedIn();
   byHand();
   if (!done.audited) refuse(TOOL, "The audit log wouldn't take the last entry, the one that says it is done. It is printed above: keep it.");
 }

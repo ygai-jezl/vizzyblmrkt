@@ -168,6 +168,7 @@ export {
   eraseOrganisationTraces,
   findDeletedBrand,
   forgetBrandIn,
+  hasTranscripts,
   organisationRows,
   organisationsOfBrand,
   removeBrandRecord,

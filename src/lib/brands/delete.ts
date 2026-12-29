@@ -11,9 +11,9 @@ import {
   gcsAuditSink,
   getTenantById,
   hasLivePages,
+  hasTranscripts,
   isStoppedBrand,
   livePageStoreOf,
-  organisationRows,
   organisationsOfBrand,
   provisionedRegions,
   scriptActor,
@@ -27,7 +27,8 @@ import {
 import { bucketsElsewhere } from "@/lib/tenant/builtPageStore";
 import { Region, type Tenant } from "@/lib/types/tenant";
 import { brandFolderStore } from "@/lib/workspace/assetStore";
-import { byHandWords } from "./deleteByHand";
+import { byHandWords, connectionsThatGo } from "./deleteByHand";
+import { rowsPlace } from "./deletePlan";
 import { homelessWords, keepsChats, LAST_LOOK, leftBehindByOthers, peopleOf, STEPS, tangledWords, type DeleteRun, type DeleteStores, type LeftBehind, type PeopleLeaving, type StepName } from "./deleteSteps";
 import { mainBrandInTheWay, STOP_REFUSAL_WORDS } from "./stop";
 
@@ -73,40 +74,45 @@ interface Setting {
   set: boolean;
   /** Kept in a bucket this deletes from. */
   bucket?: true;
+  /** Whether the brand's own records say there is some of it. */
+  used?: () => Promise<boolean>;
 }
 
 /** The settings this needs for a brand. Without one, what it names would be left behind and nobody told. */
 async function settingsFor(run: DeleteRun): Promise<Setting[]> {
   const { region, tenantId } = run.ctx;
   const { stores } = run;
-  const transcripts = transcriptStoreOf(stores);
+  const anyOf = (...places: string[]) => async () => (await Promise.all(places.map((place) => run.rows.count(rowsPlace(place))))).some(Boolean);
   const settings: Setting[] = [
     { name: AUDIT_LOG, holds: "the record that it was deleted, which nobody can change", set: Boolean(stores.audit || process.env[AUDIT_LOG]) },
-    { name: "EMAIL_ASSET_BUCKET", holds: "its pictures and its brand kit's files", set: (stores.files ?? brandFolderStore).ready(), bucket: true },
-    { name: "SITES_LIVE_BUCKET", holds: "the pages at its own address", set: livePageStoreOf(stores).ready(), bucket: true },
-    { name: DRAFT_BUCKET_ENV[region], holds: "the files of pages built in an editor", set: builtPageStoreOf(stores).ready(region), bucket: true },
-    { name: TRANSCRIPT_BUCKET_ENV[region], holds: "what was said in its coding sessions", set: transcripts.ready(region), bucket: true },
+    { name: "EMAIL_ASSET_BUCKET", holds: "its pictures and its brand kit's files", set: (stores.files ?? brandFolderStore).ready(), bucket: true, used: anyOf("regional:image_assets", "regional:brand_logos", "regional:brand_fonts", "regional:brand_assets") },
+    { name: "SITES_LIVE_BUCKET", holds: "the pages at its own address", set: livePageStoreOf(stores).ready(), bucket: true, used: () => hasLivePages({ tenantId, region }, stores) },
+    { name: DRAFT_BUCKET_ENV[region], holds: "the files of pages built in an editor", set: builtPageStoreOf(stores).ready(region), bucket: true, used: anyOf("regional:built_pages") },
     { name: viewsSetting(region), holds: "the views of its forms", set: (stores.views ?? brandViewsStore).ready(region) },
     { name: "VIZZY_MEMORY_BANK_ID", holds: "what Vizzy remembers about how its people edit", set: memoryBankId() !== null },
     { name: "ROOT_AGENT_RESOURCE_ID", holds: "its people's chats with Vizzy", set: keepsChats() },
-    { name: "CONNECTORS_IDENTITIES_PROJECT", holds: "the Google addresses made for what it connected", set: isShareAccessConfigured() },
   ];
-  // Its organisation may have had brands in other regions, and keep their coding sessions there.
+  // The rest is found through records that go with the brand, so not once it is gone.
+  if (!run.brand) return settings;
   const { own } = await organisationsOfBrand(tenantId);
-  for (const other of provisionedRegions()) {
-    if (other === region) continue;
-    if (transcripts.ready(other)) {
-      settings.push({ name: TRANSCRIPT_BUCKET_ENV[other], holds: "what was said in its organisation's coding sessions there", set: true, bucket: true });
-      continue;
-    }
-    const there = await Promise.all(own.map((id) => organisationRows(id, {}, [other]).count("work_sessions")));
-    if (there.some(Boolean)) settings.push({ name: TRANSCRIPT_BUCKET_ENV[other], holds: "what was said in its organisation's coding sessions there", set: false });
+  settings.push({ name: "CONNECTORS_IDENTITIES_PROJECT", holds: "the Google addresses made for what it connected", set: isShareAccessConfigured(), used: async () => (await connectionsThatGo(run.ctx, own)).some((conn) => conn.serviceAccount && !conn.serviceAccount.deletedAt) });
+  // Its organisation may have had brands in other regions, and keep their coding sessions there.
+  for (const where of provisionedRegions()) {
+    const used = () => hasTranscripts(tenantId, own, where);
+    const set = transcriptStoreOf(stores).ready(where);
+    if (set || (await used())) settings.push({ name: TRANSCRIPT_BUCKET_ENV[where], holds: `what was said in coding sessions of ${where === region ? "its" : "its organisation"}`, set, bucket: true, used });
   }
   return settings;
 }
 
-/** What stops a brand from being deleted right now, in words. Reads only. */
-async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<string[]> {
+/** What stops a brand from being deleted right now, and where this won't look because the copy is said not to have it, in words. */
+interface InTheWay {
+  words: string[];
+  notLookedIn: string[];
+}
+
+/** Reads only. */
+async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<InTheWay> {
   const words: string[] = [];
   const { brand } = run;
   if (brand && !brand.deletingAt) {
@@ -119,14 +125,19 @@ async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<string
     const { own, tangled } = await organisationsOfBrand(run.ctx.tenantId);
     words.push(...tangled.map(tangledWords), ...(await leftBehindByOthers(run, own)).flatMap(homelessWords));
   }
-  if (opts.local) return words;
+  if (opts.local) return { words, notLookedIn: [] };
   const without = new Set(opts.without);
   const settings = await settingsFor(run);
   if (without.has(AUDIT_LOG)) words.push(`${AUDIT_LOG} can't be left out. Nothing is deleted without a record of it that nobody can change. infra/audit-log/setup.sh makes the bucket.`);
-  const unknown = [...without].filter((name) => name !== AUDIT_LOG && !settings.some((s) => s.name === name));
+  const unknown = [...without].filter((name) => !STORE_SETTINGS.includes(name));
   if (unknown.length) words.push(`--without doesn't know ${unknown.join(", ")}. It takes: ${settings.flatMap((s) => (s.name === AUDIT_LOG ? [] : [s.name])).join(", ")}.`);
-  for (const s of settings) if (s.set && s.name !== AUDIT_LOG && without.has(s.name)) words.push(`${s.name} is set here, so this copy has it. Leave it out of --without.`);
-  if (without.has("SITES_LIVE_BUCKET") && brand && (await hasLivePages({ tenantId: brand.id, region: brand.region }, run.stores))) words.push("SITES_LIVE_BUCKET can't be left out: this brand has pages at its own address, so this copy has it.");
+  const notLookedIn: string[] = [];
+  for (const s of settings) {
+    if (s.name === AUDIT_LOG || !without.has(s.name)) continue;
+    if (s.set) words.push(`${s.name} is set here, so this copy has it. Leave it out of --without.`);
+    else if (await s.used?.()) words.push(`${s.name} can't be left out: by its own records, this brand has something there (${s.holds}). Set it as the copy has it. If the copy doesn't have that any more, make an empty one and set that.`);
+    else notLookedIn.push(`${s.name}: ${s.holds}`);
+  }
   words.push(...(await notItsOwnBuckets(settings, run.stores)));
   const missing = settings.filter((s) => !s.set && !without.has(s.name));
   if (missing.length) {
@@ -134,7 +145,7 @@ async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<string
       `Set ${missing.length === 1 ? "this" : "these"} as the copy has ${missing.length === 1 ? "it" : "them"}, or something would be left behind:\n${missing.map((s) => `  ${s.name}: ${s.holds}`).join("\n")}${missing.some((s) => s.name !== AUDIT_LOG) ? "\nIf the copy doesn't have one, say so with --without and its name." : ""}`,
     );
   }
-  return words;
+  return { words, notLookedIn };
 }
 
 /** The buckets it would delete from that aren't this copy's, in words. The audit log is only added to, and may be anywhere. */
@@ -180,6 +191,8 @@ export interface BrandLook {
   deletedAt: string | null;
   /** Why it can't be deleted now. Empty when it can. */
   inTheWay: string[];
+  /** Where nobody looks, since whoever runs this says the copy doesn't have it: the setting, and what it holds. */
+  notLookedIn: string[];
   /** What it has, by place, and how many places hold nothing. */
   there: Array<{ place: string; n: number }>;
   empty: number;
@@ -197,7 +210,7 @@ export async function lookAtBrand(tenantId: string, opts: LookOptions = {}): Pro
   if (!opened.ok) return opened;
   const { run, deletedAt } = opened;
   const { brand } = run;
-  const inTheWay = await whatIsInTheWay(run, opts);
+  const { words: inTheWay, notLookedIn } = await whatIsInTheWay(run, opts);
   const counts = new Map<string, number>();
   for (const name of brand ? (Object.keys(STEPS) as StepName[]) : LAST_LOOK) {
     const found = await STEPS[name].count(run).catch((err: unknown) => {
@@ -213,6 +226,7 @@ export async function lookAtBrand(tenantId: string, opts: LookOptions = {}): Pro
     brand,
     deletedAt,
     inTheWay,
+    notLookedIn,
     there,
     empty: counts.size - there.length,
     people,
@@ -261,7 +275,7 @@ export async function deleteBrand(tenantId: string, opts: LookOptions & { by: st
   });
   if (!opened.ok) return opened;
   const { run } = opened;
-  const inTheWay = await whatIsInTheWay(run, opts);
+  const { words: inTheWay } = await whatIsInTheWay(run, opts);
   if (inTheWay.length) return { ok: false, why: inTheWay.join("\n") };
 
   const audit: Omit<BrandDeletionAudit, "status"> = { action: "brand.delete", actor: run.actor, tenantId, region: run.ctx.region, deleted, without: [...new Set(opts.without)].sort(), createdAt: new Date().toISOString() };

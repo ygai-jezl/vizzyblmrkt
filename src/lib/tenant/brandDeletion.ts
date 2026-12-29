@@ -13,6 +13,7 @@ import { databaseIdForRegion } from "./region";
 import { TENANT_FIELD, TenantCollection } from "./repository";
 import type { DocSnapLike, FirestoreLike, QueryLike, TenantContext } from "./types";
 import { WORK_KEYS } from "./workKeys";
+import { WORK_SESSIONS } from "./workSessions";
 
 /**
  * The parts of Delete a brand (Work task 81) that only it may use, from src/lib/brands/deleteSteps.ts: every
@@ -294,6 +295,30 @@ export function organisationRows(organisationId: string, stores: OrganisationSto
         }
       }),
   };
+}
+
+/**
+ * Whether anything said in a brand's coding sessions is kept in one region's transcript bucket, by the
+ * sessions' own records: its sessions, whichever organisation has them, and all that its own organisations
+ * have. Its parts are named by their session, so once the records are gone nobody can find them.
+ */
+export async function hasTranscripts(tenantId: string, own: readonly string[], region: Region, stores: OrganisationStores = {}): Promise<boolean> {
+  let has = false;
+  const look = (field: string, id: string) =>
+    everyPage(
+      () => {
+        const its: QueryLike = regionStore(region, stores).collection(WORK_SESSIONS).where(field, "==", id);
+        return its.select?.("transcript") ?? its;
+      },
+      (rows) => {
+        has ||= rows.some((row) => Number((row.data().transcript as { parts?: unknown } | null | undefined)?.parts) > 0);
+      },
+    );
+  await ifRegionIsHere(undefined, async () => {
+    await look("brandId", tenantId);
+    for (const id of own) await look("organisationId", id);
+  });
+  return has;
 }
 
 /**

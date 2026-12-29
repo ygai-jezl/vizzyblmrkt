@@ -364,6 +364,8 @@ describe("a run that stops half way", () => {
       copy.eu.seed("ontology_events", "late", { tenantId: TIDEWELL.id });
       await copy.live.putFiles(newLiveId(TIDEWELL.id), new Map([["index.html", { data: new TextEncoder().encode("tidewell"), type: "text/html" }]]));
       copy.eu.seed("campaigns/tidewell-new/knowledge_pages", "late", { tenantId: TIDEWELL.id });
+      copy.control.seed("work_keys", "late", { brandId: TIDEWELL.id });
+      await copy.search.storeFor({ tenantId: TIDEWELL.id }).putSource({ sourceKey: "late", kind: "article", ref: "late", hash: "h", chunks: 0, embedded: false, indexedAt: WHEN }, [], 0);
       await addTenantMember("u-ana", TIDEWELL.id, "admin");
     });
     await remove();
@@ -929,6 +931,23 @@ describe("the audit log", () => {
 });
 
 describe("what stands in the way", () => {
+  /** All it can be told a copy doesn't have, in the order it asks for them. */
+  const ELSEWHERE = ["EMAIL_ASSET_BUCKET", "SITES_LIVE_BUCKET", "SITES_DRAFT_BUCKET_EU", "BQ_DATASET_EU", "VIZZY_MEMORY_BANK_ID", "ROOT_AGENT_RESOURCE_ID", IDENTITIES, "WORK_TRANSCRIPT_BUCKET_EU"];
+
+  /** Nothing in the database says there is anything of its anywhere else. Gives back the rows that did, by collection. */
+  function noneByItsRecords(): Array<[string, [string, Record<string, unknown>]]> {
+    const kept = ["image_assets", "brand_logos", "brand_fonts", "brand_assets", "built_pages"].flatMap((collection) =>
+      [...copy.eu.cols.get(collection)!].filter(([, row]) => row.tenantId === TIDEWELL.id).map((row): [string, [string, Record<string, unknown>]] => [collection, row]),
+    );
+    for (const [collection, [id]] of kept) copy.eu.cols.get(collection)!.delete(id);
+    for (const [id, session] of copy.eu.cols.get("work_sessions")!) {
+      if (session.brandId !== TIDEWELL.id) continue;
+      Object.assign(session, { transcript: null });
+      for (const name of [...copy.transcripts.parts.keys()]) if (name.includes(id)) copy.transcripts.parts.delete(name);
+    }
+    return kept;
+  }
+
   const refused = async (id: string, over: object = {}) => {
     const before = copy.all();
     const done = await deleteBrand(id, { ...opts(), ...over });
@@ -987,29 +1006,84 @@ describe("what stands in the way", () => {
     for (const name of STORE_SETTINGS) vi.stubEnv(name, "");
     const bare = { without: [], stores: {} };
     const why = await refused(TIDEWELL.id, bare);
-    const asked = ["AUDIT_LOG_BUCKET", "EMAIL_ASSET_BUCKET", "SITES_LIVE_BUCKET", "SITES_DRAFT_BUCKET_EU", "WORK_TRANSCRIPT_BUCKET_EU", "BQ_DATASET_EU", "VIZZY_MEMORY_BANK_ID", "ROOT_AGENT_RESOURCE_ID", IDENTITIES];
+    const asked = ["AUDIT_LOG_BUCKET", ...ELSEWHERE];
     expect([...why.matchAll(/^ {2}([A-Z_]+): \S/gm)].map((m) => m[1])).toEqual(asked);
     expect(asked.filter((name) => !STORE_SETTINGS.includes(name))).toEqual([]);
     expect(why).toContain("say so with --without and its name.");
     // Its record is never one of them.
+    noneByItsRecords();
     const last = await refused(TIDEWELL.id, { ...bare, without: asked });
     expect(last).toContain("AUDIT_LOG_BUCKET can't be left out.");
-    const only = await refused(TIDEWELL.id, { ...bare, without: asked.slice(1) });
+    const only = await refused(TIDEWELL.id, { ...bare, without: ELSEWHERE });
     expect(only).toContain("Set this as the copy has it, or something would be left behind:\n  AUDIT_LOG_BUCKET: ");
     expect(only).not.toContain("--without");
-    // Said not to be there, each is passed over, and the audit log says so.
-    const passed = { without: asked.slice(1), stores: { audit: copy.stores.audit } };
-    expect((await look(passed)).there.filter(({ place }) => !/^(control|regional|search):/.test(place))).toEqual([]);
-    await expect(remove(passed)).resolves.toMatchObject({ ok: true });
-    expect(copy.audit.at(-1)!.entry.without).toEqual(asked.slice(1).sort());
-    const places = new Set(left().map((where) => where.slice(0, where.indexOf(":"))));
-    expect(places).toEqual(new Set(["files", "hosts", "live", "built", "transcripts", "views", "chats", "memories"]));
   });
 
   it("is a --without that isn't true, or isn't one of them", async () => {
     expect(await refused(TIDEWELL.id, { without: [IDENTITIES, "VIZZY_MEMORY_BANK_ID"] })).toBe("VIZZY_MEMORY_BANK_ID is set here, so this copy has it. Leave it out of --without.");
-    const why = await refused(TIDEWELL.id, { without: [IDENTITIES, "BQ_DATASET_US", "SOMETHING"] });
-    expect(why).toContain("--without doesn't know BQ_DATASET_US, SOMETHING. It takes: EMAIL_ASSET_BUCKET, ");
+    const why = await refused(TIDEWELL.id, { without: [IDENTITIES, "BQ_DATASET_EUROPE", "SOMETHING"] });
+    expect(why).toContain("--without doesn't know BQ_DATASET_EUROPE, SOMETHING. It takes: EMAIL_ASSET_BUCKET, ");
+  });
+
+  const google = { serviceAccount: { email: "ygc@example.test", uniqueId: "101", createdAt: WHEN, deletedAt: null } };
+  it.each<[string, string, Record<string, unknown>]>([
+    ["EMAIL_ASSET_BUCKET", "image_assets", {}],
+    ["EMAIL_ASSET_BUCKET", "brand_logos", {}],
+    ["EMAIL_ASSET_BUCKET", "brand_fonts", {}],
+    ["EMAIL_ASSET_BUCKET", "brand_assets", {}],
+    ["SITES_DRAFT_BUCKET_EU", "built_pages", {}],
+    ["WORK_TRANSCRIPT_BUCKET_EU", "work_sessions", { transcript: { parts: 1 } }],
+    [IDENTITIES, "data_connections", google],
+    [IDENTITIES, "organisation_connections", google],
+  ])("is a --without %s while a record of its in %s says something is there", async (name, collection, says) => {
+    for (const setting of STORE_SETTINGS) vi.stubEnv(setting, "");
+    const kept = noneByItsRecords();
+    const without = { without: ELSEWHERE, stores: { audit: copy.stores.audit } };
+    expect((await look(without)).inTheWay).toEqual([]);
+    // Another brand's never counts, nor what its own said before it went.
+    const [id, row] = kept.find(([where]) => where === collection)?.[1] ?? [...copy.eu.cols.get(collection)!].find(([, r]) => r.tenantId === TIDEWELL.id || r.organisationId === orgOf(TIDEWELL))!;
+    copy.eu.seed(collection, id, { ...row, ...says });
+    expect(await refused(TIDEWELL.id, without)).toMatch(new RegExp(`^${name} can't be left out: by its own records, this brand has something there \\([^()]+\\)\\. Set it as the copy has it\\. If the copy doesn't have that any more, make an empty one and set that\\.$`));
+    if (collection.endsWith("_connections")) {
+      copy.eu.seed(collection, id, { ...row, serviceAccount: { ...google.serviceAccount, deletedAt: WHEN } });
+      expect((await look(without)).inTheWay).toEqual([]);
+    }
+  });
+
+  it("is a --without for its pages while it has some at its own address", async () => {
+    const without = { without: [IDENTITIES, "SITES_LIVE_BUCKET"], stores: { ...copy.stores, livePages: undefined } };
+    expect((await look(without)).inTheWay).toEqual([]);
+    const [id, page] = [...copy.eu.cols.get("built_pages")!].find(([, row]) => row.tenantId === TIDEWELL.id)!;
+    copy.eu.seed("built_pages", id, { ...page, behind: true });
+    expect(await refused(TIDEWELL.id, without)).toContain("SITES_LIVE_BUCKET can't be left out: by its own records, this brand has something there (the pages at its own address).");
+  });
+
+  it("is only what this copy was wrongly said not to have, and the next run finds all of that", async () => {
+    noneByItsRecords();
+    for (const name of STORE_SETTINGS) vi.stubEnv(name, "");
+    const passed = { without: ELSEWHERE, stores: { audit: copy.stores.audit } };
+    const seen = await look(passed);
+    expect(seen.there.filter(({ place }) => !/^(control|regional|search):/.test(place))).toEqual([]);
+    // There is no word of its coding sessions: none of them has a transcript.
+    expect(seen.notLookedIn.map((line) => line.slice(0, line.indexOf(": ")))).toEqual(ELSEWHERE.filter((name) => !name.startsWith("WORK_")));
+    words(...seen.notLookedIn);
+    await expect(remove(passed)).resolves.toMatchObject({ ok: true });
+    expect(copy.audit.at(-1)!.entry.without).toEqual([...ELSEWHERE].sort());
+    const places = () => new Set(left().map((where) => where.slice(0, where.indexOf(":"))));
+    expect(places()).toEqual(new Set(["files", "hosts", "live", "built", "views", "chats", "memories"]));
+
+    // The same command says again where it doesn't look, and asks for nothing it wouldn't use.
+    expect(await look(passed)).toMatchObject({ brand: null, inTheWay: [], there: [], notLookedIn: seen.notLookedIn.filter((line) => !line.startsWith(IDENTITIES)) });
+    const asks = (await look({ without: [], stores: {} })).inTheWay.join("\n");
+    expect([...asks.matchAll(/^ {2}([A-Z_]+): \S/gm)].map((m) => m[1])).toEqual(["AUDIT_LOG_BUCKET", ...ELSEWHERE.filter((name) => name !== IDENTITIES && !name.startsWith("WORK_"))]);
+
+    // With all of them, it takes what is there.
+    for (const name of ["VIZZY_MEMORY_BANK_ID", "ROOT_AGENT_RESOURCE_ID"]) vi.stubEnv(name, "4242");
+    const others = [...copy.all().keys()].filter((where) => !left().includes(where));
+    expect(await look()).toMatchObject({ brand: null, inTheWay: [], notLookedIn: [] });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "gcs:brand/{tenantId}/": 2, "gcs:built page drafts": 1, "gcs:live pages": 4, "bigquery:widget_views": 2, "agent_sessions:sessions": 1, "memory_bank:edit memories": 1 } });
+    expect(left()).toEqual([]);
+    expect(others.filter((where) => !copy.all().has(where))).toEqual([]);
   });
 
   it("is a bucket that isn't this copy's, or that can't be checked, and never the audit log's", async () => {
@@ -1025,23 +1099,23 @@ describe("what stands in the way", () => {
     await expect(remove()).resolves.toMatchObject({ ok: true });
   });
 
-  it("is a --without for its pages while it has some at its own address", async () => {
-    const without = { without: [IDENTITIES, "SITES_LIVE_BUCKET"], stores: { ...copy.stores, livePages: undefined } };
-    expect((await look(without)).inTheWay).toEqual([]);
-    const [id, page] = [...copy.eu.cols.get("built_pages")!].find(([, row]) => row.tenantId === TIDEWELL.id)!;
-    copy.eu.seed("built_pages", id, { ...page, behind: true });
-    expect(await refused(TIDEWELL.id, without)).toBe("SITES_LIVE_BUCKET can't be left out: this brand has pages at its own address, so this copy has it.");
-  });
-
   it("is another region's coding sessions, when its organisation had a brand there and nobody said where they are", async () => {
     copy.transcripts.readyIn.delete("asia");
     expect(await look()).toMatchObject({ inTheWay: [] });
-    copy.asia.seed("work_sessions", `ws_${"a".repeat(20)}`, { organisationId: orgOf(HARBOUR) });
+    // One of another organisation's, and one of its own that nothing was kept of.
+    copy.asia.seed("work_sessions", `ws_${"a".repeat(20)}`, { organisationId: orgOf(HARBOUR), transcript: { parts: 3 } });
+    copy.asia.seed("work_sessions", `ws_${"b".repeat(20)}`, { organisationId: orgOf(TIDEWELL), transcript: { parts: 0 } });
     expect(await look()).toMatchObject({ inTheWay: [] });
-    copy.asia.seed("work_sessions", `ws_${"b".repeat(20)}`, { organisationId: orgOf(TIDEWELL) });
-    expect(await refused(TIDEWELL.id)).toContain("  WORK_TRANSCRIPT_BUCKET_ASIA: what was said in its organisation's coding sessions there");
-    await expect(remove({ without: [IDENTITIES, "WORK_TRANSCRIPT_BUCKET_ASIA"] })).resolves.toMatchObject({ ok: true });
-    expect(copy.asia.dump("work_sessions")).toEqual([{ organisationId: orgOf(HARBOUR) }]);
+    // Its own count too, in an organisation it shares: they come along when it leaves.
+    copy.asia.seed("work_sessions", `ws_${"d".repeat(20)}`, { organisationId: orgOf(HARBOUR), brandId: TIDEWELL.id, transcript: { parts: 3 } });
+    expect(await refused(TIDEWELL.id)).toContain("  WORK_TRANSCRIPT_BUCKET_ASIA: ");
+    copy.asia.cols.get("work_sessions")!.delete(`ws_${"d".repeat(20)}`);
+    copy.asia.seed("work_sessions", `ws_${"c".repeat(20)}`, { organisationId: orgOf(TIDEWELL), transcript: { parts: 3 } });
+    expect(await refused(TIDEWELL.id)).toContain("  WORK_TRANSCRIPT_BUCKET_ASIA: what was said in coding sessions of its organisation");
+    expect(await refused(TIDEWELL.id, { without: [IDENTITIES, "WORK_TRANSCRIPT_BUCKET_ASIA"] })).toContain("WORK_TRANSCRIPT_BUCKET_ASIA can't be left out: by its own records, ");
+    copy.transcripts.readyIn.add("asia");
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(copy.asia.dump("work_sessions")).toEqual([{ organisationId: orgOf(HARBOUR), transcript: { parts: 3 } }]);
   });
 
   it("is less on the emulators: no settings, no audit log and no day's wait, but it has to be stopped", async () => {

@@ -50,6 +50,8 @@ async function run(...words: string[]) {
 }
 const TENANT = ["--tenant", TIDEWELL.id, "--without", "CONNECTORS_IDENTITIES_PROJECT"];
 const APPLY = ["--apply", "--by", "sam"];
+/** What --without in TENANT leaves out, said each time. */
+const NOT_THERE = /Not looked in, as --without says this copy doesn't have it\. If it has, run this again with it set, and what is there goes too:\n {2}CONNECTORS_IDENTITIES_PROJECT: the Google addresses made for what it connected\n/;
 const tidewell = () => copy.control.raw("tenants", TIDEWELL.id);
 
 beforeEach(async () => {
@@ -94,6 +96,7 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     // What was never any brand's isn't put as something of this one's that stays.
     expect(said).not.toMatch(/belongs to this copy|part of a person signing in/);
     expect(said).toContain("For you to remove by hand, outside YouGrow:\n  On your reCAPTCHA key, if you have one: tidewell.test");
+    expect(said).toMatch(NOT_THERE);
     expect(said).toMatch(/Dry run: nothing was changed\. Run again with --apply --by <label> to delete it\. There is no way back\.$/);
     expect(copy.all()).toEqual(before);
     expect(copy.audit).toEqual([]);
@@ -131,6 +134,7 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     const [first, second] = said.split("Deleting, one after another:");
     for (const half of [first, second]) expect(half).toContain("For you to remove by hand, outside YouGrow:\n");
     expect(second).toMatch(/^ +1 {2}Sign-in account$/m);
+    expect(second).toMatch(NOT_THERE);
     expect(tidewell()).toBeUndefined();
     expect(copy.control.raw("tenants", HARBOUR.id)).toBeDefined();
     expect(copy.audit.map(({ entry }) => [entry.status, entry.actor, entry.without])).toEqual([
@@ -144,8 +148,9 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     expect(again.said).toMatch(/There is nothing to delete\.\n.*Dry run: nothing was changed\.$/);
     copy.eu.seed("email_events", "late", { tenantId: TIDEWELL.id });
     expect((await run(...TENANT)).said).toMatch(/Deleting it takes:\n +1 {2}Email event\n/);
-    expect(await run(...TENANT, ...APPLY)).toMatchObject({ failed: false, said: expect.stringMatching(/Nothing of it is left\. What went:\n +1 {2}Email event/) });
+    expect(await run(...TENANT, ...APPLY)).toMatchObject({ failed: false, said: expect.stringMatching(/Deleted what was still there:\n +1 {2}Email event/) });
     expect(copy.eu.dump("email_events")).toEqual([]);
+    expect((await run(...TENANT, ...APPLY)).said).toMatch(/Nothing more of it was found\.$/);
   });
 
   it("says where it stopped and what to do, and carries on when it is run again", async () => {

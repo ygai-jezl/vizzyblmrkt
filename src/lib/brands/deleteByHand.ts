@@ -3,7 +3,8 @@ import { knownConnector } from "@/lib/connectors/registry";
 import { hasOwnMailchimpKey } from "@/lib/mailchimp/keyBox";
 import { campaignTag, weeklyTag } from "@/lib/mailchimp/sync";
 import { newsletterTag } from "@/lib/newsletter/audience";
-import { forTenant, sendingDomainHeldElsewhere, type TenantContext } from "@/lib/tenant";
+import { forTenant, listOrganisationConnections, sendingDomainHeldElsewhere, type TenantContext } from "@/lib/tenant";
+import type { DataConnection } from "@/lib/types/dataConnection";
 import type { Tenant } from "@/lib/types/tenant";
 import type { PeopleLeaving } from "./deleteSteps";
 
@@ -14,6 +15,12 @@ import type { PeopleLeaving } from "./deleteSteps";
  */
 
 const and = new Intl.ListFormat("en-GB");
+
+/** What it connected, and what an organisation that goes with it (`own`) did. A part it was given isn't among them: that is another's. */
+export async function connectionsThatGo(ctx: TenantContext, own: readonly string[]): Promise<Array<Pick<DataConnection, "connectorId" | "status" | "serviceAccount">>> {
+  const its = (await forTenant(ctx).dataConnections.find()).filter((conn) => !conn.source);
+  return [...its, ...(await Promise.all(own.map((id) => listOrganisationConnections(id)))).flat()];
+}
 
 const SIGN_INS: Readonly<Record<string, string>> = { x: "X", instagram: "Instagram", linkedin: "LinkedIn", linkedin_org: "LinkedIn Pages", github: "GitHub", gitlab: "GitLab" };
 

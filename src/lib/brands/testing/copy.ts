@@ -11,6 +11,7 @@ import { FakeLivePageStore } from "@/lib/tenant/testing/fakeLivePageStore";
 import { FakeTranscriptStore } from "@/lib/tenant/testing/fakeTranscriptStore";
 import type { Region } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
+import { SessionTranscriptSchema } from "@/lib/work/sessions/types";
 import { agentId, aSession } from "@/lib/work/testing/sessions";
 import { aStoredTask } from "@/lib/work/testing/fixtures";
 import type { BrandFolderStore } from "@/lib/workspace/assetStore";
@@ -291,7 +292,8 @@ export class MadeUpCopy {
     const regional = this.dbOf(region);
     const task = aStoredTask({ organisationId, brandId, region, title: `Fix the ${word} page` });
     regional.seed("work_tasks", task.id, { ...task });
-    const session = aSession({ keyId: `wk_${id20()}`, agentSessionId: agentId(), organisationId, brandId, region, title: word });
+    const transcript = SessionTranscriptSchema.parse({ on: true, why: null, parts: 1, storedBytes: word.length, keptBytes: word.length, lines: 1, removed: {}, serverCaught: 0, refused: null, scanVersion: 1, deleteAfter: null });
+    const session = aSession({ keyId: `wk_${id20()}`, agentSessionId: agentId(), organisationId, brandId, region, title: word, transcript });
     regional.seed("work_sessions", session.id, { ...session });
     await this.transcripts.writePart(region, session.id, 1, Readable.from([Buffer.from(word)]), { offset: 0, scan: 1 });
     for (const collection of ["work_log", "work_plans", "work_session_notes"]) regional.seed(collection, `${word}-${collection}`, { organisationId, brandId, taskId: task.id, sessionId: session.id, about: word });

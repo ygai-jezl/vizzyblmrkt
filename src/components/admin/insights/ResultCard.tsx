@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { WeekItem } from "@/lib/results/cameFrom";
-import { changeInWords, countedFromInWords, countNotes, dayInWords, itemInWords, itemNotes, missingInWords, nextInWords, TOO_FEW, untraced, valueInWords, weekInWords } from "@/lib/results/say";
+import { changeInWords, countedFromInWords, countNotes, dayInWords, howTraced, itemInWords, itemNotes, missingInWords, nextInWords, TOO_FEW, untraced, valueInWords, weekInWords } from "@/lib/results/say";
 import type { ResultView, WeekBefore } from "@/lib/results/view";
 import { RESULT_WORDS as W } from "@/lib/results/words";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
@@ -106,13 +106,13 @@ function WhatWentOut({ week, name }: { week: ResultWeekDoc; name: string }) {
 }
 
 /** Where the counts beside each thing come from, and how far to lean on them. */
-function HowTraced({ week, source }: { week: ResultWeekDoc; source: string }) {
+function HowTraced({ week }: { week: ResultWeekDoc }) {
   if (week.value === null || !week.items.length) return null;
-  if (week.traced === null) return <p>{W.noTrace(source)}</p>;
+  if (week.traced === null) return <p>{howTraced(week)}</p>;
   return (
     <p>
       <strong className="mr-1.5 font-medium text-neutral-900 dark:text-neutral-100">{W.cameFromIt(valueInWords(week.traced))}</strong>
-      {week.number.kind === "signups" ? W.howSignups : W.howEvent}
+      {howTraced(week)}
       {week.traced < TOO_FEW ? ` ${W.tooFew}` : ""}
       {week.items.some((i) => i.came === null) ? ` ${W.cantTell}` : ""}
     </p>
@@ -168,7 +168,7 @@ export function ResultCard({ view, isAdmin, children }: { view: ResultView; isAd
         <WhatWentOut week={week} name={pick.name} />
       </div>
       <div className={`space-y-1 ${SMALL}`}>
-        <HowTraced week={week} source={pick.source} />
+        <HowTraced week={week} />
         {week.capped ? <p>{W.capped}</p> : null}
       </div>
       {children}

@@ -1,4 +1,5 @@
 import { todayIn, zoneWords } from "@/lib/connectors/period";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import type { WeekItem } from "./cameFrom";
 import type { WeekMissing } from "./count";
@@ -7,8 +8,9 @@ import type { WentOutKind } from "./wentOut";
 import { OUR_NAME, RESULT_WORDS as W } from "./words";
 
 /**
- * A week in words (BRAND_RESULT_ENABLED), for the card on Insights, for Home and for Vizzy. Pure:
- * every date is a day already, or is put in the brand's own time zone here.
+ * A week in words (BRAND_RESULT_ENABLED), for the card on Insights, for Home and for Vizzy. Every date
+ * is a day already, or is put in the brand's own time zone here. Where this copy doesn't tag links
+ * (LINK_TAGS_ENABLED), nothing speaks of a tagged one: there is no tick to go and find.
  */
 
 /** Under this many, what came from the things a brand sent is too few to judge any of them by. */
@@ -67,8 +69,15 @@ export function itemNotes(item: WeekItem, week: Pick<ResultWeekDoc, "number" | "
   else if (item.kind === "article") notes.push(!day ? "Live" : item.earlier ? `Live since ${dayInWords(day)}` : `Went live on ${weekdayInWords(day)}`);
   else if (day) notes.push(`${weekdayInWords(day)}${item.sent ? `, to ${many(item.sent, "person", "people")}` : ""}`);
   if (item.unconfirmed) notes.push(`${CONFIRMS[item.kind]} never confirmed it, so it may not have gone out`);
-  if (CONFIRMS[item.kind] && !item.code && week.number.kind === "signups") notes.push(W.noLink);
+  if (CONFIRMS[item.kind] && !item.code && week.number.kind === "signups" && isLinkTagsEnabled()) notes.push(W.noLink);
   return notes;
+}
+
+/** How what came from each thing was seen, or why it can't be. */
+export function howTraced(week: Pick<ResultWeekDoc, "number" | "traced" | "source">): string {
+  if (week.traced === null) return W.noTrace(week.source);
+  if (week.number.kind === "event") return W.howEvent;
+  return isLinkTagsEnabled() ? W.howSignups : W.howArticles;
 }
 
 /** Why a week has no number, or doesn't have one yet. */

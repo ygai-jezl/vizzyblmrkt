@@ -58,6 +58,8 @@ export const RESULT_WORDS = {
   leftOut: (n: string) => `${n} more that there was no room for`,
   cameFromIt: (n: string) => `Came from it: ${n}`,
   howSignups: "People who signed up on the page your link opened, or from your article.",
+  /** On a copy that doesn't tag links, so an article is all that can be seen. */
+  howArticles: "People who signed up from your article.",
   howEvent: "People who clicked a link in one of your emails, and did it within a day.",
   noTrace: (tool: string) => `${tool} doesn't say which link a payment came from, so we can't tell what brought it.`,
   tooFew: "That's too few to judge by. Keep going before you drop anything.",

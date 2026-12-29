@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import type { WeekItem } from "./cameFrom";
 import type { MissingWhy } from "./count";
@@ -10,6 +10,9 @@ const WEEK: ResultWeekDoc = {
   items: [], traced: 7, more: null, capped: false, createdAt: "2026-11-18T09:00:00.000Z", updatedAt: "2026-11-18T09:00:00.000Z",
 };
 const item = (over: Partial<WeekItem>): WeekItem => ({ kind: "newsletter", id: "x", title: "Valentine's at the wheel", at: "2026-11-10T09:00:00.000Z", came: null, ...over });
+
+beforeEach(() => vi.stubEnv("LINK_TAGS_ENABLED", "true"));
+afterEach(() => vi.unstubAllEnvs());
 
 describe("a week in words", () => {
   it("says days, weeks and numbers as a person would", () => {

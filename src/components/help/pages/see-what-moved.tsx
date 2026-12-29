@@ -111,9 +111,15 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       <H2 id="traced">What counts as coming from it</H2>
       <UL>
         <li>
-          <strong>{W.signups}</strong>: someone signed up on the page a tagged link in it opened, or on the article or straight from it. An
-          email your own server adds doesn&apos;t say how that person got there, so in a week with one a post has a count only when it brought
-          someone.
+          <strong>{W.signups}</strong>:{" "}
+          {linkTags ? (
+            <>
+              someone signed up on the page a tagged link in it opened, or on the article or straight from it. An email your own server adds
+              doesn&apos;t say how that person got there, so in a week with one a post has a count only when it brought someone.
+            </>
+          ) : (
+            <>someone signed up on the article, or straight from it. Posts and emails have no count.</>
+          )}
         </li>
         <li>
           <strong>{W.app}</strong>: someone clicked a link in a journey email and did it within a day. Each person counts once, however
@@ -126,8 +132,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       </UL>
       <P>
         The real figure is often higher. Someone who comes back on their own a week later isn&apos;t in it, and for each email YouGrow keeps
-        only a person&apos;s first click. <strong>{W.cantTell}</strong> Newsletters usually have none for sign-ups, because the people who
-        read them have already joined.
+        only a person&apos;s first click. <strong>{W.cantTell}</strong>
+        {linkTags ? <> Newsletters usually have none for sign-ups, because the people who read them have already joined.</> : null}
       </P>
       <P>
         When fewer than {TOO_FEW} came from everything together, the card says <strong>{W.tooFew}</strong> Two people more or less can be

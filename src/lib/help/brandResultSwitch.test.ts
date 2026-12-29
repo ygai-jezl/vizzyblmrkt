@@ -92,11 +92,14 @@ describe("the See what moved help switch", { timeout: 30_000 }, () => {
   it("says only what this copy has: the box to tag links, and the quarter's goal", async () => {
     const all = (await load(true)).text("see-what-moved");
     expect(all).toContain(`Tick **${LINK_TAGS_WORDS.toggle}**.`);
+    expect(all).toContain("someone signed up on the page a tagged link in it opened");
     expect(all).toContain(`shows it as **${words.goalKnow}**`);
     vi.unstubAllEnvs();
     const { text } = await load(true, { NEXT_PUBLIC_BRAND_STRATEGY_ENABLED: "", LINK_TAGS_ENABLED: "" });
     const less = text("see-what-moved");
     expect(less).not.toContain(LINK_TAGS_WORDS.toggle);
+    expect(less).toContain("someone signed up on the article, or straight from it. Posts and emails have no count.");
+    expect(less).not.toMatch(/tagged/i);
     expect(less).not.toContain("quarter's goal");
     // The drawer can't read a server switch, so it is told.
     expect(text("see-what-moved", { linkTags: true })).toContain(LINK_TAGS_WORDS.toggle);

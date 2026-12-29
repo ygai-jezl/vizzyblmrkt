@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WeekItem } from "@/lib/results/cameFrom";
 import type { ResultView } from "@/lib/results/view";
 import { weekOf } from "@/lib/results/week";
@@ -50,7 +50,9 @@ const bars = (markup: string) => [...markup.matchAll(/<span title="([^"]+)"[^>]*
 
 beforeEach(() => {
   h.shell = { ask: vi.fn() };
+  vi.stubEnv("LINK_TAGS_ENABLED", "true");
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("a week", () => {
   it("says the number, how it moved, what went out, what came from each and what can't be traced", () => {
@@ -124,6 +126,14 @@ describe("a week", () => {
     expect(said).not.toContain(W.howSignups);
     // One person's second booking didn't come another way.
     expect(said).toContain("We can't trace the rest They came another way or later, or did it more than once");
+  });
+
+  it("speaks of no tagged link on a copy that doesn't tag them", () => {
+    const untagged = [item("A team day in clay", null, { code: undefined }), item("What to wear", 6, { kind: "article", at: "2026-11-10T09:00:00.000Z" })];
+    expect(read({}, { items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November. It had no tagged link in it", `${W.howSignups} ${W.cantTell}`]));
+    vi.stubEnv("LINK_TAGS_ENABLED", "false");
+    expect(read({}, { items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November", `People who signed up from your article. ${W.cantTell}`]));
+    expect(read({}, { items: untagged }).join(" ")).not.toMatch(/tagged|your link/);
   });
 
   it("says that a blank beside something means we can't tell, and only where there is one", () => {

@@ -34,6 +34,7 @@ let db: FakeFirestore;
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   oneNumberOn();
+  vi.stubEnv("LINK_TAGS_ENABLED", "true");
   db = new FakeFirestore();
 });
 afterEach(() => {

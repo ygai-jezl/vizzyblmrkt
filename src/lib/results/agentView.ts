@@ -5,7 +5,7 @@ import type { ResultNumber } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import { isBrandResultEnabled } from "./flags";
 import { RESULT_HREF } from "./homeTile";
-import { changeInWords, countedFromInWords, countNotes, dayInWords, itemInWords, itemNotes, missingInWords, nextInWords, sourceInWords, TOO_FEW, untraced, valueInWords, weekInWords } from "./say";
+import { changeInWords, countedFromInWords, countNotes, dayInWords, howTraced, itemInWords, itemNotes, missingInWords, nextInWords, sourceInWords, TOO_FEW, untraced, valueInWords, weekInWords } from "./say";
 import { readResultView } from "./view";
 import { RESULT_WORDS as W } from "./words";
 
@@ -35,7 +35,7 @@ function whatWentOut(week: ResultWeekDoc) {
     ...(more ? { leftOut: { what: W.leftOut(valueInWords(more.things)), cameFromIt: more.came || null } } : {}),
     ...(counted ? { cameFromIt: traced, notTraced: untraced(week) } : {}),
     // As on the card: with nothing out, there is nothing to say of how it was traced.
-    ...(value !== null && items.length ? { howTraced: traced === null ? W.noTrace(week.source) : week.number.kind === "signups" ? W.howSignups : W.howEvent } : {}),
+    ...(value !== null && items.length ? { howTraced: howTraced(week) } : {}),
     ...(counted && items.length && traced < TOO_FEW ? { tooFew: W.tooFew } : {}),
     ...(week.capped ? { capped: W.capped } : {}),
   };

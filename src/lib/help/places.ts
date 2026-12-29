@@ -86,6 +86,8 @@ const RULES: Array<[RegExp, string]> = [
   // Settings › Page reports exists only while SITES_PUBLISH_ENABLED is on and for the people who run the copy; the editor
   // switch that serves /help/make-a-page needs publish, so a copy with publish on and the editor off sends them to Review.
   [/^\/admin\/account\/page-reports/, "/help/review-and-approvals#what"],
+  // Settings › Sign-up links exists only while SIGNUP_LINKS_ENABLED (a server switch) is on, when its help page is served.
+  [/^\/admin\/account\/signup-links/, "/help/signup-links"],
   // Settings › Organisation exists only while sharing (CONNECTORS_SHARING_ENABLED) or the join
   // (ORGANISATION_JOIN_ENABLED) is on, both server switches this file can't read. With sharing on it
   // opens Shared connections; with only the join on, the header passes `organisation: "brands"`.

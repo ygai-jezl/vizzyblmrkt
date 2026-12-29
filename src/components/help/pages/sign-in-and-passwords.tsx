@@ -1,11 +1,14 @@
 import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isSignupLinksEnabled } from "@/lib/auth/flags";
 import { AUTH_LABELS, AUTH_MESSAGES, PASSWORD_MIN_LENGTH, SIGN_IN_SECURITY_COPY } from "@/lib/auth/messages";
+import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
  * /help/sign-in-and-passwords: signing in with an email and a password (PASSWORD_SIGNIN_ENABLED;
  * the page is listed and served only while it is on). Every button and message it names comes from
- * src/lib/auth/messages.ts, so it says what the screens say.
+ * src/lib/auth/messages.ts, so it says what the screens say. While founders come in with a link
+ * (`signupLinks`, SIGNUP_LINKS_ENABLED) it says they can use a password too.
  */
 
 const SETTINGS = "/admin/account/settings";
@@ -14,7 +17,7 @@ const CHANGE_PASSWORD = SIGN_IN_SECURITY_COPY.changePassword;
 const CURRENT_PASSWORD = SIGN_IN_SECURITY_COPY.currentPassword;
 const SIGN_OUT_EVERYWHERE = SIGN_IN_SECURITY_COPY.signOutEverywhere;
 
-export default function SignInAndPasswordsHelp() {
+export default function SignInAndPasswordsHelp({ signupLinks = isSignupLinksEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Sign in and passwords</H1>
@@ -28,7 +31,10 @@ export default function SignInAndPasswordsHelp() {
       <BeforeAndUnlocks
         before={
           <>
-            <li>Your own email address on your team&apos;s admin list (ask whoever runs your YouGrow)</li>
+            <li>
+              Your own email address on your team&apos;s admin list (ask whoever runs your YouGrow)
+              {signupLinks ? ", or a sign-up link to start a brand of your own" : ""}
+            </li>
             <li>That address&apos;s inbox open, for a 6-digit code</li>
           </>
         }
@@ -46,6 +52,12 @@ export default function SignInAndPasswordsHelp() {
         domain, but that works with <strong>{AUTH_LABELS.google}</strong> only: if your address gets in that way, sign in
         with Google, or ask whoever runs your YouGrow to add your address itself.
       </P>
+      {signupLinks ? (
+        <P>
+          Somebody who was sent a sign-up link can use one too, and needs to be on no list: the link&apos;s own page makes
+          their account. See <Open href="/help/start-your-brand">Start your brand</Open>.
+        </P>
+      ) : null}
 
       <H2 id="create">Create your account</H2>
       <Steps>
@@ -80,6 +92,7 @@ export default function SignInAndPasswordsHelp() {
       <P>
         If your address isn&apos;t on the admin list, no code is sent, and the page doesn&apos;t say so. That keeps the list
         private. Ask your admin to add your address, then press <strong>{AUTH_LABELS.resendCode}</strong>.
+        {signupLinks ? " Were you sent a sign-up link? Open it again instead: its own page sends you a code." : ""}
       </P>
 
       <H2 id="link">{AUTH_LABELS.emailLinkInstead}</H2>

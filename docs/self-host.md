@@ -499,8 +499,9 @@ the `envfile` step asks for.
 People on your admin list can sign in with their email address and a password as well as with
 Google. Each new password account is confirmed by a 6-digit code emailed to it. Only an exact
 address on `ADMIN_ALLOWED_EMAILS` gets in with a password: `ADMIN_ALLOWED_DOMAINS` stays Google
-only. Passwords go from the browser to Identity Platform; your server never receives one. The
-help page people read is `/help/sign-in-and-passwords`, shown while the switch is on.
+only. A founder with a [sign-up link](#let-founders-in-with-a-link-optional) needs to be on neither.
+Passwords go from the browser to Identity Platform; your server never receives one. The help page
+people read is `/help/sign-in-and-passwords`, shown while the switch is on.
 
 1. **An email provider first.** The codes go by email, so run `addon:email` if you haven't. Without
    `MANDRILL_API_KEY` or `RESEND_API_KEY` in your settings file the sign-in page keeps offering
@@ -601,7 +602,8 @@ asking for the link sends nothing.
 **A renamed Google address.** When an admin's Google address changes, for example after a rename
 in Google Workspace, they keep access, with password sign-in on or off. The app remembers each
 admin's Google account by its permanent id, which a rename keeps, and moves the account to the
-new address. The new address must be on your admin list, by exact address or domain. Moving the
+new address. The new address must be on your admin list, by exact address or domain, unless they made
+their brand with a sign-up link: a founder is on no list, and keeps their brand. Moving the
 address signs the admin out on every device, as Firebase does for any email change, so their first
 Google sign-in after the rename says the address changed and asks them to sign in with Google
 once more, which then gets in. A different Google account is still refused, even one linked to
@@ -644,7 +646,8 @@ coming and nothing is refused while you look into it.
 **Trying it on your laptop.** `npm run local` turns password sign-in on with the Auth emulator. No
 email is sent: the code is in the server log, `.local/local.log`, on a line that starts
 `[email:log]` with the subject `<code> is your YouGrow code`. Only addresses on the local admin
-list get a code: add one to `ADMIN_ALLOWED_EMAILS` in `.env.local` and restart `npm run local`.
+list get a code, and people who came with a sign-up link that is open: add an address to
+`ADMIN_ALLOWED_EMAILS` in `.env.local` and restart `npm run local`.
 
 ## Host pages built in an editor (optional)
 
@@ -713,11 +716,50 @@ Roll out the app, and Publish is there for admins on an idea's Page & widget tab
    to see what goes). It removes everything but the buckets, which hold brands' files.
 3. Take `SITES_PAGES_HOST` out of your settings file and roll out.
 
+## Let founders in with a link (optional)
+
+You make a link, send it to a founder, and they make an account and a brand of their own on your copy,
+without being on your admin list. They never see your brand. A link has a number of places and a last
+day. The help pages for it are `/help/signup-links` for you and `/help/start-your-brand` for them.
+
+Check these once, before you turn it on:
+
+1. **Who may make links.** Put your own address, and those of anyone else who runs the copy, in
+   `LOOPS_OPERATOR_EMAILS`, with commas between them. Only those people see Settings › Sign-up links.
+2. **The main brand.** `ADMIN_BOOTSTRAP_TENANT_ID` has to name your copy's main brand, or no brand can be
+   stopped.
+3. **Plans.** With `PLANS_ENABLED` and `NEXT_PUBLIC_PLANS_ENABLED` on, a founder starts on Free. With
+   plans off, every brand has every feature. What founders make with AI and the emails they send are on
+   your bill either way: Free's AI credits and emails a month are shown, and going over them stops nothing
+   yet.
+4. **How they sign in.** Google works for any Google account, unless your project's consent screen says
+   Internal: Google Auth Platform, Audience, then Make external. For an email and a password as well, set
+   up [Email and password sign-in](#email-and-password-sign-in-optional). Its codes need an email provider.
+5. **The name your emails come from.** Until a founder verifies a domain of their own, their emails go from
+   your `EMAIL_FROM` address, and the name in the inbox is theirs, `via`, then yours. Give `EMAIL_FROM` the
+   name you want there: `YouGrow <hello@example.com>`. An unhappy reader marks your address as spam, so
+   send links to people you know, a few places at a time.
+6. **Your own pages.** With a [privacy policy and terms](#your-privacy-policy-terms-and-dpa) on the copy,
+   founders agree to them as they make their brand, and the brand keeps which text it was. Other people's
+   customers will be in your database: the DPA is for that.
+
+Then add `SIGNUP_LINKS_ENABLED` to `SWITCHES_ON` in your settings file and roll out. Open Settings ›
+Sign-up links, press **New link** and send its address to a founder.
+
+A link's address lets in whoever has it, until its places run out or it ends. YouGrow's own log names a
+link by its id alone. Google's request log for your app keeps the addresses people open, this one's
+included, so whoever may read your project's logs could open it.
+
+Taking `SIGNUP_LINKS_ENABLED` out closes every link and hides the tab. Founders who have a brand still
+sign in to it.
+
 ## Stop or delete a brand
 
-The people who run a copy can close a brand and, a day later, delete it. Nobody can do either from the
-app. Both are scripts you run in this folder on your own computer, and neither changes anything until
-you add `--apply`.
+The people who run a copy can close a brand and, a day later, delete it. Both are scripts you run in
+this folder on your own computer, and neither changes anything until you add `--apply`. A brand made
+with a sign-up link can also be stopped and started again in the app, on Settings › Sign-up links
+([Let founders in with a link](#let-founders-in-with-a-link-optional)). Nobody can delete one from the
+app.
 
 Sign in once first, as someone who may change the project. The second line names the project your
 requests count against, which Firebase Auth asks for:
@@ -1218,12 +1260,13 @@ npm run doctor -- --cloud --project <your-project-id>
 | The build fails with `Error resolving secret version` | The backend can't read a secret: `npm run selfhost -- --project <id> --apply backend` gives it access again |
 | The sign-in popup says the domain isn't authorised | `--apply signin` adds your app's domain (or add it in the Firebase console, Authentication, Settings) |
 | The sign-in page has no email and password fields | `PASSWORD_SIGNIN_ENABLED` must be `"true"` and an email provider set (`addon:email`); then roll out. `npm run selfhost -- --project <id> --json` says which is missing in the `detail` of `addon:password`, the switch included. Once the switch is on, `npm run doctor -- --cloud` checks the rest |
-| Nobody gets a confirmation code | The address must be on `ADMIN_ALLOWED_EMAILS` exactly (the domain list is Google only). Codes come from your email provider, so check its sending log too |
+| Nobody gets a confirmation code | The address must be on `ADMIN_ALLOWED_EMAILS` exactly (the domain list is Google only), or the person has to have come with a sign-up link that is still open. Codes come from your email provider, so check its sending log too |
 | "Access denied. This account isn't on the admin list." | Your Google email must be in `ADMIN_ALLOWED_EMAILS` in your settings file; roll out after changing it |
 | "This workspace isn't set up yet." | `ADMIN_BOOTSTRAP_TENANT_ID` must name a workspace that exists (`npx tsx scripts/selfhost/create-workspace.ts --project <id> --list`) |
 | Emails go to the log, not to people | No provider yet (`addon:email`). Product journeys also need `LIFECYCLE_MODE_CEILING` set to `"live"` |
 | Scheduled jobs fail with 401 | The job's secret doesn't match the app's: `--apply scheduler`, then roll out |
 | A hosted page doesn't open | `node infra/sites-hosting/setup.mjs verify --project <id>` says which part isn't ready: a DNS record, the certificate or the server |
+| A founder reads "This link isn't open" | It ended, its places are used, or its address was cut short in a message. Settings › Sign-up links says which: copy it again, or make a new one. Every link reads the same while `SIGNUP_LINKS_ENABLED` is off |
 | Somebody signs in and reads that their brand is stopped | Whoever runs your copy stopped it, or began to delete it. [Stop or delete a brand](#stop-or-delete-a-brand) says how to start it again |
 | Delete a brand stops with `bad_data_connection` or `bad_organisation_connection` | The record of something it connected can't be read, and the last word says which part of it. In the Firebase console, Firestore, in the brand's region, look in `data_connections` by its `tenantId`, or in `organisation_connections` by its `organisationId`. Delete the record where that part is missing or wrong and run it again. Then end that sign-in at the service it was for, which YouGrow couldn't do |
 | The backend doesn't read your settings file | Its environment name must match the file: App Hosting, your backend, Settings, Environment |

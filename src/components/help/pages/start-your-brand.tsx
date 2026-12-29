@@ -1,0 +1,138 @@
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { AUTH_LABELS, AUTH_MESSAGES, PASSWORD_MIN_LENGTH } from "@/lib/auth/messages";
+import { isPlansUiEnabled } from "@/lib/plans/flags";
+import { START_WORDS } from "@/lib/signupLinks/words";
+
+/**
+ * /help/start-your-brand: for somebody who was sent a sign-up link (Work task 81, SIGNUP_LINKS_ENABLED;
+ * the page is listed and served only while it is on). They read it before they have an account, so it
+ * takes nothing for granted. The buttons and messages it names are the screens' own words
+ * (src/lib/signupLinks/words.ts, src/lib/auth/messages.ts).
+ */
+export default function StartYourBrandHelp() {
+  return (
+    <article>
+      <H1>Start your brand</H1>
+      <Lead>
+        Somebody sent you a sign-up link. With it you make an account, name your brand, and start testing your idea on their
+        YouGrow. Your brand is your own: you never see theirs.
+      </Lead>
+      <Meta items={["About 3 minutes", "Anyone with a sign-up link", "Once"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>The link you were sent</li>
+            <li>A Google account, or an email address whose inbox you can open</li>
+            <li>A name for your brand. A website can wait</li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>A brand of your own, with you as its admin</li>
+            <li>Home, which shows your next step each time you come back</li>
+          </>
+        }
+      />
+
+      <H2 id="account">Make your account</H2>
+      <Steps>
+        <li>
+          Open the link. The page says <strong>{START_WORDS.title}</strong>.
+        </li>
+        <li>
+          Press <strong>{AUTH_LABELS.google}</strong>. Or, where the page asks for one, type your email address and a password
+          of at least {PASSWORD_MIN_LENGTH} characters, and press <strong>{AUTH_LABELS.createAccount}</strong>.
+        </li>
+        <li>
+          With a password, we email you a 6-digit code. Type it within 10 minutes and press{" "}
+          <strong>{AUTH_LABELS.confirmEmail}</strong>. With Google there is no code.
+        </li>
+      </Steps>
+
+      <H2 id="name">Name your brand</H2>
+      <Steps>
+        <li>
+          Type your <strong>{START_WORDS.brandName}</strong>, as your customers know it or will. To change it later, ask
+          whoever runs your YouGrow.
+        </li>
+        <li>
+          Have a website? Type it under <strong>{START_WORDS.website}</strong>. None yet? Leave it empty, and add it later as
+          the <strong>Primary domain</strong> on <Open href="/admin/account">Settings › Sending</Open>.
+        </li>
+        <li>
+          Look at <strong>{START_WORDS.region}</strong>. YouGrow picks it from your time zone. Change it now if your data has
+          to live somewhere else, because you can&apos;t later. Some copies of YouGrow have only one.
+        </li>
+        <li>
+          Press <strong>{START_WORDS.make}</strong>. You land on your brand&apos;s Home.
+        </li>
+      </Steps>
+      <P>
+        Stopped half way? Open the link again, or sign in as you did before. You come back to{" "}
+        <strong>{START_WORDS.nameTitle}</strong>.
+      </P>
+
+      <H2 id="link">What the link does</H2>
+      <UL>
+        <li>Opening it uses nothing. One of its places is used when your brand is made.</li>
+        <li>
+          Anyone who has the link can use a place, so don&apos;t post it anywhere. Somebody else would like one? Ask the person
+          who sent you yours.
+        </li>
+        <li>It ends on a day, or when its places are used. Your brand stays, and you sign in from then on without the link.</li>
+        <li>One account makes one brand. If you need another, ask whoever runs your YouGrow.</li>
+      </UL>
+
+      <H2 id="emails">Your emails, until your domain is verified</H2>
+      <P>
+        At first your brand&apos;s emails go from this YouGrow&apos;s own address. So nobody wonders who wrote to them, the name in
+        their inbox is yours and then its own, such as <strong>Tidewell Bike Repairs via YouGrow</strong>. Once you have{" "}
+        <Open href="/help/email-sending#domain">verified your sending domain</Open> and picked an address on it, they come from
+        that address and your name stands alone.
+      </P>
+
+      <H2 id="who-sees">Who sees your brand</H2>
+      <P>
+        Only you can open it. The people who run this YouGrow have a list of the brands made with a link: it shows your
+        brand&apos;s name, the day you made it and when it was last opened, and nothing inside it. They can stop your brand. Then
+        nobody can open it and nothing is sent, but your work is kept, and they can start it again.
+      </P>
+
+      <H2 id="next">What to do next</H2>
+      <P>
+        Follow the steps on Home. <Open href="/help">Get set up</Open> goes through them in order and says what each one is for.
+        {isPlansUiEnabled() ? (
+          <>
+            {" "}
+            Your brand starts on the Free plan, and <Open href="/help/plan-and-usage">Plan and usage</Open> says what that
+            includes.
+          </>
+        ) : null}
+      </P>
+
+      <H2 id="check">Check it worked</H2>
+      <Checks>
+        <li>Your brand&apos;s name is at the top of the sidebar.</li>
+        <li>Sign out and in again: you come straight back to it.</li>
+      </Checks>
+
+      <H2 id="messages">If you see this</H2>
+      <Messages
+        rows={[
+          [START_WORDS.closedTitle, <>It has ended, or somebody used its last place. Ask the person who sent it for a new one. Made your brand already? Press <strong>{START_WORDS.haveBrand}</strong> and sign in.</>],
+          [START_WORDS.closedSince, "You made an account and came back after the link closed. Open the new link and sign in with the same account to go on."],
+          [START_WORDS.hereTitle, "The account you are signed in with has a brand on this YouGrow, so no place was used. Press the button to go to it."],
+          [AUTH_MESSAGES.codeHelpOpen, <>Look in your spam folder, then press <strong>{AUTH_LABELS.resendCode}</strong>. Typed the wrong address? Press <strong>{AUTH_LABELS.startAgain}</strong>.</>],
+          [START_WORDS.websiteWrong, "Type the address on its own, such as example.com. You can add it later too."],
+          [START_WORDS.linkUnreadable, "Nothing is wrong with your link. Wait a minute, then try again."],
+          [START_WORDS.notMade, "Nothing was made and no place was used. Wait a minute, then press the button again."],
+          [AUTH_MESSAGES.signInAgainTitle, "This can show the first time you use an address, to keep somebody else from taking it. You have lost nothing: sign in again, or make your account again if you used a password."],
+        ]}
+      />
+
+      <NextPage slug="start-your-brand" />
+    </article>
+  );
+}

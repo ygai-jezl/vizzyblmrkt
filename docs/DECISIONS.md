@@ -4,6 +4,29 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0065 · Somebody new gets in with a link, into a brand of their own and no other (2026-12-29)
+
+**Context.** Two lists let people in, and both put them in the copy's main brand. So a founder from outside could only be let in by showing them somebody else's work. The people who run a copy want to hand a founder a brand of their own, a few at a time. Work task 81.
+
+**Decision.**
+- The people who run the copy (`LOOPS_OPERATOR_EMAILS`) make a link with a number of places and a last day, and send it themselves. Whoever has it can use a place until it is full or ends. Every link that can't be used reads the same, so nobody can tell a real one from a guess.
+- The door asks four questions, in order. On the admin list: in, as before, and the link plays no part. Made a brand with a link: into that brand alone, whatever their account names and whatever the switch says. New here, with a link that is open: they name their brand. Anyone else is refused, which includes somebody taken off the admin list who holds a link. A question that can't be answered lets nobody in, and says to try again.
+- The answers are read from the account, the brand's team and the link as they are now, not from what the browser's sign-in says of itself.
+- Until the brand exists there is no session, and nothing of ours is on the account. The brand, its organisation on Free, its one admin, which Terms and Privacy Policy they agreed to, and the place on the link are written in one transaction. A brand with no plan has every feature, so it is never there without one.
+- One account makes one brand. Add Brand is for the people on the admin list.
+- The founder picks where their data lives, from the regions the copy has a database in. It starts from their browser's time zone. Their address on the network says less, and we would have to look it up.
+- A founder can type any name, so an email of theirs that goes from the copy's own address says "via" and the copy's name after it. Once a domain of theirs is verified, it says theirs alone. Their newsletters go only from a Mailchimp account of their own.
+- The tab where links are made lists the brands made with them: each one's name, its days, and whether it is stopped. Nothing inside a brand is on it.
+- `SIGNUP_LINKS_ENABLED` closes the links and hides the tab. It never locks a founder out of the brand they have.
+
+**Why not open the door to everyone.** AI and email are on the bill of whoever runs the copy, and Free's AI credits and emails a month are counted or shown, not enforced. Links keep the number of strangers to what somebody chose. `SELF_SERVE_SIGNUP_ENABLED` still lets nobody in.
+
+**Why not the key after a `#`, as in the link that confirms an address.** What comes after a `#` never reaches a server, so it would be in no log. The page has to know whether the link is open before it offers to make an account, and that would take a script and another request, with a flash of the wrong screen between. So the address holds the key, as a data room link's does. Our own log names the link by its id. Google's request log for the app keeps the whole address, and Firebase's sign-in window is given it so as to come back to it, so whoever may read the project's logs could open the link. The page is kept out of search, tells other sites only which site it is, and is never sent to Google Analytics.
+
+**Consequences.** A founder's brand has one person in it: nothing on screen adds a second yet. A place never comes back, not even when its brand is deleted, so the count says how many brands a link has made. A founder whose link closes between making their account and typing the code waits for a code that isn't sent, since the answer can't say who gets one; reloading the page tells them. A new place that sends a brand's email has to name its sender through `inboxName`, or a test fails.
+
+---
+
 ## ADR-0063 · One number, one week: a brand picks one number, and each week keeps how it moved beside what went out (2026-12-28)
 
 **Context.** A founder with little time can't tell which of the things they do brings people in. Insights shows many counts and none of them says what was sent that week. The quarter's goal takes any words for how they'll know, and nothing ever counts them. Work task 82.

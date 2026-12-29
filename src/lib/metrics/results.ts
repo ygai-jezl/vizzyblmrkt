@@ -166,7 +166,8 @@ export async function postResults(ctx: TenantContext, args: { channel?: "linkedi
   if (args.post) posts = posts.filter((p) => p.post === args.post);
   const totals = channels.map((channel) => {
     const mine = posts.filter((p) => p.channel === channel);
-    const settled = mine.filter((p) => typeof p.engagementRate === "number");
+    // One read late had longer than the others to grow, so it stays out of their rate.
+    const settled = mine.filter((p) => typeof p.engagementRate === "number" && !p.readLate);
     return {
       channel,
       posts: mine.length,

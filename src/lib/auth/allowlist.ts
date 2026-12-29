@@ -53,7 +53,8 @@ export function isListedAdminEmail(email: string | null | undefined): boolean {
 /**
  * The signed in person is on either list now, so they may add a brand. Somebody who made theirs with a
  * sign-up link (Work task 81) is on neither: that brand is the one they have here. A session at a listed
- * domain always came through Google, since the door answers "google_only" to a password.
+ * domain came through Google, since the door answers "google_only" to a password, unless it is a
+ * founder's whose domain was listed later: they could have come that way too.
  */
 export function isOnAdminList(who: Pick<TenantContext, "email" | "emailVerified">): boolean {
   return who.emailVerified === true && isAllowedAdmin(who.email, undefined, "google.com") === "allowed";

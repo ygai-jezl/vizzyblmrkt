@@ -100,7 +100,8 @@ export interface StoppedBrand {
  *                           (for a renamed Google admin: the new address isn't allowed, or
  *                           another account already has it)
  *  - "email_not_verified" → a password account that hasn't confirmed its emailed code yet
- *  - "google_only"        → allowed only through the domain list, but signed in with a password
+ *  - "google_only"        → allowed only through the domain list, but signed in with a password, and
+ *                           made no brand with a sign-up link
  *  - "sign_in_again"      → a first sign-in the door can't trust: the Auth account was deleted
  *                           (it held nothing of ours yet) and the person must sign in again
  *  - "address_updated"    → moved a renamed Google admin to their new address. Firebase treats
@@ -209,11 +210,10 @@ async function askDoor(idToken: string, now: number, signupLink: unknown): Promi
   }
   // AUTHORIZATION: which tenant/role this verified identity gets.
   const listed = isAllowedAdmin(decoded.email, decoded.hd as string | undefined, verdict.provider);
-  if (listed === "google_only") return "google_only";
   // On no list, "self_serve" included: that seam is for anyone starting a brand with no link, which
-  // doesn't exist yet (isSelfServeSignupOpen is false until it ships). Nobody from here on is ever
-  // put in the main brand.
-  if (listed !== "allowed") return offTheList(decoded, account, verdict, signupLink);
+  // doesn't exist yet (isSelfServeSignupOpen is false until it ships). Or on the domain list, with a
+  // password. Nobody from here on is ever put in the main brand.
+  if (listed !== "allowed") return offTheList(decoded, account, verdict, listed === "google_only", signupLink);
   if (!decoded.tenant_id || !decoded.region) {
     // Set since this sign-in's token was made, as a founder's are when somebody lists them later: the
     // token only needs refreshing. Never written over.
@@ -246,15 +246,18 @@ async function ownBrand(tenantId: string): Promise<"open" | "gone" | StoppedBran
 }
 
 /**
- * Someone on no admin list (Work task 81). The brand they made with a sign-up link and no other,
- * whatever their claims name; or, for a newcomer with a link that is open, Name your brand.
+ * Someone the admin list doesn't let in (Work task 81). The brand they made with a sign-up link and no
+ * other, whatever their claims name; or, for a newcomer with a link that is open, Name your brand.
+ * `googleOnly` when the domain list would let them in through Google: a password opens their own brand
+ * all the same, since listing a domain takes nobody's brand away, and nothing else.
  */
-async function offTheList(decoded: DecodedIdToken, account: UserRecord, verdict: Extract<TrustVerdict, { kind: "pass" }>, signupLink: unknown): Promise<AdminAccess> {
+async function offTheList(decoded: DecodedIdToken, account: UserRecord, verdict: Extract<TrustVerdict, { kind: "pass" }>, googleOnly: boolean, signupLink: unknown): Promise<AdminAccess> {
   const brand = await check("brand_unreadable", { provider: verdict.provider, email: account.email }, async () => {
     const id = await signupBrandIdOf(decoded.uid);
     return id ? getTenantById(id) : null;
   });
   if (!brand) {
+    if (googleOnly) return "google_only";
     const start = await mayStart(decoded.uid, account, verdict.provider, signupLink);
     // They may stop here and come back tomorrow, when Google's having made the account just now no
     // longer explains it. The Google account that did is what will.

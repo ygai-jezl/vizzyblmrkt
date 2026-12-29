@@ -156,6 +156,18 @@ describe("2. someone who made a brand with a link", () => {
     expect(await knock()).toBe("ready");
   });
 
+  it("gets into it with a password after the copy lists their whole domain, and still into nothing else", async () => {
+    await makeBrand();
+    const claims = { email_code: true, tenant_id: FERN, region: "eu", role: "admin" };
+    signIn({ email: "ada@team.example", provider: "password", claims, tokenClaims: claims });
+    expect(await knock()).toBe("ready");
+    setStopped(db, FERN, true);
+    expect(await knock()).toEqual({ stoppedBrand: "Fern Lane Suppers" });
+    // Their brand is what does it: with none, it is Google or nothing.
+    db.cols.get("signup_places")!.delete("uid_ada");
+    expect(await knock(token)).toBe("google_only");
+  });
+
   it("doesn't get in, or a new one, once theirs is gone from here", async () => {
     await makeBrand();
     for (const [collection, id] of [["tenants", FERN], ["signup_places", "uid_ada"], ["tenant_users", `${FERN}_uid_ada`]]) db.cols.get(collection!)!.delete(id!);

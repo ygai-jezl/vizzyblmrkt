@@ -165,6 +165,17 @@ describe("what came due while a brand was stopped", () => {
     expect(jobNow("off_due")).toMatchObject({ status: "done", endedReason: "brand_stopped" });
   });
 
+  it.each([["an hour behind", -60], ["an hour ahead", 60]])("goes by Google's clock, also on a computer that is %s", async (_off, minutes) => {
+    post("p_half_hour_ago", { scheduledAt: at(-30) });
+    post("p_in_half_an_hour", { scheduledAt: at(30) });
+    db.readsAt = () => NOW;
+    vi.setSystemTime(NOW + minutes * 60_000);
+    await expect(whatIsOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, posts: 1 });
+    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, posts: 1 });
+    expect(postNow("p_half_hour_ago")).toMatchObject({ status: "failed", lastError: "brand_stopped", processedAt: at(0) });
+    expect(postNow("p_in_half_an_hour")).toMatchObject({ status: "pending", scheduledAt: at(30) });
+  });
+
   it("brings its running journeys back paused with everyone's place kept, on both engines", async () => {
     const id = journey("lau_1", { su_eve: {}, su_fay: { scheduledAt: LATER } });
     journey("lau_2", { su_gus: {} }, "paused");

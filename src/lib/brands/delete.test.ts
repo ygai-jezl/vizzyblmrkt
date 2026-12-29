@@ -1008,6 +1008,18 @@ describe("what stands in the way", () => {
     await expect(remove()).resolves.toMatchObject({ ok: true });
   });
 
+  it("goes by Google's clock for that day, also on a computer that is a day ahead or behind", async () => {
+    const DAY = 24 * 60 * 60_000;
+    const [stopped, soon, later] = ["2026-12-29T10:00:01.000Z", "2026-12-30T10:00:00.000Z", "2026-12-30T10:00:02.000Z"];
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { stoppedAt: stopped });
+    copy.control.readsAt = () => Date.parse(soon);
+    vi.setSystemTime(Date.parse(soon) + DAY);
+    expect(await refused(TIDEWELL.id)).toBe("It has to be stopped for a day first. It can be deleted from 2026-12-30T10:00:01.000Z.");
+    copy.control.readsAt = () => Date.parse(later);
+    vi.setSystemTime(Date.parse(later) - DAY);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+  });
+
   it.each([
     ["starting it again", { status: "active", stoppedAt: undefined }, "not_stopped", "Somebody started it again just now, so nothing was deleted."],
     ["starting it and stopping it again", { stoppedAt: "2026-12-30T09:59:59.000Z" }, "too_soon", "Somebody started it and stopped it again just now, so nothing was deleted."],

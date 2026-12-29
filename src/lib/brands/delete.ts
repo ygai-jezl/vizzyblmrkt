@@ -10,6 +10,7 @@ import {
   findDeletedBrand,
   gcsAuditSink,
   getTenantById,
+  googleNow,
   hasLivePages,
   hasTranscripts,
   isStoppedBrand,
@@ -119,7 +120,7 @@ async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<InTheW
     const stoppedAt = isStoppedBrand(brand) ? Date.parse(brand.stoppedAt ?? "") : NaN;
     const from = stoppedAt + STOPPED_FOR_MS;
     if (!Number.isFinite(stoppedAt)) words.push(opts.local ? "It isn't stopped. Stop it first with scripts/stop-brand.ts." : "It isn't stopped. Stop it first with scripts/stop-brand.ts, then wait a day, in case somebody changes their mind.");
-    else if (!opts.local && from > Date.now()) words.push(`It has to be stopped for a day first. It can be deleted from ${new Date(from).toISOString()}.`);
+    else if (!opts.local && from > (await googleNow(brand.id))) words.push(`It has to be stopped for a day first. It can be deleted from ${new Date(from).toISOString()}.`);
   }
   if (brand) {
     const { own, tangled } = await organisationsOfBrand(run.ctx.tenantId);
@@ -285,7 +286,7 @@ export async function deleteBrand(tenantId: string, opts: LookOptions & { by: st
   await writeAuditObject({ ...audit, status: "initiated" }, sink);
   const failed = (step: string, error: string) => writeAuditOutcome({ ...audit, status: "failed", step, error }, undefined, sink);
   if (run.brand) {
-    const began = await beginBrandDeletion(tenantId, { stoppedBy: new Date(Date.now() - (opts.local ? 0 : STOPPED_FOR_MS)).toISOString() }).catch(async (err: unknown) => {
+    const began = await beginBrandDeletion(tenantId, { stoppedBy: new Date((await googleNow(tenantId)) - (opts.local ? 0 : STOPPED_FOR_MS)).toISOString() }).catch(async (err: unknown) => {
       await failed("begin", codeOf(err));
       throw err;
     });

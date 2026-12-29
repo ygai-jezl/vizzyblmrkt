@@ -5,7 +5,7 @@ import { heldBackByStop } from "@/lib/invites/waves";
 import { pauseAndHoldEveryone } from "@/lib/journey/hold";
 import { setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
 import { setUnsent } from "@/lib/raise/updates/store";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { forTenant, googleNow, type TenantContext } from "@/lib/tenant";
 import type { TenantCollection } from "@/lib/tenant/repository";
 import type { EmailJob } from "@/lib/types/emailJob";
 import type { ScheduledPost, ScheduledPostJobKind } from "@/lib/types/scheduledPost";
@@ -284,8 +284,9 @@ async function holdBackJourneys({ ctx, nowMs, apply, held }: Run): Promise<void>
 
 async function run(ctx: TenantContext, apply: boolean): Promise<HeldBack> {
   const held = { ...NOTHING };
-  const one: Run = { ctx, nowMs: Date.now(), apply, held };
   try {
+    // What is overdue goes by the clock the brand's own jobs go by, whatever this computer's says.
+    const one: Run = { ctx, nowMs: await googleNow(ctx.tenantId), apply, held };
     await holdBackPosts(one);
     await holdBackEmails(one);
     await holdBackJourneys(one);

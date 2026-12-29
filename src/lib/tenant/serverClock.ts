@@ -22,3 +22,13 @@ export async function clockGap(tenantId: string, db: FirestoreLike = getDb() as 
   const at = snap.readTime?.toMillis();
   return typeof at === "number" ? { least: at - answered, most: at - asked } : null;
 }
+
+/**
+ * The time by Google's clock, as near as one read tells it: half way between asking and the answer.
+ * For a script that decides what is due, or how long ago something was, on a computer whose clock may
+ * be off. This computer's own when the read doesn't say.
+ */
+export async function googleNow(tenantId: string, db?: FirestoreLike): Promise<number> {
+  const gap = await clockGap(tenantId, db);
+  return Date.now() + (gap ? Math.round((gap.least + gap.most) / 2) : 0);
+}

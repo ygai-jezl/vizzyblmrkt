@@ -86,6 +86,7 @@ import type { DataConnection, DataConnectionActivity } from "@/lib/types/dataCon
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
 import type { DataSignal } from "@/lib/types/dataSignal";
 import type { BusinessFact, OnboardingConversation } from "@/lib/types/onboarding";
+import type { BrandFigure } from "@/lib/types/brandFigure";
 import type { NextActionRecord } from "@/lib/types/nextAction";
 import type { RaiseDoc } from "@/lib/raise/docs/types";
 import type { RoomCounter, RoomQuestion } from "@/lib/raise/room/chat/types";
@@ -816,6 +817,11 @@ export interface TenantRepositories {
   /** What an admin kept of what Vizzy heard, each with the member's own words (src/lib/onboarding/store.ts). */
   businessFacts: TenantCollection<BusinessFact>;
   /**
+   * Your figures (BRAND_FIGURES_ENABLED): totals counted from the brand's own product that an admin
+   * approved for its articles, one record per figure and period (src/lib/brandFigures/store.ts).
+   */
+  brandFigures: TenantCollection<BrandFigure>;
+  /**
    * Home's Your next action (NEXT_ACTION_CARD_ENABLED): one record per brand, the card Vizzy wrote
    * and the newest outcomes of its steps (./nextActionCards.ts and src/lib/nextAction/service.ts).
    */
@@ -1040,6 +1046,8 @@ export function forTenant(
     // People's own words about the business, and what was kept of them: regional, like brand notes.
     onboardingConversations: new TenantCollection<OnboardingConversation>(regionalDb, "onboarding_conversations", t),
     businessFacts: new TenantCollection<BusinessFact>(regionalDb, "business_facts", t),
+    // Totals of a brand's product, with who approved each one by id: regional, beside the articles.
+    brandFigures: new TenantCollection<BrandFigure>(regionalDb, "brand_figures", t),
     // The card can hold the founder's words (its lines, a dismissal's reason): regional, beside the facts.
     nextActionCards: new TenantCollection<NextActionRecord>(regionalDb, "next_action_cards", t),
     // A brand's own email words in another language: regional, beside the journeys they translate.

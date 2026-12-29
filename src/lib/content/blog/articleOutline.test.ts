@@ -130,6 +130,13 @@ describe("reading the model's answer", () => {
     });
   });
 
+  it("names a figure by its evidence only, never in its words", () => {
+    const section = (heading: string, claim: string) => ({ heading, claim, evidence: [], missing: "What {{F2}} is" });
+    const o = read(answer({ question: "Do {{F1}} clinics book online?", answer: "Yes, {{F1}} do.", sections: [section("Why {{F1}} book", "{{F1}} clinics did in {{F1:period}}."), section("Next", "Do it.")], missing: ["More on {{F1}}"] }))!;
+    expect(JSON.stringify(o)).not.toMatch(/F\d|\{\{/);
+    expect(o.sections.map((s) => s.heading)).toEqual(["Why book", "Next"]);
+  });
+
   it("drops rows it was never given, repeated headings and sections past 9", () => {
     const section = (heading: string, evidence: unknown = []) => ({ heading, claim: "A claim.", evidence, missing: "" });
     const o = read(answer({ sections: [section("One?", ["S9", "s1", "[P1]", "X1", 4]), section("## one"), section(""), ...Array.from({ length: 12 }, (_, i) => section(`Section ${i}`))] }))!;

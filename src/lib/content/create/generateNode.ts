@@ -50,6 +50,7 @@ import { theirFiguresIn } from "@/lib/content/blog/figures";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
+import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { briefWithPress } from "@/lib/publishers/press";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BlogArticleMeta, BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
@@ -322,7 +323,7 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, theirs, pack, coverage, learned] = await Promise.all([
+  const [rag, theirs, pack, coverage, learned, ownFigures] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
     citableBlog
@@ -340,6 +341,8 @@ export async function generateNode(
     citableBlog && isArticleLearningOn()
       ? learnedFor(ctx, "blog_write", { scope: "article", outputId: aiOriginalId(plan.id, node.id), promptId: blogDraftPromptId(), ...(input.by ? { by: input.by } : {}) }, { db: input.db }).catch(() => null)
       : Promise.resolve(null),
+    // The brand's own approved figures (BRAND_FIGURES_ENABLED): null with none, and then as before.
+    citableBlog ? figuresForWriting(ctx, { db: input.db }) : Promise.resolve(null),
   ]);
   const knowledgeContext = rag?.formatted ?? "";
   const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
@@ -375,6 +378,7 @@ export async function generateNode(
       ...(brief.press ? { press: true } : {}),
       ...(teamStyle ? { teamStyle } : {}),
       ...(input.outline ? { outline: input.outline } : {}),
+      ...(ownFigures ? { ownFigures } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {
@@ -395,6 +399,9 @@ export async function generateNode(
       ? { ...drafted.meta, ...(theirPts.length ? { theirPoints: { ...of(theirPts), at } } : {}), ...(pressPts.length ? { pressPoints: { ...of(pressPts), at } } : {}) }
       : drafted.meta;
     const baked = bakeDynamic(drafted.body, dynamic);
+    // The lines that state one of the brand's own figures are kept as the article has them, its links filled in.
+    const bakeLine = (text: string) => text.split(/(\{\{F\d[^{}]*\}\})/).map((part, i) => (i % 2 ? part : bakeDynamic(part, dynamic).body)).join("");
+    const blog = meta.ownFigures ? { ...meta, ownFigures: { ...meta.ownFigures, lines: meta.ownFigures.lines.map((l) => ({ text: bakeLine(l.text), source: bakeLine(l.source) })) } } : meta;
     // What went into the draft, by id (STAMP_INPUTS_ENABLED): the context pack's refs, the brand map's
     // rev, the brief's notes, and a hash for each knowledge source, proof asset, competitor angle and
     // the brief itself. Kept in the brand's region; its pack rides on the draft's stamp and AI original.
@@ -405,6 +412,7 @@ export async function generateNode(
       // A source with no address to show (a Drive file) is known by its ticket id instead.
       ...(rag?.chunks ?? []).map((c) => (c.sourceUri ? hashedRef("know", c.sourceUri) : c.ticketId ? hashedRef("know", c.ticketId) : null)),
       ...(plan.knowledge.proofAssets ?? []).map((a) => hashedRef("proof", a)),
+      ...(ownFigures?.figures ?? []).map((f) => inputRef("fig", f.id)),
       ...(theirs?.angles ?? []).map((a) => hashedRef("cl", a.competitor, a.title, a.angle, a.publishedAt)),
       ...(coverage ? [hashedRef("cl", "coverage", JSON.stringify(coverage))] : []),
       hashedRef("cl", "brief", JSON.stringify(brief)),
@@ -415,7 +423,7 @@ export async function generateNode(
       status: "generated",
       warnings: drafted.warnings,
       format,
-      blog: meta,
+      blog,
       ...(learned ? { learnedStamp: learned.stamp } : {}),
       madeBy: {
         ...(inputsPack ? { pack: inputsPack } : {}),
@@ -430,6 +438,7 @@ export async function generateNode(
           competitor_angles: anglesBlock(theirs),
           context_pack: writerPack,
           proof: proofBlock,
+          own_figures: ownFigures?.figures ?? [],
           brief: true,
         }),
       },

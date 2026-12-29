@@ -28,7 +28,8 @@ import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { isPublisherRefreshEnabled, isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
-import { KEPT_APPLIED_SAID } from "@/lib/content/blog/refreshWords";
+import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
+import { KEPT_APPLIED_SAID, KIND_SAID, NOTHING_FITS_SAID } from "@/lib/content/blog/refreshWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
 import { LOOP_RULES } from "@/lib/loops/registry";
@@ -46,6 +47,8 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
  * sense and stays. With angle learning on (ANGLE_LEARNING_ENABLED, Work task 54, `angleLearning`) it
  * says what is learned from the angles a team turns down or changes in the Create wizard, and with
  * notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
+ * With Your figures (BRAND_FIGURES_ENABLED, `brandFigures`) it says how an article states a number the
+ * brand approved, and what a check and a refresh review do with it.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -53,6 +56,7 @@ export default function WriteAndScheduleHelp({
   angleLearning = isAngleLearningOn(),
   notesRemovedRest = isNotesRemovedRestOn(),
   mailchimpConnect = isMailchimpConnectEnabled(),
+  brandFigures = isBrandFiguresEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -367,6 +371,51 @@ export default function WriteAndScheduleHelp({
             {isAutopilotEnabled() ? " The autopilot makes its own outline before it writes, and leaves one your team changed alone." : null}{" "}
             Outlines come with some plans: when yours doesn&apos;t have them, the box isn&apos;t shown.
           </P>
+        </>
+      ) : null}
+
+      {brandFigures ? (
+        <>
+          <H2 id="your-figures">Your own figures in an article</H2>
+          <P>
+            A blog article can state numbers from your own product, once an admin approves them on its{" "}
+            <Open href="/help/connect-your-product#figures">What we can say</Open> tab. The writer picks the ones that back what
+            the article says, and may use none. It never sees the number: YouGrow puts in the one you approved, with a note that
+            says whose data it is and for when, such as &quot;140 clinics took a booking in November 2026 (Acme&apos;s own
+            data).&quot; A share also says how many people it is out of.
+          </P>
+          <UL>
+            <li>Numbers from your product don&apos;t go in the Proof box. Approve them on the tab instead.</li>
+            <li>
+              <strong>Check facts</strong> knows a figure you approved, where YouGrow put it. Change the number by hand, or type
+              the same number about something else, and it becomes one to check, like any other.
+            </li>
+            <li>
+              The page title, the address and the cover image never carry one of your figures: they can&apos;t say whose number it
+              is, and they stay as they are when it changes.
+            </li>
+            <li>
+              Articles that fill a template, posts and emails aren&apos;t given them. A post made from an article can repeat one the
+              article states, so check your posts when you withdraw a figure.
+            </li>
+            {isBlogRefreshUiEnabled() ? (
+              <li>
+                A <Open href="#refresh">refresh review</Open> looks at each one the article states.{" "}
+                <strong>{KIND_SAID.own_newer}</strong> swaps in a newer month your team approved, and{" "}
+                <strong>{KIND_SAID.own_withdrawn}</strong> takes out one they withdrew. Each changes every sentence and table row
+                YouGrow put the figure in, all together, and nothing changes until you apply. Two figures of one month said side by
+                side change together too, so approve a newer month of both. For one taken out, the change shows how the words beside it read without it.
+              </li>
+            ) : null}
+            {isBlogRefreshUiEnabled() ? (
+              <li>
+                If you have edited one of those sentences since, the old month is still named close by in other words, or the change
+                wouldn&apos;t read well, the review names the figure for you to change yourself, and waits in{" "}
+                <Open href="/admin/approvals">Review</Open>. Change it in the article, then press <strong>Done</strong>. Once you
+                have put the newer number in by hand, the next review counts it as done.
+              </li>
+            ) : null}
+          </UL>
         </>
       ) : null}
 
@@ -961,6 +1010,7 @@ export default function WriteAndScheduleHelp({
                 ["Dismissed. None of these comes back on this article, and the clock starts again.", "Nothing to do. A later review can still find other changes."],
                 ["Refresh reviews aren't included in this brand's plan.", "Ask whoever runs your copy of YouGrow to include them, or press Checked, nothing to change once you've looked yourself."],
                 ["This brand has used its refresh reviews for this month.", "Reviews start again next month. Meanwhile you can edit the article yourself."],
+                [NOTHING_FITS_SAID, "The article, or what a change was based on, isn't as the review read it. A new review looks at it as it is now."],
                 ["Your page doesn't show the update yet. Republish it with the new copy and date.", "Copy the article again and paste it into your site, with its date line."],
                 ["No earlier versions yet. YouGrow keeps one each time Apply, Regenerate or Restore replaces the copy.", "Nothing to do. A version is kept the next time the copy is replaced."],
               ] as Array<[string, string]>)

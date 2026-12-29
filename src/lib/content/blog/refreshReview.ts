@@ -39,6 +39,7 @@ import { reviewId } from "./refreshHold";
 import { freshnessReasons } from "./theirNewPoints";
 import { citedBy, citedKey, isDated, isNewerSource, maxYearAt, ownYear } from "./newerSources";
 import { newerSourceNow } from "./newerSourceReason";
+import { ownFigureEvidence } from "./refreshOwnFigures";
 
 /**
  * A refresh review of a live blog article (BLOG_REFRESH_ENABLED): five short stored steps, moved
@@ -132,9 +133,11 @@ export interface PageSearches {
 export interface StepResult {
   evidence?: Omit<ReviewEvidence, "id">[];
   notes?: string[];
+  /** The brand's own figures a person has to change in the article. */
+  byHand?: string[];
   reading?: ArticleReviewDoc["reading"];
   proposals?: ArticleReviewDoc["proposals"];
-  /** Ends the review here: ready (proposals) or nothing (no change worth making). */
+  /** Ends the review here: ready (proposals, or a figure to change by hand) or nothing (no change worth making). */
   finish?: "ready" | "nothing";
   error?: string;
 }
@@ -242,7 +245,8 @@ export async function startReview(
         started = false;
         return null;
       }
-      return fresh(cur.dismissed ?? []);
+      // Written over what is stored, so what only the last review said is emptied by name.
+      return { ...fresh(cur.dismissed ?? []), ...(cur.byHand ? { byHand: [] } : {}) };
     },
   );
   if (started) await recordStart(ctx, doc, deps);
@@ -332,7 +336,9 @@ async function finishStep(
       }
       return { ...base, error: result.error.slice(0, 80), nextAt: new Date(now.getTime() + REVIEW.RETRY_MS).toISOString() };
     }
-    const added = (result.evidence ?? []).slice(0, Math.max(0, REVIEW.MAX_EVIDENCE - cur.evidence.length));
+    // One of the brand's own figures is always kept: a withdrawn number never waits because earlier steps found a lot.
+    let room = REVIEW.MAX_EVIDENCE - cur.evidence.length;
+    const added = (result.evidence ?? []).filter((e) => e.kind === "own_figure" || room-- > 0);
     const evidence = [...cur.evidence, ...added.map((e, i) => ({ ...e, id: `e${cur.evidence.length + i + 1}` }))];
     const notes = [...new Set([...cur.notes, ...(result.notes ?? [])])].slice(0, 8);
     const next = REVIEW_STEPS[REVIEW_STEPS.indexOf(step) + 1] ?? null;
@@ -341,6 +347,7 @@ async function finishStep(
       ...base,
       evidence,
       notes,
+      ...(result.byHand?.length ? { byHand: [...new Set([...(cur.byHand ?? []), ...result.byHand])] } : {}),
       ...(result.reading !== undefined ? { reading: result.reading } : {}),
       ...(result.proposals !== undefined ? { proposals: result.proposals } : {}),
       error: null,
@@ -613,7 +620,7 @@ async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadli
   const notes: string[] = [];
   const subjectId = brief?.subjectId ?? null;
 
-  const [open, knowledge, searches, seen, theirs] = await Promise.all([
+  const [open, knowledge, searches, seen, theirs, own] = await Promise.all([
     subjectId ? (deps.openQuestions ?? ((c, id) => defaultOpenQuestions(c, id, deps.db)))(ctx, subjectId).catch(() => [] as string[]) : Promise.resolve([] as string[]),
     (deps.retrieve ?? retrieveSemanticKnowledgeContext)({ ctx, ownerKind: "workspace", ownerId: plan.workspaceId, queryText: question, limit: 6, bypassEnabledFlag: true }).catch(() => null),
     review.reading?.liveUrl ? (deps.pageSearches ?? ((c, u) => defaultPageSearches(c, u, deps.db)))(ctx, review.reading.liveUrl).catch(() => ({ rows: [], note: REVIEW_NOTES.searchConsoleFailed })) : Promise.resolve(null),
@@ -621,6 +628,8 @@ async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadli
       ? (deps.seen ?? matchSeen)(ctx, { plan, brief, brandName: brief.publisherName.trim() || plan.name }, { db: deps.db, usage }).catch(() => null)
       : Promise.resolve(null),
     theirPointsEvidence(ctx, plan, node, deadlineMs, deps).catch(() => [] as Omit<ReviewEvidence, "id">[]),
+    // The brand's own figures it states, since withdrawn or approved for a newer month (BRAND_FIGURES_ENABLED).
+    ownFigureEvidence(ctx, node, { db: deps.db, now: deps.now }),
   ]);
 
   // The question it was started for comes first, whatever the headings say: a person chose to add it here.
@@ -651,7 +660,7 @@ async function brandStep(ctx: TenantContext, { review, plan, node, usage, deadli
   }
   // What competitors cover that the article doesn't (REFRESH_THEIR_POINTS_ENABLED): last, as leads to cover in our words.
   evidence.push(...theirs);
-  return { evidence, notes };
+  return { evidence: [...own.evidence, ...evidence], notes: [...notes, ...own.notes], byHand: own.byHand };
 }
 
 // ---- The tick's lane -------------------------------------------------------------------------

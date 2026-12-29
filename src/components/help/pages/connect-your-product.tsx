@@ -17,6 +17,7 @@ import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product.
@@ -24,6 +25,8 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
  * With what people agree to on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says how a sign-up from
  * your own form names the words it showed (`consentVersion`), with the Node SDK too.
  * It names each app builder that is on (`builders`, buildersHelp()), which has steps of its own.
+ * With Your figures (`brandFigures`, BRAND_FIGURES_ENABLED) it says how a product's totals are counted,
+ * approved and withdrawn on its What we can say tab.
  */
 export default function ConnectYourProductHelp({
   people = isPeopleNameEnabled(),
@@ -32,6 +35,7 @@ export default function ConnectYourProductHelp({
   raiseNumbers = isRaiseNumbersEnabled(),
   consentWording = isConsentWordingEnabled(),
   builders = buildersHelp(),
+  brandFigures = isBrandFiguresEnabled(),
 }: HelpBodyProps = {}) {
   return (
     <article>
@@ -239,6 +243,86 @@ export default function ConnectYourProductHelp({
         </>
       ) : null}
 
+      {brandFigures ? (
+        <>
+          <H2 id="figures">What we can say</H2>
+          <P>
+            Your product&apos;s own numbers make an article nobody else can write. The product&apos;s{" "}
+            <strong>What we can say</strong> tab counts what your app sends and offers totals, such as &quot;140 clinics took a
+            booking in November 2026&quot;, each with how it was counted. They are totals only, never a person, and no article
+            uses one until an admin approves it.
+          </P>
+          <Steps>
+            <li>
+              Open your product on <Open href="/admin/products">Products</Open>, then its <strong>What we can say</strong> tab.
+            </li>
+            <li>
+              Press <strong>Approve</strong> beside a figure. Write the words after the number the way your articles would, such
+              as &quot;clinics took a booking&quot;. The number and its month come from YouGrow, so nobody types them.
+            </li>
+            <li>
+              Read the line after <strong>In an article</strong>, then press <strong>Approve for articles</strong>. New blog
+              articles can state it from then on: see{" "}
+              <Open href="/help/write-and-schedule#your-figures">Your own figures in an article</Open>.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              Every figure has at least 10 different people behind it, and no count in it is under 10. Two accounts with one
+              email address are one person. A share has 10 or more on each side, those who did it and those who didn&apos;t. A
+              smaller one shows <strong>Too few</strong>, with how many there are so far. <strong>Not yet</strong> marks one
+              YouGrow can&apos;t offer yet, with why. Fewer than 10 clinics, shops or gyms? It counts the people who did it
+              instead.
+            </li>
+            <li>
+              It counts the events and steps your <strong>Catalog</strong> tab names, by whole calendar months in UTC: the 12
+              events that happen most, and any you have approved a figure of. In Los Angeles or
+              Auckland, say, what happens in a month&apos;s first or last hours can count in the month beside it. A month is ready 2 days after it ends, and what people do
+              in their first week 9 days after. What reaches YouGrow late still counts for 14 days, so a new month&apos;s number
+              can grow a little. YouGrow reads up to 15,000 of one event for a month, and offers no figure past that.
+            </li>
+            <li>
+              A month is offered only when the event was arriving before it began and still arrives after it ended. One that
+              started or stopped part way through would give a number that is too low.
+            </li>
+            <li>
+              Two figures can each be fine and still give away a small group side by side: 100 people signed up, and 97 did
+              something, says 3 didn&apos;t. A figure that would leave fewer than 10 people beside one you have already said waits as{" "}
+              <strong>Not yet</strong>, and the tab names the one you said. So a newer count of the people signed up waits until it
+              has moved by 10 or more, once an article states the old one.
+            </li>
+            <li>
+              What people did leaves out anyone your app marks as excluded, such as staff and test accounts. How many people
+              signed up, and how many are active, are read on the day and count staff and test accounts too. No figure counts accounts
+              deleted since.
+            </li>
+            <li>
+              A share of people&apos;s first week needs YouGrow to hear of them as they sign up. Connected your app later, or
+              deleted many of those accounts since? Those months aren&apos;t offered, and the tab says so. The first ones offered
+              begin after you connected it. A step or event your app began to send later waits the same way: the first months offered
+              begin once it has come from 10 different people.
+            </li>
+            <li>
+              A yes covers that number for that month. When a newer month is ready the tab offers it, and articles keep using the
+              one you approved until you approve the new one. When it can&apos;t offer one, the tab says why. After 12 months a figure is{" "}
+              <strong>Too old for new articles</strong>.
+            </li>
+            <li>A brand can have up to 20 approved figures.</li>
+            <li>
+              Changed your mind? Press <strong>Withdraw</strong>, then <strong>Withdraw it</strong>. New articles stop using it.
+              The ones that state it stay as written, and their next fact check lists it as a number to check. The tab names
+              those articles. Once you disconnect a product its tab stays while it has approved figures, so you can still
+              withdraw them.
+            </li>
+            <li>A staging copy of your product, or a sandbox, has no such tab.</li>
+          </UL>
+          <P>
+            You can also ask Vizzy &quot;what can we say from our data?&quot; Vizzy reads the same lists. Only an admin approves or
+            withdraws, on the tab.
+          </P>
+        </>
+      ) : null}
+
       {isSiteSignupsEnabled() ? (
         <>
           <H2 id="newsletter">Your app&apos;s users and your newsletter</H2>
@@ -306,6 +390,18 @@ export default function ConnectYourProductHelp({
             "No context endpoint is set up (or it's disabled)",
             "Add its address on the Settings tab, tick Enabled and press Save settings.",
           ],
+          ...(brandFigures
+            ? ([
+                [
+                  "The number changed since you opened this. Look at the new one before you approve it.",
+                  "People were removed, the Catalog changed, or the count is read as of today. Read the new number on What we can say, then approve it.",
+                ],
+                [
+                  "You have 20 approved figures, the most a brand can have. Withdraw one first.",
+                  "On What we can say, withdraw one your articles no longer need.",
+                ],
+              ] satisfies Array<[string, string]>)
+            : []),
         ]}
       />
 

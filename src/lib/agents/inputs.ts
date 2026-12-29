@@ -51,6 +51,7 @@ export const INPUT_KINDS = {
   cl: "a line with no id, as a hash of its source, link, date and words",
   know: "a knowledge source, as a hash of its address",
   proof: "a proof asset, as a hash of its words",
+  fig: "one of the brand's own approved figures, by id",
 } as const;
 export type InputKind = keyof typeof INPUT_KINDS;
 
@@ -442,6 +443,9 @@ async function statusesOf(ctx: TenantContext, refs: readonly string[], deps: Inp
       else if (p?.kind === "note") {
         const note = await repo.brandNotes.getById(p.id);
         status = !note ? "gone" : p.ver === null || note.updatedAt === p.ver ? "same" : "changed";
+      } else if (p?.kind === "fig") {
+        const figure = await repo.brandFigures.getById(p.id);
+        status = !figure ? "gone" : figure.status === "approved" ? "same" : "changed";
       } else if (p?.kind === "lv") {
         const v = pointers?.scopes[p.id]?.v;
         status = v === undefined ? "gone" : String(v) === p.ver ? "same" : "changed";

@@ -121,6 +121,8 @@ export const ArticleTranslationSchema = z.object({
   author: z.object({ name: z.string().max(120), role: z.string().max(120).nullable() }).nullable().optional(),
   /** Names that must not change: the brand, its products. */
   glossary: z.array(z.string().max(120)).max(20).optional(),
+  /** The numbers of the brand's own figures in these words (BRAND_FIGURES_ENABLED): a version has to keep them. */
+  ownNumbers: z.array(z.string().max(40)).max(40).optional(),
 });
 export type ArticleTranslation = z.infer<typeof ArticleTranslationSchema>;
 

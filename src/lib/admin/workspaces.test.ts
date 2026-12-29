@@ -11,6 +11,8 @@ vi.mock("@/lib/tenant", () => ({
 vi.mock("@/lib/content/blog/pageActions", () => ({ removeWorkspacePages: vi.fn(async () => 0) }));
 const examples = vi.hoisted(() => ({ forgetWorkspaceExamples: vi.fn() }));
 vi.mock("@/lib/content/create/approvedExamples", () => examples);
+const figures = vi.hoisted(() => ({ forgetWorkspaceArticles: vi.fn() }));
+vi.mock("@/lib/brandFigures/articles", () => figures);
 
 const { deleteWorkspace } = await import("./workspaces");
 
@@ -22,18 +24,21 @@ beforeEach(() => {
   workspaces.getById.mockResolvedValue({ id: "ws1", name: "Hearth Bakery" });
   workspaces.delete.mockImplementation(async () => void order.push("workspace"));
   examples.forgetWorkspaceExamples.mockImplementation(async () => (order.push("examples"), 2));
+  figures.forgetWorkspaceArticles.mockImplementation(async () => void order.push("figures"));
 });
 
 describe("deleting a programme", () => {
-  it("forgets its plans' approved examples before the programme goes", async () => {
+  it("forgets its plans' approved examples, and its articles on the brand's figures, before the programme goes", async () => {
     expect(await deleteWorkspace(ctx, "ws1")).toBe(true);
     expect(examples.forgetWorkspaceExamples).toHaveBeenCalledWith(ctx, "ws1");
-    expect(order).toEqual(["examples", "workspace"]);
+    expect(figures.forgetWorkspaceArticles).toHaveBeenCalledWith(ctx, "ws1");
+    expect(order).toEqual(["examples", "figures", "workspace"]);
   });
 
   it("forgets nothing for a programme that isn't there", async () => {
     workspaces.getById.mockResolvedValue(null);
     expect(await deleteWorkspace(ctx, "ws9")).toBe(false);
     expect(examples.forgetWorkspaceExamples).not.toHaveBeenCalled();
+    expect(figures.forgetWorkspaceArticles).not.toHaveBeenCalled();
   });
 });

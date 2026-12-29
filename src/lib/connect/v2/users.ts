@@ -8,7 +8,8 @@ import { isLifecycleConsentAtSendEnabled, isLifecycleEnabled, isLifecycleOptInAf
 import { allowsMarketing } from "@/lib/lifecycle/policy";
 import { isInvitesEnabled } from "@/lib/invites/flags";
 import { inviteCodeFromTraits, recordInviteProgress, type TouchedUser } from "@/lib/invites/attribution";
-import { eraseProductUserHistory, scrubSuppressionEmails } from "../erase";
+import { countDeleted, eraseProductUserHistory, scrubSuppressionEmails } from "../erase";
+import { arrivalChange, recordArrivals } from "../arrivals";
 import { EVENT_TTL_MS, recordDiagnostics, touchHealth, type IngestSummary } from "../ingest";
 import { RESERVED_EVENTS } from "../protocol";
 import {
@@ -66,6 +67,7 @@ type WriteOutcome =
    * `consentGranted`: someone YouGrow already knew moved to a basis the connection accepts for marketing.
    * `quiet`: the write changed nothing and left no Events row.
    * `newEntities`: entities this write added (they fire `entity.created`).
+   * `arrivals`: the steps they hadn't done before it, or have no longer (connect/arrivals.ts).
    * `previousKey`: the person they belonged to before the write (their address may have changed).
    * `messageId`: the write's own id, which names its person move when there is one.
    */
@@ -77,6 +79,7 @@ type WriteOutcome =
       consentChange: ProductConsentChange | null;
       quiet: boolean;
       newEntities: Array<{ id: string; kind: string }>;
+      arrivals: ReturnType<typeof arrivalChange>;
       previousKey: string | null;
       messageId: string;
     }
@@ -189,7 +192,7 @@ async function writeUser(
     .filter(([id]) => !had[id])
     .map(([id, e]) => ({ id, kind: e.kind }));
   const consentChange = productConsentChange(before, applied.user);
-  return { kind: "applied", user: applied.user, consentGranted, consentChange, quiet, newEntities, previousKey: previousPersonKey(before), messageId };
+  return { kind: "applied", user: applied.user, consentGranted, consentChange, quiet, newEntities, arrivals: arrivalChange(before, applied.user), previousKey: previousPersonKey(before), messageId };
 }
 
 /** Enrolment, invites, diagnostics and health for the writes that applied. Never throws. */
@@ -203,6 +206,7 @@ async function afterWrites(
     consentChange?: ProductConsentChange | null;
     quiet?: boolean;
     newEntities?: Array<{ id: string; kind: string }>;
+    arrivals?: ReturnType<typeof arrivalChange>;
     previousKey?: string | null;
     messageId?: string;
   }>,
@@ -269,6 +273,7 @@ async function afterWrites(
   const summary: IngestSummary = { accepted: writes.length, duplicates: 0, rejected, ...(unchanged ? { unchanged } : {}) };
   const now = new Date(nowMs).toISOString();
   await recordDiagnostics(ctx, connection, { observedEvents: new Map(), observedTraits, summary, now }, db);
+  await recordArrivals(ctx, connection, writes.flatMap((w) => w.arrivals ?? []), { db, now });
   await touchHealth(ctx, connection, summary, nowMs, db);
 }
 
@@ -297,7 +302,7 @@ export async function patchUser(
   await afterWrites(
     ctx,
     connection,
-    [{ user: w.user, patch, consentGranted: w.consentGranted, consentChange: w.consentChange, quiet: w.quiet, newEntities: w.newEntities, previousKey: w.previousKey, messageId: w.messageId }],
+    [{ user: w.user, patch, consentGranted: w.consentGranted, consentChange: w.consentChange, quiet: w.quiet, newEntities: w.newEntities, arrivals: w.arrivals, previousKey: w.previousKey, messageId: w.messageId }],
     [],
     nowMs,
     deps.db,
@@ -321,6 +326,7 @@ export async function patchBatch(
     consentChange: ProductConsentChange | null;
     quiet: boolean;
     newEntities: Array<{ id: string; kind: string }>;
+    arrivals: ReturnType<typeof arrivalChange>;
     previousKey: string | null;
     messageId: string;
   }> = [];
@@ -355,6 +361,7 @@ export async function patchBatch(
           consentChange: w.consentChange,
           quiet: w.quiet,
           newEntities: w.newEntities,
+          arrivals: w.arrivals,
           previousKey: w.previousKey,
           messageId: w.messageId,
         });
@@ -424,7 +431,13 @@ export async function deleteUser(
       if (!(err instanceof TenantIsolationError)) throw err; // created meanwhile: fine
     });
   } else if (user.status === "active") {
-    await repo.productUsers.claim(id, (cur) => (cur.status === "deleted" ? null : tombstoneOf(cur, nowMs)));
+    // As the claim found them: a write may have landed since they were read.
+    let was = user;
+    const deleted = await repo.productUsers.claim(id, (cur) => {
+      was = cur;
+      return cur.status === "deleted" ? null : tombstoneOf(cur, nowMs);
+    });
+    if (deleted) await countDeleted(ctx, was, { db: deps.db, nowMs });
   }
   await eraseProductUserHistory(ctx, id, deps.db);
   if (user?.status === "active" && user.emailNormalized) await scrubSuppressionEmails(ctx, user.emailNormalized, deps.db);
@@ -533,6 +546,7 @@ export async function recordUserEvent(
   }
   const summary: IngestSummary = { accepted: 1, duplicates: 0, rejected: [] };
   await recordDiagnostics(ctx, connection, { observedEvents: new Map([[body.event, 1]]), observedTraits: new Map(), summary, now }, deps.db);
+  if (result.user) await recordArrivals(ctx, connection, [arrivalChange(held, result.user)], { db: deps.db, now });
   await touchHealth(ctx, connection, summary, nowMs, deps.db);
   return { recorded: true, duplicate: false };
 }

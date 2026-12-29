@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ownNumbersIn } from "@/lib/brandFigures/stated";
 import { countAction, type ActionTally } from "@/lib/plans/meter";
 import { z } from "zod";
 import { forTenant, getTenantById } from "@/lib/tenant";
@@ -104,6 +105,8 @@ export async function queueArticleTranslations(
     .map((n) => n.trim())
     .filter(Boolean)
     .slice(0, 20);
+  // The brand's own figures (BRAND_FIGURES_ENABLED): a version says the same numbers.
+  const ownNumbers = ownNumbersIn(node);
   let queued = 0;
   for (const lang of new Set([...wanted, ...existing.map((t) => t.lang)])) {
     const id = articleTranslationIdOf(plan.id, node.id, lang);
@@ -133,11 +136,12 @@ export async function queueArticleTranslations(
         live: null,
         author,
         glossary,
+        ownNumbers,
         ...(askedNow && !own.includes(lang) ? { anyway: true } : {}),
         createdAt: at,
         updatedAt: at,
       }),
-      (cur) => (isArticleTranslation(cur) ? { state: "queued", source: words, sourceHash: hash, from: base, author, glossary, failReason: null, leaseUntil: null, rev: cur.rev + 1, updatedAt: at } : null),
+      (cur) => (isArticleTranslation(cur) ? { state: "queued", source: words, sourceHash: hash, from: base, author, glossary, ownNumbers, failReason: null, leaseUntil: null, rev: cur.rev + 1, updatedAt: at } : null),
     );
     queued += 1;
   }
@@ -196,6 +200,7 @@ export async function translateArticleOne(
     from: held.from,
     to: held.lang,
     glossary: held.glossary ?? [tenant.tenantName],
+    ownNumbers: held.ownNumbers ?? [],
     author: held.author ?? null,
     note: tenant.languageSettings?.translatedNote === true,
     usage: translationUsage(ctx, tenant),

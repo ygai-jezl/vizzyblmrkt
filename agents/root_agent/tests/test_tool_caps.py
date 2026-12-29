@@ -29,6 +29,7 @@ CAPS = {
         ("2026-12-13", 51, "Brand look (SITES_LOOKS_ENABLED, website builder 3 of 11): get_look reads the brand's one look for pages and decks and its links; get_image_style is about images, and a look is not a suggestion an admin reviews."),
         ("2026-12-23", 52, "One newsletter per brand (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): get_newsletter reads the brand's newsletter, who gets it and this week's issue; get_content_strategy and get_drafts read plans and drafts, not a send and its lists."),
         ("2026-12-24", 54, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
+        ("2026-12-28", 55, "Your figures (BRAND_FIGURES_ENABLED, Work task 72): get_brand_figures reads which totals of the brand's product it may publish, how to say each and why others wait; get_insights_summary gives the operator's own numbers, with no floor of people and no admin's yes."),
     ],
     "campaign_ops_agent": [
         ("2026-12-08", 3, "Campaign Ops' count when the ratchet started (piece 6)."),

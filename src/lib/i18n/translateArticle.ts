@@ -34,6 +34,8 @@ export interface ArticleTranslateInput {
   from: string;
   to: string;
   glossary: readonly string[];
+  /** The numbers of the brand's own figures in it, as written: only code writes those. */
+  ownNumbers?: readonly string[];
   /** The byline on the date line, when the article has one there. */
   author: { name: string; role: string | null } | null;
   /** Add "Translated from the original and checked by our team." in the target language. */
@@ -142,8 +144,22 @@ function restampDateLine(source: string, translated: string, to: string, author:
 const sameCount = (a: readonly unknown[] | null, b: readonly unknown[] | null) => (a?.length ?? -1) === (b?.length ?? -1);
 const outward = (links: string[]) => links.filter((l) => !l.startsWith("#")).sort();
 
+/** The zero of each script a language here may write its digits in: Arabic, Persian, Hindi and Marathi, Bengali, Tamil, Telugu, Thai, and full width. */
+const ZEROS = [0x660, 0x6f0, 0x966, 0x9e6, 0xbe6, 0xc66, 0xe50, 0xff10];
+const latinDigits = (text: string) =>
+  text.replace(/(?![0-9])\p{Nd}/gu, (d) => {
+    const zero = ZEROS.find((z) => d.charCodeAt(0) >= z && d.charCodeAt(0) < z + 10);
+    return zero === undefined ? d : String(d.charCodeAt(0) - zero);
+  });
+
+/** Whether a text gives this number, in whichever digits its language writes it and however it groups them. */
+function keepsNumber(text: string, number: string): boolean {
+  const latin = latinDigits(text);
+  return new RegExp(`(?<!\\d)${number.replace(/\D/g, "").split("").join("[.,'’\u066c\\s]?")}(?!\\d)`).test(latin);
+}
+
 /** What is wrong with a translation of `source`, in plain words for the repair try and the tab. */
-export function articleProblems(source: ArticleWords, out: Partial<Record<Key, string>>): string[] {
+export function articleProblems(source: ArticleWords, out: Partial<Record<Key, string>>, ownNumbers: readonly string[] = []): string[] {
   const problems: string[] = [];
   for (const key of KEYS) {
     if (!source[key].trim()) continue;
@@ -158,6 +174,8 @@ export function articleProblems(source: ArticleWords, out: Partial<Record<Key, s
   const body = out.body ?? "";
   if (!body.trim()) return problems;
   if (outward(linksOf(source.body)).join("\n") !== outward(linksOf(body)).join("\n")) problems.push("The article changed, added or lost a link.");
+  const lost = ownNumbers.filter((n) => keepsNumber(source.body, n) && !keepsNumber(body, n));
+  if (lost.length) problems.push(`The article changed or lost a number of the brand's own: ${lost.join(", ")}.`);
   const a = outlineArticle(source.body);
   const b = outlineArticle(body);
   if (a.title && !b.title) problems.push("The article lost its title heading.");
@@ -193,7 +211,7 @@ export async function translateArticle(input: ArticleTranslateInput, deps: Artic
     const stamped = answer.body ? restampDateLine(input.words.body, remapAnchors(input.words.body, answer.body), input.to, input.author) : answer.body;
     const body = stamped ?? answer.body;
     const shaped = { ...answer, body };
-    problems = [...(stamped === null ? ["The article lost its date line marker {{date_line}}."] : []), ...articleProblems(input.words, shaped)];
+    problems = [...(stamped === null ? ["The article lost its date line marker {{date_line}}."] : []), ...articleProblems(input.words, shaped, input.ownNumbers)];
     if (problems.length === 0) {
       const note = input.note ? `\n\n*${getMessage(input.to, "article.translatedNote")}*\n` : "";
       return {

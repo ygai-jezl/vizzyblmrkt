@@ -41,6 +41,7 @@ import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnable
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
+import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
 import { isAiAnswersPlanningEnabled, isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isOrganisationJoinEnabled } from "@/lib/plans/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
@@ -310,6 +311,7 @@ export default async function AdminLayout({
               workShipPath={isWorkShipPathEnabled()}
               workRules={isWorkRulesEnabled()}
               workSessionLearning={isWorkSessionLearningEnabled()}
+              brandFigures={isBrandFiguresEnabled()}
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}

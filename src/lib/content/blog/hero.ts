@@ -21,6 +21,7 @@ import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { keepStylePick } from "@/lib/content/imageStyle/picks";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
 import { formatTemplate, renderStyleImage, templateFor, type StyleImageRequest, type StyleImageResult } from "@/lib/content/imageStyle/render/styleImage";
+import { withoutOwnNumbers } from "@/lib/brandFigures/stated";
 import { chartFromCopy, figureFromCopy, type CopyText } from "@/lib/content/imageStyle/chartFromCopy";
 import { paintFormatScene, type SceneRequest } from "@/lib/content/imageStyle/formatScene";
 import { seedFor } from "@/lib/content/imageStyle/render/templates/lineArt";
@@ -243,7 +244,9 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
   // What a chart or a big number may be drawn from: the article and the brief's checked facts,
   // never a figure the fact check flagged.
   const facts = (input.brief?.sources ?? []).filter((x) => x.status === "verified" || x.status === "operator").map((x) => x.fact).filter(Boolean);
-  const copy: CopyText = { text: [node.body, ...facts].join("\n"), excluded: node.blog?.unsupportedFigures ?? [] };
+  // Nor one of the brand's own figures: an image can't say whose number it is or for when, and doesn't change when the figure does.
+  const said = withoutOwnNumbers(node.body, node.blog?.ownFigures, node.blog?.language || "en");
+  const copy: CopyText = { text: [said, ...facts].join("\n"), excluded: node.blog?.unsupportedFigures ?? [] };
 
   /** A picture brief, then the image model, with one retry if time allows. */
   const paintArt = async (direction: { label: string; keywords: string }): Promise<GeneratedImage | null> => {
@@ -252,7 +255,7 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
         renderPrompt("content.blog_hero_brief", {
           title,
           description: node.blog?.metaDescription || "(none)",
-          excerpt: opening(node.body) || "(none)",
+          excerpt: opening(said) || "(none)",
           style_label: direction.label,
           style_keywords: direction.keywords,
           brand_context: brandContext(),

@@ -29,7 +29,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 #: The kinds a ref may be (INPUT_KINDS in src/lib/agents/inputs.ts), in the same order.
-INPUT_KINDS = ("env", "r", "bp", "bf", "note", "lv", "ll", "q", "sub", "map", "hit", "cl", "know", "proof")
+INPUT_KINDS = ("env", "r", "bp", "bf", "note", "lv", "ll", "q", "sub", "map", "hit", "cl", "know", "proof", "fig")
 
 #: Characters in one ref; anything longer is kept as a hash.
 REF_CHARS = 80

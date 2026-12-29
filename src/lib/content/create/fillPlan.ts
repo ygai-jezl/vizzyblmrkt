@@ -14,6 +14,7 @@ import { isBlogCitableEnabled } from "@/lib/content/blog/flags";
 import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { saveVersion } from "@/lib/content/blog/versions";
+import { keepArticleFigures } from "@/lib/brandFigures/articles";
 import { pinOriginal } from "./aiOriginals";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
@@ -258,6 +259,8 @@ export async function fillPlanNode(
   // autopilot counts its whole article once, as its run finishes (src/lib/autopilot/draftSteps.ts).
   const written = patch.madeBy && updated.status === "generated" && deps.by !== "autopilot" ? WRITTEN_ACTION[patch.madeBy.purpose] : undefined;
   if (written) await countAction(ctx, written, 1, { db: deps.db });
+  // Each of the brand's own figures lists the articles that state it (BRAND_FIGURES_ENABLED).
+  if (blogHub) await keepArticleFigures(ctx, { plan, before: node, after: updated }, { db: deps.db });
   // The copy as the writer made it, kept beside the copy a person will edit (CONTENT_AI_ORIGINALS_ENABLED).
   if (patch.madeBy && updated.status === "generated") {
     await pinOriginal(

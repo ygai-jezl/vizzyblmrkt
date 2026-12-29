@@ -659,3 +659,20 @@ describe("press_signals (Suggested publishers)", () => {
     expect(db.raw("press_signals", "ps_ten_B")).toMatchObject({ tenantId: "ten_B", dismissed });
   });
 });
+
+describe("brand figures", () => {
+  const figure = { connectionId: "con_1", kind: "who", words: "clinics took a booking", value: 140, status: "approved", articles: [] } as never;
+
+  it("one brand can't read, find, change, delete or take over another's figure", async () => {
+    const db = new FakeFirestore();
+    await forTenant(ctxB, db).brandFigures.create("bfg_1", figure);
+    const a = forTenant(ctxA, db).brandFigures;
+    expect(await a.getById("bfg_1")).toBeNull();
+    expect(await a.find()).toEqual([]);
+    expect(await a.count([["status", "==", "approved"]])).toBe(0);
+    await expect(a.update("bfg_1", { value: 1 })).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.delete("bfg_1")).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.create("bfg_1", figure)).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("brand_figures", "bfg_1")).toMatchObject({ tenantId: "ten_B", value: 140 });
+  });
+});

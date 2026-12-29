@@ -80,6 +80,22 @@ describe("queueing an approved article's versions", () => {
     expect(db.raw("tenants", "ten_A")?.translationsQueuedAt).toBeTruthy();
   });
 
+  it("hands over the brand's own numbers the article states, so a version keeps them", async () => {
+    pagesOn();
+    const db = new FakeFirestore();
+    brand(db);
+    const plan = approvedPlan();
+    const hub = plan.graph.nodes[0]!;
+    const line = "1,437 clinics took a booking (Acme's own data, November 2026).";
+    const ownFigures = { figures: [{ id: "bfg_1", said: "1,437", dates: "November 2026", ref: "F1" }], lines: [{ text: line, source: "{{F1}} clinics took a booking." }] };
+    const node = { ...hub, body: `${hub.body}\n\n${line}`, blog: { ...hub.blog!, ownFigures } };
+    await queue(db, { ...plan, graph: { ...plan.graph, nodes: [node] } });
+    expect((await versions(db))[0]).toMatchObject({ ownNumbers: ["1,437"] });
+    const translateArticle = vi.fn(async (input: ArticleTranslateInput): Promise<ArticleTranslateResult> => ({ ok: true, tries: 1, fields: input.words }));
+    await runTranslations({ deadlineMs: NOW + 95_000 }, { db: db as unknown as FirestoreLike, now: () => NOW, translateArticle, log: () => {} });
+    expect(translateArticle.mock.calls[0]![0]).toMatchObject({ ownNumbers: ["1,437"] });
+  });
+
   it("queues nothing again for the same words, and again once they change", async () => {
     pagesOn();
     const db = new FakeFirestore();

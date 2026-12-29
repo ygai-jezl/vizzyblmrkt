@@ -21,6 +21,7 @@ export const WRITER_SOURCES = [
   "competitor_angles",
   "context_pack",
   "proof",
+  "own_figures",
   "brief",
   "exemplars",
   "post_patterns",

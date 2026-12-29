@@ -1029,6 +1029,9 @@ describe("articles due a refresh, in Review", () => {
       ["content_refresh:p3", "Due a refresh: Article p3"],
     ]);
     expect(items[0]).toMatchObject({ detail: "Article p1 · the autopilot ran the review", action: "Look at changes", href: "/admin/workspace/ws1/create/p1?freshness=1" });
+    // Only a figure of the brand's own for a person to change (BRAND_FIGURES_ENABLED).
+    db.seed("article_reviews", "ar_p1", { tenantId: "ten_A", planId: "p1", workspaceId: "ws1", state: "ready", by: "person", proposals: [], byHand: ["Change it yourself."], finishedAt: "2026-11-25T10:00:00.000Z" });
+    expect((await loadReview(ctx, { lifecycle: false, includeContent: false }, db)).items.find((i) => i.kind === "content_refresh")!.title).toBe("Refresh ready: 1 of your figures to change yourself");
   });
 });
 

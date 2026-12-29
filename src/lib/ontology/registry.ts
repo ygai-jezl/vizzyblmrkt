@@ -851,7 +851,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional("product_connections"),
       control("connection_keys", "src/lib/tenant/connectionKeys.ts", "the lookup from key id to brand, no secret"),
-      regional("connection_diagnostics", "event names, trait keys and recent rejections"),
+      regional("connection_diagnostics", "event names, trait keys, recent rejections, how many of each month's accounts are deleted, and since when each step and event has been arriving"),
     ],
     links: [
       { to: "product_user", via: "connectionId", many: true },
@@ -1346,7 +1346,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "content_plan",
     name: "Content",
     description:
-      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). Public pages and names, never a person.",
+      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). Public pages and names, never a person.",
     place: "content",
     status: "built",
     madeBy: ["blog_research", "autopilot_research", "blog_outline", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points", "press_sources", "newsletter_clippings"],
@@ -1768,6 +1768,32 @@ export const ONTOLOGY: readonly OntologyType[] = [
       ],
       tool: "get_content_strategy",
     },
+  },
+  {
+    id: "brand_figure",
+    name: "Your figure",
+    description:
+      "A total YouGrow counted from what the brand's own product sends, such as how many clinics took a booking in a month, that an admin approved for the brand's articles. Every figure has at least 10 different people behind it and names none of them.",
+    place: "content",
+    status: "built",
+    madeBy: ["figures_offered"],
+    home: "brand",
+    personal: "team",
+    stores: [
+      regional("brand_figures", "one record per figure and period, at most 20 approved at once; `approvedBy` and `withdrawnBy` are user ids, never an address, and no person of the product is in it"),
+    ],
+    links: [
+      { to: "product", via: "connectionId", many: false },
+      { to: "content_plan", via: "the articles that state it", many: true },
+      { to: "member", via: "approvedBy and withdrawnBy", many: false },
+    ],
+    events: [],
+    erase: {
+      gap: "a withdrawn figure is kept, so an article that states it can be flagged, and no path removes a team member's user id in `approvedBy` or `withdrawnBy` when they leave the team; it stays an id and shows as Former team member",
+    },
+    export: { gap: "team member ids in `approvedBy` and `withdrawnBy` stay as ids, with no export by team member" },
+    search: { none: "a short list read whole on the product's page, not searched" },
+    numbers: { meanings: ["figurePeople", "figureTimes", "figureFirstWeek"], tool: "get_brand_figures" },
   },
   {
     id: "brand_note",

@@ -23,9 +23,10 @@ import { unsupportedFigures } from "./figures";
 import { blogCheckerThinkingBudget } from "./flags";
 import { mapMaterial, type ArticleMap } from "./articleMap";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
-import { dropLeadIn } from "@/lib/newsletter/blankLinks";
-import { readTable } from "../markdownTable";
 import { OTHER_DATE_LINE } from "./labels";
+import { removeFrom, withoutEmptyTables } from "./removeText";
+import { figureDates, figuresMaterial, type OwnFigures } from "@/lib/brandFigures/render";
+import { statedAfter, stillStated, withoutOwnNumbers, withStated } from "@/lib/brandFigures/stated";
 
 /**
  * The blog hub's fact check — a second reader whose only job is to find what the brand's
@@ -61,6 +62,8 @@ export interface FactCheckInput {
   usage: AiUsage;
   /** The brief's press sources count (PUBLISHER_SOURCES_ENABLED and the brand granted), as the caller decided on the server. */
   press?: boolean;
+  /** The brand's own figures the article states that it still stands by (figuresForCheck): its own material. */
+  ownFigures?: OwnFigures | null;
 }
 
 export interface FactCheckDeps {
@@ -108,45 +111,6 @@ export function parseCorrections(raw: string): Proposed[] {
   return out.slice(0, MAX_CORRECTIONS);
 }
 
-/** Where a list item or a table row starts, so taking its text out takes the whole line. */
-function removeFrom(body: string, at: number, length: number): string {
-  const lineStart = body.lastIndexOf("\n", at - 1) + 1;
-  const lineEnd = body.indexOf("\n", at + length);
-  const end = lineEnd === -1 ? body.length : lineEnd;
-  const before = body.slice(lineStart, at);
-  const after = body.slice(at + length, end);
-  // The text was the whole line (bar a list marker, a box's ">" or a row's outer pipes): drop the line.
-  if (/^\s*(?:>\s*)*(?:[-*+]|\d{1,3}[.)]|\|)?\s*$/.test(before) && /^\s*\|?\s*$/.test(after)) {
-    return body.slice(0, lineStart) + body.slice(lineEnd === -1 ? body.length : lineEnd + 1);
-  }
-  // One sentence of several: take it out and close the gap.
-  return (body.slice(0, at).replace(/[ \t]+$/, "") + " " + body.slice(at + length).replace(/^[ \t]+/, "")).replace(
-    / ([.,;:!?])/g,
-    "$1",
-  );
-}
-
-const FENCE = /^\s*(?:```|~~~)/;
-
-/**
- * A table with every row taken out is a heading row over nothing. It goes, with a sentence that only
- * led to it ("Here is how they compare:"), and so does one an earlier check left behind.
- */
-function withoutEmptyTables(body: string): { body: string; removed: string[] } {
-  const lines = body.split("\n");
-  const kept: string[] = [];
-  const removed: string[] = [];
-  let inCode = false;
-  for (let i = 0; i < lines.length; ) {
-    if (FENCE.test(lines[i]!)) inCode = !inCode;
-    const table = inCode ? null : readTable(lines, i);
-    if (table && !table.rows.length) removed.push([dropLeadIn(kept), lines[i]!.trim()].filter(Boolean).join("\n"));
-    else kept.push(...lines.slice(i, table?.next ?? i + 1));
-    i = table?.next ?? i + 1;
-  }
-  return { body: kept.join("\n"), removed };
-}
-
 /**
  * Apply the corrections whose OLD text is in the copy exactly once... or at all: the
  * first occurrence is changed. One that isn't found verbatim is skipped (the checker
@@ -188,6 +152,7 @@ function materialOf(input: FactCheckInput, editorial = false): string {
       ? `Entities the article may name, and how each relates to the brand:\n${formatEntities(brief.entities)}`
       : "",
     mapMaterial(input.map ?? null),
+    input.ownFigures?.figures.length ? `The brand's own figures, counted from its product and approved by its team:\n${figuresMaterial(input.ownFigures)}` : "",
     // An editorial article's first-hand claims are checked against the brand's own notes.
     editorial ? seenMaterial(brief) : "",
   ]
@@ -216,12 +181,15 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
     brief,
     knowledgeContext: input.knowledgeContext,
     proofBlock: input.proofBlock,
-    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : ""].filter(Boolean).join("\n"),
+    extra: [mapMaterial(input.map ?? null), editorial ? seenMaterial(brief) : "", input.ownFigures ? figureDates(input.ownFigures) : ""].filter(Boolean).join("\n"),
     // The competitors' numbers the writer was shown beyond the brief's, as its check read them.
     theirFigures: current.theirFigures,
     press: input.press,
   });
-  const figuresBefore = unsupportedFigures(copy, reference, { ignoreYears: [year] });
+  // A figure the brand stands by is its own source where the article states it, and nowhere else.
+  const stoodBy = new Set(input.ownFigures?.figures.map((f) => f.id));
+  const unsourced = (body: string, stated: typeof current.ownFigures | null) => unsupportedFigures(withoutOwnNumbers(body, stated, current.language || "en", stoodBy), reference, { ignoreYears: [year] });
+  const figuresBefore = unsourced(copy, current.ownFigures);
 
   const raw = await (deps.generate ?? generateTextWithDeadline)(
     await inBrandLanguage(renderPrompt("content.blog_fact_check", {
@@ -241,9 +209,11 @@ export async function checkBlogFacts(input: FactCheckInput, deps: FactCheckDeps 
   // Code keeps the last word on links and figures, whatever the corrections said.
   const allowed = allowedUrls(brief, [plan.strategy.hubUrl, ...input.knowledgeUrls.filter((u) => !isCodeHostUrl(u) && !isDriveFileUrl(u))], { press: input.press });
   const linked = enforceLinks(corrected, allowed);
+  const ownFigures = current.ownFigures && stillStated(linked.body, statedAfter(current.ownFigures, applied.map((c) => ({ swaps: [{ old: c.before, new: c.after }] }))), current.language || "en");
   const meta = BlogArticleMetaSchema.parse({
-    ...current,
-    unsupportedFigures: unsupportedFigures(linked.body, reference, { ignoreYears: [year] })
+    // A figure whose sentence the check took out is no longer one it states.
+    ...withStated(current, ownFigures),
+    unsupportedFigures: unsourced(linked.body, ownFigures)
       .slice(0, 20)
       .map((f) => f.slice(0, 60)),
     removedLinks: [...new Set([...current.removedLinks, ...linked.removed])].slice(0, 20),

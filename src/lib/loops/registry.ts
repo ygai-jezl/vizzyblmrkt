@@ -97,6 +97,7 @@ export const RULE_DECISIONS = {
   whats_new_pulls: { label: "Pull requests What's new writes about", file: "src/lib/whatsNew/picks.ts" },
   newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
   newsletter_clippings: { label: "Clippings a newsletter's opening is written from", file: "src/lib/newsletter/clippings.ts" },
+  figures_offered: { label: "Product figures offered for articles", file: "src/lib/brandFigures/offers.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -605,6 +606,7 @@ export const LOOPS = {
   newsletter_clippings: none(
     "The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.",
   ),
+  figures_offered: none("The figures are offered by how often each thing happened, most frequent first, and an admin approves each one before an article may state it, so there is no choice in it to learn."),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),

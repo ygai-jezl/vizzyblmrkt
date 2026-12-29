@@ -501,9 +501,9 @@ FACT: <the sentence> | <the number of the passage it came from>`,
   },
   "content.blog_outline": {
     id: "content.blog_outline",
-    version: 2,
+    version: 3,
     description:
-      "Create pillar: plan a blog article before it is written (CREATE_BLOG_OUTLINE_ENABLED): the question it argues and its answer in a sentence, the format that fits, a claim per section with the brief's own material behind it, and the figures that would make it stronger. The writer then writes from it.",
+      "Create pillar: plan a blog article before it is written (CREATE_BLOG_OUTLINE_ENABLED): the question it argues and its answer in a sentence, the format that fits, a claim per section with the brief's own material (and the brand's approved figures, BRAND_FIGURES_ENABLED) behind it, and the figures that would make it stronger. The writer then writes from it.",
     template: `Plan ONE blog article for the brand "[[brand_name]]" before it is written. You decide what it argues and in what order. A writer follows your outline later, so don't write the article.
 
 The question it answers: [[primary_question]]
@@ -529,7 +529,7 @@ Decide:
 - sections: [[sections]]. They run in the order a reader needs them, and each one moves the argument on. Leave out any opening, takeaways, FAQ, closing or sources section: the writer adds those.[[stay_on_question]] For each:
   - heading: a question where that reads naturally, else a short plain phrase.
   - claim: one sentence saying what the section argues, not what it is about.
-  - evidence: the numbers of the material that backs the claim ("S1", "P1", "N1"), strongest first, 4 at most. Only what really bears on it: [] is an honest answer.
+  - evidence: the numbers of the material that backs the claim ("S1", "P1", "N1"), strongest first, 4 at most. Only what really bears on it: [] is an honest answer.[[figures_note]]
   - missing: the one figure the claim needs and has none of. "" when the material you named for it already holds a number, or when the claim stands without one: most do.
 - missing: up to 3 figures that would make the whole article stronger and that only this brand could know, from its own data, customers or work. Say what to measure, in a few words each. [] when nothing would.
 
@@ -548,9 +548,9 @@ Return ONLY JSON:
   },
   "content.blog_draft": {
     id: "content.blog_draft",
-    version: 7,
+    version: 8,
     description:
-      "Create pillar — write a blog hub to the CITABLE structure (answer-first, sourced, block-structured) from its brief, following its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one.",
+      "Create pillar — write a blog hub to the CITABLE structure (answer-first, sourced, block-structured) from its brief, following its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one, with the brand's approved figures by reference (BRAND_FIGURES_ENABLED).",
     template: `Write ONE finished blog article for the brand "[[brand_name]]" — one that AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) can retrieve, quote and cite, and that a buyer can act on. It should need only a light edit before publishing.
 
 The buyer's primary question (this is the title): [[primary_question]]
@@ -564,7 +564,7 @@ QUESTIONS BUYERS ASK NEXT — give each a section, in the order a buyer would as
 [[buyer_context]]
 [[entities]][[brand_map]][[competitors]][[press]]
 [[knowledge_context]]
-[[proof_assets]]
+[[proof_assets]][[own_figures]]
 
 SOURCES YOU MAY CITE — the ONLY third-party links allowed. Each is written out as the citation to copy, then the one thing it says:
 [[sources]][[sources_note]]
@@ -631,9 +631,9 @@ SLUG: <lowercase-words-joined-by-hyphens>
   },
   "content.blog_draft_editorial": {
     id: "content.blog_draft_editorial",
-    version: 6,
+    version: 7,
     description:
-      "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes, and its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one.",
+      "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes, and its outline (CREATE_BLOG_OUTLINE_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there is one, with the brand's approved figures by reference (BRAND_FIGURES_ENABLED).",
     template: `Write ONE finished blog article for the brand "[[brand_name]]". It should read as if someone who does this work for a living wrote it for a reader who does too: plain, specific and confident, with a point of view. AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) must still find the answer and be able to quote it, so the answer comes first and every section opens by answering its heading. It should need only a light edit before publishing.
 
 The question the article answers (this is the title): [[primary_question]]
@@ -647,7 +647,7 @@ QUESTIONS A READER ASKS NEXT, on the way to acting on the answer. Use the ones t
 [[buyer_context]]
 [[entities]][[brand_map]][[competitors]][[press]]
 [[knowledge_context]]
-[[proof_assets]]
+[[proof_assets]][[own_figures]]
 [[seen]]
 
 SOURCES YOU MAY CITE: the ONLY third-party links allowed. Each is written out as the citation to copy, then the one thing it says:

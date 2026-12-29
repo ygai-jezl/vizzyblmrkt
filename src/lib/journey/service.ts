@@ -1,6 +1,7 @@
 import type { TenantContext } from "@/lib/tenant";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
 import type { Journey, JourneyGraph, JourneyStatus } from "@/lib/types/journey";
 import {
   activateJourney,
@@ -89,7 +90,7 @@ export type SetJourneyStateResult =
       enqueued?: number;
       /** People who were waiting while it was paused (engine move D1). */
       held?: ReleaseSummary;
-      /** A launch on the lifecycle engine: people who waited there (engine move). */
+      /** People who waited on the lifecycle engine (engine move). */
       moved?: WaitlistReleaseSummary;
       result?: { processed: number; done: number; failed: number };
     }
@@ -137,9 +138,10 @@ export async function setJourneyState(
     return { ok: false, error: "journey_invalid", reason: valid.reason };
   }
 
+  const moved = campaignFirst ? await turnOnOtherEngine(ctx, campaignFirst, db) : undefined;
   // Nobody gets an email months late: whoever waited too long leaves before anything can go out.
   const overdue = await endLongOverdueSteps(ctx, journey, { db });
-  await repo.journeys.update(id, { status: "active", updatedAt: now });
+  await repo.journeys.update(id, { status: "active", keepsPlaces: null, updatedAt: now });
   const fresh = (await repo.journeys.getById(id))!;
   // Vizzy's emails paired with what the team turned on, the first time (AI_DRAFTS_KEPT_ENABLED; soft).
   await pairDraft(ctx, { id: launchDraftId(id), parts: () => launchGraphParts(fresh.graph), trigger: "turn_on", keptBefore: now }, { db });
@@ -148,7 +150,22 @@ export async function setJourneyState(
   held.expired += overdue;
   const { enqueued } = await activateJourney(ctx, fresh, db);
   const result = await processEmailJobs(ctx, 25, db);
-  return { ok: true, status: "active", enqueued, held, result };
+  return { ok: true, status: "active", enqueued, held, ...(moved ? { moved } : {}), result };
+}
+
+/**
+ * A launch on the original engine can have a journey on the lifecycle engine too: its rehearsal, or
+ * the people finishing there since it was switched back. Archiving the launch, and starting a stopped
+ * brand again, pause both, so turning its emails on turns on both, this one first: if it fails, the
+ * launch still says its emails are off. One whose rehearsal has ended stays off. Says who waited
+ * there, unless it is a rehearsal, whose emails nobody gets.
+ */
+async function turnOnOtherEngine(ctx: TenantContext, campaign: Campaign, db?: FirestoreLike): Promise<WaitlistReleaseSummary | undefined> {
+  const other = await forTenant(ctx, db).lifecycleJourneys.getById(waitlistJourneyId(campaign.id));
+  const rehearsal = campaign.waitlistEngine === "rehearsal";
+  if (other?.status !== "paused" || !other.publishedVersion || !(rehearsal || other.deliveryMode === "live")) return undefined;
+  const on = await setLifecycleJourneyStatus(ctx, other.id, "active", { db });
+  return on.ok && !rehearsal ? on.value.released : undefined;
 }
 
 /**
@@ -186,7 +203,7 @@ async function setMovedLaunchState(
   let held: ReleaseSummary | undefined;
   if (original?.status === "paused" && !original.retiredAt) {
     const overdue = await endLongOverdueSteps(ctx, original, { db });
-    await repo.journeys.update(original.id, { status: "active", updatedAt: now });
+    await repo.journeys.update(original.id, { status: "active", keepsPlaces: null, updatedAt: now });
     held = await releaseHeldJourneySteps(ctx, { ...original, status: "active" }, { db });
     held.expired += overdue;
   }

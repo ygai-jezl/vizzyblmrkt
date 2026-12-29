@@ -9,11 +9,15 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
   getDb: () => store.db,
 }));
-const went = vi.hoisted(() => ({ emails: [] as string[] }));
+/** Who was emailed, and what happens as the next email goes. */
+const went = vi.hoisted(() => ({ emails: [] as string[], as: null as null | (() => Promise<unknown>) }));
 vi.mock("@/lib/email", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/email")>()),
   sendEmail: async (m: { to: string }) => {
     went.emails.push(m.to);
+    const as = went.as;
+    went.as = null;
+    await as?.();
     return { sent: true, provider: "mandrill", messageId: "m1" };
   },
 }));
@@ -21,7 +25,8 @@ vi.mock("@/lib/email", async (importOriginal) => ({
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { processScheduledPosts } from "@/lib/distribute/scheduler";
 import { processEmailJobs } from "@/lib/email/delivery";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { setJourneyState } from "@/lib/journey/service";
+import { forTenant, setBrandStopped, type TenantContext } from "@/lib/tenant";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
 import { holdBackOverdue, heldBackWords, whatIsOverdue, type HeldBack } from "./startAgain";
 import { checkStart, startBrand } from "./stop";
@@ -122,6 +127,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
   went.emails = [];
+  went.as = null;
   stoppedShop();
 });
 afterEach(() => {
@@ -373,6 +379,69 @@ describe("Start again", () => {
     const before = everything();
     await expect(checkStart("ten_tidewell")).resolves.toMatchObject({ ok: true, held: BUSY });
     expect(everything()).toEqual(before);
+  });
+});
+
+describe("a step a worker is on as the brand is stopped and started again at once", () => {
+  const FIRST = "journey:journey_lau_1:email1:su_eve";
+  const NEXT = "journey:journey_lau_1:email2:su_eve";
+  const MIN = 60_000;
+  const DAY = 24 * 60 * MIN;
+  const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
+  const work = () => processEmailJobs(TIDEWELL, 25);
+  const press = (action: "activate" | "pause") => setJourneyState(TIDEWELL, "lau_1", action);
+  const stopAndStart = async () => {
+    await setBrandStopped("ten_tidewell", { stopped: true, actor: "script:sam" });
+    await expect(startBrand("ten_tidewell", { actor: "script:sam" })).resolves.toMatchObject({ ok: true, held: { journeys: 1 } });
+  };
+
+  // On a copy where pausing a journey ends its people's sequences, as every copy does unless it says otherwise.
+  beforeEach(() => {
+    vi.stubEnv("WAITLIST_JOURNEY_HOLD_ON_PAUSE", "");
+    seedBrand(db, "ten_tidewell", { tenantName: "Tidewell Bike Repairs", privacyPolicyUrl: "https://tidewell.test/privacy" });
+    db.seed("campaigns", "lau_1", { tenantId: "ten_tidewell", waitlistName: "Tidewell", archivedAt: null });
+    db.seed("signups", "su_eve", { tenantId: "ten_tidewell", campaignId: "lau_1", status: "verified_active", email: "eve@example.test", createdAt: DUE });
+    journey("lau_1", { su_eve: {} });
+    Object.assign(db.raw("journeys", "journey_lau_1")!, {
+      graph: {
+        nodes: [node("trigger", "trigger"), node("email1", "email", { subject: "Welcome", body: "Hi" }), node("wait1", "wait", { waitHours: 24 }), node("email2", "email", { subject: "Next", body: "More" })],
+        edges: [["trigger", "email1"], ["email1", "wait1"], ["wait1", "email2"]].map(([source, target]) => ({ id: `${source}_${target}`, source, target, sourceHandle: null })),
+      },
+    });
+  });
+
+  it("keeps the place of somebody whose email was just going out: the next one waits for the journey", async () => {
+    went.as = stopAndStart;
+    await work();
+    expect(went.emails).toEqual(["eve@example.test"]);
+    expect(jobNow(NEXT)).toMatchObject({ status: "pending" });
+    vi.setSystemTime(NOW + DAY + MIN);
+    await work();
+    expect(jobNow(NEXT)).toMatchObject({ status: "held", heldReason: "journey_paused" });
+    expect(went.emails).toHaveLength(1);
+    await expect(press("activate")).resolves.toMatchObject({ ok: true, held: { released: 1 } });
+    expect(went.emails).toEqual(["eve@example.test", "eve@example.test"]);
+  });
+
+  it("keeps the place of somebody whose worker died on their email", async () => {
+    Object.assign(jobNow(FIRST)!, { status: "processing", claimedAt: at(-2), attempts: 1 });
+    await stopAndStart();
+    vi.setSystemTime(NOW + 10 * MIN);
+    await work();
+    expect(jobNow(FIRST)).toMatchObject({ status: "held", heldReason: "journey_paused" });
+    await expect(press("activate")).resolves.toMatchObject({ ok: true, held: { released: 1 } });
+    expect(went.emails).toEqual(["eve@example.test"]);
+  });
+
+  it("goes by the copy's own rule again once somebody has turned it on", async () => {
+    await stopAndStart();
+    await press("activate");
+    expect(went.emails).toEqual(["eve@example.test"]);
+    await press("pause");
+    vi.setSystemTime(NOW + DAY + MIN);
+    await work();
+    expect(jobNow(NEXT)).toMatchObject({ status: "done" });
+    expect(went.emails).toHaveLength(1);
   });
 });
 

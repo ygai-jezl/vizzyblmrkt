@@ -54,7 +54,7 @@ export default async function LaunchSettingsPage({
         .then(([a, b]) => a + b)
         .catch(() => null);
   // Pausing ends people's sequences only on the original engine with that switch off, and then nobody waits.
-  const holdOnPause = moved || isHoldOnPauseEnabled() || waiting !== 0;
+  const holdOnPause = moved || isHoldOnPauseEnabled() || waiting !== 0 || welcome?.legacy?.keepsPlaces === true;
 
   return (
     <div className="max-w-3xl space-y-4">

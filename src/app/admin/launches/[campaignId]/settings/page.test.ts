@@ -93,6 +93,12 @@ describe("turning welcome emails back on", () => {
     expect(went.to.sort()).toEqual(["ada@example.test", "ben@example.test"]);
   });
 
+  it("after that, never says that somebody's emails are over, even when nobody waits yet", async () => {
+    for (const who of ["ada", "ben"]) Object.assign(db.raw("email_jobs", `journey:journey_camp1:email2:${who}`)!, { status: "processing", claimedAt: new Date(NOW).toISOString() });
+    await startBrand("ten_tidewell", { actor: "script:sam" });
+    expect(await says()).toContain("Turning it back on sends new signups the welcome, and anyone waiting part-way through their next email.");
+  });
+
   it("on a copy where pausing ends people's sequences: says so only when nobody waits, and never on a guess", async () => {
     Object.assign(db.raw("tenants", "ten_tidewell")!, { status: "active" });
     Object.assign(db.raw("journeys", "journey_camp1")!, { status: "paused" });

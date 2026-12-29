@@ -842,8 +842,9 @@ async function processJourneyStepJob(
   if (!journey) throw new Error("journey_not_found");
   // Engine move D1: with WAITLIST_JOURNEY_HOLD_ON_PAUSE on, a paused/draft journey
   // (or an archived launch, below) HOLDS the step instead of ending the person's
-  // sequence. Off = the original behaviour: the step is marked done, nothing more.
-  const holdOnPause = isHoldOnPauseEnabled();
+  // sequence. Off = the original behaviour: the step is marked done, nothing more, unless the
+  // journey was paused as its stopped brand was started again, which keeps everyone's place.
+  const holdOnPause = isHoldOnPauseEnabled() || journey.keepsPlaces === true;
   if (!holdOnPause && journey.status !== "active") return "done"; // paused/draft → stop the chain
 
   const node = journey.graph.nodes.find((n) => n.id === nodeId);

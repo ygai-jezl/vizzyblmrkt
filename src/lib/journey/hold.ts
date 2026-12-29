@@ -144,8 +144,9 @@ export async function releaseHeldJourneySteps(
  * started again, src/lib/brands/startAgain.ts). The status alone isn't enough: without
  * WAITLIST_JOURNEY_HOLD_ON_PAUSE the worker ends people's sequences as their steps come due. The
  * steps go first, so a run that fails part way finds the journey still running and carries on. A
- * step a worker is on is left to it. Each counts as held since it came due, as the worker would have
- * held it, so nobody gets an email months late. Returns how many people wait.
+ * step a worker is on is left to it: the journey says it keeps places, so the worker holds that one
+ * too, or the one after it, when it comes due. Each counts as held since it came due, as the worker
+ * would have held it, so nobody gets an email months late. Returns how many people wait.
  */
 export async function pauseAndHoldEveryone(
   ctx: TenantContext,
@@ -155,7 +156,7 @@ export async function pauseAndHoldEveryone(
   const now = opts.now ?? Date.now();
   const at = new Date(now).toISOString();
   const held = await changeWaiting(ctx, journey, { now, db: opts.db }, (cur) => ({ status: "held", heldReason: "journey_paused", heldAt: cur.scheduledAt, claimedAt: null }));
-  await forTenant(ctx, opts.db).journeys.claim(journey.id, (cur) => (cur.status === "active" ? { status: "paused" as const, updatedAt: at } : null));
+  await forTenant(ctx, opts.db).journeys.claim(journey.id, (cur) => (cur.status === "active" ? { status: "paused" as const, keepsPlaces: true, updatedAt: at } : null));
   return held;
 }
 

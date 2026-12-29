@@ -134,7 +134,8 @@ describe("pausing a journey with everyone's step held (a stopped brand started a
     expect(db.raw("email_jobs", onIt)).toMatchObject({ status: "processing" });
     expect(db.raw("email_jobs", other)).toMatchObject({ status: "pending" });
     expect(db.raw("email_jobs", done)).toMatchObject({ status: "done" });
-    expect(db.raw("journeys", "journey_camp1")).toMatchObject({ status: "paused", updatedAt: new Date(NOW).toISOString() });
+    // The step a worker is on waits too, once it or the one after it comes due.
+    expect(db.raw("journeys", "journey_camp1")).toMatchObject({ status: "paused", keepsPlaces: true, updatedAt: new Date(NOW).toISOString() });
     // Asked again, there is nobody left to hold.
     expect(await pause(db)).toBe(0);
   });
@@ -156,6 +157,7 @@ describe("pausing a journey with everyone's step held (a stopped brand started a
     const db = world("paused");
     await pause(db);
     expect(db.raw("journeys", "journey_camp1")).toMatchObject({ status: "paused", updatedAt: "2026-09-01T00:00:00Z" });
+    expect(db.raw("journeys", "journey_camp1")).not.toHaveProperty("keepsPlaces");
   });
 });
 

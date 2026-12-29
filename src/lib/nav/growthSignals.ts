@@ -118,6 +118,11 @@ export async function loadGrowthSignals(
   const liveJourneys = journeys.filter((j) => j.status !== "archived" && j.audience?.kind !== "waitlist");
   const newestJourney = [...liveJourneys].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))[0];
   const lastEventAt = withEvents.map((c) => c.health!.lastEventAt!).sort().at(-1) ?? null;
+  // A founder's first idea came with their brand (src/lib/signupLinks/firstIdea.ts), and on the newer
+  // email engine its welcome journey came with it: nobody has made anything here yet.
+  const cameWithIt = new Set(campaigns.filter((c) => c.fromSignup).map((c) => c.id));
+  const madeIdeas = campaigns.filter((c) => !cameWithIt.has(c.id));
+  const madeJourneys = journeys.filter((j) => !(j.audience?.kind === "waitlist" && cameWithIt.has(j.audience.campaignId)));
   const builders: BuilderSignals = {};
   for (const id of buildersOn()) {
     const product = products.find((c) => c.builtWith?.platform === id);
@@ -149,7 +154,7 @@ export async function loadGrowthSignals(
     catalogSteps: products.reduce((n, c) => n + (c.catalog?.onboardingSteps?.length ?? 0), 0),
     // Everything the brand ever made: archived launches and programmes, sandboxes and waitlist
     // journeys too (the welcome's first visit rule). Null when one of those reads failed.
-    recordsEver: failed.size > 0 ? null : campaigns.length + workspaces.length + connections.length + journeys.length,
+    recordsEver: failed.size > 0 ? null : madeIdeas.length + workspaces.length + connections.length + madeJourneys.length,
     anyProgramme: workspaces.length > 0,
     anyConnection: connections.length > 0,
     anyProductJourney: journeys.some((j) => j.audience?.kind !== "waitlist"),

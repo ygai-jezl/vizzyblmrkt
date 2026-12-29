@@ -103,6 +103,20 @@ describe("loadGrowthSignals", () => {
     expect(s.recordsEver).toBe(2);
   });
 
+  it("doesn't count the idea a founder's brand came with, or that idea's own welcome journey, and shows it as any other", async () => {
+    const db = new FakeFirestore();
+    const journey = (id: string, campaignId: string) => db.seed("lifecycle_journeys", id, { tenantId: "ten_A", status: "draft", connectionId: "", audience: { kind: "waitlist", campaignId } });
+    db.seed("campaigns", "fern-lane", { tenantId: "ten_A", waitlistName: "Fern Lane", createdAt: "2026-09-10T00:00:00Z", fromSignup: true });
+    journey("lcj_first", "fern-lane");
+    const first = await loadGrowthSignals(ctx, { lifecycle: true }, db);
+    expect([first.recordsEver, first.activeLaunches, first.firstLaunchId]).toEqual([0, 1, "fern-lane"]);
+    // A second one is their own, and so is its journey.
+    db.seed("campaigns", "market-stall", { tenantId: "ten_A", waitlistName: "Market stall", createdAt: "2026-09-11T00:00:00Z" });
+    expect((await loadGrowthSignals(ctx, { lifecycle: true }, db)).recordsEver).toBe(1);
+    journey("lcj_second", "market-stall");
+    expect((await loadGrowthSignals(ctx, { lifecycle: true }, db)).recordsEver).toBe(2);
+  });
+
   it("knows whether any programme, connection or product journey exists, archived, sandbox and revoked too", async () => {
     const db = new FakeFirestore();
     seed(db);

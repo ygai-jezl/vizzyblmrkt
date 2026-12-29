@@ -163,7 +163,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
   // The brand's one newsletter holds the section's heading now (Work task 57; null with its switch off).
   const newsletter = whatsNew && conn.kind === "custom" ? await productNewsletterOf(ctx, conn.id, db).catch(() => null) : null;
   // What we can say: a live product, never a sandbox or a staging copy, whose people aren't real use.
-  // One that was live keeps the tab while the brand has a figure from it to take back.
+  // One that was live keeps the tab while the brand has a figure from it to take back, or an article still states one.
   const figures = isBrandFiguresEnabled() && conn.kind === "custom" && (liveProductConnections([conn]).length > 0 || (await holdsFigures(ctx, conn.id, { db }).catch(() => true)));
   return ok({
     connection: publicConnection(conn),

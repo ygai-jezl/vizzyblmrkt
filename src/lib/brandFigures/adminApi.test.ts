@@ -388,6 +388,43 @@ describe("leaving new articles", () => {
     expect((await usableFigures(ADMIN, deps())).map((x) => x.withdrawnBy)).toEqual([null]);
   });
 
+  it("keeps naming the articles that state a withdrawn one, each on its own number's row, until none does", async () => {
+    const f = await approved();
+    const slots = { ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-09T10:00:00.000Z" };
+    const shows = { ref: "ws_1/cp_2", title: "No shows", at: "2026-12-10T10:00:00.000Z" };
+    const stated = (articles: BrandFigure["articles"]) => forTenant(ADMIN, db).brandFigures.update(f.id, { articles });
+    expect((await tab()).withdrawn).toEqual([]);
+    await stated([slots, shows]);
+    await deleteFigure(ADMIN, ACME_APP, { id: f.id }, deps());
+    const t = await tab();
+    expect(t.approved).toEqual([]);
+    expect(t.withdrawn).toEqual([
+      {
+        id: f.id, kind: "who", event: "booking_made", step: null, line: "24 clinics took a booking in November 2026",
+        counted: "Different clinics with a booking_made event, 1 to 30 November 2026 (UTC). Deleted accounts aren't counted.",
+        withdrawnBy: "Sam Admin", withdrawnAt: FIGURES_NOW.toISOString(), articles: [shows, slots],
+      },
+    ]);
+    // The same number on offer again, in the same words, so the tab can show the two as one row.
+    expect(offered(t, "who", "booking_made")!.line).toBe(t.withdrawn[0]!.line);
+    // A newer month approved since isn't what they state: they stay on the old number's row.
+    seedEvents(db, [...monthOf("booking_made", "2026-12", 28), { event: "booking_made", person: 0, clinic: 0, at: "2027-01-02T09:00:00.000Z" }]);
+    now = new Date("2027-01-04T10:00:00.000Z");
+    expect((await approve(offered(await tab(), "who", "booking_made")!)).status).toBe(200);
+    expect(await tab()).toMatchObject({ approved: [{ value: 28, articles: [] }], withdrawn: [{ id: f.id, articles: [shows, slots] }] });
+    await stated([]);
+    expect((await tab()).withdrawn).toEqual([]);
+  });
+
+  it("puts a withdrawn one's articles back on it when the same number is approved again", async () => {
+    const f = await approved();
+    const slots = { ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-09T10:00:00.000Z" };
+    await forTenant(ADMIN, db).brandFigures.update(f.id, { articles: [slots] });
+    await deleteFigure(ADMIN, ACME_APP, { id: f.id }, deps());
+    expect((await approve(offered(await tab(), "who", "booking_made")!)).status).toBe(200);
+    expect(await tab()).toMatchObject({ approved: [{ id: f.id, articles: [slots] }], withdrawn: [] });
+  });
+
   it("when its product is disconnected, and it can still be withdrawn then", async () => {
     const f = await approved();
     db.seed("product_connections", ACME_APP, acmeApp({ status: "revoked" }) as unknown as Record<string, unknown>);
@@ -395,7 +432,14 @@ describe("leaving new articles", () => {
     const t = await tab();
     expect(t).toMatchObject({ live: false, approved: [{ id: f.id, newer: null }], waiting: [], notes: ["Acme app isn't connected as your live product now, so new articles don't use its figures. You can still withdraw one."] });
     expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(true);
+    const slots = { ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-09T10:00:00.000Z" };
+    await forTenant(ADMIN, db).brandFigures.update(f.id, { articles: [slots] });
     expect((await deleteFigure(ADMIN, ACME_APP, { id: f.id }, deps())).status).toBe(200);
+    // Withdrawn, the tab stays while an article still states it.
+    expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(true);
+    expect(await holdsFigures(OTHER, ACME_APP, deps())).toBe(false);
+    expect(await tab()).toMatchObject({ approved: [], withdrawn: [{ id: f.id, articles: [slots] }], notes: ["Acme app isn't connected as your live product now, so new articles don't use its figures."] });
+    await forTenant(ADMIN, db).brandFigures.update(f.id, { articles: [] });
     expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(false);
   });
 

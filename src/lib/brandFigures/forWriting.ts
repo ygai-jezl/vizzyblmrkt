@@ -27,8 +27,8 @@ export async function figuresForWriting(ctx: TenantContext, deps: FigureDeps = {
 
 /**
  * The figures a written article states that its brand still stands by, for its fact check: approved,
- * or replaced by a newer month, whatever their age. A withdrawn one is left out, so its number is
- * listed to check. Read whatever the switch says, since the article states them already. Null when
+ * or replaced by a newer month, whatever their age. A withdrawn one is left out, so the check takes
+ * its number out, or lists it to check. Read whatever the switch says, since the article states them already. Null when
  * it states none; throws when they can't be read, so a check never flags an approved number.
  */
 export async function figuresForCheck(ctx: TenantContext, article: { ownFigures?: OwnStated; language?: string | null }, deps: FigureDeps = {}): Promise<OwnFigures | null> {

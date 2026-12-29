@@ -11,6 +11,7 @@ import { articleFreshness, nextEvents } from "./freshness";
 import { freshnessWatchId } from "./freshnessPages";
 import { clockReadout, readoutLine } from "./refreshReadout";
 import { listRecords } from "./refreshRecords";
+import { foundNow, settle } from "./settled";
 
 /**
  * Article freshness's settings and a person's check (BLOG_FRESHNESS_ENABLED): the brand's refresh
@@ -67,7 +68,8 @@ export async function saveRefresh(ctx: TenantContext, raw: unknown, deps: Refres
 /**
  * "Checked, nothing to change": the clock starts again from now, Updated stays as it is (Google's
  * rule: a date moves only for a real change), and the check is recorded under its clock. The
- * article leaves the brand's due list until the watch finds a reason again.
+ * article leaves the brand's due list until the watch finds a reason it wasn't checked for
+ * (./settled.ts).
  */
 export async function markChecked(
   ctx: TenantContext,
@@ -94,6 +96,8 @@ export async function markChecked(
         checkedAt: at,
         // The clock starts again, so the next look counts the subject's open questions afresh.
         openAtStart: null,
+        // What each reason stood on is settled, so the next look raises it only for something new.
+        settled: settle(stored, foundNow({ body: current.body, sources: plan.blog?.sources ?? [], dates, deadLinks: stored.deadLinks }, now), at),
         // And what a competitor published that it doesn't cover is let go; what was compared stays seen.
         ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
         // So is a newer source the press led to (PUBLISHER_REFRESH_ENABLED); what was compared stays seen.

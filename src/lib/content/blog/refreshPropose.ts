@@ -24,6 +24,7 @@ import { saveVersion } from "./versions";
 import { settledTheirPoints } from "./theirNewPoints";
 import { settledNewerSource } from "./newerSourceReason";
 import { recordDecision } from "./refreshRecords";
+import { foundNow, settle } from "./settled";
 import { figureProposals, staleFigureChanges, swapsOf } from "./refreshOwnFigures";
 import { keepArticleFigures, statedNow } from "@/lib/brandFigures/articles";
 import { statedAfter, stillStated, withStated, withSwaps } from "@/lib/brandFigures/stated";
@@ -448,7 +449,7 @@ export async function applyReview(
     : {};
   const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, node.id, { body, status: "generated", made: stamp, ...blog }, deps.db, {
     ...(real ? { setDates: (stored) => (stored?.published ? { ...stored, updated: { at, source: "change" as const } } : stored) } : {}),
-    setFreshness: (stored, current) => (stored ? freshnessAfter(stored, current, at, real, now) : stored),
+    setFreshness: (stored, current) => (stored ? freshnessAfter(stored, current, plan.blog?.sources ?? [], at, real, now) : stored),
   });
   if (!updated) return { ok: false, status: 404, error: "not_found" };
   await countMade(ctx, "blog_refresh", stamp, { type: "content_plan", db: deps.db });
@@ -478,8 +479,8 @@ export async function applyReview(
   return { ok: true, node: updated, applied: applied.length, skipped: skipped.length, real, review: after, brief };
 }
 
-/** The article's freshness after Apply: a real change starts the clock from now as an update; links alone, as a check. */
-function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, at: string, real: boolean, now: Date): BlogArticleFreshness {
+/** The article's freshness after Apply: a real change starts the clock from now as an update; links alone, as a check. Either way what it was due for is settled. */
+function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, sources: readonly BlogSource[], at: string, real: boolean, now: Date): BlogArticleFreshness {
   const dates = current.blog?.dates;
   const state = articleFreshness(
     { publishedAt: dates?.published?.at ?? null, updatedAt: real ? at : (dates?.updated?.at ?? null), checkedAt: real ? stored.checkedAt : at, clockDays: stored.clockDays, signals: [] },
@@ -489,6 +490,7 @@ function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, at: 
     ...stored,
     ...(real ? {} : { checkedAt: at }),
     openAtStart: null,
+    settled: settle(stored, foundNow({ body: current.body, sources, dates, deadLinks: stored.deadLinks }, now), at),
     // Checked or updated: what a competitor published that it didn't cover is let go; what was compared stays seen.
     ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
     // So is a newer source the press led to (PUBLISHER_REFRESH_ENABLED).

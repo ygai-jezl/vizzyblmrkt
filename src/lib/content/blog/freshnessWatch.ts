@@ -18,12 +18,12 @@ import { forTenant } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
-import { DERIVED_FRESHNESS_REASONS, type BlogArticleFreshness, type FreshnessClock, type FreshnessReason } from "@/lib/types/contentPlan";
+import type { BlogArticleFreshness, FreshnessClock, FreshnessReason, FreshnessSettled } from "@/lib/types/contentPlan";
 import type { FreshnessDueItem, FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { Tenant } from "@/lib/types/tenant";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import { computeCoverage } from "./coverage";
-import { articleFreshness, assignClock, inNewArticleGrace, nextEvents, OLD_SOURCE_YEARS, oldFigureYears } from "./freshness";
+import { articleFreshness, assignClock, inNewArticleGrace, nextEvents } from "./freshness";
 import { nextDates } from "./dates";
 import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
@@ -32,6 +32,7 @@ import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
 import { lookAtPress, type NewerSourcesDeps } from "./newerSources";
 import { newerSourceNow, newerSourceReason, settledNewerSource, withNewer } from "./newerSourceReason";
 import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
+import { copyReasons, foundNow, resting, unsettled } from "./settled";
 import { freshnessReasons, settledTheirPoints, storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
 /**
@@ -301,7 +302,6 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const pages: FreshnessWatchDoc["pages"] = articles
     .flatMap((a) => (a.key ? [{ key: a.key, planId: a.plan.id, workspaceId: a.plan.workspaceId }] : []))
     .slice(0, FRESHNESS_WATCH.MAX_PAGES);
-  const year = now.getUTCFullYear();
 
   // A look its tick's time cut short goes on where it stopped, unless it began over a day ago.
   const started = prior?.lookStartedAt ?? null;
@@ -361,23 +361,31 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     // Search Console's figures only while no erase took them out since this look began, checked
     // just before they are written.
     const searchConsole = Boolean(a.key && (losing.has(a.key) || reach.has(a.key))) && !(await erasedSinceStart());
-    const signals: FreshnessReason[] = [];
-    if (searchConsole && losing.has(a.key!)) signals.push({ kind: "losing_clicks", detail: losing.get(a.key!)!.slice(0, 200), hard: true });
-    if (deadLinks.length) signals.push({ kind: "dead_link", detail: `${deadLinks.length} link${deadLinks.length === 1 ? "" : "s"} no longer open${deadLinks.length === 1 ? "s" : ""}`, hard: true });
     // A new or just updated article: its figures and sources were chosen days ago (NEW_ARTICLE_GRACE_DAYS).
     const settling = inNewArticleGrace({ publishedAt: a.hub.blog?.dates?.published?.at ?? null, updatedAt: a.hub.blog?.dates?.updated?.at ?? null }, now);
-    const oldYears = settling ? [] : oldFigureYears(a.hub.body, now);
-    if (oldYears.length) signals.push({ kind: "old_figure", detail: `A figure from ${oldYears.join(", ")}`, hard: true });
-    if (searchConsole && reach.has(a.key!)) signals.push({ kind: "within_reach", detail: reach.get(a.key!)!.slice(0, 200), hard: false });
-    const oldSources = settling ? [] : (a.plan.blog?.sources ?? []).filter((s) => s.year !== null && s.year <= year - OLD_SOURCE_YEARS);
-    if (oldSources.length) signals.push({ kind: "old_source", detail: `Cites ${oldSources.length} source${oldSources.length === 1 ? "" : "s"} from ${Math.min(...oldSources.map((s) => s.year!))} or earlier`, hard: false });
+    const found = foundNow({ body: settling ? "" : a.hub.body, sources: settling ? [] : (a.plan.blog?.sources ?? []), dates: a.hub.blog?.dates, deadLinks }, now);
     // New questions: open ones on its subject past the count when its clock started (set at the first look after).
     const openNow = subject && open.has(subject) ? open.get(subject)! : null;
     const openAtStart = stored?.openAtStart ?? openNow;
-    const newOnes = openNow !== null && openAtStart !== null ? openNow - openAtStart : 0;
-    if (newOnes >= FRESHNESS_WATCH.OPEN_QUESTIONS) signals.push({ kind: "new_questions", detail: `${newOnes} new questions on its subject that no live page answers`, hard: false });
-    const pageDates = a.hub.blog?.dates?.page;
-    if (pageDates && !pageDates.published && !pageDates.modified) signals.push({ kind: "no_page_date", detail: "Your page shows no date", hard: false });
+    /** Its reasons from numbers, its own copy and its subject, leaving out what a check settled (./settled.ts). */
+    const counted = (settled: FreshnessSettled | undefined, startedWith: number | null): FreshnessReason[] => {
+      const copy = copyReasons(unsettled(found, settled));
+      const losingNow = searchConsole && losing.has(a.key!) && !resting(settled?.losingAt, now);
+      const reachNow = searchConsole && reach.has(a.key!) && !resting(settled?.reachAt, now);
+      const newOnes = openNow !== null && startedWith !== null ? openNow - startedWith : 0;
+      return [
+        ...(losingNow ? [{ kind: "losing_clicks" as const, detail: losing.get(a.key!)!.slice(0, 200), hard: true }] : []),
+        ...copy.deadLink,
+        ...copy.oldFigure,
+        ...(reachNow ? [{ kind: "within_reach" as const, detail: reach.get(a.key!)!.slice(0, 200), hard: false }] : []),
+        ...copy.oldSource,
+        ...(newOnes >= FRESHNESS_WATCH.OPEN_QUESTIONS ? [{ kind: "new_questions" as const, detail: `${newOnes} new questions on its subject that no live page answers`, hard: false }] : []),
+        ...copy.noPageDate,
+      ];
+    };
+    const signals = counted(stored?.settled, openAtStart);
+    /** Reasons to put right on the page itself: a check never settles them. */
+    const onPage: FreshnessReason[] = [];
     // A competitor article covers points this one doesn't (REFRESH_THEIR_POINTS_ENABLED): worked out from
     // its record, let go once the article is updated after it was raised, and never stored in its reasons.
     // Off (or without both grants), a record keeps its field, with nothing raised: nothing depends on a sweep wiping it.
@@ -397,13 +405,13 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       const read = await (deps.pageDates ?? defaultPageDates)(a.url).catch(() => null);
       if (read) {
         const next = nextDates(dates, { page: read, now });
-        if (next.updated?.source === "change") signals.push({ kind: "page_behind", detail: PAGE_BEHIND_SAID, hard: false });
+        if (next.updated?.source === "change") onPage.push({ kind: "page_behind", detail: PAGE_BEHIND_SAID, hard: false });
         await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, { setDates: (current) => (current ? nextDates(current, { page: read, now }) : current) }).catch(() => null);
         dates = next;
       }
     }
     const state = articleFreshness(
-      { publishedAt: dates.published?.at ?? null, updatedAt: dates.updated?.at ?? null, checkedAt: stored?.checkedAt ?? null, clockDays: clock.clockDays, signals },
+      { publishedAt: dates.published?.at ?? null, updatedAt: dates.updated?.at ?? null, checkedAt: stored?.checkedAt ?? null, clockDays: clock.clockDays, signals: [...signals, ...onPage] },
       now,
     );
     if (!state) continue;
@@ -425,6 +433,7 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       events: becameDue ? nextEvents(stored?.events ?? [], { at: now.toISOString(), kind: "due", clockDays: clock.clockDays }) : (stored?.events ?? []),
       ...(theirPoints ? { theirPoints } : {}),
       ...(newerSource ? { newerSource } : {}),
+      ...(stored?.settled ? { settled: stored.settled } : {}),
     };
     // What is written, and what the brand's counts and due list say: this pass's state, unless the
     // article was checked, reviewed or refreshed meanwhile.
@@ -440,12 +449,12 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
           openAtStart: checkedMeanwhile ? (current?.openAtStart ?? null) : next.openAtStart,
           events: current && current.events.length > (stored?.events.length ?? 0) ? current.events : next.events,
         };
-        // Keeping up with them and newer sources: a check, a review or an applied refresh meanwhile (a new event,
-        // or a check) let go of what was raised, and its record wins, so a raise this pass read is never written back.
-        // The state is worked out again from it, so neither is the due it made.
+        // A check, a review or an applied refresh meanwhile (a new event, or a check) settled what this pass read,
+        // and let go of what keeping up with them and newer sources raised. Its record wins: the state is worked
+        // out again from it, so nothing it answered is written back, and neither is the due that made.
         const lastEvent = (f: BlogArticleFreshness | undefined) => f?.events.at(-1)?.at ?? null;
         const changedMeanwhile = Boolean(current && (checkedMeanwhile || lastEvent(current) !== lastEvent(stored)));
-        if (!current || !changedMeanwhile || !(current.theirPoints || theirPoints || current.newerSource || newerSource)) {
+        if (!current || !changedMeanwhile) {
           written = state;
           return out;
         }
@@ -459,20 +468,22 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
             updatedAt: node.blog?.dates?.updated?.at ?? null,
             checkedAt: current.checkedAt,
             clockDays: clock.clockDays,
-            signals: [...signals.filter((r) => !DERIVED_FRESHNESS_REASONS.has(r.kind)), ...(raisedNow ? [raisedNow] : []), ...(newerRaisedNow ? [newerRaisedNow] : [])],
+            signals: [...counted(current.settled, current.openAtStart ?? openNow), ...(raisedNow ? [raisedNow] : []), ...(newerRaisedNow ? [newerRaisedNow] : []), ...onPage],
           },
           now,
         );
         written = again ?? state;
-        const { theirPoints: _drop, newerSource: _dropNewer, ...rest } = out;
+        const { theirPoints: _drop, newerSource: _dropNewer, settled: _dropSettled, ...rest } = out;
         void _drop;
         void _dropNewer;
+        void _dropSettled;
         return {
           ...rest,
           ...(again ? { state: again.state, reasons: storedReasons(again.reasons), dueAt: again.dueAt } : {}),
           events: current.events,
           ...(theirsNow ? { theirPoints: theirsNow } : {}),
           ...(newerNow ? { newerSource: newerNow } : {}),
+          ...(current.settled ? { settled: current.settled } : {}),
         };
       },
     }).catch((err: unknown) => console.warn(`[freshness] ${ctx.tenantId}/${a.plan.id}: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`));

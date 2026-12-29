@@ -528,7 +528,10 @@ export default function WriteAndScheduleHelp({
           </P>
           <P>
             Looked, and nothing needs to change? Press <strong>Checked, nothing to change</strong> on the Freshness card. The
-            clock starts again from today, and Updated stays as it is, because the page didn&apos;t change.
+            clock starts again from today, and Updated stays as it is, because the page didn&apos;t change. What you checked
+            stays checked: the same old figure, link or source doesn&apos;t make the article due again, only one you
+            haven&apos;t seen. A drop in clicks is left for 28 days, so the next look has new numbers. A refresh review settles
+            them the same way.
           </P>
         </>
       ) : null}

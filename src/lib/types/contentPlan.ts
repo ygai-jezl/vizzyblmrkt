@@ -875,6 +875,23 @@ export const FreshnessNewerSourceSchema = z.object({
     .default(null),
 });
 export type FreshnessNewerSource = z.infer<typeof FreshnessNewerSourceSchema>;
+/**
+ * What "Checked, nothing to change", or a refresh review, settled on a live article (src/lib/content/blog/settled.ts): what
+ * each reason stood on when a person looked, by a short hash, so the daily look raises one again
+ * only for something they haven't seen. For the two reasons read from Search Console, when they were
+ * settled: they rest 28 days, and an erase of its numbers clears them. A new field, so a build
+ * without it strips it and reads the rest of the record as it always did.
+ */
+export const FreshnessSettledSchema = z.object({
+  figures: z.array(z.string().max(16)).max(60).default([]),
+  links: z.array(z.string().max(16)).max(60).default([]),
+  sources: z.array(z.string().max(16)).max(60).default([]),
+  noPageDate: z.boolean().default(false),
+  losingAt: z.string().max(40).nullable().default(null),
+  reachAt: z.string().max(40).nullable().default(null),
+});
+export type FreshnessSettled = z.infer<typeof FreshnessSettledSchema>;
+
 /** The clocks a live article can have, in days (the owner's test, 2026-11-24). */
 export const FRESHNESS_CLOCKS = [20, 30, 45] as const;
 export type FreshnessClock = (typeof FRESHNESS_CLOCKS)[number];
@@ -912,6 +929,8 @@ export const BlogArticleFreshnessSchema = z.object({
   theirPoints: FreshnessTheirPointsSchema.optional().catch(undefined),
   /** A newer source the press led to (PUBLISHER_REFRESH_ENABLED). Absent: none looked at. */
   newerSource: FreshnessNewerSourceSchema.optional().catch(undefined),
+  /** What a check settled, so it isn't raised again. Absent: never checked, or nothing to settle. */
+  settled: FreshnessSettledSchema.optional().catch(undefined),
 });
 export type BlogArticleFreshness = z.infer<typeof BlogArticleFreshnessSchema>;
 export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;

@@ -401,6 +401,37 @@ describe("Apply", () => {
     expect((await keepAppliedCopy(ctx, after, sent, soon)).kept).toEqual([]);
   });
 
+  it("settles what the article was due for, so the next day's look doesn't raise the link Apply replaced or the drop in clicks again", async () => {
+    const db = new FakeFirestore();
+    await ready(db);
+    const plan = db.raw(PLANS, "plan_1") as ContentPlan;
+    const hub = plan.graph.nodes[0]!;
+    // What the last look found: a dead link, and fewer clicks.
+    hub.blog!.freshness = {
+      ...hub.blog!.freshness!,
+      deadLinks: ["https://gone.example.com/guide"],
+      linksCheckedAt: NOW.toISOString(),
+      reasons: [
+        { kind: "losing_clicks", detail: "Search Console: 120 clicks, down from 260.", hard: true },
+        { kind: "dead_link", detail: "1 link no longer opens", hard: true },
+      ],
+    };
+    db.seed(PLANS, "plan_1", plan);
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW })).toMatchObject({ ok: true, real: true });
+    const { sweepBrand } = await import("./freshnessWatch");
+    const next = new Date(NOW.getTime() + 86_400_000);
+    await sweepBrand(ctx, {} as never, {
+      db,
+      now: () => next,
+      losingPages: async () => new Map([["acme.example/blog/visibility", "Search Console: 120 clicks, down from 260."]]),
+      reachPages: async () => new Map(),
+      openQuestions: async () => new Map(),
+      checkLink: async () => "ok",
+      pageDates: async () => null,
+    });
+    expect(stored(db).blog?.freshness).toMatchObject({ state: "fresh", reasons: [] });
+  });
+
   it("Dismiss the rest: none comes back, and it counts as a check", async () => {
     const db = new FakeFirestore();
     const r = await ready(db);

@@ -2,7 +2,9 @@ import { dropSearchConsolePicks } from "@/lib/connectors/signals/planning";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { pageContentPlans, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
+import type { BlogArticleFreshness } from "@/lib/types/contentPlan";
 import { freshnessWatchId, fromSearchConsole, withoutSearchConsole } from "./freshnessPages";
+import { settledFromSearchConsole, settledWithoutSearchConsole } from "./settled";
 
 /**
  * Article freshness after a Search Console connection's erase (Connectors 2, ADR-0012): the
@@ -50,6 +52,9 @@ export interface ClearedArticles {
 }
 
 export type ClearedReasons = ClearedDue & ClearedArticles;
+
+/** An article's record with a reason in Search Console's words, or the day a check settled one. */
+const holdsSearchConsole = (f: BlogArticleFreshness | undefined): boolean => Boolean(f && (fromSearchConsole(f.reasons) || settledFromSearchConsole(f.settled)));
 
 const warnOnce = (ctx: TenantContext, what: string) => console.warn(`[freshness] removing Search Console figures from ${what} failed in part for ${ctx.tenantId}`);
 
@@ -108,7 +113,7 @@ export async function clearSearchConsoleArticles(ctx: TenantContext, deps: { db?
   const clearPlan = async (workspaceId: string, planId: string, nodeId: string) => {
     try {
       const node = await updateContentPlanNode(ctx, workspaceId, planId, nodeId, { made: { unstamped: "dates_only" } }, deps.db, {
-        setFreshness: (stored) => (stored && fromSearchConsole(stored.reasons) ? { ...stored, reasons: withoutSearchConsole(stored.reasons) } : stored),
+        setFreshness: (stored) => (stored && holdsSearchConsole(stored) ? { ...stored, reasons: withoutSearchConsole(stored.reasons), settled: settledWithoutSearchConsole(stored.settled) } : stored),
       });
       if (node) out.articles += 1;
     } catch {
@@ -127,7 +132,7 @@ export async function clearSearchConsoleArticles(ctx: TenantContext, deps: { db?
           const page = await pageContentPlans(ctx, ws.id, { after: afterPlan, limit: FRESHNESS_CLEAR.PAGE }, deps.db);
           for (const plan of page.plans) {
             for (const node of plan.graph.nodes) {
-              if (!fromSearchConsole(node.blog?.freshness?.reasons)) continue;
+              if (!holdsSearchConsole(node.blog?.freshness)) continue;
               if (late()) return false;
               await clearPlan(plan.workspaceId, plan.id, node.id);
             }

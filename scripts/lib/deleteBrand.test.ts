@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HARBOUR, MadeUpCopy, MAIN, orgOf, TIDEWELL } from "@/lib/brands/testing/copy";
+import { HARBOUR, IDENTITIES_PROJECT, MadeUpCopy, MAIN, orgOf, TIDEWELL } from "@/lib/brands/testing/copy";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 // scripts/delete-brand.ts, as an operator runs it, on a made-up copy with one of everything in it.
@@ -145,12 +145,19 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     // Run again, it looks for what came in since.
     const again = await run(...TENANT);
     expect(again).toMatchObject({ failed: false, said: expect.stringContaining("ten_tidewell was deleted on 2026-12-30T10:00:00.000Z. This looks for anything that arrived since.") });
-    expect(again.said).toMatch(/There is nothing to delete\.\n.*Dry run: nothing was changed\.$/);
+    expect(again.said).toMatch(new RegExp(`There is nothing to delete\\.\n.*${NOT_THERE.source}.*Dry run: nothing was changed\\.$`));
     copy.eu.seed("email_events", "late", { tenantId: TIDEWELL.id });
     expect((await run(...TENANT)).said).toMatch(/Deleting it takes:\n +1 {2}Email event\n/);
     expect(await run(...TENANT, ...APPLY)).toMatchObject({ failed: false, said: expect.stringMatching(/Deleted what was still there:\n +1 {2}Email event/) });
     expect(copy.eu.dump("email_events")).toEqual([]);
-    expect((await run(...TENANT, ...APPLY)).said).toMatch(/Nothing more of it was found\.$/);
+    expect((await run(...TENANT, ...APPLY)).said).toMatch(new RegExp(`Nothing more of it was found\\.\n.*${NOT_THERE.source.replace(/\\n$/, "")}$`));
+
+    // And with the setting it was told this copy didn't have, for what that left behind.
+    vi.stubEnv("CONNECTORS_IDENTITIES_PROJECT", IDENTITIES_PROJECT);
+    expect(copy.addresses.size).toBe(2);
+    expect((await run("--tenant", TIDEWELL.id)).said).toMatch(/Deleting it takes:\n +2 {2}Google address for a connection\n/);
+    expect(await run("--tenant", TIDEWELL.id, ...APPLY)).toMatchObject({ failed: false, said: expect.stringMatching(/Deleted what was still there:\n +2 {2}Google address for a connection$/) });
+    expect(copy.addresses.size).toBe(0);
   });
 
   it("says where it stopped and what to do, and carries on when it is run again", async () => {

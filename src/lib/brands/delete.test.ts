@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { organisationShareDescription, shareDescription } from "@/lib/connectors/shareAccess";
+import { copyTag, organisationShareDescription, shareDescription } from "@/lib/connectors/shareAccess";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { DocRefLike, TransactionLike } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
 import { DELETE_PLAN } from "./deletePlan";
-import { ENGINE, HARBOUR, MadeUpCopy, MAIN, orgOf, QUAYSIDE, TIDEWELL, type MadeUpBrand } from "./testing/copy";
+import { ENGINE, HARBOUR, IDENTITIES_PROJECT, MadeUpCopy, MAIN, orgOf, QUAYSIDE, TIDEWELL, type MadeUpBrand } from "./testing/copy";
 
 // Delete a brand (Work task 81), on a made-up copy (./testing/copy.ts) with one of everything a brand
 // can have. Tidewell is the one deleted. Harbour and Quayside have one of everything too, and must
@@ -18,7 +18,7 @@ vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => at.copy.auth }));
 vi.mock("@/lib/tenant/searchIndex", () => ({ searchStoreFor: (ctx: { tenantId: string }) => at.copy.searchFor(ctx) }));
 
 const { deleteBrand, DeletionStoppedError, lookAtBrand, STORE_SETTINGS } = await import("./delete");
-const { ACCOUNTS, STEPS } = await import("./deleteSteps");
+const { ACCOUNTS, ADDRESSES, STEPS } = await import("./deleteSteps");
 const { startBrand } = await import("./stop");
 const { workScopeFor } = await import("@/lib/work/scope");
 const { listTasks } = await import("@/lib/work/service");
@@ -27,10 +27,9 @@ const { addTenantMember, attachBrandToOrganisation, createOrganisationConnection
 const WHEN = "2026-06-01T09:00:00.000Z";
 const enc = { ct: "Y3Q=", iv: "aXY=", tag: "dGFn" };
 const STOPPED = { status: "suspended", stoppedAt: "2026-12-29T09:00:00.000Z" };
-/** This copy has every setting but one, which its operator says. */
 const IDENTITIES = "CONNECTORS_IDENTITIES_PROJECT";
 let copy: MadeUpCopy;
-const opts = () => ({ by: "sam", without: [IDENTITIES], stores: copy.stores });
+const opts = () => ({ by: "sam", stores: copy.stores });
 const look = async (over: object = {}) => {
   const seen = await lookAtBrand(TIDEWELL.id, { ...opts(), ...over });
   if (!seen.ok) throw new Error(seen.why);
@@ -157,6 +156,7 @@ beforeEach(async () => {
   vi.stubEnv("GOOGLE_CLOUD_PROJECT", "example-project");
   for (const name of STORE_SETTINGS) vi.stubEnv(name, "");
   for (const name of ["VIZZY_MEMORY_BANK_ID", "ROOT_AGENT_RESOURCE_ID"]) vi.stubEnv(name, "4242");
+  vi.stubEnv(IDENTITIES, IDENTITIES_PROJECT);
   for (const how of ["log", "warn", "error"] as const) vi.spyOn(console, how).mockImplementation(() => {});
   await madeUp();
 });
@@ -181,12 +181,11 @@ describe("Delete a brand", () => {
     if (!done.ok) throw new Error(done.why);
     expect(left()).toEqual([]);
     nobodyElseLost(before);
-    // What it says beforehand is what goes. Ending a connection writes a row of its own, which goes too.
-    const { "regional:data_connection_activity": activity, ...rest } = Object.fromEntries(seen.there.map(({ place, n }) => [place, n]));
-    expect(done).toMatchObject({ audited: true, deleted: rest });
-    expect(done.deleted["regional:data_connection_activity"]).toBe(activity! + 1);
-    // These aren't counted beforehand: an account only when it is known nobody else has it, and marks.
-    expect(Object.keys(done.deleted).filter((place) => !(place in rest)).sort()).toEqual(["control:loop_lane", ACCOUNTS, "regional:data_connection_activity"]);
+    // What it says beforehand is what goes, but for these: an account, only when it is known nobody else has it, and marks.
+    const { "control:loop_lane": marks, [ACCOUNTS]: accounts, ...rest } = done.deleted;
+    expect([marks, accounts, done.audited]).toEqual([2, 1, true]);
+    expect(rest).toEqual(Object.fromEntries(seen.there.map(({ place, n }) => [place, n])));
+    expect(rest).toMatchObject({ [ADDRESSES]: 2, "regional:data_connection_activity": 3 });
     // What stays has its id and its addresses, never what it was called.
     expect([...copy.all()].flatMap(([where, text]) => (text.includes("tidewell bikes") ? [where] : []))).toEqual([]);
     expect(new Set(copy.naming(TIDEWELL).map((where) => where.slice(0, where.indexOf("/"))))).toEqual(new Set(["control:site_addresses", "control:organisation_changes", "control:domain_grants", "control:audit_events"]));
@@ -292,10 +291,10 @@ describe("a run that stops half way", () => {
     ["in an organisation of its own", { shared: false }],
     ["in one it shares", { shared: true }],
   ])("is carried on by the next, wherever it stopped: %s", { timeout: 60_000 }, async (_, world) => {
-    /** What the audit log's lines add up to, but for the two things a run again writes more of: that it ended a connection, and its weekly marks. */
+    /** What the audit log's lines add up to, but for what a run again writes more of: that it ended a connection. */
     const inAll = () => {
       const sums: Record<string, number> = {};
-      for (const { entry } of copy.audit) for (const [place, k] of Object.entries(entry.deleted as Record<string, number>)) if (!/connection_activity|loop_lane/.test(place)) sums[place] = (sums[place] ?? 0) + k;
+      for (const { entry } of copy.audit) for (const [place, k] of Object.entries(entry.deleted as Record<string, number>)) if (!place.endsWith("connection_activity")) sums[place] = (sums[place] ?? 0) + k;
       return sums;
     };
     await madeUp(world);
@@ -332,8 +331,8 @@ describe("a run that stops half way", () => {
       nobodyElseLost(before);
       expect([copy.accounts.has("u-sam"), copy.accounts.get("u-ana")?.claims?.tenant_id], `write ${n}`).toEqual([false, HARBOUR.id]);
     }
-    // Every kind of step that writes was stopped at least once.
-    const all = ["begin", ...Object.keys(STEPS)];
+    // Every kind of step that writes was stopped at least once. Ending what it connected leaves this one nothing.
+    const all = ["begin", ...Object.keys(STEPS)].filter((step) => step !== "addresses");
     expect([...stoppedAt].sort()).toEqual(all.sort());
     // The audit log has the database's own number for it, never its words.
     expect([...codes]).toContain("14");
@@ -736,32 +735,46 @@ describe("an organisation it shares", () => {
     allGone();
   });
 
+  /** What the organisation learned of how these repos ship, and which of them it still knows it of. */
+  const learned = (...repos: string[]) => {
+    const ids = repos.map((repo) => workShipPathId(org, { provider: "github", repo }));
+    ids.forEach((id, i) => copy.eu.seed("work_ship_paths", id, { organisationId: org, provider: "github", repo: repos[i] }));
+    return () => ids.flatMap((id) => copy.eu.raw("work_ship_paths", id)?.repo ?? []);
+  };
+  /** The brand's task has pull requests in these. */
+  const pulls = (brand: MadeUpBrand, ...repos: string[]) => {
+    const task = [...copy.eu.cols.get("work_tasks")!.values()].find((row) => row.brandId === brand.id)!;
+    Object.assign(task, { typedLinks: repos.map((repo) => ({ kind: "pull_request", provider: "github", repo, number: 3 })) });
+  };
+
   it("forgets how a repo ships that only its tasks had pull requests in, connected or not", async () => {
-    const pull = (repo: string) => ({ typedLinks: [{ kind: "pull_request", provider: "github", repo, number: 3 }] });
-    const taskOf = (brand: MadeUpBrand) => [...copy.eu.cols.get("work_tasks")!.values()].find((row) => row.brandId === brand.id)!;
-    Object.assign(taskOf(TIDEWELL), { typedLinks: [...pull("tidewell/old-shop").typedLinks, ...pull("Quayside/Site").typedLinks] });
-    Object.assign(taskOf(QUAYSIDE), pull("quayside/site"));
-    const learned = ["tidewell/old-shop", "quayside/site"].map((repo) => {
-      const id = workShipPathId(org, { provider: "github", repo });
-      copy.eu.seed("work_ship_paths", id, { organisationId: org, provider: "github", repo });
-      return id;
-    });
+    pulls(TIDEWELL, "tidewell/old-shop", "Quayside/Site");
+    pulls(QUAYSIDE, "quayside/site");
+    const known = learned("tidewell/old-shop", "quayside/site");
     await expect(remove()).resolves.toMatchObject({ ok: true });
-    expect(learned.map((id) => copy.eu.raw("work_ship_paths", id)?.repo)).toEqual([undefined, "quayside/site"]);
+    expect(known()).toEqual(["quayside/site"]);
+  });
+
+  it("says of each run which of those it forgot, when one of them is turned down", async () => {
+    pulls(TIDEWELL, "tidewell/old-shop", "tidewell/old-app");
+    const known = learned("tidewell/old-shop", "tidewell/old-app");
+    let turnedDown = false;
+    copy.eu.writeFails = () => !turnedDown && known().length === 1 && (turnedDown = true);
+    await expect(remove()).rejects.toMatchObject({ what: STEPS.leave.what });
+    expect(known()).toHaveLength(1);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(known()).toEqual([]);
+    // Its own organisation knew it of one repo too.
+    expect(copy.audit.flatMap(({ entry }) => (entry.status === "initiated" ? [] : [(entry.deleted as Record<string, number>)["regional:work_ship_paths"]]))).toEqual([1, 2]);
   });
 
   it("forgets how the brand's own repos ship, and keeps one that another brand there has too", async () => {
     const repos = (...names: string[]) => ({ gitConnections: { github: { provider: "github", accountLogin: "x", connectedAt: WHEN, repos: names.map((fullPath) => ({ fullPath, owner: fullPath.split("/")[0], private: true, webUrl: `https://example.test/${fullPath}`, defaultBranch: "main" })) } } });
     Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, repos("tidewell/website", "quayside/shared"));
     Object.assign(copy.control.raw("tenants", QUAYSIDE.id)!, repos("Quayside/Shared"));
-    const learned = (repo: string) => {
-      const id = workShipPathId(org, { provider: "github", repo });
-      copy.eu.seed("work_ship_paths", id, { organisationId: org, provider: "github", repo });
-      return id;
-    };
-    const [its, both] = [learned("tidewell/website"), learned("quayside/shared")];
+    const known = learned("tidewell/website", "quayside/shared");
     await expect(remove()).resolves.toMatchObject({ ok: true });
-    expect([copy.eu.raw("work_ship_paths", its), copy.eu.raw("work_ship_paths", both)]).toEqual([undefined, expect.objectContaining({ repo: "quayside/shared" })]);
+    expect(known()).toEqual(["quayside/shared"]);
   });
 
   it("stops it while its organisation still lists a part it was given, before its own record of that goes", async () => {
@@ -889,13 +902,35 @@ describe("the search index", () => {
     const says = (code: number) => async () => {
       throw Object.assign(new Error(`code ${code}`), { code });
     };
-    const answering = (code: number) => ({ ...copy.search.storeFor({ tenantId: TIDEWELL.id }), listManifests: says(code), clear: says(code) });
+    const answering = (code: number) => ({ ...copy.search.storeFor({ tenantId: TIDEWELL.id }), size: says(code), clear: says(code) });
     copy.searchFor = () => answering(14);
     await expect(look()).rejects.toThrow("Couldn't look at its search index: code 14");
     await expect(remove()).rejects.toMatchObject({ what: "its search index", message: "code 14" });
     copy.searchFor = () => answering(5);
     expect((await look()).there.map(({ place }) => place)).not.toContain("search:brands/{tenantId}/search_docs");
     await expect(remove()).resolves.toMatchObject({ ok: true });
+  });
+
+  it("is counted by what has gone when Google turns some of it down half way, so the audit log's lines add up", async () => {
+    const article = (n: number) => ({ tenantId: TIDEWELL.id, kind: "article" as const, ref: `r${n}`, sourceKey: `article:r${n}`, chunk: 0, title: "t", text: "t", url: "/", lang: "en", updatedAt: WHEN });
+    const real = copy.search.storeFor({ tenantId: TIDEWELL.id });
+    for (let n = 1; n <= 9; n++) await real.putSource({ sourceKey: `article:r${n}`, kind: "article", ref: `r${n}`, hash: "h", chunks: 1, embedded: false, indexedAt: WHEN }, [article(n)], 0);
+    let cut = true;
+    copy.searchFor = () => ({
+      ...real,
+      clear: async () => {
+        if (!cut) return real.clear();
+        cut = false;
+        for (const manifest of (await real.listManifests()).slice(0, 7)) await real.removeSource(manifest.sourceKey);
+        throw Object.assign(new Error("3 deletes failed"), { code: 14 });
+      },
+    });
+    const place = "search:brands/{tenantId}/search_docs";
+    expect((await look()).there).toContainEqual({ place, n: 10 });
+    await expect(remove()).rejects.toMatchObject({ what: "its search index" });
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(copy.audit.flatMap(({ entry }) => (entry.status === "initiated" ? [] : [(entry.deleted as Record<string, number>)[place]]))).toEqual([7, 3]);
   });
 });
 
@@ -911,7 +946,7 @@ describe("the audit log", () => {
     if (!done.ok) throw new Error(done.why);
     expect(there[0]).toBeGreaterThan(150);
     expect(there.slice(1)).toEqual([0]);
-    const said = { action: "brand.delete", actor: "script:sam", tenantId: TIDEWELL.id, region: "eu", without: [IDENTITIES], createdAt: "2026-12-30T10:00:00.000Z" };
+    const said = { action: "brand.delete", actor: "script:sam", tenantId: TIDEWELL.id, region: "eu", without: [], createdAt: "2026-12-30T10:00:00.000Z" };
     expect(copy.audit).toEqual([
       { path: "audit/brand-delete/ten_tidewell_brand_2026-12-30T10_00_00.000Z_initiated.json", entry: { ...said, status: "initiated", deleted: {} } },
       { path: "audit/brand-delete/ten_tidewell_brand_2026-12-30T10_00_00.000Z_completed.json", entry: { ...said, status: "completed", deleted: done.deleted } },
@@ -1055,8 +1090,8 @@ describe("what stands in the way", () => {
   });
 
   it("is a --without that isn't true, or isn't one of them", async () => {
-    expect(await refused(TIDEWELL.id, { without: [IDENTITIES, "VIZZY_MEMORY_BANK_ID"] })).toBe("VIZZY_MEMORY_BANK_ID is set here, so this copy has it. Leave it out of --without.");
-    const why = await refused(TIDEWELL.id, { without: [IDENTITIES, "BQ_DATASET_EUROPE", "SOMETHING"] });
+    expect(await refused(TIDEWELL.id, { without: ["VIZZY_MEMORY_BANK_ID"] })).toBe("VIZZY_MEMORY_BANK_ID is set here, so this copy has it. Leave it out of --without.");
+    const why = await refused(TIDEWELL.id, { without: ["BQ_DATASET_EUROPE", "SOMETHING"] });
     expect(why).toContain("--without doesn't know BQ_DATASET_EUROPE, SOMETHING. It takes: EMAIL_ASSET_BUCKET, ");
   });
 
@@ -1066,6 +1101,10 @@ describe("what stands in the way", () => {
     ["EMAIL_ASSET_BUCKET", "brand_logos", {}],
     ["EMAIL_ASSET_BUCKET", "brand_fonts", {}],
     ["EMAIL_ASSET_BUCKET", "brand_assets", {}],
+    ["EMAIL_ASSET_BUCKET", "brand_skill_versions", { files: [{ path: "prices.md" }] }],
+    ["EMAIL_ASSET_BUCKET", "brand_skill_versions", { original: { path: "SKILL.md" } }],
+    ["EMAIL_ASSET_BUCKET", "workspaces/tidewell-1/idea_items", { screenshotPath: "a.png" }],
+    ["EMAIL_ASSET_BUCKET", "workspaces/tidewell-gone/idea_items", { screenshotPath: "a.png" }],
     ["SITES_DRAFT_BUCKET_EU", "built_pages", {}],
     ["WORK_TRANSCRIPT_BUCKET_EU", "work_sessions", { transcript: { parts: 1 } }],
     [IDENTITIES, "data_connections", google],
@@ -1079,14 +1118,24 @@ describe("what stands in the way", () => {
     const [id, row] = kept.find(([where]) => where === collection)?.[1] ?? [...copy.eu.cols.get(collection)!].find(([, r]) => r.tenantId === TIDEWELL.id || r.organisationId === orgOf(TIDEWELL))!;
     copy.eu.seed(collection, id, { ...row, ...says });
     expect(await refused(TIDEWELL.id, without)).toMatch(new RegExp(`^${name} can't be left out: by its own records, this brand has something there \\([^()]+\\)\\. Set it as the copy has it\\. If the copy doesn't have that any more, make an empty one and set that\\.$`));
-    if (collection.endsWith("_connections")) {
-      copy.eu.seed(collection, id, { ...row, serviceAccount: { ...google.serviceAccount, deletedAt: WHEN } });
-      expect((await look(without)).inTheWay).toEqual([]);
-    }
+    // One that says there is none any more, or never was, stops nothing.
+    if (kept.some(([where]) => where === collection)) return;
+    copy.eu.seed(collection, id, { ...row, serviceAccount: { ...google.serviceAccount, deletedAt: WHEN }, files: [], original: null, screenshotPath: null, transcript: { parts: 0 } });
+    expect((await look(without)).inTheWay).toEqual([]);
+  });
+
+  it("is a --without for its files while its brand kit has the guidelines somebody uploaded", async () => {
+    for (const setting of STORE_SETTINGS) vi.stubEnv(setting, "");
+    noneByItsRecords();
+    const without = { without: ELSEWHERE, stores: { audit: copy.stores.audit } };
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { brandKit: { pdfPath: null } });
+    expect((await look(without)).inTheWay).toEqual([]);
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { brandKit: { pdfPath: "0f1e2d.pdf" } });
+    expect(await refused(TIDEWELL.id, without)).toContain("EMAIL_ASSET_BUCKET can't be left out: by its own records, ");
   });
 
   it("is a --without for its pages while it has some at its own address", async () => {
-    const without = { without: [IDENTITIES, "SITES_LIVE_BUCKET"], stores: { ...copy.stores, livePages: undefined } };
+    const without = { without: ["SITES_LIVE_BUCKET"], stores: { ...copy.stores, livePages: undefined } };
     expect((await look(without)).inTheWay).toEqual([]);
     const [id, page] = [...copy.eu.cols.get("built_pages")!].find(([, row]) => row.tenantId === TIDEWELL.id)!;
     copy.eu.seed("built_pages", id, { ...page, behind: true });
@@ -1105,18 +1154,20 @@ describe("what stands in the way", () => {
     await expect(remove(passed)).resolves.toMatchObject({ ok: true });
     expect(copy.audit.at(-1)!.entry.without).toEqual([...ELSEWHERE].sort());
     const places = () => new Set(left().map((where) => where.slice(0, where.indexOf(":"))));
-    expect(places()).toEqual(new Set(["files", "hosts", "live", "built", "views", "chats", "memories"]));
+    expect(places()).toEqual(new Set(["files", "hosts", "live", "built", "views", "chats", "memories", "addresses"]));
 
     // The same command says again where it doesn't look, and asks for nothing it wouldn't use.
-    expect(await look(passed)).toMatchObject({ brand: null, inTheWay: [], there: [], notLookedIn: seen.notLookedIn.filter((line) => !line.startsWith(IDENTITIES)) });
+    expect(await look(passed)).toMatchObject({ brand: null, inTheWay: [], there: [], notLookedIn: seen.notLookedIn });
     const asks = (await look({ without: [], stores: {} })).inTheWay.join("\n");
-    expect([...asks.matchAll(/^ {2}([A-Z_]+): \S/gm)].map((m) => m[1])).toEqual(["AUDIT_LOG_BUCKET", ...ELSEWHERE.filter((name) => name !== IDENTITIES && !name.startsWith("WORK_"))]);
+    expect([...asks.matchAll(/^ {2}([A-Z_]+): \S/gm)].map((m) => m[1])).toEqual(["AUDIT_LOG_BUCKET", ...ELSEWHERE.filter((name) => !name.startsWith("WORK_"))]);
 
     // With all of them, it takes what is there.
     for (const name of ["VIZZY_MEMORY_BANK_ID", "ROOT_AGENT_RESOURCE_ID"]) vi.stubEnv(name, "4242");
+    vi.stubEnv(IDENTITIES, IDENTITIES_PROJECT);
     const others = [...copy.all().keys()].filter((where) => !left().includes(where));
-    expect(await look()).toMatchObject({ brand: null, inTheWay: [], notLookedIn: [] });
-    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "gcs:brand/{tenantId}/": 2, "gcs:built page drafts": 1, "gcs:live pages": 4, "bigquery:widget_views": 2, "agent_sessions:sessions": 1, "memory_bank:edit memories": 1 } });
+    const all = { "gcs:brand/{tenantId}/": 2, "gcs:built page drafts": 1, "gcs:live pages": 4, "bigquery:widget_views": 2, "agent_sessions:sessions": 1, "memory_bank:edit memories": 1, [ADDRESSES]: 2 };
+    expect(await look()).toMatchObject({ brand: null, inTheWay: [], notLookedIn: [], there: expect.arrayContaining(Object.entries(all).map(([place, n]) => ({ place, n }))) });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: all });
     expect(left()).toEqual([]);
     expect(others.filter((where) => !copy.all().has(where))).toEqual([]);
   });
@@ -1147,22 +1198,21 @@ describe("what stands in the way", () => {
     copy.asia.cols.get("work_sessions")!.delete(`ws_${"d".repeat(20)}`);
     copy.asia.seed("work_sessions", `ws_${"c".repeat(20)}`, { organisationId: orgOf(TIDEWELL), transcript: { parts: 3 } });
     expect(await refused(TIDEWELL.id)).toContain("  WORK_TRANSCRIPT_BUCKET_ASIA: what was said in coding sessions of its organisation");
-    expect(await refused(TIDEWELL.id, { without: [IDENTITIES, "WORK_TRANSCRIPT_BUCKET_ASIA"] })).toContain("WORK_TRANSCRIPT_BUCKET_ASIA can't be left out: by its own records, ");
+    expect(await refused(TIDEWELL.id, { without: ["WORK_TRANSCRIPT_BUCKET_ASIA"] })).toContain("WORK_TRANSCRIPT_BUCKET_ASIA can't be left out: by its own records, ");
     copy.transcripts.readyIn.add("asia");
     await expect(remove()).resolves.toMatchObject({ ok: true });
     expect(copy.asia.dump("work_sessions")).toEqual([{ organisationId: orgOf(HARBOUR), transcript: { parts: 3 } }]);
   });
 
   it("is less on the emulators: no settings, no audit log and no day's wait, but it has to be stopped", async () => {
-    vi.stubEnv("VIZZY_MEMORY_BANK_ID", "");
-    vi.stubEnv("ROOT_AGENT_RESOURCE_ID", "");
-    const local = { local: true, without: [], stores: { ...copy.stores, audit: undefined, views: undefined } };
+    for (const name of STORE_SETTINGS) vi.stubEnv(name, "");
+    const local = { local: true, stores: { ...copy.stores, audit: undefined, views: undefined } };
     const tidewell = copy.control.raw("tenants", TIDEWELL.id)!;
     Object.assign(tidewell, { status: "active", stoppedAt: undefined });
     expect(await refused(TIDEWELL.id, local)).toBe("It isn't stopped. Stop it first with scripts/stop-brand.ts.");
     Object.assign(tidewell, { status: "suspended", stoppedAt: "2026-12-30T10:00:00.000Z" });
     await expect(remove(local)).resolves.toMatchObject({ ok: true });
-    expect(new Set(left().map((where) => where.slice(0, where.indexOf(":"))))).toEqual(new Set(["views", "chats", "memories"]));
+    expect(new Set(left().map((where) => where.slice(0, where.indexOf(":"))))).toEqual(new Set(["views", "chats", "memories", "addresses"]));
   });
 });
 
@@ -1200,9 +1250,12 @@ describe("what Google keeps", () => {
     const stopped = await remove().catch((err: unknown) => err);
     expect(stopped).toMatchObject({ message: "Google hasn't finished deleting what Vizzy remembers. Give it a few minutes." });
     words((stopped as Error).message);
-    expect(copy.audit.at(-1)!.entry).toMatchObject({ error: "google_still_deleting" });
+    // It was told to, and does it, so it counts for the run that told it and not again.
+    expect(copy.audit.at(-1)!.entry).toMatchObject({ error: "google_still_deleting", deleted: { "memory_bank:edit memories": 1 } });
     copy.googleSlow = 0;
-    await expect(remove()).resolves.toMatchObject({ ok: true });
+    const done = await remove();
+    expect(done).toMatchObject({ ok: true, deleted: { "agent_sessions:sessions": 1 } });
+    expect(done).not.toHaveProperty(["deleted", "memory_bank:edit memories"]);
   });
 
   it("goes for every one of its people, more of them than a page, also those who left", async () => {
@@ -1216,76 +1269,103 @@ describe("what Google keeps", () => {
 });
 
 describe("the Google addresses made for what it connected", () => {
-  const PROJECT = "made-up-identities";
-  const email = `ygc-${"a".repeat(20)}@${PROJECT}.iam.gserviceaccount.com`;
-  const addresses = new Map<string, string>();
-  /** What Google won't do: list them (GET), or delete one (DELETE, with its id). */
-  let refuses: (method: string, id: string) => boolean;
-  const transport = async (url: string, init: RequestInit) => {
-    const id = new URL(url).pathname.split("/").pop()!;
-    if (refuses(init.method!, id)) return new Response(JSON.stringify({ error: { status: "PERMISSION_DENIED" } }), { status: 403 });
-    if (init.method === "DELETE") addresses.delete(id);
-    return new Response(JSON.stringify(init.method === "GET" ? { accounts: [...addresses].map(([uniqueId, description]) => ({ uniqueId, description, email })) } : {}));
-  };
-  const withGoogle = () => ({ without: [], stores: { ...copy.stores, transport, appToken: async () => "made-up" } });
   /** A connection that was made by sharing with an address, which its record has. */
   const sharedWith = ([id, row]: [string, Record<string, unknown>], uniqueId: string) => {
-    Object.assign(row, { method: "share_access", secrets: {}, serviceAccount: { email, uniqueId, createdAt: WHEN, deletedAt: null } });
+    Object.assign(row, { method: "share_access", secrets: {}, serviceAccount: { email: `ygc-${"a".repeat(20)}@${IDENTITIES_PROJECT}.iam.gserviceaccount.com`, uniqueId, createdAt: WHEN, deletedAt: null } });
     return id;
   };
+  /** How many the audit log's lines say went, one after another. */
+  const said = () => copy.audit.filter(({ entry }) => entry.status !== "initiated").map(({ entry }) => (entry.deleted as Record<string, number>)[ADDRESSES] ?? 0);
+  const whose = () => [...copy.addresses.values()].map(({ about }) => about);
   beforeEach(() => {
-    refuses = () => false;
-    addresses.clear();
-    vi.stubEnv(IDENTITIES, PROJECT);
+    // Beside the two that no record has (104 and 105, ./testing/copy.ts): one its connection has, and one its organisation's has.
     const own = [...copy.eu.cols.get("data_connections")!].find(([, row]) => row.tenantId === TIDEWELL.id && row.connectorId)!;
-    // For a connection it has, and one that is gone. The same for its organisation. And another brand's.
-    addresses.set("101", shareDescription(TIDEWELL.id, sharedWith(own, "101")));
-    addresses.set("102", shareDescription(TIDEWELL.id, `dcn_${"g".repeat(20)}`));
-    addresses.set("103", organisationShareDescription(orgOf(TIDEWELL), sharedWith(connectionOf(orgOf(TIDEWELL)), "103")));
-    addresses.set("104", organisationShareDescription(orgOf(TIDEWELL), `ocn_${"g".repeat(20)}`));
-    addresses.set("105", shareDescription(HARBOUR.id, `dcn_${"h".repeat(20)}`));
-    addresses.set("106", organisationShareDescription(orgOf(HARBOUR), `ocn_${"h".repeat(20)}`));
+    copy.addresses.set("1", { description: shareDescription(TIDEWELL.id, sharedWith(own, "1")), about: "tidewell" });
+    copy.addresses.set("2", { description: organisationShareDescription(orgOf(TIDEWELL), sharedWith(connectionOf(orgOf(TIDEWELL)), "2")), about: "tidewell" });
+    // Another copy's, in the same project, for a brand and an organisation of the same names.
+    copy.addresses.set("8", { description: shareDescription(TIDEWELL.id, `dcn_${"c".repeat(20)}`, copyTag("another-project")), about: "another copy" });
+    copy.addresses.set("9", { description: organisationShareDescription(orgOf(TIDEWELL), `ocn_${"c".repeat(20)}`, copyTag("another-project")), about: "another copy" });
   });
+  const others = ["harbour", "harbour", "quayside", "quayside", "another copy", "another copy"];
 
-  it("go when nothing uses them any more, and another brand's stay", async () => {
-    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
-    expect([...addresses.keys()]).toEqual(["105", "106"]);
-    expect(copy.audit.at(-1)!.entry.without).toEqual([]);
+  it("go when nothing uses them any more, and another brand's and another copy's stay", async () => {
+    expect((await look()).there).toContainEqual({ place: ADDRESSES, n: 4 });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { [ADDRESSES]: 4 } });
+    expect(whose()).toEqual(others);
   });
 
   it.each([
-    ["one a connection has", "connections", "101"],
-    ["one left by a connection that is gone", "connections", "102"],
-    ["one its organisation's connection has", "organisation", "103"],
-    ["one left by its organisation's", "organisation", "104"],
+    ["one a connection has", "connections", "1"],
+    ["one made for a connection that was never saved", "connections", "104"],
+    ["one its organisation's connection has", "organisation", "2"],
+    ["one made for its organisation's that was never saved", "organisation", "105"],
   ])("stop it while Google won't delete %s, and the next run does", async (_, step, uniqueId) => {
-    refuses = (method, id) => method === "DELETE" && id === uniqueId;
-    const stopped = await remove(withGoogle()).catch((err: unknown) => err);
+    copy.iamRefuses = (method, id) => method === "DELETE" && id === uniqueId;
+    const stopped = await remove().catch((err: unknown) => err);
     expect(stopped).toMatchObject({ what: STEPS[step as keyof typeof STEPS].what, message: expect.stringMatching(/^Not all [^:]+:\n/) });
     expect(copy.audit.at(-1)!.entry).toMatchObject({ status: "failed", step, error: step === "organisation" ? "organisation_connections_left" : "connections_left" });
-    expect(addresses.has(uniqueId)).toBe(true);
-    refuses = () => false;
-    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
-    expect([...addresses.keys()]).toEqual(["105", "106"]);
+    expect(copy.addresses.has(uniqueId)).toBe(true);
+    copy.iamRefuses = () => false;
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(whose()).toEqual(others);
+    // Each went once, by what the two lines say.
+    expect(said().reduce((a, b) => a + b)).toBe(4);
   });
 
-  it("stop it when its organisation's can't be looked for either", async () => {
-    let looks = 0;
-    refuses = (method) => method === "GET" && ++looks === 2;
-    await expect(remove(withGoogle())).rejects.toMatchObject({ what: "its organisation" });
-    expect(copy.audit.at(-1)!.entry).toMatchObject({ step: "organisation", error: "organisation_connections_left" });
-    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
+  it("stop it whenever Google won't list them, and nothing it holds the keys to has gone when that is at first", async () => {
+    const stops: string[] = [];
+    for (let nth = 1; ; nth++) {
+      if (nth > 1) await madeUp();
+      const its = whose().filter((about) => about === "tidewell").length;
+      let looks = 0;
+      copy.iamRefuses = (method) => method === "GET" && ++looks === nth;
+      const first = await remove().catch((err: unknown) => err);
+      if (looks < nth) break;
+      const { status, step, error } = copy.audit.at(-1)!.entry;
+      stops.push(status === "failed" ? `${String(step)}: ${String(error)}` : "went on");
+      if (nth === 1) {
+        expect(first).toMatchObject({ what: "what it connected", message: `Google didn't list all the service accounts in ${IDENTITIES_PROJECT}, the project in CONNECTORS_IDENTITIES_PROJECT (share_unconfigured). Whoever runs this has to be able to list and delete them.` });
+        words((first as Error).message);
+        expect(copy.eu.dump("signups")).toHaveLength(3);
+      }
+      vi.setSystemTime(Date.now() + 60_000);
+      await expect(remove(), String(nth)).resolves.toMatchObject({ ok: true });
+      expect(whose(), String(nth)).toEqual(expect.not.arrayContaining(["tidewell"]));
+      // Each went once by what the lines say, whether or not they could be counted again after.
+      expect(said().reduce((a, b) => a + b), String(nth)).toBe(its);
+    }
+    // Before each of the two steps that end connections and in it, and at the end. Only counting what went, it goes on.
+    expect(stops).toEqual(["connections: addresses_unread", "connections: connections_left", "went on", "organisation: addresses_unread", "organisation: organisation_connections_left", "went on", "addresses: addresses_unread", "addresses: addresses_unread"]);
   });
 
-  it("stop it when they can't be looked for, and it says why, before what it holds the keys to is gone", async () => {
-    refuses = (method) => method === "GET";
-    const stopped = await remove(withGoogle()).catch((err: unknown) => err);
-    expect(stopped).toMatchObject({ what: "what it connected", message: expect.stringMatching(/^Not all of it could be ended:\n[^]*listing the identities project failed/) });
-    expect(copy.audit.at(-1)!.entry).toMatchObject({ status: "failed", step: "connections", error: "connections_left" });
-    expect(copy.eu.dump("signups")).toHaveLength(3);
-    refuses = () => false;
-    await expect(remove(withGoogle())).resolves.toMatchObject({ ok: true });
-    expect([...addresses.keys()]).toEqual(["105", "106"]);
+  it("can't be shown when Google won't list them, and it says why", async () => {
+    copy.iamRefuses = (method) => method === "GET";
+    await expect(look()).rejects.toThrow(/^Couldn't look at the Google addresses made for what it connected: Google didn't list all the service accounts in made-up-identities, /);
+    // Nor when there are more of them than are read, as one of its own may be among the rest.
+    [copy.iamRefuses, copy.iamGoesOn] = [() => false, true];
+    await expect(look()).rejects.toThrow(/: Google didn't list all the service accounts in made-up-identities, the project in CONNECTORS_IDENTITIES_PROJECT\. /);
+  });
+
+  it("are looked for by a later run when this one was told there are none, and Google may turn that down too", async () => {
+    // No record says there is one, so it is believed.
+    const [own, its] = [[...copy.eu.cols.get("data_connections")!.values()], [...copy.eu.cols.get("organisation_connections")!.values()]];
+    for (const row of [...own, ...its]) delete row.serviceAccount;
+    vi.stubEnv(IDENTITIES, "");
+    await expect(remove({ without: [IDENTITIES] })).resolves.toMatchObject({ ok: true });
+    expect(whose().filter((about) => about === "tidewell")).toHaveLength(4);
+    vi.stubEnv(IDENTITIES, IDENTITIES_PROJECT);
+    copy.iamRefuses = (method, id) => method === "DELETE" && id === "105";
+    vi.setSystemTime(Date.now() + 60_000);
+    const cut = await remove().catch((err: unknown) => err);
+    expect(cut).toMatchObject({ what: STEPS.addresses.what, message: `Google didn't delete ygc-${"a".repeat(20)}@${IDENTITIES_PROJECT}.iam.gserviceaccount.com (share_unconfigured).` });
+    words((cut as Error).message);
+    expect(copy.audit.at(-1)!.entry).toMatchObject({ status: "failed", step: "addresses", error: "addresses_left" });
+    copy.iamRefuses = () => false;
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(whose()).toEqual(others);
+    expect(said().reduce((a, b) => a + b)).toBe(4);
   });
 });
 

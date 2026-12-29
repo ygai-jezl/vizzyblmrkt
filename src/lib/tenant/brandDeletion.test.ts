@@ -78,6 +78,18 @@ describe("a brand's rows in a place", () => {
     expect(db.raw("campaigns/idea_gone_too/knowledge_bases", "b")).toBeDefined();
   });
 
+  it("are asked whether one of them says something, by the fields given alone, and never anybody else's", async () => {
+    const ideas: RowsPlace = { db: "regional", collection: "idea_items", under: "workspaces" };
+    const any = (says: (row: Record<string, unknown>) => boolean) => wholeBrandRows(tidewell, db).any(ideas, ["screenshotPath"], says);
+    const hasPicture = () => any((row) => typeof row.screenshotPath === "string");
+    db.seed("workspaces/ws_kiln/idea_items", "theirs", { tenantId: "ten_kiln", screenshotPath: "a.png" });
+    db.seed("workspaces/ws_tidewell/idea_items", "without", { tenantId: "ten_tidewell", screenshotPath: null, title: "A tune up day" });
+    expect(await hasPicture()).toBe(false);
+    expect(await any((row) => "title" in row)).toBe(false);
+    db.seed("workspaces/ws_gone/idea_items", "with", { tenantId: "ten_tidewell", screenshotPath: "b.png" });
+    expect(await hasPicture()).toBe(true);
+  });
+
   it("are said as they go, and when one is turned down the rest of that round is waited for", async () => {
     for (let i = 10; i < 34; i++) {
       db.seed("campaigns", `idea_${i}`, { tenantId: "ten_tidewell", waitlistName: "An idea" });
@@ -261,6 +273,20 @@ describe("the organisations a brand is in, or was", () => {
     await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_kiln", "org_ten_tidewell"], shared: null, left: [], tangled: [] });
   });
 
+  it("are the same once it has gone, going by the row that says so: the one it was in last, unless others are in it", async () => {
+    organisation("org_ten_kiln", ["ten_tidewell"]);
+    organisation("org_ten_tidewell", []);
+    for (const id of ["org_ten_kiln", "org_ten_tidewell"]) await closeOrganisation(id, "ten_tidewell", db);
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln", status: "suspended", stoppedAt: "2026-12-01T00:00:00.000Z", deletingAt: "2026-12-02T00:00:00.000Z" });
+    const before = await organisationsOfBrand("ten_tidewell", db);
+    expect(before).toMatchObject({ own: ["org_ten_kiln", "org_ten_tidewell"] });
+    await expect(removeBrandRecord("ten_tidewell", { own: before.own, actor: "script:sam" }, db)).resolves.toBe("removed");
+    expect(db.dump("organisations")).toEqual([]);
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual(before);
+    organisation("org_ten_kiln", ["ten_kiln"]);
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toMatchObject({ own: ["org_ten_tidewell"], shared: "org_ten_kiln" });
+  });
+
   it("count one that still has it on its list, though its record names another and no line on the log does", async () => {
     seedBrand(db, "ten_tidewell", { organisationId: "org_ten_tidewell" });
     organisation("org_ten_tidewell", ["ten_tidewell"]);
@@ -343,7 +369,9 @@ describe("what an organisation keeps", () => {
     db.seed("organisation_changes", "a", renamed);
     db.seed("organisation_changes", "b", { ...renamed, kind: "plan.changed", from: "free", to: "pro" });
     db.seed("organisation_changes", "c", { ...renamed, organisationId: "org_ten_kiln" });
-    await expect(eraseOrganisationTraces("ten_tidewell", ["org_ten_tidewell", "org_ten_tidewell_x7k2p9"], db)).resolves.toBe(2);
+    let marks = 0;
+    await eraseOrganisationTraces("ten_tidewell", ["org_ten_tidewell", "org_ten_tidewell_x7k2p9"], () => void (marks += 1), db);
+    expect(marks).toBe(2);
     expect([...db.cols.get("loop_lane")!.keys()]).toEqual(["o:org_ten_kiln", "lane"]);
     expect(db.raw("organisation_changes", "a")).toEqual({ organisationId: "org_ten_tidewell", kind: "organisation.renamed", actor: "u_sam", at: "2026-11-01T00:00:00.000Z" });
     expect(db.raw("organisation_changes", "b")).toMatchObject({ from: "free", to: "pro" });

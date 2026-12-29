@@ -43,6 +43,7 @@ async function main() {
   const { scriptActor } = await import("@/lib/tenant");
   const { deleteBrand, DeletionStoppedError, lookAtBrand, placesSet, STORE_SETTINGS } = await import("@/lib/brands/delete");
   const { DELETE_PLAN, kindsIn } = await import("@/lib/brands/deletePlan");
+  const { OUTSIDE } = await import("@/lib/brands/deleteSteps");
   const { mainBrandWords } = await import("@/lib/brands/stop");
   // The emulators keep files in .local, and must never reach a real copy's.
   if (local) for (const name of STORE_SETTINGS) delete process.env[name];
@@ -65,8 +66,7 @@ async function main() {
   const byKind = (found: ReadonlyArray<{ place: string; n: number }>) => {
     const kinds = new Map<string, number>();
     for (const { place, n } of found) {
-      // Accounts are in Firebase Auth, which the data map has no place for.
-      const kind = kindsIn(place).join(", ") || "Sign-in account";
+      const kind = OUTSIDE[place] ?? kindsIn(place).join(", ");
       kinds.set(kind, (kinds.get(kind) ?? 0) + n);
     }
     each([...kinds].map(([kind, n]) => `${n.toLocaleString("en-US").padStart(9)}  ${kind}`));

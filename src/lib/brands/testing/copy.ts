@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import type { BrandViewsStore } from "@/lib/analytics/brandViews";
+import type { Transport } from "@/lib/connectors/safeFetch";
+import { organisationShareDescription, shareDescription } from "@/lib/connectors/shareAccess";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { createDataConnection, createOrganisationConnection, newBuiltDraftId, newLiveId, newPreviewId, type BuiltPageStore, type TenantContext } from "@/lib/tenant";
 import { databaseIdForRegion } from "@/lib/tenant/region";
@@ -43,6 +45,8 @@ export const QUAYSIDE: MadeUpBrand = { id: "ten_quayside", word: "quayside", reg
 
 const T0 = "2026-06-01T09:00:00.000Z";
 export const ENGINE = "projects/example-project/locations/us-central1/reasoningEngines/4242";
+/** What CONNECTORS_IDENTITIES_PROJECT says here, when it is set. */
+export const IDENTITIES_PROJECT = "made-up-identities";
 /** What a connection and an organisation's have alike, with a made-up key. Each is to a tool of its own, so nothing can take one for the other. */
 const connected = (connectorId: "cloudflare" | "chartmogul", label: string) => ({
   connectorId,
@@ -76,6 +80,8 @@ export class MadeUpCopy {
   /** What Google's Agent Engine keeps, by its name there. */
   readonly chats = new Map<string, string>();
   readonly memories = new Map<string, { tenant_id: string; user_id: string }>();
+  /** The Google addresses made for connections, by their id there: the description each carries, and whose it is. */
+  readonly addresses = new Map<string, { description: string; about: string }>();
   readonly accounts = new Map<string, { email: string; claims?: Record<string, unknown> }>();
   /** The audit log in the bucket nobody can change. */
   readonly audit: Array<{ path: string; entry: Record<string, unknown> }> = [];
@@ -201,7 +207,23 @@ export class MadeUpCopy {
     this.going.clear();
   }
 
-  readonly stores: Required<Pick<DeleteStores, "builtPages" | "livePages" | "transcripts" | "audit" | "files" | "views" | "google" | "sleep" | "bucketsElsewhere">> = {
+  /** What Google won't do with the addresses: list them (GET), or delete one (DELETE, with its id). */
+  iamRefuses: (method: string, id: string) => boolean = () => false;
+  /** Its list of them says there are more, however many pages have been read. */
+  iamGoesOn = false;
+  private readonly iam: Transport = async (url, init) => {
+    const { pathname } = new URL(url);
+    const id = pathname.split("/").pop()!;
+    if (!pathname.startsWith(`/v1/projects/${IDENTITIES_PROJECT}/serviceAccounts`)) return answer({}, 404);
+    if (this.iamRefuses(init.method!, id)) return answer({ error: { status: "PERMISSION_DENIED" } }, 403);
+    if (init.method === "DELETE") {
+      if (this.turnedDown()) return answer({}, 500);
+      return this.addresses.delete(id) ? answer({}) : answer({}, 404);
+    }
+    return answer({ accounts: [...this.addresses].map(([uniqueId, { description }]) => ({ uniqueId, description, email: `ygc-${"a".repeat(20)}@${IDENTITIES_PROJECT}.iam.gserviceaccount.com` })), ...(this.iamGoesOn ? { nextPageToken: "more" } : {}) });
+  };
+
+  readonly stores: Required<Pick<DeleteStores, "builtPages" | "livePages" | "transcripts" | "audit" | "files" | "views" | "google" | "transport" | "appToken" | "sleep" | "bucketsElsewhere">> = {
     builtPages: this.built as BuiltPageStore,
     livePages: this.live,
     transcripts: this.transcripts,
@@ -209,6 +231,8 @@ export class MadeUpCopy {
     files: this.folders,
     views: this.viewsStore,
     google: { fetch: this.google as typeof fetch, token: async () => "made-up" },
+    transport: this.iam,
+    appToken: async () => "made-up",
     sleep: async (ms) => void this.slept.push(ms),
     bucketsElsewhere: async () => [],
   };
@@ -250,7 +274,10 @@ export class MadeUpCopy {
     for (const place of placesThat("history")) put(place, `${word}-row`, { tenantId, about: word });
     // A whole connection, since ending what it connected reads it.
     regional.cols.get("data_connections")?.delete(`${word}-row`);
-    await createDataConnection(ctx, { id: `dcn_${id20()}`, account: word, ownerUid: `u-${word}`, grants: [{ to: "members", can: "read" }], ...connected("cloudflare", word) }, [{ kind: "connected", by: `u-${word}`, at: T0 }], regional);
+    const connectionId = `dcn_${id20()}`;
+    await createDataConnection(ctx, { id: connectionId, account: word, ownerUid: `u-${word}`, grants: [{ to: "members", can: "read" }], ...connected("cloudflare", word) }, [{ kind: "connected", by: `u-${word}`, at: T0 }], regional);
+    // Ending it takes these, and their neighbours above, which name no connection, go with the brand's other rows.
+    for (const collection of ["data_connection_activity", "metric_snapshots", "data_signals"]) regional.seed(collection, `${word}-collected`, { tenantId, connectionId, about: word });
 
     for (const folder of foldersOf(tenantId)) for (const file of ["a.png", "deep/er/b.svg"]) this.files.set(`${folder}${file}`, word);
     const page = (text: string) => new Map([["index.html", { data: new TextEncoder().encode(text), type: "text/html" }]]);
@@ -268,6 +295,8 @@ export class MadeUpCopy {
     const uid = `u-${word}`;
     this.chats.set(`${ENGINE}/sessions/${id20()}`, `${tenantId}_${uid}`);
     this.memories.set(`${ENGINE}/memories/${id20()}`, { tenant_id: tenantId, user_id: uid });
+    // Each of these two was made for a connection whose record was never saved, so only Google has it.
+    for (const description of [shareDescription(tenantId, `dcn_${id20()}`), organisationShareDescription(organisationId, `ocn_${id20()}`)]) this.addresses.set(String(100 + this.addresses.size), { description, about: word });
     const keyId = `wk_${id20()}`;
     this.control.seed("work_keys", keyId, { brandId: tenantId, userId: uid, name: word });
     this.control.seed("oauth_tokens", `${word}-token`, { grantId: keyId, clientName: word });
@@ -318,6 +347,7 @@ export class MadeUpCopy {
     for (const [id, docs] of [...this.search.chunks, ...this.search.manifests]) for (const [key, doc] of docs) out.set(`search:${id}/${key}`, JSON.stringify(doc));
     for (const [name, userId] of this.chats) out.set(`chats:${name}`, userId);
     for (const [name, scope] of this.memories) out.set(`memories:${name}`, JSON.stringify(scope));
+    for (const [id, { about, description }] of this.addresses) out.set(`addresses:${id}`, `${about}: ${description}`);
     for (const [uid, account] of this.accounts) out.set(`accounts:${uid}`, JSON.stringify(account));
     return out;
   }

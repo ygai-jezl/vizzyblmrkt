@@ -206,6 +206,11 @@ describe("clearing a brand's index", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("counts the brand's own chunks, not the records they were made from or anyone else's", async () => {
+    sdk.kept = new Map([[docs, 12], [sources, 4], ["brands/ten_fern/search_docs", 7]]);
+    await expect(store.size()).resolves.toBe(12);
+  });
+
   it("stops when a go takes nothing, and never says it is clear", async () => {
     sdk.kept = new Map([[docs, 5]]);
     sdk.recursiveDelete = () => {};

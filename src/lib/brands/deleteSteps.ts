@@ -4,7 +4,7 @@ import { brandViewsStore, type BrandViewsStore } from "@/lib/analytics/brandView
 import { accountsOfBrand, rehomeAccount, type NextHome } from "@/lib/auth/brandAccounts";
 import { clearOrganisationIdForReuse } from "@/lib/connectors/organisation";
 import { organisationPurgeLines, purgeConnections, purgeLines, purgeOrganisations } from "@/lib/connectors/purge";
-import { isShareAccessConfigured, type ShareDeps } from "@/lib/connectors/shareAccess";
+import { brandTag, copyTag, deleteShareAccount, identitiesProject, isShareAccessConfigured, listShareAccounts, orgTag, type ShareAccount, type ShareDeps } from "@/lib/connectors/shareAccess";
 import { normalizeHost } from "@/lib/domains/registrableDomain";
 import {
   brandWorkHome,
@@ -121,18 +121,18 @@ export function byPlace(found: readonly Found[]): Map<string, number> {
 }
 
 /**
- * Take what `count` finds, and say how much of it went. When it stops part way, what is still there is
- * counted once more, so what the audit log says of each run adds up.
+ * Do `work`, and say how much of what `count` finds went with it, going by what is there after. So what
+ * the audit log says of each run adds up, also when one stops part way or leaves some for a later step.
  */
-async function take(run: DeleteRun, count: Step["count"], all: () => Promise<unknown>): Promise<void> {
+async function take(run: DeleteRun, count: Step["count"], work: () => Promise<unknown>): Promise<void> {
   const there = byPlace(await count(run));
-  let left = new Map<string, number>();
+  let done = false;
   try {
-    await all();
-  } catch (err) {
-    left = await count(run).then(byPlace, () => there);
-    throw err;
+    await work();
+    done = true;
   } finally {
+    // When it can't be counted again, what finished took it all, and what stopped took nothing for certain.
+    const left = await count(run).then(byPlace, () => (done ? new Map<string, number>() : there));
     for (const [place, n] of there) run.gone(place, Math.max(0, n - (left.get(place) ?? 0)));
   }
 }
@@ -192,10 +192,8 @@ async function ifThereIsOne<T>(none: T, read: () => Promise<T>): Promise<T> {
 }
 const search: Step = {
   what: "its search index",
-  count: (run) => ifThereIsOne<Found[]>([], async () => [[SEARCH_DOCS, (await searchStoreFor(run.ctx).listManifests()).reduce((sum, m) => sum + m.chunks, 0)]]),
-  async remove(run) {
-    run.gone(SEARCH_DOCS, await ifThereIsOne(0, () => searchStoreFor(run.ctx).clear()));
-  },
+  count: (run) => ifThereIsOne<Found[]>([], async () => [[SEARCH_DOCS, await searchStoreFor(run.ctx).size()]]),
+  remove: (run) => take(run, search.count, () => ifThereIsOne(0, () => searchStoreFor(run.ctx).clear())),
 };
 
 const VIEWS = "bigquery:widget_views";
@@ -243,21 +241,23 @@ const googleKeeps = (what: string, place: string, setting: string, isSet: () => 
       if (!code.endsWith("_404")) throw err;
       throw new SomeLeftError(code, `Google has nothing by the id in ${setting} in ${agentLocation()}. Set it, and ROOT_AGENT_LOCATION, as the copy has them.`);
     });
-  const count: Step["count"] = async (run) => (isSet() ? [[place, (await listed(run, googleOf(run))).length]] : []);
   return {
     what,
-    count,
-    remove: (run) =>
-      take(run, count, async () => {
-        if (!isSet()) return;
-        const io = googleOf(run);
-        const all = await listed(run, io);
-        for (const id of all) await remove(id, io);
-        for (let look = 1; all.length && (await listed(run, io)).length; look++) {
-          if (look === LOOKS) throw new SomeLeftError("google_still_deleting", `Google hasn't finished deleting ${what}. Give it a few minutes.`);
-          await sleepOf(run)(LOOK_WAIT_MS);
-        }
-      }),
+    count: async (run) => (isSet() ? [[place, (await listed(run, googleOf(run))).length]] : []),
+    async remove(run) {
+      if (!isSet()) return;
+      const io = googleOf(run);
+      const all = await listed(run, io);
+      for (const id of all) {
+        await remove(id, io);
+        // Google has it in hand from here, however long that takes, so it counts for this run.
+        run.gone(place, 1);
+      }
+      for (let look = 1; all.length && (await listed(run, io)).length; look++) {
+        if (look === LOOKS) throw new SomeLeftError("google_still_deleting", `Google hasn't finished deleting ${what}. Give it a few minutes.`);
+        await sleepOf(run)(LOOK_WAIT_MS);
+      }
+    },
   };
 };
 
@@ -307,7 +307,7 @@ export async function peopleOf(run: DeleteRun): Promise<PeopleLeaving> {
 }
 
 const MEMBERS = "control:tenant_users";
-/** The audit log's name for sign-in accounts, which are in no database of ours. */
+/** The audit log's name for sign-in accounts. */
 export const ACCOUNTS = "firebase_auth:accounts";
 const signIns: Step = {
   what: "its people's accounts",
@@ -346,23 +346,64 @@ const purgeWith = (run: DeleteRun) => ({ apply: true, by: run.by, transport: run
 /** A purge says so when it couldn't look for Google addresses. Only a copy that has none may be passed over. */
 const addressesUnread = (report: { shareSkipped: string | null }) => report.shareSkipped !== null && isShareAccessConfigured();
 
+/** The audit log's name for the Google addresses made for connections. */
+export const ADDRESSES = "iam:service_accounts";
+
+/**
+ * The Google addresses made for what it connected (`brand`), and for what the organisations that go with
+ * it did (`organisation`), by the tags they carry at Google. No record is asked, so this finds one that
+ * was never saved with its connection, and whatever is there once the records have gone.
+ */
+async function addressesIn(project: string, run: DeleteRun, whose?: "brand" | "organisation"): Promise<ShareAccount[]> {
+  const listed = await listShareAccounts(project, run.stores);
+  if (!listed.ok || !listed.complete) {
+    throw new SomeLeftError("addresses_unread", `Google didn't list all the service accounts in ${project}, the project in CONNECTORS_IDENTITIES_PROJECT${listed.ok ? "" : ` (${listed.code})`}. Whoever runs this has to be able to list and delete them.`);
+  }
+  const [copy, brand] = [copyTag(), brandTag(run.ctx.tenantId)];
+  const its = new Set((await organisationsOfBrand(run.ctx.tenantId)).own.map(orgTag));
+  return listed.accounts.filter(
+    ({ owner, orgOwner }) => (whose !== "organisation" && owner?.brand === brand && owner.copy === copy) || (whose !== "brand" && orgOwner && its.has(orgOwner.org) && orgOwner.copy === copy),
+  );
+}
+
+async function countAddresses(run: DeleteRun, whose?: "brand" | "organisation"): Promise<Found[]> {
+  const project = identitiesProject();
+  return project ? [[ADDRESSES, (await addressesIn(project, run, whose)).length]] : [];
+}
+
+/** Ending a connection deletes its own address (below), so this takes the ones no connection has. */
+const addresses: Step = {
+  what: "the Google addresses made for what it connected",
+  count: (run) => countAddresses(run),
+  async remove(run) {
+    const project = identitiesProject();
+    if (!project) return;
+    for (const { email, uniqueId } of await addressesIn(project, run)) {
+      const went = await deleteShareAccount(project, uniqueId, run.stores);
+      if (!went.ok) throw new SomeLeftError("addresses_left", `Google didn't delete ${email} (${went.code}).`);
+      run.gone(ADDRESSES, 1);
+    }
+  },
+};
+
+/** What a purge of its connections deletes itself. What is left in these goes with its other records. */
+const PURGED = ["regional:data_connection_activity", "regional:metric_snapshots", "regional:data_signals"] as const;
+
 /** End what it connected while its keys are still here, and delete the Google addresses made for it. */
 const connections: Step = {
   what: "what it connected",
+  // Its rows and its addresses are counted with all the others.
   count: nothing,
-  async remove(run) {
-    const report = await purgeConnections(run.ctx, { ...purgeWith(run), partsMustEnd: true }).catch((err: unknown) => {
-      if ((err as Error | null)?.message !== "part_still_listed") throw err;
-      throw new SomeLeftError("part_still_listed", "An organisation that gave it part of a connection still lists that part. Run this again once that organisation's region answers.");
-    });
-    const sum = (of: "activityDeleted" | "snapshotsDeleted" | "signalsDeleted") => report.removed.reduce((n, x) => n + x[of], 0);
-    run.gone("regional:data_connection_activity", sum("activityDeleted"));
-    run.gone("regional:metric_snapshots", sum("snapshotsDeleted"));
-    run.gone("regional:data_signals", sum("signalsDeleted"));
-    if (addressesUnread(report) || report.removed.some((x) => x.addressDeleted === false) || report.orphans.some((x) => x.deleted === false)) {
-      throw new SomeLeftError("connections_left", `Not all of it could be ended:\n${purgeLines(report).join("\n")}`);
-    }
-  },
+  remove: (run) =>
+    take(run, async () => [...(await inTens(PURGED, async (place): Promise<Found> => [place, await run.rows.count(rowsPlace(place))])), ...(await countAddresses(run, "brand"))], async () => {
+      const report = await purgeConnections(run.ctx, { ...purgeWith(run), partsMustEnd: true }).catch((err: unknown) => {
+        if ((err as Error | null)?.message !== "part_still_listed") throw err;
+        throw new SomeLeftError("part_still_listed", "An organisation that gave it part of a connection still lists that part. Run this again once that organisation's region answers.");
+      });
+      if (addressesUnread(report) || report.removed.some((x) => x.addressDeleted === false) || report.orphans.some((x) => x.deleted === false)) {
+        throw new SomeLeftError("connections_left", `Not all of it could be ended:\n${purgeLines(report).join("\n")}`);
+      }
+    }),
 };
 
 /** What is wrong with an organisation that would go with the brand, in words for whoever can put it right. */
@@ -449,7 +490,7 @@ async function leaveOthers(run: DeleteRun, { own, shared, left }: BrandOrganisat
     const [tasks, all] = [await countBrandWork({ tenantId, region }, from, run.stores), (await whoseWorkIn(from, run.stores)).brands.get(tenantId)];
     if (tasks) throw new SomeLeftError("tasks_unread", `${tasks} of its tasks couldn't be taken out of ${from}: this copy of the code can't read them. Run this from the version the copy itself runs.`);
     if (all) throw new SomeLeftError("work_left", `Some of its Work came into ${from} just now. Run this again to take it along.`);
-    run.gone("regional:work_ship_paths", await forgetWorkShipPaths(region, from, await onlyItsRepos(run, from, home)));
+    for (const repo of await onlyItsRepos(run, from, home)) run.gone("regional:work_ship_paths", await forgetWorkShipPaths(region, from, [repo]));
   }
   if (shared) await moveBrandToNewOrganisation(tenantId, { plan: "free", actor: run.actor, takeUp: home, toDelete: true });
   for (const from of staying) await forgetBrandIn(from, tenantId);
@@ -499,7 +540,7 @@ const organisation: Step = {
     // All of it once more. The last other brand in the first one it had may have left that since, and a
     // move of this one that was still going may have put its Work in another.
     const own = await partWays(run);
-    await take(run, organisation.count, async () => {
+    await take(run, async () => [...(await organisation.count(run)), ...(await countAddresses(run, "organisation"))], async () => {
       for (const id of own) {
         const report = await purgeOrganisations(id, purgeWith(run));
         if (addressesUnread(report) || report.removed.some((x) => x.partsLeft || x.addressDeleted === false) || report.orphans.some((x) => x.deleted === false)) {
@@ -509,7 +550,7 @@ const organisation: Step = {
         for (const place of ORGANISATION_ROWS) await organisationRows(id).deleteAll(rowsPlace(place).collection);
       }
     });
-    run.gone("control:loop_lane", await eraseOrganisationTraces(run.ctx.tenantId, own));
+    await eraseOrganisationTraces(run.ctx.tenantId, own, () => run.gone("control:loop_lane", 1));
   },
 };
 
@@ -545,6 +586,9 @@ const record: Step = {
   },
 };
 
+/** What goes that is in no database of ours, so the data map has no name for it. */
+export const OUTSIDE: Readonly<Record<string, string>> = { [ACCOUNTS]: "Sign-in account", [ADDRESSES]: "Google address for a connection" };
+
 // --- In order -------------------------------------------------------------------------------------
 
 /**
@@ -567,15 +611,16 @@ export const STEPS = {
   history,
   sign_ins: signIns,
   organisation,
+  addresses,
   domains,
   record,
-} satisfies Record<DeleteStep | "under" | "rows" | "files" | "connections" | "leave" | "domains", Step>;
+} satisfies Record<DeleteStep | "under" | "rows" | "files" | "connections" | "leave" | "addresses" | "domains", Step>;
 
 export type StepName = keyof typeof STEPS;
 
 /**
- * What to look through once more when the record has gone: all that is found by the brand's id alone.
+ * What to look through once more when the record has gone: all that is found by its id, or its organisation's, alone.
  * Something could have arrived meanwhile, such as a bounce, or an earlier run was told wrongly that the
  * copy doesn't have one of these places.
  */
-export const LAST_LOOK: readonly StepName[] = ["live_pages", "under", "rows", "files", "search", "built_pages", "views", "memories", "chats", "keys", "history", "sign_ins"];
+export const LAST_LOOK: readonly StepName[] = ["live_pages", "under", "rows", "files", "search", "built_pages", "views", "memories", "chats", "keys", "history", "sign_ins", "addresses"];

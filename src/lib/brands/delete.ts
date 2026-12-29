@@ -83,20 +83,25 @@ interface Setting {
 async function settingsFor(run: DeleteRun): Promise<Setting[]> {
   const { region, tenantId } = run.ctx;
   const { stores } = run;
-  const anyOf = (...places: string[]) => async () => (await Promise.all(places.map((place) => run.rows.count(rowsPlace(place))))).some(Boolean);
+  const own = run.brand ? (await organisationsOfBrand(tenantId)).own : [];
+  const anyOf = async (...places: string[]) => (await Promise.all(places.map((place) => run.rows.count(rowsPlace(place))))).some(Boolean);
+  const hasFiles = async () =>
+    Boolean(run.brand?.brandKit?.pdfPath) ||
+    (await anyOf("regional:image_assets", "regional:brand_logos", "regional:brand_fonts", "regional:brand_assets")) ||
+    (await run.rows.any(rowsPlace("regional:brand_skill_versions"), ["files", "original"], ({ files, original }) => Boolean(original) || (Array.isArray(files) && files.length > 0))) ||
+    (await run.rows.any(rowsPlace("regional:workspaces/{workspaceId}/idea_items"), ["screenshotPath"], ({ screenshotPath }) => Boolean(screenshotPath)));
   const settings: Setting[] = [
     { name: AUDIT_LOG, holds: "the record that it was deleted, which nobody can change", set: Boolean(stores.audit || process.env[AUDIT_LOG]) },
-    { name: "EMAIL_ASSET_BUCKET", holds: "its pictures and its brand kit's files", set: (stores.files ?? brandFolderStore).ready(), bucket: true, used: anyOf("regional:image_assets", "regional:brand_logos", "regional:brand_fonts", "regional:brand_assets") },
+    { name: "EMAIL_ASSET_BUCKET", holds: "its pictures and its brand kit's files", set: (stores.files ?? brandFolderStore).ready(), bucket: true, used: hasFiles },
     { name: "SITES_LIVE_BUCKET", holds: "the pages at its own address", set: livePageStoreOf(stores).ready(), bucket: true, used: () => hasLivePages({ tenantId, region }, stores) },
-    { name: DRAFT_BUCKET_ENV[region], holds: "the files of pages built in an editor", set: builtPageStoreOf(stores).ready(region), bucket: true, used: anyOf("regional:built_pages") },
+    { name: DRAFT_BUCKET_ENV[region], holds: "the files of pages built in an editor", set: builtPageStoreOf(stores).ready(region), bucket: true, used: () => anyOf("regional:built_pages") },
     { name: viewsSetting(region), holds: "the views of its forms", set: (stores.views ?? brandViewsStore).ready(region) },
     { name: "VIZZY_MEMORY_BANK_ID", holds: "what Vizzy remembers about how its people edit", set: memoryBankId() !== null },
     { name: "ROOT_AGENT_RESOURCE_ID", holds: "its people's chats with Vizzy", set: keepsChats() },
+    { name: "CONNECTORS_IDENTITIES_PROJECT", holds: "the Google addresses made for what it connected", set: isShareAccessConfigured(), used: async () => (await connectionsThatGo(run.ctx, own)).some((conn) => conn.serviceAccount && !conn.serviceAccount.deletedAt) },
   ];
   // The rest is found through records that go with the brand, so not once it is gone.
   if (!run.brand) return settings;
-  const { own } = await organisationsOfBrand(tenantId);
-  settings.push({ name: "CONNECTORS_IDENTITIES_PROJECT", holds: "the Google addresses made for what it connected", set: isShareAccessConfigured(), used: async () => (await connectionsThatGo(run.ctx, own)).some((conn) => conn.serviceAccount && !conn.serviceAccount.deletedAt) });
   // Its organisation may have had brands in other regions, and keep their coding sessions there.
   for (const where of provisionedRegions()) {
     const used = () => hasTranscripts(tenantId, own, where);

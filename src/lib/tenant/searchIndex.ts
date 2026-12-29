@@ -426,6 +426,10 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
       return (await runNearest(ctx, kinds, vector, opts, false)).hits;
     },
 
+    async size() {
+      return (await (await docs()).count().get()).data().count;
+    },
+
     async clear() {
       const fs = await db();
       const left = async () => {

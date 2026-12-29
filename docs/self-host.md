@@ -779,10 +779,11 @@ until it knows every place your copy keeps things.
    ```
 
    It names each setting it still needs and what is kept there. Put those in front as your settings
-   file has them. For one your copy doesn't have, add `--without` and its name: it then says each time
-   what it didn't look in, and refuses when the brand's own records say something is there. The first
-   lines say where it would delete from: check that each is this copy's. A bucket outside your project
-   stops it.
+   file has them. For one your copy doesn't have, add `--without` and its name. Be sure that it
+   doesn't: this refuses when it finds a record of something there, but not everything has one, such
+   as the views of the brand's forms, its chats with Vizzy and some pictures. It says each time what
+   it didn't look in, and running it again with the setting takes what was there. The first lines say
+   where it would delete from: check that each is this copy's. A bucket outside your project stops it.
 3. Read what it shows: how much there is of each kind, what becomes of the brand's people, what stays
    and why, and what only you can remove, such as its domain at your email provider. Keep that last
    list.

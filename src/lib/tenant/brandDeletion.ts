@@ -34,6 +34,8 @@ export interface RowsPlace {
 
 export interface BrandRows {
   count(place: RowsPlace): Promise<number>;
+  /** Whether one of them says so, going by these fields alone. */
+  any(place: RowsPlace, fields: readonly string[], says: (row: Record<string, unknown>) => boolean): Promise<boolean>;
   /** Delete them all, a page at a time, and say how many. Stopped half way, run it again: `onDeleted` has heard how many went by then. */
   deleteAll(place: RowsPlace, onDeleted?: (n: number) => void): Promise<number>;
 }
@@ -94,6 +96,7 @@ export function wholeBrandRows(ctx: TenantContext, db?: FirestoreLike): BrandRow
 
   return {
     count: (place) => inEach(place, (rows) => rows.count()),
+    any: async (place, fields, says) => (await inEach(place, async (rows) => (await rows.findFields(fields as ReadonlyArray<keyof Row & string>, {})).filter((row) => says({ ...row })).length)) > 0,
     deleteAll: (place, onDeleted) => inEach(place, (rows) => rows.deleteWhere([], { onDeleted })),
   };
 }
@@ -220,7 +223,8 @@ const idsIn = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((id):
 /** Every organisation a brand is in or has been in, from its record, their lists and their change log. */
 export async function organisationsOfBrand(tenantId: string, db?: FirestoreLike): Promise<BrandOrganisations> {
   const store = controlDb(db);
-  const current = organisationIdOf(await store.collection(TENANTS).doc(tenantId).get());
+  // Once it is deleted, the row that says so has which one it was in last.
+  const current = organisationIdOf(await store.collection(TENANTS).doc(tenantId).get()) ?? (await findDeletedBrand(tenantId, db))?.organisationId ?? null;
   const first = organisationIdFor(tenantId);
   const ids = new Set([...(current ? [current] : []), first]);
   for (const org of (await store.collection(ORGANISATIONS).where("brandIds", "array-contains", tenantId).get()).docs) ids.add(org.id);
@@ -326,17 +330,16 @@ export async function hasTranscripts(tenantId: string, own: readonly string[], r
 
 /**
  * What the control database keeps about a deleted brand's own organisations besides their records: the
- * weekly marks they counted under, and the names on their change log, which itself stays. Says how
- * many marks went.
+ * weekly marks they counted under, and the names on their change log, which itself stays. `onMark`
+ * hears of each mark that went.
  */
-export async function eraseOrganisationTraces(tenantId: string, organisationIds: readonly string[], db?: FirestoreLike): Promise<number> {
+export async function eraseOrganisationTraces(tenantId: string, organisationIds: readonly string[], onMark: () => void, db?: FirestoreLike): Promise<void> {
   const store = controlDb(db);
-  let marks = 0;
   for (const markId of [laneMarkId({ tenantId }), ...organisationIds.map((organisationId) => laneMarkId({ tenantId, organisationId }))]) {
     const ref = store.collection(LOOP_LANE).doc(markId);
     if (!(await ref.get()).exists) continue;
     await ref.delete();
-    marks += 1;
+    onMark();
   }
   for (const organisationId of organisationIds) {
     await everyPage(
@@ -346,7 +349,6 @@ export async function eraseOrganisationTraces(tenantId: string, organisationIds:
       },
     );
   }
-  return marks;
 }
 
 /**

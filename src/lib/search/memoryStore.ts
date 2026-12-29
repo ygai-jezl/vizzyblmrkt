@@ -123,6 +123,9 @@ export class MemorySearchIndex {
         }
         return [...best.values()].sort((a, b) => b.score - a.score || a.sourceKey.localeCompare(b.sourceKey)).slice(0, Math.max(1, Math.min(opts.limit, 50)));
       },
+      async size() {
+        return chunks().size;
+      },
       async clear() {
         const n = chunks().size;
         chunks().clear();

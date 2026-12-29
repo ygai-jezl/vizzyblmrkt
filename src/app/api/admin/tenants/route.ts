@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isOnAdminList, NO_NEW_BRAND_MESSAGE } from "@/lib/auth/allowlist";
 import { getAdminContext, setActiveTenantCookie } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import {
@@ -32,6 +33,8 @@ const NewBrandSchema = z.object({
  * caller is auto-switched into the new brand. `createTenant`'s atomic create
  * rejects a duplicate id as 409. Region is chosen here and immutable thereafter.
  *
+ * Only for people on the admin lists: somebody who made their brand with a sign-up link has that one.
+ *
  * With PLANS_ENABLED, every new brand starts an organisation of its own, on the
  * plan PLANS_NEW_ORGANISATION_PLAN names (unset or unknown: self_hosted), with
  * its creator as owner. It never joins the brand the caller is in: on a hosted
@@ -48,6 +51,9 @@ export async function POST(req: Request) {
   const ctx = await getAdminContext();
   if (!ctx?.userId) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (!isOnAdminList(ctx)) {
+    return NextResponse.json({ error: "not_on_admin_list", message: NO_NEW_BRAND_MESSAGE }, { status: 403 });
   }
 
   const parsed = NewBrandSchema.safeParse(await req.json().catch(() => null));

@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { isOnAdminList } from "@/lib/auth/allowlist";
 import { getAdminContextWithHome } from "@/lib/auth/session";
 import {
   forTenant,
@@ -159,6 +160,8 @@ export default async function AdminLayout({
     region: ctx.region,
     role: ctx.role ?? "member",
   };
+  // Somebody who made their brand with a sign-up link has that one: Add Brand isn't shown to them.
+  const canAddBrand = isOnAdminList(ctx);
   // Screens link to /developers only where this YouGrow publishes it.
   const docs = isDevelopersDocsEnabled();
 
@@ -201,6 +204,7 @@ export default async function AdminLayout({
         <LeaveWelcomeByLoad />
         <SidebarV2
           brands={brands}
+          canAddBrand={canAddBrand}
           launches={launches}
           archivedLaunches={archivedLaunches}
           ctx={sidebarCtx}
@@ -374,6 +378,7 @@ export default async function AdminLayout({
         <LeaveWelcomeByLoad />
         <AdminSidebar
           brands={brands}
+          canAddBrand={canAddBrand}
           launches={launches}
           archivedLaunches={archivedLaunches}
           ctx={sidebarCtx}

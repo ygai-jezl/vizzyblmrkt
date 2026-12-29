@@ -45,6 +45,8 @@ interface NavGroup {
 
 export interface AdminSidebarProps {
   brands: BrandOption[];
+  /** They may add a brand (isOnAdminList(), worked out by the layout on the server). */
+  canAddBrand: boolean;
   launches: Array<{ id: string; name: string }>;
   /** Archived (closed) launches — rendered in a separate, collapsed section. */
   archivedLaunches: Array<{ id: string; name: string }>;
@@ -138,6 +140,7 @@ const ACCOUNT_LINK: NavLink = {
 
 export function AdminSidebar({
   brands,
+  canAddBrand,
   launches,
   archivedLaunches,
   ctx,
@@ -233,7 +236,7 @@ export function AdminSidebar({
     >
       {/* Brand switcher + collapse toggle */}
       <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-3 dark:border-neutral-800">
-        <BrandSwitcher brands={brands} collapsed={collapsed} />
+        <BrandSwitcher brands={brands} canAddBrand={canAddBrand} collapsed={collapsed} />
         {!collapsed && (
           <button
             onClick={() => setCollapsed(true)}

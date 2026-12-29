@@ -1,3 +1,4 @@
+import type { TenantContext } from "@/lib/tenant/types";
 import { isSelfServeSignupOpen } from "./flags";
 import { emailDomain, type TrustedProvider } from "./trust";
 
@@ -48,6 +49,18 @@ export function isListedAdminEmail(email: string | null | undefined): boolean {
   const e = (email ?? "").trim().toLowerCase();
   return !!e && list(process.env.ADMIN_ALLOWED_EMAILS).includes(e);
 }
+
+/**
+ * The signed in person is on either list now, so they may add a brand. Somebody who made theirs with a
+ * sign-up link (Work task 81) is on neither: that brand is the one they have here. A session at a listed
+ * domain always came through Google, since the door answers "google_only" to a password.
+ */
+export function isOnAdminList(who: Pick<TenantContext, "email" | "emailVerified">): boolean {
+  return who.emailVerified === true && isAllowedAdmin(who.email, undefined, "google.com") === "allowed";
+}
+
+/** What somebody who may not add a brand is told, on the page and by the API. */
+export const NO_NEW_BRAND_MESSAGE = "Your account can't add a brand here. If you need another one, ask whoever runs your YouGrow.";
 
 function list(v: string | undefined): string[] {
   return (v ?? "")

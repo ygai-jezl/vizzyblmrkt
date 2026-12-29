@@ -17,15 +17,18 @@ export interface BrandOption {
  * dropdown (no UI lib): click-outside + Escape to close, role=listbox/option.
  * Selecting a brand POSTs to the switch endpoint and refreshes so every server
  * component re-renders scoped to the new tenant; "+ Add Brand" routes to the
- * create-brand page. Replaces only the brand mark in the header — the sidebar
- * collapse toggle is a separate sibling control.
+ * create-brand page, for the people who may add one (`canAddBrand`, worked out by
+ * the layout on the server). Replaces only the brand mark in the header — the
+ * sidebar collapse toggle is a separate sibling control.
  */
 export function BrandSwitcher({
   brands,
+  canAddBrand,
   collapsed,
   onAdd,
 }: {
   brands: BrandOption[];
+  canAddBrand: boolean;
   collapsed: boolean;
   /** Add Brand was pressed, also from the page it opens. */
   onAdd?: () => void;
@@ -150,15 +153,19 @@ export function BrandSwitcher({
               ) : null}
             </button>
           ))}
-          <div className="my-1 border-t border-neutral-200 dark:border-neutral-800" />
-          <button
-            type="button"
-            onClick={handleAddBrand}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
-          >
-            <Plus size={16} className="shrink-0" />
-            <span>Add Brand</span>
-          </button>
+          {canAddBrand ? (
+            <>
+              <div className="my-1 border-t border-neutral-200 dark:border-neutral-800" />
+              <button
+                type="button"
+                onClick={handleAddBrand}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-800 dark:hover:text-neutral-100"
+              >
+                <Plus size={16} className="shrink-0" />
+                <span>Add Brand</span>
+              </button>
+            </>
+          ) : null}
           {error ? (
             <p className="px-3 py-1.5 text-xs text-red-600 dark:text-red-400">{error}</p>
           ) : null}

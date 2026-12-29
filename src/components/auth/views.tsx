@@ -2,6 +2,8 @@
 
 import { Fragment, type ReactNode } from "react";
 import { AUTH_LABELS, AUTH_MESSAGES, closedBrandWords, codeSentMessage, resendInMessage, sendLinkInMessage, type ClosedBrand } from "@/lib/auth/messages";
+import type { LegalHrefs } from "@/lib/legal/hrefs";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import {
   AuthCard,
   CodeField,
@@ -22,16 +24,10 @@ import {
  * work. Each form validates itself (noValidate) so people read our messages, not the browser's.
  */
 
-/** The deployment's legal pages, when it publishes them (src/lib/legal/pages.ts). */
-export interface LegalHrefs {
-  terms: string | null;
-  privacy: string | null;
-}
-
 /** Which action is running: the Google button, the screen's form, or none. Every button waits while one runs. */
 export type Busy = null | "google" | "form";
 
-function Form({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
+export function Form({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
   return (
     <form
       noValidate
@@ -46,7 +42,7 @@ function Form({ onSubmit, children }: { onSubmit: () => void; children: ReactNod
   );
 }
 
-function Foot({ children }: { children: ReactNode }) {
+export function Foot({ children }: { children: ReactNode }) {
   return <div className="space-y-2 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>;
 }
 
@@ -99,14 +95,14 @@ export function SignInView(props: {
 }
 
 /** "By creating an account you agree to the Terms and Privacy Policy." with the pages this copy publishes. */
-function AgreeLine({ legal }: { legal: LegalHrefs }) {
+export function AgreeLine({ legal, prefix = AUTH_LABELS.agreePrefix }: { legal: LegalHrefs; prefix?: string }) {
   const links: Array<{ href: string; label: string }> = [];
   if (legal.terms) links.push({ href: legal.terms, label: AUTH_LABELS.terms });
   if (legal.privacy) links.push({ href: legal.privacy, label: AUTH_LABELS.privacy });
   if (links.length === 0) return null;
   return (
     <p className="text-xs">
-      {AUTH_LABELS.agreePrefix}{" "}
+      {prefix}{" "}
       {links.map((l, i) => (
         <Fragment key={l.href}>
           {i > 0 ? ` ${AUTH_LABELS.and} ` : null}
@@ -118,6 +114,53 @@ function AgreeLine({ legal }: { legal: LegalHrefs }) {
       ))}
       .
     </p>
+  );
+}
+
+/**
+ * What somebody with a sign-up link sees first (Work task 81): Google, or an account of their own.
+ * `googleOnly` where this copy offers no passwords.
+ */
+export function InviteView(props: {
+  googleOnly: boolean;
+  email: string;
+  onEmail: (v: string) => void;
+  password: string;
+  onPassword: (v: string) => void;
+  busy: Busy;
+  /** Every button waits: the page is still looking whether this browser is signed in. */
+  looking: boolean;
+  error: string | null;
+  onGoogle: () => void;
+  onSubmit: () => void;
+  onSignIn: () => void;
+}) {
+  const locked = props.busy !== null || props.looking;
+  return (
+    <AuthCard title={START_WORDS.title} lead={START_WORDS.lead}>
+      <GoogleButton onClick={props.onGoogle} busy={props.busy === "google"} disabled={locked} />
+      {props.googleOnly ? null : (
+        <>
+          <OrRule />
+          <Form onSubmit={props.onSubmit}>
+            <EmailField value={props.email} onChange={props.onEmail} disabled={locked} />
+            <PasswordField isNew value={props.password} onChange={props.onPassword} label={AUTH_LABELS.password} hint={AUTH_MESSAGES.passwordRule} disabled={locked} />
+            <PrimaryButton busy={props.busy === "form"} busyLabel={AUTH_LABELS.creatingAccount} label={AUTH_LABELS.createAccount} disabled={locked} />
+          </Form>
+        </>
+      )}
+      <Messages error={props.error} />
+      {props.googleOnly ? null : (
+        <Foot>
+          <p>
+            {AUTH_LABELS.haveAccount}{" "}
+            <LinkButton onClick={props.onSignIn} disabled={locked}>
+              {AUTH_LABELS.signIn}
+            </LinkButton>
+          </p>
+        </Foot>
+      )}
+    </AuthCard>
   );
 }
 

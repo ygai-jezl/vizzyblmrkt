@@ -1,6 +1,7 @@
 "use client";
 
 import { signOut, type User } from "firebase/auth";
+import type { Region } from "@/lib/types/tenant";
 import { getClientAuth } from "./firebaseClient";
 
 /**
@@ -37,6 +38,10 @@ const MINT_STAMP_KEY = "vzb.sessionMintedAt";
  * - "brand_stopped": the account's own brand is stopped. /login says so, with its name
  *   (takeStoppedBrand).
  * - "brand_unreadable": the door couldn't check that brand; try again in a minute.
+ * - "name_your_brand": a newcomer with a sign-up link that is open. They aren't signed in until they
+ *   have made their brand, on the link's own page (goToStartPage).
+ * - "link_closed": a newcomer whose link isn't open.
+ * - "link_unreadable": the door couldn't check their link; try again in a minute.
  */
 export type MintResult =
   | "ok"
@@ -48,6 +53,9 @@ export type MintResult =
   | "address_updated"
   | "brand_stopped"
   | "brand_unreadable"
+  | "name_your_brand"
+  | "link_closed"
+  | "link_unreadable"
   | "error";
 
 const STOPPED_BRAND_KEY = "vzb.stoppedBrand";
@@ -78,6 +86,52 @@ export function takeStoppedBrand(): string | null {
     // Storage unavailable: only this page's own name is left.
   }
   return name;
+}
+
+const SIGNUP_LINK_KEY = "vzb.signupLink";
+/** The same in this page's memory, for a browser that keeps no storage. */
+let signupLinkHere: string | null = null;
+
+/**
+ * Remember the sign-up link somebody opened (what its address ends with), so signing in on /login or
+ * from the emailed link still finds it when they stopped half way. It goes with every sign-in until
+ * they are in, and means nothing to the door for anybody who has a brand.
+ */
+export function rememberSignupLink(token: string): void {
+  signupLinkHere = token;
+  try {
+    window.localStorage.setItem(SIGNUP_LINK_KEY, token);
+  } catch {
+    // Storage unavailable: it lasts as long as this page.
+  }
+}
+
+/** The sign-up link this browser came with, or null. */
+export function rememberedSignupLink(): string | null {
+  try {
+    return window.localStorage.getItem(SIGNUP_LINK_KEY) ?? signupLinkHere;
+  } catch {
+    return signupLinkHere;
+  }
+}
+
+function forgetSignupLink(): void {
+  signupLinkHere = null;
+  try {
+    window.localStorage.removeItem(SIGNUP_LINK_KEY);
+  } catch {
+    // Storage unavailable: there is nothing to forget there.
+  }
+}
+
+/**
+ * Leave for the page of the sign-up link this browser came with, where somebody the door told to name
+ * their brand does. A whole page load: that address lets people in, and Google Analytics, which runs
+ * on /login, would send it on if the page only changed under it.
+ */
+export function goToStartPage(): void {
+  const token = rememberedSignupLink();
+  window.location.assign(token ? `/start/${encodeURIComponent(token)}` : "/login");
 }
 
 /** Record a successful mint (localStorage, shared across tabs). */
@@ -115,15 +169,54 @@ async function mint(user: User): Promise<{ result: MintResult; brandClosed?: boo
   if (r.needsRefresh) r = await postIdToken(await user.getIdToken(true));
   if (r.ok) {
     stampSessionMinted();
+    forgetSignupLink();
     return { result: "ok", brandClosed: r.brandClosed };
   }
-  return { result: refusalOf(r) };
+  return { result: r.nameYourBrand ? "name_your_brand" : refusalOf(r) };
+}
+
+/** What a newcomer says on Name your brand. */
+export interface NewBrand {
+  name: string;
+  /** Their website, or "" for none yet. */
+  website: string;
+  region: Region;
+}
+
+/**
+ * Make the brand a newcomer named with a sign-up link, then sign them in to it. "ok" once they are.
+ * Anything else can be pressed again: a brand that was made already is the one they get.
+ */
+export async function startBrand(user: User, signupLink: string, brand: NewBrand): Promise<MintResult | "invalid_website" | "rate_limited" | "not_made"> {
+  const res = await fetch("/api/start/brand", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ idToken: await user.getIdToken(), signupLink, ...brand }),
+  });
+  if (res.ok) return mintSession(user);
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown; brand?: unknown };
+  switch (body.error) {
+    case "invalid_website":
+      return "invalid_website";
+    case "rate_limited":
+      return "rate_limited";
+    case "brand_not_made":
+      return "not_made";
+    default:
+      return refusalOf({ status: res.status, ...answerOf(body) });
+  }
+}
+
+/** The error and the brand's name in an answer, when they are words. */
+function answerOf(body: { error?: unknown; brand?: unknown }): { error?: string; brand?: string } {
+  return { ...(typeof body.error === "string" ? { error: body.error } : {}), ...(typeof body.brand === "string" ? { brand: body.brand } : {}) };
 }
 
 function refusalOf(r: { status: number; error?: string; brand?: string }): MintResult {
   if (r.status === 409 && r.error === "sign_in_again") return "sign_in_again";
   if (r.status === 409 && r.error === "address_updated") return "address_updated";
   if (r.status === 503 && r.error === "brand_unreadable") return "brand_unreadable";
+  if (r.status === 503 && r.error === "link_unreadable") return "link_unreadable";
   if (r.status === 403) {
     switch (r.error) {
       case "brand_stopped":
@@ -135,6 +228,8 @@ function refusalOf(r: { status: number; error?: string; brand?: string }): MintR
         return "email_not_verified";
       case "google_only":
         return "google_only";
+      case "link_closed":
+        return "link_closed";
       default:
         return "forbidden";
     }
@@ -149,16 +244,18 @@ export function mustSignOut(result: MintResult): boolean {
 
 async function postIdToken(
   idToken: string,
-): Promise<{ ok: boolean; brandClosed: boolean; needsRefresh: boolean; status: number; error?: string; brand?: string }> {
+): Promise<{ ok: boolean; brandClosed: boolean; needsRefresh: boolean; nameYourBrand: boolean; status: number; error?: string; brand?: string }> {
+  const signupLink = rememberedSignupLink();
   const res = await fetch("/api/auth/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ idToken }),
+    body: JSON.stringify({ idToken, ...(signupLink ? { signupLink } : {}) }),
   });
   const body = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
     brandClosed?: boolean;
     needsRefresh?: boolean;
+    nameYourBrand?: boolean;
     error?: unknown;
     brand?: unknown;
   };
@@ -166,9 +263,9 @@ async function postIdToken(
     ok: body.ok === true,
     brandClosed: body.brandClosed === true,
     needsRefresh: body.needsRefresh === true,
+    nameYourBrand: body.nameYourBrand === true,
     status: res.status,
-    ...(typeof body.error === "string" ? { error: body.error } : {}),
-    ...(typeof body.brand === "string" ? { brand: body.brand } : {}),
+    ...answerOf(body),
   };
 }
 

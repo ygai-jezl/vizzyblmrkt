@@ -44,6 +44,8 @@ describe("isGaTrackedPath", () => {
       "/esx",
       "/fr/admin",
       "/help/brand-map",
+      // A sign-up link's address lets somebody in.
+      "/start/abcdefghij0123456789abcdefghij0123456789",
     ]) {
       expect(isGaTrackedPath(p)).toBe(false);
     }

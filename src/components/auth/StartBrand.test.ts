@@ -1,0 +1,436 @@
+// @vitest-environment jsdom
+import { act, createElement, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { signedInAs, START_WORDS } from "@/lib/signupLinks/words";
+
+// A sign-up link's page in the browser, from the invitation to the new brand (Work task 81). Made up
+// people and brands; the door's answers are the routes' (/api/auth/session, /api/start/brand).
+const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+const fb = vi.hoisted(() => ({
+  signInWithPopup: vi.fn(),
+  signInWithEmailAndPassword: vi.fn(),
+  createUserWithEmailAndPassword: vi.fn(),
+  signOut: vi.fn(async () => {}),
+  onAuthStateChanged: vi.fn(),
+  updateProfile: vi.fn(async () => {}),
+}));
+const auth = vi.hoisted(() => ({ currentUser: null as unknown, authStateReady: vi.fn(async () => {}) }));
+vi.mock("next/navigation", () => ({ useRouter: () => nav }));
+vi.mock("firebase/auth", () => ({ ...fb, sendPasswordResetEmail: vi.fn(), validatePassword: vi.fn(async () => ({ isValid: true })), initializeRecaptchaConfig: vi.fn(async () => {}) }));
+vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: () => auth, googleProvider: () => ({}) }));
+
+const { StartBrand, HereAlreadyView, LinkClosedView, LinkUnreadView } = await import("./StartBrand");
+const { LoginClient } = await import("./LoginClient");
+const { ConfirmEmail } = await import("./ConfirmEmail");
+const { rememberedSignupLink, rememberSignupLink, takeStoppedBrand } = await import("@/lib/auth/clientSession");
+const { afterSignInPath } = await import("@/lib/auth/passwordClient");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TOKEN = "abcdefghijklmnopqrst234567abcdefghijklmn";
+const ADA = { uid: "u1", email: "ada@example.com", emailVerified: true, providerData: [{ providerId: "google.com" }], getIdToken: async () => "id-token" };
+const LEGAL = { terms: "/terms", privacy: "/privacy" };
+const HOME = afterSignInPath("");
+const answer = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
+const NAME_IT = () => answer(200, { nameYourBrand: true });
+const IN = () => answer(200, { ok: true });
+
+/** What the door and Make my brand answer next; the last answer of a list is every one after it. */
+let door: Array<() => Response>;
+let make: Array<() => Response>;
+let code: (init: RequestInit) => Response;
+const next = (answers: Array<() => Response>) => (answers.length > 1 ? answers.shift()! : answers[0]!)();
+const assign = vi.fn();
+let root: Root | null = null;
+
+const text = () => document.body.textContent ?? "";
+const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label);
+const link = (label: string) => [...document.querySelectorAll("a")].find((a) => a.textContent === label);
+const heading = () => document.querySelector("h1")?.textContent;
+const field = (label: string) => {
+  const named = [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label));
+  return document.getElementById(named?.htmlFor ?? "") as HTMLInputElement | HTMLSelectElement | null;
+};
+const said = () => [...document.querySelectorAll("[aria-live]")].map((el) => el.textContent).filter(Boolean);
+/** The bodies sent to an address, in order. */
+const sent = (url: string) => vi.mocked(fetch).mock.calls.filter(([to]) => to === url).map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+async function open(page: ReactElement) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => root!.render(page));
+}
+async function close() {
+  await act(async () => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+}
+const click = (label: string) => act(async () => button(label)!.click());
+async function type(label: string, value: string) {
+  const el = field(label)!;
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+}
+const start = (over: Partial<Parameters<typeof StartBrand>[0]> = {}) => open(createElement(StartBrand, { token: TOKEN, passwordSignin: true, legal: LEGAL, regions: ["us", "eu", "asia"], ...over }));
+/** From the invitation to Name your brand, with Google. */
+async function toNaming(over: Parameters<typeof start>[0] = {}) {
+  await start(over);
+  await click(AUTH_LABELS.google);
+  expect(heading()).toBe(START_WORDS.nameTitle);
+}
+
+beforeEach(() => {
+  door = [NAME_IT];
+  make = [IN];
+  code = () => answer(200, { ok: true, resendAfter: 30 });
+  auth.currentUser = null;
+  const signedIn = (user: unknown) => async () => ({ user: (auth.currentUser = user) });
+  fb.signInWithPopup.mockImplementation(signedIn(ADA));
+  fb.signInWithEmailAndPassword.mockImplementation(signedIn({ ...ADA, providerData: [{ providerId: "password" }] }));
+  fb.createUserWithEmailAndPassword.mockImplementation(signedIn({ ...ADA, emailVerified: false, providerData: [{ providerId: "password" }] }));
+  fb.signOut.mockImplementation(async () => void (auth.currentUser = null));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (url === "/api/auth/session" ? next(door) : url === "/api/start/brand" ? next(make) : code(init))));
+  vi.stubGlobal("location", { ...window.location, search: "", hash: "", assign });
+  // Nothing left from the last page, in its memory or the browser's.
+  rememberSignupLink("");
+  takeStoppedBrand();
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+});
+afterEach(async () => {
+  await close();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
+describe("the invitation", () => {
+  it("lets nobody press anything until it knows whether this browser is signed in", async () => {
+    let ready: () => void = () => {};
+    auth.authStateReady.mockImplementationOnce(() => new Promise<void>((done) => (ready = done)));
+    await start();
+    expect(heading()).toBe(START_WORDS.title);
+    expect(text()).toContain(START_WORDS.lead);
+    for (const label of [AUTH_LABELS.google, AUTH_LABELS.createAccount, AUTH_LABELS.signIn]) expect(button(label)?.disabled, label).toBe(true);
+    await act(async () => ready());
+    for (const label of [AUTH_LABELS.google, AUTH_LABELS.createAccount, AUTH_LABELS.signIn]) expect(button(label)?.disabled, label).toBe(false);
+    // Nobody is, so the door wasn't asked.
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is Google alone where this copy offers no passwords", async () => {
+    await start({ passwordSignin: false });
+    expect([...document.querySelectorAll("button, a, input")].map((el) => el.textContent)).toEqual([AUTH_LABELS.google]);
+    await click(AUTH_LABELS.google);
+    expect(heading()).toBe(START_WORDS.nameTitle);
+  });
+
+  it("takes an account with a password through its code, asking for no name", async () => {
+    await start();
+    expect(field(AUTH_LABELS.name)).toBeNull();
+    await type(AUTH_LABELS.email, "ada@example.com");
+    await type(AUTH_LABELS.password, "correct horse battery");
+    await click(AUTH_LABELS.createAccount);
+    expect(heading()).toBe(AUTH_LABELS.codeTitle);
+    expect(fb.updateProfile).not.toHaveBeenCalled();
+    // The server sends a newcomer a code only when they came with a link.
+    expect(sent("/api/auth/email-code")).toEqual([{ idToken: "id-token", signupLink: TOKEN }]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await type(AUTH_LABELS.code, "123456");
+    await click(AUTH_LABELS.confirmEmail);
+    expect(sent("/api/auth/email-code")[1]).toEqual({ idToken: "id-token", code: "123456" });
+    expect(heading()).toBe(START_WORDS.nameTitle);
+    expect(sent("/api/auth/session")).toEqual([{ idToken: "id-token", signupLink: TOKEN }]);
+  });
+
+  it("goes back to itself from the code screen, and from signing in", async () => {
+    await start();
+    await type(AUTH_LABELS.email, "ada@example.com");
+    await type(AUTH_LABELS.password, "correct horse battery");
+    await click(AUTH_LABELS.createAccount);
+    await click(AUTH_LABELS.startAgain);
+    expect(heading()).toBe(START_WORDS.title);
+    await click(AUTH_LABELS.signIn);
+    expect(heading()).toBe(AUTH_LABELS.signInTitle);
+    await click(AUTH_LABELS.createLink);
+    expect(heading()).toBe(START_WORDS.title);
+  });
+
+  it("finds somebody who made their account and left, with nothing to sign in to again", async () => {
+    auth.currentUser = ADA;
+    await start();
+    expect(heading()).toBe(START_WORDS.nameTitle);
+    expect(said()).toEqual([START_WORDS.nameTitle]);
+    expect(fb.signInWithPopup).not.toHaveBeenCalled();
+  });
+
+  it("tells somebody with a brand here that no place was used, and shows the way to it", async () => {
+    door = [IN];
+    await start();
+    await click(AUTH_LABELS.google);
+    expect(heading()).toBe(START_WORDS.hereTitle);
+    expect(text()).toContain(START_WORDS.hereLead);
+    expect(link("Go to your own brand")?.getAttribute("href")).toBe("/admin");
+    expect(sent("/api/start/brand")).toEqual([]);
+    // They are in: this browser has no more use for the link.
+    expect(rememberedSignupLink()).toBeNull();
+    await close();
+    auth.currentUser = ADA;
+    await start();
+    expect(heading()).toBe(START_WORDS.hereTitle);
+  });
+
+  it("says so when the link closed while they read it", async () => {
+    door = [() => answer(403, { error: "link_closed" })];
+    await start();
+    await click(AUTH_LABELS.google);
+    expect(heading()).toBe(START_WORDS.closedTitle);
+    expect(said()).toEqual([`${START_WORDS.closedTitle}. ${START_WORDS.closedLead}`]);
+    expect(link(START_WORDS.haveBrand)?.getAttribute("href")).toBe("/login");
+    await close();
+    auth.currentUser = ADA;
+    await start();
+    expect(heading()).toBe(START_WORDS.closedTitle);
+  });
+
+  it("says to try again when the link can't be checked, and lets them", async () => {
+    door = [() => answer(503, { error: "link_unreadable" }), NAME_IT];
+    await start();
+    await click(AUTH_LABELS.google);
+    expect(text()).toContain(START_WORDS.linkUnreadable);
+    await click(AUTH_LABELS.google);
+    expect(heading()).toBe(START_WORDS.nameTitle);
+  });
+
+  it("sends somebody whose own brand is stopped to the page that says so", async () => {
+    door = [() => answer(403, { error: "brand_stopped", brand: "Tidewell Bike Repairs" })];
+    await start();
+    await click(AUTH_LABELS.google);
+    expect(assign.mock.calls).toEqual([["/login"]]);
+    expect(window.sessionStorage.getItem("vzb.stoppedBrand")).toBe("Tidewell Bike Repairs");
+  });
+
+  it("opens when this browser can't say who is signed in, or the door doesn't answer", async () => {
+    auth.authStateReady.mockRejectedValueOnce(new Error("no storage"));
+    await start();
+    expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
+    await close();
+    auth.currentUser = ADA;
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
+    await start();
+    expect(heading()).toBe(START_WORDS.title);
+    expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
+  });
+});
+
+describe("Name your brand", () => {
+  it("makes the brand they typed, signs them in and opens it", async () => {
+    await toNaming();
+    expect(text()).toContain(signedInAs("ada@example.com"));
+    expect(text()).toContain("By making a brand you agree to the Terms");
+    await type(START_WORDS.brandName, "  Fern Lane Suppers ");
+    await type(START_WORDS.website, " fernlane.example ");
+    await type(START_WORDS.region, "eu");
+    door = [() => answer(200, { needsRefresh: true }), IN];
+    await click(START_WORDS.make);
+    expect(sent("/api/start/brand")).toEqual([{ idToken: "id-token", signupLink: TOKEN, name: "Fern Lane Suppers", website: "fernlane.example", region: "eu" }]);
+    // A whole page load, and the button never comes back on the way.
+    expect(assign.mock.calls).toEqual([[HOME]]);
+    expect(nav.push).not.toHaveBeenCalled();
+    expect(button(START_WORDS.making)?.disabled).toBe(true);
+    expect(rememberedSignupLink()).toBeNull();
+  });
+
+  it("needs only a name, and picks the region from this browser's time zone until they change it", async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Kolkata" } as Intl.ResolvedDateTimeFormatOptions);
+    await toNaming();
+    expect(field(START_WORDS.region)?.value).toBe("asia");
+    expect(text()).toContain(START_WORDS.regionPicked);
+    await type(START_WORDS.region, "us");
+    expect(text()).not.toContain(START_WORDS.regionPicked);
+    expect(text()).toContain(START_WORDS.regionFixed);
+    await click(START_WORDS.make);
+    expect(text()).toContain(START_WORDS.nameMissing);
+    expect(sent("/api/start/brand")).toEqual([]);
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    await click(START_WORDS.make);
+    expect(sent("/api/start/brand")).toMatchObject([{ name: "Harbour Kiln", website: "", region: "us" }]);
+  });
+
+  it("asks nothing where there is only one region, and only names it", async () => {
+    await toNaming({ regions: ["eu"] });
+    expect(document.querySelector("select")).toBeNull();
+    expect(text()).toContain(START_WORDS.region);
+    expect(text()).toContain(START_WORDS.regionFixed);
+    expect(text()).not.toContain(START_WORDS.regionPicked);
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    await click(START_WORDS.make);
+    expect(sent("/api/start/brand")).toMatchObject([{ region: "eu" }]);
+  });
+
+  it("asks nobody to agree to pages this copy doesn't have", async () => {
+    await toNaming({ legal: { terms: null, privacy: null } });
+    expect(text()).not.toContain(START_WORDS.agreePrefix);
+  });
+
+  it.each<[string, () => Response, string]>([
+    ["a website it can't use", () => answer(400, { error: "invalid_website" }), START_WORDS.websiteWrong],
+    ["too many tries", () => answer(429, { error: "rate_limited" }), AUTH_MESSAGES.tooManyTriesWait],
+    ["a brand that couldn't be saved", () => answer(503, { error: "brand_not_made" }), START_WORDS.notMade],
+    ["a link it couldn't check", () => answer(503, { error: "link_unreadable" }), START_WORDS.linkUnreadable],
+    ["a brand of theirs it couldn't check", () => answer(503, { error: "brand_unreadable" }), AUTH_MESSAGES.brandUnreadable],
+    ["anything else", () => answer(500), AUTH_MESSAGES.somethingWentWrong],
+    ["no connection", () => { throw new TypeError("offline"); }, AUTH_MESSAGES.somethingWentWrong],
+  ])("says what to do about %s, keeps what they typed, and can be pressed again", async (_, refusal, words) => {
+    await toNaming();
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    await type(START_WORDS.website, "harbourkiln.example");
+    make = [refusal, IN];
+    await click(START_WORDS.make);
+    expect(text()).toContain(words);
+    expect(said()).toContain(words);
+    expect(field(START_WORDS.brandName)?.value).toBe("Harbour Kiln");
+    expect(field(START_WORDS.website)?.value).toBe("harbourkiln.example");
+    door = [IN];
+    await click(START_WORDS.make);
+    expect(assign.mock.calls).toEqual([[HOME]]);
+  });
+
+  it("can be pressed again when the brand was made and signing in to it failed", async () => {
+    await toNaming();
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    door = [() => answer(500), IN];
+    await click(START_WORDS.make);
+    expect(text()).toContain(AUTH_MESSAGES.somethingWentWrong);
+    await click(START_WORDS.make);
+    expect(assign.mock.calls).toEqual([[HOME]]);
+  });
+
+  it("says the link closed when the last place went while they typed", async () => {
+    await toNaming();
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    make = [() => answer(403, { error: "link_closed" })];
+    await click(START_WORDS.make);
+    expect(heading()).toBe(START_WORDS.closedTitle);
+  });
+
+  it("goes to the page that says so when their brand is stopped", async () => {
+    await toNaming();
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    make = [() => answer(403, { error: "brand_stopped", brand: "Harbour Kiln" })];
+    await click(START_WORDS.make);
+    expect(assign.mock.calls).toEqual([["/login"]]);
+  });
+
+  it("starts again, saying why, when their sign-in can't be used any more", async () => {
+    await toNaming();
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    make = [() => answer(409, { error: "sign_in_again" })];
+    await click(START_WORDS.make);
+    expect(fb.signOut).toHaveBeenCalledTimes(1);
+    expect(heading()).toBe(START_WORDS.title);
+    expect(text()).toContain(AUTH_MESSAGES.signInAgainBody);
+    expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
+  });
+
+  it("starts again with another account, or when they signed out in another tab", async () => {
+    await toNaming();
+    await click(START_WORDS.otherAccount);
+    expect(fb.signOut).toHaveBeenCalledTimes(1);
+    expect(heading()).toBe(START_WORDS.title);
+    await click(AUTH_LABELS.google);
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    auth.currentUser = null;
+    await click(START_WORDS.make);
+    expect(heading()).toBe(START_WORDS.title);
+    expect(sent("/api/start/brand")).toEqual([]);
+  });
+});
+
+describe("coming back by signing in, half way", () => {
+  const back = (over: { passwordSignin: boolean }) => open(createElement(LoginClient, { selfServeSignup: false, legal: LEGAL, ...over }));
+
+  for (const passwordSignin of [false, true]) {
+    describe(passwordSignin ? "on the page with passwords" : "on the Google only page", () => {
+      it("goes to the link's page with a whole page load, so nothing that counts pages hears its address", async () => {
+        window.localStorage.setItem("vzb.signupLink", TOKEN);
+        await back({ passwordSignin });
+        await click(AUTH_LABELS.google);
+        expect(sent("/api/auth/session")).toEqual([{ idToken: "id-token", signupLink: TOKEN }]);
+        expect(assign.mock.calls).toEqual([[`/start/${TOKEN}`]]);
+        expect(nav.push).not.toHaveBeenCalled();
+      });
+
+      it("says the link isn't open any more, or to try again when it can't be checked", async () => {
+        window.localStorage.setItem("vzb.signupLink", TOKEN);
+        door = [() => answer(503, { error: "link_unreadable" }), () => answer(403, { error: "link_closed" })];
+        await back({ passwordSignin });
+        await click(AUTH_LABELS.google);
+        expect(text()).toContain(START_WORDS.linkUnreadable);
+        expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
+        await click(AUTH_LABELS.google);
+        expect(text()).toContain(START_WORDS.closedSince);
+        expect(assign).not.toHaveBeenCalled();
+      });
+
+      it("sends no link for somebody who never opened one", async () => {
+        door = [IN];
+        await back({ passwordSignin });
+        await click(AUTH_LABELS.google);
+        expect(sent("/api/auth/session")).toEqual([{ idToken: "id-token" }]);
+        expect(nav.push.mock.calls).toEqual([[HOME]]);
+      });
+    });
+  }
+
+  it("goes there from the link that confirms an address too", async () => {
+    window.localStorage.setItem("vzb.signupLink", TOKEN);
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/login/confirm#t=Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/auth/session" ? NAME_IT() : answer(200, { ok: true }))));
+    const leave = vi.fn();
+    vi.stubGlobal("location", { ...window.location, hash: window.location.hash, assign: leave });
+    fb.onAuthStateChanged.mockImplementation((_: unknown, heard: (u: unknown) => void) => {
+      heard({ ...ADA, providerData: [{ providerId: "password" }] });
+      return () => {};
+    });
+    await open(createElement(ConfirmEmail, { enabled: true }));
+    expect(leave.mock.calls).toEqual([[`/start/${TOKEN}`]]);
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+});
+
+describe("the pages the server shows on its own", () => {
+  it("say one thing about every link that can't be used, and where to go", async () => {
+    await open(createElement(LinkClosedView));
+    expect(heading()).toBe(START_WORDS.closedTitle);
+    expect(link(START_WORDS.haveBrand)?.getAttribute("href")).toBe("/login");
+  });
+
+  it("name the brand of somebody signed in already", async () => {
+    await open(createElement(HereAlreadyView, { name: "Harbour Kiln" }));
+    expect(link("Go to Harbour Kiln")?.getAttribute("href")).toBe("/admin");
+  });
+
+  it("offer another try when the link couldn't be read", async () => {
+    await open(createElement(LinkUnreadView, { href: `/start/${TOKEN}` }));
+    expect(text()).toContain(START_WORDS.linkUnreadable);
+    expect(link(AUTH_LABELS.tryAgain)?.getAttribute("href")).toBe(`/start/${TOKEN}`);
+  });
+});
+
+describe("the words", () => {
+  it("keep the house rules", () => {
+    for (const words of [...Object.values(START_WORDS), signedInAs("ada@example.com")]) {
+      expect(dashesIn(words), words).toEqual([]);
+      expect(aiTellsIn(words), words).toEqual([]);
+    }
+  });
+});

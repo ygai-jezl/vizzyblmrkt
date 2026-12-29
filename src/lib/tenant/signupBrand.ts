@@ -3,6 +3,7 @@ import type { PlanId } from "@/lib/types/organisation";
 import { TenantSchema, type Region } from "@/lib/types/tenant";
 import { deriveFaviconUrl } from "./favicon";
 import { getDb } from "./firestore";
+import { ifRegionIsHere, provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
 import { brandDeletedRowId, ORGANISATION_CHANGES, ORGANISATIONS, organisationIdFor, startOrganisation } from "./organisations";
 import { signupPlaceIn } from "./signupLinks";
 import { slugifyTenantId } from "./tenantId";
@@ -89,4 +90,21 @@ export async function makeSignupBrand(input: SignupBrand, db: FirestoreLike = ge
     place.open.use(id);
     return { ok: true, tenantId: id, made: true };
   });
+}
+
+/**
+ * The regions a founder's data can live in here: those this copy has a database in. A brand made in one
+ * it has none in would lose everything written to it. Throws when a region doesn't answer, which says
+ * nothing about whether it is there.
+ */
+export async function brandRegions(stores: OrganisationStores = {}): Promise<Region[]> {
+  const here = await Promise.all(
+    provisionedRegions().map((region) =>
+      ifRegionIsHere(null, async () => {
+        await regionStore(region, stores).collection("signups").limit(1).get();
+        return region;
+      }),
+    ),
+  );
+  return here.filter((r): r is Region => r !== null);
 }

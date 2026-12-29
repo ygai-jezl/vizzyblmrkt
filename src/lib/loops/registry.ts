@@ -90,6 +90,7 @@ export const RULE_DECISIONS = {
   consent_check: { label: "Who may be emailed", file: "src/lib/ontology/consent.ts" },
   confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
   idea_audience: { label: "Who an idea is for until a person picks", file: "src/lib/ideas/audience.ts" },
+  data_region: { label: "Where a founder's data is suggested to live", file: "src/lib/signupLinks/region.ts" },
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   built_page_checks: { label: "What stops a page from your editor going live", file: "src/lib/sites/built/checks.ts" },
@@ -609,6 +610,7 @@ export const LOOPS = {
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
   idea_audience: none("Until a person picks who an idea is for, what we write uses the people on your brand map or its sentence about your brand, word for word, and nothing when neither is there, so there is no choice in it to learn."),
+  data_region: none("Where a founder's data is suggested to live is the region nearest their time zone, which they can change before they make their brand, so there is no taste or result in it to learn from."),
   page_first_draft: none(
     "The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.",
   ),

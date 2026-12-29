@@ -1,0 +1,178 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DecodedIdToken, UserRecord } from "firebase-admin/auth";
+
+/**
+ * Name your brand, from what the page sends to the brand it makes (Work task 81). The door is the real
+ * one (src/lib/auth/session.ts), on a made-up database with made-up accounts.
+ */
+const auth = vi.hoisted(() => ({ verifyIdToken: vi.fn(), getUser: vi.fn(), setCustomUserClaims: vi.fn(), deleteUser: vi.fn(), updateUser: vi.fn() }));
+vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => auth }));
+const jar = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+const store = vi.hoisted(() => ({ of: (_id?: string): unknown => null }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: (id?: string) => store.of(id),
+}));
+const legal = vi.hoisted(() => ({ legalVersion: vi.fn((slug: string): string | null => `${slug} text`) }));
+vi.mock("@/lib/legal/pages", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/legal/pages")>()), ...legal }));
+
+import { signupLinkToken, type SignupLink } from "@/lib/signupLinks/types";
+import { endSignupLink, makeSignupLink } from "@/lib/tenant";
+import { seedBrand, setStopped } from "@/lib/tenant/testing/brand";
+import { failingFirestore, missingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { POST } from "./route";
+
+const NOW = Date.parse("2027-01-04T10:01:00Z");
+const FERN = "ten_fern-lane-suppers";
+let db: FakeFirestore;
+let link: SignupLink;
+let token: string;
+let from = 0;
+
+/** Ada, whose account Google made a minute ago, unless told otherwise. */
+function signedIn(over: { uid?: string; email?: string; claims?: Record<string, unknown> } = {}) {
+  const { uid = "uid_ada", email = "ada@example.com", claims } = over;
+  auth.verifyIdToken.mockResolvedValue({ uid, email, email_verified: true, auth_time: (NOW - 60_000) / 1000, firebase: { sign_in_provider: "google.com", identities: { "google.com": ["1001"] } }, ...claims } as unknown as DecodedIdToken);
+  auth.getUser.mockResolvedValue({ uid, email, emailVerified: true, providerData: [{ providerId: "google.com", email, uid: "1001" }], metadata: { creationTime: new Date(NOW - 60_000).toUTCString() }, customClaims: claims } as unknown as UserRecord);
+}
+async function press(over: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+  const body = { idToken: "t", signupLink: token, name: "Fern Lane Suppers", website: "", region: "eu", ...over };
+  const res = await POST(new Request("https://app.example.com/api/start/brand", { method: "POST", headers: { host: "app.example.com", origin: "https://app.example.com", "x-forwarded-for": `203.0.113.${from}`, ...headers }, body: JSON.stringify(body) }));
+  return { status: res.status, body: await res.json() };
+}
+const brands = () => [...(db.cols.get("tenants")?.keys() ?? [])].filter((id) => id !== "ten_main");
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  // Its own visitor each time: the limit is counted in this process too.
+  from += 1;
+  db = new FakeFirestore();
+  store.of = () => db;
+  vi.stubEnv("SIGNUP_LINKS_ENABLED", "true");
+  vi.stubEnv("PLANS_ENABLED", "true");
+  vi.stubEnv("ADMIN_ALLOWED_EMAILS", "team@example.org");
+  vi.stubEnv("ADMIN_ALLOWED_DOMAINS", "");
+  vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
+  seedBrand(db, "ten_main");
+  link = await makeSignupLink({ name: "First five founders", places: 2, days: 30 }, "uid_operator", db, NOW);
+  token = signupLinkToken(link);
+  signedIn();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  for (const spy of [...Object.values(auth), ...Object.values(jar)]) spy.mockReset();
+});
+
+describe("POST /api/start/brand", () => {
+  it("makes the brand they named, with what they agreed to, and signs nobody in", async () => {
+    expect(await press()).toEqual({ status: 200, body: { ok: true } });
+    expect(db.raw("tenants", FERN)).toMatchObject({ tenantName: "Fern Lane Suppers", rootDomain: "", region: "eu", ownerId: "uid_ada", signupLink: { id: link.id, agreed: { terms: "terms text", privacy: "privacy text" } } });
+    expect(db.raw("signup_links", link.id)?.used).toBe(1);
+    // The door does that next, when the browser asks for its session.
+    expect(jar.set).not.toHaveBeenCalled();
+    for (const [, claims] of auth.setCustomUserClaims.mock.calls) expect(claims).not.toHaveProperty("tenant_id");
+  });
+
+  it("makes one brand however often it is pressed", async () => {
+    await press();
+    expect(await press({ name: "Fern Lane Suppers Two" })).toEqual({ status: 200, body: { ok: true } });
+    expect(brands()).toEqual([FERN]);
+    expect(db.raw("signup_links", link.id)?.used).toBe(1);
+  });
+
+  it("keeps no agreement where this copy publishes no Terms", async () => {
+    legal.legalVersion.mockReturnValue(null);
+    await press();
+    expect(db.raw("tenants", FERN)?.signupLink).toEqual({ id: link.id });
+  });
+
+  it.each([
+    ["https://www.Fern.example/menu?x=1", "www.fern.example"],
+    ["fern.example", "fern.example"],
+    ["müller.example", "xn--mller-kva.example"],
+    ["   ", ""],
+  ])("keeps a website typed as %s as %s", async (website, rootDomain) => {
+    expect((await press({ website })).status).toBe(200);
+    expect(db.raw("tenants", FERN)?.rootDomain).toBe(rootDomain);
+  });
+
+  it.each(["fern lane", "fern", "https://", "javascript:alert(1)", "fern.example:3000", "a@fern.example"])("makes nothing with a website of %s", async (website) => {
+    expect(await press({ website })).toEqual({ status: 400, body: { error: "invalid_website" } });
+    expect(brands()).toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["no name", { name: "  " }],
+    ["a name too long", { name: "f".repeat(121) }],
+    ["a region that isn't one", { region: "mars" }],
+    ["no sign-in", { idToken: "" }],
+    ["no link", { signupLink: undefined }],
+    ["something nobody asked for", { plan: "ultra" }],
+  ])("makes nothing with %s", async (_what, over) => {
+    expect(await press(over)).toEqual({ status: 400, body: { error: "invalid_input" } });
+    expect(brands()).toEqual([]);
+    expect(auth.verifyIdToken).not.toHaveBeenCalled();
+  });
+
+  it("makes no brand in a region this copy keeps no data in, or can't reach", async () => {
+    store.of = (id) => (id === "signups-eu" ? missingFirestore() : db);
+    expect(await press()).toEqual({ status: 400, body: { error: "invalid_region" } });
+    expect((await press({ region: "asia" })).status).toBe(200);
+    signedIn({ uid: "uid_bo", email: "bo@example.com" });
+    store.of = (id) => (id === "signups-eu" ? failingFirestore(db, { collections: ["signups"] }) : db);
+    expect(await press({ name: "Harbour Kiln Pottery" })).toEqual({ status: 503, body: { error: "brand_not_made" } });
+    expect(brands()).toEqual([FERN]);
+  });
+
+  it("asks the door first: a link that has closed since makes nothing", async () => {
+    await endSignupLink(link.id, "uid_operator", db, NOW);
+    expect(await press()).toEqual({ status: 403, body: { error: "link_closed" } });
+    expect(await press({ signupLink: "a".repeat(40) })).toEqual({ status: 403, body: { error: "link_closed" } });
+    expect(brands()).toEqual([]);
+  });
+
+  it("makes nothing for somebody on the admin list, who has a brand to go to", async () => {
+    signedIn({ uid: "uid_team", email: "team@example.org", claims: { tenant_id: "ten_main", region: "us", role: "admin" } });
+    expect(await press()).toEqual({ status: 200, body: { ok: true } });
+    expect(brands()).toEqual([]);
+    expect(db.raw("signup_links", link.id)?.used).toBe(0);
+  });
+
+  it("makes no second brand for a founder whose own is stopped", async () => {
+    await press();
+    setStopped(db, FERN, true);
+    expect(await press({ name: "Fern Lane Again" })).toEqual({ status: 403, body: { error: "brand_stopped", brand: "Fern Lane Suppers" } });
+    expect(brands()).toEqual([FERN]);
+  });
+
+  it("turns down a sign-in Google doesn't vouch for, and any other site", async () => {
+    auth.verifyIdToken.mockRejectedValue(Object.assign(new Error("bad"), { code: "auth/argument-error" }));
+    expect(await press()).toEqual({ status: 401, body: { error: "invalid_id_token" } });
+    signedIn();
+    expect((await press({}, { origin: "https://elsewhere.example" })).status).toBe(403);
+    expect(brands()).toEqual([]);
+  });
+
+  it("says when the brand couldn't be made, leaves nothing behind, and logs nobody", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const transactions = vi.spyOn(db, "runTransaction").mockRejectedValue(Object.assign(new Error("ada@example.com couldn't be written"), { code: 14 }));
+    expect(await press()).toEqual({ status: 503, body: { error: "brand_not_made" } });
+    expect(brands()).toEqual([]);
+    expect(error.mock.calls.filter(([line]) => String(line).startsWith("[start]"))).toEqual([["[start] brand_not_made", { code: "14" }]]);
+    transactions.mockRestore();
+    expect((await press()).status).toBe(200);
+  });
+
+  it("stops one visitor who keeps pressing", async () => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
+    const answers: number[] = [];
+    for (let i = 0; i < 12; i++) answers.push((await press()).status);
+    expect(answers.slice(0, 10).every((s) => s === 403)).toBe(true);
+    expect(answers.slice(10)).toEqual([429, 429]);
+  });
+});

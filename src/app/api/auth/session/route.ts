@@ -7,7 +7,7 @@ import {
   revokeAllSessions,
   switchedBrandClosed,
 } from "@/lib/auth/session";
-import { WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
+import { doorRefusal } from "@/lib/auth/doorRefusal";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 
 export const runtime = "nodejs";
@@ -59,23 +59,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "brand_stopped", brand: access.stoppedBrand }, { status: 403 });
     }
     switch (access) {
-      case "forbidden":
-        return NextResponse.json({ error: "access_denied" }, { status: 403 });
-      case "not_set_up":
-        return NextResponse.json({ error: "workspace_not_set_up", message: WORKSPACE_NOT_SET_UP_MESSAGE }, { status: 403 });
-      case "email_not_verified":
-        return NextResponse.json({ error: "email_not_verified" }, { status: 403 });
-      case "google_only":
-        return NextResponse.json({ error: "google_only" }, { status: 403 });
-      case "sign_in_again":
-        return NextResponse.json({ error: "sign_in_again" }, { status: 409 });
-      case "address_updated":
-        return NextResponse.json({ error: "address_updated" }, { status: 409 });
-      case "brand_unreadable":
-      case "link_unreadable":
-        return NextResponse.json({ error: access }, { status: 503 });
-      case "link_closed":
-        return NextResponse.json({ error: "link_closed" }, { status: 403 });
       case "name_your_brand":
         return NextResponse.json({ nameYourBrand: true });
       case "needs_refresh":
@@ -86,10 +69,8 @@ export async function POST(req: Request) {
         const closed = await switchedBrandClosed().catch(() => false);
         return NextResponse.json({ ok: true, ...(closed ? { brandClosed: true } : {}) });
       }
-      default: {
-        const unknown: never = access;
-        throw new Error(`unknown access ${String(unknown)}`);
-      }
+      default:
+        return doorRefusal(access);
     }
   } catch {
     return NextResponse.json({ error: "invalid_id_token" }, { status: 401 });

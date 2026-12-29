@@ -5,9 +5,10 @@ import { signOut } from "firebase/auth";
 import { takeStoppedBrand } from "@/lib/auth/clientSession";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
 import { AUTH_MESSAGES, type ClosedBrand } from "@/lib/auth/messages";
+import type { LegalHrefs } from "@/lib/legal/hrefs";
 import { GoogleOnlyLogin } from "./GoogleOnlyLogin";
 import { PasswordLogin } from "./PasswordLogin";
-import { BrandClosedView, type LegalHrefs } from "./views";
+import { BrandClosedView } from "./views";
 
 export interface LoginClientProps {
   /** Password sign-in can be offered (isPasswordSigninAvailable). Off: the Google-only page, as before. */

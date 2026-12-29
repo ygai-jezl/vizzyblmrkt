@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import { WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -116,6 +117,10 @@ describe("what the page does next", () => {
     expect(mintPhase("address_updated")).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleAddressChanged });
     expect(mintPhase("brand_stopped")).toEqual({ kind: "leaving", to: "/login" });
     expect(mintPhase("brand_unreadable")).toEqual({ kind: "retry", message: AUTH_MESSAGES.brandUnreadable });
+    // Off to their sign-up link's page.
+    expect(mintPhase("name_your_brand")).toEqual({ kind: "leaving" });
+    expect(mintPhase("link_closed")).toEqual({ kind: "stopped", message: START_WORDS.closedSince });
+    expect(mintPhase("link_unreadable")).toEqual({ kind: "retry", message: START_WORDS.linkUnreadable });
     expect(mintPhase("email_not_verified")).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
     expect(mintPhase("error")).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
   });

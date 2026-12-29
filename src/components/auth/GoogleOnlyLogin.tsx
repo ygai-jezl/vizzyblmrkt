@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { signInWithPopup, signOut } from "firebase/auth";
 import { getClientAuth, googleProvider } from "@/lib/auth/firebaseClient";
 import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, signInNote } from "@/lib/auth/accessDenied";
-import { mintSession, mustSignOut } from "@/lib/auth/clientSession";
+import { goToStartPage, mintSession, mustSignOut } from "@/lib/auth/clientSession";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
 import { afterSignInPath } from "@/lib/auth/passwordClient";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import { GoogleMark } from "./parts";
 
 /**
@@ -40,8 +41,11 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
         return;
       }
       if (result === "brand_stopped") return onBrandStopped();
-      if (result === "brand_unreadable") {
-        setError(AUTH_MESSAGES.brandUnreadable);
+      // They came with a sign-up link and stopped before their brand: back to its page, for the rest.
+      if (result === "name_your_brand") return goToStartPage();
+      const again = result === "brand_unreadable" ? AUTH_MESSAGES.brandUnreadable : result === "link_unreadable" ? START_WORDS.linkUnreadable : result === "link_closed" ? START_WORDS.closedSince : null;
+      if (again) {
+        setError(again);
         setBusy(false);
         return;
       }

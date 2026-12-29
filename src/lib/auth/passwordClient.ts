@@ -2,7 +2,7 @@
 
 import { initializeRecaptchaConfig, validatePassword, type Auth, type PasswordValidationStatus } from "firebase/auth";
 import { isNavV2Enabled } from "@/lib/nav/flags";
-import { safeNextPath } from "./clientSession";
+import { rememberedSignupLink, safeNextPath } from "./clientSession";
 import { getClientAuth } from "./firebaseClient";
 import { AUTH_MESSAGES, PASSWORD_MIN_LENGTH } from "./messages";
 
@@ -230,10 +230,16 @@ async function callEmailCode(method: "POST" | "PUT", body: Record<string, string
   return { status: res.status, body: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {} };
 }
 
+/** The sign-up link this browser came with, so the server knows a newcomer may be sent their code. */
+function signupLinkToo(): { signupLink?: string } {
+  const signupLink = rememberedSignupLink();
+  return signupLink ? { signupLink } : {};
+}
+
 /** Asks the server to email a 6-digit code to the signed-in password account. Never throws. */
 export async function requestEmailCode(idToken: string): Promise<SendCodeResult> {
   try {
-    const { status, body } = await callEmailCode("POST", { idToken });
+    const { status, body } = await callEmailCode("POST", { idToken, ...signupLinkToo() });
     if (status === 200 && body.ok === true) {
       if (body.alreadyVerified === true) return { kind: "already_verified" };
       const after = typeof body.resendAfter === "number" && body.resendAfter >= 0 ? body.resendAfter : DEFAULT_RESEND_AFTER;
@@ -277,7 +283,7 @@ export async function checkEmailCode(idToken: string, code: string): Promise<Che
 /** Asks the server to email a link that confirms the signed-in password account. Never throws. */
 export async function requestEmailLink(idToken: string): Promise<SendLinkResult> {
   try {
-    const { status, body } = await callEmailCode("POST", { idToken, via: "link" });
+    const { status, body } = await callEmailCode("POST", { idToken, via: "link", ...signupLinkToo() });
     if (status === 200 && body.ok === true) return body.alreadyVerified === true ? { kind: "already_verified" } : { kind: "sent" };
     if (status === 429) return { kind: "rate_limited" };
     if (status === 503) return body.error === "link_unavailable" ? { kind: "link_unavailable" } : { kind: "unavailable" };

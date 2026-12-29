@@ -102,7 +102,9 @@ export default function StartYourBrandHelp() {
       <P>
         Until then, answers to your emails go to this YouGrow&apos;s address, not to you, and the privacy policy your forms and
         emails link to is this YouGrow&apos;s, if it has one. Add a <strong>Reply-to address</strong> and your own{" "}
-        <strong>Privacy Policy URL</strong> on <Open href="/admin/account">Settings › Sending</Open> to change both.
+        <strong>Privacy Policy URL</strong> on <Open href="/admin/account">Settings › Sending</Open> to change both. No privacy
+        policy yet? That page can&apos;t save without one, but each idea takes a <strong>Reply-to</strong> of its own: open the
+        idea, then its <strong>Settings</strong> tab, and look under <strong>Communication</strong>.
       </P>
 
       <H2 id="who-sees">Who sees your brand</H2>
@@ -139,7 +141,7 @@ export default function StartYourBrandHelp() {
           [START_WORDS.refused, "This YouGrow knows that account already, and it can't start a brand. Use another one, or ask the person who sent your link."],
           [accessDeniedMessage("links"), "You signed in where your link isn't known, and you haven't made your brand yet. Open the link in that browser."],
           [AUTH_MESSAGES.popupBlocked, "Allow pop-ups for the page. Inside another app there may be no such setting: open the link in your browser instead."],
-          [AUTH_MESSAGES.emailInUse, <>You began before. Press <strong>{AUTH_LABELS.signIn}</strong> and use the same password: you get a new code if your address still needs one.</>],
+          [AUTH_MESSAGES.emailInUse, <>You began before. Press <strong>{AUTH_LABELS.signIn}</strong> and use the same password: you get a new code if your address still needs one. Began with Google? Press <strong>{AUTH_LABELS.google}</strong>.</>],
           [AUTH_MESSAGES.codeHelpOpen, <>Look in your spam folder, then press <strong>{AUTH_LABELS.resendCode}</strong>. Typed the wrong address? Press <strong>{AUTH_LABELS.startAgain}</strong>.</>],
           [START_WORDS.websiteWrong, "Type the address on its own, such as example.com. You can add it later too."],
           [START_WORDS.websiteShared, "YouGrow takes the whole site you type for yours: its icon, its words and its colours. So it has to be one of your own."],

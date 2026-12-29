@@ -84,7 +84,8 @@ export default function SignupLinksHelp() {
         <li>
           Emails that say <strong>via</strong> and this copy&apos;s name after theirs, until they verify a domain of their own.
           Answers to them come to your copy&apos;s address until they set a <strong>Reply-to address</strong>, and their forms
-          and emails link your copy&apos;s privacy policy until they add their own.
+          and emails link your copy&apos;s privacy policy until they add their own. Settings › Sending takes the two together. An
+          idea&apos;s own <strong>Settings</strong> tab takes a <strong>Reply-to</strong> without a policy.
         </li>
         <li>Newsletters only from a Mailchimp account of their own, never from yours.</li>
       </UL>
@@ -105,7 +106,8 @@ export default function SignupLinksHelp() {
       <P>
         Press <strong>{W.stop}</strong> beside the brand, then <strong>{W.stop}</strong> again. Nobody can open it, its pages
         close and nothing is sent or posted for it. Its work is kept, and unsubscribe links in its old emails go on working. It
-        can take a few minutes for a page or a job that was already open.
+        can take a few minutes for a page or a job that was already open. It closes the brand, not the link: to keep somebody
+        out, end the link too, or they can make a new brand with another account.
       </P>
       <P>
         <strong>{W.start}</strong> opens it. Its people sign in as before. What came due meanwhile is marked not sent, and its

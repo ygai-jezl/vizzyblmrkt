@@ -742,8 +742,10 @@ Check these once, before you turn it on:
 5. **The name your emails come from.** Until a founder verifies a domain of their own, their emails go from
    your `EMAIL_FROM` address, and the name in the inbox is theirs, `via`, then yours. Give `EMAIL_FROM` the
    name you want there: `YouGrow <hello@example.com>`. Answers come to that address until they set a
-   Reply-to of their own, so somebody should read it. An unhappy reader marks your address as spam, so
-   send links to people you know, a few places at a time.
+   Reply-to of their own, so somebody should read it. Settings › Sending saves one only with a privacy
+   policy of theirs; an idea's own Settings tab takes one without. An unhappy reader marks your address as
+   spam, so send links to people you know, a few places at a time. Verifying a domain needs Mandrill as
+   your email provider: on a copy that sends with Resend, `via` and your address stay.
 6. **Your own pages.** With a [privacy policy and terms](#your-privacy-policy-terms-and-dpa) on the copy,
    founders agree to them as they make their brand, and the brand keeps which text it was. Other people's
    customers will be in your database: the DPA is for that. Their forms and emails link
@@ -754,7 +756,8 @@ Sign-up links, press **New link** and send its address to a founder.
 
 A link's address lets in whoever has it, until its places run out or it ends. YouGrow's own log names a
 link by its id alone. Google's request log for your app keeps the addresses people open, this one's
-included, so whoever may read your project's logs could open it.
+included, so whoever may read your project's logs could open it. With password sign-in, Google's
+reCAPTCHA runs on the link's page too, as on your sign-in page.
 
 Taking `SIGNUP_LINKS_ENABLED` out closes every link and hides the tab. Founders who have a brand still
 sign in to it.

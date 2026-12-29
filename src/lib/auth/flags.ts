@@ -1,3 +1,5 @@
+import { isSitesEditorEnabled } from "@/lib/sites/flags";
+
 /**
  * Sign-in switches. Each is off unless its variable is exactly "true".
  * Off, sign-in behaves as before: Google only.
@@ -34,6 +36,15 @@ export function isSelfServeSignupOpen(): boolean {
  */
 export function isSignupLinksEnabled(): boolean {
   return process.env.SIGNUP_LINKS_ENABLED === "true";
+}
+
+/**
+ * What are you making? on Name your brand (Work task 81): a founder types a sentence, and it becomes
+ * their first idea, on a page that waits in draft. Needs the page editor, or there is no page to put it
+ * on. Off, nobody is asked and a new brand starts with no idea, as any other does.
+ */
+export function isIdeaStartEnabled(): boolean {
+  return process.env.IDEA_START_ENABLED === "true" && isSitesEditorEnabled();
 }
 
 /** Whether an email provider is set up, so the confirmation code can reach a real inbox. */

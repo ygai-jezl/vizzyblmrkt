@@ -15,8 +15,8 @@ import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { saveVersion } from "@/lib/content/blog/versions";
 import { keepArticleFigures } from "@/lib/brandFigures/articles";
-import { keptSkills, outlineSkillsChanged, skillsForNode, type AskSkills } from "@/lib/brandSkills/writers/forPieces";
-import { jobOfNode } from "@/lib/brandSkills/writers/piece";
+import { SKILLS_MS, keptSkills, outlineSkillsChanged, skillsForNode, type AskSkills } from "@/lib/brandSkills/writers/forPieces";
+import { CLIPPINGS_CHARS, jobOfNode } from "@/lib/brandSkills/writers/piece";
 import type { PickDeps } from "@/lib/brandSkills/writers/pick";
 import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { pinOriginal } from "./aiOriginals";
@@ -93,7 +93,7 @@ export async function outlineForWrite(
   const kept = plan.blog?.outline;
   if (kept && isFreshOutline(plan.blog!, { not })) {
     // When which skills fit can't be checked either, a new one would only be planned without any.
-    const again = args.skills && (await outlineSkillsChanged(ctx, kept, { db: deps.db })) && !(await args.skills())?.unread;
+    const again = args.skills && (await outlineSkillsChanged(ctx, kept, { db: deps.db }, SKILLS_MS)) && !(await args.skills())?.unread;
     if (!again) return { outline: kept, made: false };
   }
   if (deps.quick || deps.deadlineMs || deps.by) return null;
@@ -165,8 +165,10 @@ export async function fillPlanNode(
     (deps.preferences ?? postEditPreferencesFor)(ctx, node.channel),
   ]);
   const clippingTitles = (issue?.clippings ?? []).map((c) => c.title).join(", ").slice(0, 1000);
-  // For the pick, with a few words of each: a link saved with only a note is titled by its site.
-  const clippingsAbout = (issue?.clippings ?? []).map((c) => `${c.title}: ${(c.note?.trim() || c.text?.trim() || "").slice(0, 160)}`).join("; ");
+  // For the pick, an equal share of the room for each, with a few of its words: a link saved with
+  // only a note is titled by its site.
+  const share = Math.floor(CLIPPINGS_CHARS / Math.max(issue?.clippings.length ?? 0, 1)) - 2;
+  const clippingsAbout = (issue?.clippings ?? []).map((c) => `${c.title}: ${c.note?.trim() || c.text?.trim() || ""}`.slice(0, share)).join("; ");
   // Which of the brand's skills it follows (BRAND_SKILLS_WRITERS_ENABLED): asked when the writing starts,
   // or its outline's, and the two share the answer.
   const skills = issue?.leaveOpening ? null : skillsForNode(ctx, plan, node, { ...deps.skills, ...(deps.db ? { db: deps.db } : {}) }, clippingsAbout);

@@ -162,7 +162,7 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
               is never cut short: if two are too long together, the one that fits best is used, and the line under the draft says so.
             </li>
             <li>
-              A skill can set how long an article is, up to {L.MAX_ARTICLE_WORDS.toLocaleString("en")} words. A length in your brief comes first.
+              A skill can set how long an article is, unless your brief does. Either way the most is {L.MAX_ARTICLE_WORDS.toLocaleString("en")} words.
             </li>
             <li>Writers have no tools and never run scripts, so they skip any line that needs one.</li>
           </UL>

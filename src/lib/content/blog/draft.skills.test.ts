@@ -45,7 +45,7 @@ describe.each(["false", "true"])("an article written with the brand's skills (ed
     const { prompts } = await write({ brandSkills: BLOCK });
     // Its length and tone win over the prompt's own, after the brief, where the prompt says its rules hold and beside the length.
     expect(prompts[0]).toContain(`every rule below still applies${SKILL_OVER_RULES}.`);
-    expect(prompts[0]).toMatch(/- Length: [^\n]+ in all\. Never more than [\d,]+\. If the brief doesn't set a length and the brand's skill does, write to the skill's, up to 2,600 words\.\n/);
+    expect(prompts[0]).toMatch(/- Length: [^\n]+ in all\. Never more than [\d,]+\. The brief can set another length, and where it doesn't the brand's skill can\. Whichever does, never more than 2,400 words\.\n/);
     expect([`\n${BLOCK}\n`, SKILL_OVER_RULES, SKILL_LENGTH].reduce((said, added) => said.replace(added, ""), prompts[0]!).replace("If the brief or the brand's skill asks", "If the brief asks")).toBe(plain);
     const both = (await write({ brandSkills: BLOCK, teamStyle })).prompts[0]!;
     expect(both).toContain(`\n${BLOCK}\n\n${teamStyle}\n`);

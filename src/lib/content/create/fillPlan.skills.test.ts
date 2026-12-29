@@ -176,9 +176,12 @@ describe("what each writer is given", () => {
     // The same clippings aren't asked about again. One more is another issue to choose for.
     await write("hub");
     expect(model.pick).toHaveBeenCalledTimes(1);
-    seedClipping(db, "ten_A", "ws1", "c2", { title: "Monsteras in two sizes" });
+    // Every one is heard, however long the others are.
+    for (let i = 2; i < 10; i++) seedClipping(db, "ten_A", "ws1", `c${i}`, { title: `Plant ${i}`, note: "Long note. ".repeat(100) });
     await write("hub");
     expect(model.pick).toHaveBeenCalledTimes(2);
+    for (let i = 2; i < 10; i++) expect(String(model.pick.mock.calls[1]![0])).toContain(`Plant ${i}: Long note.`);
+    expect(String(model.pick.mock.calls[1]![0])).toContain(`Angle: ${"angle ".repeat(600).trim()}`);
     expect(told()).toContain("Say the pot size first.");
     expect(nodeOf("hub").skills?.used).toMatchObject([{ skillId }]);
   });

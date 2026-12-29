@@ -41,7 +41,7 @@ describe("the skills help page", () => {
   it("says which writers follow a skill only while they do", () => {
     const text = (skillsWriters?: boolean) => docToMarkdown(HELP_BODIES.skills!(skillsWriters === undefined ? {} : { skillsWriters }), "https://app.example.com");
     const [on, off] = [text(true), text(false)];
-    for (const words of ["How your writers follow it", "Journeys and one-off emails don't follow skills yet", `${BRAND_SKILL_LIMITS.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all`, DRAFT_SKILLS_COPY.unread, OUTLINE_SKILL_REFUSED, OUTLINE_SKILL_CHANGED, `up to ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words`]) {
+    for (const words of ["How your writers follow it", "Journeys and one-off emails don't follow skills yet", `${BRAND_SKILL_LIMITS.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all`, DRAFT_SKILLS_COPY.unread, OUTLINE_SKILL_REFUSED, OUTLINE_SKILL_CHANGED, `the most is ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words`]) {
       expect(on).toContain(words);
       expect(off).not.toContain(words);
     }

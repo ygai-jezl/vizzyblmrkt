@@ -30,8 +30,8 @@ export const BRAND_SKILL_LIMITS = {
   /** Skills one draft can follow, and the words of them it can read in all (BRAND_SKILLS_WRITERS_ENABLED). */
   MAX_IN_A_DRAFT: 2,
   MAX_WORDS_IN_A_DRAFT: 5_000,
-  /** An article's length when a skill asks for a long one: past this it wouldn't fit where it is kept. */
-  MAX_ARTICLE_WORDS: 2_600,
+  /** An article's length when a skill asks for a long one: past this it may not fit where it is kept, in a language with long words. */
+  MAX_ARTICLE_WORDS: 2_400,
 } as const;
 
 export const BRAND_SKILL_JOBS = ["articles", "posts", "newsletters", "emails", "pages", "replies", "investors", "planning"] as const;

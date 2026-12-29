@@ -42,7 +42,7 @@ export const SHAPE_SETTLED = {
 } as const;
 /** For an article's prompt, which says further down that its own rules hold and how long the piece is. A longer article than this wouldn't fit where it is kept. */
 export const SKILL_OVER_RULES = ", except on length and tone, where the brief comes first and then the brand's skill";
-export const SKILL_LENGTH = ` If the brief doesn't set a length and the brand's skill does, write to the skill's, up to ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
+export const SKILL_LENGTH = ` The brief can set another length, and where it doesn't the brand's skill can. Whichever does, never more than ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
 /** For the second pass, whose checklist knows nothing of the brand's skills: closing a gap must not undo one. */
 export const SKILL_BEATS_GAP =
   "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";

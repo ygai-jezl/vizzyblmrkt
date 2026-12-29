@@ -15,20 +15,23 @@ export function jobOfNode(node: Pick<ContentNode, "type" | "channel">): BrandSki
 /** The article itself, the one piece with a brief and an outline of its own. */
 export const isArticle = (node: Pick<ContentNode, "type" | "channel">) => node.type === "hub" && node.channel === "blog";
 
+/** The most a newsletter issue's clippings can add to that. */
+export const CLIPPINGS_CHARS = 1_500;
+
 /**
  * The piece in words: only what a person or Vizzy asked for, never what a writer made, so writing
  * the same brief again finds the same pick, and an article's outline and its text share one. An
  * issue of the brand's newsletter often has no brief: what it is about is the clippings saved for it.
  */
 export function aboutNode(plan: Pick<ContentPlan, "name" | "scope" | "strategy" | "blog">, node: Pick<ContentNode, "type" | "channel" | "role" | "brief">, clippings = ""): string {
-  // Each part has its own limit, so a long one never pushes another out of what the pick reads.
+  // Each part has its own limit, the brief and the angle in full, so a long one never pushes another out of what the pick reads.
   const said: Array<[string, string | null | undefined, number?]> = [
     ["For", plan.name],
     ["Aim", plan.strategy.objective.replace(/_/g, " ")],
     ["Question it answers", isArticle(node) ? plan.blog?.primaryQuestion : ""],
-    ["Brief", node.brief, 2_500],
-    ["Saved for it", clippings, 1_500],
-    ["Angle", plan.scope.spark, 1_500],
+    ["Brief", node.brief, 2_000],
+    ["Saved for it", clippings, CLIPPINGS_CHARS],
+    ["Angle", plan.scope.spark, 4_000],
   ];
   return [`${node.role}, ${channelLabel(node.channel)}.`, ...said.flatMap(([what, words, most = 300]) => (words?.trim() ? [`${what}: ${words.trim().slice(0, most)}`] : []))].join("\n");
 }

@@ -83,12 +83,13 @@ export function skillsForNode(ctx: TenantContext, plan: Pick<ContentPlan, "name"
 /**
  * Whether a skill YouGrow's outline was planned with has since been changed, turned off or unticked
  * for articles, so its sections keep an order nobody asks for now. A person's outline is theirs, and
- * one whose skills can't be checked stands. The page asks this too, to say so before anyone writes from it.
+ * one whose skills can't be checked in `ms` stands. The page asks this too, to say so before anyone
+ * writes from it. A changed brief is no reason: it never makes a new outline, and the page has a button for that.
  */
-export async function outlineSkillsChanged(ctx: TenantContext, outline: Pick<BlogOutline, "by" | "skills">, deps: SkillsDeps = {}): Promise<boolean> {
+export async function outlineSkillsChanged(ctx: TenantContext, outline: Pick<BlogOutline, "by" | "skills">, deps: SkillsDeps = {}, ms = READ_MS): Promise<boolean> {
   if (outline.by === "person" || !outline.skills?.used.length || !isBrandSkillsWritersEnabled()) return false;
   try {
-    const on = await inTime(mayUseSkills(ctx).then((may) => (may ? skillsOn(ctx, deps) : [])), READ_MS);
+    const on = await inTime(mayUseSkills(ctx).then((may) => (may ? skillsOn(ctx, deps) : [])), ms);
     return !allIn(outline.skills.used, on.filter((s) => s.on.jobs.includes("articles")).map((s) => ({ skillId: s.id, version: s.on.version })));
   } catch (err) {
     console.warn("[brand-skills] an outline's skills couldn't be checked", err instanceof Error ? err.message.slice(0, 200) : "error");

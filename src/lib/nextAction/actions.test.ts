@@ -121,13 +121,13 @@ describe("the next action allowlist", () => {
     expect(has({ page: "draft", vizzyWrites: true, website: true }, ...page)).toEqual([true, true]);
     expect(has({ page: "none", vizzyWrites: true, website: true }, ...page)).toEqual([false, true]);
     expect(has({ page: "live", vizzyWrites: true, website: true }, ...page)).toEqual([false, false]);
-    // What reads a website needs one.
-    const reads = ["page.knowledge", "ask.brand_voice"];
-    expect(has({ page: "draft", vizzyWrites: false, website: true }, ...reads)).toEqual([true, true]);
-    expect(has({ page: "draft", vizzyWrites: false, website: false }, ...reads)).toEqual([false, false]);
+    // What reads a website, sends from its domain or takes over its form needs one.
+    const needs = ["page.knowledge", "page.sending", "ask.brand_voice", "ask.own_form"];
+    expect(has({ page: "draft", vizzyWrites: false, website: true }, ...needs)).toEqual([true, true, true, true]);
+    expect(has({ page: "draft", vizzyWrites: false, website: false }, ...needs)).toEqual([false, false, false, false]);
     expect(has({ page: "draft", vizzyWrites: false, website: false }, "page.voice", "page.start_programme")).toEqual([true, true]);
     // The switch off: as before, whatever the brand has.
-    expect(has(undefined, ...page, ...reads)).toEqual([false, true, true, true]);
+    expect(has(undefined, ...page, ...needs)).toEqual([false, true, true, true, true, true]);
     // The page is the newest idea's own.
     expect(resolveAction("page.open_page", FULL)).toMatchObject({ kind: "page", href: "/admin/launches/lch_1/page" });
     expect(resolveAction("page.open_page", { ...FULL, signals: { ...FULL.signals, firstLaunchId: null } })).toBeNull();

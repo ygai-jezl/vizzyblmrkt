@@ -507,7 +507,8 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
   beforeEach(() => {
     for (const name of [...SITES, "IDEA_START_ENABLED", "PLANS_ENABLED"]) vi.stubEnv(name, "true");
     db.seed("campaigns", "suppers", { tenantId: "ten_A", waitlistName: "Fern Lane Suppers", createdAt: "2026-11-25T00:00:00.000Z", archivedAt: null });
-    brand({ rootDomain: "" });
+    // A founder who named their brand without a website.
+    brand({ rootDomain: "", signupLink: { id: "sul_abcdefghijklmnopqrst" } });
     page(null);
   });
 
@@ -522,7 +523,7 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
     brand({ orgPlan });
     const { r, ids, prompt } = await offered();
     expect(ids).toContain("page.open_page");
-    for (const id of ["ask.waitlist_page", "ask.brand_voice", "page.knowledge"]) expect(ids, id).not.toContain(id);
+    for (const id of ["ask.waitlist_page", "ask.brand_voice", "ask.own_form", "page.knowledge", "page.sending"]) expect(ids, id).not.toContain(id);
     expect(prompt).toContain("written but not published");
     expect(prompt).not.toContain("ask.waitlist_page");
     // The model had it second.
@@ -577,6 +578,14 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
     db.seed("campaigns", "pantry", { tenantId: "ten_A", waitlistName: "Fern Lane Pantry", createdAt: "2026-11-26T10:00:00.000Z", archivedAt: null });
     page(null, SENTENCE, "pantry");
     expect((await homeNextAction(A, state(), deps())).stale).toBe(true);
+  });
+
+  it("takes nothing about a website from a brand that was made another way and has no Primary domain", async () => {
+    db.seed("workspaces", "w1", { tenantId: "ten_A", name: "Plants", archivedAt: null, createdAt: "2026-01-13T00:00:00.000Z" });
+    const website = ["ask.brand_voice", "ask.own_form", "page.knowledge", "page.sending"];
+    expect((await offered()).ids).not.toEqual(expect.arrayContaining(["page.knowledge"]));
+    brand({ signupLink: undefined });
+    expect((await offered()).ids).toEqual(expect.arrayContaining(website));
   });
 
   it("never takes a page that can't be read for no page", async () => {

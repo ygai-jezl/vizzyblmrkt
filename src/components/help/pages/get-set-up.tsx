@@ -173,7 +173,8 @@ export default function GetSetUpHelp({
                 <P>
                   While you have one {ideaWords ? "idea" : "launch"} and its page is written but not published, the first step
                   opens that page. Opening it isn&apos;t publishing it, so the step stays on the card until you do. Vizzy offers to
-                  write a page only where your plan includes it, and suggests nothing that needs a website while you have none.
+                  write a page only where your plan includes it. If you named your brand without a website, it suggests nothing that
+                  needs one until you add yours as the Primary domain on <Open href="/admin/account">Settings › Sending</Open>.
                 </P>
               ) : null}
               <P>

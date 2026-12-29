@@ -74,8 +74,10 @@ const HOME_PROMPTS: Record<"first" | "ready" | "launch" | "grow" | "product" | "
 /** Home's first-run prompts while launches are called ideas. */
 const FIRST_IDEA = ["Help me plan and test my idea", "What should I set up first?"];
 
-export function homePrompts(stage: keyof typeof HOME_PROMPTS | null, opts: { ideas?: boolean } = {}): string[] {
-  const base = stage === "first" && opts.ideas ? FIRST_IDEA : HOME_PROMPTS[stage ?? "retain"];
+/** `noWebsite`: the brand is known to have none (hasNoWebsite), so nothing is offered that reads it. */
+export function homePrompts(stage: keyof typeof HOME_PROMPTS | null, opts: { ideas?: boolean; noWebsite?: boolean } = {}): string[] {
+  const first = opts.ideas ? FIRST_IDEA : HOME_PROMPTS.first;
+  const base = stage === "first" || (stage === "ready" && opts.noWebsite) ? first : HOME_PROMPTS[stage ?? "retain"];
   return stage === "product" && isInvitesUiEnabled() ? [...base, "Invite my waitlist to the product"] : base;
 }
 

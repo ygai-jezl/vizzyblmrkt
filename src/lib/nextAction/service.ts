@@ -19,6 +19,7 @@ import { tidyFactText } from "@/lib/onboarding/learn";
 import { listBusinessFacts } from "@/lib/onboarding/store";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
+import { hasNoWebsite } from "@/lib/signupLinks/noWebsite";
 import { PageDraftSchema } from "@/lib/sites/blocks/schema";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
@@ -122,7 +123,7 @@ async function startNow(ctx: TenantContext, tenant: Tenant | null, launchId: str
   ]);
   const waiting = page && !page.liveVersion && idea && !ideaIsOver(idea) ? PageDraftSchema.safeParse(page.draft) : null;
   return {
-    start: { page: page?.liveVersion ? "live" : waiting ? "draft" : "none", vizzyWrites, website: !!tenant?.rootDomain?.trim() },
+    start: { page: page?.liveVersion ? "live" : waiting ? "draft" : "none", vizzyWrites, website: !hasNoWebsite(tenant) },
     written: !!waiting?.success && !!ownWords(waiting.data, tenant?.tenantName ?? ""),
   };
 }

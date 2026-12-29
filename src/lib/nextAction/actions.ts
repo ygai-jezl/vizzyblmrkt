@@ -28,8 +28,8 @@ export interface ActionEnv {
   /**
    * What works for a brand that started with an idea (IDEA_START_ENABLED): where the newest idea's
    * page stands, whether Vizzy writes pages for this brand (as the idea's own tab asks it), and
-   * whether there is a website to read. Absent while the switch is off: every step is then offered
-   * as before.
+   * whether it has a website, as far as we know (hasNoWebsite). Absent while the switch is off: every
+   * step is then offered as before.
    */
   start?: { page: "none" | "draft" | "live"; vizzyWrites: boolean; website: boolean };
 }
@@ -58,7 +58,7 @@ interface AskAction {
 }
 
 const launchPage = (tab: string) => (env: ActionEnv) => (env.signals.firstLaunchId ? `/admin/launches/${encodeURIComponent(env.signals.firstLaunchId)}/${tab}` : null);
-/** False only for a brand we know has no website, so nothing that reads one is offered. */
+/** False only for a brand we know has no website, so nothing that needs one is offered. */
 const hasWebsite = (env: ActionEnv) => env.start?.website !== false;
 const programmePage = (tab: string) => (env: ActionEnv) => (env.signals.firstWorkspaceId ? `/admin/workspace/${encodeURIComponent(env.signals.firstWorkspaceId)}/${tab}` : null);
 /** The brand's newsletter's This week page when it has one (Work task 57), else the newest programme's Weekly page. */
@@ -82,7 +82,7 @@ export const PAGE_ACTIONS: Record<PageActionId, PageAction> = {
     label: "Invite them",
     path: (env) => (env.areas.invites && env.signals.lifecycle ? launchPage("invites")(env) : null),
   },
-  "page.sending": { what: "verify the sending domain and add the sender details", label: "Set up sending", path: always("/admin/account") },
+  "page.sending": { what: "verify the sending domain and add the sender details", label: "Set up sending", path: (env) => (hasWebsite(env) ? "/admin/account" : null) },
   "page.logo": { what: "add the brand's logo", label: "Add your logo", path: (env) => (env.areas.logos ? "/admin/brand-kit/logos" : null) },
   "page.voice": { what: "set the brand voice", label: "Set your voice", path: (env) => (env.areas.voice ? "/admin/brand-kit/voice" : null) },
   "page.email_style": { what: "style the brand's emails", label: "Style your emails", path: (env) => (env.areas.emailStyle ? "/admin/brand-kit/email-style" : null) },
@@ -130,7 +130,12 @@ export const ASK_ACTIONS: Record<AskActionId, AskAction> = {
     label: "Plan it with Vizzy",
     prompt: "Plan a sign-up card or QR code for the places I meet customers in person",
   },
-  "ask.own_form": { what: "Vizzy helps send sign-ups from the brand's own form to YouGrow", label: "Set it up with Vizzy", prompt: "Help me send sign-ups from my own form to YouGrow" },
+  "ask.own_form": {
+    what: "Vizzy helps send sign-ups from the brand's own form to YouGrow",
+    label: "Set it up with Vizzy",
+    prompt: "Help me send sign-ups from my own form to YouGrow",
+    when: hasWebsite,
+  },
   "ask.nudge_emails": { what: "Vizzy drafts emails that nudge new sign-ups to their next step", label: "Draft the emails", prompt: "Draft emails that nudge new sign-ups to take the next step" },
   "ask.first_steps": { what: "Vizzy says what to set up first", label: "Ask Vizzy", prompt: "What should I set up first?" },
 };

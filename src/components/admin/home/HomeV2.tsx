@@ -15,6 +15,7 @@ import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { computeGrowth, nextStepOf, type StageView } from "@/lib/nav/growth";
 import { ideaWord } from "@/lib/nav/terms";
 import { makeFirstIdea, owesFirstIdea } from "@/lib/signupLinks/firstIdea";
+import { hasNoWebsite } from "@/lib/signupLinks/noWebsite";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { loadGrowthSignals, loadWeekCounts } from "@/lib/nav/growthSignals";
 import { homeTiles } from "@/lib/nav/homeTiles";
@@ -369,7 +370,7 @@ export async function HomeV2() {
         </div>
       </section>
 
-      <AskChips prompts={homePrompts(growth.firstRun && !(guide && growth.current === "ready") ? "first" : growth.current, { ideas })} />
+      <AskChips prompts={homePrompts(growth.firstRun && !(guide && growth.current === "ready") ? "first" : growth.current, { ideas, noWebsite: hasNoWebsite(tenant) })} />
       <DashboardChat intro="compact" />
     </div>
   );

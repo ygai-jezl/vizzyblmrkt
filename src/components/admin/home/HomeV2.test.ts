@@ -29,7 +29,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
 vi.mock("../chat/DashboardChat", () => ({ DashboardChat: () => null }));
-vi.mock("./AskChips", () => ({ AskChips: () => null }));
+vi.mock("./AskChips", () => ({ AskChips: ({ prompts }: { prompts: string[] }) => createElement("p", null, prompts.join(" | ")) }));
 vi.mock("@/lib/nextAction/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/nextAction/service")>()),
   homeNextAction,
@@ -147,6 +147,15 @@ describe("Home's card of steps", () => {
     makeFirstIdea.mockResolvedValueOnce(false);
     await renderHome();
     expect(loadGrowthSignals).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing about a website of a founder who has none", async () => {
+    for (const name of ["IDEA_START_ENABLED", "SITES_EDITOR_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED"]) vi.stubEnv(name, "true");
+    const chip = "Write my brand voice from my website";
+    expect(await renderHome()).toContain(chip);
+    getTenantById.mockResolvedValue({ tenantName: "Fern Lane Suppers", rootDomain: "", signupLink: { id: "sul_abcdefghijklmnopqrst" }, businessProfile: profile({}) });
+    expect(await renderHome()).not.toContain(chip);
+    vi.unstubAllEnvs();
   });
 
   it("is Your next action on the current stage after a skip", async () => {

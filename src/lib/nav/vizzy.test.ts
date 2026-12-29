@@ -44,6 +44,13 @@ describe("vizzySuggestions", () => {
     expect(homePrompts("grow", { ideas: true })).toEqual(homePrompts("grow"));
   });
 
+  it("asks nothing about the website of a brand that has none", () => {
+    expect(homePrompts("ready", { ideas: true }).join(" ")).toContain("from my website");
+    expect(homePrompts("ready", { ideas: true, noWebsite: true })).toEqual(["Help me plan and test my idea", "What should I set up first?"]);
+    for (const stage of ["first", "ready", "launch", "grow", "product", "retain"] as const) expect(homePrompts(stage, { noWebsite: true }).join(" "), stage).not.toMatch(/website/);
+    expect(homePrompts("grow", { noWebsite: true })).toEqual(homePrompts("grow"));
+  });
+
   it("offers Work's starters on Work only while Vizzy has its Work tools, else Home's", () => {
     expect(vizzySuggestions("work", { workVizzy: true })).toEqual(["What should I check today?", "Suggest next tasks"]);
     expect(vizzySuggestions("work")).toEqual(vizzySuggestions("home"));

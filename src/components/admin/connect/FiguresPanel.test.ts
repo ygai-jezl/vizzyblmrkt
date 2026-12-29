@@ -2,8 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { dashesIn } from "@/lib/content/writingRules";
-import type { ApprovedRow, FigureOffer } from "@/lib/brandFigures/offers";
-import { FiguresLists, exampleOf, type FiguresView } from "./FiguresPanel";
+import type { ApprovedRow, FigureOffer, WithdrawnRow } from "@/lib/brandFigures/offers";
+import { FiguresLists, exampleOf, withdrawnFrom, type FiguresView } from "./FiguresPanel";
 import { errorText } from "./api";
 
 // What we can say: what each person sees of a made-up product's figures.
@@ -19,8 +19,12 @@ const approved: ApprovedRow = {
   id: "bfg_1", kind: "who", value: 140, example: "140 clinics took a booking (Acme's own data, November 2026).", line: "140 clinics took a booking in November 2026", counted: "Different clinics with a booking_made event, 1 to 30 November 2026.", words: "clinics took a booking", period: "November 2026",
   approvedBy: "Sam Admin", approvedAt: "2026-12-02T10:00:00.000Z", until: "2027-11-30", tooOld: false, articles: [{ ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-03T10:00:00.000Z" }, { ref: "ws_1/cp_2", title: "No shows", at: "2026-12-04T10:00:00.000Z" }], newer: null, noNewer: null,
 };
+const withdrawn: WithdrawnRow = {
+  id: "bfg_2", kind: offer.kind, event: offer.event, step: offer.step, line: offer.line, counted: offer.counted,
+  withdrawnBy: "Sam Admin", withdrawnAt: "2026-12-05T10:00:00.000Z", articles: [{ ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-03T10:00:00.000Z" }],
+};
 const view = (over: Partial<FiguresView> = {}): FiguresView => ({
-  product: "Acme app", approved: [approved], waiting: [offer], notYet: [{ key: "waiting", name: "“Waiting list opened”", tooFew: true, why: "Only 7 clinics in November 2026. YouGrow offers a figure from 10." }], notes: [], live: true, failed: false, approvedCount: 1, max: 20, canApprove: true, ...over,
+  product: "Acme app", approved: [approved], withdrawn: [], waiting: [offer], notYet: [{ key: "waiting", name: "“Waiting list opened”", tooFew: true, why: "Only 7 clinics in November 2026. YouGrow offers a figure from 10." }], notes: [], live: true, failed: false, approvedCount: 1, max: 20, canApprove: true, ...over,
 });
 const text = (v: FiguresView) =>
   renderToStaticMarkup(createElement(FiguresLists, { view: v, connectionId: "pcn_1", onOpenCatalog: () => undefined, onChanged: async () => undefined }))
@@ -44,6 +48,33 @@ describe("What we can say", () => {
     expect(t).toContain("140 clinics took a booking");
     expect(t).not.toMatch(/Withdraw |Approve /);
     expect(t).toContain("Only an admin can approve or withdraw a figure.");
+  });
+
+  it("names the articles that still state a withdrawn figure, in one row with the same number on offer again", () => {
+    const t = text(view({ withdrawn: [withdrawn] }));
+    expect(t).toContain("38% of new people did “Booking made” in their first week Withdrawn Approve 24 of the 64 people");
+    expect(t).toContain("Withdrawn by Sam Admin on 5 Dec 2026. Still in 1 article. To take the number out, edit the article, or press Check facts if it isn't approved yet. Empty slots");
+    expect(t.split(offer.line)).toHaveLength(2);
+    expect(dashesIn(t)).toEqual([]);
+    const html = renderToStaticMarkup(createElement(FiguresLists, { view: view({ withdrawn: [withdrawn] }), connectionId: "pcn_1", onOpenCatalog: () => undefined, onChanged: async () => undefined }));
+    expect(html).toContain('href="/admin/workspace/ws_1/create/cp_1"');
+    // Another number on offer now is a row of its own: the articles don't state that one.
+    const moved = text(view({ withdrawn: [{ ...withdrawn, line: "36% of new people did “Booking made” in their first week" }] }));
+    expect(moved).toContain("36% of new people did “Booking made” in their first week Withdrawn 24 of the 64");
+    expect(moved).toContain("38% of new people did “Booking made” in their first week Approve");
+    // So is the same share of other months, which reads the same: approving is only ever for the months shown.
+    const earlier = text(view({ withdrawn: [{ ...withdrawn, counted: "38 of the 100 people who signed up in August and September 2026 (UTC) had a booking_made event within 7 days." }] }));
+    expect(earlier).toContain("in their first week Withdrawn 38 of the 100 people who signed up in August and September 2026");
+    expect(earlier).toContain("in their first week Approve 24 of the 64 people who signed up in October and November 2026");
+    // A member sees where it is stated, with nothing to press.
+    const member = text(view({ withdrawn: [withdrawn], canApprove: false }));
+    expect(member).toContain("Still in 1 article.");
+    expect(member).not.toMatch(/Withdraw |Approve /);
+  });
+
+  it("says before a figure is withdrawn what its articles' next fact check does", () => {
+    expect(withdrawnFrom(1)).toBe("The article that states it stays as written for now. Its next fact check should take the number out, or list it under Figures to check. This tab names the article until the number is gone.");
+    expect(withdrawnFrom(2)).toBe("The 2 articles that state it stay as written for now. Each one's next fact check should take the number out, or list it under Figures to check. This tab names them until the number is gone.");
   });
 
   it("offers a newer month beside the approved one, which stays in use", () => {

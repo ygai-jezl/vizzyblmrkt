@@ -5,7 +5,7 @@ import { meaningsOf, numberKeys, type MeaningKey } from "@/lib/metrics/meanings"
 import { forTenant, isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { BrandFigureKind, FigureArticle } from "@/lib/types/brandFigure";
 import { isBrandFiguresEnabled } from "./flags";
-import { figureOffers, type ApprovedRow, type FigureOffer } from "./offers";
+import { figureOffers, type ApprovedRow, type FigureOffer, type WithdrawnRow } from "./offers";
 import type { FigureDeps } from "./store";
 
 /**
@@ -18,7 +18,7 @@ import type { FigureDeps } from "./store";
 
 const LIMIT = { prefix: "figures_agent", burstLimit: 10, hourlyLimit: 120 };
 /** Products read for one answer, and rows of each list: the tab has the rest. */
-const MAX = { PRODUCTS: 5, WAITING: 15, NOT_YET: 10, ARTICLES: 5 } as const;
+const MAX = { PRODUCTS: 5, WAITING: 15, NOT_YET: 10, WITHDRAWN: 10, ARTICLES: 5 } as const;
 
 export const AGENT_WORDS = {
   readOnly:
@@ -72,6 +72,9 @@ const approvedView = (f: ApprovedRow) => ({
   ...(f.noNewer ? { noNewerYet: f.noNewer } : {}),
 });
 
+/** One the brand took back that an article still states, so the team can find where. Never one to use. */
+const withdrawnView = (f: WithdrawnRow) => ({ figure: f.line, withdrawnOn: f.withdrawnAt.slice(0, 10), stillStatedIn: f.articles.slice(0, MAX.ARTICLES).map(articleView) });
+
 const more = (n: number, max: number) => (n > max ? { more: AGENT_WORDS.more(n - max) } : {});
 
 export async function agentFigures(ctx: TenantContext, deps: FigureDeps = {}): Promise<ApiResult> {
@@ -84,6 +87,7 @@ export async function agentFigures(ctx: TenantContext, deps: FigureDeps = {}): P
     product: l.product,
     url: `/admin/products/${encodeURIComponent(read[i]!.id)}?tab=figures`,
     approved: l.approved.map(approvedView),
+    ...(l.withdrawn.length ? { withdrawnButStillInArticles: { figures: l.withdrawn.slice(0, MAX.WITHDRAWN).map(withdrawnView), ...more(l.withdrawn.length, MAX.WITHDRAWN) } } : {}),
     waitingForAnAdmin: { figures: l.waiting.slice(0, MAX.WAITING).map(offerView), ...more(l.waiting.length, MAX.WAITING) },
     notYet: { figures: l.notYet.slice(0, MAX.NOT_YET).map((n) => ({ name: n.name, why: n.why })), ...more(l.notYet.length, MAX.NOT_YET) },
     notes: [...l.notes, ...(l.failed ? [AGENT_WORDS.unread] : [])],

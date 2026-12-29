@@ -9,7 +9,7 @@ vi.mock("@/lib/plans/brandAccess", () => plans);
 
 const { saveSkill, turnOff, turnOn } = await import("../store");
 const { bringSkill, memoryFiles, writeSkill } = await import("../testing/skills");
-const { namesFile } = await import("./block");
+const { namedFiles } = await import("./block");
 const { SKILLS_MS, countingTokens, keptSkills, lastPick, skillsForPiece, skillsForPieces } = await import("./forPieces");
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_a" };
@@ -89,7 +89,6 @@ describe("which skill a draft follows", () => {
     const got = await pick(model(9, 3, 3, 0, -1, 1.5, 1, 2));
     expect(got?.used.map((u) => u.name)).toEqual(["C", "A"]);
     expect((await pick(model()))?.used).toEqual([]);
-    expect((await pick(says('{"pieces":[]}')))?.unread).toBe(false);
   });
 
   it("checks a whole journey in one call, and gives each email only its own skills", async () => {
@@ -147,7 +146,8 @@ describe("when the skills can't be checked", () => {
   it("writes without them and says so, whether the model fails, answers nonsense or the skills can't be read", async () => {
     await writeSkill(A, { name: "Restock post", jobs: ["posts"] }, deps);
     const without = { block: "", used: [], leftOut: null, files: [], from: "", unread: true };
-    for (const raw of [null, "sorry", '{"pieces":"all"}', '{"pieces":[{"piece":1,"skills":["1"]}]}']) expect(await pick(says(raw))).toEqual(without);
+    // An answer that leaves the piece out isn't "none fits": kept as that, it would never be asked again.
+    for (const raw of [null, "sorry", '{"pieces":"all"}', '{"pieces":[{"piece":1,"skills":["1"]}]}', '{"pieces":[]}', '{"pieces":[{"piece":0,"skills":[1]}]}']) expect(await pick(says(raw))).toEqual(without);
     plans.brandCanUse.mockRejectedValue(new Error("down"));
     expect(await pick(model(1))).toEqual(without);
     // Nothing to reuse from a pick that didn't happen.
@@ -223,11 +223,43 @@ describe("what the writer reads", () => {
     expect(without.files.map((f) => f.why)).toEqual(["unread", "unread"]);
   });
 
+  it("follows a skill without a file that is slow to come, and reads the rest side by side", async () => {
+    const names = ["a.md", "b.md", "c.md", "d.md"];
+    const id = await bringSkill(A, { name: "Restock", jobs: ["posts"], instructions: `Use ${names.join(", ")}.`, files: Object.fromEntries(names.map((n) => [n, `In ${n}`])) }, deps);
+    const { read } = deps.files;
+    vi.useFakeTimers();
+    // Each takes 2 seconds, which one after another is past the limit, and c.md never comes.
+    let n = 0;
+    deps.files.read = async (...args) => {
+      const stuck = ++n === 3;
+      await new Promise((ok) => setTimeout(ok, stuck ? 60_000 : 2_000));
+      return read(...args);
+    };
+    const asked = pick(model(1));
+    await vi.advanceTimersByTimeAsync(SKILLS_MS - 1);
+    const got = (await asked)!;
+    expect(got).toMatchObject({ unread: false, used: [{ skillId: id }], files: [{ path: "c.md", why: "unread" }] });
+    for (const name of ["a.md", "b.md", "d.md"]) expect(got.block).toContain(`In ${name}`);
+  });
+
   it("knows a file by its path or its name, and not by part of another's", () => {
-    expect(namesFile("See [prices](references/prices.md).", "references/prices.md")).toBe(true);
-    expect(namesFile("Open ./prices.md first", "references/prices.md")).toBe(true);
-    expect(namesFile("Read old-prices.md or prices.md.txt", "references/prices.md")).toBe(false);
-    expect(namesFile("Read notes(1).md.", "notes(1).md")).toBe(true);
+    const named = (instructions: string, ...paths: string[]) => namedFiles(instructions, paths.map((path) => ({ path }))).map((f) => f.path);
+    const prices = "references/prices.md";
+    for (const said of ["See [prices](references/prices.md).", "Open ./prices.md first", "`{baseDir}/references/Prices.md`", "my-skill/references/prices.md"]) expect(named(said, prices), said).toEqual([prices]);
+    expect(named("Read old-prices.md or prices.md.txt", prices)).toEqual([]);
+    expect(named("Read notes(1).md.", "notes(1).md")).toEqual(["notes(1).md"]);
+    // The same name in two folders.
+    const both = ["emails/examples.md", "posts/examples.md"];
+    expect(named("Follow posts/examples.md", ...both)).toEqual(["posts/examples.md"]);
+    expect(named("Follow ../skill/posts/examples.md, never emails/other.md", ...both)).toEqual(["posts/examples.md"]);
+    expect(named("Follow examples.md", ...both)).toEqual(both);
+    expect(named("Follow posts/examples.md and emails/examples.md", ...both)).toEqual(both);
+  });
+
+  it("finds the files quickly in any text", () => {
+    const started = performance.now();
+    for (const text of ["/".repeat(60_000), "a/".repeat(30_000), "a".repeat(60_000), "x.".repeat(30_000)]) expect(namedFiles(text, [{ path: "docs/a.md" }])).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

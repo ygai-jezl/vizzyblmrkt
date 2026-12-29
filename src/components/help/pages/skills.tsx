@@ -169,8 +169,8 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
             next draft follows what is on then. Drafts already written stay as they are.
           </P>
           <P>
-            An article&apos;s outline follows the skill too. Press <strong>Not for this</strong> on the article and YouGrow makes a new outline before it
-            writes again, unless your team changed the outline: that one stays as you left it.
+            An article&apos;s outline follows the skill too. Press <strong>Not for this</strong> on the article, change the skill or turn it off, and
+            YouGrow makes a new outline the next time you press Generate. An outline your team changed stays as you left it.
           </P>
         </>
       ) : null}

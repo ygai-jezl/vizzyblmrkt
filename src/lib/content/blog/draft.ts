@@ -38,7 +38,7 @@ import { isNotEnglish, withWritingLanguage, writingLanguage } from "@/lib/i18n/w
 import { mapMaterial, writerMapBlock, type ArticleMap } from "./articleMap";
 import { focusedBrief, writerLinks } from "./focus";
 import { evidenceItems, outlineBlock } from "./outlineEvidence";
-import { SKILL_BEATS_GAP } from "@/lib/brandSkills/writers/block";
+import { SKILL_BEATS_GAP, SKILL_LENGTH, SKILL_OVER_RULES } from "@/lib/brandSkills/writers/block";
 import { asciiTablesToMarkdown } from "./asciiTables";
 import { asWritten, figureDates, namesFigure, ownFiguresBlock, renderFigures, roomForFigures, sentencesWithoutReferences, type OwnFigures } from "@/lib/brandFigures/render";
 import { numberIn } from "@/lib/brandFigures/stated";
@@ -497,6 +497,8 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
     // too; with none, the prompt reads exactly as before.
     brand_skills: input.brandSkills ? `\n${input.brandSkills}\n` : "",
     team_style: input.teamStyle?.trim() ? `\n${input.teamStyle.trim()}\n` : "",
+    skill_over: input.brandSkills ? SKILL_OVER_RULES : "",
+    skill_length: input.brandSkills ? SKILL_LENGTH : "",
     or_theirs: may.length ? `${may.length > 1 ? `, ${may[0]}` : ""} or ${may.at(-1)}` : "",
     brand_map: writerMapBlock(input.map ?? null, brief),
     competitors: competitorAnglesBlock(input.competitorAngles, coveredPoints(input.theirCoverage).length > 0) + theirPointsBlock(input.theirCoverage) + theirBarBlock(input.theirCoverage) + (input.contextPack ?? ""),

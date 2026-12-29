@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_USAGE } from "@/lib/agents/gemini";
-import { SKILL_BEATS_GAP } from "@/lib/brandSkills/writers/block";
+import { SKILL_BEATS_GAP, SKILL_LENGTH, SKILL_OVER_RULES } from "@/lib/brandSkills/writers/block";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { draftBlogArticle, type BlogDraftInput } from "./draft";
 import { SAMPLE_ARTICLE, SAMPLE_BRIEF } from "./testing/sampleArticle";
@@ -43,7 +43,10 @@ describe.each(["false", "true"])("an article written with the brand's skills (ed
     const teamStyle = "HOW THE TEAM LIKES IT.\n<team_style>\nShort.\n</team_style>";
     const plain = (await write()).prompts[0]!;
     const { prompts } = await write({ brandSkills: BLOCK });
-    expect(prompts[0]!.replace(`\n${BLOCK}\n`, "").replace("If the brief or the brand's skill asks", "If the brief asks")).toBe(plain);
+    // Its own length and tone win where the prompt says its rules hold, and again beside the length.
+    expect(prompts[0]).toContain(`every rule below still applies${SKILL_OVER_RULES}.`);
+    expect(prompts[0]).toMatch(/- Length: [^\n]+ in all\. Never more than [\d,]+\. If the brand's skill sets a length, write to that one instead\.\n/);
+    expect([`\n${BLOCK}\n`, SKILL_OVER_RULES, SKILL_LENGTH].reduce((said, added) => said.replace(added, ""), prompts[0]!).replace("If the brief or the brand's skill asks", "If the brief asks")).toBe(plain);
     const both = (await write({ brandSkills: BLOCK, teamStyle })).prompts[0]!;
     expect(both).toContain(`\n${BLOCK}\n\n${teamStyle}\n`);
     expect(both).toContain("If the brief, the brand's skill or the team's style asks");

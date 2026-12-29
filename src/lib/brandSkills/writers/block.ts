@@ -1,5 +1,6 @@
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_SKILL_LIMITS, countWords, type BrandSkillFile, type BrandSkillJob, type PieceSkills } from "@/lib/types/brandSkill";
+import { inTime } from "../inTime";
 import { cleanText, readSkillText, type OnSkill } from "../read";
 import { getVersion, type SkillsDeps } from "../store";
 
@@ -39,6 +40,9 @@ export const SHAPE_SETTLED = {
   template: "The skeleton above is the piece's shape: keep it, and let the skill guide the words that go in it.",
   outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else.",
 } as const;
+/** For an article's prompt, which says further down that its own rules hold and how long the piece is: where the skill sets either, it wins. */
+export const SKILL_OVER_RULES = ", except on length and tone, where the brand's skill comes first";
+export const SKILL_LENGTH = " If the brand's skill sets a length, write to that one instead.";
 /** For the second pass, whose checklist knows nothing of the brand's skills: closing a gap must not undo one. */
 export const SKILL_BEATS_GAP =
   "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
@@ -48,23 +52,56 @@ const fenced = (s: string) => cleanText(s).replace(/<(?=\s*\/?\s*brand_(?:skills
 const attribute = (s: string) => fenced(s).replace(/["<>\n]/g, " ").replace(/\s+/g, " ").trim();
 
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** Whether the instructions name this file, by its path or by its own name. */
-export function namesFile(instructions: string, path: string): boolean {
-  const own = path.slice(path.lastIndexOf("/") + 1);
-  return [path, own].some((p) => new RegExp(`(?<![\\w-])${escaped(p)}(?![\\w-]|\\.\\w)`, "i").test(instructions));
+const ownName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+/** The folders in a path, the nearest one first. */
+const folders = (path: string) => path.toLowerCase().split("/").slice(0, -1).filter((p) => p && p !== "." && p !== "..").reverse();
+/** How many folders two paths share, counted back from the file. */
+function sharedFolders(a: string, b: string): number {
+  const [x, y] = [folders(a), folders(b)];
+  const apart = x.findIndex((p, i) => p !== y[i]);
+  return apart < 0 ? x.length : apart;
+}
+/**
+ * The files the instructions name, by their path or only their own name. Where two folders hold a
+ * file of the same name, "posts/examples.md" is the one in posts; the name alone is both.
+ */
+export function namedFiles<T extends { path: string }>(instructions: string, files: readonly T[]): T[] {
+  const named = new Set<T>();
+  for (const own of new Set(files.map((f) => ownName(f.path)))) {
+    const same = files.filter((f) => ownName(f.path) === own);
+    // The folders written before the name, if any. Both counts are capped to keep it quick on any text.
+    const mention = new RegExp(`(?<![\\w-])(?:[^\\s/"'\`()<>\\[\\]{}]{0,100}/){0,8}${escaped(own)}(?![\\w-]|\\.\\w)`, "gi");
+    for (const [said] of instructions.matchAll(mention)) {
+      const shared = same.map((f) => sharedFolders(said, f.path));
+      const most = Math.max(...shared);
+      same.forEach((f, i) => shared[i] === most && named.add(f));
+    }
+  }
+  return files.filter((f) => named.has(f));
 }
 
-/** Read the picked skills, best first, into at most 5,000 words in all. Throws when a skill's own words can't be read. */
-export async function readSkills(ctx: TenantContext, picked: readonly OnSkill[], job: BrandSkillJob, deps: SkillsDeps = {}): Promise<SkillsRead> {
+/**
+ * Read the picked skills, best first, into at most 5,000 words in all. Throws when a skill's own
+ * words can't be read. A file that isn't here by `until` is done without, and the skill still followed.
+ */
+export async function readSkills(ctx: TenantContext, picked: readonly OnSkill[], job: BrandSkillJob, until: number, deps: SkillsDeps = {}): Promise<SkillsRead> {
   const read: SkillsRead = { block: "", used: [], leftOut: null, files: [] };
-  const rows = await Promise.all(picked.slice(0, BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).map(async (skill) => ({ skill, row: await getVersion(ctx, skill.id, skill.on.version, deps) })));
+  const rows = await Promise.all(
+    picked.slice(0, BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).map(async (skill) => {
+      const row = await getVersion(ctx, skill.id, skill.on.version, deps);
+      // Removed since it was picked.
+      if (!row) return null;
+      const instructions = cleanText(row.instructions);
+      const text = row.files.flatMap((file) => (file.kind === "text" ? [{ file, path: cleanText(file.path) }] : []));
+      const files = await Promise.all(namedFiles(instructions, text).map(async ({ file, path }) => ({ path: path.slice(0, 300), got: await fileWords(ctx, skill.id, file, until, deps) })));
+      return { skill, name: cleanText(row.name), instructions, files };
+    }),
+  );
   let room: number = BRAND_SKILL_LIMITS.MAX_WORDS_IN_A_DRAFT;
   const parts: string[] = [];
-  for (const { skill, row } of rows) {
-    // Removed since it was picked.
+  for (const row of rows) {
     if (!row) continue;
-    const name = cleanText(row.name);
-    const instructions = cleanText(row.instructions);
+    const { skill, name, instructions } = row;
     const words = countWords(instructions);
     // The first always fits: 5,000 words is also the most a skill can have when it is turned on.
     if (words > room) {
@@ -73,9 +110,7 @@ export async function readSkills(ctx: TenantContext, picked: readonly OnSkill[],
     }
     room -= words;
     const files: string[] = [];
-    for (const file of row.files.filter((f) => f.kind === "text" && namesFile(instructions, cleanText(f.path)))) {
-      const got = await fileWords(ctx, skill.id, file, deps);
-      const path = cleanText(file.path).slice(0, 300);
+    for (const { path, got } of row.files) {
       if ("why" in got) read.files.push({ skillId: skill.id, path, why: got.why });
       else if (countWords(got.text) > room) read.files.push({ skillId: skill.id, path, why: "too_long" });
       else {
@@ -92,10 +127,10 @@ export async function readSkills(ctx: TenantContext, picked: readonly OnSkill[],
 }
 
 /** A file's text, or why the skill is followed without it. One that could never fit isn't fetched. */
-async function fileWords(ctx: TenantContext, skillId: string, file: BrandSkillFile, deps: SkillsDeps): Promise<{ text: string } | { why: "too_long" | "unread" }> {
+async function fileWords(ctx: TenantContext, skillId: string, file: BrandSkillFile, until: number, deps: SkillsDeps): Promise<{ text: string } | { why: "too_long" | "unread" }> {
   if (file.size > FILE_BYTES) return { why: "too_long" };
   try {
-    return { text: await readSkillText(ctx, skillId, file, deps) };
+    return { text: await inTime(readSkillText(ctx, skillId, file, deps), Math.max(1, until - Date.now())) };
   } catch (err) {
     console.warn("[brand-skills] a file couldn't be read for a writer", skillId, err instanceof Error ? err.message.slice(0, 200) : "error");
     return { why: "unread" };

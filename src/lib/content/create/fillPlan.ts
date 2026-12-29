@@ -8,7 +8,7 @@ import { aiDraftFor } from "./aiDraft";
 import { postEditPreferencesFor } from "@/lib/distribute/learnFromPostEdit";
 import { askOfPlan, loadArticleMap, type MapDeps } from "@/lib/content/blog/mapActions";
 import { keepOutline, makeOutline, outlineOn, type OutlineDeps } from "@/lib/content/blog/articleOutline";
-import { isFreshOutline } from "@/lib/content/blog/outlineEvidence";
+import { isFreshOutline, outlineSkillsStand } from "@/lib/content/blog/outlineEvidence";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { isBlogCitableEnabled } from "@/lib/content/blog/flags";
 import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
@@ -78,8 +78,8 @@ type WorkspaceBits = Pick<Workspace, "id" | "brandVoice" | "audience"> & Partial
 /**
  * The outline an article is written from (CREATE_BLOG_OUTLINE_ENABLED and the brand granted), or null:
  * then it is written as before. A fresh one on the brief is used by every writer. When there is none,
- * or it was planned with a skill someone said isn't for this article (`skills` set: the switch is on),
- * only a person's Generate makes one, and keeps it on the brief: an agent's write (Vizzy, the
+ * or it was planned with a skill the article doesn't follow now (`skills` set: the switch is on), be it
+ * turned off, changed, or one someone said isn't for this article, only a person's Generate makes one, and keeps it on the brief: an agent's write (Vizzy, the
  * autopilot) has a deadline the writing needs, and the autopilot makes its own in a step before.
  */
 export async function outlineForWrite(
@@ -90,7 +90,12 @@ export async function outlineForWrite(
   if (!(await outlineOn(ctx, deps.outline))) return null;
   const { plan } = args;
   const notSkills = args.skills ? plan.graph.nodes.find((n) => n.type === "hub")?.skills?.not : undefined;
-  if (plan.blog?.outline && isFreshOutline(plan.blog, notSkills)) return { outline: plan.blog.outline, made: false };
+  const kept = plan.blog?.outline;
+  if (kept && isFreshOutline(plan.blog!, notSkills)) {
+    // Asked here only for an outline that followed one, and when they can't be checked it stands.
+    const now = kept.skills?.used.length ? await args.skills?.() : null;
+    if (!now || now.unread || outlineSkillsStand(kept, now.used)) return { outline: kept, made: false };
+  }
   if (deps.quick || deps.deadlineMs || deps.by) return null;
   const outline = await (deps.outline?.make ?? makeOutline)(ctx, args, { db: deps.db }).catch(() => null);
   if (!outline) return null;
@@ -159,9 +164,10 @@ export async function fillPlanNode(
     // Empty unless learning from post edits is on and this is a LinkedIn or X post.
     (deps.preferences ?? postEditPreferencesFor)(ctx, node.channel),
   ]);
+  const clippingTitles = (issue?.clippings ?? []).map((c) => c.title).join(", ").slice(0, 1000);
   // Which of the brand's skills it follows (BRAND_SKILLS_WRITERS_ENABLED): asked when the writing starts,
   // or its outline's, and the two share the answer.
-  const skills = issue?.leaveOpening ? null : skillsForNode(ctx, plan, node, { ...deps.skills, ...(deps.db ? { db: deps.db } : {}) });
+  const skills = issue?.leaveOpening ? null : skillsForNode(ctx, plan, node, { ...deps.skills, ...(deps.db ? { db: deps.db } : {}) }, clippingTitles);
   // Planned before it is written: a CITABLE article only, never one filling a template's skeleton.
   const planned = blogHub && !skeletonBody?.trim() && isBlogCitableEnabled() ? await outlineForWrite(ctx, { workspaceId: ws.id, plan, map: brandMap, ...(skills ? { skills } : {}) }, deps) : null;
   // Nothing to write an opening from: no model call, and the words on the hub stay as they are.
@@ -184,7 +190,7 @@ export async function fillPlanNode(
     ...(deps.by ? { by: deps.by } : {}),
     ...(deps.db ? { db: deps.db } : {}),
     ...(skills ? { skills } : {}),
-    ...(issue ? { issue: { newsletterName: issue.name, clippings: clippingsBlock(issue.clippings), titles: issue.clippings.map((c) => c.title).join(", ").slice(0, 1000) } } : {}),
+    ...(issue ? { issue: { newsletterName: issue.name, clippings: clippingsBlock(issue.clippings), titles: clippingTitles } } : {}),
   });
 
   // An issue that couldn't be written again keeps the words it has, and who made them: only what

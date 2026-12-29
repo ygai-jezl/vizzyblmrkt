@@ -83,13 +83,14 @@ describe("The outline in the article's brief (CREATE_BLOG_OUTLINE_ENABLED)", () 
   });
 
   it("planned with a skill someone said isn't for the article, says so and isn't offered to write from", () => {
-    const skills = { from: "f", skillIds: ["bs_1"] };
+    const skills = { from: "f", skillIds: ["bs_1", "bs_3"], used: [{ skillId: "bs_1", version: 1 }] };
     const refused = html({ brief: briefWith({ skills }), outline: outlined({ notSkills: ["bs_1"] }) });
     expect(refused).toContain(words(OUTLINE_SKILL_REFUSED));
     expect(refused).toContain("made after research");
     expect(refused).not.toContain(OUTLINE_STALE);
     expect(refused).not.toContain(OUTLINE_WRITE);
-    for (const fine of [html({ brief: briefWith({ skills }), outline: outlined({ notSkills: ["bs_2"] }) }), html({ brief: briefWith({ skills }) }), html({ brief: briefWith({ skills, by: "person" }), outline: outlined({ notSkills: ["bs_1"] }) })]) {
+    // bs_3 was picked too but left out as too long, so the outline has nothing of it.
+    for (const fine of [html({ brief: briefWith({ skills }), outline: outlined({ notSkills: ["bs_3"] }) }), html({ brief: briefWith({ skills }), outline: outlined({ notSkills: ["bs_2"] }) }), html({ brief: briefWith({ skills }) }), html({ brief: briefWith({ skills, by: "person" }), outline: outlined({ notSkills: ["bs_1"] }) })]) {
       expect(fine).not.toContain(words(OUTLINE_SKILL_REFUSED));
       expect(fine).toContain(OUTLINE_WRITE);
     }

@@ -79,6 +79,7 @@ export function pickPrompt(skills: readonly OnSkill[], asks: readonly SkillAsk[]
 /**
  * The skills each piece follows, for one brand, in one call however many pieces there are. Throws
  * when the skills couldn't be read or the model didn't answer by `until`, so the caller can say so.
+ * A piece the answer left out isn't in the map: that isn't the same as "none fits", which is kept.
  */
 export async function pickSkills(ctx: TenantContext, asks: readonly SkillAsk[], until: number, deps: PickDeps = {}): Promise<Map<string, SkillPick>> {
   const picked = new Map<string, SkillPick>();
@@ -106,7 +107,8 @@ export async function pickSkills(ctx: TenantContext, asks: readonly SkillAsk[], 
   const answer = Answer.safeParse(raw ? parseFirstJson(raw) : null);
   if (!answer.success) throw new Error("no answer");
   open.forEach(({ ask, fits, from }, i) => {
-    const numbers = answer.data.pieces.find((p) => p.piece === i + 1)?.skills ?? [];
+    const numbers = answer.data.pieces.find((p) => p.piece === i + 1)?.skills;
+    if (!numbers) return;
     const skills = numbers.flatMap((n) => listed[n - 1] ?? []).filter((s, at, all) => fits.includes(s) && all.indexOf(s) === at);
     picked.set(ask.id, { skills: skills.slice(0, BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT), from });
   });

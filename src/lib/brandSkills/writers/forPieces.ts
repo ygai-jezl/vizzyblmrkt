@@ -21,6 +21,8 @@ import { aboutNode, isArticle, jobOfNode } from "./piece";
 export const SKILLS_MS = 6_000;
 /** Kept of that for reading the ones picked. */
 const READ_MS = 1_000;
+/** Kept of that for putting them together, once the files that came in time are here. */
+const LAST_MS = 200;
 
 export interface SkillsForPiece extends SkillsRead {
   from: string;
@@ -33,7 +35,7 @@ const NONE: SkillsForPiece = { block: "", used: [], leftOut: null, files: [], fr
 export async function skillsForPieces(ctx: TenantContext, asks: readonly SkillAsk[], deps: PickDeps = {}): Promise<Map<string, SkillsForPiece> | null> {
   if (!isBrandSkillsWritersEnabled()) return null;
   try {
-    return await inTime(readForPieces(ctx, asks, Date.now() + SKILLS_MS - READ_MS, deps), SKILLS_MS);
+    return await inTime(readForPieces(ctx, asks, Date.now() + SKILLS_MS, deps), SKILLS_MS);
   } catch (err) {
     console.warn("[brand-skills] a draft is written without checking the skills", err instanceof Error ? err.message.slice(0, 200) : "error");
     return new Map(asks.map((a) => [a.id, { ...NONE, unread: true }]));
@@ -41,10 +43,11 @@ export async function skillsForPieces(ctx: TenantContext, asks: readonly SkillAs
 }
 
 async function readForPieces(ctx: TenantContext, asks: readonly SkillAsk[], until: number, deps: PickDeps): Promise<Map<string, SkillsForPiece>> {
-  const picked = await pickSkills(ctx, asks, until, deps);
+  const picked = await pickSkills(ctx, asks, until - READ_MS, deps);
   const read = asks.map(async (ask): Promise<[string, SkillsForPiece]> => {
     const pick = picked.get(ask.id);
-    return [ask.id, pick?.skills.length ? { ...(await readSkills(ctx, pick.skills, ask.job, deps)), from: pick.from, unread: false } : { ...NONE, from: pick?.from ?? "" }];
+    if (!pick) return [ask.id, { ...NONE, unread: true }];
+    return [ask.id, pick.skills.length ? { ...(await readSkills(ctx, pick.skills, ask.job, until - LAST_MS, deps)), from: pick.from, unread: false } : { ...NONE, from: pick.from }];
   });
   return new Map(await Promise.all(read));
 }
@@ -62,16 +65,17 @@ export function lastPick(skills: { from: string; used: ReadonlyArray<{ skillId: 
 /**
  * Asks which skills a piece in a content workflow follows, once however many times it is called: an
  * article's outline and its text share the answer. Null for a piece no writer drafts on its own, or
- * with the switch off: then nothing is read. Never throws.
+ * with the switch off: then nothing is read. Never throws. `clippings` names what a newsletter issue
+ * is written from.
  */
 export type AskSkills = () => Promise<SkillsForPiece | null>;
 
-export function skillsForNode(ctx: TenantContext, plan: Pick<ContentPlan, "name" | "scope" | "strategy" | "blog">, node: Pick<ContentNode, "type" | "channel" | "role" | "brief" | "skills">, deps: PickDeps = {}): AskSkills | null {
+export function skillsForNode(ctx: TenantContext, plan: Pick<ContentPlan, "name" | "scope" | "strategy" | "blog">, node: Pick<ContentNode, "type" | "channel" | "role" | "brief" | "skills">, deps: PickDeps = {}, clippings = ""): AskSkills | null {
   const job = jobOfNode(node);
   if (!job || !isBrandSkillsWritersEnabled()) return null;
   let asked: Promise<SkillsForPiece | null> | null = null;
   const last = [lastPick(node.skills), isArticle(node) ? plan.blog?.outline?.skills : null];
-  return () => (asked ??= skillsForPiece(ctx, { job, about: aboutNode(plan, node), not: node.skills?.not, last }, deps));
+  return () => (asked ??= skillsForPiece(ctx, { job, about: aboutNode(plan, node, clippings), not: node.skills?.not, last }, deps));
 }
 
 /** What the piece keeps once it is written, with each use kept for the testing lab. */

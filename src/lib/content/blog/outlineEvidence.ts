@@ -76,12 +76,19 @@ export function keptEvidence(evidence: readonly OutlineEvidence[], items: readon
 export function outlineIsOld(brief: Pick<BlogBrief, "outline" | "researchedAt">, notSkills: readonly string[] = []): "skill" | "research" | null {
   const outline = brief.outline;
   if (!outline || outline.by === "person") return null;
-  if (outline.skills?.skillIds.some((id) => notSkills.includes(id))) return "skill";
+  if (outline.skills?.used.some((s) => notSkills.includes(s.skillId))) return "skill";
   if (!brief.researchedAt) return null;
   const made = Date.parse(outline.at);
   const researched = Date.parse(brief.researchedAt);
   return Number.isFinite(made) && (!Number.isFinite(researched) || made >= researched) ? null : "research";
 }
+
+type SkillVersion = { skillId: string; version: number };
+const allIn = (these: readonly SkillVersion[], those: readonly SkillVersion[]) => these.every((a) => those.some((b) => a.skillId === b.skillId && a.version === b.version));
+/** Whether the article follows every skill its outline was planned with, in the same version: one turned off, changed or no longer right for it shaped sections nobody asks for now. */
+export const outlineSkillsStand = (outline: Pick<BlogOutline, "by" | "skills">, now: readonly SkillVersion[]): boolean => outline.by === "person" || allIn(outline.skills?.used ?? [], now);
+/** Whether the outline's sections already have the order these skills ask for: it was planned with them, or a person settled it. */
+export const outlineHasSkills = (outline: Pick<BlogOutline, "by" | "skills">, now: readonly SkillVersion[]): boolean => outline.by === "person" || allIn(now, outline.skills?.used ?? []);
 
 /** Whether the brief has an outline the next draft can be written from. */
 export const isFreshOutline = (brief: Pick<BlogBrief, "outline" | "researchedAt">, notSkills?: readonly string[]): boolean => Boolean(brief.outline) && !outlineIsOld(brief, notSkills);

@@ -618,9 +618,16 @@ export const BlogOutlineSchema = z.object({
   format: z.enum(OUTLINE_FORMATS).catch("other"),
   sections: z.array(BlogOutlineSectionSchema).min(2).max(9),
   missing: z.array(z.string().max(160)).max(3).default([]),
-  /** The brand's skills it was planned with, and what they were picked from (BRAND_SKILLS_WRITERS_ENABLED), so its
-   *  article follows the same ones. Absent = none, or they couldn't be checked. */
-  skills: z.object({ from: z.string().min(1).max(64), skillIds: z.array(z.string().max(64)).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT) }).optional().catch(undefined),
+  /** The brand's skills picked for it and what from (BRAND_SKILLS_WRITERS_ENABLED), so its article follows the same
+   *  ones, and those it was planned with, to know when one has changed. Absent = none, or they couldn't be checked. */
+  skills: z
+    .object({
+      from: z.string().min(1).max(64),
+      skillIds: z.array(z.string().max(64)).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT),
+      used: z.array(z.object({ skillId: z.string().max(64), version: z.number().int().min(1) })).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).default([]),
+    })
+    .optional()
+    .catch(undefined),
   by: OutlineBy.default("model"),
   /** When it was made or last changed (ISO). */
   at: z.string().max(40).default(""),

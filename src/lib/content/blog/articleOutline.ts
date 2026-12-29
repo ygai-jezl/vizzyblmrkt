@@ -250,9 +250,9 @@ export async function makeOutline(
     if (timeoutMs < MIN_MS) return null;
     const raw = await (deps.generate ?? generateTextWithDeadline)(asked, { timeoutMs, json: true, thinkingBudget: blogOutlineThinkingBudget(), usage });
     const outline = readOutline(raw, { byTag, question, onQuestion, at: (deps.now ?? (() => new Date()))().toISOString() });
-    // Kept so the article follows the same ones, and so "Not for this" on one of them plans it again.
+    // Kept so the article follows the same ones, and so a "Not for this" or a change to one of them plans it again.
     const picked = lastPick(skills);
-    return outline && picked ? { ...outline, skills: picked } : outline;
+    return outline && picked ? { ...outline, skills: { ...picked, used: (skills?.used ?? []).map(({ skillId, version }) => ({ skillId, version })) } } : outline;
   } catch (err) {
     console.warn(`[blog outline] not made: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return null;

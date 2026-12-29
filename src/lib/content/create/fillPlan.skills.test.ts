@@ -24,6 +24,7 @@ import { keepOutline, makeOutline } from "@/lib/content/blog/articleOutline";
 import { restoreVersion } from "@/lib/content/blog/versions";
 import { SAMPLE_ARTICLE } from "@/lib/content/blog/testing/sampleArticle";
 import { samplePlan } from "@/lib/content/blog/testing/samplePlan";
+import { seedClipping, seedNewsletter } from "@/lib/newsletter/testing/seed";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { updateContentPlan } from "@/lib/tenant/workspaceContent";
@@ -62,7 +63,12 @@ const nodeOf = (id: string) => stored().graph.nodes.find((n) => n.id === id)!;
 /** Write one piece of the stored plan, as the canvas, Vizzy or the autopilot does. */
 const write = (nodeId: string, deps: FillDeps = {}) => fillPlanNode(A, { workspace: { id: "ws1" }, plan: stored(), nodeId }, { db, loadMap: async () => null, ...deps });
 /** What the writer was last asked, whichever call it used; an outline is another thing. */
-const told = () => String([...model.timed.mock.calls, ...model.text.mock.calls].filter((c) => !String(c[0]).startsWith("Plan ONE")).at(-1)![0]);
+const told = () =>
+  [model.timed, model.text]
+    .flatMap((m) => m.mock.calls.map((c, i) => ({ prompt: String(c[0]), order: m.mock.invocationCallOrder[i]! })))
+    .filter((c) => !c.prompt.startsWith("Plan ONE"))
+    .sort((a, b) => a.order - b.order)
+    .at(-1)!.prompt;
 const picks = (...skills: number[]) => JSON.stringify({ pieces: [{ piece: 1, skills }] });
 const skill = (name: string, jobs: BrandSkillJob[], instructions = `How we do ${name}.`, ctx = A) => writeSkill(ctx, { name, jobs, instructions }, { db, files });
 const uses = () => db.dump("brand_skill_uses");
@@ -154,6 +160,26 @@ describe("what each writer is given", () => {
     await write("post");
     expect(String(model.pick.mock.calls[0]![0])).not.toContain("Theirs");
     expect(told()).not.toContain("Their secret recipe.");
+  });
+
+  it("reads what an issue of the brand's newsletter is about in the clippings saved for it", async () => {
+    vi.stubEnv("NEWSLETTER_ONE_PER_BRAND_ENABLED", "true");
+    seedNewsletter(db, "ten_A", "ws1");
+    seedClipping(db, "ten_A", "ws1", "c1", { title: "Ferns are back" });
+    const skillId = await skill("Restock issue", ["newsletters"], "Say the pot size first.");
+    planOf([{ ...LETTER, brief: "" }], { scope: { spark: "" } });
+    model.pick.mockResolvedValueOnce(picks());
+    await write("hub");
+    expect(String(model.pick.mock.calls[0]![0])).toContain("Saved for it: Ferns are back");
+    expect(told()).not.toContain("<brand_skills>");
+    // The same clippings aren't asked about again. One more is another issue to choose for.
+    await write("hub");
+    expect(model.pick).toHaveBeenCalledTimes(1);
+    seedClipping(db, "ten_A", "ws1", "c2", { title: "Monsteras in two sizes" });
+    await write("hub");
+    expect(model.pick).toHaveBeenCalledTimes(2);
+    expect(told()).toContain("Say the pot size first.");
+    expect(nodeOf("hub").skills?.used).toMatchObject([{ skillId }]);
   });
 
   it("keeps a template's shape, and lets the skill guide its words", async () => {
@@ -283,7 +309,7 @@ describe("an article and its outline", () => {
     expect(told()).toContain("Pot size first. No FAQ.");
     // The outline was planned with it, so its sections stand.
     expect(told()).toContain("The outline above already settles which sections there are");
-    expect(stored().blog?.outline?.skills).toEqual({ from: nodeOf("hub").skills!.from, skillIds: [skillId] });
+    expect(stored().blog?.outline?.skills).toEqual({ from: nodeOf("hub").skills!.from, skillIds: [skillId], used: [{ skillId, version: 1 }] });
     expect(uses()).toHaveLength(1);
 
     await write("hub");
@@ -324,6 +350,39 @@ describe("an article and its outline", () => {
         expect(stored().blog?.outline).not.toHaveProperty("skills");
       }
     }
+  });
+
+  it("are planned again once a skill the AI's outline used is changed or turned off; when that can't be checked, the outline stands", async () => {
+    const skillId = await skill("Fern care", ["articles"], "Pot size first.");
+    planOf([{ ...HUB, body: "" }]);
+    await write("hub");
+    await saveSkill(A, skillId, { name: "Fern care", description: "Use when Fern care", jobs: ["articles"], instructions: "Price first." }, 1, { admin: true }, { db, files });
+    // Saved but not on yet: nothing changes.
+    await write("hub");
+    expect(outlines()).toHaveLength(1);
+    await turnOn(A, skillId, 2, { db });
+
+    model.pick.mockRejectedValueOnce(new Error("down"));
+    await write("hub");
+    expect(outlines()).toHaveLength(1);
+    expect(nodeOf("hub").skills?.unread).toBe(true);
+    // An agent's write has no time to plan, so it doesn't follow the old order either.
+    await write("hub", { by: "vizzy", deadlineMs: Date.now() + 120_000 });
+    expect(outlines()).toHaveLength(1);
+    expect(told()).toContain("Price first.");
+    expect(told()).not.toContain("already settles which sections");
+
+    await write("hub");
+    expect(outlines()).toHaveLength(2);
+    expect(outlines()[1]).toContain("Price first.");
+    expect(told()).toContain("already settles which sections");
+    expect(stored().blog?.outline?.skills?.used).toEqual([{ skillId, version: 2 }]);
+
+    await turnOff(A, skillId, { db });
+    await write("hub");
+    expect(outlines()).toHaveLength(3);
+    expect(outlines()[2]).not.toContain("<brand_skills>");
+    expect(stored().blog?.outline).not.toHaveProperty("skills");
   });
 
   it("don't share an order the outline never had: one made before the skill was on", async () => {

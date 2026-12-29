@@ -51,6 +51,7 @@ import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
+import { outlineHasSkills } from "@/lib/content/blog/outlineEvidence";
 import { SHAPE_SETTLED } from "@/lib/brandSkills/writers/block";
 import { countingTokens, type AskSkills, type SkillsForPiece } from "@/lib/brandSkills/writers/forPieces";
 import { briefWithPress } from "@/lib/publishers/press";
@@ -371,8 +372,7 @@ export async function generateNode(
     const writerPack = packPromptBlock(pack, "writer", covers ? { covers } : {});
     const teamStyle = learned?.block.rules ? articlePromptBlock(learned.block.rules) : "";
     // An outline a person changed, or one planned with these skills, already has their order.
-    const planned = input.outline?.by === "person" || skillsUsed.every((s) => input.outline?.skills?.skillIds.includes(s.skillId));
-    const brandSkills = skills?.block && planned ? `${skills.block}\n${SHAPE_SETTLED.outline}` : skills?.block;
+    const brandSkills = skills?.block && input.outline && outlineHasSkills(input.outline, skillsUsed) ? `${skills.block}\n${SHAPE_SETTLED.outline}` : skills?.block;
     const drafted = await draftBlog({
       plan,
       node,

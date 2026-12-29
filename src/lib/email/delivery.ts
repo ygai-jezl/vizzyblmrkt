@@ -523,9 +523,9 @@ async function processBroadcastJob(
   await catchUpStops(ctx, tenant, cfg.config, { db });
   if (claimRunsOut(job)) return "again";
 
-  // Reuse a campaign from a prior (interrupted) attempt instead of creating a
-  // second one — a fresh createCampaign on each retry is what would double-send.
-  // The id is persisted BEFORE dispatch, so any retry lands here with it set.
+  // Reuse a campaign that an earlier attempt sent, or may have, instead of making
+  // a second one, which is what would double-send. The id is kept BEFORE it is
+  // sent, so any retry lands here with it set.
   let mcId = await earlierCampaign(cfg.config, b);
   if (!mcId) {
     // Scope recipients to THIS launch's audience: the weekly-newsletter segment
@@ -587,18 +587,22 @@ function claimRunsOut(job: EmailJob): boolean {
 }
 
 /**
- * The Mailchimp campaign an earlier try of this broadcast made, or null to make one. One made for an
- * audience the brand has since left is never sent: a fresh one goes to the audience in use. Unless
- * Mailchimp never answered when it was asked to send the old one, which may have gone out: then only
- * a clear answer about it now lets anything happen, and otherwise the send stops and says so.
+ * The Mailchimp campaign an earlier try of this broadcast made, or null to make one. One that Mailchimp
+ * still holds as a draft never went out: a fresh one has the words, the lists and the look as they are
+ * now, so a send after a failure never brings back the old ones. Any other answer (sent, sending, or
+ * none) keeps it, and dispatchCampaign never sends it twice. One made for an audience the brand has
+ * since left is never sent either. Unless Mailchimp never answered when it was asked to send that one,
+ * which may have gone out: then only a clear answer about it now lets anything happen, and otherwise
+ * the send stops and says so.
  */
 async function earlierCampaign(cfg: ResolvedMailchimpConfig, b: Broadcast): Promise<string | null> {
   const id = b.mailchimpCampaignId ?? null;
-  if (!id || !b.mailchimpAudienceId || b.mailchimpAudienceId === cfg.audienceId) return id;
-  if (!b.sendUnanswered) return null;
+  if (!id) return null;
+  const left = !!b.mailchimpAudienceId && b.mailchimpAudienceId !== cfg.audienceId;
+  if (left && !b.sendUnanswered) return null;
   const status = await getCampaignStatus(cfg, id);
   if (status === "save") return null;
-  if (status && WENT_OUT.includes(status)) return id;
+  if (!left || (status && WENT_OUT.includes(status))) return id;
   throw new Error("send_unconfirmed");
 }
 
@@ -687,10 +691,6 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
   if (claimRunsOut(job)) return "again";
 
   let mcId = await earlierCampaign(cfg.config, b);
-  // A campaign from an earlier try that Mailchimp still holds as a draft never went out: make a
-  // fresh one, so a send after a failure uses the issue's words and lists as they are now. Any other
-  // answer (sent, sending, or unreadable) keeps it, and dispatchCampaign never sends it twice.
-  if (mcId && (await getCampaignStatus(cfg.config, mcId)) === "save") mcId = null;
   if (!mcId) {
     const lists = await newsletterLaunchIds(ctx, ws, db);
     const audience = await syncNewsletterTag(cfg.config, ctx.tenantId, lists);

@@ -3,7 +3,7 @@ import { __resetConnectionCaches } from "@/lib/connect/connectionAuth";
 import { createConnection } from "@/lib/connect/keys";
 import { handlePatchUser } from "@/lib/connect/v2/http";
 import { runLifecycleTick } from "@/lib/lifecycle/runner";
-import { setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
+import { publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
 import { ctx, publishOnboarding, seedWorld, sendStub, STEPS, T0, TENANT_ID } from "@/lib/lifecycle/testing/fixtures";
 import { setBrandStopped } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
@@ -64,6 +64,12 @@ async function shop() {
     stop: () => setBrandStopped(TENANT_ID, { stopped: true, actor: "script:sam" }),
     start: async () => expect(await startBrand(TENANT_ID, { actor: "script:sam" })).toMatchObject({ ok: true, held: { journeys: 1 } }),
     turnOn: async () => expect((await setLifecycleJourneyStatus(ctx, journey.id, "active", { db, nowMs: now })).ok).toBe(true),
+    /** "Ignore events older than (hours)" on its Settings tab, published. */
+    ignoreOlderThan: async (hours: number) => {
+      const { draft } = journey;
+      const saved = await saveLifecycleDraft(ctx, journey.id, { ...draft, settings: { ...draft.settings, trigger: { ...draft.settings.trigger, maxEventAgeHours: hours } } }, { db, nowMs: now });
+      expect([saved.ok, (await publishLifecycleJourney(ctx, journey.id, { db, nowMs: now })).ok]).toEqual([true, true]);
+    },
     /** How many times somebody is in the journey. */
     timesIn: (who: string) => db.dump("lifecycle_enrolments").filter((e) => e.externalUserId === who).length,
   };
@@ -136,5 +142,27 @@ describe.each([true, false])("somebody who signs up, where going live looks for 
     expect(await sendsEveryone()).toEqual([200, 200, 200]);
     await w.tick();
     expect([w.timesIn("alex"), w.timesIn("bea"), w.timesIn("cal")]).toEqual([1, 1, 1]);
+  });
+
+  it.each([
+    ["not when it is longer ago than the journey's settings say", null, [0, 1]],
+    ["also then, once those are raised and published", 720, [1, 1]],
+  ])("in a stop of ten days, is taken in: %s", async (_how, hours, taken) => {
+    vi.stubEnv("LIFECYCLE_GO_LIVE_SWEEP", String(looks));
+    const w = await shop();
+    const [bea, cal] = [signedUp("bea", T0 + DAY), signedUp("cal", T0 + 9 * DAY)];
+    const sendsEveryone = async () => [await w.app("bea", bea), await w.app("cal", cal)];
+    w.goTo(T0 + HOUR);
+    await w.stop();
+    w.goTo(T0 + 10 * DAY);
+    await w.start();
+    w.goTo(w.now() + 60 * SECOND);
+    expect(await sendsEveryone()).toEqual([200, 200]);
+    if (hours) await w.ignoreOlderThan(hours);
+    await w.turnOn();
+    await w.tick();
+    expect(await sendsEveryone()).toEqual([200, 200]);
+    await w.tick();
+    expect([w.timesIn("bea"), w.timesIn("cal")]).toEqual(taken);
   });
 });

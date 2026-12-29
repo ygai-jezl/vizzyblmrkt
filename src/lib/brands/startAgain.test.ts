@@ -499,10 +499,10 @@ describe("the words", () => {
       "Due while it was stopped, so marked not sent: 1 post, 2 newsletters or emails to a list, 1,200 invites and 2 investor update emails. Someone in the brand can send them again if they're still wanted.",
       "Too late now, so dropped: 1 comment waiting under a post and 1 offboarding email. Nothing can send them again.",
       "2 journeys come back paused, with everyone's place kept. Someone in the brand turns them on again. Whoever has waited too long by then leaves instead.",
-      "What its app sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have the app send every user's current state again, before anyone turns a journey on. Have it send them once more when the journeys are on, so whoever signed up meanwhile is taken in.",
+      "What its app sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have the app send every user's current state again, before anyone turns a journey on. Have it send them once more when the journeys are on, so whoever signed up meanwhile is taken in. A journey leaves out sign-ups older than its settings say, 72 hours unless changed, so after a longer stop raise \"Ignore events older than (hours)\" and publish it first.",
     ]);
     expect(heldBackWords({ ...NOTHING, apps: 2 }).at(-1)).toBe(
-      "What its 2 apps sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have each app send every user's current state again, before anyone turns a journey on. Have each send them once more when the journeys are on, so whoever signed up meanwhile is taken in.",
+      "What its 2 apps sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have each app send every user's current state again, before anyone turns a journey on. Have each send them once more when the journeys are on, so whoever signed up meanwhile is taken in. A journey leaves out sign-ups older than its settings say, 72 hours unless changed, so after a longer stop raise \"Ignore events older than (hours)\" and publish it first.",
     );
     expect(heldBackWords({ ...NOTHING, posts: 1, journeys: 1 })).toEqual([
       "Due while it was stopped, so marked not sent: 1 post. Someone in the brand can send it again if it's still wanted.",

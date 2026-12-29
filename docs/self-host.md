@@ -760,6 +760,9 @@ late: what came due meanwhile is marked not sent, for someone in the brand to se
 sense, and its journeys come back paused. If it has an app of its own connected, what that sent
 meanwhile was refused. Wait a minute, then have it send every user's current state again before anyone
 turns a journey on, and once more when the journeys are on, so whoever signed up meanwhile is taken in.
+A journey leaves out sign-ups older than its settings say, 72 hours unless changed. So after a longer
+stop, raise **Ignore events older than (hours)** on its Settings tab, up to 720, and publish it before
+turning it on.
 
 ### Delete it
 

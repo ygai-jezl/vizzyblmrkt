@@ -10,7 +10,7 @@
  *
  * It takes hold at once for anyone signing in. A page or an app that is open can go on for about 30
  * seconds, its pages at its own address here for a minute, a job that is running for about 2 minutes,
- * and a Vizzy chat for about 15.
+ * and a Vizzy chat, or a site or a repo that is being read, for up to 15.
  *
  * DRY RUN by default: it shows the brand and what would happen. Pass --apply --by <label> to do it.
  * If some people couldn't be signed out, or starting again failed part way, it says so: run it again,
@@ -110,7 +110,7 @@ async function main() {
   }
   const done = await stopBrand(tenantId, { actor });
   if (!done.ok) refuse(TOOL, STOP_REFUSAL_WORDS[done.why]);
-  say(done.changed ? "Stopped. A job that is running can go on for about 2 minutes." : "It was stopped already.");
+  say(done.changed ? "Stopped. A job that is running can go on for about 2 minutes, and a site or a repo that is being read for up to 15." : "It was stopped already.");
   if (done.pages === "done") say("The pages at its own address are closed. One that is open can show for a minute.");
   if (done.left === 0) {
     say(`${count(done.signedOut, "person", "people")} signed out.`);

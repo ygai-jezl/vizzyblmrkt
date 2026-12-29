@@ -62,6 +62,18 @@ describe("a page left open in a brand they had switched to", () => {
     expect([peopleOf("ten_main"), peopleOf("ten_tidewell-bikes")]).toEqual([[], ["ann", "cal"]]);
   });
 
+  it("can't be switched to again while it is closed, nor by anyone who isn't on its team", async () => {
+    const into = async (tenantId: string) => (await switchTo(post("/api/admin/tenants/switch", { tenantId }))).status;
+    await stopBrand("ten_tidewell-bikes", by);
+    expect(await into("ten_tidewell-bikes")).toBe(409);
+    await startBrand("ten_tidewell-bikes", by);
+    expect(await into("ten_tidewell-bikes")).toBe(200);
+    seedBrand(db, "ten_harbour");
+    expect(await into("ten_harbour")).toBe(403);
+    db.cols.get("tenants")!.delete("ten_tidewell-bikes");
+    expect(await into("ten_tidewell-bikes")).toBe(409);
+  });
+
   it("once they went to their own brand, that is where they work, though the other is started again meanwhile", async () => {
     await stopBrand("ten_tidewell-bikes", by);
     expect((await switchTo(post("/api/admin/tenants/switch", { tenantId: "ten_main" }))).status).toBe(200);

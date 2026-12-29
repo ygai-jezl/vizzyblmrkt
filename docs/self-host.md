@@ -746,17 +746,19 @@ While a brand is stopped:
   out. Somebody who works in it from a brand of their own stays signed in there;
 - its pages, forms and invite links are closed, and its app's keys are refused;
 - nothing is sent, posted, read or written for it;
-- its work is kept, and what it owes people goes on: unsubscribe links, bounces, spam reports and
-  requests to erase somebody.
+- its work is kept, and what it owes people goes on: unsubscribe links, bounces, spam reports, a no to
+  email its app sends, and erasing somebody who asked before or whom its app deletes.
 
 It counts at once for anyone signing in. A page that was open can go on for about 30 seconds, its pages
-at its own address for a minute, a job that was running for 2, and a chat with Vizzy for 15. For a
-brand with pages at its own address, put `SITES_LIVE_BUCKET=<the bucket in your settings file>` in
-front too, or the app closes them within a day.
+at its own address for a minute, a job that was running for 2, and a chat with Vizzy, or a site or a
+repo that was being read, for up to 15. For a brand with pages at its own address, put
+`SITES_LIVE_BUCKET=<the bucket in your settings file>` in front too, or the app closes them within a
+day.
 
 **Start it again** with the same command and `--start`. Its people sign in as before. Nothing goes out
 late: what came due meanwhile is marked not sent, for someone in the brand to send if it still makes
-sense, and its journeys come back paused.
+sense, and its journeys come back paused. If it has an app of its own connected, have that send every
+user's current state again before anyone turns a journey on: what it sent meanwhile was refused.
 
 ### Delete it
 

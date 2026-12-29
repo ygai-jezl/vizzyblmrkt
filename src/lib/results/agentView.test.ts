@@ -125,7 +125,7 @@ describe("the one number for Vizzy", () => {
       leftOut: { what: "2 more that there was no room for", cameFromIt: null },
       howTraced: W.noTrace("Stripe"),
     });
-    expect(paid.weeks).toEqual([{ weekOf: "2 November", monthlyRevenue: 820 }, { weekOf: "9 November", monthlyRevenue: 700.5 }]);
+    expect(paid.weeks).toEqual([{ weekOf: "2 November", monthlyRevenue: 820, currency: "GBP" }, { weekOf: "9 November", monthlyRevenue: 700.5, currency: "GBP" }]);
     explained(paid);
   });
 
@@ -150,8 +150,10 @@ describe("the one number for Vizzy", () => {
   it("says what is to come while no week is in, and what couldn't all be looked through", async () => {
     seedKiln(db, { resultPick: SIGNUPS });
     expect(await answer()).toMatchObject({ picked: "Waitlist sign-ups", week: null, weeks: [], next: "We're counting the week of 9 to 15 November now. It shows here soon.", note: NUMBER_NOTE });
+    await week(SIGNUPS, "2026-W45", 2, { countedFrom: "2026-11-05" });
     await week(SIGNUPS, "2026-W46", 40, { traced: 12, more: { things: 3, came: 2 }, capped: true, countedFrom: "2026-11-11" });
     const said = await answer();
+    expect(said.weeks[0]).toEqual({ weekOf: "2 November", waitlistSignups: 2, counted: "Counted from Thursday 5 November" });
     expect(said).not.toHaveProperty("next");
     expect(said.week).toMatchObject({ counted: ["Counted from Wednesday 11 November"], leftOut: { cameFromIt: 2 }, capped: W.capped });
     explained(said);

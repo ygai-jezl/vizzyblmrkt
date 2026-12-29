@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { WeekItem } from "@/lib/results/cameFrom";
-import { changeInWords, countNotes, dayInWords, itemInWords, itemNotes, missingInWords, nextInWords, TOO_FEW, untraced, valueInWords, weekInWords } from "@/lib/results/say";
-import type { ResultView } from "@/lib/results/view";
+import { changeInWords, countedFromInWords, countNotes, dayInWords, itemInWords, itemNotes, missingInWords, nextInWords, TOO_FEW, untraced, valueInWords, weekInWords } from "@/lib/results/say";
+import type { ResultView, WeekBefore } from "@/lib/results/view";
 import { RESULT_WORDS as W } from "@/lib/results/words";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import { AskWhatNext } from "./AskWhatNext";
@@ -15,21 +15,23 @@ const IN_VIEW = 8;
 
 /**
  * The weeks so far, one bar each. One series, so the number's name above says what it is; a hover on
- * each week and a table say the figures; a week with no number has no bar, and is never a zero.
+ * each week and a table say the figures; a week with no number has no bar, and is never a zero. Nor has
+ * one in other money, whose height would say something that isn't so.
  */
-function Weeks({ view, currency }: { view: ResultView; currency?: string }) {
-  const { weeks, pick } = view;
-  const counted = weeks.flatMap((w) => (w.value === null ? [] : [w.value]));
-  // One bar beside nothing says no more than the number does.
-  if (counted.length < 2) return null;
-  const max = Math.max(1, ...counted);
-  const said = (value: number | null) => (value === null ? W.noNumber : valueInWords(value, currency));
+function Weeks({ view }: { view: ResultView }) {
+  const { weeks, pick, currency } = view;
+  // One week beside nothing says no more than the number does.
+  if (weeks.filter((w) => w.value !== null).length < 2) return null;
+  const tall = (w: WeekBefore) => ((w.currency ?? null) === currency ? (w.value ?? 0) : 0);
+  const max = Math.max(1, ...weeks.map(tall));
+  const said = (w: WeekBefore) => (w.value === null ? W.noNumber : valueInWords(w.value, w.currency));
+  const inFull = (w: WeekBefore) => [`${W.weekOf} ${dayInWords(w.from)}: ${said(w)}`, countedFromInWords(w)].filter(Boolean).join(". ");
   return (
     <figure className="mt-4 max-w-md space-y-1">
       <div role="img" aria-label={`${pick.name}, ${dayInWords(weeks[0]!.from)} to ${dayInWords(weeks.at(-1)!.from)}`} className="flex h-20 items-end gap-0.5 border-b border-neutral-200 dark:border-neutral-800">
         {weeks.map((w) => (
-          <span key={w.week} title={`${W.weekOf} ${dayInWords(w.from)}: ${said(w.value)}`} className="flex h-full flex-1 items-end">
-            {w.value ? <span className="block w-full rounded-t bg-blue-600 dark:bg-blue-500" style={{ height: `${Math.max(3, (w.value / max) * 100)}%` }} /> : null}
+          <span key={w.week} title={inFull(w)} className="flex h-full flex-1 items-end">
+            {tall(w) ? <span className="block w-full rounded-t bg-blue-600 dark:bg-blue-500" style={{ height: `${Math.max(3, (tall(w) / max) * 100)}%` }} /> : null}
           </span>
         ))}
       </div>
@@ -49,8 +51,8 @@ function Weeks({ view, currency }: { view: ResultView; currency?: string }) {
           <tbody>
             {weeks.map((w) => (
               <tr key={w.week} className="border-t border-neutral-100 dark:border-neutral-900">
-                <td className="py-1">{dayInWords(w.from)}</td>
-                <td className="py-1 text-right tabular-nums">{said(w.value)}</td>
+                <td className="py-1">{[dayInWords(w.from), countedFromInWords(w)].filter(Boolean).join(". ")}</td>
+                <td className="py-1 text-right tabular-nums">{said(w)}</td>
               </tr>
             ))}
           </tbody>
@@ -161,7 +163,7 @@ export function ResultCard({ view, isAdmin, children }: { view: ResultView; isAd
               {note}
             </p>
           ))}
-          <Weeks view={view} currency={week.currency} />
+          <Weeks view={view} />
         </div>
         <WhatWentOut week={week} name={pick.name} />
       </div>

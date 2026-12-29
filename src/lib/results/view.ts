@@ -18,10 +18,24 @@ export interface ResultView {
   week: ResultWeekDoc | null;
   /** How far it is from the week right before it. Null unless both were counted whole, in the same money. */
   change: number | null;
-  /** The weeks up to the one shown, oldest first, from the first there is. Null where a week has no number to set beside it. */
-  weeks: Array<{ week: string; from: string; value: number | null }>;
+  /** The weeks up to the one shown, oldest first, from the first there is. */
+  weeks: WeekBefore[];
+  /** The money they can be drawn in: that of the newest with a number. Null for a count of things. */
+  currency: string | null;
   /** The newest week that has ended, while it isn't in. */
   next: NextWeek | null;
+}
+
+/** One of the weeks somebody looks back over. */
+export interface WeekBefore {
+  week: string;
+  from: string;
+  /** Null where it has no number. */
+  value: number | null;
+  /** Its own money. A tool's can change, and then this week can't be set beside the ones after it. */
+  currency?: string;
+  /** The day it was counted from, when that wasn't its Monday: it is lower for that. */
+  countedFrom?: string;
 }
 
 export type NextWeek =
@@ -71,19 +85,22 @@ export async function readResultView(ctx: TenantContext, brand: Brand, deps: { d
   const rows = await readResultWeeks(ctx, pick.number, looked, deps.db);
   const next = await nextWeek(ctx, brand, pick, rows, now, zone, deps.db);
   const week = looked.map((w) => rows.get(w)).findLast((row) => row?.state === "kept") ?? null;
-  if (!week) return { pick, timeZone: zone, week, change: null, weeks: [], next };
+  if (!week) return { pick, timeZone: zone, week, change: null, weeks: [], currency: null, next };
   const shown = weeksTo(week.week, WEEKS_SHOWN);
   const before = rows.get(shown.at(-2)!);
+  const weeks = shown.slice(shown.findIndex((w) => rows.get(w)?.state === "kept")).map((w): WeekBefore => {
+    const row = rows.get(w);
+    return { week: w, from: mondayOfWeek(w), value: row?.value ?? null, ...(row?.currency ? { currency: row.currency } : {}), ...(row?.countedFrom ? { countedFrom: row.countedFrom } : {}) };
+  });
   return {
     pick,
     timeZone: zone,
     week,
     // Takes off only what subtracting fractions leaves: no currency has more than three decimal places.
     change: whole(week) && whole(before) && sameMoney(week, before) ? Math.round((week.value - before.value) * 1000) / 1000 : null,
-    weeks: shown.slice(shown.findIndex((w) => rows.get(w)?.state === "kept")).map((w) => {
-      const row = rows.get(w);
-      return { week: w, from: mondayOfWeek(w), value: row && sameMoney(row, week) ? row.value : null };
-    }),
+    weeks,
+    // Not the shown week's own: one its tool couldn't be read for has no money, and the others still do.
+    currency: weeks.findLast((w) => w.value !== null)?.currency ?? null,
     next,
   };
 }

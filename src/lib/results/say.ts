@@ -102,10 +102,14 @@ export function nextInWords(next: NextWeek, timeZone: string): string {
   return `The week of ${weekInWords(next)} isn't in yet. ${missingInWords(next.missing, timeZone)} We'll look again on ${weekdayInWords(next.again)}.`;
 }
 
+/** "Counted from Wednesday 11 November". Null when it was counted from its Monday. */
+export const countedFromInWords = (week: { countedFrom?: string }): string | null => (week.countedFrom ? `Counted from ${weekdayInWords(week.countedFrom)}` : null);
+
 /** What to know about how a week was counted: its first day, when that wasn't the Monday, and whose days they are. */
 export function countNotes(week: ResultWeekDoc): string[] {
+  const from = countedFromInWords(week);
   return [
-    ...(week.countedFrom ? [`Counted from ${weekdayInWords(week.countedFrom)}`] : []),
+    ...(from ? [from] : []),
     ...(week.toolZone ? [`${week.source}'s days start at midnight ${zoneWords(week.toolZone)}`] : []),
   ];
 }

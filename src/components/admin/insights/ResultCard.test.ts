@@ -33,6 +33,7 @@ const VIEW: ResultView = {
   week: WEEK,
   change: 5,
   weeks: [["2026-W44", 3], ["2026-W45", 14], ["2026-W46", 19]].map(([week, value]) => ({ week: week as string, from: weekOf(week as string, "Europe/London").from, value: value as number })),
+  currency: null,
   next: null,
 };
 const MISSING = { tool: "Stripe", why: "failed" as const, since: "2026-11-09T10:00:00.000Z", href: "/admin/account/connections/dcn_stripe" };
@@ -85,13 +86,31 @@ describe("a week", () => {
 
   it("is in money when the number is", () => {
     const said = read(
-      { pick: { ...VIEW.pick, name: "Payments taken", source: "Stripe" }, change: -120 },
+      { pick: { ...VIEW.pick, name: "Payments taken", source: "Stripe" }, change: -120, currency: "GBP", weeks: VIEW.weeks.map((w) => ({ ...w, currency: "GBP" })) },
       { number: { kind: "payments", connectionId: "dcn_stripe" }, currency: "GBP", source: "Stripe", value: 700, traced: null, toolZone: "UTC", items: [item("A team day in clay", null)] },
     );
     expect(said).toEqual(expect.arrayContaining(["£700", "Payments taken", "£120 less than the week before", "Stripe's days start at midnight UTC", "£3", W.noTrace("Stripe")]));
     // Nothing is counted beside what went out, so nothing says whose counts they are, or that there is a rest.
     expect(said.slice(said.indexOf(W.wentOut), said.indexOf(W.wentOut) + 4)).toEqual(["What went out", "LinkedIn post: A team day in clay", "Thursday 12 November", W.noTrace("Stripe")]);
     expect(said.join(" ")).not.toMatch(/trace the rest|trace these|Came from it/);
+  });
+
+  it("still has the weeks before it when it has no number itself, and says one in other money without a bar", () => {
+    const [first, second, third] = VIEW.weeks;
+    const weeks = [{ ...first!, value: 900, currency: "USD" }, { ...first!, week: "2026-W44b", value: 820, currency: "GBP" }, { ...second!, value: 410, currency: "GBP" }, { ...third!, value: null }];
+    expect(bars(html({ currency: "GBP", weeks }, { value: null, missing: MISSING }))).toEqual([
+      ["Week of 26 October: US$900", null],
+      ["Week of 26 October: £820", 100],
+      ["Week of 2 November: £410", 50],
+      ["Week of 9 November: No number for this week", null],
+    ]);
+  });
+
+  it("says of an earlier week that it was only counted from part way through, wherever it is listed", () => {
+    const weeks = [{ ...VIEW.weeks[1]!, countedFrom: "2026-11-05" }, VIEW.weeks[2]!];
+    const markup = html({ weeks });
+    expect(bars(markup)[0]![0]).toBe("Week of 2 November: 14. Counted from Thursday 5 November");
+    expect(lines(markup)).toContain("2 November. Counted from Thursday 5 November");
   });
 
   it("says when it was only counted from part way through, and when there was more than could be read", () => {

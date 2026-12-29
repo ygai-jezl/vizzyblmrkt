@@ -102,10 +102,30 @@ describe("a week set beside the one before it", () => {
     await week("2026-W46", 0.3, { ...stripe, currency: "GBP" });
     const v = (await view({ resultPick: STRIPE }))!;
     expect(v.change).toBe(0.2);
-    // A bar in dollars beside bars in pounds would say something that isn't so.
-    expect(v.weeks.map((w) => w.value)).toEqual([null, 0.1, 0.3]);
+    // Each says its own money, and which of them can be drawn beside each other.
+    expect([v.currency, v.weeks.map((w) => [w.value, w.currency])]).toEqual(["GBP", [[5, "USD"], [0.1, "GBP"], [0.3, "GBP"]]]);
     await week("2026-W47", 7, { ...stripe, currency: "USD" });
     expect((await view({ resultPick: STRIPE }, new Date("2026-11-25T09:00:00.000Z")))!.change).toBeNull();
+  });
+});
+
+describe("the weeks to look back over", () => {
+  it("are all still there when the newest has no number, in the money of the last that has one", async () => {
+    const stripe = { number: STRIPE.number, name: "Payments taken", source: "Stripe" };
+    await week("2026-W44", 820, { ...stripe, currency: "GBP" });
+    await week("2026-W45", 700, { ...stripe, currency: "GBP" });
+    await week("2026-W46", null, { ...stripe, missing: MISSING });
+    const v = (await view({ resultPick: STRIPE }))!;
+    expect([v.week!.week, v.currency, v.weeks.map((w) => w.value)]).toEqual(["2026-W46", "GBP", [820, 700, null]]);
+  });
+
+  it("say which was only counted from part way through, also once it isn't the newest", async () => {
+    await week("2026-W45", 2, { countedFrom: "2026-11-05" });
+    await week("2026-W46", 9);
+    expect((await view())!.weeks).toEqual([
+      { week: "2026-W45", from: "2026-11-02", value: 2, countedFrom: "2026-11-05" },
+      { week: "2026-W46", from: "2026-11-09", value: 9 },
+    ]);
   });
 });
 
@@ -126,7 +146,7 @@ describe("while the newest week isn't in", () => {
   });
 
   it("it is being counted when it is our own look that failed, or none was made yet", async () => {
-    expect((await view())!).toEqual({ pick: SIGNUPS, timeZone: "Europe/London", week: null, change: null, weeks: [], next: { state: "counting", from: "2026-11-09", to: "2026-11-15" } });
+    expect((await view())!).toEqual({ pick: SIGNUPS, timeZone: "Europe/London", week: null, change: null, weeks: [], currency: null, next: { state: "counting", from: "2026-11-09", to: "2026-11-15" } });
     await week("2026-W46", null, { state: "waiting", retryAt: "2026-11-18T10:00:00.000Z" });
     expect((await view())!.next).toEqual({ state: "counting", from: "2026-11-09", to: "2026-11-15" });
   });

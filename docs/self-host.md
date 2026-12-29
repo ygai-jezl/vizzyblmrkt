@@ -834,8 +834,9 @@ until it knows every place your copy keeps things.
 
 **What goes:** all the brand has. Its ideas, pages, sign ups, people, emails, journeys, posts, files,
 knowledge, connections and keys, its chats with Vizzy and what Vizzy remembers. Somebody who is
-in another brand keeps their account and signs in to that one. Anybody else's account is deleted. An
-organisation it shares stays with its other brands, and the brand takes its own Work out of it first.
+in another brand keeps their account, and signs in to that one if they are on the admin list. Anybody
+else's account is deleted. An organisation it shares stays with its other brands, and the brand takes
+its own Work out of it first.
 [ONTOLOGY.md](ONTOLOGY.md) says of every kind of thing whether it goes with its brand.
 
 **What stays, and why:**

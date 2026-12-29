@@ -1,4 +1,4 @@
-import type { Region } from "@/lib/types/tenant";
+import type { Region, Tenant } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
 import { adminAuth } from "./adminAuth";
 
@@ -12,14 +12,27 @@ import { adminAuth } from "./adminAuth";
 
 const PAGE = 1000;
 
+/** A brand by its record, or by its id alone once that is gone. */
+export type BrandOfAccounts = Pick<Tenant, "id"> & Partial<Pick<Tenant, "ownerId" | "signupLink">>;
+
+/**
+ * Whether this brand is an account's own. Its claims say which one is. A founder's name none when they
+ * made their brand with a sign-up link and left before their sign-in was done: the brand's record says
+ * that it is theirs, and the door puts it on them when they come back.
+ */
+function isItsOwn(brand: BrandOfAccounts, uid: string, claims: Readonly<Record<string, unknown>> | undefined): boolean {
+  const named = claims?.tenant_id;
+  return named ? named === brand.id : brand.signupLink !== undefined && brand.ownerId === uid;
+}
+
 /** The accounts whose own brand this is, by user id. Throws when Auth can't be read, so nobody is left out unsaid. */
-export async function accountsOfBrand(tenantId: string): Promise<string[]> {
+export async function accountsOfBrand(brand: BrandOfAccounts): Promise<string[]> {
   const auth = adminAuth();
   const found: string[] = [];
   let next: string | undefined;
   do {
     const page = await auth.listUsers(PAGE, next);
-    for (const user of page.users) if (user.customClaims?.tenant_id === tenantId) found.push(user.uid);
+    for (const user of page.users) if (isItsOwn(brand, user.uid, user.customClaims)) found.push(user.uid);
     next = page.pageToken;
   } while (next);
   return found;
@@ -56,11 +69,11 @@ export interface NextHome {
  * when it has nowhere else to be. "left": it is gone already, or its own brand is another one by now,
  * so it is left as it is.
  */
-export async function rehomeAccount(uid: string, from: string, to: NextHome | null): Promise<"moved" | "deleted" | "left"> {
+export async function rehomeAccount(uid: string, from: BrandOfAccounts, to: NextHome | null): Promise<"moved" | "deleted" | "left"> {
   const auth = adminAuth();
   try {
     const { customClaims } = await auth.getUser(uid);
-    if (customClaims?.tenant_id !== from) return "left";
+    if (!isItsOwn(from, uid, customClaims)) return "left";
     if (!to) {
       await auth.deleteUser(uid);
       return "deleted";

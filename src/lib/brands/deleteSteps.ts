@@ -1,7 +1,7 @@
 import { agentLocation, deleteAgentSession, getAccessToken, listBrandChats } from "@/lib/agents/agentRuntime";
 import { deleteBrandMemory, listBrandMemories, memoryBankId } from "@/lib/agents/memoryBank";
 import { brandViewsStore, type BrandViewsStore } from "@/lib/analytics/brandViews";
-import { accountsOfBrand, rehomeAccount, type NextHome } from "@/lib/auth/brandAccounts";
+import { accountsOfBrand, rehomeAccount, type BrandOfAccounts, type NextHome } from "@/lib/auth/brandAccounts";
 import { clearOrganisation } from "@/lib/connectors/organisation";
 import { organisationPurgeLines, purgeConnections, purgeLines, purgeOrganisations } from "@/lib/connectors/purge";
 import { brandTag, copyTag, deleteShareAccount, identitiesProject, isShareAccessConfigured, listShareAccounts, orgTag, type ShareAccount, type ShareDeps } from "@/lib/connectors/shareAccess";
@@ -293,10 +293,12 @@ export interface PeopleLeaving {
   leaving: number;
 }
 
+const whose = (run: DeleteRun): BrandOfAccounts => run.brand ?? { id: run.ctx.tenantId };
+
 /** Reads only. */
 export async function peopleOf(run: DeleteRun): Promise<PeopleLeaving> {
   const { tenantId } = run.ctx;
-  const own = await accountsOfBrand(tenantId);
+  const own = await accountsOfBrand(whose(run));
   const homes = await inTens(own, (uid) => nextHome(uid, tenantId));
   const members = await forTenant(run.ctx).members.find();
   const going = new Set(own.filter((_, i) => !homes[i]));
@@ -315,8 +317,8 @@ const signIns: Step = {
   async remove(run) {
     const { tenantId } = run.ctx;
     // Where each one goes is read just before, so a brand they joined a moment ago keeps them.
-    for (const uid of await accountsOfBrand(tenantId)) {
-      if ((await rehomeAccount(uid, tenantId, await nextHome(uid, tenantId))) === "deleted") run.gone(ACCOUNTS, 1);
+    for (const uid of await accountsOfBrand(whose(run))) {
+      if ((await rehomeAccount(uid, whose(run), await nextHome(uid, tenantId))) === "deleted") run.gone(ACCOUNTS, 1);
     }
     await run.rows.deleteAll(rowsPlace(MEMBERS), (n) => run.gone(MEMBERS, n));
   },

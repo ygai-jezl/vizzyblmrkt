@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isMainBrand } from "@/lib/platform/mainBrand";
 import type { PlanId } from "@/lib/types/organisation";
 import { TenantSchema, type Region } from "@/lib/types/tenant";
 import { deriveFaviconUrl } from "./favicon";
@@ -42,11 +43,16 @@ export interface SignupBrand {
 /** `made` is false for the brand the account had already. `closed` when it has none and the link isn't open. */
 export type SignupBrandResult = { ok: true; tenantId: string; made: boolean } | { ok: false; why: "closed" };
 
-/** An id for the brand that nothing here has ever had: not another brand, a deleted one, or an organisation left behind by one that moved. */
+/**
+ * An id for the brand that nothing here has ever had: not another brand, a deleted one, or an
+ * organisation left behind by one that moved. Nor the main brand's when that isn't on this copy: with
+ * its id, a founder's brand would be the one that the copy's own admins join.
+ */
 async function freeId(tx: TransactionLike, db: FirestoreLike, name: string): Promise<string> {
   const base = slugifyTenantId(name) || NO_SLUG;
   for (let n = 1; ; n++) {
     const id = n === 1 ? base : n <= NUMBERED ? `${base}-${n}` : `${base}-${randomBytes(4).toString("hex")}`;
+    if (isMainBrand(id)) continue;
     const refs = [db.collection("tenants").doc(id), db.collection(ORGANISATION_CHANGES).doc(brandDeletedRowId(id)), db.collection(ORGANISATIONS).doc(organisationIdFor(id))];
     const held = await Promise.all(refs.map((ref) => tx.get(ref)));
     if (held.every((snap) => !snap.exists)) return id;
@@ -58,7 +64,7 @@ export async function makeSignupBrand(input: SignupBrand, db: FirestoreLike = ge
   const name = input.name.trim();
   return db.runTransaction(async (tx): Promise<SignupBrandResult> => {
     const place = await signupPlaceIn(tx, db, input.token, accountId, nowMs);
-    // A place whose brand is gone (its record was taken away by hand) is as good as none.
+    // Given back only while it is there: with its record taken away by hand, the place isn't in the way of another.
     if (place.mine && (await tx.get(db.collection("tenants").doc(place.mine))).exists) return { ok: true, tenantId: place.mine, made: false };
     if (!place.open) return { ok: false, why: "closed" };
     const id = await freeId(tx, db, name);

@@ -81,6 +81,11 @@ describe("a brand made with a sign-up link", () => {
     expect(inboxName(brand, resolveSender(brand))).toBe("Fern Lane Suppers via YouGrow");
   });
 
+  it("never gets the id of the main brand, even when the copy names one it doesn't have", async () => {
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_fern-lane-suppers");
+    expect(await make()).toMatchObject({ tenantId: "ten_fern-lane-suppers-2" });
+  });
+
   it("says nothing of an agreement on a copy that shows no such pages, and names only the one it shows", async () => {
     await make({ terms: null, privacy: null });
     expect((await getTenantById("ten_fern-lane-suppers", db))?.signupLink).toEqual({ id: link.id });
@@ -196,7 +201,7 @@ describe("when a step fails", () => {
     expect(calls).toBe(12);
   });
 
-  it("a place whose brand was taken away by hand doesn't lock them out", async () => {
+  it("a place whose brand's record was taken away by hand isn't in the way of another", async () => {
     await make();
     db.cols.get("tenants")!.delete("ten_fern-lane-suppers");
     // Its organisation is still there, so the new one gets a number.

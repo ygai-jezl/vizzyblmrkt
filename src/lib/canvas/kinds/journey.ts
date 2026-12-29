@@ -13,6 +13,7 @@ import { legacyEditorMode } from "@/lib/journey/flags";
 import { convertLegacyJourney } from "@/lib/lifecycle/waitlist/convert";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { createWaitlistJourney, saveLifecycleDraft } from "@/lib/lifecycle/service";
+import { ideaAudience, type IdeaAudience } from "@/lib/ideas/audience";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { recordDraftCounted } from "@/lib/agentRecord/record";
@@ -36,6 +37,7 @@ async function fillContentWithAgent3(
   campaign: Campaign,
   graph: JourneyGraph,
   brief: string,
+  audience: IdeaAudience | null,
   brandVoice: string | null,
   usage: AiUsage,
 ): Promise<JourneyGraph> {
@@ -54,6 +56,7 @@ async function fillContentWithAgent3(
         campaign,
         brief: stepBrief,
         variantCount: 1,
+        audience,
         brandVoice,
         usage,
       });
@@ -121,9 +124,9 @@ export const journeyCanvasKind: CanvasKind<"journey"> = {
     // route converges into (LLM output can dangle). The hand-built canvas wires
     // exits by hand and never reaches this path.
     const converged = appendConvergentExit(parsed.data);
-    // Tenant-global authored brand voice (resolved once; null ⇒ campaign tone enum only).
-    const brandVoice = await activeBrandVoiceText(ctx.tenantId);
-    const filled = await fillContentWithAgent3(campaign, converged, brief, brandVoice, aiUsage(ctx, "journeys"));
+    // Who the launch is for, and the tenant-global authored brand voice (each resolved once; null leaves it out).
+    const [audience, brandVoice] = await Promise.all([ideaAudience(ctx, campaign), activeBrandVoiceText(ctx.tenantId)]);
+    const filled = await fillContentWithAgent3(campaign, converged, brief, audience, brandVoice, aiUsage(ctx, "journeys"));
 
     // Defense-in-depth: convergence adds a node + edges and upsertJourneyDraft
     // does NOT re-validate, so re-check the SAME schema (incl. the node/edge

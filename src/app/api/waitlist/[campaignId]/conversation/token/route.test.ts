@@ -28,6 +28,7 @@ vi.mock("@/lib/content/create/activeBrandVoice", () => ({ activeBrandVoiceText: 
 
 import { POST } from "./route";
 import { LIVE_MODEL } from "@/lib/agents/liveConversation";
+import { brandMapDocId } from "@/lib/types/brandMap";
 
 let fake: FakeFirestore;
 
@@ -70,6 +71,27 @@ beforeEach(() => {
   brand.current = { id: "ten_A", orgPlan: "free", grantedFeatures: [] };
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe("who the voice chat is told the launch is for (Work task 87)", () => {
+  const told = async () => {
+    expect((await token()).status).toBe(200);
+    return String((create.mock.calls.at(-1)![0] as CreateAuthTokenParameters).config!.liveConnectConstraints!.config!.systemInstruction);
+  };
+  const strategy = { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 10000, targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER" };
+
+  it("is the people on the brand map until a person picks, and never the developers nobody chose", async () => {
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    seed();
+    fake.seed("campaigns", "beta", { ...fake.raw("campaigns", "beta")!, strategy });
+    expect(await told()).not.toMatch(/developer|DEVELOPERS|TECHNICAL|<audience>/);
+    fake.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", rev: 1, names: [{ id: "n_owners01", name: "Dog owners", kind: "audience" }] });
+    expect(await told()).toContain("<audience>\nDog owners\n</audience>");
+    fake.seed("campaigns", "beta", { ...fake.raw("campaigns", "beta")!, strategy: { ...strategy, chosen: ["audience", "tone"] } });
+    const picked = await told();
+    expect(picked).toContain("Target audience: developers and technical founders");
+    expect(picked).not.toContain("Dog owners");
+  });
+});
 
 describe("the sign-up voice chat per brand, with AI credits (decision 34)", () => {
   const plansOn = () => {

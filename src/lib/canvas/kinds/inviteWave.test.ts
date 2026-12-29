@@ -10,12 +10,13 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { ctx, seedConnection, seedLaunch, seedSignup } from "@/lib/invites/testing/fixtures";
 import { INVITE_LOCK_TEXT_FOR_VIZZY } from "@/lib/invites/lockText";
 import { learnedFor } from "@/lib/loops/read";
+import { brandMapDocId } from "@/lib/types/brandMap";
 import { authorInviteWaveDraft } from "./inviteWave";
 
 /** The canvas route's stamp with LOOPS_ENABLED off (learning loops step 5). */
 const LOOPS_OFF = { unstamped: "loops_off" } as const;
 
-const write = vi.fn(async () => ({ subject: "You're in", body: "Hi {{first_name}}, Fernlight is ready for you." }));
+const write = vi.fn(async (_args: object) => ({ subject: "You're in", body: "Hi {{first_name}}, Fernlight is ready for you." }));
 
 beforeEach(() => {
   __resetRateLimitState();
@@ -74,6 +75,17 @@ describe("invite_wave canvas kind", () => {
     expect(String(wave.body)).toContain("{{invite_link}}");
     expect(db.dump("invites")).toHaveLength(0);
     expect(db.dump("email_jobs")).toHaveLength(0);
+  });
+
+  it("tells the writer who the launch is for: the people on the brand map until a person picks", async () => {
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    const db = world();
+    db.seed("brand_maps", brandMapDocId("ten_A"), { tenantId: "ten_A", rev: 1, names: [{ id: "n_owners01", name: "Dog owners", kind: "audience" }] });
+    await author(db, { scope: { campaignId: "beta" } });
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ audience: { from: "brand_map", words: ["Dog owners"] } }));
+    seedLaunch(db, { strategy: { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 0, targetAudience: "GENERAL_CONSUMERS" } });
+    await author(db, { scope: { campaignId: "beta" } });
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ audience: { from: "idea", words: ["the general public"] } }));
   });
 
   it("falls back to the default invite copy, and edits an existing draft in place", async () => {

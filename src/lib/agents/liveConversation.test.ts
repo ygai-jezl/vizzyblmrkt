@@ -28,8 +28,11 @@ function campaign(overrides: Partial<Campaign> = {}): Campaign {
   } as Campaign;
 }
 
+/** Nobody has said who the launch is for, and no brand voice is written. */
+const NOTHING = { audience: null };
+
 describe("buildLiveSystemInstruction", () => {
-  it("weaves the per-launch context (name, tone, goal, probe topics) into the prompt", () => {
+  it("weaves the per-launch context (name, who it's for, tone, goal, probe topics) into the prompt, in words", () => {
     const prompt = buildLiveSystemInstruction(
       campaign({
         strategy: {
@@ -46,10 +49,12 @@ describe("buildLiveSystemInstruction", () => {
           leaderboardBonus: 5,
         },
       }),
+      { audience: { from: "idea", words: ["decision makers at large companies"] } },
     );
-    expect(prompt).toContain("Acme Beta");
-    expect(prompt).toContain("BOLD_CHALLENGER");
-    expect(prompt).toContain("ENTERPRISE_DECISION_MAKERS");
+    expect(prompt).toContain("Product / waitlist: Acme Beta");
+    expect(prompt).toContain("Campaign goal: find leads at large companies");
+    expect(prompt).toContain("Target audience: decision makers at large companies");
+    expect(prompt).toContain("Tone: bold, confident and witty");
     expect(prompt).toContain("Be punchy.");
     expect(prompt).toContain("Find out their biggest blocker");
     expect(prompt).toContain("- budget");
@@ -59,7 +64,7 @@ describe("buildLiveSystemInstruction", () => {
   });
 
   it("falls back to sensible defaults for a sparsely-configured launch", () => {
-    const prompt = buildLiveSystemInstruction(campaign());
+    const prompt = buildLiveSystemInstruction(campaign(), NOTHING);
     expect(prompt).toContain("Acme Beta");
     expect(prompt).toContain("Why they signed up"); // default probe topics
     expect(prompt).not.toMatch(/\[\[[\w.]+\]\]/);
@@ -68,6 +73,7 @@ describe("buildLiveSystemInstruction", () => {
   it("names the product by `productName` when set, not the headline", () => {
     const prompt = buildLiveSystemInstruction(
       campaign({ waitlistName: "Be the first to get access", productName: "Acme Pro" }),
+      NOTHING,
     );
     expect(prompt).toContain("Acme Pro");
     expect(prompt).not.toContain("Be the first to get access");
@@ -84,27 +90,24 @@ describe("buildLiveSystemInstruction", () => {
           defaultLocale: "fr",
         } as never,
       }),
+      NOTHING,
     );
     expect(prompt).toContain("RESPOND ONLY IN French");
     expect(prompt).not.toMatch(/\[\[[\w.]+\]\]/);
   });
 
   it("emits no language directive for an English (default) launch", () => {
-    const prompt = buildLiveSystemInstruction(campaign());
+    const prompt = buildLiveSystemInstruction(campaign(), NOTHING);
     expect(prompt).not.toMatch(/RESPOND ONLY IN/);
   });
 
   it("honours an explicit per-session locale override", () => {
-    const prompt = buildLiveSystemInstruction(campaign(), "ja");
+    const prompt = buildLiveSystemInstruction(campaign(), { ...NOTHING, locale: "ja" });
     expect(prompt).toContain("RESPOND ONLY IN Japanese");
   });
 
   it("embeds the tenant brand voice as an untrusted-fenced block when provided", () => {
-    const prompt = buildLiveSystemInstruction(
-      campaign(),
-      undefined,
-      "Summary: Confident and warm\nDo: Lead with the benefit",
-    );
+    const prompt = buildLiveSystemInstruction(campaign(), { ...NOTHING, brandVoice: "Summary: Confident and warm\nDo: Lead with the benefit" });
     expect(prompt).toContain("<brand_voice>");
     expect(prompt).toContain("Confident and warm");
     expect(prompt).toContain("Lead with the benefit");
@@ -112,8 +115,8 @@ describe("buildLiveSystemInstruction", () => {
     expect(prompt).not.toMatch(/\[\[[\w.]+\]\]/);
   });
 
-  it("renders the brand-voice slot empty (no leak) when no voice is set", () => {
-    const prompt = buildLiveSystemInstruction(campaign());
+  it("leaves the brand voice out (no leak) when none is set", () => {
+    const prompt = buildLiveSystemInstruction(campaign(), NOTHING);
     expect(prompt).not.toContain("<brand_voice>");
     expect(prompt).not.toMatch(/\[\[[\w.]+\]\]/);
   });
@@ -121,7 +124,7 @@ describe("buildLiveSystemInstruction", () => {
 
 describe("buildLiveConnectConfig", () => {
   it("locks audio in/out with transcription, and no session resumption", () => {
-    const config = buildLiveConnectConfig(campaign());
+    const config = buildLiveConnectConfig(campaign(), NOTHING);
     expect(config.responseModalities).toEqual(["AUDIO"]);
     expect(typeof config.systemInstruction).toBe("string");
     expect(config.inputAudioTranscription).toBeDefined();
@@ -139,7 +142,7 @@ describe("buildLiveConnectConfig", () => {
     // ephemeral-token mint, so transcription must be an empty `{}` marker regardless of
     // locale. The spoken language is steered by the system instruction instead.
     for (const loc of [undefined, "fr"]) {
-      const cfg = buildLiveConnectConfig(campaign(), loc);
+      const cfg = buildLiveConnectConfig(campaign(), { ...NOTHING, locale: loc });
       expect(cfg.inputAudioTranscription).toEqual({});
       expect(cfg.outputAudioTranscription).toEqual({});
     }
@@ -148,7 +151,7 @@ describe("buildLiveConnectConfig", () => {
   it("does NOT set speech_config.language_code on the native-audio default model", () => {
     // The default model is native-audio, which rejects language_code — steering
     // is via the system instruction only.
-    expect(buildLiveConnectConfig(campaign(), "fr").speechConfig).toBeUndefined();
+    expect(buildLiveConnectConfig(campaign(), { ...NOTHING, locale: "fr" }).speechConfig).toBeUndefined();
   });
 
   it("defaults the model to the stable gemini-3.8-live, not the preview", () => {

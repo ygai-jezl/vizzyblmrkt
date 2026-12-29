@@ -1,3 +1,6 @@
+import type { IdeaAudience } from "@/lib/ideas/audience";
+import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
+import { strategyPicks, type Strategy } from "@/lib/types/campaign";
 import type { BrandVoice } from "@/lib/types/tenant";
 
 /**
@@ -51,6 +54,56 @@ export function brandVoiceSection(brandVoice?: string | null): string {
 /** UserProfile section from a workspace audience persona (fenced as untrusted). */
 export function audienceSection(audience?: string | null): string {
   return fencedContext("Audience / reader persona", "audience", audience);
+}
+
+/** What a prompt is told about the idea it writes for. */
+export interface IdeaPrompt {
+  strategy?: Strategy | null;
+  /** From `ideaAudience` (lib/ideas/audience), the one place that knows. Null: nobody has said. */
+  audience: IdeaAudience | null;
+  /** The brand's voice as text (`resolveBrandVoiceText`). */
+  brandVoice?: string | null;
+}
+
+/** One line under another, leaving out any with nothing to say. The block brings its own line ending, so an empty one leaves no gap. */
+function promptLines(...parts: string[]): string {
+  const said = parts.filter(Boolean);
+  return said.length ? `${said.join("\n")}\n` : "";
+}
+
+/**
+ * Who the idea is for. A person's pick is said as it is. The brand's own words are fenced as
+ * untrusted, and named for what they are, because one idea may be for only some of its people.
+ */
+export function ideaAudienceSection(audience: IdeaAudience | null): string {
+  if (!audience) return "";
+  const words = audience.words.join("; ");
+  if (audience.from === "idea") return `Target audience: ${words}`;
+  if (audience.from === "brand_map") return fencedContext("Who the brand is for, in its own words (this may be for only some of them)", "audience", words);
+  return fencedContext("What the brand says it is, and who it's for (this may be for only some of them)", "audience", words);
+}
+
+/** The tone a person picked, in words; "" when nobody did, and the brand's voice speaks for itself. */
+function toneLine(strategy?: Strategy | null): string {
+  const tone = strategyPicks(strategy).brandTone;
+  return tone ? `Tone: ${TONE_WORDS[tone]}` : "";
+}
+
+/** Everything a writer is told about an idea: its goal, who it's for, its tone, the founder's notes and the brand's voice. */
+export function ideaSection({ strategy, audience, brandVoice }: IdeaPrompt): string {
+  const notes = strategy?.customToneInstructions?.trim();
+  return promptLines(
+    `Campaign goal: ${GOAL_WORDS[strategy?.campaignGoal ?? "PRE_LAUNCH_WAITLIST"]}`,
+    ideaAudienceSection(audience),
+    toneLine(strategy),
+    notes ? `Extra tone notes from the founder: ${notes}` : "",
+    brandVoiceSection(brandVoice),
+  );
+}
+
+/** What a picture for the idea needs: who it's for and how it should feel, without its goal or the notes about words. */
+export function ideaPictureSection({ strategy, audience, brandVoice }: IdeaPrompt): string {
+  return promptLines(ideaAudienceSection(audience), toneLine(strategy), brandVoiceSection(brandVoice));
 }
 
 /**

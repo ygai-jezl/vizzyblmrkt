@@ -229,12 +229,13 @@ export async function endLongOverdueWaitlistEnrolments(ctx: TenantContext, journ
 /**
  * Release a waitlist journey's parked people once it's live again and the launch
  * isn't archived: back into the queue, paced at one tick's worth at a time so a
- * big resume can't crowd out the tenant's other journeys. Idempotent.
+ * big resume can't crowd out the tenant's other journeys. Idempotent. `goOn` is
+ * asked before each; a no leaves the rest parked.
  */
 export async function releaseHeldWaitlistEnrolments(
   ctx: TenantContext,
   journey: Pick<LifecycleJourney, "id" | "status">,
-  opts: { now?: number; db?: FirestoreLike } = {},
+  opts: { now?: number; db?: FirestoreLike; goOn?: () => boolean } = {},
 ): Promise<WaitlistReleaseSummary> {
   const summary: WaitlistReleaseSummary = { released: 0, expired: 0 };
   if (journey.status !== "active") return summary;
@@ -254,6 +255,7 @@ export async function releaseHeldWaitlistEnrolments(
       if (held.length === 0) break;
       held.sort((x, y) => (x.heldAt ?? "").localeCompare(y.heldAt ?? ""));
       for (const e of held) {
+        if (opts.goOn && !opts.goOn()) return summary;
         const expired = e.heldAt ? now - Date.parse(e.heldAt) > WAITLIST_HOLD_MAX_AGE_DAYS * DAY_MS : false;
         const ok = await repo.waitlistEnrolments.claim(e.id, (cur) => {
           if (cur.heldReason !== reason || cur.status !== "active") return null;
@@ -285,6 +287,24 @@ export async function releaseHeldWaitlistEnrolments(
     }
   }
   return summary;
+}
+
+/**
+ * Let go of whoever is still parked in a waitlist journey that is on. Turning one on lets everyone go,
+ * but a run that was under way goes on parking people, and a press that fails half way leaves some of
+ * them. The worker asks this after its own run, so nobody waits for good in a journey that says it is on.
+ */
+export async function releaseLeftParked(ctx: TenantContext, journeys: readonly LifecycleJourney[], opts: { now?: number; db?: FirestoreLike; goOn?: () => boolean } = {}): Promise<void> {
+  for (const journey of journeys) {
+    if (journey.status !== "active" || journey.audience?.kind !== "waitlist") continue;
+    if (opts.goOn && !opts.goOn()) return;
+    if (!(await countHeldWaitlistEnrolments(ctx, journey.id, opts.db))) continue;
+    // An archived launch holds its people whatever its journey says.
+    const campaign = await forTenant(ctx, opts.db).campaigns.getById(journey.audience.campaignId);
+    if (!campaign || campaign.archivedAt) continue;
+    const left = await releaseHeldWaitlistEnrolments(ctx, journey, opts);
+    console.warn("[lifecycle] people were still parked in a waitlist journey that is on", { tenantId: ctx.tenantId, journeyId: journey.id, ...left });
+  }
 }
 
 /** How many people are waiting in a launch's paused waitlist journey (equality-only count). */

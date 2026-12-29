@@ -255,9 +255,10 @@ describe("the pages at a brand's own address", () => {
     db = w.db;
     seedBrand(db, "ten_main");
     auth.users = [{ uid: "u_nina", customClaims: { tenant_id: "ten_fernhill" } }];
+    // The first page made loads everything that draws one, which is slow on a busy machine.
     await w.live(FERN, "spring", "Spring");
     await w.live(LUMEN, "ride", "Rides");
-  });
+  }, 60_000);
 
   it("close with it, and are back when it starts again", async () => {
     await expect(stopFern()).resolves.toMatchObject({ ok: true, changed: true, pages: "done", signedOut: 1, left: 0 });

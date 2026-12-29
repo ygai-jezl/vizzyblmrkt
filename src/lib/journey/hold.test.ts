@@ -6,6 +6,7 @@ vi.mock("@/lib/email/delivery", async (importOriginal) => {
   return { ...actual, processEmailJobs: vi.fn(async () => ({ processed: 0, done: 0, failed: 0 })) };
 });
 
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Journey, JourneyGraph } from "@/lib/types/journey";
@@ -89,6 +90,19 @@ describe("releasing held steps (engine move D1)", () => {
     expect(db.raw("email_jobs", queued)).toMatchObject({ status: "pending", scheduledAt: daysAgo(2) });
     // Idempotent: nothing is left to release.
     expect(await releaseHeldJourneySteps(ctx, journeyOf(db), { now: NOW, db })).toEqual({ released: 0, expired: 0, stepRemoved: 0 });
+  });
+
+  it("never puts back a step somebody else let go of meanwhile, and that has gone out since", async () => {
+    const db = world("active");
+    const steps = [step(db, "s1"), step(db, "s2", { heldAt: daysAgo(91) }), step(db, "s3", { nodeId: "email_removed" })];
+    const sentAt = new Date(NOW).toISOString();
+    // They are read as held, and change before the first is written.
+    db.onBeforeCommit = async () => {
+      for (const id of steps) await forTenant(ctx, db).emailJobs.update(id, { status: "done", emailSentAt: sentAt, heldReason: null, heldAt: null });
+    };
+    expect(await releaseHeldJourneySteps(ctx, journeyOf(db), { now: NOW, db })).toEqual({ released: 0, expired: 0, stepRemoved: 0 });
+    for (const id of steps) expect(db.raw("email_jobs", id)).toMatchObject({ status: "done", emailSentAt: sentAt });
+    expect(steps.map((id) => db.raw("email_jobs", id)!.endedReason)).toEqual([undefined, undefined, undefined]);
   });
 
   it("paces a big resume at one worker tick's worth at a time, oldest first", async () => {

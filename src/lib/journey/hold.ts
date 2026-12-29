@@ -86,11 +86,14 @@ export function endLongOverdueSteps(ctx: TenantContext, journey: Pick<Journey, "
   }));
 }
 
-/** Release a journey's held steps. Idempotent: a second run finds nothing held. */
+/**
+ * Release a journey's held steps. Idempotent: a second run finds nothing held, and two at once never
+ * put back a step that has gone on since. `goOn` is asked before each; a no leaves the rest held.
+ */
 export async function releaseHeldJourneySteps(
   ctx: TenantContext,
   journey: Journey,
-  opts: { now?: number; db?: FirestoreLike } = {},
+  opts: { now?: number; db?: FirestoreLike; goOn?: () => boolean } = {},
 ): Promise<ReleaseSummary> {
   const now = opts.now ?? Date.now();
   const repo = forTenant(ctx, opts.db);
@@ -109,34 +112,45 @@ export async function releaseHeldJourneySteps(
   const stamp = new Date(now).toISOString();
   const summary: ReleaseSummary = { released: 0, expired: 0, stepRemoved: 0 };
   let dueSlot = 0;
+  const change = (id: string, patch: Partial<EmailJob>) => repo.emailJobs.claim(id, (cur) => (cur.status === "held" ? patch : null));
 
   for (const job of held) {
+    if (opts.goOn && !opts.goOn()) break;
     if (job.heldAt && now - Date.parse(job.heldAt) > HOLD_MAX_AGE_DAYS * DAY) {
-      await repo.emailJobs.update(job.id, { status: "done", endedReason: "hold_expired", processedAt: stamp });
-      summary.expired += 1;
+      if (await change(job.id, { status: "done", endedReason: "hold_expired", processedAt: stamp })) summary.expired += 1;
       continue;
     }
     if (!steps.has(String(job.payload.nodeId ?? ""))) {
-      await repo.emailJobs.update(job.id, { status: "done", endedReason: "step_removed", processedAt: stamp });
-      summary.stepRemoved += 1;
+      if (await change(job.id, { status: "done", endedReason: "step_removed", processedAt: stamp })) summary.stepRemoved += 1;
       continue;
     }
     // Already due (the usual case): spread across worker ticks, oldest first.
     // Not yet due: keeps its own time.
     const due = Date.parse(job.scheduledAt) <= now;
-    const scheduledAt = due
-      ? new Date(now + Math.floor(dueSlot++ / RELEASE_PER_TICK) * TICK_MS).toISOString()
-      : job.scheduledAt;
-    await repo.emailJobs.update(job.id, {
-      status: "pending",
-      scheduledAt,
-      heldReason: null,
-      heldAt: null,
-      claimedAt: null,
-    });
+    const scheduledAt = due ? new Date(now + Math.floor(dueSlot / RELEASE_PER_TICK) * TICK_MS).toISOString() : job.scheduledAt;
+    if (!(await change(job.id, { status: "pending", scheduledAt, heldReason: null, heldAt: null, claimedAt: null }))) continue;
+    if (due) dueSlot += 1;
     summary.released += 1;
   }
   return summary;
+}
+
+/**
+ * Let go of whoever is still held in a journey that is on. Turning one on lets everyone go, but a press
+ * that fails half way leaves some of them, and a worker can hold a step in the same moment. The worker
+ * asks this after its own run, so nobody waits for good in a journey that says it is on.
+ */
+export async function releaseLeftHeld(ctx: TenantContext, opts: { db?: FirestoreLike; goOn?: () => boolean } = {}): Promise<void> {
+  const repo = forTenant(ctx, opts.db);
+  for (const journey of await repo.journeys.find({ where: [["status", "==", "active"]] })) {
+    if (opts.goOn && !opts.goOn()) return;
+    if (!(await countHeldJourneySteps(ctx, journey.campaignId, opts.db))) continue;
+    // An archived launch holds its people whatever its journey says.
+    const campaign = await repo.campaigns.getById(journey.campaignId);
+    if (!campaign || campaign.archivedAt) continue;
+    const left = await releaseHeldJourneySteps(ctx, journey, opts);
+    console.warn("[journey] people were still held in a journey that is on", { tenantId: ctx.tenantId, journeyId: journey.id, ...left });
+  }
 }
 
 /**

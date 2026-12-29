@@ -64,6 +64,7 @@ import { markInviteFailed, processInviteJob } from "@/lib/invites/send";
 import { processRaiseUpdateJob } from "@/lib/raise/updates/send";
 import type { EndedReason, HeldReason } from "@/lib/types/emailJob";
 import { isHoldOnPauseEnabled } from "@/lib/journey/flags";
+import { releaseLeftHeld } from "@/lib/journey/hold";
 import { personIdForSignup } from "@/lib/ontology/personRef";
 import { processPersonRepointJob } from "@/lib/ontology/repoint";
 
@@ -318,6 +319,13 @@ export async function processEmailJobs(
       }
       failed += 1;
     }
+  }
+  // The scheduled run also lets go of anyone left waiting in a journey that is on.
+  const { deadlineAt } = opts;
+  if (deadlineAt !== undefined && !opts.only && Date.now() < deadlineAt) {
+    await releaseLeftHeld(ctx, { db, goOn: () => Date.now() < deadlineAt }).catch((err) => {
+      console.warn(`[delivery] tenant ${ctx.tenantId} letting go of held steps failed: ${err instanceof Error ? err.message : "error"}`);
+    });
   }
   // The shadow's counts go out whatever happens to the others' writes.
   try {

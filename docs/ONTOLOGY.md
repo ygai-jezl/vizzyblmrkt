@@ -622,7 +622,7 @@ A product connected to the brand: its keys, endpoints, catalog and what has arri
 - Stores:
   - `product_connections`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `connection_keys`, control plane Firestore, in `src/lib/tenant/connectionKeys.ts`. The lookup from key id to brand, no secret.
-  - `connection_diagnostics`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Event names, trait keys and recent rejections.
+  - `connection_diagnostics`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Event names, trait keys, recent rejections, how many of each month's accounts are deleted, and since when each step and event has been arriving.
 - Links: `product_user` through connectionId (many); `catalog` through the connection's catalog; `repo_map` through connectionId (many); `whats_new_draft` through connectionId, its What's new drafts (whatsNew holds the product's setting) (many); `idea` through campaigns.idea.productConnectionId, the ideas handed off to it (many)
 - Erase:
   - `deleteConnectionKey` in `src/lib/tenant/connectionKeys.ts`, on removing the record (when the connection's key is replaced or removed)

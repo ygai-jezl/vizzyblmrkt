@@ -45,7 +45,7 @@ import {
   type Step,
   type StepKey,
 } from "@/lib/types/nextAction";
-import { allowedActions, type ActionEnv } from "./actions";
+import { allowedActions, doneBeyondPress, type ActionEnv } from "./actions";
 import { OPEN_PAGE_STEP } from "./card";
 import { writeCard, type ComposeDeps } from "./compose";
 import { PROMPT_VERSION, doneSince, inputHash, quietKeys, type NextActionInputs } from "./inputs";
@@ -115,20 +115,22 @@ async function startNow(ctx: TenantContext, tenant: Tenant | null, launchId: str
   return { page: !page ? "none" : page.liveVersion ? "live" : "draft", vizzyWrites, website: !!tenant?.rootDomain?.trim() };
 }
 
+type Counts = Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">;
+
 /**
- * The card's steps as the inputs count them: a goal the brand reached counts as decided, so a card
- * whose other steps are all decided is written again once the count gets there.
+ * The card's steps as the inputs count them: one the brand got to counts as decided, so a card whose
+ * other steps are all decided is written again once it does.
  */
-export function stepsAsDecided(record: NextActionRecord | null, signals: Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">): CardStepRecord[] {
+export function stepsAsDecided(record: NextActionRecord | null, signals: Counts, env: ActionEnv): CardStepRecord[] {
   if (!record) return [];
-  const reached = reachedGoals(record, signals);
+  const reached = reachedSteps(record, signals, env);
   return record.steps.map((s) => (reached.has(s.key) ? { ...s, state: "done" as const } : s));
 }
 
-/** The open goal steps on the card whose count got to its target. */
-export function reachedGoals(record: NextActionRecord | null, signals: Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">): Set<StepKey> {
+/** The open steps the brand got to without a press: a goal whose count is at its target, and a page they have published. */
+export function reachedSteps(record: NextActionRecord | null, signals: Counts, env: ActionEnv): Set<StepKey> {
   const open = new Set((record?.steps ?? []).filter((s) => s.state === "open").map((s) => s.key));
-  return new Set((record?.card?.steps ?? []).filter((s) => open.has(s.key) && s.progress && goalReached(s.progress, signals)).map((s) => s.key));
+  return new Set((record?.card?.steps ?? []).filter((s) => open.has(s.key) && (s.progress ? goalReached(s.progress, signals) : doneBeyondPress(s.action, env))).map((s) => s.key));
 }
 
 export interface NextActionState {
@@ -169,7 +171,7 @@ export async function loadNextActionState(
     allowed,
     // With more ideas than one, whether the newest one's page comes first is Vizzy's to say.
     ...(env.start?.page === "draft" && signals.activeLaunches === 1 ? { pageWaits: true } : {}),
-    current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, signals) } : null,
+    current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, signals, env) } : null,
     model: TEXT_MODEL,
   };
   return { tenant, signals, env, allowed, inputs, hash: inputHash(inputs), record };
@@ -291,8 +293,8 @@ export async function composeNextAction(ctx: TenantContext, opts: { reason: "sta
       return { composed: false, record, state };
     }
     const outcomes = record?.outcomes ?? [];
-    const reached = reachedGoals(record, state.signals);
-    const inputs: NextActionInputs = { ...state.inputs, outcomes, current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, state.signals) } : null };
+    const reached = reachedSteps(record, state.signals, state.env);
+    const inputs: NextActionInputs = { ...state.inputs, outcomes, current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, state.signals, state.env) } : null };
     const replaced = another && record?.card ? record.card.steps : [];
     asked = true;
     const result = await writeCard(

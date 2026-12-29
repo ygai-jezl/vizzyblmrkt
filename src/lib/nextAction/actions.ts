@@ -41,6 +41,11 @@ interface PageAction {
   label: string;
   /** The admin page, or null when this brand can't use it now. */
   path: (env: ActionEnv) => string | null;
+  /**
+   * For a step that opening its page doesn't do: whether the brand has done it. The step stays open
+   * until then. Every other step is done once its button is pressed.
+   */
+  done?: (env: ActionEnv) => boolean;
 }
 
 interface AskAction {
@@ -68,6 +73,7 @@ export const PAGE_ACTIONS: Record<PageActionId, PageAction> = {
     what: "open the newest idea's page, which is written but not published yet, to check its words and publish it",
     label: "Open your page",
     path: (env) => (env.start?.page === "draft" ? launchPage("page")(env) : null),
+    done: (env) => env.start?.page === "live",
   },
   "page.welcome_email": { what: "turn on the welcome email of the newest launch", label: "Open the welcome email", path: launchPage("journey") },
   "page.share_waitlist": { what: "get the newest launch's waitlist page and sign-up form to share", label: "Share it", path: launchPage("widget") },
@@ -163,6 +169,11 @@ export function resolveAction(id: unknown, env: ActionEnv): ResolvedAction | nul
 /** The ids this brand and person may use now, in the list's order. None for anyone but an admin. */
 export function allowedActions(env: ActionEnv): ActionId[] {
   return [...PAGE_ACTION_IDS, ...ASK_ACTION_IDS].filter((id) => resolveAction(id, env) !== null);
+}
+
+/** Whether the brand has done a step that its button only opens the page of, or null where pressing the button does it. */
+export function doneBeyondPress(id: ActionId | null, env: ActionEnv): boolean | null {
+  return id && isPageAction(id) ? (PAGE_ACTIONS[id].done?.(env) ?? null) : null;
 }
 
 /** What an id does, and its default button, for the model's list and the screens. */

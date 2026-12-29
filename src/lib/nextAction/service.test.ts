@@ -518,7 +518,9 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
     // The model had it second.
     expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.open_page", "page.welcome_email", "page.share_waitlist"]);
     const home = await homeNextAction(A, { tenant: r.state.tenant, signals: r.state.signals }, deps());
-    expect(home.view!.steps[0]!.button).toEqual({ label: "Open your page", href: "/admin/launches/suppers/page", prompt: null });
+    // Opening the page isn't publishing it, so pressing the button isn't doing the step.
+    expect(home.view!.steps[0]!.button).toEqual({ label: "Open your page", href: "/admin/launches/suppers/page", prompt: null, opensOnly: true });
+    expect(home.view!.steps[1]!.button).toEqual({ label: "Open the welcome email", href: "/admin/launches/suppers/journey", prompt: null });
   });
 
   it("opens their page first even where the model leaves it out, unless they dismissed it", async () => {
@@ -554,6 +556,11 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
     page(1);
     const state = { tenant: first.r.state.tenant, signals: first.r.state.signals };
     expect(await homeNextAction(A, state, deps())).toEqual({ view: null, stale: true });
+    // The card after it counts the page as done, and may say so. The steps they left are only set aside.
+    const next = (await composeNextAction(A, { reason: "state" }, deps({ steps: [CARD.steps[2]], note: "Your page is live." }))).record!;
+    expect(next.card!.note).toMatchObject({ text: "Your page is live." });
+    expect(next.outcomes.map((o) => [o.title, o.state])).toEqual([["Publish your page", "done"], ["Turn on the welcome email", "ignored"], ["Share it with ten neighbours", "ignored"]]);
+    expect(await getAgentAction(A, first.r.record!.steps[0]!.agentActionId, { db })).toMatchObject({ state: "acted" });
   });
 
   it("offers exactly what it did before while the switch is off", async () => {

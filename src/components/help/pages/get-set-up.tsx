@@ -172,8 +172,8 @@ export default function GetSetUpHelp({
               {ideaStart ? (
                 <P>
                   While you have one {ideaWords ? "idea" : "launch"} and its page waits to be published, the first step opens that
-                  page. Vizzy offers to write a page only where your plan includes it, and suggests nothing that needs a website
-                  while you have none.
+                  page. Opening it isn&apos;t publishing it, so the step stays on the card until you do. Vizzy offers to write a
+                  page only where your plan includes it, and suggests nothing that needs a website while you have none.
                 </P>
               ) : null}
               <P>

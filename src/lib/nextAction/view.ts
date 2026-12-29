@@ -1,6 +1,6 @@
 import type { GrowthSignals } from "@/lib/nav/growth";
 import type { GoalMetric, NextActionRecord, Progress, StepKey, StepState } from "@/lib/types/nextAction";
-import { allowedActions, resolveAction, type ActionEnv } from "./actions";
+import { allowedActions, doneBeyondPress, resolveAction, type ActionEnv } from "./actions";
 import { arrangeCard } from "./arrange";
 import { recheckCard } from "./card";
 
@@ -20,7 +20,8 @@ export interface CardStepView {
   state: Extract<StepState, "open" | "done" | "answered">;
   /** Done or answered today (UTC), for the note's "Done today". */
   today: boolean;
-  button: { label: string; href: string | null; prompt: string | null } | null;
+  /** `opensOnly`: pressing it isn't doing the step, which stays open until the brand has (a page they publish). */
+  button: { label: string; href: string | null; prompt: string | null; opensOnly?: true } | null;
   question: { label: string; options: string[]; picked: string | null; keeps: boolean } | null;
   goal: { now: number | null; target: number } | null;
 }
@@ -83,7 +84,12 @@ export function cardView(
       today: !!own && own.at.slice(0, 10) === today,
       button:
         s.button && resolved
-          ? { label: s.button, href: resolved.kind === "page" ? resolved.href : null, prompt: resolved.kind === "ask" ? resolved.prompt : null }
+          ? {
+              label: s.button,
+              href: resolved.kind === "page" ? resolved.href : null,
+              prompt: resolved.kind === "ask" ? resolved.prompt : null,
+              ...(doneBeyondPress(s.action, env) !== null ? { opensOnly: true as const } : {}),
+            }
           : null,
       question: s.choices ? { label: s.choices.question, options: s.choices.options.map((o) => o.label), picked, keeps: s.choices.fact !== null } : null,
       goal: s.progress ? { now: countOf(s.progress.metric, signals), target: s.progress.target } : null,

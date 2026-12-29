@@ -57,7 +57,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         </li>
         <li>
           Choose <strong>{W.signups}</strong>, <strong>{W.payments}</strong> or <strong>{W.app}</strong>. For your app, say which action
-          counts, such as a booking or a first order.
+          counts, such as a booking or a first order. With more than one account at a payments tool, say which: one you made only to try
+          it, such as a Stripe sandbox, is in the list by its own name.
         </li>
         <li>Look at what it came to last week, beside it. If you see a number there, YouGrow can count it.</li>
         {linkTags ? (

@@ -20,7 +20,11 @@ const action = (event: string, name: string, connectionId = "pcn_club", source =
 const BOOKED = action("workshop.booked", "Workshop bookings");
 const JOINED = action("member.joined", "member.joined");
 const NONE: ResultOptions = { signups: SIGNUPS, payments: { state: "not_connected", could: [{ tool: "Stripe", href: "/connect/stripe" }] }, app: { state: "no_product", href: "/admin/products" } };
-const ALL: ResultOptions = { signups: SIGNUPS, payments: { state: "ready", option: PAYMENTS }, app: { state: "ready", options: [BOOKED, JOINED] } };
+const ALL: ResultOptions = { signups: SIGNUPS, payments: { state: "ready", tool: "Stripe", options: [PAYMENTS] }, app: { state: "ready", options: [BOOKED, JOINED] } };
+const SANDBOX: ResultOption = { ...PAYMENTS, number: { kind: "payments", connectionId: "dcn_sandbox" }, source: "Stripe for Kiln sandbox" };
+const REAL: ResultOption = { ...PAYMENTS, source: "Stripe for Harbour Kiln Pottery" };
+/** The same tool connected twice. */
+const TWO: ResultOptions = { signups: SIGNUPS, payments: { state: "ready", tool: "Stripe", options: [SANDBOX, REAL] }, app: null };
 
 let root: Root;
 let host: HTMLDivElement;
@@ -168,6 +172,24 @@ describe("picking one", () => {
     expect(use()!.disabled).toBe(false);
   });
 
+  it("a tool with two accounts asks whose, and never takes the first", async () => {
+    said["payments|dcn_stripe"] = () => Response.json({ said: "£700 last week" });
+    await mount(TWO);
+    expect(row("Payments taken").words[1]).toBe("From Stripe");
+    expect([...host.querySelectorAll("option")].map((o) => o.textContent)).toEqual([W.accountChoose, "Stripe for Kiln sandbox", "Stripe for Harbour Kiln Pottery"]);
+    await choose("Payments taken");
+    expect([use()!.disabled, asked]).toEqual([true, []]);
+    await chooseAction("payments|dcn_stripe");
+    expect(row("Payments taken").beside.textContent).toContain("£700 last week");
+    await press();
+    expect(sent).toEqual([["/api/admin/insights/result", { number: "payments|dcn_stripe" }]]);
+  });
+
+  it("one account that can be read, of several, says whose it is", async () => {
+    await mount({ ...TWO, payments: { state: "ready", tool: "Stripe", options: [SANDBOX] } });
+    expect([row("Payments taken").words[1], host.querySelector("select")]).toEqual(["From Stripe for Kiln sandbox", null]);
+  });
+
   it("choosing an action picks its row, and two products' actions stay apart", async () => {
     said["event|pcn_shop|workshop.booked"] = () => Response.json({ said: null });
     await mount({ ...ALL, app: { state: "ready", options: [BOOKED, action("workshop.booked", "Workshop bookings", "pcn_shop", "Kiln Shop")] } });
@@ -215,6 +237,12 @@ describe("changing it", () => {
     if (option.number.kind === "event") expect(host.querySelector("select")!.value).toBe(picked);
     expect(links()).toContainEqual([W.keep, "/admin/analytics"]);
     expect(use()!.disabled).toBe(false);
+  });
+
+  it("starts at the account they have, of several", async () => {
+    said["payments|dcn_stripe"] = () => Response.json({ said: "£700 last week" });
+    await mount(TWO, { picked: "payments|dcn_stripe" });
+    expect([row("Payments taken").radio.checked, host.querySelector("select")!.value]).toEqual([true, "payments|dcn_stripe"]);
   });
 
   it("starts at none when the one they have can't be picked any more", async () => {

@@ -15,6 +15,9 @@ export const RESULT_WORDS = {
   oneAction: (name: string, product: string) => `${name}, from ${product}`,
   countedByUs: "Counted by YouGrow",
   from: (source: string) => `From ${source}`,
+  /** One of several accounts with a tool, as Settings, Connections names it. */
+  toolFor: (tool: string, account: string) => `${tool} for ${account}`,
+  accountChoose: "Choose an account",
   connect: "Connect",
   connectTool: (tool: string) => `Connect ${tool}`,
   notShared: (tool: string) => `${tool} isn't shared with your team and Vizzy yet`,

@@ -1,13 +1,15 @@
 import { canSendEvent } from "@/lib/connect/v2/contract";
-import { liveCoverage } from "@/lib/connectors/outcomes";
+import { coverageOf, MAX_CONNECTIONS } from "@/lib/connectors/outcomes";
 import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import type { ConnectorManifest } from "@/lib/connectors/manifest";
+import { listConnectors } from "@/lib/connectors/registry";
 import { liveProductConnections } from "@/lib/insights/overview";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
-import type { CoverageTable, OutcomeSource } from "@/lib/metrics/outcomes";
+import { coverageFor, type CoverageTable, type OutcomeSource } from "@/lib/metrics/outcomes";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { numberKey, type ResultNumber } from "@/lib/types/brandResult";
+import type { DataConnection } from "@/lib/types/dataConnection";
 import { OUR_NAME, RESULT_WORDS as W } from "./words";
 
 /**
@@ -21,12 +23,13 @@ export interface ResultOption {
   number: ResultNumber;
   /** What screens call it: "Payments taken", or an app event's own label. */
   name: string;
-  /** Where it comes from: YouGrow, a tool's name or a product's. */
+  /** Where it comes from: YouGrow, a product's name, or a tool's, with whose account it is when the brand has several there. */
   source: string;
 }
 
 export type PaymentsChoice =
-  | { state: "ready"; option: ResultOption }
+  /** One for each account that can be read. They are never added together: one may be a copy somebody tried first. */
+  | { state: "ready"; tool: string; options: ResultOption[] }
   /** A tool gives them, but the team and Vizzy can't both read it, or it turned YouGrow down. */
   | { state: "not_shared" | "failed"; tool: string; href: string }
   | { state: "not_connected"; could: Array<{ tool: string; href: string }> }
@@ -57,11 +60,32 @@ export interface OptionDeps {
 export const PAYMENTS_SOURCE: OutcomeSource = { use: "signals.revenue", measures: ["monthlyRevenue"], by: "day", siteOnly: false };
 const PAYMENTS: CoverageTable<"payments"> = { payments: { sources: [PAYMENTS_SOURCE] } };
 
+/**
+ * A tool's name, and whose account it is too when the brand has connected more than one there. One that
+ * isn't shared counts for that: the only one offered may be the wrong one.
+ */
+function accountWith(tool: string, id: string, connections: readonly DataConnection[]): string {
+  const own = connections.find((c) => c.id === id)!;
+  const others = connections.filter((c) => c.id !== id && c.connectorId === own.connectorId);
+  if (!others.length) return tool;
+  const nameOf = (c: DataConnection) => (c.label && c.label !== tool ? c.label : c.account);
+  const name = nameOf(own);
+  return W.toolFor(tool, name !== own.account && others.some((c) => nameOf(c) === name) ? `${name} (${own.account})` : name);
+}
+
 async function paymentsChoice(ctx: TenantContext, deps: OptionDeps): Promise<PaymentsChoice | null> {
   if (!isConnectorsEnabled()) return null;
-  const [c] = await liveCoverage(ctx, deps, PAYMENTS);
+  const connections = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
+  const [c] = coverageFor(PAYMENTS, connections.map((x) => coverageOf(x)), (deps.catalog ?? listConnectors)());
   if (!c) return null;
-  if (c.state === "measured") return { state: "ready", option: { number: { kind: "payments", connectionId: c.connectionId }, name: W.payments, source: c.connector } };
+  if (c.state === "measured") {
+    const readable = [c, ...c.alsoConnected];
+    return {
+      state: "ready",
+      tool: [...new Set(readable.map((x) => x.connector))].join(" or "),
+      options: readable.map((x) => ({ number: { kind: "payments", connectionId: x.connectionId }, name: W.payments, source: accountWith(x.connector, x.connectionId, connections) })),
+    };
+  }
   if (c.state !== "not_connected") return { state: c.state, tool: c.connector, href: c.href };
   return c.could.length ? { state: "not_connected", could: c.could.map((x) => ({ tool: x.name, href: x.href })) } : null;
 }
@@ -95,7 +119,7 @@ function unread(what: string, err: unknown): { state: "unread" } {
 
 /** Every number this brand can pick now, in the order they are shown. */
 export function pickable(o: ResultOptions): ResultOption[] {
-  return [o.signups, ...(o.payments?.state === "ready" ? [o.payments.option] : []), ...(o.app?.state === "ready" ? o.app.options : [])];
+  return [o.signups, ...(o.payments?.state === "ready" ? o.payments.options : []), ...(o.app?.state === "ready" ? o.app.options : [])];
 }
 
 /** The option a number's key (numberKey) names, or null when this brand can't pick it now. */

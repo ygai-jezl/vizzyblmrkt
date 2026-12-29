@@ -68,6 +68,24 @@ function AppToCome({ choice }: { choice: Exclude<AppChoice, { state: "ready" }> 
   );
 }
 
+/** Which of several it is, beside the row's name. Choosing one picks the row too. */
+function Choose({ label, value, onChoose, children }: { label: string; value: string; onChoose?: (key: string) => void; children: ReactNode }) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      disabled={!onChoose}
+      onChange={(e) => onChoose?.(e.target.value)}
+      className="max-w-full rounded-md border border-neutral-300 bg-white px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-950"
+    >
+      <option value="" disabled>
+        {label}
+      </option>
+      {children}
+    </select>
+  );
+}
+
 /** An app's actions by product, so two products' actions of one name stay apart. */
 function byProduct(options: readonly ResultOption[]): Array<{ id: string; product: string; options: ResultOption[] }> {
   const groups = new Map<string, { id: string; product: string; options: ResultOption[] }>();
@@ -89,17 +107,20 @@ function byProduct(options: readonly ResultOption[]): Array<{ id: string; produc
 export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children }: { options: ResultOptions; /** The key of the number they have. */ picked: string | null; signupsLastWeek: string | null; isAdmin: boolean; children?: ReactNode }) {
   const router = useRouter();
   const { signups, payments, app } = options;
-  const paid = payments?.state === "ready" ? payments.option : null;
+  const accounts = payments?.state === "ready" ? payments.options : [];
   const actions = app?.state === "ready" ? app.options : [];
   const signupsKey = numberKey(signups.number);
-  const theirs = [signups, ...(paid ? [paid] : []), ...actions].find((o) => numberKey(o.number) === picked)?.number.kind ?? null;
+  const theirs = [signups, ...accounts, ...actions].find((o) => numberKey(o.number) === picked)?.number.kind ?? null;
   const [row, setRow] = useState<Kind | null>(theirs);
-  const [action, setAction] = useState(theirs === "event" ? picked! : actions.length === 1 ? numberKey(actions[0]!.number) : "");
+  /** The one of a row's several: the one they have, or the only one there is. */
+  const first = (kind: Kind, list: readonly ResultOption[]) => (theirs === kind ? picked! : list.length === 1 ? numberKey(list[0]!.number) : "");
+  const [account, setAccount] = useState(first("payments", accounts));
+  const [action, setAction] = useState(first("event", actions));
   const [said, setSaid] = useState<Record<string, string | null>>({ [signupsKey]: signupsLastWeek });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const key = (row === "event" ? action : row === "payments" ? paid && numberKey(paid.number) : row && signupsKey) || null;
+  const key = (row === "event" ? action : row === "payments" ? account : row && signupsKey) || null;
 
   useEffect(() => {
     if (!isAdmin || !key || key in said) return;
@@ -133,6 +154,13 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
   }
 
   const pick = (kind: Kind) => (isAdmin ? () => setRow(kind) : undefined);
+  const choose = (kind: Kind, set: (key: string) => void) =>
+    isAdmin
+      ? (chosen: string) => {
+          set(chosen);
+          setRow(kind);
+        }
+      : undefined;
   /** What a number came to last week, or that it is on its way. */
   const lastWeek = (k: string | null) => {
     const words = !k ? null : k in said ? said[k] : isAdmin ? W.countingLast : null;
@@ -152,7 +180,16 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
           {lastWeek(signupsKey)}
         </Row>
         {payments?.state === "ready" ? (
-          <Row name={payments.option.name} hint={W.from(payments.option.source)} checked={row === "payments"} onPick={pick("payments")}>
+          <Row name={W.payments} hint={W.from(accounts.length === 1 ? accounts[0]!.source : payments.tool)} checked={row === "payments"} onPick={pick("payments")}>
+            {accounts.length > 1 ? (
+              <Choose label={W.accountChoose} value={account} onChoose={choose("payments", setAccount)}>
+                {accounts.map((o) => (
+                  <option key={numberKey(o.number)} value={numberKey(o.number)}>
+                    {o.source}
+                  </option>
+                ))}
+              </Choose>
+            ) : null}
             {row === "payments" ? lastWeek(key) : null}
           </Row>
         ) : payments ? (
@@ -166,19 +203,7 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
             onPick={pick("event")}
           >
             {actions.length > 1 ? (
-              <select
-                aria-label={W.appChoose}
-                value={action}
-                disabled={!isAdmin}
-                onChange={(e) => {
-                  setAction(e.target.value);
-                  setRow("event");
-                }}
-                className="max-w-full rounded-md border border-neutral-300 bg-white px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-950"
-              >
-                <option value="" disabled>
-                  {W.appChoose}
-                </option>
+              <Choose label={W.appChoose} value={action} onChoose={choose("event", setAction)}>
                 {byProduct(actions).map((g, _i, all) => {
                   const rows = g.options.map((o) => (
                     <option key={numberKey(o.number)} value={numberKey(o.number)}>
@@ -193,7 +218,7 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
                     </optgroup>
                   );
                 })}
-              </select>
+              </Choose>
             ) : null}
             {row === "event" ? lastWeek(key) : null}
           </Row>

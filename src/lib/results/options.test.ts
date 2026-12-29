@@ -59,8 +59,41 @@ describe("what a brand can pick", () => {
     await seedStripe(KILN, db);
     const o = await resultOptions(KILN, deps());
     const option = { number: { kind: "payments", connectionId: STRIPE_CONNECTION }, name: "Payments taken", source: "Stripe" };
-    expect(o.payments).toEqual({ state: "ready", option });
+    expect(o.payments).toEqual({ state: "ready", tool: "Stripe", options: [option] });
     expect(pickable(o)).toEqual([o.signups, option]);
+  });
+
+  const SANDBOX = "dcn_sandboxaaaaaaaaaaaaa";
+  /** Two Stripe accounts: the brand's own, and the one an admin connected first to see how it works. */
+  const sandbox = async (over: Record<string, unknown> = {}) => {
+    await seedStripe(KILN, db);
+    await seedStripe(KILN, db, SANDBOX);
+    const own = (id: string, more: Record<string, unknown>) => db.seed("data_connections", id, { ...db.raw("data_connections", id)!, ...more });
+    own(STRIPE_CONNECTION, { label: "Harbour Kiln Pottery", account: "acct_real" });
+    own(SANDBOX, { label: "Harbour Kiln Pottery sandbox", account: "acct_sandbox", createdAt: "2026-10-01T10:00:00.000Z", ...over });
+    return (await resultOptions(KILN, deps())).payments;
+  };
+
+  it("offers each account of a tool by whose it is, and never adds two together", async () => {
+    expect(await sandbox()).toEqual({
+      state: "ready",
+      tool: "Stripe",
+      options: [
+        { number: { kind: "payments", connectionId: SANDBOX }, name: "Payments taken", source: "Stripe for Harbour Kiln Pottery sandbox" },
+        { number: { kind: "payments", connectionId: STRIPE_CONNECTION }, name: "Payments taken", source: "Stripe for Harbour Kiln Pottery" },
+      ],
+    });
+  });
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ["by its id too when two have one name", { label: "Harbour Kiln Pottery" }, ["Stripe for Harbour Kiln Pottery (acct_sandbox)", "Stripe for Harbour Kiln Pottery (acct_real)"]],
+    ["by its id when it has no name", { label: "Stripe" }, ["Stripe for acct_sandbox", "Stripe for Harbour Kiln Pottery"]],
+    // Only one can be read, and it may not be the one they mean.
+    ["also when the other isn't shared", { grants: [] }, ["Stripe for Harbour Kiln Pottery"]],
+    ["by the tool alone once the other is gone", { status: "disconnected" }, ["Stripe"]],
+  ])("names an account %s", async (_how, over, sources) => {
+    const payments = await sandbox(over);
+    expect(payments?.state === "ready" && payments.options.map((o) => o.source)).toEqual(sources);
   });
 
   it("asks to share a tool the team and Vizzy can't both read, and to check one that turned YouGrow down", async () => {

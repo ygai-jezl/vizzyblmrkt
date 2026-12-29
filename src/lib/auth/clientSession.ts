@@ -188,7 +188,7 @@ export interface NewBrand {
  * Make the brand a newcomer named with a sign-up link, then sign them in to it. "ok" once they are.
  * Anything else can be pressed again: a brand that was made already is the one they get.
  */
-export async function startBrand(user: User, signupLink: string, brand: NewBrand, late?: AbortSignal): Promise<MintResult | "invalid_website" | "rate_limited" | "not_made"> {
+export async function startBrand(user: User, signupLink: string, brand: NewBrand, late?: AbortSignal): Promise<MintResult | "invalid_website" | "shared_website" | "rate_limited" | "not_made"> {
   const res = await fetch("/api/start/brand", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -199,7 +199,8 @@ export async function startBrand(user: User, signupLink: string, brand: NewBrand
   const body = (await res.json().catch(() => ({}))) as { error?: unknown; brand?: unknown };
   switch (body.error) {
     case "invalid_website":
-      return "invalid_website";
+    case "shared_website":
+      return body.error;
     case "rate_limited":
       return "rate_limited";
     case "brand_not_made":

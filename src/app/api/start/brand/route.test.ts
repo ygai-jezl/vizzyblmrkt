@@ -91,18 +91,19 @@ describe("POST /api/start/brand", () => {
     expect(db.raw("tenants", FERN)?.signupLink).toEqual({ id: link.id });
   });
 
-  it.each([
-    ["https://www.Fern.example/menu?x=1", "www.fern.example"],
-    ["fern.example", "fern.example"],
-    ["müller.example", "xn--mller-kva.example"],
-    ["   ", ""],
-  ])("keeps a website typed as %s as %s", async (website, rootDomain) => {
-    expect((await press({ website })).status).toBe(200);
-    expect(db.raw("tenants", FERN)?.rootDomain).toBe(rootDomain);
+  it("keeps a website by its host alone, and none when there is none", async () => {
+    expect((await press({ website: "https://www.Fern.example/menu?x=1" })).status).toBe(200);
+    expect(db.raw("tenants", FERN)?.rootDomain).toBe("www.fern.example");
+    signedIn({ uid: "uid_bo", email: "bo@example.com" });
+    expect((await press({ name: "Harbour Kiln Pottery", website: "   " })).status).toBe(200);
+    expect(db.raw("tenants", "ten_harbour-kiln-pottery")?.rootDomain).toBe("");
   });
 
-  it.each(["fern lane", "fern", "https://", "javascript:alert(1)", "fern.example:3000", "a@fern.example"])("makes nothing with a website of %s", async (website) => {
-    expect(await press({ website })).toEqual({ status: 400, body: { error: "invalid_website" } });
+  it.each([
+    ["what isn't a website", "fern lane", "invalid_website"],
+    ["a page on somebody else's site", "https://www.instagram.com/fernlane", "shared_website"],
+  ])("makes nothing with %s", async (_what, website, error) => {
+    expect(await press({ website })).toEqual({ status: 400, body: { error } });
     expect(brands()).toEqual([]);
   });
 

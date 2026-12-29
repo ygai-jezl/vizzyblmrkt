@@ -26,6 +26,7 @@ export const START_WORDS = {
 
   nameMissing: "Enter your brand's name.",
   websiteWrong: "Enter a website like example.com, or leave it empty.",
+  websiteShared: "That page is on somebody else's site, such as Instagram or Etsy. If you have no website of your own yet, leave Website empty.",
   notMade: "We couldn't make your brand just now. Try again in a minute.",
   linkUnreadable: "We couldn't check your link just now. Try again in a minute.",
   /** No answer yet about the brand they named. Pressing again never makes a second one. */

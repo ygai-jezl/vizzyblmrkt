@@ -193,6 +193,8 @@ function NameBrand({ token, email, legal, regions, onLeave }: { token: string; e
         return window.location.assign(afterSignInPath(""));
       case "invalid_website":
         return fail(START_WORDS.websiteWrong);
+      case "shared_website":
+        return fail(START_WORDS.websiteShared);
       case "rate_limited":
         return fail(AUTH_MESSAGES.tooManyTriesWait);
       case "not_made":

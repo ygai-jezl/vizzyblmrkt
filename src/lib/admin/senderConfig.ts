@@ -34,7 +34,7 @@ export function normalizeDomain(input: string): string {
   return input.trim().toLowerCase().replace(/\.$/, "");
 }
 
-/** A plausible registrable hostname (e.g. mail.acme.com). No scheme, no path. */
+/** A plausible registrable hostname (e.g. mail.acme.com). No scheme, no path. An ending in other letters (.рф) is written as DNS has it (.xn--p1ai). */
 export function isValidDomain(domain: string): boolean {
-  return /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(domain);
+  return /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{0,58}[a-z0-9])$/.test(domain);
 }

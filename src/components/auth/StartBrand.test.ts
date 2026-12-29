@@ -385,6 +385,7 @@ describe("Name your brand", () => {
 
   it.each<[string, () => Response, string]>([
     ["a website it can't use", () => answer(400, { error: "invalid_website" }), START_WORDS.websiteWrong],
+    ["a page on somebody else's site", () => answer(400, { error: "shared_website" }), START_WORDS.websiteShared],
     ["too many tries", () => answer(429, { error: "rate_limited" }), AUTH_MESSAGES.tooManyTriesWait],
     ["a brand that couldn't be saved", () => answer(503, { error: "brand_not_made" }), START_WORDS.notMade],
     ["a link it couldn't check", () => answer(503, { error: "link_unreadable" }), START_WORDS.linkUnreadable],

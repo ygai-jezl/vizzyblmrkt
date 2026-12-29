@@ -76,6 +76,10 @@ export default function TroubleshootingHelp({
         <li>
           <strong>Invites</strong>: start a new wave. It can pick the people who missed theirs.
         </li>
+        <li>
+          <strong>Offboarding emails</strong> that were due can&apos;t be sent again. Write to those people yourself. Nor can a
+          comment that was waiting for a post to do well, once the post&apos;s three days are over.
+        </li>
       </UL>
       <Messages
         rows={[

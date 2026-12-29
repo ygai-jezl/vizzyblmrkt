@@ -1,3 +1,4 @@
+import { AUTO_PLUG_WINDOW_MS } from "@/lib/distribute/autoPlug";
 import { LEASE_MS as POST_LEASE_MS, reflectNodeDistribution } from "@/lib/distribute/scheduler";
 import { LEASE_MS as EMAIL_LEASE_MS } from "@/lib/email/delivery";
 import { neverSentWhileStopped } from "@/lib/invites/waves";
@@ -16,9 +17,11 @@ import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "./notSent";
  * late (Work task 81). Jobs don't run while a brand is stopped, so its queues hold everything that
  * came due meanwhile, and the first run after it opens would send the lot.
  *
- * - A post, a newsletter, an invite, an investor update or an offboarding email that is overdue is
- *   marked not sent, with the reason, for a person to send again if it is still wanted. One due
- *   later goes at its time.
+ * - A post, a newsletter, an invite or an investor update that is overdue is marked not sent, with
+ *   the reason, for a person to send again if it is still wanted. One due later goes at its time.
+ * - An overdue offboarding email is dropped, and so is a comment waiting under a post that has had its
+ *   three days: nothing can send either again. A post still in them is looked at as before, and
+ *   gets its comment only if it earns it.
  * - Something a worker was on when the brand stopped may have gone out: it says so.
  * - Its running journeys come back paused, with everyone's place kept, for a person to turn on.
  *
@@ -34,14 +37,16 @@ import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "./notSent";
 export interface HeldBack {
   /** Posts, on any channel. */
   posts: number;
-  /** Comments due under a post that is out already. */
-  comments: number;
   /** Newsletters and other emails to a whole list. */
   newsletters: number;
   invites: number;
   /** Investor update emails, one for each person. */
   updates: number;
-  /** Emails telling someone they were taken off a waitlist. */
+  /** How many of those a worker was on as the brand stopped, so they may have gone out. */
+  unsure: number;
+  /** Comments that waited under a post for it to do well, whose time is over. Nothing sends them again. */
+  comments: number;
+  /** Emails telling someone they were taken off a waitlist. Nothing sends them again. */
   offboarding: number;
   /** Running journeys, on either engine, that come back paused. */
   journeys: number;
@@ -49,7 +54,7 @@ export interface HeldBack {
   apps: number;
 }
 
-const NOTHING: Readonly<HeldBack> = { posts: 0, comments: 0, newsletters: 0, invites: 0, updates: 0, offboarding: 0, journeys: 0, apps: 0 };
+const NOTHING: Readonly<HeldBack> = { posts: 0, newsletters: 0, invites: 0, updates: 0, unsure: 0, comments: 0, offboarding: 0, journeys: 0, apps: 0 };
 
 /** Rows read at a time, and changed at a time. */
 const PAGE = 300;
@@ -116,26 +121,30 @@ const POST_SENDS: Record<ScheduledPostJobKind, "posts" | "comments" | null> = {
 
 /** Where a post goes out for real, so one left half way may be out. */
 const POSTS_FOR_REAL = new Set(["x", "linkedin"]);
+const halfWay = (p: Pick<ScheduledPost, "jobKind" | "status" | "channel">) => p.jobKind === "publish" && p.status === "processing" && POSTS_FOR_REAL.has(p.channel);
 
 async function holdBackPosts({ ctx, nowMs, apply, held }: Run): Promise<void> {
   const queue = forTenant(ctx).scheduledPosts;
   const overdue = overdueAt(nowMs, POST_LEASE_MS);
   const at = new Date(nowMs).toISOString();
+  // A comment's job is only a look at how the post it waits under does, for three days from its publish.
+  const stillLooks = (p: Pick<ScheduledPost, "jobKind" | "createdAt">) => p.jobKind === "auto_plug_comment" && nowMs <= Date.parse(p.createdAt) + AUTO_PLUG_WINDOW_MS;
   // One that is out already only needs marking so, which its worker does.
-  const goes = (p: Pick<ScheduledPost, "jobKind" | "publishedRef">) => POST_SENDS[p.jobKind] !== null && !p.publishedRef;
-  await eachOverdue(queue, ["jobKind", "publishedRef"], overdue, async (rows) => {
+  const goes = (p: Pick<ScheduledPost, "jobKind" | "publishedRef" | "createdAt">) => POST_SENDS[p.jobKind] !== null && !p.publishedRef && !stillLooks(p);
+  await eachOverdue(queue, ["jobKind", "publishedRef", "createdAt", "channel"], overdue, async (rows) => {
     // One at a time: each also marks its place in its content plan, and a plan can hold many.
     for (const row of rows.filter(goes)) {
       if (apply) {
         const post = await queue.claim(row.id, (cur) =>
           overdue(cur) && goes(cur)
-            ? { status: "failed" as const, lastError: cur.status === "processing" && POSTS_FOR_REAL.has(cur.channel) ? STOPPED_AS_IT_WENT : STOPPED_WHEN_DUE, processedAt: at }
+            ? { status: "failed" as const, lastError: halfWay(cur) ? STOPPED_AS_IT_WENT : STOPPED_WHEN_DUE, processedAt: at }
             : null,
         );
         if (!post) continue;
         await reflectNodeDistribution(ctx, post, "failed");
       }
       held[POST_SENDS[row.jobKind]!] += 1;
+      if (halfWay(row)) held.unsure += 1;
     }
   });
 }
@@ -152,9 +161,11 @@ async function holdBackEmails(run: Run): Promise<void> {
     return cancelledWaves.get(id)!;
   };
   /** Investor update emails, by update: each update is marked once, before its emails go. */
-  const updates = new Map<string, string[]>();
+  const updates = new Map<string, Array<Pick<EmailJob, "id" | "status">>>();
+  /** A worker was on it: the email may have left before it could say so. */
+  const halfSent = (job: Pick<EmailJob, "status">) => Number(job.status === "processing");
 
-  const one = async (job: Pick<EmailJob, "id" | "type" | "payload">): Promise<void> => {
+  const one = async (job: Pick<EmailJob, "id" | "type" | "payload" | "status">): Promise<void> => {
     switch (job.type) {
       case "broadcast": {
         const id = String(job.payload.broadcastId ?? "");
@@ -168,6 +179,7 @@ async function holdBackEmails(run: Run): Promise<void> {
           await repos.emailJobs.claim(job.id, (cur) => (goes(cur) ? { status: "failed" as const, lastError: STOPPED_WHEN_DUE, processedAt: at } : null));
         }
         held.newsletters += 1;
+        held.unsure += Number(Boolean(b.mailchimpCampaignId));
         return;
       }
       case "invite": {
@@ -181,11 +193,12 @@ async function holdBackEmails(run: Run): Promise<void> {
           await repos.emailJobs.deleteUnless(job.id, (cur) => !goes(cur));
         }
         held.invites += 1;
+        held.unsure += halfSent(job);
         return;
       }
       case "raise_update": {
         const id = String(job.payload.updateId ?? "");
-        updates.set(id, [...(updates.get(id) ?? []), job.id]);
+        updates.set(id, [...(updates.get(id) ?? []), job]);
         return;
       }
       case "lifecycle":
@@ -204,15 +217,16 @@ async function holdBackEmails(run: Run): Promise<void> {
       }
     }
   };
-  await eachOverdue(repos.emailJobs, ["type", "payload", "emailSentAt"], overdue, (rows) => mapLimit(rows.filter((j) => !j.emailSentAt), AT_ONCE, one));
+  await eachOverdue(repos.emailJobs, ["type", "payload", "emailSentAt", "status"], overdue, (rows) => mapLimit(rows.filter((j) => !j.emailSentAt), AT_ONCE, one));
 
   for (const [updateId, jobs] of updates) {
     if (apply) {
       // The update first: a run that fails after this finds the same emails, and says the same.
       if (!(await setUnsent(ctx, updateId, jobs.length))) continue; // No such update: its worker only closes the jobs.
-      await mapLimit(jobs, AT_ONCE, (id) => repos.emailJobs.deleteUnless(id, (cur) => !goes(cur)));
+      await mapLimit(jobs, AT_ONCE, ({ id }) => repos.emailJobs.deleteUnless(id, (cur) => !goes(cur)));
     }
     held.updates += jobs.length;
+    held.unsure += jobs.reduce((n, job) => n + halfSent(job), 0);
   }
 }
 
@@ -248,25 +262,40 @@ export const whatIsOverdue = (ctx: TenantContext): Promise<HeldBack> => run(ctx,
 /** Hold it back. Only for a stopped brand, just before it opens. */
 export const holdBackOverdue = (ctx: TenantContext): Promise<HeldBack> => run(ctx, true);
 
-const KINDS: ReadonlyArray<[keyof HeldBack, one: string, many: string]> = [
+type Kind = [keyof HeldBack, one: string, many: string];
+/** What somebody in the brand can send again. */
+const AGAIN: readonly Kind[] = [
   ["posts", "post", "posts"],
-  ["comments", "comment under a post", "comments under posts"],
   ["newsletters", "newsletter or email to a list", "newsletters or emails to a list"],
   ["invites", "invite", "invites"],
   ["updates", "investor update email", "investor update emails"],
+];
+/** What nothing sends again. */
+const DROPPED: readonly Kind[] = [
+  ["comments", "comment waiting under a post", "comments waiting under posts"],
   ["offboarding", "offboarding email", "offboarding emails"],
 ];
 
 const listed = (parts: readonly string[]) => (parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 
-/** What is held back, in words that read right before and after: a line for what won't go, one for the journeys, and one for its apps when it has any. Pure. */
+/**
+ * What is held back, in words that read right before and after: a line for what somebody can send
+ * again, one for what is dropped, one for the journeys, and one for its apps, each when there is any.
+ * Pure.
+ */
 export function heldBackWords(held: HeldBack): string[] {
-  const parts = KINDS.filter(([kind]) => held[kind] > 0).map(([kind, one, many]) => `${held[kind].toLocaleString("en-GB")} ${held[kind] === 1 ? one : many}`);
-  const alone = KINDS.reduce((n, [kind]) => n + held[kind], 0) === 1;
+  const of = (kinds: readonly Kind[]) => ({
+    words: listed(kinds.filter(([kind]) => held[kind] > 0).map(([kind, one, many]) => `${held[kind].toLocaleString("en-GB")} ${held[kind] === 1 ? one : many}`)),
+    n: kinds.reduce((sum, [kind]) => sum + held[kind], 0),
+  });
+  const [again, dropped] = [of(AGAIN), of(DROPPED)];
+  const unsure = held.unsure === 0 ? "" : again.n === 1 ? " It was on its way as the brand stopped, so check whether it went first." : ` ${held.unsure.toLocaleString("en-GB")} of them ${held.unsure === 1 ? "was on its" : "were on their"} way as the brand stopped, so check whether ${held.unsure === 1 ? "it" : "they"} went first.`;
   return [
-    parts.length
-      ? `Due while it was stopped, so marked not sent: ${listed(parts)}. Someone in the brand can send ${alone ? "it" : "them"} again if ${alone ? "it's" : "they're"} still wanted.`
-      : "Nothing came due while it was stopped.",
+    ...(again.n
+      ? [`Due while it was stopped, so marked not sent: ${again.words}. Someone in the brand can send ${again.n === 1 ? "it" : "them"} again if ${again.n === 1 ? "it's" : "they're"} still wanted.${unsure}`]
+      : []),
+    ...(dropped.n ? [`Too late now, so dropped: ${dropped.words}. Nothing can send ${dropped.n === 1 ? "it" : "them"} again.`] : []),
+    ...(again.n || dropped.n ? [] : ["Nothing came due while it was stopped."]),
     held.journeys === 0
       ? "It has no running journeys to pause."
       : held.journeys === 1

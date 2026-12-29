@@ -36,7 +36,7 @@ const PLANS = "workspaces/ws_1/content_plans";
 
 let db: FakeFirestore;
 const everything = () => structuredClone(Object.fromEntries([...QUEUES, PLANS, "tenants", "organisation_changes"].map((c) => [c, db.dump(c)])));
-const NOTHING: HeldBack = { posts: 0, comments: 0, newsletters: 0, invites: 0, updates: 0, offboarding: 0, journeys: 0, apps: 0 };
+const NOTHING: HeldBack = { posts: 0, newsletters: 0, invites: 0, updates: 0, unsure: 0, comments: 0, offboarding: 0, journeys: 0, apps: 0 };
 
 function post(id: string, over: Record<string, unknown> = {}) {
   db.seed("campaign_scheduled_posts", id, {
@@ -89,7 +89,8 @@ const lifecycle = (id: string, over: Record<string, unknown> = {}) =>
 function busyShop() {
   post("p_due");
   post("p_later", { scheduledAt: LATER });
-  post("c_due", { jobKind: "auto_plug_comment" });
+  // Its post went out four days ago, a day longer than it had to earn the comment.
+  post("c_due", { jobKind: "auto_plug_comment", createdAt: at(-4 * 24 * 60) });
   newsletter("b_due");
   newsletter("b_later", { scheduledAt: LATER }, { scheduledAt: LATER });
   invite("i_due");
@@ -100,7 +101,7 @@ function busyShop() {
   lifecycle("lj_1", { audience: { kind: "product", connectionId: "pcn_1" } });
   for (const [id, status] of [["pcn_1", "active"], ["pcn_old", "revoked"]]) db.seed("product_connections", id!, { tenantId: "ten_tidewell", name: "Tidewell app", status });
 }
-const BUSY: HeldBack = { posts: 1, comments: 1, newsletters: 1, invites: 1, updates: 2, offboarding: 1, journeys: 2, apps: 1 };
+const BUSY: HeldBack = { posts: 1, newsletters: 1, invites: 1, updates: 2, unsure: 0, comments: 1, offboarding: 1, journeys: 2, apps: 1 };
 
 /** A fresh database with the shop in it, stopped two days ago. */
 function stoppedShop() {
@@ -192,6 +193,14 @@ describe("what came due while a brand was stopped", () => {
     expect(kept["graph.nodes"] ?? kept.graph.nodes).toMatchObject([{ id: "p_due", distributionStatus: "failed" }]);
   });
 
+  it("lets a comment go on waiting under a post that still has time to earn it, however short the stop", async () => {
+    post("c_looks", { jobKind: "auto_plug_comment", channel: "x", createdAt: at(-3 * 24 * 60) });
+    post("c_over", { jobKind: "auto_plug_comment", channel: "x", createdAt: at(-3 * 24 * 60 - 1) });
+    post("c_unknown", { jobKind: "auto_plug_comment", channel: "x", createdAt: "" });
+    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, comments: 2 });
+    expect(postNow("c_looks")).toMatchObject({ status: "pending", scheduledAt: DUE, lastError: null });
+  });
+
   it("says something its worker was on may have gone out, where it goes out for real", async () => {
     const cut = { status: "processing", claimedAt: at(-60) };
     post("p_x", { channel: "x", ...cut });
@@ -200,7 +209,14 @@ describe("what came due while a brand was stopped", () => {
     post("p_blog", { channel: "blog", ...cut });
     newsletter("b_cut", { status: "sending", mailchimpCampaignId: "mc_1" }, cut);
     newsletter("b_early", { status: "sending" }, cut);
-    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, posts: 3, newsletters: 2 });
+    // The same for emails to one person, on the line Start says. A comment waiting under a post is only a look at the post.
+    invite("i_cut", {}, cut);
+    invite("i_due");
+    update(["su_ann", "su_ben", "su_cal"], ["su_ben", "su_cal"]);
+    Object.assign(jobNow(`raise_update:${UPDATE}:su_ben`)!, cut);
+    post("c_cut", { jobKind: "auto_plug_comment", channel: "x", createdAt: at(-5 * 24 * 60), ...cut });
+    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, posts: 3, newsletters: 2, invites: 2, updates: 2, unsure: 5, comments: 1 });
+    expect(postNow("c_cut")?.lastError).toBe("brand_stopped");
     expect(["p_x", "p_li", "p_blog"].map((id) => postNow(id)?.lastError)).toEqual(["brand_stopped_as_it_went", "brand_stopped_as_it_went", "brand_stopped"]);
     expect(["b_cut", "b_early"].map((id) => db.raw("broadcasts", id)?.lastError)).toEqual(["brand_stopped_as_it_went", "brand_stopped"]);
   });
@@ -331,7 +347,8 @@ describe("Start again", () => {
 describe("the words", () => {
   it("name each kind, one or many, and what happens next", () => {
     expect(heldBackWords({ ...BUSY, newsletters: 2, invites: 1_200 })).toEqual([
-      "Due while it was stopped, so marked not sent: 1 post, 1 comment under a post, 2 newsletters or emails to a list, 1,200 invites, 2 investor update emails and 1 offboarding email. Someone in the brand can send them again if they're still wanted.",
+      "Due while it was stopped, so marked not sent: 1 post, 2 newsletters or emails to a list, 1,200 invites and 2 investor update emails. Someone in the brand can send them again if they're still wanted.",
+      "Too late now, so dropped: 1 comment waiting under a post and 1 offboarding email. Nothing can send them again.",
       "2 journeys come back paused, with everyone's place kept. Someone in the brand turns them on again.",
       "What its app sent while it was stopped was refused, so people who were active can look quiet. The app has to send every user's current state again before anyone turns a journey on.",
     ]);
@@ -341,10 +358,14 @@ describe("the words", () => {
       "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again.",
     ]);
     expect(heldBackWords(NOTHING)).toEqual(["Nothing came due while it was stopped.", "It has no running journeys to pause."]);
+    expect(heldBackWords({ ...NOTHING, offboarding: 1 })[0]).toBe("Too late now, so dropped: 1 offboarding email. Nothing can send it again.");
+    expect(heldBackWords({ ...NOTHING, posts: 1, unsure: 1 })[0]).toContain("It was on its way as the brand stopped, so check whether it went first.");
+    expect(heldBackWords({ ...NOTHING, posts: 2, unsure: 1 })[0]).toContain("1 of them was on its way as the brand stopped, so check whether it went first.");
+    expect(heldBackWords({ ...NOTHING, posts: 9, unsure: 2 })[0]).toContain("2 of them were on their way as the brand stopped, so check whether they went first.");
   });
 
   it("keep the house rules", () => {
-    for (const held of [NOTHING, BUSY, { ...NOTHING, posts: 1, journeys: 1 }, { ...NOTHING, comments: 3, updates: 1, offboarding: 4, apps: 2 }])
+    for (const held of [NOTHING, BUSY, { ...NOTHING, posts: 1, journeys: 1 }, { ...NOTHING, comments: 3, updates: 1, offboarding: 4, apps: 2 }, { ...NOTHING, invites: 3, unsure: 2 }])
       for (const line of heldBackWords(held)) {
         expect(dashesIn(line)).toEqual([]);
         expect(aiTellsIn(line)).toEqual([]);

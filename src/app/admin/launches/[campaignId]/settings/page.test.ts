@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { seedBrand } from "@/lib/tenant/testing/brand";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 
 /**
  * What a launch's Settings tab says turning its welcome emails back on will do, and what it does
@@ -97,11 +98,7 @@ describe("turning welcome emails back on", () => {
     Object.assign(db.raw("journeys", "journey_camp1")!, { status: "paused" });
     const lost = "People who were part-way through when it paused won't get the rest.";
     expect(await says()).toContain(lost);
-    const collection = db.collection.bind(db);
-    db.collection = (name: string) => {
-      if (name === "email_jobs") throw new Error("can't be counted");
-      return collection(name);
-    };
+    store.db = failingFirestore(db, { counts: true });
     const unsure = await says();
     expect(unsure).not.toContain(lost);
     expect(unsure).toContain("Turning it back on sends new signups the welcome, and anyone waiting part-way through their next email.");

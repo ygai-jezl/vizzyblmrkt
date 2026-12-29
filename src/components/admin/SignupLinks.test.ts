@@ -146,7 +146,8 @@ describe("Settings › Sign-up links", () => {
     await open();
     await click(W.copy);
     expect(writeText).toHaveBeenCalledWith(ADDRESS);
-    expect(button(W.copied)).toBeTruthy();
+    // The label is all a screen reader hears of a button, so it changes too.
+    expect(button(W.copied)?.getAttribute("aria-label")).toBe(`${W.copied}: ${FIVE.name}`);
     writeText.mockRejectedValueOnce(new Error("NotAllowedError"));
     await click(W.copied);
     expect(text()).toContain(W.copyFailed);

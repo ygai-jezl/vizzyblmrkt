@@ -168,7 +168,10 @@ describe("the brands made with a link", () => {
     expect(await read()).toMatchObject({ brands: { length: 200 }, more: { links: false, brands: false } });
     seedBrand(db, "ten_201", { signupLink: { id: link.id } });
     db.seed("signup_places", "uid_201", { tenantId: "ten_201", at: at(201) });
-    for (let n = 1; n <= 200; n++) await makeSignupLink({ name: "Friends", places: 1, days: 1 }, "uid_ops", db, NOW - n * 1000);
+    const friends = (n: number) => makeSignupLink({ name: "Friends", places: 1, days: 1 }, "uid_ops", db, NOW - n * 1000);
+    for (let n = 1; n <= 199; n++) await friends(n);
+    expect(await read()).toMatchObject({ links: { length: 200 }, more: { links: false, brands: true } });
+    await friends(200);
     const { brands: rows, more } = await read();
     expect([rows.length, rows[0]!.id, rows.some((b) => b.id === "ten_201"), more]).toEqual([200, "ten_1", false, { links: true, brands: true }]);
   });

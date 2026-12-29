@@ -9,6 +9,7 @@ import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import { seesPageReports } from "@/lib/sites/reporting/admin";
+import { seesSignupLinks } from "@/lib/signupLinks/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
  * History shows to the whole team while SETTINGS_HISTORY_ENABLED is on, after the other tabs.
  * Loops shows last, while LOOPS_ENABLED or the weekly retro's LOOPS_RETRO_ENABLED is on, only to the
  * people LOOPS_OPERATOR_EMAILS names; Page reports after it, for the same people, while
- * SITES_PUBLISH_ENABLED is on.
+ * SITES_PUBLISH_ENABLED is on, and Sign-up links while SIGNUP_LINKS_ENABLED is on.
  */
 export default async function AccountLayout({
   children,
@@ -41,7 +42,7 @@ export default async function AccountLayout({
           Global settings for your account, reused across all of your {ideaWord(isIdeaWordsEnabled()).many}.
         </p>
       </div>
-      <AccountTabs dataModel={isFieldsEnabled()} organisation={organisation} history={isSettingsHistoryEnabled()} loops={loops} pageReports={seesPageReports(ctx)} />
+      <AccountTabs dataModel={isFieldsEnabled()} organisation={organisation} history={isSettingsHistoryEnabled()} loops={loops} pageReports={seesPageReports(ctx)} signupLinks={seesSignupLinks(ctx)} />
       <div>{children}</div>
     </div>
   );

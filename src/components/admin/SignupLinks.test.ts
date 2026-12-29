@@ -1,0 +1,242 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import type { SignupBrandRow, SignupLinkLists, SignupLinkRow } from "@/lib/signupLinks/types";
+import { brandLine, linkLine, SIGNUP_LINKS_ERRORS, SIGNUP_LINKS_WORDS as W } from "@/lib/signupLinks/words";
+
+// Settings › Sign-up links in the browser (Work task 81). Made up links and brands; the answers are
+// the route's (src/lib/signupLinks/admin.ts).
+vi.mock("next/navigation", () => ({ usePathname: () => "/admin/account/signup-links" }));
+const { SignupLinks } = await import("./SignupLinks");
+const { AccountTabs } = await import("./AccountTabs");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const NOW = "2027-01-12T09:00:00.000Z";
+const ADDRESS = "https://app.example.com/start/abcdefghijklmnopqrst234567abcdefghijklmn";
+const FIVE: SignupLinkRow = { id: "sul_five", name: "First five founders", state: "open", used: 3, places: 5, ends: "2027-01-30T23:59:59.999Z", address: ADDRESS };
+const FERN: SignupBrandRow = { id: "ten_fern", name: "Fern Lane Suppers", state: "open", madeAt: "2027-01-04T10:00:00.000Z", openedAt: NOW, stoppedAt: null };
+const BIKES: SignupBrandRow = { id: "ten_bikes", name: "Tidewell Bike Repairs", state: "stopped", madeAt: "2027-01-06T10:00:00.000Z", openedAt: "2027-01-08T10:00:00.000Z", stoppedAt: "2027-01-09T10:00:00.000Z" };
+const LISTS: SignupLinkLists = { links: [FIVE], brands: [FERN, BIKES], now: NOW };
+
+const answer = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
+/** What the next change answers, and the lists after it. */
+let change: () => Response;
+let after: () => Response;
+let root: Root | null = null;
+const text = () => document.body.textContent ?? "";
+const buttons = () => [...document.querySelectorAll("button")].map((b) => b.textContent);
+const button = (label: string, near?: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label && (!near || b.closest("li")?.textContent?.includes(near)));
+const click = (label: string, near?: string) => act(async () => button(label, near)!.click());
+const dialog = () => document.querySelector('[role="dialog"]');
+const inDialog = (label: string) => act(async () => [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+const sent = () => vi.mocked(fetch).mock.calls.flatMap(([, init]) => (init?.body ? [JSON.parse(String(init.body))] : []));
+async function type(label: string, value: string) {
+  const input = [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))!.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function open(lists: SignupLinkLists = LISTS, everything = false) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => root!.render(createElement(SignupLinks, { initial: lists, everything })));
+}
+
+beforeEach(() => {
+  change = () => answer(200, { left: null });
+  after = () => answer(200, LISTS);
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => (init?.method === "POST" ? change() : after())));
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("Settings › Sign-up links", () => {
+  it("shows each link and brand with its days, and only what can be done to it", async () => {
+    await open({
+      ...LISTS,
+      links: [FIVE, { ...FIVE, id: "sul_full", name: "One friend", state: "full", used: 1, places: 1, address: null }, { ...FIVE, id: "sul_past", name: "New year", state: "ended", ends: "2026-12-31T23:59:59.999Z", address: null }],
+      brands: [FERN, BIKES, { ...BIKES, id: "ten_quay", name: "Quayside Candles", state: "deleting" }, { ...FERN, id: "ten_gone", name: "ten_gone", state: "unread", madeAt: "", openedAt: null }],
+    });
+    expect(text()).toContain(W.intro);
+    expect(text()).not.toContain(W.everything);
+    expect([...document.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "First five foundersOpen3 of 5 places used. Ends 30 Jan.Copy linkEnd it",
+      "One friendFull1 of 1 place used. Ends 30 Jan.",
+      "New yearEnded3 of 5 places used. Ended 31 Dec 2026.",
+      "Fern Lane SuppersMade 4 Jan. Last opened today.Stop",
+      "Tidewell Bike RepairsMade 6 Jan. Stopped 9 Jan.Start again",
+      "Quayside CandlesMade 6 Jan. Being deleted.",
+      "ten_goneThis brand couldn't be read just now.",
+    ]);
+    // Read out with the name it is about.
+    expect(button(W.stop, "Fern Lane")?.getAttribute("aria-label")).toBe("Stop: Fern Lane Suppers");
+  });
+
+  it("says there are none yet, and that a brand gets everything where plans are off", async () => {
+    await open({ links: [], brands: [], now: NOW }, true);
+    for (const words of [W.noLinks, W.noBrands, W.everything]) expect(text()).toContain(words);
+    expect(buttons()).toEqual([W.newLink]);
+  });
+
+  it("makes a link, starting from five places and thirty days", async () => {
+    await open({ links: [], brands: [], now: NOW });
+    await click(W.newLink);
+    await type(W.name, "  First five founders ");
+    await click(W.make);
+    expect(sent()).toEqual([{ action: "make", name: "First five founders", places: 5, days: 30 }]);
+    // The form is gone and the link is there to copy.
+    expect(document.querySelector("form")).toBeNull();
+    expect(button(W.copy)).toBeTruthy();
+  });
+
+  it("keeps what they typed when a link can't be made, and says why", async () => {
+    await open();
+    await click(W.newLink);
+    await type(W.name, "Friends");
+    await type(W.places, "99");
+    change = () => answer(400, { error: "invalid_input" });
+    // A browser would stop this itself; the route does too.
+    await act(async () => document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(text()).toContain(SIGNUP_LINKS_ERRORS.invalid_input);
+    expect(document.querySelector<HTMLInputElement>("form input")?.value).toBe("Friends");
+    await click(W.cancel);
+    expect(text()).not.toContain(SIGNUP_LINKS_ERRORS.invalid_input);
+    expect(document.querySelector("form")).toBeNull();
+  });
+
+  it("copies a link, or shows it where the browser won't", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    await open();
+    await click(W.copy);
+    expect(writeText).toHaveBeenCalledWith(ADDRESS);
+    expect(button(W.copied)).toBeTruthy();
+    writeText.mockRejectedValueOnce(new Error("NotAllowedError"));
+    await click(W.copied);
+    expect(text()).toContain(W.copyFailed);
+    expect(document.querySelector<HTMLInputElement>("input[readonly]")?.value).toBe(ADDRESS);
+  });
+
+  it("asks before it ends a link, and Cancel changes nothing", async () => {
+    await open();
+    await click(W.end);
+    expect(dialog()?.textContent).toContain("End First five founders? Nobody else can make a brand with it.");
+    await inDialog(W.cancel);
+    expect(dialog()).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    await click(W.end);
+    after = () => answer(200, { ...LISTS, links: [{ ...FIVE, state: "ended", ends: NOW, address: null }] });
+    await inDialog(W.end);
+    expect(sent()).toEqual([{ action: "end", linkId: "sul_five" }]);
+    expect(text()).toContain("3 of 5 places used. Ended today.");
+    expect(dialog()).toBeNull();
+  });
+
+  it("asks before it stops a brand, then offers to start it again", async () => {
+    await open();
+    await click(W.stop);
+    expect(dialog()?.textContent).toContain("Stop Fern Lane Suppers? Nobody can open it");
+    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
+    await inDialog(W.stop);
+    expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }]);
+    expect(text()).toContain("Made 4 Jan. Stopped today.");
+    expect(button(W.start, "Fern Lane")).toBeTruthy();
+  });
+
+  it("says who is left when a stop couldn't sign everyone out, and Try again finishes it", async () => {
+    await open();
+    await click(W.stop);
+    change = () => answer(200, { left: "people_left" });
+    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
+    await inDialog(W.stop);
+    expect(document.querySelector("[aria-live]")?.textContent).toContain("Fern Lane Suppers is stopped, but not everyone could be signed out of it.");
+    change = () => answer(200, { left: null });
+    await click(W.tryAgain);
+    expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }, { action: "stop", brandId: "ten_fern" }]);
+    expect(text()).not.toContain("not everyone");
+    expect(button(W.tryAgain)).toBeUndefined();
+  });
+
+  it("starts a brand again, and says when its pages follow later, with nothing to press", async () => {
+    await open();
+    await click(W.start);
+    expect(dialog()?.textContent).toContain("Start Tidewell Bike Repairs again?");
+    change = () => answer(200, { left: "pages_not_back" });
+    after = () => answer(200, { ...LISTS, brands: [FERN, { ...BIKES, state: "open", stoppedAt: null }] });
+    await inDialog(W.start);
+    expect(sent()).toEqual([{ action: "start", brandId: "ten_bikes" }]);
+    expect(text()).toContain("Tidewell Bike Repairs is open again, but its pages aren't back at its own address yet.");
+    expect(button(W.tryAgain)).toBeUndefined();
+  });
+
+  it.each([
+    ["a brand that couldn't be started", () => answer(503, { error: "not_started" }), "Tidewell Bike Repairs couldn't be started. It is still stopped"],
+    ["one that is being deleted", () => answer(409, { error: "deleting" }), SIGNUP_LINKS_ERRORS.deleting],
+    ["a server that broke", () => new Response("<html>", { status: 500 }), SIGNUP_LINKS_ERRORS.failed],
+    ["no connection", () => { throw new TypeError("offline"); }, SIGNUP_LINKS_ERRORS.failed],
+    ["a word it doesn't know", () => answer(400, { error: "toString" }), SIGNUP_LINKS_ERRORS.failed],
+  ])("says what happened with %s, and never that it worked", async (_, refusal, words) => {
+    await open();
+    await click(W.start);
+    change = refusal;
+    await inDialog(W.start);
+    expect(text()).toContain(words);
+    expect(button(W.start, "Tidewell")).toBeTruthy();
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a name as it is, whatever is in it", async () => {
+    await open({ ...LISTS, brands: [{ ...FERN, name: "Fern $& Co" }] });
+    await click(W.stop);
+    expect(dialog()?.textContent).toContain("Stop Fern $& Co? Nobody can open it");
+  });
+
+  it("says a change was made when only the list couldn't be loaded after", async () => {
+    await open();
+    await click(W.stop);
+    after = () => answer(500);
+    await inDialog(W.stop);
+    expect(text()).toContain(SIGNUP_LINKS_ERRORS.not_shown);
+  });
+});
+
+describe("its tab", () => {
+  const strip = (props: Parameters<typeof AccountTabs>[0]) => renderToStaticMarkup(AccountTabs(props));
+
+  it("is the last one on both tab strips, and only when the server says so", () => {
+    for (const phase3 of ["true", "false"]) {
+      vi.stubEnv("NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED", phase3);
+      expect(strip({ loops: true, pageReports: true, signupLinks: true })).toMatch(/Page reports<\/a><a [^>]*href="\/admin\/account\/signup-links"[^>]*>Sign-up links<\/a><\/div>$/);
+      expect(strip({ loops: true, pageReports: true })).not.toContain("Sign-up links");
+    }
+  });
+});
+
+describe("the words", () => {
+  it("say a day by its name, with the year once it is another one", () => {
+    expect(linkLine({ ...FIVE, ends: "2027-01-12T23:59:59.999Z" }, NOW)).toBe("3 of 5 places used. Ends today.");
+    expect(linkLine({ ...FIVE, state: "ended", ends: "2026-01-12T09:00:00.000Z" }, NOW)).toBe("3 of 5 places used. Ended 12 Jan 2026.");
+    // Somebody marked it stopped by hand, or it was never opened.
+    expect(brandLine({ ...BIKES, stoppedAt: null }, NOW)).toBe("Made 6 Jan. Stopped.");
+    expect(brandLine({ ...FERN, openedAt: null }, NOW)).toBe("Made 4 Jan.");
+  });
+
+  it("keep the house rules", () => {
+    const said = Object.values(W).flatMap((w): string[] => (typeof w === "string" ? [w] : Object.values(w)));
+    for (const words of [...said, ...Object.values(SIGNUP_LINKS_ERRORS), linkLine(FIVE, NOW), brandLine(BIKES, NOW)]) {
+      expect(dashesIn(words), words).toEqual([]);
+      expect(aiTellsIn(words), words).toEqual([]);
+    }
+  });
+});

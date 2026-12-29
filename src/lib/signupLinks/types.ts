@@ -61,3 +61,34 @@ export function signupLinkState(link: Pick<SignupLink, "places" | "used" | "ends
   if (link.endedAt || nowMs > Date.parse(link.endsAt)) return "ended";
   return link.used >= link.places ? "full" : "open";
 }
+
+/** A link as the people who run the copy see it (Settings › Sign-up links). */
+export interface SignupLinkRow {
+  id: string;
+  name: string;
+  state: SignupLinkState;
+  used: number;
+  places: number;
+  /** When it ends, or ended. */
+  ends: string;
+  /** What to send to a founder, while it can be used. */
+  address: string | null;
+}
+
+/** A brand made with a link, as they see it: never anything inside it. */
+export interface SignupBrandRow {
+  id: string;
+  name: string;
+  state: "open" | "stopped" | "deleting" | "unread";
+  madeAt: string;
+  /** When a person last opened it, when that is known (AI_CREDITS_ENABLED): kept once a day, so it can be a day behind. */
+  openedAt: string | null;
+  stoppedAt: string | null;
+}
+
+export interface SignupLinkLists {
+  links: SignupLinkRow[];
+  brands: SignupBrandRow[];
+  /** When these were read: what "today" means. */
+  now: string;
+}

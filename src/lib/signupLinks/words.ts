@@ -1,3 +1,5 @@
+import type { SignupBrandRow, SignupLinkRow } from "./types";
+
 /**
  * The words of sign-up links (Work task 81, SIGNUP_LINKS_ENABLED), in one place so the screens and the
  * help pages say the same. Copy follows src/lib/content/writingRules.ts. Safe in the browser.
@@ -40,4 +42,86 @@ export const START_WORDS = {
 /** "Signed in as ada@example.com." under Name your brand: the account the brand will belong to. */
 export function signedInAs(email: string): string {
   return `Signed in as ${email}.`;
+}
+
+/** Settings › Sign-up links, for the people who run this copy. */
+export const SIGNUP_LINKS_WORDS = {
+  title: "Sign-up links",
+  intro: "Anyone with a link can make their own brand here, until its places run out or it ends. They never see yours.",
+  /** On a copy with plans off. */
+  everything: "Plans are off on this copy, so a brand made with a link gets every feature.",
+
+  newLink: "New link",
+  name: "Name",
+  nameHint: "Only the people who run this copy see it.",
+  places: "Places",
+  placesHint: "How many brands can be made with it, up to 50.",
+  days: "Days until it ends",
+  daysHint: "Up to 90.",
+  make: "Make link",
+  making: "Making…",
+  cancel: "Cancel",
+
+  links: "Links",
+  noLinks: "No links yet.",
+  states: { open: "Open", full: "Full", ended: "Ended" },
+  copy: "Copy link",
+  copied: "Copied",
+  copyFailed: "Your browser wouldn't copy it. Copy it from here:",
+  end: "End it",
+  ending: "Ending…",
+  endConfirm: "End {name}? Nobody else can make a brand with it. Brands made with it stay.",
+
+  brands: "Brands made with a link",
+  noBrands: "None yet.",
+  stop: "Stop",
+  stopping: "Stopping…",
+  stopConfirm: "Stop {name}? Nobody can open it, its pages close and nothing is sent. Its work is kept, and you can start it again here.",
+  start: "Start again",
+  starting: "Starting…",
+  startConfirm: "Start {name} again? Its people can open it and its pages come back. Nothing goes out late, and its journeys come back paused.",
+  tryAgain: "Try again",
+} as const;
+
+/** What a refused change says, by the API's reason. */
+export const SIGNUP_LINKS_ERRORS = {
+  invalid_input: "Enter a name, 1 to 50 places and 1 to 90 days.",
+  not_found: "That isn't there any more. Reload the page to see the list.",
+  main_brand: "That is this copy's main brand, the one its own admins are in. It can't be stopped.",
+  main_brand_unknown: "Set ADMIN_BOOTSTRAP_TENANT_ID to your main brand's id first. Without it, no brand can be stopped.",
+  deleting: "Its deletion has begun, so it can't be started again.",
+  /** Stopped, and this much is left to do. Try again does it. */
+  people_left: "{name} is stopped, but not everyone could be signed out of it.",
+  pages_left: "{name} is stopped, but its pages may still show at its own address.",
+  /** Started, and its hosted pages follow on their own. */
+  pages_not_back: "{name} is open again, but its pages aren't back at its own address yet. YouGrow tries again once a day.",
+  not_started: "{name} couldn't be started. It is still stopped and nothing was sent. Try again.",
+  /** Done, and the list couldn't be read after. */
+  not_shown: "That worked, but the list couldn't be loaded again. Reload the page to see it.",
+  failed: "That didn't work. Try again in a minute.",
+} as const;
+
+/** "today", "4 Jan", or "4 Jan 2026" once that is another year. By UTC, as a link's last day is. */
+function dayOf(iso: string, now: string): string {
+  if (iso.slice(0, 10) === now.slice(0, 10)) return "today";
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(iso.slice(0, 4) === now.slice(0, 4) ? {} : { year: "numeric" }), timeZone: "UTC" });
+}
+
+/** "3 of 5 places used. Ends 30 Jan." */
+export function linkLine(link: Pick<SignupLinkRow, "used" | "places" | "state" | "ends">, now: string): string {
+  return `${link.used} of ${link.places} ${link.places === 1 ? "place" : "places"} used. ${link.state === "ended" ? "Ended" : "Ends"} ${dayOf(link.ends, now)}.`;
+}
+
+/** "Made 4 Jan. Last opened today.", or when it was stopped. */
+export function brandLine(brand: Pick<SignupBrandRow, "state" | "madeAt" | "openedAt" | "stoppedAt">, now: string): string {
+  if (brand.state === "unread") return "This brand couldn't be read just now.";
+  const made = `Made ${dayOf(brand.madeAt, now)}.`;
+  switch (brand.state) {
+    case "deleting":
+      return `${made} Being deleted.`;
+    case "stopped":
+      return brand.stoppedAt ? `${made} Stopped ${dayOf(brand.stoppedAt, now)}.` : `${made} Stopped.`;
+    default:
+      return brand.openedAt ? `${made} Last opened ${dayOf(brand.openedAt, now)}.` : made;
+  }
 }

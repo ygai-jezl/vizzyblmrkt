@@ -28,7 +28,7 @@ import { bucketsElsewhere } from "@/lib/tenant/builtPageStore";
 import { Region, type Tenant } from "@/lib/types/tenant";
 import { brandFolderStore } from "@/lib/workspace/assetStore";
 import { byHandWords } from "./deleteByHand";
-import { keepsChats, LAST_LOOK, leftBehindByOthers, peopleOf, STEPS, tangledWords, type DeleteRun, type DeleteStores, type LeftBehind, type PeopleLeaving, type StepName } from "./deleteSteps";
+import { homelessWords, keepsChats, LAST_LOOK, leftBehindByOthers, peopleOf, STEPS, tangledWords, type DeleteRun, type DeleteStores, type LeftBehind, type PeopleLeaving, type StepName } from "./deleteSteps";
 import { mainBrandInTheWay, STOP_REFUSAL_WORDS } from "./stop";
 
 /**
@@ -115,7 +115,10 @@ async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<string
     if (!Number.isFinite(stoppedAt)) words.push(opts.local ? "It isn't stopped. Stop it first with scripts/stop-brand.ts." : "It isn't stopped. Stop it first with scripts/stop-brand.ts, then wait a day, in case somebody changes their mind.");
     else if (!opts.local && from > Date.now()) words.push(`It has to be stopped for a day first. It can be deleted from ${new Date(from).toISOString()}.`);
   }
-  words.push(...(brand ? (await organisationsOfBrand(run.ctx.tenantId)).tangled : []).map(tangledWords));
+  if (brand) {
+    const { own, tangled } = await organisationsOfBrand(run.ctx.tenantId);
+    words.push(...tangled.map(tangledWords), ...(await leftBehindByOthers(run, own)).flatMap(homelessWords));
+  }
   if (opts.local) return words;
   const without = new Set(opts.without);
   const settings = await settingsFor(run);

@@ -7,6 +7,7 @@ import { organisationPurgeLines, purgeConnections, purgeLines, purgeOrganisation
 import { isShareAccessConfigured, type ShareDeps } from "@/lib/connectors/shareAccess";
 import { normalizeHost } from "@/lib/domains/registrableDomain";
 import {
+  brandWorkHome,
   builtPageStoreOf,
   closeOrganisation,
   countBrandKeys,
@@ -14,7 +15,7 @@ import {
   eraseBrandHistory,
   eraseBrandKeys,
   eraseOrganisationTraces,
-  forgetFormerBrand,
+  forgetBrandIn,
   forgetWorkShipPaths,
   forTenant,
   getTenantById,
@@ -23,15 +24,17 @@ import {
   livePageStoreOf,
   livePagesOf,
   logDomainGrant,
+  makeOrganisationToLeaveFor,
   moveBrandToNewOrganisation,
-  organisationIdFor,
   organisationMembership,
   organisationRows,
   organisationsOfBrand,
   organisationsOwnedBy,
   removeBrandRecord,
   repointBrandWork,
-  workLeftBehindIn,
+  reposOfWork,
+  sendAfterTasks,
+  whoseWorkIn,
   type AuditObjectSink,
   type BrandOrganisations,
   type BrandRows,
@@ -358,10 +361,14 @@ const connections: Step = {
 };
 
 /** What is wrong with an organisation that would go with the brand, in words for whoever can put it right. */
-export function tangledWords({ organisationId, others }: BrandOrganisations["tangled"][number]): string {
-  if (!others.length) return `The record of its organisation, ${organisationId}, can't be read, so this can't tell who else is in it. Put its list of brands right first.`;
-  const are = others.length === 1 ? "is" : "are";
-  return `Its organisation, ${organisationId}, isn't in order: ${others.join(", ")} ${are} in it by ${others.length === 1 ? "its own record" : "their own records"}, and not on its list, so what is theirs would go too. Put ${others.length === 1 ? "it" : "each"} back on the list first, with scripts/move-brand.ts --tenant ${others[0]} --to ${organisationId}.`;
+export function tangledWords({ organisationId, others, reads }: BrandOrganisations["tangled"][number]): string {
+  // Never move-brand.ts --to new here: what a brand that is moved like that has in this one would stay, and go.
+  const byHand = `Put that record right first, by hand: organisations/${organisationId} of the control database, with every brand that is in it in brandIds.`;
+  if (!others.length) return `The record of its organisation, ${organisationId}, has no list of brands that can be read, so this can't tell who else is in it. ${byHand}`;
+  const one = others.length === 1;
+  const byTheirs = `${others.join(", ")} ${one ? "is in it by its own record" : "are in it by their own records"}`;
+  if (!reads) return `Its organisation, ${organisationId}, has no record that can be read, and ${byTheirs}, so what is theirs would go too. ${byHand}`;
+  return `Its organisation, ${organisationId}, isn't in order: ${byTheirs}, and not on its list, so what is theirs would go too. Put ${one ? "it" : "each"} back on the list first, with scripts/move-brand.ts --tenant ${others[0]} --to ${organisationId}.`;
 }
 
 /** Its organisations, once it is certain which are its alone. */
@@ -371,11 +378,13 @@ async function organisationsOf(run: DeleteRun): Promise<BrandOrganisations> {
   return its;
 }
 
-/** Work another brand left in an organisation of its own when it moved out, as a move that stopped part way does. */
+/** Work of somebody else's in an organisation of its own, as a brand that moved out leaves some when its move stops part way. */
 export interface LeftBehind {
   organisationId: string;
-  /** Whose it is, and where that brand is now. */
-  brand: Tenant;
+  /** Whose it is. Null when it is about a whole business task that is in another organisation now. */
+  brand: Tenant | null;
+  /** The organisation it belongs in now. Null when its brand has none to take it to. */
+  to: string | null;
   n: number;
 }
 
@@ -383,56 +392,91 @@ export interface LeftBehind {
 export async function leftBehindByOthers(run: DeleteRun, own: readonly string[]): Promise<LeftBehind[]> {
   const found: LeftBehind[] = [];
   for (const organisationId of own) {
-    for (const [id, n] of await workLeftBehindIn(organisationId, run.ctx.tenantId, run.stores)) {
-      const brand = await getTenantById(id);
-      if (brand) found.push({ organisationId, brand, n });
+    const { brands, organisations } = await whoseWorkIn(organisationId, run.stores);
+    for (const [id, n] of brands) {
+      const brand = id === run.ctx.tenantId ? null : await getTenantById(id);
+      if (brand) found.push({ organisationId, brand, to: await brandWorkHome(brand), n });
     }
+    for (const [to, n] of organisations) if (!own.includes(to)) found.push({ organisationId, brand: null, to, n });
   }
   return found;
 }
 
-/** Its repos that no other brand in an organisation has: what was learned there of how they ship is its own. */
-async function onlyItsRepos(run: DeleteRun, organisationId: string): Promise<ShipRepo[]> {
-  const reposOf = (brand: Tenant | null) => (brand ? brandOf(brand).repos.map(({ provider, fullPath }) => ({ provider, repo: fullPath })) : []);
-  const theirs = new Set<string>();
-  for (const id of (await organisationMembership(organisationId)).brandIds) {
-    if (id !== run.ctx.tenantId) for (const repo of reposOf(await getTenantById(id))) theirs.add(shipRepoKey(repo));
+/** What another brand left that has nowhere to go, in words for whoever can give it somewhere. */
+export const homelessWords = ({ organisationId, brand, to }: LeftBehind): string[] =>
+  brand && !to ? [`${brand.id} left some of its Work in ${organisationId}, and has no organisation to take it to. Give it one first, with scripts/move-brand.ts --tenant ${brand.id} --to new --plan <plan>.`] : [];
+
+/**
+ * The repos only it had in an organisation it leaves: what was learned there of how they ship is its
+ * own. A brand's repos are the ones it connected and the ones its tasks have pull requests in, which
+ * for this brand are all in `home` by now.
+ */
+async function onlyItsRepos(run: DeleteRun, organisationId: string, home: string): Promise<ShipRepo[]> {
+  const { tenantId, region } = run.ctx;
+  const connected = (brand: Tenant | null) => (brand ? brandOf(brand).repos.map(({ provider, fullPath }) => ({ provider, repo: fullPath })) : []);
+  const others = (await organisationMembership(organisationId)).brandIds.filter((id) => id !== tenantId);
+  const its = new Map([...connected(run.brand), ...(await reposOfWork(home, region, run.stores))].map((repo) => [shipRepoKey(repo), repo]));
+  const theirs = [...(await inTens(others, async (id) => connected(await getTenantById(id)))).flat(), ...(await reposOfWork(organisationId, region, run.stores))];
+  for (const repo of theirs) its.delete(shipRepoKey(repo));
+  return [...its.values()];
+}
+
+/** Keep everybody else out of the ones that go with it, from before anything is put there or goes. */
+async function closeOwn(run: DeleteRun, own: readonly string[]): Promise<void> {
+  for (const id of own) {
+    if (!(await closeOrganisation(id, run.ctx.tenantId))) throw new SomeLeftError("organisation_joined", `Another brand joined ${id} just now. Run this again, and that one is left first.`);
   }
-  return reposOf(run.brand).filter((repo) => !theirs.has(shipRepoKey(repo)));
 }
 
 /**
- * Leave an organisation it shares, for one of its own, with its Work: what its people put on the
- * team's list for this brand goes with it, and the other brands keep theirs. Does the same for what
- * it left behind in any it was in before. Then nobody can join the ones that go with it, and what
- * another brand left in those is taken to where that brand is now.
+ * Take its Work out of every organisation that stays, the one it shares and any it was in before, to
+ * one of its own: what its people put on the team's list for this brand goes with it, and the other
+ * brands keep theirs. Only then does it leave the one it shares. While it is there Work hides what is
+ * for it, as it is stopped, so the people it leaves behind are never shown any of it.
  */
+async function leaveOthers(run: DeleteRun, { own, shared, left }: BrandOrganisations): Promise<void> {
+  const { tenantId, region } = run.ctx;
+  const staying = [...left, ...(shared ? [shared] : [])];
+  if (!staying.length) return;
+  const home = own[0] ?? (await makeOrganisationToLeaveFor(tenantId, run.actor));
+  for (const from of [...own, ...staying]) await repointBrandWork({ tenantId, region }, from, home, run.actor, run.stores);
+  for (const from of staying) {
+    const [tasks, all] = [await countBrandWork({ tenantId, region }, from, run.stores), (await whoseWorkIn(from, run.stores)).brands.get(tenantId)];
+    if (tasks) throw new SomeLeftError("tasks_unread", `${tasks} of its tasks couldn't be taken out of ${from}: this copy of the code can't read them. Run this from the version the copy itself runs.`);
+    if (all) throw new SomeLeftError("work_left", `Some of its Work came into ${from} just now. Run this again to take it along.`);
+    run.gone("regional:work_ship_paths", await forgetWorkShipPaths(region, from, await onlyItsRepos(run, from, home)));
+  }
+  if (shared) await moveBrandToNewOrganisation(tenantId, { plan: "free", actor: run.actor, takeUp: home, toDelete: true });
+  for (const from of staying) await forgetBrandIn(from, tenantId);
+}
+
+/** Take what others left in the ones that go with it to where that belongs now. */
+async function giveBack(run: DeleteRun, own: readonly string[]): Promise<void> {
+  const theirs = await leftBehindByOthers(run, own);
+  const homeless = theirs.flatMap(homelessWords);
+  if (homeless.length) throw new SomeLeftError("others_work_left", homeless.join("\n"));
+  for (const id of own) await sendAfterTasks(id, run.stores);
+  for (const { organisationId, brand, to } of theirs) if (brand && to) await repointBrandWork({ tenantId: brand.id, region: brand.region }, organisationId, to, run.actor, run.stores);
+  const still = new Set((await leftBehindByOthers(run, own)).map(({ brand, to }) => brand?.id ?? to));
+  if (still.size) throw new SomeLeftError("others_work_left", `Work of ${[...still].join(", ")} is still in its organisation, and couldn't be taken to where it belongs. This copy of the code may not be able to read it: run this from the version the copy itself runs.`);
+}
+
+/**
+ * Take the brand out of every organisation that stays, and what is anybody else's out of the ones that
+ * go with it, which nobody can join any more. Answers which those are.
+ */
+async function partWays(run: DeleteRun): Promise<string[]> {
+  const its = await organisationsOf(run);
+  await closeOwn(run, its.own);
+  await leaveOthers(run, its);
+  await giveBack(run, its.own);
+  return its.own;
+}
+
 const leave: Step = {
   what: "its place in any organisation it shares",
   count: nothing,
-  async remove(run) {
-    const { tenantId, region } = run.ctx;
-    const { shared, left } = await organisationsOf(run);
-    if (shared) await moveBrandToNewOrganisation(tenantId, { plan: "free", actor: run.actor, takeUp: null, toDelete: true });
-    const home = (await getTenantById(tenantId))?.organisationId ?? organisationIdFor(tenantId);
-    for (const from of [...left, ...(shared ? [shared] : [])]) {
-      await repointBrandWork({ tenantId, region }, from, home, run.actor, run.stores);
-      const stayed = await countBrandWork({ tenantId, region }, from, run.stores);
-      run.gone("regional:work_ship_paths", await forgetWorkShipPaths(region, from, await onlyItsRepos(run, from)));
-      if (stayed) throw new SomeLeftError("tasks_unread", `${stayed} of its tasks couldn't be taken out of ${from}: this copy of the code can't read them. Run this from the version the copy itself runs, or have somebody there delete them.`);
-      await forgetFormerBrand(from, tenantId);
-    }
-    for (const id of (await organisationsOf(run)).own) {
-      if (!(await closeOrganisation(id, tenantId))) throw new SomeLeftError("organisation_joined", `Another brand joined ${id} just now. Run this again, and that one is left first.`);
-    }
-    // Looked at again now that nobody can join.
-    const { own } = await organisationsOf(run);
-    for (const { organisationId, brand } of await leftBehindByOthers(run, own)) {
-      await repointBrandWork({ tenantId: brand.id, region: brand.region }, organisationId, brand.organisationId ?? organisationIdFor(brand.id), run.actor, run.stores);
-    }
-    const still = await leftBehindByOthers(run, own);
-    if (still.length) throw new SomeLeftError("others_work_left", `Work of ${[...new Set(still.map((x) => x.brand.id))].join(", ")} is still in its organisation, and couldn't be taken to where it belongs. This copy of the code may not be able to read it: run this from the version the copy itself runs.`);
-  },
+  remove: async (run) => void (await partWays(run)),
 };
 
 /** What an organisation keeps in each region, by its id. */
@@ -447,7 +491,9 @@ const organisation: Step = {
     return inTens(all, async ({ id, place }) => [place, await organisationRows(id).count(rowsPlace(place).collection)]);
   },
   async remove(run) {
-    const { own } = await organisationsOf(run);
+    // All of it once more. The last other brand in the first one it had may have left that since, and a
+    // move of this one that was still going may have put its Work in another.
+    const own = await partWays(run);
     const there = await organisation.count(run);
     for (const id of own) {
       const report = await purgeOrganisations(id, purgeWith(run));
@@ -488,7 +534,9 @@ const record: Step = {
   count: async (run) => [[RECORD, run.brand ? 1 : 0]],
   async remove(run) {
     const { own } = await organisationsOf(run);
-    if ((await removeBrandRecord(run.ctx.tenantId, { own, actor: run.actor })) === "removed") run.gone(RECORD, 1);
+    const went = await removeBrandRecord(run.ctx.tenantId, { own, actor: run.actor });
+    if (went === "another") throw new SomeLeftError("organisation_emptied", "The last other brand in an organisation it was in left just now, so that one is its own too. Run this again to take it along.");
+    if (went === "removed") run.gone(RECORD, 1);
   },
 };
 

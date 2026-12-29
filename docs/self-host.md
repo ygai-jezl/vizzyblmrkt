@@ -799,6 +799,8 @@ organisation it shares stays with its other brands, and the brand takes its own 
   days, while `BQ_ANONYMISE_DELETED_ENABLED` is on.
 - What Google keeps for a while of anything deleted, by your project's own settings: a bucket's soft
   delete, Firestore's point in time recovery and backups, BigQuery's history, and logs.
+- In an organisation it shared, how a repo of its own ships, when neither its connections nor its tasks
+  name that repo any more: nothing says whose it was.
 - What your email provider keeps of the emails it sent, and its people in a Mailchimp audience until you
   take them out: the script says which.
 

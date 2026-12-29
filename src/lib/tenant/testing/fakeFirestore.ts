@@ -472,7 +472,8 @@ export class FakeFirestore implements FirestoreLike {
               "FakeFirestore.runTransaction: txn.get() needs a ref from this fake's collection().doc() (missing _vkey — a wrapper must preserve it)",
             );
           }
-          reads.set(key, this.versionOf(key));
+          // One read twice is held to what it was the first time: a write between the two is a conflict.
+          if (!reads.has(key)) reads.set(key, this.versionOf(key));
           return ref.get();
         },
         create: (ref, data) => void writes.push(() => ref.create(data).then(() => {})),

@@ -142,6 +142,9 @@ export function brandDeletedRowId(tenantId: string): string {
   return `brand_deleted_${tenantId}`;
 }
 
+/** Whether a stored organisation is one the app can read. */
+export const isOrganisation = (snap: DocSnapLike): boolean => organisationOf(snap) !== null;
+
 /** One organisation, or null when it is missing or does not parse (never a throw). */
 export async function getOrganisation(id: string, db: FirestoreLike = defaultDb()): Promise<Organisation | null> {
   if (!id) return null;
@@ -384,8 +387,9 @@ export async function reusableOrganisationId(tenantId: string, db: FirestoreLike
  *   still carry a sign in.
  *
  * A brand that is being deleted stays where it is (moved: false, going: true), but when Delete a brand
- * itself takes it out of an organisation it shares (`toDelete`). An organisation that is going with
- * one is never taken up.
+ * itself takes it out of an organisation it shares (`toDelete`): then `takeUp` is the one of its own
+ * that has its Work by now, and nobody joins that any more. An organisation that is going with another
+ * brand is never taken up.
  */
 export async function moveBrandToNewOrganisation(
   tenantId: string,
@@ -408,8 +412,9 @@ export async function moveBrandToNewOrganisation(
 
     // Find the target, reading every candidate before any write. An existing one is taken up only
     // when it is empty and, with `takeUp` given, is the one the caller cleared.
-    const taken = (snap: DocSnapLike) => snap.exists && (idsOf(snap.data()?.brandIds).length > 0 || Boolean(snap.data()?.closingFor) || (opts.takeUp !== undefined && snap.id !== opts.takeUp));
-    let targetRef: DocRefLike = db.collection(ORGANISATIONS).doc(organisationIdFor(tenantId));
+    const goesWithAnother = (snap: DocSnapLike) => Boolean(snap.data()?.closingFor) && !(opts.toDelete && snap.data()?.closingFor === tenantId);
+    const taken = (snap: DocSnapLike) => snap.exists && (idsOf(snap.data()?.brandIds).length > 0 || goesWithAnother(snap) || (opts.takeUp !== undefined && snap.id !== opts.takeUp));
+    let targetRef: DocRefLike = db.collection(ORGANISATIONS).doc(opts.takeUp ?? organisationIdFor(tenantId));
     let targetSnap = await tx.get(targetRef);
     for (let tries = 0; taken(targetSnap); tries += 1) {
       if (tries >= 5) throw new Error(`no free organisation id for ${tenantId}`);
@@ -436,6 +441,7 @@ export async function moveBrandToNewOrganisation(
       updatedAt: now,
       // A brand moved out starts with transcripts off: its new owners choose.
       workTranscripts: null,
+      ...(opts.toDelete ? { closingFor: tenantId } : {}),
     };
     if (fromRef && fromSnap?.exists && fromBrands.includes(tenantId)) {
       // AI credits: the organisation it leaves keeps the month's counts up to now (formerBrands).
@@ -453,6 +459,25 @@ export async function moveBrandToNewOrganisation(
     tx.update(brandRef, { organisationId: targetRef.id, orgPlan: plan, updatedAt: now });
     logChange(tx, db, { organisationId: targetRef.id, kind: "brand.joined", tenantId, ...(fromId ? { from: fromId } : {}), actor: opts.actor, at: now });
     return { organisationId: targetRef.id, moved: true };
+  });
+}
+
+/**
+ * An organisation for a brand that is being deleted, when others are in the first it had: its Work goes
+ * there before the brand does (moveBrandToNewOrganisation, `toDelete`), so that nobody in the one it
+ * leaves is ever shown it. It has nobody in it, and nobody can join it. Its row on the change log names
+ * the brand, so a run that stops here finds it again.
+ */
+export async function makeOrganisationToLeaveFor(tenantId: string, actor: string, db: FirestoreLike = defaultDb()): Promise<string> {
+  const brandRef = db.collection(TENANTS).doc(tenantId);
+  return db.runTransaction(async (tx) => {
+    const brand = (await tx.get(brandRef)).data();
+    if (!brand?.deletingAt) throw new TenantValidationError(`the deletion of ${tenantId} never began`);
+    const ref = db.collection(ORGANISATIONS).doc(`${organisationIdFor(tenantId)}_${randomSuffix()}`);
+    const now = new Date().toISOString();
+    tx.create(ref, stored({ id: ref.id, name: nameFor(brand.tenantName, tenantId), plan: "free", planSince: now, brandIds: [], ownerIds: [], createdBy: actor, createdAt: now, updatedAt: now, closingFor: tenantId, workTranscripts: null }));
+    logChange(tx, db, { organisationId: ref.id, kind: "organisation.created", to: "free", tenantId, actor, at: now });
+    return ref.id;
   });
 }
 

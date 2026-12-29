@@ -84,7 +84,10 @@ async function main() {
     say(`Its people: ${count(people.deleted, "account goes", "accounts go")} with it, ${people.moved.toLocaleString("en-US")} ${people.moved === 1 ? "moves" : "move"} to another brand they are in, and ${count(people.leaving, "person keeps", "people keep")} a brand of their own and only ${people.leaving === 1 ? "leaves" : "leave"} this one.`);
     for (const id of people.ownerless) say(`Nobody will own ${id} any more: the accounts of all its owners go. Give it another first, with scripts/set-plan.ts --organisation ${id} --add-owner <user id>.`);
     if (look.shared) say(`It shares ${look.shared.organisationId} with other brands. It leaves that first and takes its ${count(look.shared.tasks, "task")} along. The rest stays with them, and their history still says by its id that it was there.`);
-    for (const { organisationId, brand: other, n } of look.leftBehind) say(`${count(n, "record")} of ${other.id} "${other.tenantName}" stayed in ${organisationId} when that brand moved out. ${n === 1 ? "It is" : "They are"} counted above, and taken to where it is now first.`);
+    for (const { organisationId, brand: other, to, n } of look.leftBehind) {
+      const whose = other ? `of ${other.id} "${other.tenantName}" stayed in ${organisationId} when that brand moved out` : `about tasks that are in ${to} now stayed in ${organisationId}`;
+      say(`${count(n, "record")} ${whose}. ${n === 1 ? "It is" : "They are"} counted above, and taken to where ${other ? "it is" : "those are"} now first.`);
+    }
     say("What stays, and why:");
     each([...new Set(Object.values(DELETE_PLAN).flatMap((plan) => ("stays" in plan ? [plan.stays] : [])))]);
   }

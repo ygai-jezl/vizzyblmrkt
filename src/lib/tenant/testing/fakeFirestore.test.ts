@@ -43,6 +43,21 @@ it("the fake database turns a write down before any of it goes in, a transaction
   expect([asked, db.dump("ideas")]).toEqual([6, [{ n: 2 }, { n: 1 }]]);
 });
 
+it("the fake database runs a transaction again when what it read twice changed in between", async () => {
+  const db = new FakeFirestore();
+  db.seed("ideas", "a", { n: 1 });
+  const a = db.collection("ideas").doc("a");
+  let runs = 0;
+  await db.runTransaction(async (tx) => {
+    runs += 1;
+    const first = (await tx.get(a)).data()!.n as number;
+    if (runs === 1) await a.update({ n: 5 });
+    await tx.get(a);
+    tx.update(a, { n: first + 1 });
+  });
+  expect([runs, db.raw("ideas", "a")]).toEqual([2, { n: 6 }]);
+});
+
 // The fake's aggregate() reads the field firebase-admin's AggregateField was given. These use the
 // real class, so a firebase-admin release that keeps the field some other way fails here first.
 describe("the fake database's aggregate()", () => {

@@ -4,7 +4,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { DocRefLike, TransactionLike } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
 import { DELETE_PLAN } from "./deletePlan";
-import { ENGINE, HARBOUR, MadeUpCopy, MAIN, orgOf, QUAYSIDE, TIDEWELL } from "./testing/copy";
+import { ENGINE, HARBOUR, MadeUpCopy, MAIN, orgOf, QUAYSIDE, TIDEWELL, type MadeUpBrand } from "./testing/copy";
 
 // Delete a brand (Work task 81), on a made-up copy (./testing/copy.ts) with one of everything a brand
 // can have. Tidewell is the one deleted. Harbour and Quayside have one of everything too, and must
@@ -20,7 +20,9 @@ vi.mock("@/lib/tenant/searchIndex", () => ({ searchStoreFor: (ctx: { tenantId: s
 const { deleteBrand, DeletionStoppedError, lookAtBrand, STORE_SETTINGS } = await import("./delete");
 const { ACCOUNTS, STEPS } = await import("./deleteSteps");
 const { startBrand } = await import("./stop");
-const { addTenantMember, attachBrandToOrganisation, createOrganisationConnection, createTenant, givePart, newLiveId, repointBrandWork, workShipPathId } = await import("@/lib/tenant");
+const { workScopeFor } = await import("@/lib/work/scope");
+const { listTasks } = await import("@/lib/work/service");
+const { addTenantMember, attachBrandToOrganisation, createOrganisationConnection, createTenant, givePart, moveBrandToNewOrganisation, newLiveId, repointBrandWork, workShipPathId } = await import("@/lib/tenant");
 
 const WHEN = "2026-06-01T09:00:00.000Z";
 const enc = { ct: "Y3Q=", iv: "aXY=", tag: "dGFn" };
@@ -104,6 +106,45 @@ function nobodyElseLost(before: Map<string, string>): void {
   const after = copy.all();
   expect(others.flatMap(([where, text]) => (after.get(where) === text ? [] : [where]))).toEqual([]);
   expect([...after].flatMap(([where, text]) => (before.has(where) || names(where) || names(text) ? [] : [where]))).toEqual([]);
+}
+
+const WORK = ["work_tasks", "work_log", "work_plans", "work_sessions", "work_session_notes"] as const;
+/** What is on any team's list for a brand, whoever's list that is, by where it is. */
+const workOf = (brand: MadeUpBrand) => new Map<string, Record<string, unknown>>(WORK.flatMap((c) => [...copy.eu.cols.get(c)!].filter(([, row]) => row.brandId === brand.id || row.about === brand.word).map(([id, row]) => [`${c}/${id}`, structuredClone(row)] as const)));
+
+/** Harbour was in Tidewell's organisation, and its move out stopped part way: what it has there still, of every kind or of these. */
+function harbourLeft(...kinds: Array<(typeof WORK)[number] | "early">): Map<string, Record<string, unknown>> {
+  const all: readonly string[] = kinds.length ? kinds : [...WORK, "early"];
+  for (const where of workOf(HARBOUR).keys()) {
+    const [c, id] = where.split("/") as [string, string];
+    if (all.includes(id.endsWith("-early") ? "early" : c)) copy.eu.raw(c, id)!.organisationId = orgOf(TIDEWELL);
+  }
+  return workOf(HARBOUR);
+}
+
+/** All of it is still there, word for word, in Harbour's own organisation or the one it is in. */
+function backHome(theirs: Map<string, Record<string, unknown>>, when = "", home = orgOf(HARBOUR)): void {
+  // What a move writes on a task and a row: a new number, and that it moved.
+  const words = ({ ref: _, recent: _r, shown: _s, updatedAt: _u, ...row }: Record<string, unknown>) => ({ ...row, organisationId: home });
+  const now = workOf(HARBOUR);
+  for (const [where, row] of theirs) expect(now.get(where) && [now.get(where)!.organisationId, words(now.get(where)!)], `${when}: ${where}`).toEqual([home, words(row)]);
+}
+
+/** As somebody with the script moves a brand, and takes its Work along. */
+async function moveInto(brand: MadeUpBrand, to: string): Promise<string> {
+  const from = String(copy.control.raw("tenants", brand.id)?.organisationId);
+  const moved = await attachBrandToOrganisation(brand.id, to, { actor: "script:alex", maxBrands: null });
+  if (moved === "moved") await repointBrandWork({ tenantId: brand.id, region: brand.region }, from, to, "script:alex", copy.stores);
+  return moved;
+}
+
+/** Something that happens the moment one of its steps is done. */
+function after(step: keyof typeof STEPS, what: () => Promise<unknown>): void {
+  const real = STEPS[step].remove;
+  vi.spyOn(STEPS[step], "remove").mockImplementationOnce(async (run) => {
+    await real(run);
+    await what();
+  });
 }
 
 /** Every word shown to whoever runs this. */
@@ -206,8 +247,11 @@ describe("Delete a brand", () => {
     Object.assign(copy.control.raw("organisations", orgOf(TIDEWELL))!, { brandIds: [] });
     Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { organisationId: second });
     await copy.work(TIDEWELL, second);
-    expect((await look()).there).toContainEqual({ place: "regional:work_tasks", n: 2 });
-    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "regional:work_tasks": 2 } });
+    // One is about a whole business task in the other. Both go, so that is nobody else's.
+    copy.eu.seed("work_tasks", "wt_whole", { organisationId: second, brandId: null, title: "Renew the tidewell lease" });
+    copy.eu.seed("work_log", "about-it", { organisationId: orgOf(TIDEWELL), brandId: null, taskId: "wt_whole", about: "tidewell" });
+    expect(await look()).toMatchObject({ there: expect.arrayContaining([{ place: "regional:work_tasks", n: 3 }]), leftBehind: [] });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { "regional:work_tasks": 3 } });
     expect(left()).toEqual([]);
   });
 
@@ -266,6 +310,8 @@ describe("a run that stops half way", () => {
         // Nothing had gone when it couldn't even begin, and only then.
         expect([first instanceof DeletionStoppedError, copy.control.raw("tenants", TIDEWELL.id)?.deletingAt !== undefined || !copy.control.raw("tenants", TIDEWELL.id)], `write ${n}`).toEqual(ended!.step === "begin" ? [false, false] : [true, true]);
         if (first instanceof DeletionStoppedError) words(first.what);
+        // Work hides what is for a stopped brand only while that is on the organisation's list.
+        for (const [where, row] of workOf(TIDEWELL)) expect(copy.control.raw("organisations", String(row.organisationId))?.brandIds ?? [], `write ${n}: ${where}`).toEqual(row.organisationId === orgOf(QUAYSIDE) ? expect.arrayContaining([TIDEWELL.id]) : expect.not.arrayContaining([QUAYSIDE.id]));
         copy.failAt = null;
         vi.setSystemTime(Date.now() + 60_000);
         await expect(remove(), `after write ${n}`).resolves.toMatchObject({ ok: true, audited: true });
@@ -324,6 +370,20 @@ describe("a run that stops half way", () => {
     expect(left()).toEqual([]);
   });
 
+  it("takes along an organisation that only became its own as it was about to go", async () => {
+    // Harbour shares Tidewell's, and is the last other brand there. It moves out after everything has gone but the record.
+    await moveInto(HARBOUR, orgOf(TIDEWELL));
+    copy.eu.seed("work_tasks", "wt_whole", { organisationId: orgOf(TIDEWELL), brandId: null, title: "Renew the tidewell lease" });
+    after("organisation", () => moveInto(HARBOUR, orgOf(HARBOUR)));
+    const theirs = workOf(HARBOUR);
+    await expect(remove()).rejects.toThrow("Run this again to take it along.");
+    expect(copy.control.raw("tenants", TIDEWELL.id)).toMatchObject({ deletingAt: expect.any(String) });
+    expect(copy.audit.at(-1)?.entry).toMatchObject({ status: "failed", step: "record", error: "organisation_emptied" });
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect([copy.eu.raw("work_tasks", "wt_whole"), copy.control.raw("organisations", orgOf(TIDEWELL)), copy.control.raw("tenants", TIDEWELL.id)]).toEqual([undefined, undefined, undefined]);
+    backHome(theirs);
+  });
+
   it("run twice at once, it all goes once", async () => {
     const before = copy.all();
     const [one, two] = await Promise.all([remove(), remove()]);
@@ -336,6 +396,8 @@ describe("a run that stops half way", () => {
 });
 
 describe("an organisation that isn't only its own", () => {
+  const BY_HAND = `Put that record right first, by hand: organisations/${orgOf(QUAYSIDE)} of the control database, with every brand that is in it in brandIds.`;
+  const putRightByHand = async () => void Object.assign(copy.control.raw("organisations", orgOf(QUAYSIDE))!, { brandIds: [QUAYSIDE.id, TIDEWELL.id] });
   const refused = async () => {
     const before = copy.all();
     const done = await remove();
@@ -346,45 +408,162 @@ describe("an organisation that isn't only its own", () => {
     return done.why;
   };
 
-  it.each([
-    ["leaves out a brand that is in it", (o: Record<string, unknown>) => void (o.brandIds = [TIDEWELL.id])],
-    ["is missing", (o: Record<string, unknown>) => void delete o.brandIds],
-    ["isn't one", (o: Record<string, unknown>) => void (o.brandIds = { 0: QUAYSIDE.id })],
-  ])("stops it before anything goes when its list of brands %s", async (_, damage) => {
+  /** What is wrong, what it says, and what it says to do about it. */
+  const wrong: Array<[string, (o: Record<string, unknown>) => void, string, () => Promise<void>]> = [
+    [
+      "leaves out a brand that is in it",
+      (o) => void (o.brandIds = [TIDEWELL.id]),
+      `Its organisation, ${orgOf(QUAYSIDE)}, isn't in order: ${QUAYSIDE.id} is in it by its own record, and not on its list, so what is theirs would go too. Put it back on the list first, with scripts/move-brand.ts --tenant ${QUAYSIDE.id} --to ${orgOf(QUAYSIDE)}.`,
+      async () => void expect(await attachBrandToOrganisation(QUAYSIDE.id, orgOf(QUAYSIDE), { actor: "script:alex", maxBrands: null })).toBe("moved"),
+    ],
+    ["is missing", (o) => void delete o.brandIds, `Its organisation, ${orgOf(QUAYSIDE)}, has no record that can be read, and ${QUAYSIDE.id} is in it by its own record, so what is theirs would go too. ${BY_HAND}`, putRightByHand],
+    ["isn't one", (o) => void (o.brandIds = { 0: QUAYSIDE.id }), `Its organisation, ${orgOf(QUAYSIDE)}, has no record that can be read, and ${QUAYSIDE.id} is in it by its own record, so what is theirs would go too. ${BY_HAND}`, putRightByHand],
+  ];
+  it.each(wrong)("stops it before anything goes when its list of brands %s, until that is put right", async (_, damage, says, putRight) => {
     await madeUp({ shared: true });
     damage(copy.control.raw("organisations", orgOf(QUAYSIDE))!);
-    expect(await refused()).toContain(`Its organisation, ${orgOf(QUAYSIDE)}, isn't in order: ${QUAYSIDE.id} is in it by its own record, and not on its list, so what is theirs would go too.`);
+    expect(await refused()).toBe(says);
+    await putRight();
+    const before = copy.all();
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    allGone();
+    nobodyElseLost(before);
   });
 
   it("stops it when that has no record, or another brand says it is in its first one", async () => {
     await madeUp({ shared: true });
     copy.control.cols.get("organisations")!.delete(orgOf(QUAYSIDE));
-    expect(await refused()).toContain(`scripts/move-brand.ts --tenant ${QUAYSIDE.id} --to ${orgOf(QUAYSIDE)}`);
+    expect(await refused()).toContain(`has no record that can be read, and ${QUAYSIDE.id} is in it by its own record`);
     await madeUp();
-    Object.assign(copy.control.raw("tenants", HARBOUR.id)!, { organisationId: orgOf(TIDEWELL) });
-    expect(await refused()).toContain(`${HARBOUR.id} is in it by its own record`);
+    for (const { id } of [HARBOUR, QUAYSIDE]) Object.assign(copy.control.raw("tenants", id)!, { organisationId: orgOf(TIDEWELL) });
+    expect(await refused()).toContain(`${HARBOUR.id}, ${QUAYSIDE.id} are in it by their own records, and not on its list, so what is theirs would go too. Put each back on the list first`);
     // Nobody else points at one whose list can't be read.
     await madeUp();
     delete copy.control.raw("organisations", orgOf(TIDEWELL))!.brandIds;
-    expect(await refused()).toContain("can't be read, so this can't tell who else is in it");
+    expect(await refused()).toContain("has no list of brands that can be read, so this can't tell who else is in it");
   });
 
-  it("gives back the Work another brand left there when it moved out, before it goes", async () => {
-    // Harbour's was in Tidewell's organisation. Its move to its own stopped after its record had moved.
-    const org = orgOf(TIDEWELL);
-    for (const c of ["work_tasks", "work_log", "work_plans", "work_sessions", "work_session_notes"]) for (const [, r] of copy.eu.cols.get(c)!) if (r.brandId === HARBOUR.id) r.organisationId = org;
-    const theirs = () => ["work_tasks", "work_log", "work_plans", "work_sessions"].flatMap((c) => [...copy.eu.cols.get(c)!].filter(([, r]) => r.brandId === HARBOUR.id).map(([id, r]) => [c, id, r.organisationId]));
-    const before = theirs();
-    expect(before.length).toBeGreaterThan(3);
-    const seen = await look();
-    expect(seen.inTheWay).toEqual([]);
-    expect(seen.leftBehind).toMatchObject([{ organisationId: org, brand: { id: HARBOUR.id }, n: expect.any(Number) }]);
+  it("stops when that comes to light part way, and takes nothing more", async () => {
+    after("connections", async () => void Object.assign(copy.control.raw("tenants", HARBOUR.id)!, { organisationId: orgOf(TIDEWELL) }));
+    const theirs = workOf(HARBOUR);
+    const cut = await remove().catch((err: unknown) => err);
+    expect((cut as Error).message).toContain(`${HARBOUR.id} is in it by its own record`);
+    expect(copy.audit.at(-1)?.entry).toMatchObject({ status: "failed", step: "leave", error: "organisation_tangled" });
+    expect([copy.control.raw("tenants", TIDEWELL.id) !== undefined, workOf(TIDEWELL).size]).toEqual([true, 6]);
+    Object.assign(copy.control.raw("tenants", HARBOUR.id)!, { organisationId: orgOf(HARBOUR) });
     await expect(remove()).resolves.toMatchObject({ ok: true });
-    // A line that says where each task was is added, and nothing of theirs is lost.
-    const now = theirs();
-    for (const [c, id] of before) expect(now, `${c}/${id}`).toContainEqual([c, id, orgOf(HARBOUR)]);
-    expect([...copy.eu.cols.get("work_session_notes")!].filter(([, r]) => r.brandId === HARBOUR.id).map(([, r]) => r.organisationId)).toEqual([orgOf(HARBOUR)]);
+    allGone();
+    backHome(theirs);
+  });
+
+  it.each([
+    ["all of it", [], 6],
+    ["only its tasks, not what is kept about them", ["work_tasks"], 1],
+    ["only what is kept about its tasks", ["work_log", "work_plans"], 2],
+    ["only its plans", ["work_plans"], 1],
+    ["only a row from before the task named it", ["early"], 1],
+    ["only its coding sessions", ["work_sessions"], 1],
+    ["only their closing notes", ["work_session_notes"], 1],
+  ] as const)("gives back the Work another brand left there when it moved out, before it goes: %s", async (_, kinds, n) => {
+    const theirs = harbourLeft(...kinds);
+    const seen = await look();
+    expect(seen).toMatchObject({ inTheWay: [], leftBehind: [{ organisationId: orgOf(TIDEWELL), brand: { id: HARBOUR.id }, to: orgOf(HARBOUR), n }] });
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    backHome(theirs);
+    expect(workOf(TIDEWELL).size).toBe(0);
     expect(copy.control.raw("tenants", TIDEWELL.id)).toBeUndefined();
+  });
+
+  it("loses none of that, whichever write is turned down while it goes back", { timeout: 60_000 }, async () => {
+    const real = STEPS.leave.remove;
+    const world = async () => {
+      await madeUp();
+      harbourLeft();
+      for (const n of [2, 3]) copy.eu.seed("work_plans", `harbour-plan-${n}`, { ...copy.eu.raw("work_plans", "harbour-work_plans")!, version: n });
+      return workOf(HARBOUR);
+    };
+    await world();
+    let last = 0;
+    vi.spyOn(STEPS.leave, "remove").mockImplementationOnce(async (run) => {
+      await real(run);
+      last = copy.writes;
+    });
+    await remove();
+    expect(last).toBeGreaterThan(12);
+    let stopped = 0;
+    for (let n = 1; n <= last; n++) {
+      const theirs = await world();
+      copy.failAt = n;
+      if (await remove().then(() => false, () => true)) {
+        stopped += 1;
+        copy.failAt = null;
+        vi.setSystemTime(Date.now() + 60_000);
+        await expect(remove(), `after write ${n}`).resolves.toMatchObject({ ok: true });
+      }
+      backHome(theirs, `write ${n}`);
+      expect([workOf(TIDEWELL).size, copy.control.raw("tenants", TIDEWELL.id)], `write ${n}`).toEqual([0, undefined]);
+    }
+    expect(stopped).toBeGreaterThan(12);
+  });
+
+  it("sends what is about a whole business task to the organisation that has the task", async () => {
+    copy.eu.seed("work_tasks", "wt_whole", { organisationId: orgOf(QUAYSIDE), brandId: null, title: "Renew the lease" });
+    for (const c of ["work_log", "work_plans"]) copy.eu.seed(c, "whole", { organisationId: orgOf(TIDEWELL), brandId: null, taskId: "wt_whole" });
+    // Tidewell's own whole business task stays with its organisation, and goes with it.
+    copy.eu.seed("work_tasks", "wt_own", { organisationId: orgOf(TIDEWELL), brandId: null, title: "Paint the shed" });
+    copy.eu.seed("work_log", "own", { organisationId: orgOf(TIDEWELL), brandId: HARBOUR.id, taskId: "wt_own" });
+    expect((await look()).leftBehind).toEqual([{ organisationId: orgOf(TIDEWELL), brand: null, to: orgOf(QUAYSIDE), n: 2 }]);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(["work_log", "work_plans"].map((c) => copy.eu.raw(c, "whole"))).toMatchObject([{ organisationId: orgOf(QUAYSIDE) }, { organisationId: orgOf(QUAYSIDE) }]);
+    expect([copy.eu.raw("work_tasks", "wt_own"), copy.eu.raw("work_log", "own")]).toEqual([undefined, undefined]);
+  });
+
+  it("goes by whose a task is, not by the brand a row about it names", async () => {
+    // Harbour wrote these about a task that is Tidewell's now, and one that was deleted. The first go with the task.
+    const [task] = [...copy.eu.cols.get("work_tasks")!].find(([, row]) => row.brandId === TIDEWELL.id)!;
+    copy.eu.seed("work_log", "was-theirs", { organisationId: orgOf(TIDEWELL), brandId: HARBOUR.id, taskId: task });
+    copy.eu.seed("work_log", "still-theirs", { organisationId: orgOf(TIDEWELL), brandId: HARBOUR.id, taskId: "wt_deleted" });
+    copy.eu.seed("work_log", "about-none", { organisationId: orgOf(TIDEWELL), brandId: HARBOUR.id, taskId: null });
+    expect((await look()).leftBehind).toMatchObject([{ brand: { id: HARBOUR.id }, n: 2 }]);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(["was-theirs", "still-theirs", "about-none"].map((id) => copy.eu.raw("work_log", id)?.organisationId)).toEqual([undefined, orgOf(HARBOUR), orgOf(HARBOUR)]);
+  });
+
+  it("stops while Work of another brand can't be read here, before anything of its goes", async () => {
+    const theirs = harbourLeft();
+    const newer = `wt_${"n".repeat(20)}`;
+    copy.eu.seed("work_tasks", newer, { organisationId: orgOf(TIDEWELL), brandId: HARBOUR.id, title: "From a newer build", status: "a status this build doesn't know" });
+    const cut = await remove().catch((err: unknown) => err);
+    expect(cut).toBeInstanceOf(DeletionStoppedError);
+    expect((cut as Error).message).toContain(`Work of ${HARBOUR.id} is still in its organisation, and couldn't be taken to where it belongs.`);
+    words((cut as Error).message);
+    expect(copy.audit.at(-1)?.entry).toMatchObject({ status: "failed", step: "leave", error: "others_work_left" });
+    expect([copy.eu.raw("work_tasks", newer) !== undefined, workOf(TIDEWELL).size]).toEqual([true, 6]);
+    // The version the copy itself runs can read it.
+    Object.assign(copy.eu.raw("work_tasks", newer)!, { ...[...copy.eu.cols.get("work_tasks")!.values()].find((row) => row.brandId === HARBOUR.id)!, organisationId: orgOf(TIDEWELL), title: "From a newer build" });
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(copy.eu.raw("work_tasks", newer)).toMatchObject({ organisationId: orgOf(HARBOUR) });
+    backHome(theirs);
+  });
+
+  it("asks for somewhere to take that to first, when the other brand has no organisation", async () => {
+    const theirs = harbourLeft();
+    delete copy.control.raw("tenants", HARBOUR.id)!.organisationId;
+    Object.assign(copy.control.raw("organisations", orgOf(HARBOUR))!, { brandIds: [QUAYSIDE.id] });
+    expect(await refused()).toBe(`${HARBOUR.id} left some of its Work in ${orgOf(TIDEWELL)}, and has no organisation to take it to. Give it one first, with scripts/move-brand.ts --tenant ${HARBOUR.id} --to new --plan <plan>.`);
+    const moved = await moveBrandToNewOrganisation(HARBOUR.id, { plan: "free", actor: "script:alex", takeUp: null });
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(new Set([...theirs.keys()].map((where) => workOf(HARBOUR).get(where)?.organisationId))).toEqual(new Set([moved!.organisationId]));
+
+    // It comes to light part way too, before anything there goes.
+    await madeUp();
+    harbourLeft();
+    after("connections", async () => {
+      delete copy.control.raw("tenants", HARBOUR.id)!.organisationId;
+      Object.assign(copy.control.raw("organisations", orgOf(HARBOUR))!, { brandIds: [QUAYSIDE.id] });
+    });
+    await expect(remove()).rejects.toThrow(`${HARBOUR.id} left some of its Work in ${orgOf(TIDEWELL)}, and has no organisation to take it to.`);
+    expect([copy.audit.at(-1)?.entry.error, workOf(HARBOUR).size, workOf(TIDEWELL).size]).toEqual(["others_work_left", 6, 6]);
   });
 
   it("lets what a brand that is gone left there go with it", async () => {
@@ -440,6 +619,125 @@ describe("an organisation it shares", () => {
     expect((await look()).people.ownerless).toEqual([]);
   });
 
+  it("shows nobody there any of its Work, before, after, or when a write is turned down on the way", async () => {
+    // Somebody in Quayside who owns nothing sees what is for Quayside, while there are two brands.
+    const shown = async () => {
+      const scope = await workScopeFor({ tenantId: QUAYSIDE.id, region: "eu", userId: "u-new", role: "member", source: "idtoken" });
+      if (!scope.ok) throw new Error(scope.why);
+      return JSON.stringify(await listTasks(scope.scope, { brand: null, status: "all", stage: null, mustHave: false, due: false, kind: null }));
+    };
+    expect(await shown()).toContain("Fix the quayside page");
+    let n = 0;
+    for (let done = false; !done; n++) {
+      await madeUp({ shared: true });
+      const real = STEPS.leave.remove;
+      vi.spyOn(STEPS.leave, "remove").mockImplementationOnce(async (run) => {
+        copy.failAt = copy.writes + n + 1;
+        await real(run);
+        // Every write of this step has been turned down once.
+        done = copy.writes < copy.failAt;
+        copy.failAt = null;
+      });
+      await remove().catch(() => {});
+      copy.failAt = null;
+      expect(await shown(), `write ${n + 1}`).not.toContain("tidewell");
+      await remove();
+      expect(await shown(), `after write ${n + 1}`).not.toContain("tidewell");
+    }
+    expect(n).toBeGreaterThan(8);
+  });
+
+  it("takes along what a move that stopped part way left in another it was in before, apart from its tasks", async () => {
+    const was = orgOf(HARBOUR);
+    copy.control.seed("organisation_changes", "was-there", { organisationId: was, kind: "brand.joined", tenantId: TIDEWELL.id, actor: "script:sam", at: WHEN });
+    for (const id of ["tidewell-work_plans", "tidewell-early"]) Object.assign(copy.eu.raw(id.endsWith("plans") ? "work_plans" : "work_log", id)!, { organisationId: was });
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    allGone();
+
+    // Nothing shared now, and two it was in before: its tasks in one, what is about them in the other, whichever comes first.
+    for (const [tasksIn, restIn] of [[orgOf(QUAYSIDE), was], [was, orgOf(QUAYSIDE)]] as const) {
+      await madeUp();
+      for (const [i, organisationId] of [orgOf(QUAYSIDE), was].entries()) copy.control.seed("organisation_changes", `${i}-was-there`, { organisationId, kind: "brand.joined", tenantId: TIDEWELL.id, actor: "script:sam", at: WHEN });
+      for (const where of workOf(TIDEWELL).keys()) {
+        const [c, id] = where.split("/") as [string, string];
+        copy.eu.raw(c, id)!.organisationId = c === "work_tasks" ? tasksIn : restIn;
+      }
+      await expect(remove()).resolves.toMatchObject({ ok: true });
+      allGone(`its tasks in ${tasksIn}`);
+    }
+  });
+
+  it("takes along what is about its tasks when those are in another of its own by now", async () => {
+    // It moved out to a second of its own and came back, and the first time a row that names no brand stayed.
+    const second = `${orgOf(TIDEWELL)}_x7k2p9`;
+    copy.control.seed("organisations", second, { ...copy.control.raw("organisations", orgOf(TIDEWELL))! });
+    copy.control.seed("organisation_changes", "moved-out", { organisationId: second, kind: "organisation.created", tenantId: TIDEWELL.id, actor: "script:sam", at: WHEN });
+    for (const where of workOf(TIDEWELL).keys()) {
+      const [c, id] = where.split("/") as [string, string];
+      if (!id.endsWith("-early")) copy.eu.raw(c, id)!.organisationId = second;
+    }
+    expect(copy.eu.raw("work_log", "tidewell-early")).toMatchObject({ organisationId: org, brandId: null });
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    allGone();
+  });
+
+  it("leaves one that has another brand in it now, and is the first it had, when it has none of its own to go to", async () => {
+    // Its record names none, as one that lost its link does.
+    await madeUp();
+    delete copy.control.raw("tenants", TIDEWELL.id)!.organisationId;
+    await moveInto(HARBOUR, orgOf(TIDEWELL));
+    Object.assign(copy.control.raw("organisations", orgOf(TIDEWELL))!, { brandIds: [HARBOUR.id] });
+    const theirs = workOf(HARBOUR);
+    expect(await look()).toMatchObject({ inTheWay: [], shared: null });
+    // Stopped once it has made one to go to, the next run finds that again.
+    let made = "";
+    const real = STEPS.leave.remove;
+    vi.spyOn(STEPS.leave, "remove").mockImplementationOnce(async (run) => {
+      copy.eu.onBeforeCommit = () => {
+        made = [...copy.control.cols.get("organisations")!.keys()].find((id) => id.startsWith(`${orgOf(TIDEWELL)}_`))!;
+        throw new Error("cut off");
+      };
+      await real(run);
+    });
+    await expect(remove()).rejects.toThrow("cut off");
+    expect(copy.control.raw("organisations", made)).toMatchObject({ brandIds: [], closingFor: TIDEWELL.id });
+    await expect(attachBrandToOrganisation(QUAYSIDE.id, made, { actor: "script:alex", maxBrands: null })).resolves.toBe("going");
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect([workOf(TIDEWELL).size, [...copy.control.cols.get("organisations")!.keys()].sort()]).toEqual([0, [orgOf(HARBOUR), orgOf(MAIN), orgOf(QUAYSIDE), orgOf(TIDEWELL)].sort()]);
+    expect(copy.control.raw("organisations", orgOf(TIDEWELL))).toMatchObject({ brandIds: [HARBOUR.id] });
+    backHome(theirs, "", orgOf(TIDEWELL));
+  });
+
+  it("stops while something of its came in there just now, and takes it along the next time", async () => {
+    // Somebody writes a line for it as it leaves, once the last of what it had there, a closing note, has gone.
+    const real = copy.eu.runTransaction.bind(copy.eu);
+    copy.eu.runTransaction = async (fn) => {
+      const out = await real(fn);
+      if (copy.eu.raw("work_session_notes", "tidewell-work_session_notes")?.organisationId !== org && !copy.eu.raw("work_log", "late")) copy.eu.seed("work_log", "late", { organisationId: org, brandId: TIDEWELL.id, taskId: null, about: "tidewell" });
+      return out;
+    };
+    await expect(remove()).rejects.toThrow(`Some of its Work came into ${org} just now. Run this again to take it along.`);
+    expect(copy.audit.at(-1)?.entry).toMatchObject({ step: "leave", error: "work_left" });
+    // It hasn't left, so nobody there is shown it.
+    expect(copy.control.raw("organisations", org)?.brandIds).toEqual([QUAYSIDE.id, TIDEWELL.id]);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    allGone();
+  });
+
+  it("forgets how a repo ships that only its tasks had pull requests in, connected or not", async () => {
+    const pull = (repo: string) => ({ typedLinks: [{ kind: "pull_request", provider: "github", repo, number: 3 }] });
+    const taskOf = (brand: MadeUpBrand) => [...copy.eu.cols.get("work_tasks")!.values()].find((row) => row.brandId === brand.id)!;
+    Object.assign(taskOf(TIDEWELL), { typedLinks: [...pull("tidewell/old-shop").typedLinks, ...pull("Quayside/Site").typedLinks] });
+    Object.assign(taskOf(QUAYSIDE), pull("quayside/site"));
+    const learned = ["tidewell/old-shop", "quayside/site"].map((repo) => {
+      const id = workShipPathId(org, { provider: "github", repo });
+      copy.eu.seed("work_ship_paths", id, { organisationId: org, provider: "github", repo });
+      return id;
+    });
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect(learned.map((id) => copy.eu.raw("work_ship_paths", id)?.repo)).toEqual([undefined, "quayside/site"]);
+  });
+
   it("forgets how the brand's own repos ship, and keeps one that another brand there has too", async () => {
     const repos = (...names: string[]) => ({ gitConnections: { github: { provider: "github", accountLogin: "x", connectedAt: WHEN, repos: names.map((fullPath) => ({ fullPath, owner: fullPath.split("/")[0], private: true, webUrl: `https://example.test/${fullPath}`, defaultBranch: "main" })) } } });
     Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, repos("tidewell/website", "quayside/shared"));
@@ -484,20 +782,6 @@ describe("an organisation it shares", () => {
 });
 
 describe("somebody moving brands between organisations meanwhile", () => {
-  const moveInto = async (brand: typeof HARBOUR, to: string) => {
-    const from = String(copy.control.raw("tenants", brand.id)?.organisationId);
-    const moved = await attachBrandToOrganisation(brand.id, to, { actor: "script:alex", maxBrands: null });
-    if (moved === "moved") await repointBrandWork({ tenantId: brand.id, region: brand.region }, from, to, "script:alex", copy.stores);
-    return moved;
-  };
-  const after = (step: keyof typeof STEPS, what: () => Promise<unknown>) => {
-    const real = STEPS[step].remove;
-    vi.spyOn(STEPS[step], "remove").mockImplementationOnce(async (run) => {
-      await real(run);
-      await what();
-    });
-  };
-
   it("can't put another brand in one that is going, or this one in another's, from when it has left the ones it shares", async () => {
     const said: unknown[] = [];
     for (const step of ["leave", "sign_ins", "organisation", "record"] as const) {
@@ -512,6 +796,69 @@ describe("somebody moving brands between organisations meanwhile", () => {
     }
     // Once both have gone there is nothing to join, or to move.
     expect(new Set(said)).toEqual(new Set(["going", "missing"]));
+  });
+
+  it.each([
+    ["with Work to bring home from one it was in before", { shared: false }],
+    ["with Work to bring home from one it shares", { shared: true }],
+  ])("is found whenever in the middle of leaving another brand joins its own: %s", { timeout: 60_000 }, async (_, world) => {
+    // Harbour joins Tidewell's some moments after it starts to leave: one more of them each time, until nobody can.
+    const said: string[] = [];
+    const firstRuns = new Set<string>();
+    for (let moments = 0; said.at(-1) !== "going"; moments++) {
+      await madeUp(world);
+      copy.control.seed("organisation_changes", "was-there", { organisationId: orgOf(QUAYSIDE), kind: "brand.joined", tenantId: TIDEWELL.id, actor: "script:sam", at: WHEN });
+      if (!world.shared) await copy.work(TIDEWELL, orgOf(QUAYSIDE));
+      const [its, theirs] = [workOf(TIDEWELL), workOf(HARBOUR)];
+      const real = STEPS.leave.remove;
+      vi.spyOn(STEPS.leave, "remove").mockImplementationOnce(async (run) => {
+        const joining = (async () => {
+          for (let i = 0; i < moments; i++) await null;
+          return moveInto(HARBOUR, orgOf(TIDEWELL));
+        })();
+        const [left, joined] = await Promise.allSettled([real(run), joining]);
+        said.push(joined.status === "fulfilled" ? joined.value : String(joined.reason));
+        if (left.status === "rejected") throw left.reason;
+      });
+      const when = `${moments} moments in`;
+      const first = await remove().then(() => "ok", (err: Error) => err.message);
+      firstRuns.add(first);
+      // Nothing of its is anywhere somebody else would be shown it, that wasn't there before.
+      for (const [where, row] of workOf(TIDEWELL)) {
+        const listed = (copy.control.raw("organisations", String(row.organisationId))?.brandIds ?? []) as string[];
+        expect(listed.length === 0 || listed.includes(TIDEWELL.id) || its.get(where)?.organisationId === row.organisationId, `${when}: ${where}`).toBe(true);
+      }
+      if (first !== "ok") await expect(remove(), when).resolves.toMatchObject({ ok: true });
+      expect([workOf(TIDEWELL).size, copy.control.raw("tenants", TIDEWELL.id)], when).toEqual([0, undefined]);
+      const home = said.at(-1) === "moved" ? orgOf(TIDEWELL) : orgOf(HARBOUR);
+      expect(copy.control.raw("organisations", home)?.brandIds, when).toEqual([HARBOUR.id]);
+      backHome(theirs, when, home);
+    }
+    expect(new Set(said)).toEqual(new Set(["moved", "going"]));
+    expect(said.length).toBeGreaterThan(5);
+    expect([...firstRuns].sort()).toEqual([`Another brand joined ${orgOf(TIDEWELL)} just now. Run this again, and that one is left first.`, "ok"]);
+  });
+
+  it("gives the last other brand that leaves its first organisation all of its Work, whenever that is", async () => {
+    // Harbour is in Tidewell's. It leaves after one of these, and its own move never gets as far as its Work.
+    for (const step of ["live_pages", "connections", "leave", "sign_ins"] as const) {
+      await madeUp();
+      await moveInto(HARBOUR, orgOf(TIDEWELL));
+      const theirs = workOf(HARBOUR);
+      after(step, () => attachBrandToOrganisation(HARBOUR.id, orgOf(HARBOUR), { actor: "script:alex", maxBrands: null }));
+      await expect(remove(), step).resolves.toMatchObject({ ok: true });
+      backHome(theirs, step);
+      expect(copy.control.raw("organisations", orgOf(TIDEWELL)), step).toBeUndefined();
+    }
+  });
+
+  it("takes its own Work along again when a move of it that had begun puts that in another brand's", async () => {
+    // Somebody put it in Harbour's just before, and the second half of that move comes when it has left again.
+    await attachBrandToOrganisation(TIDEWELL.id, orgOf(HARBOUR), { actor: "script:alex", maxBrands: null });
+    after("rows", () => repointBrandWork({ tenantId: TIDEWELL.id, region: "eu" }, orgOf(TIDEWELL), orgOf(HARBOUR), "script:alex", copy.stores));
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    allGone();
+    expect(workOf(TIDEWELL).size).toBe(0);
   });
 
   it("before that, is found: the one that joined keeps what is theirs", async () => {

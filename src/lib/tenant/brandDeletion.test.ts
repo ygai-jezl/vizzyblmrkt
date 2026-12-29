@@ -9,7 +9,7 @@ import {
   eraseBrandKeys,
   eraseOrganisationTraces,
   findDeletedBrand,
-  forgetFormerBrand,
+  forgetBrandIn,
   organisationRows,
   organisationsOfBrand,
   removeBrandRecord,
@@ -134,6 +134,7 @@ describe("the brand's own record", () => {
     seedBrand(db, "ten_tidewell", { region: "eu", organisationId: "org_ten_tidewell", status: "suspended", stoppedAt: STOPPED });
     await expect(removeBrandRecord("ten_tidewell", { ...BY, own: ["org_ten_tidewell"] }, db)).rejects.toThrow(/never began/);
     await begin();
+    await closeOrganisation("org_ten_tidewell", "ten_tidewell", db);
     await expect(removeBrandRecord("ten_tidewell", { ...BY, own: ["org_ten_tidewell"] }, db)).resolves.toBe("removed");
     expect(brand()).toBeUndefined();
     expect(db.raw("organisations", "org_ten_tidewell")).toBeUndefined();
@@ -146,8 +147,8 @@ describe("the brand's own record", () => {
   });
 
   it("never takes an organisation somebody else's brand is in, even one that joined in that moment", async () => {
-    organisation("org_ten_tidewell", ["ten_tidewell"]);
-    organisation("org_ten_tidewell_x7k2p9", []);
+    organisation("org_ten_tidewell", ["ten_tidewell"], { closingFor: "ten_tidewell" });
+    organisation("org_ten_tidewell_x7k2p9", [], { closingFor: "ten_tidewell" });
     organisation("org_ten_kiln", ["ten_kiln", "ten_tidewell"]);
     seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln", status: "suspended", stoppedAt: STOPPED });
     await begin();
@@ -159,6 +160,26 @@ describe("the brand's own record", () => {
       // The one it was in, though nobody said it was its own.
       ["org_ten_kiln", ["ten_kiln"]],
     ]);
+  });
+
+  it("takes nothing while one that is said to be its own isn't closed to others: what is in it was never looked through", async () => {
+    // The last other brand left it in that moment.
+    organisation("org_ten_tidewell", [], { closingFor: "ten_tidewell" });
+    organisation("org_ten_kiln", ["ten_tidewell"]);
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln", status: "suspended", stoppedAt: STOPPED });
+    await begin();
+    const [tenants, organisations] = [db.dump("tenants"), db.dump("organisations")];
+    const remove = () => removeBrandRecord("ten_tidewell", { ...BY, own: ["org_ten_kiln", "org_ten_tidewell"] }, db);
+    for (const closingFor of [undefined, "ten_quayside"]) {
+      Object.assign(db.raw("organisations", "org_ten_kiln")!, { closingFor });
+      await expect(remove()).resolves.toBe("another");
+      expect(db.dump("tenants")).toEqual(tenants);
+      expect(db.dump("organisations")).toEqual(organisations.map((o) => (Array.isArray(o.brandIds) && o.brandIds.length ? { ...o, closingFor } : o)));
+      expect(db.dump("organisation_changes")).toEqual([]);
+    }
+    await closeOrganisation("org_ten_kiln", "ten_tidewell", db);
+    await expect(remove()).resolves.toBe("removed");
+    expect([db.dump("tenants"), db.dump("organisations")]).toEqual([[], []]);
   });
 
   it("leaves the one it is in empty, never deletes it, when nobody said it was its own", async () => {
@@ -217,10 +238,18 @@ describe("the organisations a brand is in, or was", () => {
     await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toMatchObject({ own: ["org_ten_tidewell"], left: ["org_ten_tidewell_too"] });
   });
 
-  it("count one it took over from the brand that made it, once that one is gone", async () => {
+  it("count one it took over from the brand that made it, once that one is gone, and put the one it is in first", async () => {
     seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln" });
     organisation("org_ten_kiln", ["ten_tidewell"]);
-    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toMatchObject({ own: expect.arrayContaining(["org_ten_kiln"]), shared: null });
+    organisation("org_ten_tidewell", []);
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_kiln", "org_ten_tidewell"], shared: null, left: [], tangled: [] });
+  });
+
+  it("count one that still has it on its list, though its record names another and no line on the log does", async () => {
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_tidewell" });
+    organisation("org_ten_tidewell", ["ten_tidewell"]);
+    organisation("org_ten_kiln", ["ten_kiln", "ten_tidewell"]);
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell"], shared: null, left: ["org_ten_kiln"], tangled: [] });
   });
 
   it("are never its own on the word of a list that leaves out a brand that says it is in there", async () => {
@@ -231,12 +260,15 @@ describe("the organisations a brand is in, or was", () => {
     seedBrand(db, "ten_quayside", { organisationId: "org_ten_tidewell" });
     const its = await organisationsOfBrand("ten_tidewell", db);
     expect(its).toMatchObject({ own: [], shared: null, left: [] });
-    expect(its.tangled).toEqual(expect.arrayContaining([{ organisationId: "org_ten_kiln", others: ["ten_kiln"] }, { organisationId: "org_ten_tidewell", others: ["ten_quayside"] }]));
+    // This one's record is damaged, and the other has none: no brand can be put back in either.
+    expect(its.tangled).toEqual([{ organisationId: "org_ten_kiln", others: ["ten_kiln"], reads: false }, { organisationId: "org_ten_tidewell", others: ["ten_quayside"], reads: false }]);
+    Object.assign(db.raw("organisations", "org_ten_kiln")!, { planSince: "2026-01-01", ownerIds: [], createdBy: "seed", createdAt: "2026-01-01", updatedAt: "2026-01-01" });
+    expect((await organisationsOfBrand("ten_tidewell", db)).tangled[0]).toEqual({ organisationId: "org_ten_kiln", others: ["ten_kiln"], reads: true });
     // Nor on a list that isn't one.
     for (const brandIds of [undefined, { 0: "ten_kiln" }, "ten_tidewell"]) {
       db.seed("organisations", "org_ten_kiln", { name: "Kiln", plan: "free", brandIds });
       Object.assign(db.raw("tenants", "ten_kiln")!, { organisationId: "org_other" });
-      expect((await organisationsOfBrand("ten_tidewell", db)).tangled).toContainEqual({ organisationId: "org_ten_kiln", others: [] });
+      expect((await organisationsOfBrand("ten_tidewell", db)).tangled).toContainEqual({ organisationId: "org_ten_kiln", others: [], reads: false });
     }
   });
 
@@ -302,13 +334,18 @@ describe("what an organisation keeps", () => {
     expect(db.raw("organisation_changes", "c")).toMatchObject({ from: "Tidewell" });
   });
 
-  it("forgets the name of a brand that left it this month, and no other", async () => {
+  it("forgets a brand that left it this month, or that is still on its list, and no other", async () => {
     const left = (brandId: string) => ({ brandId, region: "us", month: "2026-12", name: brandId });
     db.seed("organisations", "org_ten_kiln", { name: "Kiln", brandIds: ["ten_kiln"], formerBrands: [left("ten_tidewell"), left("ten_quayside")] });
     db.seed("organisations", "org_ten_quayside", { name: "Quayside", brandIds: [] });
-    for (const id of ["org_ten_kiln", "org_ten_quayside", "org_ten_nobody"]) await forgetFormerBrand(id, "ten_tidewell", db);
+    db.seed("organisations", "org_ten_harbour", { name: "Harbour", brandIds: ["ten_harbour", "ten_tidewell", "ten_quayside"] });
+    // One whose list isn't one is left as it is.
+    db.seed("organisations", "org_ten_odd", { name: "Odd", brandIds: "ten_tidewell" });
+    for (const id of ["org_ten_kiln", "org_ten_quayside", "org_ten_harbour", "org_ten_odd", "org_ten_nobody"]) await forgetBrandIn(id, "ten_tidewell", db);
     expect(db.raw("organisations", "org_ten_kiln")).toEqual({ name: "Kiln", brandIds: ["ten_kiln"], formerBrands: [left("ten_quayside")] });
     expect(db.raw("organisations", "org_ten_quayside")).toEqual({ name: "Quayside", brandIds: [] });
+    expect(db.raw("organisations", "org_ten_harbour")).toEqual({ name: "Harbour", brandIds: ["ten_harbour", "ten_quayside"] });
+    expect(db.raw("organisations", "org_ten_odd")).toEqual({ name: "Odd", brandIds: "ten_tidewell" });
     expect(db.raw("organisations", "org_ten_nobody")).toBeUndefined();
   });
 });
@@ -338,7 +375,7 @@ it("nothing but Delete a brand can reach this", () => {
   const names = new RegExp(
     `\\b(?:${[
       ...["wholeBrandRows", "brandFolderStore", "removeForBrand", "eraseBrandHistory", "beginBrandDeletion", "removeBrandRecord", "organisationRows"],
-      ...["eraseOrganisationTraces", "forgetFormerBrand", "eraseBrandKeys", "livePagesOf", "rehomeAccount", "brandViewsStore", "runMirrorQuery"],
+      ...["eraseOrganisationTraces", "forgetBrandIn", "makeOrganisationToLeaveFor", "eraseBrandKeys", "livePagesOf", "rehomeAccount", "brandViewsStore", "runMirrorQuery"],
       ...["listBrandChats", "deleteAgentSession", "listBrandMemories", "deleteBrandMemory"],
     ].join("|")})\\b`,
   );
@@ -352,7 +389,7 @@ it("nothing but Delete a brand can reach this", () => {
   expect(uses.sort()).toEqual(
     [
       ...["agents/agentRuntime.ts", "agents/memoryBank.ts", "analytics/bigquery.ts", "analytics/brandViews.ts", "auth/brandAccounts.ts"],
-      ...["tenant/brandDeletion.ts", "tenant/builtPageStore.ts", "tenant/index.ts", "tenant/liveAddresses.ts", "tenant/ontologyEvents.ts", "workspace/assetStore.ts"],
+      ...["tenant/brandDeletion.ts", "tenant/builtPageStore.ts", "tenant/index.ts", "tenant/liveAddresses.ts", "tenant/ontologyEvents.ts", "tenant/organisations.ts", "workspace/assetStore.ts"],
       ...["brands/delete.ts", "brands/deleteSteps.ts"],
     ]
       .map((file) => `src/lib/${file}`)

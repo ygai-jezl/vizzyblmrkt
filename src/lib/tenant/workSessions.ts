@@ -738,7 +738,8 @@ export async function repointBrandSessions(
   arrived: ReadonlySet<string>,
   dropped: (streams: DroppedStream[]) => Promise<void> = async () => {},
 ): Promise<{ sessions: number; notes: number }> {
-  const sessions = await allPages(() => store.collection(WORK_SESSIONS).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId), 50_000);
+  const its = (kept: CollectionLike) => kept.where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId);
+  const sessions = await allPages(() => its(store.collection(WORK_SESSIONS)), Number.MAX_SAFE_INTEGER);
   let moved = 0;
   for (let i = 0; i < sessions.length; i += PAGE) {
     const page = sessions.slice(i, i + PAGE);
@@ -750,7 +751,8 @@ export async function repointBrandSessions(
       moved += done.filter(Boolean).length;
     }
   }
-  const notes = await allPages(() => store.collection(WORK_SESSION_NOTES).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId), 500_000);
+  const itsNotes = its(store.collection(WORK_SESSION_NOTES));
+  const notes = await allPages(() => itsNotes.select?.("brandId") ?? itsNotes, Number.MAX_SAFE_INTEGER);
   for (let i = 0; i < notes.length; i += PAGE) {
     const page = notes.slice(i, i + PAGE);
     await store.runTransaction(async (txn) => {

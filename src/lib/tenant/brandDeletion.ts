@@ -8,10 +8,10 @@ import { getDb } from "./firestore";
 import { laneMarkId, LOOP_LANE } from "./loopLane";
 import { deleteOAuthTokensOfGrant, OAUTH_TOKENS } from "./oauthTokens";
 import { ifRegionIsHere, provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
-import { brandDeletedRowId, ORGANISATION_CHANGES, organisationIdFor, organisationIdOf, ORGANISATIONS } from "./organisations";
+import { brandDeletedRowId, isOrganisation, ORGANISATION_CHANGES, organisationIdFor, organisationIdOf, ORGANISATIONS } from "./organisations";
 import { databaseIdForRegion } from "./region";
 import { TENANT_FIELD, TenantCollection } from "./repository";
-import type { FirestoreLike, QueryLike, TenantContext } from "./types";
+import type { DocSnapLike, FirestoreLike, QueryLike, TenantContext } from "./types";
 import { WORK_KEYS } from "./workKeys";
 
 /**
@@ -158,9 +158,11 @@ export async function findDeletedBrand(tenantId: string, db?: FirestoreLike): Pr
 /**
  * The last thing that goes: the brand's record, with the organisations that were its own, leaving one
  * row that says it was deleted, all in one transaction. An organisation somebody else's brand joined
- * since stays, without this one on its list, and so does any the brand is in that isn't in `own`.
+ * since stays, without this one on its list, and so does any the brand is in that isn't in `own`. One
+ * that only became its own just now, as the last other brand left it, hasn't been looked through, so
+ * nothing goes yet ("another").
  */
-export async function removeBrandRecord(tenantId: string, opts: { own: readonly string[]; actor: string; now?: Date }, db?: FirestoreLike): Promise<"removed" | "missing"> {
+export async function removeBrandRecord(tenantId: string, opts: { own: readonly string[]; actor: string; now?: Date }, db?: FirestoreLike): Promise<"removed" | "missing" | "another"> {
   const store = controlDb(db);
   const ref = store.collection(TENANTS).doc(tenantId);
   return store.runTransaction(async (tx) => {
@@ -176,12 +178,13 @@ export async function removeBrandRecord(tenantId: string, opts: { own: readonly 
       organisations.push({ id, ref: org, snap: await tx.get(org) });
     }
     const at = (opts.now ?? new Date()).toISOString();
-    for (const org of organisations) {
-      if (!org.snap.exists) continue;
-      const brandIds = org.snap.data()?.brandIds;
-      const others = Array.isArray(brandIds) ? brandIds.filter((id) => id !== tenantId) : [];
-      if (!others.length && opts.own.includes(org.id)) tx.delete(org.ref);
-      else tx.update(org.ref, { brandIds: others, updatedAt: at });
+    const othersIn = (org: DocSnapLike) => idsIn(org.data()?.brandIds).filter((id) => id !== tenantId);
+    const goes = (org: { id: string; snap: DocSnapLike }) => !othersIn(org.snap).length && opts.own.includes(org.id);
+    const there = organisations.filter((org) => org.snap.exists);
+    if (there.some((org) => goes(org) && org.snap.data()?.closingFor !== tenantId)) return "another";
+    for (const org of there) {
+      if (goes(org)) tx.delete(org.ref);
+      else tx.update(org.ref, { brandIds: othersIn(org.snap), updatedAt: at });
     }
     const row = OrganisationChangeSchema.parse({ organisationId: current ?? organisationIdFor(tenantId), kind: "brand.deleted", tenantId, region: brand.region, actor: opts.actor, at });
     tx.set(store.collection(ORGANISATION_CHANGES).doc(brandDeletedRowId(tenantId)), { ...row });
@@ -193,27 +196,30 @@ export async function removeBrandRecord(tenantId: string, opts: { own: readonly 
 // --- Its organisations ------------------------------------------------------------------------
 
 export interface BrandOrganisations {
-  /** Its own, with no other brand in them: these go with it, and so does what they keep. */
+  /** Its own, with no other brand in them: these go with it, and so does what they keep. The one it is in comes first. */
   own: string[];
-  /** The one it shares with other brands: it leaves that one first. */
+  /** The one it shares with other brands: it leaves that one, once its Work has. */
   shared: string | null;
-  /** The others it was in before. What it left there comes along, and they stay. */
+  /** The others it was in before, or is still on the list of. What it left there comes along, and they stay. */
   left: string[];
   /**
    * Ones that would be its own, going by their list of brands, when that list can't be believed:
    * `others` say by their own records that they are in it, or, with none named, it can't be read.
-   * Deleting one would take what is theirs, so somebody has to put it right first.
+   * Deleting one would take what is theirs, so somebody has to put it right first. `reads` is whether
+   * there is a record that a brand can be put back in.
    */
-  tangled: Array<{ organisationId: string; others: string[] }>;
+  tangled: Array<{ organisationId: string; others: string[]; reads: boolean }>;
 }
 
-/** Every organisation a brand is in or has been in, from its record and its organisations' change log. */
+const idsIn = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : []);
+
+/** Every organisation a brand is in or has been in, from its record, their lists and their change log. */
 export async function organisationsOfBrand(tenantId: string, db?: FirestoreLike): Promise<BrandOrganisations> {
   const store = controlDb(db);
   const current = organisationIdOf(await store.collection(TENANTS).doc(tenantId).get());
   const first = organisationIdFor(tenantId);
-  const ids = new Set([first]);
-  if (current) ids.add(current);
+  const ids = new Set([...(current ? [current] : []), first]);
+  for (const org of (await store.collection(ORGANISATIONS).where("brandIds", "array-contains", tenantId).get()).docs) ids.add(org.id);
   await everyPage(
     () => store.collection(ORGANISATION_CHANGES).where(TENANT_FIELD, "==", tenantId),
     (rows) => {
@@ -233,7 +239,7 @@ export async function organisationsOfBrand(tenantId: string, db?: FirestoreLike)
     if (alone && its) {
       const pointing = await store.collection(TENANTS).where("organisationId", "==", id).limit(PAGE).get();
       const others = pointing.docs.map((d) => d.id).filter((other) => other !== tenantId);
-      if (others.length || !Array.isArray(listed)) out.tangled.push({ organisationId: id, others });
+      if (others.length || !Array.isArray(listed)) out.tangled.push({ organisationId: id, others, reads: isOrganisation(snap) });
       else out.own.push(id);
     } else if (id === current) out.shared = id;
     else out.left.push(id);
@@ -315,14 +321,19 @@ export async function eraseOrganisationTraces(tenantId: string, organisationIds:
   return marks;
 }
 
-/** Take a deleted brand's name off an organisation it left this month (formerBrands, for its AI credits). */
-export async function forgetFormerBrand(organisationId: string, tenantId: string, db?: FirestoreLike): Promise<void> {
+/**
+ * Take a deleted brand off an organisation that stays: its name among the ones that left this month
+ * (formerBrands, for its AI credits), and its id when a list still has it that its own record doesn't name.
+ */
+export async function forgetBrandIn(organisationId: string, tenantId: string, db?: FirestoreLike): Promise<void> {
   const store = controlDb(db);
   const ref = store.collection(ORGANISATIONS).doc(organisationId);
   await store.runTransaction(async (tx) => {
-    const former = (await tx.get(ref)).data()?.formerBrands;
-    if (!Array.isArray(former) || !former.some((f) => f?.brandId === tenantId)) return;
-    tx.update(ref, { formerBrands: former.filter((f) => f?.brandId !== tenantId) });
+    const { formerBrands: former, brandIds } = (await tx.get(ref)).data() ?? {};
+    const patch: Record<string, unknown> = {};
+    if (Array.isArray(former) && former.some((f) => f?.brandId === tenantId)) patch.formerBrands = former.filter((f) => f?.brandId !== tenantId);
+    if (idsIn(brandIds).includes(tenantId)) patch.brandIds = idsIn(brandIds).filter((id) => id !== tenantId);
+    if (Object.keys(patch).length) tx.update(ref, patch);
   });
 }
 

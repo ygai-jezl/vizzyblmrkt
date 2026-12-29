@@ -295,6 +295,8 @@ export class MadeUpCopy {
     regional.seed("work_sessions", session.id, { ...session });
     await this.transcripts.writePart(region, session.id, 1, Readable.from([Buffer.from(word)]), { offset: 0, scan: 1 });
     for (const collection of ["work_log", "work_plans", "work_session_notes"]) regional.seed(collection, `${word}-${collection}`, { organisationId, brandId, taskId: task.id, sessionId: session.id, about: word });
+    // A row about it from before the task was given to a brand names none.
+    regional.seed("work_log", `${word}-early`, { organisationId, brandId: null, taskId: task.id, about: word });
   }
 
   // --- What is in it ------------------------------------------------------------------------------

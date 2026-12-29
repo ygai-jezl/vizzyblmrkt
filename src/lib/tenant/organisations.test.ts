@@ -9,6 +9,7 @@ import {
   getOrganisation,
   hasDrift,
   listOrganisations,
+  makeOrganisationToLeaveFor,
   moveBrandToNewOrganisation,
   organisationDrift,
   organisationIdFor,
@@ -474,6 +475,61 @@ describe("organisations", () => {
         const db = seeded();
         expect(await reusableOrganisationId("ten_B", db)).toBeNull();
         expect(await reusableOrganisationId("ten_A", db)).toBeNull();
+      });
+    });
+
+    describe("for a brand that is being deleted (Work task 81)", () => {
+      const going = { status: "suspended", stoppedAt: T0, deletingAt: "2026-11-02T00:00:00.000Z" };
+      const ops = { plan: "free", actor: "script:ops" } as const;
+      function seeded() {
+        const db = new FakeFirestore();
+        db.seed(ORGANISATIONS, "org_ten_A", org("org_ten_A", { brandIds: ["ten_A", "ten_B"] }));
+        db.seed("tenants", "ten_A", brand({ organisationId: "org_ten_A" }));
+        db.seed("tenants", "ten_B", brand({ tenantName: "Beta", organisationId: "org_ten_A", ...going }));
+        return db;
+      }
+
+      it("makes one for it to leave for, empty, found again by its id, that nobody else can join or take up", async () => {
+        const db = seeded();
+        const made = await makeOrganisationToLeaveFor("ten_B", "script:ops", db);
+        expect(made).toMatch(/^org_ten_B_[a-z0-9]{6}$/);
+        expect(await getOrganisation(made, db)).toMatchObject({ name: "Beta", plan: "free", brandIds: [], ownerIds: [], closingFor: "ten_B" });
+        expect(changes(db)).toEqual([expect.objectContaining({ organisationId: made, kind: "organisation.created", tenantId: "ten_B", actor: "script:ops" })]);
+        // It is still where it was.
+        expect([db.raw("tenants", "ten_B")?.organisationId, db.raw(ORGANISATIONS, "org_ten_A")?.brandIds]).toEqual(["org_ten_A", ["ten_A", "ten_B"]]);
+        expect(await attachBrandToOrganisation("ten_A", made, { actor: "script:ops" }, db)).toBe("going");
+        // Only for one whose deletion has begun.
+        await expect(makeOrganisationToLeaveFor("ten_A", "script:ops", db)).rejects.toThrow(/never began/);
+        await expect(makeOrganisationToLeaveFor("ten_nope", "script:ops", db)).rejects.toThrow(/never began/);
+      });
+
+      it("moves it there, and closes whichever one it goes to", async () => {
+        const db = seeded();
+        const made = await makeOrganisationToLeaveFor("ten_B", "script:ops", db);
+        expect(await moveBrandToNewOrganisation("ten_B", { ...ops, takeUp: made, toDelete: true }, db)).toEqual({ organisationId: made, moved: true });
+        expect(db.raw(ORGANISATIONS, made)).toMatchObject({ brandIds: ["ten_B"], closingFor: "ten_B" });
+        expect(db.raw(ORGANISATIONS, "org_ten_A")).toMatchObject({ brandIds: ["ten_A"] });
+        expect(db.raw(ORGANISATIONS, "org_ten_A")).not.toHaveProperty("closingFor");
+
+        // Its first one, open until now.
+        const again = seeded();
+        again.seed(ORGANISATIONS, "org_ten_B", org("org_ten_B"));
+        expect(await moveBrandToNewOrganisation("ten_B", { ...ops, takeUp: "org_ten_B", toDelete: true }, again)).toEqual({ organisationId: "org_ten_B", moved: true });
+        expect(again.raw(ORGANISATIONS, "org_ten_B")).toMatchObject({ brandIds: ["ten_B"], closingFor: "ten_B" });
+      });
+
+      it("never takes up one that goes with another brand, or this one's own for anything but its deletion", async () => {
+        const db = seeded();
+        db.seed(ORGANISATIONS, "org_ten_B", org("org_ten_B", { closingFor: "ten_C" }));
+        const res = await moveBrandToNewOrganisation("ten_B", { ...ops, takeUp: "org_ten_B", toDelete: true }, db);
+        expect(res?.organisationId).toMatch(/^org_ten_B_[a-z0-9]{6}$/);
+        expect(db.raw(ORGANISATIONS, "org_ten_B")).toMatchObject({ brandIds: [], closingFor: "ten_C" });
+
+        // A brand that isn't going, whose first one says it goes with that same brand.
+        const odd = seeded();
+        Object.assign(odd.raw("tenants", "ten_B")!, { deletingAt: undefined });
+        odd.seed(ORGANISATIONS, "org_ten_B", org("org_ten_B", { closingFor: "ten_B" }));
+        expect((await moveBrandToNewOrganisation("ten_B", ops, odd))?.organisationId).toMatch(/^org_ten_B_[a-z0-9]{6}$/);
       });
     });
 

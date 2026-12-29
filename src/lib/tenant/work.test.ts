@@ -28,7 +28,9 @@ import {
   newWorkTaskId,
   pageWorkLogSteps,
   repointBrandWork,
-  workLeftBehindIn,
+  reposOfWork,
+  sendAfterTasks,
+  whoseWorkIn,
   brandWorkHome,
   WORK_LOG,
   WORK_LOG_LEAN_FIELDS,
@@ -665,8 +667,10 @@ describe("a brand moving to another organisation", () => {
     us.onBeforeCommit = () => us.collection(WORK_TASKS).doc(ids[0]!).update({ brandId: "ten_other" }) as Promise<void>;
     expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toMatchObject({ tasks: 1 });
     expect(ids.map((id) => us.raw(WORK_TASKS, id)?.organisationId)).toEqual([ORG, OTHER_ORG]);
-    // It is what another brand keeps there now, with the rows about it.
-    expect(await workLeftBehindIn(ORG, LUMEN_US, stores)).toEqual(new Map([["ten_other", 1]]));
+    // It is what another brand keeps there now, with the rows about it, whichever brand they name.
+    const about = rowsOf(us).filter((x) => x.taskId === ids[0]);
+    expect(about.map((x) => x.brandId)).toEqual(expect.arrayContaining([LUMEN_US, null]));
+    expect(await whoseWorkIn(ORG, stores)).toEqual({ brands: new Map([["ten_other", 1 + about.length]]), organisations: new Map() });
   });
 
   it("run again after it stopped between two tasks, moves the rest and every row of both", async () => {
@@ -700,6 +704,115 @@ describe("a brand moving to another organisation", () => {
     expect(everyRowWith(ids, OTHER_ORG)).toBe(true);
     // And a third run has nothing left to move.
     expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 0, plans: 0, sessions: 0 });
+  });
+
+  it("finds the rows and plans of its tasks wherever an earlier move left them, and only those", async () => {
+    // It was in a third organisation before this one, and that move stopped before its rows and plans had moved.
+    const EARLIER = "org_ten_fernhill_x7k2p9";
+    const ids = await twoTasksWithRows();
+    for (const row of us.cols.get(WORK_LOG)!.values()) if (row.taskId === ids[0]) row.organisationId = EARLIER;
+    us.seed("work_plans", "wp_early", { organisationId: EARLIER, taskId: ids[0], text: "The plan" });
+    us.seed("work_plans", "wp_theirs", { organisationId: EARLIER, taskId: "wt_somebody_elses", text: "Theirs" });
+    us.seed(WORK_LOG, "wl_theirs", { organisationId: EARLIER, taskId: "wt_somebody_elses", brandId: "ten_other" });
+    const r = await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1));
+    expect(r).toMatchObject({ tasks: 2, plans: 1 });
+    expect(everyRowWith(ids, OTHER_ORG)).toBe(true);
+    expect(us.raw("work_plans", "wp_early")).toEqual({ organisationId: OTHER_ORG, taskId: ids[0], text: "The plan" });
+    expect([us.raw("work_plans", "wp_theirs"), us.raw(WORK_LOG, "wl_theirs")].map((x) => x?.organisationId)).toEqual([EARLIER, EARLIER]);
+  });
+
+  it("leaves a row it wrote about a task that is another brand's by now, wherever that task is, and takes one about a task that is gone", async () => {
+    const row = (id: string, taskId: string | null) => us.seed(WORK_LOG, id, { organisationId: ORG, brandId: LUMEN_US, taskId });
+    us.seed(WORK_TASKS, "wt_theirs", { organisationId: OTHER_ORG, brandId: "ten_other", title: "Given to another brand, which has moved out since" });
+    us.seed(WORK_TASKS, "wt_whole", { organisationId: "org_ten_third", brandId: null, title: "The whole business's, elsewhere" });
+    for (const [id, about] of [["wl_1", "wt_theirs"], ["wl_2", "wt_whole"], ["wl_3", "wt_deleted"], ["wl_4", null]] as const) row(id, about);
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 2, plans: 0, sessions: 0 });
+    expect(["wl_1", "wl_2", "wl_3", "wl_4"].map((id) => us.raw(WORK_LOG, id)?.organisationId)).toEqual([ORG, ORG, OTHER_ORG, OTHER_ORG]);
+  });
+
+  it("knows a task that stays however many there are, so a row about the last of them stays too", async () => {
+    // More than Work reads at once. The brand's row is about the one that is read last.
+    for (let i = 0; i <= WORK_LIMITS.tasks; i++) us.seed(WORK_TASKS, `wt_${String(i).padStart(20, "0")}`, { organisationId: ORG, brandId: null });
+    const last = `wt_${String(WORK_LIMITS.tasks).padStart(20, "0")}`;
+    us.seed(WORK_LOG, "wl_last", { organisationId: ORG, brandId: LUMEN_US, taskId: last });
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toMatchObject({ rows: 0 });
+    expect(us.raw(WORK_LOG, "wl_last")).toMatchObject({ organisationId: ORG });
+  });
+
+  it("takes every task and row there is, more than Work reads at once", async () => {
+    const mine = await createWorkTask(aTask({ ref: 7, title: "Lumen US task" }), aWrite(), stores);
+    const task = us.raw(WORK_TASKS, mine.task.id)!;
+    const n = WORK_LIMITS.tasks + 1;
+    const letters = (i: number) => [...String(i).padStart(20, "0")].map((c) => "abcdefghij"[Number(c)]).join("");
+    for (let i = 0; i < n; i++) us.seed(WORK_TASKS, `wt_${letters(i)}`, { ...structuredClone(task), ref: 100 + i });
+    const r = await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1));
+    expect(r.tasks).toBe(n + 1);
+    expect(us.dump(WORK_TASKS).every((x) => x.organisationId === OTHER_ORG)).toBe(true);
+  }, 60_000);
+
+  describe("whose the Work kept under an organisation is", () => {
+    const THIRD = "org_ten_third";
+    const at = (db: FakeFirestore, collection: string, id: string, organisationId: string, over: Record<string, unknown>) => db.seed(collection, id, { organisationId, ...over });
+
+    beforeEach(() => {
+      at(us, WORK_TASKS, "t_own", ORG, { brandId: LUMEN_US });
+      at(us, WORK_TASKS, "t_whole", ORG, { brandId: null });
+      at(us, WORK_TASKS, "t_moved", THIRD, { brandId: "ten_other" });
+      at(us, WORK_TASKS, "t_whole_there", THIRD, { brandId: null });
+    });
+
+    it("is counted for all five kinds, in every region, by whose the task is", async () => {
+      // About its own task, whichever brand they name.
+      for (const [id, brandId] of [["r1", LUMEN_US], ["r2", null], ["r3", "ten_other"]] as const) at(us, WORK_LOG, id, ORG, { brandId, taskId: "t_own" });
+      at(us, "work_plans", "p1", ORG, { taskId: "t_own" });
+      // About the organisation's own whole business task: nobody's, whatever they say.
+      for (const [id, brandId] of [["r4", "ten_other"], ["r5", null]] as const) at(us, WORK_LOG, id, ORG, { brandId, taskId: "t_whole" });
+      at(us, "work_plans", "p2", ORG, { taskId: "t_whole" });
+      // About a task that has moved with its brand, and about one of another organisation's own.
+      at(us, WORK_LOG, "r6", ORG, { brandId: null, taskId: "t_moved" });
+      at(us, "work_plans", "p3", ORG, { taskId: "t_moved" });
+      at(us, WORK_LOG, "r7", ORG, { brandId: null, taskId: "t_whole_there" });
+      at(us, "work_plans", "p4", ORG, { taskId: "t_whole_there" });
+      // About no task, or one that was deleted.
+      at(us, WORK_LOG, "r8", ORG, { brandId: LUMEN_US, taskId: null });
+      at(us, WORK_LOG, "r9", ORG, { brandId: "ten_other", taskId: "t_deleted" });
+      at(us, WORK_LOG, "r10", ORG, { brandId: null, taskId: null });
+      // Coding sessions and their notes, in two regions.
+      at(eu, "work_sessions", "s1", ORG, { brandId: LUMEN_EU });
+      for (const id of ["n1", "n2"]) at(eu, "work_session_notes", id, ORG, { brandId: LUMEN_EU });
+      at(asia, "work_session_notes", "n3", ORG, { brandId: "ten_other" });
+      // Another organisation's.
+      at(us, WORK_LOG, "r11", THIRD, { brandId: LUMEN_US, taskId: null });
+      expect(await whoseWorkIn(ORG, stores)).toEqual({
+        brands: new Map([[LUMEN_US, 1 + 3 + 1 + 1], ["ten_other", 1 + 1 + 1 + 1], [LUMEN_EU, 3]]),
+        organisations: new Map([[THIRD, 2]]),
+      });
+      // A copy that never made a database in a region has nothing there. One that doesn't answer isn't passed over.
+      expect((await whoseWorkIn(ORG, { regionDb: by(missingFirestore(), us, asia) })).brands.get(LUMEN_EU)).toBeUndefined();
+      await expect(whoseWorkIn(ORG, { regionDb: by(failingFirestore(eu, { collections: ["work_session_notes"] }), us, asia) })).rejects.toThrow(/work_session_notes failed/);
+    });
+
+    it("is sent after its task, and nothing else is", async () => {
+      at(us, WORK_LOG, "r1", ORG, { brandId: null, taskId: "t_moved", shown: [1] });
+      at(us, WORK_LOG, "r2", ORG, { brandId: "ten_other", taskId: "t_whole_there" });
+      for (const id of ["p1", "p2"]) at(us, "work_plans", id, ORG, { taskId: "t_whole_there" });
+      for (const [id, taskId] of [["r3", "t_own"], ["r4", "t_whole"], ["r5", null], ["r6", "t_deleted"]] as const) at(us, WORK_LOG, id, ORG, { brandId: "ten_other", taskId });
+      at(us, WORK_LOG, "r7", OTHER_ORG, { brandId: null, taskId: "t_moved" });
+      expect(await sendAfterTasks(ORG, { regionDb: by(missingFirestore(), us, asia) })).toBe(4);
+      const where = (collection: string, ...ids: string[]) => ids.map((id) => us.raw(collection, id)?.organisationId);
+      expect([where(WORK_LOG, "r1", "r2", "r3", "r4", "r5", "r6", "r7"), where("work_plans", "p1", "p2")]).toEqual([[THIRD, THIRD, ORG, ORG, ORG, ORG, OTHER_ORG], [THIRD, THIRD]]);
+      expect(us.raw(WORK_LOG, "r1")).not.toHaveProperty("shown");
+      expect(await sendAfterTasks(ORG, stores)).toBe(0);
+    });
+  });
+
+  it("knows the repos its tasks have pull requests in, in one region", async () => {
+    const pull = (repo: string) => ({ kind: "pull_request", provider: "github", repo, number: 7 });
+    us.seed(WORK_TASKS, "t1", { organisationId: ORG, typedLinks: [pull("lumen/site"), { kind: "switch", name: "SITE_ENABLED" }, pull("lumen/app")] });
+    us.seed(WORK_TASKS, "t2", { organisationId: ORG, typedLinks: null });
+    us.seed(WORK_TASKS, "t3", { organisationId: OTHER_ORG, typedLinks: [pull("fernhill/site")] });
+    eu.seed(WORK_TASKS, "t4", { organisationId: ORG, typedLinks: [pull("lumen/eu")] });
+    expect(await reposOfWork(ORG, "us", stores)).toEqual([{ provider: "github", repo: "lumen/site" }, { provider: "github", repo: "lumen/app" }]);
   });
 
   it("knows where a brand on its own keeps its Work: org_<tenantId> while no organisation has that id", async () => {

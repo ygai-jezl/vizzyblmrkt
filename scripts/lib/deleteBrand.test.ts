@@ -112,8 +112,15 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     await copy.work(HARBOUR, orgOf(TIDEWELL));
     Object.assign(copy.control.raw("organisations", orgOf(HARBOUR))!, { ownerIds: ["u-sam"] });
     const { said } = await run(...TENANT);
-    expect(said).toContain('3 records of ten_harbour "harbour bikes" stayed in org_ten_tidewell when that brand moved out. They are counted above, and taken to where it is now first.');
+    expect(said).toContain('6 records of ten_harbour "harbour bikes" stayed in org_ten_tidewell when that brand moved out. They are counted above, and taken to where it is now first.');
+    expect(said).not.toContain("about tasks that are in");
     expect(said).toContain("Nobody will own org_ten_harbour any more: the accounts of all its owners go. Give it another first, with scripts/set-plan.ts --organisation org_ten_harbour --add-owner <user id>.");
+  });
+
+  it("says what somebody left there about a task of the whole business, and where that is now", async () => {
+    copy.eu.seed("work_tasks", "wt_whole", { organisationId: orgOf(HARBOUR), brandId: null, title: "Renew the lease" });
+    copy.eu.seed("work_log", "whole", { organisationId: orgOf(TIDEWELL), brandId: null, taskId: "wt_whole" });
+    expect((await run(...TENANT)).said).toContain("1 record about tasks that are in org_ten_harbour now stayed in org_ten_tidewell. It is counted above, and taken to where those are now first.");
   });
 
   it("deletes it, says where it is and what went, and gives the list to do by hand again at the end", async () => {

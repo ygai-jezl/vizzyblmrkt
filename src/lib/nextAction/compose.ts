@@ -66,7 +66,7 @@ export function composePrompt(inputs: NextActionInputs, replacedTitles: readonly
     brand_name: brandForPrompt(inputs.brandName),
     answers: answersForPrompt(inputs.answers),
     facts: factsForPrompt(inputs.facts),
-    state: stateForPrompt(inputs.growth, inputs.signals),
+    state: stateForPrompt(inputs.growth, inputs.signals, inputs.pageWaits),
     outcomes: outcomesForPrompt(inputs.outcomes),
     another: anotherForPrompt(replacedTitles),
     actions: actionsForPrompt(offer),

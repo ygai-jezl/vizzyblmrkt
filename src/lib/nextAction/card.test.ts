@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ActionCardSchema, type ActionId } from "@/lib/types/nextAction";
-import { cardFromModel, recheckCard, writingProblems, type CheckContext } from "./card";
+import { cardFromModel, OPEN_PAGE_STEP, recheckCard, writingProblems, type CheckContext } from "./card";
 
 const ALLOWED = new Set<ActionId>(["page.create_launch", "page.welcome_email", "ask.waitlist_page", "ask.share_post", "ask.in_person_signups"]);
 const ctx = (more: Partial<CheckContext> = {}): CheckContext => ({ allowed: ALLOWED, quiet: new Set(), doneSinceLast: false, ...more });
@@ -38,6 +38,43 @@ describe("a card from the model's answer", () => {
     expect(r.card.steps[2]!.choices).toMatchObject({ type: "ChoiceChips", question: "How often?", fact: "constraint" });
     expect(r.card.steps[2]!.choices!.options[1]).toEqual({ label: "Every 2 weeks", fact: "A newsletter every 2 weeks" });
     expect(r.card.note).toBeNull();
+  });
+
+  describe("with a step that goes first", () => {
+    const allowed = new Set<ActionId>([...ALLOWED, "page.open_page"]);
+    const theirs = { title: "Put your page live", why: "Your Friday suppers, on a page people can join from.", action: "page.open_page", button: "Open your page" };
+    const three = { ...GOOD, steps: [GOOD.steps[0], theirs, GOOD.steps[1]] };
+    const steps = (c: Partial<CheckContext>, answer: unknown = three) => {
+      const r = cardFromModel(answer, ctx({ allowed, first: OPEN_PAGE_STEP, ...c }));
+      return r.ok ? r.card.steps.map((s) => [s.key, s.action, s.title]) : r.reason;
+    };
+    const page = (title: string) => ["s1", "page.open_page", title];
+    const [one, two, asks] = GOOD.steps.map((s) => s.title);
+
+    it("puts the model's own at the top, wherever it had it, and keeps the rest in order", () => {
+      expect(steps({})).toEqual([page("Put your page live"), ["s2", "ask.waitlist_page", one], ["s3", "ask.in_person_signups", two]]);
+      expect(steps({ first: undefined })).toEqual([["s1", "ask.waitlist_page", one], ["s2", "page.open_page", "Put your page live"], ["s3", "ask.in_person_signups", two]]);
+    });
+
+    it("puts ours in when the model left it out, in place of the last of three", () => {
+      expect(steps({}, GOOD)).toEqual([page("Publish your page"), ["s2", "ask.waitlist_page", one], ["s3", "ask.in_person_signups", two]]);
+      expect(steps({}, { ...GOOD, steps: [GOOD.steps[1]] })).toEqual([page("Publish your page"), ["s2", "ask.in_person_signups", two]]);
+      // Everything the model wrote was dismissed before: there is still this to do.
+      expect(steps({ quiet: new Set(["ask.waitlist_page"]) }, { ...GOOD, steps: [GOOD.steps[0]] })).toEqual([page("Publish your page")]);
+    });
+
+    it("keeps it off once they dismissed it, or asked for another card than one that had it", () => {
+      expect(steps({ quiet: new Set(["page.open_page"]) })).toEqual([["s1", "ask.waitlist_page", one], ["s2", "ask.in_person_signups", two]]);
+      for (const c of [{ quiet: new Set(["page.open_page"]) }, { replaced: new Set(["page.open_page"]) }]) {
+        expect(steps(c, GOOD)).toEqual([["s1", "ask.waitlist_page", one], ["s2", "ask.in_person_signups", two], ["s3", null, asks]]);
+      }
+    });
+
+    it("says it in words the card allows", () => {
+      const r = cardFromModel({ steps: [theirs], note: "" }, ctx({ allowed }));
+      expect(r.ok && writingProblems({ ...r.card, steps: [{ ...OPEN_PAGE_STEP, key: "s1" }] })).toEqual([]);
+      expect(ActionCardSchema.safeParse({ type: "ActionCard", v: 1, steps: [{ ...OPEN_PAGE_STEP, key: "s1" }], note: null }).success).toBe(true);
+    });
   });
 
   it("keeps a goal as Progress, and a note only when something was done since the last card", () => {

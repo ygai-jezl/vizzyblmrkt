@@ -23,6 +23,7 @@ import { AGENT_ACTION_ID, type AgentActionId } from "./agentAction";
 /** Open one admin page. The server resolves each to a path from a fixed list (actions.ts). */
 export const PAGE_ACTION_IDS = [
   "page.create_launch",
+  "page.open_page",
   "page.welcome_email",
   "page.share_waitlist",
   "page.invite_waitlist",

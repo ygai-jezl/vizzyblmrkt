@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { TEXT_MODEL } from "@/lib/agents/modelConfig";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isBrandMapEnabled, isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -14,7 +15,10 @@ import { loadGrowthSignals, type SetupOptions } from "@/lib/nav/growthSignals";
 import { suggestBusinessFact, type SuggestFactError } from "@/lib/onboarding/factSuggestions";
 import { tidyFactText } from "@/lib/onboarding/learn";
 import { listBusinessFacts } from "@/lib/onboarding/store";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
+import { getSitePage } from "@/lib/sites/pages/service";
+import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import {
   claimNextActionWrite,
   commitNextActionWrite,
@@ -42,6 +46,7 @@ import {
   type StepKey,
 } from "@/lib/types/nextAction";
 import { allowedActions, type ActionEnv } from "./actions";
+import { OPEN_PAGE_STEP } from "./card";
 import { writeCard, type ComposeDeps } from "./compose";
 import { PROMPT_VERSION, doneSince, inputHash, quietKeys, type NextActionInputs } from "./inputs";
 import { cardView, goalReached, type CardView } from "./view";
@@ -101,6 +106,15 @@ export function actionEnv(ctx: Pick<TenantContext, "role">, signals: ActionEnv["
   };
 }
 
+/** What works for this brand as it is now: its newest idea's page, its plan and whether it has a website. */
+async function startNow(ctx: TenantContext, tenant: Tenant | null, launchId: string | null, db?: FirestoreLike): Promise<NonNullable<ActionEnv["start"]>> {
+  const [page, vizzyWrites] = await Promise.all([
+    launchId ? getSitePage(ctx, launchId, { db }) : null,
+    canAskVizzyForPages(ctx, { granted: (c) => brandCanUse(c, "site_build", async () => tenant) }),
+  ]);
+  return { page: !page ? "none" : page.liveVersion ? "live" : "draft", vizzyWrites, website: !!tenant?.rootDomain?.trim() };
+}
+
 /**
  * The card's steps as the inputs count them: a goal the brand reached counts as decided, so a card
  * whose other steps are all decided is written again once the count gets there.
@@ -140,7 +154,10 @@ export async function loadNextActionState(
     listBusinessFacts(ctx, { db: deps.db }),
     readNextActionCard(ctx, { db: deps.db, nowMs }),
   ]);
-  const env = actionEnv(ctx, signals);
+  const env: ActionEnv = {
+    ...actionEnv(ctx, signals),
+    ...(isIdeaStartEnabled() ? { start: await startNow(ctx, tenant, signals.firstLaunchId, deps.db) } : {}),
+  };
   const allowed = allowedActions(env);
   const inputs: NextActionInputs = {
     brandName: tenant?.tenantName ?? "",
@@ -150,6 +167,8 @@ export async function loadNextActionState(
     signals,
     outcomes: record?.outcomes ?? [],
     allowed,
+    // With more ideas than one, whether the newest one's page comes first is Vizzy's to say.
+    ...(env.start?.page === "draft" && signals.activeLaunches === 1 ? { pageWaits: true } : {}),
     current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, signals) } : null,
     model: TEXT_MODEL,
   };
@@ -280,6 +299,8 @@ export async function composeNextAction(ctx: TenantContext, opts: { reason: "sta
       inputs,
       {
         allowed: new Set(state.allowed),
+        // Until it's published its address says nothing about the idea, so it goes before anything that sends people there.
+        ...(state.inputs.pageWaits ? { first: OPEN_PAGE_STEP } : {}),
         quiet: quietKeys(outcomes, now()),
         doneSinceLast: doneSince(outcomes, record?.cardId ?? null) || reached.size > 0,
         ...(replaced.length ? { replaced: new Set(replaced.map(stepActionKey)) } : {}),

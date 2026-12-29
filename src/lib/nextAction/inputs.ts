@@ -30,6 +30,8 @@ export interface NextActionInputs {
   signals: Pick<GrowthSignals, "signups" | "activeLaunches" | "workspaces" | "postsScheduled" | "newslettersSent" | "lifecycle" | "products" | "journeys">;
   outcomes: readonly Outcome[];
   allowed: readonly ActionId[];
+  /** The brand has one idea, and its page is written and not published (IDEA_START_ENABLED). */
+  pageWaits?: boolean;
   /** The card on Home now, so a card whose every step is decided is written again. */
   current: { cardId: string | null; steps: readonly CardStepRecord[] } | null;
   model: string;
@@ -67,8 +69,11 @@ export function factsForPrompt(facts: NextActionInputs["facts"]): string {
   return lines.length ? lines.join("\n") : "none kept";
 }
 
-/** The growth path as lines: each stage with its status and its steps, then the counts. */
-export function stateForPrompt(growth: NextActionInputs["growth"], s: NextActionInputs["signals"]): string {
+/** What the prompt says of a page that waits for its founder. Its address isn't closed meanwhile: people can join there already. */
+const PAGE_WAITS = "Their idea's page is written but not published, so its address still shows a plain sign-up page that says nothing about the idea. Opening the page, to check the words and publish it, comes first.";
+
+/** The growth path as lines: each stage with its status and its steps, then the counts, and a page that waits. */
+export function stateForPrompt(growth: NextActionInputs["growth"], s: NextActionInputs["signals"], pageWaits = false): string {
   const stages = growth.stages.map((stage) => {
     const steps = stage.steps.map((st) => `${st.label} (${st.done ? "done" : st.needs ? "waits on another step" : st.optional ? "optional" : "to do"})`);
     return `- ${stage.label}, ${stage.status === "current" ? "where they are now" : stage.status}: ${steps.join("; ")}`;
@@ -81,7 +86,7 @@ export function stateForPrompt(growth: NextActionInputs["growth"], s: NextAction
     `newsletters sent ${s.newslettersSent}`,
     ...(s.lifecycle ? [`connected products ${s.products}`, `product journeys ${s.journeys}`] : []),
   ];
-  return [...stages, `Counts: ${counts.join(", ")}.`].join("\n");
+  return [...stages, `Counts: ${counts.join(", ")}.`, ...(pageWaits ? [PAGE_WAITS] : [])].join("\n");
 }
 
 const day = (iso: string) => {

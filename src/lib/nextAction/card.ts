@@ -23,7 +23,8 @@ import { actionSpec } from "./actions";
  *
  * Two things are left out rather than failed: a step whose action the founder dismissed in the last
  * 30 days (never offered again, whatever the model says), and, on Show another, a step the card
- * just replaced, while others remain.
+ * just replaced, while others remain. And one is put in: the step that goes first (`first`), when the
+ * model left it out.
  */
 
 const L = NEXT_ACTION_LIMITS;
@@ -38,6 +39,8 @@ export interface CheckContext {
   doneSinceLast: boolean;
   /** On Show another: the step keys of the card being replaced. */
   replaced?: ReadonlySet<string>;
+  /** The step that goes first: in the model's words where it wrote one that does the same, else in these. */
+  first?: Candidate;
 }
 
 export type CardCheck = { ok: true; card: ActionCard } | { ok: false; reason: FallbackReason };
@@ -91,7 +94,19 @@ export function writingProblems(card: ActionCard): string[] {
   return cardLines(card).flatMap((line) => [...dashesIn(line), ...aiTellsIn(line), ...(LINK.test(line) ? [`a link: ${line.slice(0, 40)}`] : [])]);
 }
 
-type Candidate = Omit<Step, "key">;
+/** A step before it has its place on the card. */
+export type Candidate = Omit<Step, "key">;
+
+/** The one thing to do while the page of a brand's only idea waits to be published (IDEA_START_ENABLED). */
+export const OPEN_PAGE_STEP: Candidate = {
+  type: "Step",
+  title: "Publish your page",
+  why: "It's written and waits for you. Check the words first.",
+  action: "page.open_page",
+  button: actionSpec("page.open_page").label,
+  choices: null,
+  progress: null,
+};
 
 /** One step of the model's answer, or the reason the card fails. */
 function stepOf(raw: unknown, c: CheckContext): Candidate | { fail: FallbackReason } {
@@ -124,6 +139,13 @@ function stepOf(raw: unknown, c: CheckContext): Candidate | { fail: FallbackReas
   return { fail: "schema" };
 }
 
+/** The step at the top, if one goes first: never one the founder dismissed, or had on the card they asked to replace. */
+function leadOf(steps: readonly Candidate[], { first, quiet, replaced }: CheckContext): Candidate | null {
+  if (!first) return null;
+  const key = stepActionKey(first);
+  return steps.find((s) => stepActionKey(s) === key) ?? (quiet.has(key) || replaced?.has(key) ? null : first);
+}
+
 /**
  * The card from the model's answer (parsed JSON), checked: the schema (1 to 3 steps, each doing one
  * thing), the brand's allowlist, what the founder dismissed, and the writing rules.
@@ -143,7 +165,9 @@ export function cardFromModel(raw: unknown, c: CheckContext): CardCheck {
   const fresh = candidates.filter((s) => !c.quiet.has(stepActionKey(s)));
   const replaced = c.replaced;
   const other = replaced ? fresh.filter((s) => !replaced.has(stepActionKey(s))) : fresh;
-  const kept = other.length ? other : fresh;
+  const some = other.length ? other : fresh;
+  const lead = leadOf(some, c);
+  const kept = lead ? [lead, ...some.filter((s) => s !== lead)].slice(0, L.MAX_STEPS) : some;
   if (kept.length === 0) return { ok: false, reason: "empty" };
   const note = tidyLine(r.data.note);
   const card = {

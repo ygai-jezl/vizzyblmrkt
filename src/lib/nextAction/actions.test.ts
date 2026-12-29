@@ -25,6 +25,8 @@ const PAGE_SWITCHES: Record<string, (env: ActionEnv) => ActionEnv> = {
   isInvitesUiEnabled: (e) => ({ ...e, areas: { ...e.areas, invites: false } }),
   isInvitesEnabled: (e) => ({ ...e, areas: { ...e.areas, invites: false } }),
   isLifecycleEnabled: (e) => ({ ...e, signals: { ...e.signals, lifecycle: false } }),
+  // The idea's page needs the page editor, as isIdeaStartEnabled does: without it there is no `start`.
+  isSitesEditorEnabled: ({ start: _off, ...e }) => e,
 };
 
 /** The switches a page's source turns into a 404. */
@@ -37,6 +39,7 @@ const FULL: ActionEnv = {
   role: "admin",
   signals: { firstLaunchId: "lch_1", firstWorkspaceId: "ws_1", firstProductId: "pc_1", lifecycle: true, activeLaunches: 1 },
   areas: { emailStyle: true, brandMap: true, invites: true, about: true, logos: true, voice: true, review: true },
+  start: { page: "draft", vizzyWrites: true, website: true },
 };
 const EMPTY: ActionEnv = {
   role: "admin",
@@ -105,6 +108,29 @@ describe("the next action allowlist", () => {
     }
     // The brand map, invites and products pages are gated today.
     expect(gated).toBeGreaterThanOrEqual(5);
+  });
+
+  it("offers a brand only what its plan, its page and its website let it do (IDEA_START_ENABLED)", () => {
+    const has = (start: ActionEnv["start"], ...ids: string[]) => ids.map((id) => allowedActions({ ...FULL, start }).includes(id as never));
+    const page = ["page.open_page", "ask.waitlist_page"];
+    // On Free, Vizzy writes no pages: a page that waits is opened, and one that is live is done with.
+    expect(has({ page: "draft", vizzyWrites: false, website: true }, ...page)).toEqual([true, false]);
+    expect(has({ page: "live", vizzyWrites: false, website: true }, ...page)).toEqual([false, false]);
+    expect(has({ page: "none", vizzyWrites: false, website: true }, ...page)).toEqual([false, false]);
+    // Where she does, she can write one that isn't live.
+    expect(has({ page: "draft", vizzyWrites: true, website: true }, ...page)).toEqual([true, true]);
+    expect(has({ page: "none", vizzyWrites: true, website: true }, ...page)).toEqual([false, true]);
+    expect(has({ page: "live", vizzyWrites: true, website: true }, ...page)).toEqual([false, false]);
+    // What reads a website needs one.
+    const reads = ["page.knowledge", "ask.brand_voice"];
+    expect(has({ page: "draft", vizzyWrites: false, website: true }, ...reads)).toEqual([true, true]);
+    expect(has({ page: "draft", vizzyWrites: false, website: false }, ...reads)).toEqual([false, false]);
+    expect(has({ page: "draft", vizzyWrites: false, website: false }, "page.voice", "page.start_programme")).toEqual([true, true]);
+    // The switch off: as before, whatever the brand has.
+    expect(has(undefined, ...page, ...reads)).toEqual([false, true, true, true]);
+    // The page is the newest idea's own.
+    expect(resolveAction("page.open_page", FULL)).toMatchObject({ kind: "page", href: "/admin/launches/lch_1/page" });
+    expect(resolveAction("page.open_page", { ...FULL, signals: { ...FULL.signals, firstLaunchId: null } })).toBeNull();
   });
 
   it("opens the brand's newsletter for page.newsletter when it has one (Work task 57)", () => {

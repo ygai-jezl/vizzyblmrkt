@@ -481,6 +481,90 @@ describe("the allowlist's switches", () => {
   });
 });
 
+describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
+  const SITES = ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "VIZZY_SITES_ENABLED"];
+  const CARD = {
+    steps: [
+      { title: "Turn on the welcome email", why: "Everyone who joins hears from you the same day.", action: "page.welcome_email", button: "Open the welcome email" },
+      { title: "Publish your page", why: "Your Friday suppers, on a page people can join from. Check the words first.", action: "page.open_page", button: "Open your page" },
+      { title: "Share it with ten neighbours", why: "You said you'd start on your own street.", action: "page.share_waitlist", button: "Share it" },
+    ],
+    note: "",
+  };
+  const page = (liveVersion: number | null) => db.seed("site_pages", "suppers", { tenantId: "ten_A", campaignId: "suppers", draft: {}, liveVersion, updatedAt: "2026-11-25T00:00:00.000Z" });
+  const brand = (over: Record<string, unknown>) => db.seed("tenants", "ten_A", { ...(db.raw("tenants", "ten_A") as object), ...over });
+
+  beforeEach(() => {
+    for (const name of [...SITES, "IDEA_START_ENABLED", "PLANS_ENABLED"]) vi.stubEnv(name, "true");
+    db.seed("campaigns", "suppers", { tenantId: "ten_A", waitlistName: "Fern Lane Suppers", createdAt: "2026-11-25T00:00:00.000Z", archivedAt: null });
+    brand({ rootDomain: "" });
+    page(null);
+  });
+
+  /** The ids a card may use, and the prompt it was asked with. */
+  const offered = async (answer: unknown = CARD) => {
+    const d = deps(answer);
+    const r = await composeNextAction(A, { reason: "another" }, d);
+    return { r, ids: r.state.allowed, prompt: d.generate.mock.calls[0]?.[0] as string | undefined };
+  };
+
+  it.each(["free", "pro"])("on a plan where Vizzy writes no pages (%s), opens their page first and never offers to write it", async (orgPlan) => {
+    brand({ orgPlan });
+    const { r, ids, prompt } = await offered();
+    expect(ids).toContain("page.open_page");
+    for (const id of ["ask.waitlist_page", "ask.brand_voice", "page.knowledge"]) expect(ids, id).not.toContain(id);
+    expect(prompt).toContain("written but not published");
+    expect(prompt).not.toContain("ask.waitlist_page");
+    // The model had it second.
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.open_page", "page.welcome_email", "page.share_waitlist"]);
+    const home = await homeNextAction(A, { tenant: r.state.tenant, signals: r.state.signals }, deps());
+    expect(home.view!.steps[0]!.button).toEqual({ label: "Open your page", href: "/admin/launches/suppers/page", prompt: null });
+  });
+
+  it("opens their page first even where the model leaves it out, unless they dismissed it", async () => {
+    brand({ orgPlan: "free" });
+    const without = { steps: [CARD.steps[0], CARD.steps[2]], note: "" };
+    const { r } = await offered(without);
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.open_page", "page.welcome_email", "page.share_waitlist"]);
+    await recordStepOutcome(A, { cardId: r.record!.cardId!, step: "s1", outcome: "dismissed" }, deps());
+    clock += 60_000;
+    expect((await offered(without)).r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+  });
+
+  it("with more ideas than one, leaves the order to Vizzy", async () => {
+    db.seed("campaigns", "pantry", { tenantId: "ten_A", waitlistName: "Fern Lane Pantry", createdAt: "2026-11-24T00:00:00.000Z", archivedAt: null });
+    const { r, ids, prompt } = await offered();
+    expect(ids).toContain("page.open_page");
+    expect(prompt).not.toContain("comes first");
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.open_page", "page.share_waitlist"]);
+  });
+
+  it("where the brand has it, offers Vizzy's draft too, until the page is live", async () => {
+    brand({ orgPlan: "ultra" });
+    expect((await offered()).ids).toEqual(expect.arrayContaining(["page.open_page", "ask.waitlist_page"]));
+    page(1);
+    const live = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    for (const id of ["page.open_page", "ask.waitlist_page"]) expect(live.ids, id).not.toContain(id);
+    expect(live.prompt).not.toContain("not published");
+  });
+
+  it("takes a card down once the page it names is published, and writes another", async () => {
+    const first = await offered();
+    expect(first.r.composed).toBe(true);
+    page(1);
+    const state = { tenant: first.r.state.tenant, signals: first.r.state.signals };
+    expect(await homeNextAction(A, state, deps())).toEqual({ view: null, stale: true });
+  });
+
+  it("offers exactly what it did before while the switch is off", async () => {
+    vi.stubEnv("IDEA_START_ENABLED", "");
+    const { ids, prompt } = await offered(GOOD);
+    expect(ids).not.toContain("page.open_page");
+    expect(ids).toEqual(expect.arrayContaining(["ask.waitlist_page", "ask.brand_voice"]));
+    expect(prompt).not.toContain("not published");
+  });
+});
+
 describe("a dismissal's reason as kept", () => {
   it("is one plain line of at most 140 characters, or nothing", () => {
     expect(reasonLine("  Not   now\nthanks ")).toBe("Not now thanks");

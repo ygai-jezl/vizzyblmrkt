@@ -58,7 +58,7 @@ export default function TroubleshootingHelp({
       </P>
       <P>
         If your app is connected, start with it. What it sent while the brand was stopped was refused, but for people who said no
-        to email.
+        to email. Events from then aren&apos;t kept, so your app&apos;s numbers for those days stay too low.
       </P>
       <Steps>
         <li>

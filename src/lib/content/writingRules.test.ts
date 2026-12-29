@@ -47,6 +47,15 @@ describe("no dashes in our copy", () => {
       expect(getPrompt(id).template, id).toContain('A source\'s own "we", "our" or "us" means the people who wrote it, never [[brand_name]].');
   });
 
+  it("holds what a thing is made of, where it's made and its certificates to the brand's own material, in both article writers and the fact check", () => {
+    const claims = "what it is made of, where and how it is made, who or what it is safe for, and its certificates";
+    for (const id of ["content.blog_draft", "content.blog_draft_editorial"])
+      expect(getPrompt(id).template, id).toContain(`${claims} are ONLY what the reference material states. A word such as organic, vegan or recycled is one of these claims.`);
+    expect(getPrompt("content.blog_fact_check").template).toContain(`results, ${claims}. A word such as organic, vegan or recycled is one of these claims.`);
+    // How a shirt or a biscuit is made may be the point. Only software's insides stay out.
+    expect(getPrompt("content.blog_draft_editorial").template).toContain("Never describe how software is built, nor walk through its screens");
+  });
+
   it("the blog hero's picture brief keeps words out of the art", () => {
     const brief = getPrompt("content.blog_hero_brief").template;
     expect(brief).toContain("No text, words, letters, numbers, data charts or logos anywhere in the image");

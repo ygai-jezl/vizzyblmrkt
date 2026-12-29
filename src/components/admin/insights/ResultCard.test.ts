@@ -36,7 +36,7 @@ const VIEW: ResultView = {
   currency: null,
   next: null,
 };
-const MISSING = { tool: "Stripe", why: "failed" as const, since: "2026-11-09T10:00:00.000Z", href: "/admin/account/connections/dcn_stripe" };
+const MISSING = { tool: "Stripe", why: "failed" as const, since: "2026-11-09T10:00:00.000Z", href: "/admin/account/connections/dcn_stripe", at: "2026-11-18T09:00:00.000Z" };
 const COUNTING = { state: "counting" as const, from: "2026-11-16", to: "2026-11-22" };
 
 const html = (over: Partial<ResultView> = {}, week: Partial<ResultWeekDoc> = {}, isAdmin = true, children?: ReactNode) => {
@@ -66,7 +66,7 @@ describe("a week", () => {
       "LinkedIn post: A team day in clay", "Thursday 12 November", "6",
       "LinkedIn post: Glaze week", "Friday 13 November", "None yet",
       "Article: What to wear to your first class", "Live since 3 November", "1",
-      "We can't trace the rest", "They came another way, or came back later", "12",
+      "We can't trace the rest", "They came another way or later, or we couldn't see how", "12",
       "Came from it: 7", `${W.howSignups} ${W.cantTell}`,
       "Ask Vizzy what to do next", "Change the number",
     ]);
@@ -84,6 +84,13 @@ describe("a week", () => {
     expect(html({ weeks })).toContain('role="img" aria-label="Waitlist sign-ups, 26 October to 9 November"');
     // One bar with nothing beside it says no more than the number does.
     expect(html({ weeks: [weeks[0]!, weeks[3]!] })).not.toContain("<figure");
+  });
+
+  it("shows the one week before it when it has no number itself, and nothing when none has", () => {
+    const [, before, shown] = VIEW.weeks;
+    const missing = { value: null, traced: null, missing: MISSING };
+    expect(read({ change: null, weeks: [{ ...before!, value: 700 }, { ...shown!, value: null }] }, missing)).toEqual(expect.arrayContaining(["2 November", "700"]));
+    expect(html({ change: null, weeks: [{ ...before!, value: null }, { ...shown!, value: null }] }, missing)).not.toContain("<figure");
   });
 
   it("is in money when the number is", () => {
@@ -125,7 +132,7 @@ describe("a week", () => {
     expect(said).toContain(W.howEvent);
     expect(said).not.toContain(W.howSignups);
     // One person's second booking didn't come another way.
-    expect(said).toContain("We can't trace the rest They came another way or later, or did it more than once");
+    expect(said).toContain("We can't trace the rest They came another way or later, did it more than once, or we couldn't see how");
   });
 
   it("speaks of no tagged link on a copy that doesn't tag them", () => {
@@ -153,15 +160,23 @@ describe("too few to judge", () => {
 
   it("says all of it can't be traced when none is, and nothing about a rest there isn't", () => {
     const none = read({}, { traced: 0, items: [item("Glaze week", 0)] });
-    expect(none.slice(none.indexOf("None yet"), none.indexOf("None yet") + 4)).toEqual(["None yet", "We can't trace these", "They came another way, or came back later", "19"]);
+    expect(none.slice(none.indexOf("None yet"), none.indexOf("None yet") + 4)).toEqual(["None yet", "We can't trace these", "They came another way or later, or we couldn't see how", "19"]);
     expect(read({}, { value: 7 }).join(" ")).not.toMatch(/can't trace/);
   });
 
+  it("gives no total, no rest and no judgement when nobody any of it brought would have been seen", () => {
+    const untagged = [item("A team day in clay", null, { code: undefined }), item("Mugs for winter", null, { kind: "newsletter", code: undefined, sent: 212 })];
+    for (const number of [NUMBER, { kind: "event" as const, connectionId: "pcn_club", event: "workshop.booked" }]) {
+      const said = read({}, { number, traced: null, items: untagged });
+      expect(said.slice(said.indexOf("Newsletter: Mugs for winter"))).toEqual(["Newsletter: Mugs for winter", "Thursday 12 November, to 212 people", W.noneSeen, "Ask Vizzy what to do next", "Change the number"]);
+      expect(said[said.indexOf(W.wentOut) + 1]).toBe("LinkedIn post: A team day in clay");
+      expect(said.join(" ")).not.toMatch(/Came from it|can't trace|came another way|too few|None yet/);
+    }
+  });
+
   it("judges nothing in a week nothing went out", () => {
-    const said = read({}, { traced: 0, items: [] });
-    expect(said).toContain(W.nothingOut);
-    expect(said.join(" ")).not.toMatch(/Came from it|too few/);
-    expect(said).toContain("We can't trace these");
+    const said = read({}, { traced: null, items: [] });
+    expect(said.slice(said.indexOf(W.wentOut))).toEqual([W.wentOut, W.nothingOut, "Ask Vizzy what to do next", "Change the number"]);
   });
 });
 
@@ -187,7 +202,7 @@ describe("a week with no number", () => {
   it("names the tool and since when, points to where to look, and never shows a zero", () => {
     const markup = html({ change: null }, { value: null, traced: null, missing: MISSING, items: [item("A team day in clay", null)] });
     const said = lines(markup);
-    expect(said).toContain("No number for this week. We couldn't read Stripe. It hasn't worked since 9 November.");
+    expect(said).toContain("No number for this week. When we looked on 18 November, we couldn't read Stripe. It hadn't worked since 9 November.");
     expect(markup).toContain('<a href="/admin/account/connections/dcn_stripe"');
     expect(said.slice(0, 3)).toEqual(["What we did, what moved", "9 to 15 November", "Waitlist sign-ups"]);
     expect(said).toContain("LinkedIn post: A team day in clay");
@@ -196,8 +211,8 @@ describe("a week with no number", () => {
   });
 
   it("is also said of the newest week, over the one that is in", () => {
-    const next = { state: "waiting" as const, from: "2026-11-16", to: "2026-11-22", missing: MISSING, again: "2026-11-26" };
-    expect(read({ next })[2]).toBe("The week of 16 to 22 November isn't in yet. We couldn't read Stripe. It hasn't worked since 9 November. We'll look again on Thursday 26 November.");
+    const next = { state: "waiting" as const, from: "2026-11-16", to: "2026-11-22", missing: { ...MISSING, at: "2026-11-25T09:00:00.000Z" }, again: "2026-11-26" };
+    expect(read({ next })[2]).toBe("The week of 16 to 22 November isn't in yet. When we looked on 25 November, we couldn't read Stripe. It hadn't worked since 9 November. We'll look again on Thursday 26 November.");
     expect(read({ next })).toContain("19");
   });
 });

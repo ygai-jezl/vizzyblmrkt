@@ -51,17 +51,20 @@ export const RESULT_WORDS = {
   noLink: "It had no tagged link in it",
   rest: "We can't trace the rest",
   restAll: "We can't trace these",
-  restWhy: "They came another way, or came back later",
+  /** What is left may have come from a link with no tag, or through the brand's own form, which says nothing of how. */
+  restWhy: "They came another way or later, or we couldn't see how",
   /** An app's action: the number holds each time, and a person is only counted once beside what brought them. */
-  restWhyApp: "They came another way or later, or did it more than once",
+  restWhyApp: "They came another way or later, did it more than once, or we couldn't see how",
   showMore: (n: string) => `Show ${n} more`,
   leftOut: (n: string) => `${n} more that there was no room for`,
   cameFromIt: (n: string) => `Came from it: ${n}`,
-  howSignups: "People who signed up on the page your link opened, or from your article.",
+  howSignups: "People who signed up on the page your link opened or the one after it, or from your article.",
   /** On a copy that doesn't tag links, so an article is all that can be seen. */
   howArticles: "People who signed up from your article.",
-  howEvent: "People who clicked a link in one of your emails, and did it within a day.",
+  howEvent: "People who clicked a link in an email from one of your journeys, and did it within a day.",
   noTrace: (tool: string) => `${tool} doesn't say which link a payment came from, so we can't tell what brought it.`,
+  /** Nobody any of it brought would have been seen, so there is no total either: a 0 would say it brought no one. */
+  noneSeen: "Nothing that went out that week can be traced, so we can't tell what brought them.",
   tooFew: "That's too few to judge by. Keep going before you drop anything.",
   /** Of what went out with no count beside it: an app can't see a post, and a newsletter's readers have joined. */
   cantTell: "Where there's no number, we can't tell.",

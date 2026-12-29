@@ -114,8 +114,9 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           <strong>{W.signups}</strong>:{" "}
           {linkTags ? (
             <>
-              someone signed up on the page a tagged link in it opened, or on the article or straight from it. An email your own server adds
-              doesn&apos;t say how that person got there, so in a week with one a post has a count only when it brought someone.
+              someone signed up on the page a tagged link in it opened or the next one after it, or on the article or straight from it. A post
+              says <strong>{W.noneYet}</strong> only when each link in it opens your YouGrow page, or another that people signed up on that
+              week. An email your own server adds doesn&apos;t say how that person got there, so in a week with one no post says it.
             </>
           ) : (
             <>someone signed up on the article, or straight from it. Posts and emails have no count.</>
@@ -144,7 +145,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       <P>
         If a tool can&apos;t be read, the week waits a day and is tried again, twice at most. Then it is kept as{" "}
         <strong>{W.noNumber}</strong>, with the tool, the reason and <strong>{W.checkTool}</strong> to go and look. It is never shown as 0.
-        Put the tool right and the next week is counted. The one that was missed stays empty.
+        The reason is as it was on the day YouGrow looked, so it stays there after you put it right. The next week is then counted, and the
+        one that was missed stays empty.
       </P>
       <P>
         An action your app has never sent has no number either, because a 0 would say nobody did it. Its first week starts on the day the
@@ -186,6 +188,17 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           ],
           [W.notOffered, <>The tool or the action was changed while you were choosing. Reload the page and pick again.</>],
           [W.member, <>Ask an admin of your brand to pick or change it.</>],
+          [
+            W.noneSeen,
+            linkTags ? (
+              <>
+                Your number is right. What went out had no tagged link in it, or your own form can&apos;t say how people got there. Tick{" "}
+                <strong>{LINK_TAGS_WORDS.toggle}</strong> and new posts can show who they brought.
+              </>
+            ) : (
+              <>Your number is right. Only an article can show who it brought, or for something in your app a journey email.</>
+            ),
+          ],
           [W.capped, <>Your number is right. Some of what went out, or what came from it, may not be listed.</>],
           [W.unread, <>If it keeps happening, whoever runs your YouGrow can look at the logs.</>],
         ]}

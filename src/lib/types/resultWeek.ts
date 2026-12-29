@@ -36,8 +36,8 @@ export interface ResultWeekDoc extends WeekTrace {
   countedFrom?: string;
   /** The time zone of the tool's days, when they start at other moments than the brand's. */
   toolZone?: string;
-  /** The tool that couldn't be read. Null on a row that only waits for YouGrow itself. */
-  missing: WeekMissing | null;
+  /** The tool that couldn't be read, and when it was looked at. Null on a row that only waits for YouGrow itself. */
+  missing: (WeekMissing & { at: string }) | null;
   createdAt: string;
   updatedAt: string;
 }

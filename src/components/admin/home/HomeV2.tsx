@@ -347,9 +347,9 @@ export async function HomeV2() {
           {homeTiles(growth.firstRun && !guide ? "launch" : growth.current, signals, week, new Date(), { ideas, number }).map((t, i) => {
             const figure = (
               <>
-                <p className="text-xs text-shell-muted">{t.label}</p>
+                <p className="break-words text-xs text-shell-muted">{t.label}</p>
                 <p className="mt-1 text-2xl font-semibold tabular-nums">{t.value}</p>
-                <p className="text-xs text-shell-faint">{t.hint}</p>
+                <p className="break-words text-xs text-shell-faint">{t.hint}</p>
               </>
             );
             return t.href ? (

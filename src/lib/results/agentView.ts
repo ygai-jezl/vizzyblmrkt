@@ -66,6 +66,7 @@ export async function agentNumber(ctx: TenantContext, deps: { db?: FirestoreLike
       weeks: view.weeks.map((w) => ({
         weekOf: dayInWords(w.from),
         [key]: w.value,
+        ...(w.value === null ? { noNumber: W.noNumber } : {}),
         ...(w.currency ? { currency: w.currency } : {}),
         ...(w.countedFrom ? { counted: countedFromInWords(w) } : {}),
       })),

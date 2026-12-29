@@ -55,8 +55,13 @@ describe("the number on Home", () => {
   });
 
   it("says why a week has no number, and never shows a zero for it", async () => {
-    await week("2026-W46", null, { missing: { tool: "Kiln Club", why: "failed", since: "2026-11-10T09:00:00.000Z", href: "/admin/products/pcn_club" } });
-    expect(await tile()).toMatchObject({ value: "—", hint: "9 to 15 November. We couldn't read Kiln Club. It hasn't worked since 10 November." });
+    await week("2026-W46", null, { missing: { tool: "Kiln Club", why: "failed", since: "2026-11-10T09:00:00.000Z", href: "/admin/products/pcn_club", at: NOW.toISOString() } });
+    expect(await tile()).toMatchObject({ value: "—", hint: "9 to 15 November. When we looked on 18 November, we couldn't read Kiln Club. It hadn't worked since 10 November." });
+  });
+
+  it("says when a week was only counted from part way through, so nobody takes it for a whole one", async () => {
+    await week("2026-W46", 3, { countedFrom: "2026-11-12" });
+    expect(await tile()).toMatchObject({ value: "3", hint: "9 to 15 November. Counted from Thursday 12 November" });
   });
 
   it("says what is to come while no week is in", async () => {

@@ -1623,8 +1623,8 @@ export const MEANINGS = {
     definition: "Of the brand's one number in a week, how many can be traced to something it sent or published: to one thing, or to all of them together.",
     grain: "one sign-up, or one person who did something in the brand's app",
     unit: "count",
-    source: "the tags on the brand's own links, the articles people signed up from and the clicks in its emails",
-    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the page the link opened, or on the article or straight from it. In an app, each person counts once, when they did it within a day of a click in an email. Payments can't be traced.",
+    source: "the articles people signed up from, the clicks in its journeys' emails and, where its links are tagged, their tags",
+    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the article or straight from it, or on the page a tagged link opened or the next one after it. In an app, each person counts once, when they did it within a day of a click in one of those emails. With no figure it can't be seen, which is never none. Payments can't be traced.",
   },
   notTraced: {
     name: "Can't be traced",
@@ -1632,7 +1632,7 @@ export const MEANINGS = {
     grain: "one sign-up, or one time a person did something in the brand's app",
     unit: "count",
     source: "the week's number less what came from it",
-    caveat: "It doesn't mean nothing worked: these people came another way, or came back later. In an app it also holds each time somebody did it again, since a person counts once.",
+    caveat: "It doesn't mean nothing worked: these people came another way or later, or nothing shows how they got here. In an app it also holds each time somebody did it again, since a person counts once.",
   },
   // The investor and funding board on People (RAISE_PIPELINE_ENABLED), for Vizzy's get_raise_pipeline.
   pipelinePeople: {

@@ -4,7 +4,7 @@ import { forTenant, readResultWeeks } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
-import { actionSince, type WeekMissing } from "./count";
+import { actionSince } from "./count";
 import { readyOn, readyWeek, weekOf, WEEKS_SHOWN, weeksTo, zoneOf } from "./week";
 
 /**
@@ -39,11 +39,11 @@ export interface WeekBefore {
 }
 
 export type NextWeek =
-  /** There was nothing to count yet: the first week there is, and the day it shows. */
-  | { state: "first"; from: string; to: string; on: string }
+  /** There was nothing to count yet: the first week there is, whether it is over, and the day it shows. */
+  | { state: "first"; from: string; to: string; over?: true; on: string }
   | { state: "counting"; from: string; to: string }
   /** Its tool couldn't be read, and is looked at again on a day. */
-  | { state: "waiting"; from: string; to: string; missing: WeekMissing; again: string };
+  | { state: "waiting"; from: string; to: string; missing: NonNullable<ResultWeekDoc["missing"]>; again: string };
 
 type Brand = { createdAt: string; timeZone?: string | null; resultPick?: ResultPick };
 
@@ -68,7 +68,7 @@ async function nextWeek(ctx: TenantContext, brand: Brand, pick: ResultPick, rows
   const first = [...rows.values()].some((r) => r.value !== null) ? null : await firstDay(ctx, brand, pick, zone, db);
   if (!first || first <= ready.to) return { state: "counting", ...days };
   const theirs = weekOf(isoWeekOf(first), zone);
-  return { state: "first", from: theirs.from, to: theirs.to, on: readyOn(theirs) };
+  return { state: "first", from: theirs.from, to: theirs.to, ...(theirs.to < todayIn(now, zone) ? { over: true as const } : {}), on: readyOn(theirs) };
 }
 
 /** Whether a week can be set beside another: counted (one that waits has no number yet), and the whole of it. */

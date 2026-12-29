@@ -276,7 +276,7 @@ describe("a week whose tool can't be read", () => {
 
   it("waits a day, twice, and is then kept with the tool named, never as a zero", async () => {
     expect(await run(WEDNESDAY, { live: refused })).toEqual({ brands: 1, kept: 0, waiting: 1, failed: 0 });
-    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 1, value: null, missing: { tool: "Stripe", why: "failed" }, retryAt: new Date(WEDNESDAY.getTime() + 24 * 3_600_000).toISOString() });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 1, value: null, missing: { tool: "Stripe", why: "failed", at: WEDNESDAY.toISOString() }, retryAt: new Date(WEDNESDAY.getTime() + 24 * 3_600_000).toISOString() });
     // Not looked at again before then.
     expect(await run(later(WEDNESDAY, 23), { live: refused })).toMatchObject({ brands: 0 });
     const thursday = later(WEDNESDAY, 24);
@@ -366,7 +366,8 @@ describe("a look that fails on YouGrow's side", () => {
     const thursday = later(WEDNESDAY, 24);
     // YouGrow's own limit on how often it asks: nothing is wrong with the tool.
     expect(await run(thursday, { live: async () => ({ ok: false, status: 429, error: "busy" }) as never })).toMatchObject({ failed: 1 });
-    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 1, missing: { tool: "Stripe", why: "failed" }, retryAt: new Date(thursday.getTime() + 3_600_000).toISOString() });
+    // The reason is still of the Wednesday it was seen on.
+    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 1, missing: { tool: "Stripe", why: "failed", at: WEDNESDAY.toISOString() }, retryAt: new Date(thursday.getTime() + 3_600_000).toISOString() });
   });
 
   it("holds nothing against a tool whose numbers came and whose currency YouGrow's own limit stopped it asking for", async () => {

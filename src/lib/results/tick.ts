@@ -107,7 +107,7 @@ async function lookAt(look: Look, now: Date, deps: ResultTickDeps): Promise<Resu
       ...(count.state === "counted" && count.currency ? { currency: count.currency } : {}),
       ...(count.state === "counted" && count.countedFrom ? { countedFrom: count.countedFrom } : {}),
       ...(count.state === "counted" && count.toolZone ? { toolZone: count.toolZone } : {}),
-      missing,
+      missing: missing && { ...missing, at: now.toISOString() },
     },
     now.toISOString(),
     deps.db,

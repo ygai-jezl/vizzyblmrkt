@@ -20,8 +20,8 @@ const IN_VIEW = 8;
  */
 function Weeks({ view }: { view: ResultView }) {
   const { weeks, pick, currency } = view;
-  // One week beside nothing says no more than the number does.
-  if (weeks.filter((w) => w.value !== null).length < 2) return null;
+  // One week beside nothing says no more than the number does. With no number to say, one before it says something.
+  if (weeks.filter((w) => w.value !== null).length < (weeks.at(-1)?.value == null ? 1 : 2)) return null;
   const tall = (w: WeekBefore) => ((w.currency ?? null) === currency ? (w.value ?? 0) : 0);
   const max = Math.max(1, ...weeks.map(tall));
   const said = (w: WeekBefore) => (w.value === null ? W.noNumber : valueInWords(w.value, w.currency));
@@ -45,7 +45,7 @@ function Weeks({ view }: { view: ResultView }) {
           <thead>
             <tr className="text-left">
               <th className="py-1 font-medium">{W.weekOf}</th>
-              <th className="py-1 text-right font-medium">{pick.name}</th>
+              <th className="py-1 pl-4 text-right font-medium [overflow-wrap:anywhere]">{pick.name}</th>
             </tr>
           </thead>
           <tbody>
@@ -65,7 +65,7 @@ function Weeks({ view }: { view: ResultView }) {
 function Line({ title, notes, count }: { title: string; notes: string; count: number | null }) {
   return (
     <li className="flex items-baseline justify-between gap-4 py-2 text-sm">
-      <span className="min-w-0">
+      <span className="min-w-0 break-words">
         <span className="block font-medium">{title}</span>
         {notes ? <span className={`block ${SMALL}`}>{notes}</span> : null}
       </span>
@@ -86,7 +86,7 @@ function WhatWentOut({ week, name }: { week: ResultWeekDoc; name: string }) {
     <div>
       <div className={`flex justify-between gap-4 pb-1 ${SMALL}`}>
         <h3 className="font-medium">{W.wentOut}</h3>
-        {left || items.some((i) => i.came !== null) ? <span>{name}</span> : null}
+        {left || items.some((i) => i.came !== null) ? <span className="min-w-0 break-words text-right">{name}</span> : null}
       </div>
       <ul className="divide-y divide-neutral-100 border-t border-neutral-100 dark:divide-neutral-900 dark:border-neutral-900">
         {items.length ? items.filter((i) => first.has(i)).map(line) : <li className={`py-2 ${SMALL}`}>{W.nothingOut}</li>}
@@ -135,7 +135,7 @@ export function ResultCard({ view, isAdmin, children }: { view: ResultView; isAd
   if (!week) {
     return (
       <Card title={W.cardTitle}>
-        <p className="text-sm font-semibold">{pick.name}</p>
+        <p className="break-words text-sm font-semibold">{pick.name}</p>
         {toCome}
         {children}
         {change}
@@ -148,7 +148,7 @@ export function ResultCard({ view, isAdmin, children }: { view: ResultView; isAd
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <div>
           {week.value === null ? null : <p className="text-4xl font-semibold tabular-nums">{valueInWords(week.value, week.currency)}</p>}
-          <p className="mt-1 text-sm font-semibold">{pick.name}</p>
+          <p className="mt-1 break-words text-sm font-semibold">{pick.name}</p>
           {view.change === null ? null : <p className={SMALL}>{changeInWords(view.change, week.currency)}</p>}
           {week.missing ? (
             <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">

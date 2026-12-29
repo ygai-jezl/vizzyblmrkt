@@ -194,7 +194,7 @@ describe("Home's card of steps", () => {
 describe("Home's tiles", () => {
   const tiles = (html: string) => {
     const week = html.slice(html.indexOf(">This week</h2>"));
-    return [...week.matchAll(/<(a|div)([^>]*)><p class="text-xs text-shell-muted">([^<]*)<\/p><p[^>]*>([^<]*)<\/p><p[^>]*>([^<]*)<\/p><\/\1>/g)].map(([, tag, attrs, label, value, hint]) => ({ tag, href: attrs!.match(/href="([^"]*)"/)?.[1] ?? null, label, value, hint }));
+    return [...week.matchAll(/<(a|div)([^>]*)><p class="[^"]*text-shell-muted">([^<]*)<\/p><p[^>]*>([^<]*)<\/p><p[^>]*>([^<]*)<\/p><\/\1>/g)].map(([, tag, attrs, label, value, hint]) => ({ tag, href: attrs!.match(/href="([^"]*)"/)?.[1] ?? null, label, value, hint }));
   };
   beforeEach(() => {
     for (const name of SWITCHES) delete process.env[name];

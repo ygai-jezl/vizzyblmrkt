@@ -19,14 +19,14 @@ export const TOO_FEW = 5;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
-/** "9 February". */
-export function dayInWords(day: string): string {
-  const [, m, d] = day.split("-");
-  return `${Number(d)} ${MONTHS[Number(m) - 1]}`;
+/** "9 February", or "9 February 2025" where none of the days it stands beside is in its year. */
+export function dayInWords(day: string, ...beside: string[]): string {
+  const [year, m, d] = day.split("-") as [string, string, string];
+  return `${Number(d)} ${MONTHS[Number(m) - 1]}${beside.length && !beside.some((b) => b.startsWith(year)) ? ` ${year}` : ""}`;
 }
 
-/** "Tuesday 9 February". */
-export const weekdayInWords = (day: string): string => `${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]} ${dayInWords(day)}`;
+/** "Tuesday 9 February", with its year as dayInWords gives it. */
+export const weekdayInWords = (day: string, ...beside: string[]): string => `${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]} ${dayInWords(day, ...beside)}`;
 
 /** "8 to 14 February", or "28 December to 3 January". */
 export function weekInWords({ from, to }: { from: string; to: string }): string {
@@ -62,12 +62,13 @@ export const itemInWords = (item: Pick<WeekItem, "kind" | "title">): string => `
 const many = (n: number, one: string, more: string) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : more}`;
 
 /** When something went out and to how many, and what would make its count read wrong. */
-export function itemNotes(item: WeekItem, week: Pick<ResultWeekDoc, "number" | "timeZone">): string[] {
+export function itemNotes(item: WeekItem, week: Pick<ResultWeekDoc, "number" | "timeZone" | "from" | "to">): string[] {
   const day = item.at ? dayOf(item.at, week.timeZone) : null;
+  const beside = [week.from, week.to];
   const notes: string[] = [];
   if (item.kind === "journey") notes.push(item.sent ? `${many(item.sent, "email", "emails")} that week` : "Its emails went out before that week");
-  else if (item.kind === "article") notes.push(!day ? "Live" : item.earlier ? `Live since ${dayInWords(day)}` : `Went live on ${weekdayInWords(day)}`);
-  else if (day) notes.push(`${weekdayInWords(day)}${item.sent ? `, to ${many(item.sent, "person", "people")}` : ""}`);
+  else if (item.kind === "article") notes.push(!day ? "Live" : item.earlier ? `Live since ${dayInWords(day, ...beside)}` : `Went live on ${weekdayInWords(day, ...beside)}`);
+  else if (day) notes.push(`${weekdayInWords(day, ...beside)}${item.sent ? `, to ${many(item.sent, "person", "people")}` : ""}`);
   if (item.unconfirmed) notes.push(`${CONFIRMS[item.kind]} never confirmed it, so it may not have gone out`);
   if (CONFIRMS[item.kind] && !item.code && week.number.kind === "signups" && isLinkTagsEnabled()) notes.push(W.noLink);
   return notes;
@@ -75,29 +76,36 @@ export function itemNotes(item: WeekItem, week: Pick<ResultWeekDoc, "number" | "
 
 /** How what came from each thing was seen, or why it can't be. */
 export function howTraced(week: Pick<ResultWeekDoc, "number" | "traced" | "source">): string {
-  if (week.traced === null) return W.noTrace(week.source);
+  if (week.number.kind === "payments") return W.noTrace(week.source);
+  if (week.traced === null) return W.noneSeen;
   if (week.number.kind === "event") return W.howEvent;
   return isLinkTagsEnabled() ? W.howSignups : W.howArticles;
 }
 
-/** Why a week has no number, or doesn't have one yet. */
-export function missingInWords(missing: WeekMissing, timeZone: string): string {
+/**
+ * Why a week has no number, or doesn't have one yet. A week's own reason is of the day it was looked at
+ * (`at`), and is said of that day: it may have been put right since. With no `at` it is of now.
+ */
+export function missingInWords(missing: WeekMissing & { at?: string }, timeZone: string): string {
   const { tool, why } = missing;
-  const since = missing.since && !Number.isNaN(Date.parse(missing.since)) ? dayInWords(dayOf(missing.since, timeZone)) : null;
+  const looked = missing.at ? dayOf(missing.at, timeZone) : null;
+  const since = missing.since && !Number.isNaN(Date.parse(missing.since)) ? dayInWords(dayOf(missing.since, timeZone), ...(looked ? [looked] : [])) : null;
+  const then = looked && `When we looked on ${dayInWords(looked)}, `;
   switch (why) {
     case "failed":
-      return since ? `We couldn't read ${tool}. It hasn't worked since ${since}.` : `We couldn't read ${tool}.`;
+      return `${then || ""}${then ? "we" : "We"} couldn't read ${tool}.${since ? ` It ${then ? "hadn't" : "hasn't"} worked since ${since}.` : ""}`;
     case "paused":
+      if (then) return `${then}${tool} ${since ? `had been paused since ${since}` : "was paused"}.`;
       return since ? `${tool} has been paused since ${since}.` : `${tool} is paused.`;
     case "not_shared":
-      return `${tool} isn't shared with your team and Vizzy.`;
+      return `${then || ""}${tool} ${then ? "wasn't" : "isn't"} shared with your team and Vizzy.`;
     case "gone":
       // Connected again it is a new connection, so nothing goes on by itself.
       return `${since ? `${tool} was disconnected on ${since}` : `${tool} isn't connected any more`}. If it's connected again, pick your number again.`;
     case "test_copy":
-      return `${tool} is marked as a test copy, so what happens in it isn't counted.`;
+      return then ? `${then}${tool} was marked as a test copy, so what happened in it wasn't counted.` : `${tool} is marked as a test copy, so what happens in it isn't counted.`;
     case "never_sent":
-      return W.neverSent(tool);
+      return then ? `${then}${tool} hadn't sent this yet, so there was nothing to count.` : W.neverSent(tool);
     case "currency":
       return `${tool} gave amounts in more than one currency, or in none, so they can't be added up.`;
     case "partial":
@@ -107,7 +115,7 @@ export function missingInWords(missing: WeekMissing, timeZone: string): string {
 
 /** What is to come, while the newest week isn't in. */
 export function nextInWords(next: NextWeek, timeZone: string): string {
-  if (next.state === "first") return `Your first week ends on ${weekdayInWords(next.to)}. It shows here on ${weekdayInWords(next.on)}.`;
+  if (next.state === "first") return `Your first week ${next.over ? "ended" : "ends"} on ${weekdayInWords(next.to)}. It shows here on ${weekdayInWords(next.on)}.`;
   if (next.state === "counting") return `We're counting the week of ${weekInWords(next)} now. It shows here soon.`;
   return `The week of ${weekInWords(next)} isn't in yet. ${missingInWords(next.missing, timeZone)} We'll look again on ${weekdayInWords(next.again)}.`;
 }

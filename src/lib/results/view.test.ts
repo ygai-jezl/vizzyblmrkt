@@ -15,7 +15,7 @@ const STRIPE: ResultPick = { number: { kind: "payments", connectionId: "dcn_stri
 const BRAND = { createdAt: "2026-09-01T00:00:00.000Z", timeZone: "Europe/London", resultPick: SIGNUPS };
 /** Wednesday 18 November: the week of 9 to 15 November is ready. */
 const NOW = new Date("2026-11-18T09:00:00.000Z");
-const MISSING = { tool: "Stripe", why: "failed" as const, since: "2026-11-09T10:00:00.000Z", href: "/admin/account/connections" };
+const MISSING = { tool: "Stripe", why: "failed" as const, since: "2026-11-09T10:00:00.000Z", href: "/admin/account/connections", at: NOW.toISOString() };
 
 let db: FakeFirestore;
 beforeEach(() => {
@@ -162,6 +162,14 @@ describe("while the newest week isn't in", () => {
     expect((await view({ createdAt: "not a date" }))!.next).toMatchObject({ state: "counting" });
   });
 
+  it("a first week that is over says so until it shows, by the day it is where the brand is", async () => {
+    const next = async (iso: string, timeZone = "Europe/London") => (await view({ createdAt: "2026-11-12T09:00:00.000Z", timeZone }, new Date(iso)))!.next;
+    const first = { state: "first", from: "2026-11-09", to: "2026-11-15", on: "2026-11-18" };
+    expect([await next("2026-11-15T23:30:00.000Z"), await next("2026-11-15T23:30:00.000Z", "Europe/Berlin")]).toEqual([first, { ...first, over: true }]);
+    expect(await next("2026-11-17T23:30:00.000Z")).toEqual({ ...first, over: true });
+    expect(await next("2026-11-18T00:30:00.000Z")).toMatchObject({ state: "counting" });
+  });
+
   it("an app connected after it is told the same, by when it was connected", async () => {
     seedApp(db, CLUB, { createdAt: "2026-11-17T09:00:00.000Z" });
     expect((await view({ resultPick: EVENT }))!.next).toEqual({ state: "first", from: "2026-11-16", to: "2026-11-22", on: "2026-11-25" });
@@ -181,7 +189,7 @@ describe("while the newest week isn't in", () => {
 
   it("the weeks an app hadn't sent it yet aren't a first one", async () => {
     seedApp(db, CLUB);
-    const missing = { tool: "Kiln Club", why: "never_sent" as const, since: null, href: "/admin/products/pcn_club" };
+    const missing = { tool: "Kiln Club", why: "never_sent" as const, since: null, href: "/admin/products/pcn_club", at: "2026-11-11T09:00:00.000Z" };
     await week("2026-W45", null, { number: EVENT.number, missing });
     expect(await view({ resultPick: EVENT })).toMatchObject({ week: { week: "2026-W45", missing }, next: { state: "counting" } });
     seedBooking(db, "b1", "pu_1", "2026-11-17T09:00:00.000Z");

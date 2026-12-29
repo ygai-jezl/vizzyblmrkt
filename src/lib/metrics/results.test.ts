@@ -190,6 +190,13 @@ describe("post results", () => {
     everyNumberHasAMeaning(r.body);
   });
 
+  it("says which post's numbers were read late", async () => {
+    const [post] = (await src.listPostPerformance(ctx, { channel: "x" })) as Array<Record<string, unknown>>;
+    src.listPostPerformance.mockResolvedValueOnce([post, { ...post, sourcePostId: "p2", rewardStatus: "late" }]);
+    const { posts } = (await postResults(ctx, { channel: "x", days: 90 })).body as { posts: Array<Record<string, unknown>> };
+    expect(posts.map((p) => [p.post, p.settled, p.readLate])).toEqual([["p1", true, undefined], ["p2", true, true]]);
+  });
+
   it("keeps to one channel or one post when asked", async () => {
     await postResults(ctx, { channel: "x", days: 7 });
     expect(src.listPostPerformance).toHaveBeenCalledTimes(1);

@@ -21,6 +21,7 @@ import {
 } from "./autoPlug";
 import { isClosedLoopEnabled } from "./feedback/retrieveExemplars";
 import {
+  isReadLate,
   PERFORMANCE_FETCH_DELAY_MS,
   PERFORMANCE_POLL_INTERVAL_MS,
   PERFORMANCE_WINDOW_MS,
@@ -984,7 +985,7 @@ async function runPerformanceFetch(
   const measurement = snapshots.length ? computeMeasurement(snapshots, now) : null;
   if (measurement) {
     try {
-      await writePostMeasurement(ctx, ppId, measurement, db, { late: post.backfill === true });
+      await writePostMeasurement(ctx, ppId, measurement, db, { late: post.backfill === true || isReadLate(startMs, nowMs) });
     } catch (err) {
       console.warn(
         "[runPerformanceFetch] measurement write failed:",

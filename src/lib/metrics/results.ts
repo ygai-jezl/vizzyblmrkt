@@ -138,6 +138,8 @@ function postView(p: PostPerformance) {
     publishedAt: p.publishedAt ?? null,
     excerpt: (p.body ?? "").slice(0, 160),
     settled: p.rewardStatus !== "collecting",
+    // Its numbers had longer than a week to grow, or were read out of step: not to be set beside the others'.
+    ...(p.rewardStatus === "late" ? { readLate: true } : {}),
     ...(raw
       ? {
           impressions: raw.impressions,

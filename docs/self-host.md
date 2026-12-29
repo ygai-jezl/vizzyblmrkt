@@ -793,25 +793,30 @@ organisation it shares stays with its other brands, and the brand takes its own 
 **What stays, and why:**
 
 - The audit log: what was deleted, when, how much of it and by whom, with ids and your label. For an
-  idea somebody deleted earlier it also has the idea's name and the email address of whoever deleted it.
+  idea somebody archived, restored or deleted earlier it also has the idea's name, that person's email
+  address and role, and the reason they gave.
 - Who stopped, started and deleted the brand, by id. No other brand is ever given that id.
 - Which domains it had, so the next brand to ask for one has to prove it, and the names its own address
   had, so an old link never opens another brand's page.
 - BigQuery's copy of its sign ups and email events. A sweep takes out who they were about within two
   days, while `BQ_ANONYMISE_DELETED_ENABLED` is on.
 - What Google keeps for a while of anything deleted, by your project's own settings: a bucket's soft
-  delete, Firestore's point in time recovery and backups, BigQuery's history, and logs.
+  delete and old versions, Firestore's point in time recovery and backups, BigQuery's history, and logs.
+- Cloud Run's list of the site reader's last 1,000 runs, for all brands. Each has its brand's id, the
+  address it read, and the topic and tags somebody gave it.
 - In an organisation it shared, how a repo of its own ships, when neither its connections nor its tasks
   name that repo any more: nothing says whose it was.
 - What your email provider keeps of the emails it sent, and its people in a Mailchimp audience until you
   take them out: the script says which.
+- What is in accounts that belong to its people: posts it published on LinkedIn or X, and decks they
+  saved to their Google Drive.
 
 **If it stops half way**, it says where and why. What is gone is gone, and the brand can't be started
 again. Put right what it names and run the same command: it carries on from there. Run it once more
 whenever you like, to take anything that came in since, such as a late bounce, or what a wrong
-`--without` left. The audit log keeps a
-line for each run, with what that run deleted: add them up for the whole. A run that was cut off left
-only that it began, so what it had deleted by then is in no line.
+`--without` left. The audit log keeps a line for each run, with what that run deleted: add them up for
+the whole. A run that was cut off left only that it began, so what it had deleted by then is in no
+line.
 
 **Afterwards**, an unsubscribe link in an old email says the sender's account has been deleted. If the
 brand was in `MAILCHIMP_SHARED_AUDIENCE_TENANTS` or `WAITLIST_ENGINE_PILOT_TENANTS` in your settings

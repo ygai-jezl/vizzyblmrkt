@@ -244,7 +244,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "agent_sessions:sessions": { goes: "chats" },
 
   // Kept
-  "control:audit_events": { stays: "The record of what was deleted, when, how much of it and by whom. For an idea deleted before now it also holds the idea's name and the email address of whoever deleted it." },
+  "control:audit_events": { stays: "The record of what was deleted, when, how much of it and by whom. For an idea somebody archived, restored or deleted before now it also holds the idea's name, that person's email address and role, and the reason they gave." },
   "worm:audit objects": { stays: "The same record, in the bucket nobody can change until its lock runs out." },
   "control:organisation_changes": { stays: "Who stopped it, started it and deleted it, by id. It is also why its id is never given to another brand." },
   "control:domain_grants": { stays: "Which brand had each domain and address, and who added it, by id. It is why the next one to ask for it has to prove it." },

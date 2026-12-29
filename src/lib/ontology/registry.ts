@@ -2998,7 +2998,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     home: "control",
     personal: "team",
     stores: [
-      control("audit_events", "src/lib/tenant/audit.ts", "counts, never the erased data. A deleted idea's entry also has the idea's name and the email address of whoever deleted it; a deleted brand's and an erased field's name nobody but by an id or an operator's label"),
+      control("audit_events", "src/lib/tenant/audit.ts", "counts, never the erased data. An idea archived, restored or deleted also has its name there, with the email address and role of whoever did it and the reason they gave; a deleted brand's and an erased field's name nobody but by an id or an operator's label"),
       { collection: "audit objects", db: "worm", definedIn: "src/lib/tenant/auditSink.ts", note: "AUDIT_LOG_BUCKET, with a locked retention policy" },
     ],
     links: [{ to: "brand", via: "tenantId", many: false }],

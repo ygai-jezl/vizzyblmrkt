@@ -27,7 +27,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **Why not mark it deleted and sweep later.** Everything would sit where it was until each place had a sweep that knows the mark, and nobody could say when it had gone. Here a run ends when nothing is left, or says where it stopped.
 
-**Consequences.** `docs/self-host.md` has the list of what stays and why. The longest lived are the audit trail, which for an idea deleted earlier holds its name and the email address of whoever deleted it, and what Google keeps for a while of anything deleted. An operator's machine doesn't hold the key that opens stored sign-ins, so those are deleted here but not ended at GitHub, LinkedIn or X: the script lists them for the brand's people to end. A connection whose record can't be read stops a run until somebody puts it right, since passing over it could leave a sign-in working that nobody knows of. Every new store needs one more line than before.
+**Consequences.** `docs/self-host.md` has the list of what stays and why. The longest lived are the audit trail, which for an idea archived, restored or deleted earlier holds its name, the email address of whoever did it and the reason they gave, and what Google keeps for a while of anything deleted. An operator's machine doesn't hold the key that opens stored sign-ins, so those are deleted here but not ended at GitHub, LinkedIn or X: the script lists them for the brand's people to end. A connection whose record can't be read stops a run until somebody puts it right, since passing over it could leave a sign-in working that nobody knows of. Every new store needs one more line than before.
 
 ---
 

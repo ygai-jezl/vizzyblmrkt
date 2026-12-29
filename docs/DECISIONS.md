@@ -16,6 +16,10 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - The pick is kept with what it was made from, the brief and the skills that were on. The same again reuses it with no call, so pressing Regenerate doesn't change the skill for no reason. It is made only from what a person or Vizzy asked for, and the clippings saved for a newsletter issue, never from what a writer wrote. An answer that leaves the piece out counts as not checked, never as "none fits".
 - A skill never stops a draft. A piece waits 6 seconds at most to know its skills and read them. Past that it is written without them, and the line under it says so.
 - The line under a draft comes from our record of what went into the prompt, never from what the model says. A canvas save can't write it. "Not for this" keeps a skill off that piece for good, and changes nothing else about the skill.
+- A journey's emails are checked together in one call, and each follows only its own skills, so one for reminders leaves the welcome email alone. The line above the journey says in how many of its emails each was used, and one use is kept for each skill, however many emails it shaped.
+- A one off email, a journey and an investor intro belong to no workflow. "Not for this" there goes with the next draft the screen asks for. A journey's kept draft and a kept intro say which skills they followed and in what version, and so does the message sent from that intro.
+- In a first intro to an investor, a figure written in the skill counts as the founder's own, so "offer 6 weeks of updates" passes the check on made up figures. The numbers of the skill's own steps don't count. Terms are refused whatever the skill says, and an intro that fails a check becomes the plain one, which followed no skill. Follow-ups follow none.
+- The app tells Vizzy which jobs have a writer that reads skills, in the list Vizzy already fetches. For those Vizzy leaves the skill to the writer and says from the tool's reply which one the draft followed; for words it writes itself it still loads the skill. This is part of the list's rev, so the switch changes what Vizzy says with no deploy of it.
 - Each use is kept with the job, the time and the tokens, like Vizzy's (ADR-0050), for the testing lab.
 - One switch, `BRAND_SKILLS_WRITERS_ENABLED`, which needs `BRAND_SKILLS_ENABLED`. With it off every prompt is the same as before, letter for letter.
 
@@ -25,7 +29,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **Why not give the writers a tool to load a skill, as Vizzy has.** Each writer would become a loop of several calls, slower and harder to hold to a deadline, to choose from a list that is nearly always short.
 
-**Consequences.** A draft in a brand with a ticked skill takes one more small call, beside the knowledge search rather than after it. Workflow emails, posts, newsletters and articles follow skills; journeys, one off emails, investor intros, pages and decks don't yet. The next pick doesn't learn from "Not for this" or from edits, and its line in the learning registry says so.
+**Consequences.** A draft in a brand with a ticked skill takes one more small call, beside the knowledge search rather than after it. Articles, posts, newsletters, emails, journeys and first intros follow skills; pages, decks, investor updates and follow-ups don't yet. A one off email's draft lives only on the screen, so only its use is kept and it can't be compared with what was sent. The next pick doesn't learn from "Not for this" or from edits, and its line in the learning registry says so.
 
 ---
 

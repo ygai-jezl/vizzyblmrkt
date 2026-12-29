@@ -142,7 +142,7 @@ export function ownPages(input: {
 }
 
 /** A hosted launch page: /waitlist/<idea>, or that in one of its languages. */
-const IDEA_PAGE_RE = /^\/waitlist\/([^/]+)(?:\/[a-z]{2,3}(?:-[a-z0-9]{2,8})*)?\/?$/i;
+export const IDEA_PAGE_RE = /^\/waitlist\/([^/]+)(?:\/[a-z]{2,3}(?:-[a-z0-9]{2,8})*)?\/?$/i;
 /** Pages on the copy's own address that belong to a brand or a person, not to the copy. */
 const SOMEONES_ROUTE_RE = /^\/(?:embed|looks|oauth|report|room|waitlist)(?:\/|$)/i;
 
@@ -447,6 +447,9 @@ function addressesIn(text: string): { start: number; address: string }[] {
   }
   return out;
 }
+
+/** Every web address written in a post, read as the tagger reads them, whether or not it would tag one. */
+export const linksIn = (text: string): string[] => addressesIn(blankTokens(text)).map((a) => a.address).filter((a) => /^https?:/i.test(a));
 
 /** The address without the full stop, comma, quote or closing bracket the sentence around it added. */
 function withoutSentenceEnd(run: string): string {

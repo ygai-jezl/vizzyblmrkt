@@ -4,6 +4,7 @@ import { articlePageKey, liveArticles, type LiveArticle } from "@/lib/content/bl
 import { outlineArticle } from "@/lib/content/blog/outline";
 import { emailNames } from "@/lib/insights/names";
 import { postTitle } from "@/lib/linkTags/load";
+import { linksIn } from "@/lib/linkTags/tag";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Broadcast } from "@/lib/types/broadcast";
@@ -45,6 +46,8 @@ export interface WeekOut {
   items: WentOut[];
   /** The articles that are live, whenever they went up, by their page: as many as the freshness watch looks at. One whose page can't be told from others isn't here. */
   articles: ReadonlyMap<string, WentOut>;
+  /** The addresses each post's words hold, its comment's with them, by the code its tagged links carry. */
+  links: ReadonlyMap<string, readonly string[]>;
   /** The connected apps that are a test copy or made up: what they sent, or somebody did with it, is a test. */
   tests: ReadonlySet<string>;
   /** The journeys whose clicks would all have reached YouGrow, each with the app whose users got every one of its emails that week. */
@@ -88,7 +91,7 @@ export async function postOut(ctx: TenantContext, post: Pick<ScheduledPost, "id"
   };
 }
 
-async function postsIn(ctx: TenantContext, week: ResultWeek, db?: FirestoreLike): Promise<{ items: WentOut[]; capped: boolean }> {
+async function postsIn(ctx: TenantContext, week: ResultWeek, db?: FirestoreLike): Promise<Pick<WeekOut, "items" | "links" | "capped">> {
   const since = new Date(Date.parse(week.start) - LATE_DAYS * DAY_MS).toISOString();
   // One that may have gone out is kept as failed: only a person can say.
   const read = await Promise.all(
@@ -103,7 +106,10 @@ async function postsIn(ctx: TenantContext, week: ResultWeek, db?: FirestoreLike)
   // The queue also holds jobs about a post (the comment under it, its numbers): those aren't posts.
   const posts = read.flat().filter((p) => (p.jobKind ?? "publish") === "publish" && p.publishedRef && inWeek(p.publishedRef.publishedAt, week));
   const items = await Promise.all(posts.map((p) => postOut(ctx, p, db)));
-  return { items: items.filter((i): i is WentOut => i !== null), capped: read.some((r) => r.length >= READ_MAX.posts) };
+  // The comment under a post carries the post's code, and can hold the only link.
+  const links = new Map<string, string[]>();
+  for (const p of read.flat()) if (p.linkTag) links.set(p.linkTag, [...(links.get(p.linkTag) ?? []), ...linksIn(p.body)]);
+  return { items: items.filter((i): i is WentOut => i !== null), links, capped: read.some((r) => r.length >= READ_MAX.posts) };
 }
 
 // ── Newsletters and broadcasts ───────────────────────────────────────────────
@@ -129,22 +135,19 @@ async function broadcastsIn(ctx: TenantContext, week: ResultWeek, db?: Firestore
 
 // ── Articles ─────────────────────────────────────────────────────────────────
 
-/** A page as two addresses of it are compared: its host without www., and its path. Null for a site's front page. */
-export function pageAt(address: string): string | null {
-  const page = articlePageKey(address)?.replace(/\/+$/, "") ?? "";
-  return page.includes("/") ? page : null;
-}
+/** A page as two addresses of it are compared: its host without www., and its path. Null when it isn't an address. */
+export const pageAt = (address: string | null | undefined): string | null => (address && articlePageKey(address)?.replace(/\/+$/, "")) || null;
 
 /** An article's own page. Null when its path doesn't say which it is: on the front page, or told apart by its query (?p=12). */
 function articlePage(url: string): string | null {
-  const plain = normalizeUrl(url);
-  return plain.includes("?") ? null : pageAt(plain);
+  const page = pageAt(url);
+  return normalizeUrl(url).includes("?") || !page?.includes("/") ? null : page;
 }
 
-/** The live articles, one for each address: two plans live at one are one article, the newer plan's (they come newest first). */
+/** The live articles, one for each address: two plans live at one are one article, the newer plan's, whichever programmes they are in. */
 function articlesOf(live: readonly LiveArticle[]): Array<{ page: string | null; item: WentOut }> {
   const found = new Map<string, { page: string | null; item: WentOut }>();
-  for (const a of live) {
+  for (const a of [...live].sort((x, y) => y.plan.createdAt.localeCompare(x.plan.createdAt))) {
     const page = articlePage(a.url);
     if (found.has(page ?? a.url)) continue;
     const title = titled(outlineArticle(a.hub.body).title || a.plan.name, W.untitled);
@@ -214,6 +217,7 @@ export async function wentOut(ctx: TenantContext, week: ResultWeek, db?: Firesto
   return {
     items: [...posts.items, ...broadcasts.items, ...articles.map((a) => a.item).filter((a) => a.at && inWeek(a.at, week)), ...emails.items],
     articles: new Map(articles.flatMap((a) => (a.page ? [[a.page, a.item] as const] : []))),
+    links: posts.links,
     tests,
     tracked: emails.tracked,
     capped: posts.capped || broadcasts.capped || moreArticles || emails.capped,

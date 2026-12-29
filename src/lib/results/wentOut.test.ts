@@ -57,6 +57,18 @@ describe("posts", () => {
     seedArticle(db, "Spring team days", "https://harbourkiln.example/team-days", "2026-01-05");
     expect(await titles()).toEqual(["Spring team days"]);
   });
+
+  it("knows every address in each one's words and in the comment under it, by the code they carry", async () => {
+    seedPost(db, "Two links", { body: "Six bowls: https://harbourkiln.example/join?seats=2#form. Prices (https://harbourkiln.example/prices)" });
+    seedPost(db, "In the comment", { body: "Link below." });
+    seedPost(db, "Its comment", { jobKind: "auto_plug_comment", body: "Book: http://harbourkiln.example/join", linkTag: codeFor.post("In the comment"), publishedRef: null });
+    seedPost(db, "No link in it", { body: "Six bowls", linkTag: undefined });
+    seedPost(db, "Their post", { tenantId: "ten_other" });
+    expect(Object.fromEntries((await wentOut(KILN, WEEK, db)).links)).toEqual({
+      [codeFor.post("Two links")]: ["https://harbourkiln.example/join?seats=2#form", "https://harbourkiln.example/prices"],
+      [codeFor.post("In the comment")]: ["http://harbourkiln.example/join"],
+    });
+  });
 });
 
 describe("newsletters and broadcasts", () => {
@@ -129,6 +141,14 @@ describe("articles", () => {
     seedArticle(db, "a3", url("/first-class"));
     seedArticle(db, "a4", url("/gone"), undefined, { status: "archived" });
     expect((await items()).map((i) => i.id)).toEqual(["a2"]);
+  });
+
+  it.each(["ws_a", "ws_z"])("lists a page written again in another programme as the newer plan, whichever programme is read first: %s", async (programme) => {
+    seedArticle(db, "a1", url("/first-class"));
+    db.seed("workspaces", programme, { tenantId: "ten_kiln", name: "New blog", archivedAt: null });
+    db.seed(`workspaces/${programme}/content_plans`, "again", { ...db.raw("workspaces/ws_ten_kiln/content_plans", "a1")!, id: "again", workspaceId: programme, createdAt: "2026-11-02T08:00:00.000Z" });
+    const out = await wentOut(KILN, WEEK, db);
+    expect([out.items.map((i) => i.id), out.articles.get("harbourkiln.example/first-class")?.id]).toEqual([["again"], "again"]);
   });
 });
 

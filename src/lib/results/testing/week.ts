@@ -14,7 +14,10 @@ type Over = Record<string, unknown>;
 /** A code YouGrow would make for a post, a newsletter or a journey's email. */
 export const codeFor = { post: (id: string) => linkCode("post", id), newsletter: (id: string) => linkCode("newsletter", id), email: (journey: string, step: string) => linkCode("journey", journey, step) };
 
-/** A LinkedIn post that went out on the Thursday, with its links tagged. Its first line is its name. */
+/** The page with the studio's sign-up form on it, made with the page parts. */
+export const JOIN = "https://harbourkiln.example/join";
+
+/** A LinkedIn post that went out on the Thursday, with a tagged link to the form. Its first line is its name. */
 export function seedPost(db: FakeFirestore, id: string, over: Over = {}, at = "2026-11-12T09:01:00.000Z"): void {
   db.seed("campaign_scheduled_posts", id, {
     tenantId: "ten_kiln",
@@ -27,7 +30,7 @@ export function seedPost(db: FakeFirestore, id: string, over: Over = {}, at = "2
     dedupeKey: id,
     scheduledAt: at,
     attempts: 1,
-    body: `${id}\n\nSix people, six bowls.`,
+    body: `${id}\n\nSix people, six bowls: ${JOIN}`,
     publishedRef: { platform: "linkedin", publishedAt: at },
     linkTag: codeFor.post(id),
     createdAt: "2026-11-01T09:00:00.000Z",
@@ -78,9 +81,9 @@ export const seedTracked = (db: FakeFirestore, journeyId: string, user: string, 
 export const seedClick = (db: FakeFirestore, journeyId: string, user: string, at: string, over: Over = {}): void =>
   seedEmail(db, journeyId, user, { type: "click", recipientKind: "product_user", connectionId: CLUB, createdAt: at, ...over });
 
-/** A sign-up on the Friday. */
+/** A sign-up on the Friday, on that page, saying nothing of how they got there. */
 export function seedSignup(db: FakeFirestore, id: string, over: Over = {}): void {
-  db.seed("signups", id, { tenantId: "ten_kiln", campaignId: "cmp_studio", email: `${id}@example.com`, status: "verified_active", createdAt: "2026-11-13T12:00:00.000Z", ...over });
+  db.seed("signups", id, { tenantId: "ten_kiln", campaignId: "cmp_studio", email: `${id}@example.com`, status: "verified_active", pageUrl: JOIN, createdAt: "2026-11-13T12:00:00.000Z", ...over });
 }
 
 /** A workshop booked in Kiln Club, at noon on the Friday unless told otherwise. */

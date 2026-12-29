@@ -1,6 +1,8 @@
 import { emailEventId } from "@/lib/email/events";
+import { siteOf, sitesOf } from "@/lib/knowledge/site";
 import { isLinkCode } from "@/lib/linkTags/code";
 import { journeyEmailsWithCodes, sentWithCodes } from "@/lib/linkTags/names";
+import { IDEA_PAGE_RE } from "@/lib/linkTags/tag";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultNumber } from "@/lib/types/brandResult";
@@ -14,7 +16,8 @@ import { broadcastOut, INVESTOR_UPDATES, journeysOf, pageAt, postOut, type WeekO
  * whose way here can be seen.
  *
  * - Sign-ups: by the tag on the link somebody arrived by, else by the article they signed up on or
- *   came straight from. The tag goes first: a post that sent somebody to an article brought them.
+ *   came straight from. The tag goes first: a post that sent somebody to an article brought them. It is
+ *   read from the page they signed up on, and from the one they came straight from.
  * - An app's own event: by a click in one of the brand's emails, by the same person, in the day before
  *   they did it. An app can't see which post or newsletter somebody came from, so those get no count.
  * - Payments: the tool doesn't say how anybody got there, so none are traced.
@@ -27,8 +30,8 @@ import { broadcastOut, INVESTOR_UPDATES, journeysOf, pageAt, postOut, type WeekO
 export interface WeekItem extends WentOut {
   /**
    * How many came from it. Null when that can't be seen, or when none seen wouldn't mean none, such as
-   * a post with no tagged link in it, a journey whose clicks aren't tracked, or an article people can
-   * leave for a page on another site.
+   * a post with no tagged link in it, a journey whose clicks aren't tracked, or an article, or a post
+   * that links to one: people can leave it for a page on another site.
    */
   came: number | null;
   /** It went out before the week, and still brought something in it. */
@@ -38,7 +41,7 @@ export interface WeekItem extends WentOut {
 export interface WeekTrace {
   /** The week's own in the order they went out, then its journeys, then what went out before and still brought something. */
   items: WeekItem[];
-  /** How many of the number came from all of it. Null when this number can't be traced. */
+  /** How many of the number came from all of it. Null when this number can't be traced, or nobody any of it brought would have been seen. */
   traced: number | null;
   /** What there was no room for: how many things, and how many came from them. */
   more: { things: number; came: number } | null;
@@ -91,6 +94,9 @@ async function behindCodes(ctx: TenantContext, codes: readonly string[], out: We
   return behind;
 }
 
+/** The code in an address's own tag. */
+const codeIn = (address: string | null | undefined): string => (address && URL.canParse(address) && new URL(address).searchParams.get("utm_content")?.trim()) || "";
+
 async function traceSignups(ctx: TenantContext, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<Traced> {
   const [investors, rows] = await Promise.all([
     investorLaunches(ctx, db),
@@ -100,18 +106,33 @@ async function traceSignups(ctx: TenantContext, week: ResultWeek, out: WeekOut, 
       limit: ROWS_MAX.signups,
     }),
   ]);
-  const signups = rows.filter((s) => !investors.has(s.campaignId)).map((s) => ({ ...s, code: s.utm?.content?.trim() ?? "" }));
-  const behind = await behindCodes(ctx, [...new Set(signups.map((s) => s.code).filter(isLinkCode))], out, db);
-  const articleAt = (address: string | null | undefined) => out.articles.get((address && pageAt(address)) || "");
+  const signups = rows.filter((s) => !investors.has(s.campaignId)).map((s) => ({ ...s, codes: [s.utm?.content?.trim() ?? "", codeIn(s.referrerUrl)].filter(isLinkCode) }));
+  const behind = await behindCodes(ctx, [...new Set(signups.flatMap((s) => s.codes))], out, db);
+  const articleAt = (address: string | null | undefined) => out.articles.get(pageAt(address) ?? "");
   const tally = tallyOf(out.items);
+  const left: typeof signups = [];
   for (const s of signups) {
-    const from = behind.get(s.code) ?? articleAt(s.pageUrl) ?? articleAt(s.referrerUrl);
+    const from = s.codes.map((c) => behind.get(c)).find(Boolean) ?? articleAt(s.pageUrl) ?? articleAt(s.referrerUrl);
     if (from) addTo(tally, from);
+    else left.push(s);
   }
-  // A sign-up the brand's own form sends us says nothing of how they got there, so a post may have brought it. A
-  // newsletter's readers and a journey's people have already joined, and an article's can sign up from another page.
-  const allSay = !signups.some((s) => s.joinedVia === "site");
-  return { tally, capped: rows.length >= ROWS_MAX.signups, sees: (i) => allSay && (i.kind === "linkedin" || i.kind === "x") && Boolean(i.code) };
+  // Whoever opens a tagged link and signs up there says so. Going on to another page first can lose the tag, so none
+  // is said only of a post whose every link opens a page people sign up on (our own hosted one, or one somebody did
+  // that week), and while nobody is left who may have been its own: one the brand's own form sent, which says nothing
+  // of how they got there, or one who came over from another page of that site. Never of anything else: a newsletter's
+  // readers and a journey's people have already joined, and an article's can sign up anywhere.
+  const forms = new Set(signups.flatMap((s) => pageAt(s.pageUrl) ?? []));
+  const cameOver = sitesOf(left.map((s) => s.referrerUrl));
+  const allSay = !left.some((s) => s.joinedVia === "site");
+  const opensForm = (a: string) => URL.canParse(a) && (IDEA_PAGE_RE.test(new URL(a).pathname) || forms.has(pageAt(a) ?? "")) && !cameOver.has(siteOf(a));
+  return {
+    tally,
+    capped: rows.length >= ROWS_MAX.signups,
+    sees: (i) => {
+      const links = i.kind === "linkedin" || i.kind === "x" ? (out.links.get(i.code ?? "") ?? []) : [];
+      return allSay && links.length > 0 && links.every(opensForm);
+    },
+  };
 }
 
 // ── An app's own event ───────────────────────────────────────────────────────
@@ -133,15 +154,16 @@ const SENDS_AT_ONCE = 100;
 async function traceEvents(ctx: TenantContext, number: { connectionId: string; event: string }, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<Traced> {
   const repos = forTenant(ctx, db);
   const [start, end] = [Date.parse(week.start), Date.parse(week.end)];
-  const [events, clicks] = await Promise.all([
+  const [rows, clicks] = await Promise.all([
     repos.productEvents.findFields(["productUserId", "personId", "timestamp", "receivedAt"], {
       where: [["connectionId", "==", number.connectionId], ["event", "==", number.event], ["receivedAt", ">=", week.start], ["receivedAt", "<", week.end]],
       orderBy: [["receivedAt", "asc"]],
       limit: ROWS_MAX.events,
     }),
-    // A click can reach YouGrow a while after it was made, so a day more is read than the week holds.
+    // A day more is read than the week holds, as a click can reach YouGrow a while after it was made, and two days before
+    // it: an app can tell of something the day after it was done, and the click behind that is up to a day older still.
     repos.emailEvents.findFields(["journeyId", "nodeId", "variantId", "enrolmentId", "recipientKind", "connectionId", "signupId", "personId", "ts"], {
-      where: [["type", "==", "click"], ["createdAt", ">=", new Date(start - DAY_MS).toISOString()], ["createdAt", "<", new Date(end + DAY_MS).toISOString()]],
+      where: [["type", "==", "click"], ["createdAt", ">=", new Date(start - 2 * DAY_MS).toISOString()], ["createdAt", "<", new Date(end + DAY_MS).toISOString()]],
       orderBy: [["createdAt", "asc"]],
       limit: ROWS_MAX.clicks,
     }),
@@ -149,6 +171,11 @@ async function traceEvents(ctx: TenantContext, number: { connectionId: string; e
   // The same person is the same record of the app's own user, or the same person in People.
   const user = (connectionId: string, id: string) => `user|${connectionId}|${id}`;
   const person = (id: string) => `person|${id}`;
+  const events = rows.map((e) => {
+    // When they did it, as the app says, and never after it told us.
+    const told = Date.parse(e.receivedAt);
+    return { who: [user(number.connectionId, e.productUserId), ...(e.personId ? [person(e.personId)] : [])], did: Math.min(Date.parse(e.timestamp) || told, told) };
+  });
   const made = new Map<string, Click[]>();
   for (const c of clicks) {
     if (c.journeyId.startsWith(INVESTOR_UPDATES) || (c.connectionId && out.tests.has(c.connectionId))) continue;
@@ -163,12 +190,8 @@ async function traceEvents(ctx: TenantContext, number: { connectionId: string; e
   const behind = (tests: ReadonlySet<string>): Click[] => {
     const counted = new Set<string>();
     const found: Click[] = [];
-    for (const e of events) {
-      const who = [user(number.connectionId, e.productUserId), ...(e.personId ? [person(e.personId)] : [])];
+    for (const { who, did } of events) {
       const again = who.some((key) => counted.has(key));
-      // When they did it, as the app says, and never after it told us.
-      const told = Date.parse(e.receivedAt);
-      const did = Math.min(Date.parse(e.timestamp) || told, told);
       const last = again ? undefined : who.flatMap((key) => made.get(key) ?? []).filter((c) => !tests.has(c.send) && c.at <= did && c.at >= did - DAY_MS).sort((a, b) => b.at - a.at)[0];
       if (last) found.push(last);
       // Every record of somebody already counted is theirs too.
@@ -190,10 +213,12 @@ async function traceEvents(ctx: TenantContext, number: { connectionId: string; e
   const tally = tallyOf(out.items);
   for (const { journeyId } of from) addTo(tally, { kind: "journey", ...journeys.get(journeyId)!, at: null, sent: 0 });
   const clicksReachUs = clicks.length > 0 || (await clicksAreSeen(ctx, db));
+  // The click behind something done longer ago may be older than those read.
+  const allRead = !events.some((e) => e.did < start - DAY_MS);
   return {
     tally,
-    capped: events.length >= ROWS_MAX.events || clicks.length >= ROWS_MAX.clicks,
-    sees: (i) => clicksReachUs && i.kind === "journey" && out.tracked.get(i.id) === number.connectionId,
+    capped: rows.length >= ROWS_MAX.events || clicks.length >= ROWS_MAX.clicks,
+    sees: (i) => clicksReachUs && allRead && i.kind === "journey" && out.tracked.get(i.id) === number.connectionId,
   };
 }
 
@@ -213,21 +238,17 @@ function arranged(items: WeekItem[]): Pick<WeekTrace, "items" | "more"> {
 
 /** What went out in the week, with what came from each. Throws when our own records couldn't be read, or changed under the count. */
 export async function cameFrom(ctx: TenantContext, number: ResultNumber, count: WeekCount, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<WeekTrace> {
-  const traced =
-    count.state !== "counted" || number.kind === "payments"
-      ? null
-      : number.kind === "signups"
-        ? await traceSignups(ctx, week, out, db)
-        : await traceEvents(ctx, number, week, out, db);
-  if (!traced) return { ...arranged(out.items.map((item) => ({ ...item, came: null }))), traced: null, capped: out.capped };
+  if (count.state !== "counted" || number.kind === "payments") return { ...arranged(out.items.map((item) => ({ ...item, came: null }))), traced: null, capped: out.capped };
+  const { tally, capped, sees } = number.kind === "signups" ? await traceSignups(ctx, week, out, db) : await traceEvents(ctx, number, week, out, db);
   const start = Date.parse(week.start);
-  const items = [...traced.tally.values()].map(({ item, own, n }): WeekItem => ({
+  const items = [...tally.values()].map(({ item, own, n }): WeekItem => ({
     ...item,
-    came: n > 0 || (!traced.capped && traced.sees(item)) ? n : null,
+    // Of a week with none at all, none is true of everything.
+    came: n > 0 || count.value === 0 || (!capped && sees(item)) ? n : null,
     ...(own || time(item) >= start ? {} : { earlier: true as const }),
   }));
   const total = items.reduce((n, i) => n + (i.came ?? 0), 0);
   // Somebody was removed between the two reads: counted again the next time.
-  if (count.state === "counted" && total > count.value) throw new Error("the week's number changed while it was being traced");
-  return { ...arranged(items), traced: total, capped: out.capped || traced.capped };
+  if (total > count.value) throw new Error("the week's number changed while it was being traced");
+  return { ...arranged(items), traced: items.some((i) => i.came !== null) ? total : null, capped: out.capped || capped };
 }

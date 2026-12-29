@@ -26,7 +26,10 @@ import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "./notSent";
  * - Its running journeys come back paused, with everyone's place kept, for a person to turn on.
  *
  * Its app's changes were refused meanwhile, so what it knows of the app's users is as old as the stop.
- * It says so: a journey for people who went quiet would otherwise take in the busy ones.
+ * It says so, and what the app has to send again: once before a journey is turned on, since one for
+ * people who went quiet would take in the busy ones, and once after, since a journey takes in only
+ * the new users it hears of while it is on. Where going live looks for them by itself
+ * (src/lib/lifecycle/goLive.ts), each journey looks once more when it is turned on.
  *
  * What sends nothing is left alone: reading a post's numbers, looking up a company, erasing or
  * moving a person. Each part can run again and does only what is left, so when one fails the brand
@@ -50,7 +53,7 @@ export interface HeldBack {
   offboarding: number;
   /** Running journeys, on either engine, that come back paused. */
   journeys: number;
-  /** Apps connected to it, whose changes were refused meanwhile. */
+  /** Apps of its own connected to it, one paused there too, whose changes were refused meanwhile. A Sandbox isn't one. */
   apps: number;
 }
 
@@ -243,7 +246,11 @@ async function holdBackJourneys({ ctx, nowMs, apply, held }: Run): Promise<void>
   }
   const launches = new Set(originals.map((j) => j.campaignId));
   for (const journey of await repos.lifecycleJourneys.find({ where: [["status", "==", "active"]] })) {
-    if (apply) await setLifecycleJourneyStatus(ctx, journey.id, "paused", { nowMs });
+    if (apply) {
+      // Before it is paused: a run that fails in between finds it still running, and does both.
+      if (journey.goLiveSweep) await repos.lifecycleJourneys.update(journey.id, { goLiveSweep: null });
+      await setLifecycleJourneyStatus(ctx, journey.id, "paused", { nowMs });
+    }
     // A launch that moved engines while people were still finishing on the first has both, as one journey on its page.
     if (!(journey.audience?.kind === "waitlist" && launches.has(journey.audience.campaignId))) held.journeys += 1;
   }
@@ -255,7 +262,10 @@ async function run(ctx: TenantContext, apply: boolean): Promise<HeldBack> {
   await holdBackPosts(one);
   await holdBackEmails(one);
   await holdBackJourneys(one);
-  held.apps = await forTenant(ctx).productConnections.count([["status", "==", "active"]]);
+  held.apps = await forTenant(ctx).productConnections.count([
+    ["kind", "==", "custom"],
+    ["status", "in", ["active", "paused"]],
+  ]);
   return held;
 }
 
@@ -292,6 +302,7 @@ export function heldBackWords(held: HeldBack): string[] {
     n: kinds.reduce((sum, [kind]) => sum + held[kind], 0),
   });
   const [again, dropped] = [of(AGAIN), of(DROPPED)];
+  const many = held.apps > 1;
   const unsure = held.unsure === 0 ? "" : again.n === 1 ? " It was on its way as the brand stopped, so check whether it went first." : ` ${held.unsure.toLocaleString("en-GB")} of them ${held.unsure === 1 ? "was on its" : "were on their"} way as the brand stopped, so check whether ${held.unsure === 1 ? "it" : "they"} went first.`;
   return [
     ...(again.n
@@ -302,10 +313,12 @@ export function heldBackWords(held: HeldBack): string[] {
     held.journeys === 0
       ? "It has no running journeys to pause."
       : held.journeys === 1
-        ? "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again."
-        : `${held.journeys.toLocaleString("en-GB")} journeys come back paused, with everyone's place kept. Someone in the brand turns them on again.`,
+        ? "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again. Whoever has waited too long by then leaves it instead."
+        : `${held.journeys.toLocaleString("en-GB")} journeys come back paused, with everyone's place kept. Someone in the brand turns them on again. Whoever has waited too long by then leaves instead.`,
     ...(held.apps
-      ? [`What ${held.apps === 1 ? "its app" : `its ${held.apps.toLocaleString("en-GB")} apps`} sent while it was stopped was refused, so people who were active can look quiet. ${held.apps === 1 ? "The app" : "Each app"} has to send every user's current state again before anyone turns a journey on.`]
+      ? [
+          `What ${many ? `its ${held.apps.toLocaleString("en-GB")} apps` : "its app"} sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have ${many ? "each app" : "the app"} send every user's current state again, before anyone turns a journey on. Have ${many ? "each" : "it"} send them once more when the journeys are on, so whoever signed up meanwhile is taken in.`,
+        ]
       : []),
   ];
 }

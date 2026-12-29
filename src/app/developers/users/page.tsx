@@ -771,7 +771,7 @@ await yg.users.batch(users.map((u) => ({ userId: u.id, ...stateOf(u), updatedAt:
           ["400 invalid", "", <>The body isn&apos;t valid, or has a field we don&apos;t know — or the <C>userId</C> in the URL isn&apos;t: <C>fields</C> lists each problem as a <C>path</C> and a <C>message</C>. Fix it; don&apos;t retry it as it is. (Invalid profile fields on their own don&apos;t: they&apos;re ignored.)</>],
           ["400 invalid_json", "", "The body isn't JSON."],
           ["401 unauthorized", "", "The key id or secret is missing or wrong, or the connection was revoked."],
-          ["403 brand_stopped", "", <>Whoever runs this YouGrow stopped the brand, so nothing you send is kept but a no to email (<C>subscribed</C> false, <C>consent</C> taken back, or <C>excluded</C>): <C>kept</C> names whose. A DELETE still works. Don&apos;t retry: ask them. Once it&apos;s started again, send every user&apos;s current state, or people who were active meanwhile look quiet.</>],
+          ["403 brand_stopped", "", <>Whoever runs this YouGrow stopped the brand, so nothing you send is kept but a no to email (<C>subscribed</C> false, <C>consent</C> taken back, or <C>excluded</C>): <C>kept</C> names whose. A DELETE still works. Don&apos;t retry: ask them. Once it&apos;s started again, wait a minute and send every user&apos;s current state, or people who were active meanwhile look quiet. Send it once more when its journeys are on, so whoever signed up meanwhile is welcomed.</>],
           ["404 not_found", "", "GET: we don't hold that user. Events: send the user's state first."],
           ["404 api_disabled", "", "API v2 isn't switched on for this YouGrow."],
           ["413 body_too_large", "", `The body is over ${kb} KB.`],

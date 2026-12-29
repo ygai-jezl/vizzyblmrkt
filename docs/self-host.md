@@ -757,8 +757,9 @@ day.
 
 **Start it again** with the same command and `--start`. Its people sign in as before. Nothing goes out
 late: what came due meanwhile is marked not sent, for someone in the brand to send if it still makes
-sense, and its journeys come back paused. If it has an app of its own connected, have that send every
-user's current state again before anyone turns a journey on: what it sent meanwhile was refused.
+sense, and its journeys come back paused. If it has an app of its own connected, what that sent
+meanwhile was refused. Wait a minute, then have it send every user's current state again before anyone
+turns a journey on, and once more when the journeys are on, so whoever signed up meanwhile is taken in.
 
 ### Delete it
 

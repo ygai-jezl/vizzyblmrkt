@@ -85,6 +85,10 @@ function journey(launch: string, steps: Record<string, Record<string, unknown>> 
 const lifecycle = (id: string, over: Record<string, unknown> = {}) =>
   db.seed("lifecycle_journeys", id, { tenantId: "ten_tidewell", name: id, status: "active", createdAt: DUE, updatedAt: DUE, ...over });
 
+/** A journey's mark that going live has looked for new users (src/lib/lifecycle/goLive.ts), so it won't again. */
+const LOOKED = { status: "done", cursor: null, enrolled: 3, updatedAt: DUE };
+const connection = (id: string, over: Record<string, unknown> = {}) => db.seed("product_connections", id, { tenantId: "ten_tidewell", name: "Tidewell app", kind: "custom", status: "active", ...over });
+
 /** A bike shop stopped with one of everything due, and one of each to come. */
 function busyShop() {
   post("p_due");
@@ -98,8 +102,9 @@ function busyShop() {
   update(["su_ann", "su_ben", "su_cal"], ["su_ben", "su_cal"]);
   job("off_due", "lifecycle", { signupId: "su_dee" });
   journey("lau_1", { su_eve: {}, su_fay: { scheduledAt: LATER } });
-  lifecycle("lj_1", { audience: { kind: "product", connectionId: "pcn_1" } });
-  for (const [id, status] of [["pcn_1", "active"], ["pcn_old", "revoked"]]) db.seed("product_connections", id!, { tenantId: "ten_tidewell", name: "Tidewell app", status });
+  lifecycle("lj_1", { audience: { kind: "product", connectionId: "pcn_1" }, goLiveSweep: LOOKED });
+  connection("pcn_1");
+  connection("pcn_old", { status: "revoked" });
 }
 const BUSY: HeldBack = { posts: 1, newsletters: 1, invites: 1, updates: 2, unsure: 0, comments: 1, offboarding: 1, journeys: 2, apps: 1 };
 
@@ -157,17 +162,20 @@ describe("what came due while a brand was stopped", () => {
   it("brings its running journeys back paused with everyone's place kept, on both engines", async () => {
     const id = journey("lau_1", { su_eve: {}, su_fay: { scheduledAt: LATER } });
     journey("lau_2", { su_gus: {} }, "paused");
-    lifecycle("lj_on", { audience: { kind: "product", connectionId: "pcn_1" } });
+    lifecycle("lj_on", { audience: { kind: "product", connectionId: "pcn_1" }, goLiveSweep: LOOKED });
     lifecycle("lj_draft", { status: "draft" });
+    lifecycle("lj_paused", { status: "paused", goLiveSweep: LOOKED });
     await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, journeys: 2 });
     expect(db.raw("journeys", id)).toMatchObject({ status: "paused" });
     // Both wait, each since it came due: nobody's sequence ends because the brand was stopped.
     expect(jobNow(`journey:${id}:email1:su_eve`)).toMatchObject({ status: "held", heldReason: "journey_paused", heldAt: DUE, scheduledAt: DUE });
     expect(jobNow(`journey:${id}:email1:su_fay`)).toMatchObject({ status: "held", heldAt: LATER, scheduledAt: LATER });
-    expect(db.raw("lifecycle_journeys", "lj_on")).toMatchObject({ status: "paused", updatedAt: at(0) });
+    // Turned on again, it looks for the new users who came meanwhile.
+    expect(db.raw("lifecycle_journeys", "lj_on")).toMatchObject({ status: "paused", updatedAt: at(0), goLiveSweep: null });
     expect(db.raw("lifecycle_journeys", "lj_draft")).toMatchObject({ status: "draft", updatedAt: DUE });
     // One that was paused already is as it was.
     expect(db.raw("journeys", "journey_lau_2")).toMatchObject({ status: "paused", updatedAt: DUE });
+    expect(db.raw("lifecycle_journeys", "lj_paused")).toMatchObject({ status: "paused", updatedAt: DUE, goLiveSweep: LOOKED });
     expect(jobNow("journey:journey_lau_2:email1:su_gus")).toMatchObject({ status: "pending" });
   });
 
@@ -178,6 +186,16 @@ describe("what came due while a brand was stopped", () => {
     await expect(whatIsOverdue(TIDEWELL)).resolves.toMatchObject({ journeys: 2 });
     await expect(holdBackOverdue(TIDEWELL)).resolves.toMatchObject({ journeys: 2 });
     expect(db.raw("lifecycle_journeys", "lj_moved")).toMatchObject({ status: "paused" });
+  });
+
+  it("names the brand's own apps, one it had paused there too, and never a Sandbox or one it disconnected", async () => {
+    connection("pcn_box", { kind: "sandbox" });
+    await expect(whatIsOverdue(TIDEWELL)).resolves.toEqual(NOTHING);
+    connection("pcn_old", { status: "revoked" });
+    connection("pcn_1");
+    connection("pcn_2", { status: "paused" });
+    db.seed("product_connections", "pcn_harbour", { ...db.raw("product_connections", "pcn_1"), tenantId: "ten_harbour" });
+    await expect(whatIsOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, apps: 2 });
   });
 
   it("marks the post's place in its content plan, as its own worker does when one fails", async () => {
@@ -322,14 +340,9 @@ describe("Start again", () => {
       stoppedShop();
       busyShop();
       let writes = 0;
-      const each = () => {
-        writes += 1;
-        db.onBeforeCommit = each;
-        if (writes === n) throw new Error("the database went away");
-      };
-      db.onBeforeCommit = each;
+      db.writeFails = () => (writes += 1) === n;
       const opened = await start().then(() => true, () => false);
-      db.onBeforeCommit = undefined;
+      db.writeFails = undefined;
       if (writes < n) break;
       if (!opened) {
         failed += 1;
@@ -339,8 +352,8 @@ describe("Start again", () => {
       expect(everything(), `after write ${n}`).toEqual(clean);
     }
     // Two posts, a newsletter and its job, an invite and its job, the update and its two emails, the
-    // offboarding email, two steps, their journey, and opening the brand.
-    expect(failed).toBe(14);
+    // offboarding email, two steps, their journey, the other journey twice, and opening the brand.
+    expect(failed).toBe(16);
   });
 
   it("asked again, says it's open and changes nothing", async () => {
@@ -368,13 +381,15 @@ describe("the words", () => {
     expect(heldBackWords({ ...BUSY, newsletters: 2, invites: 1_200 })).toEqual([
       "Due while it was stopped, so marked not sent: 1 post, 2 newsletters or emails to a list, 1,200 invites and 2 investor update emails. Someone in the brand can send them again if they're still wanted.",
       "Too late now, so dropped: 1 comment waiting under a post and 1 offboarding email. Nothing can send them again.",
-      "2 journeys come back paused, with everyone's place kept. Someone in the brand turns them on again.",
-      "What its app sent while it was stopped was refused, so people who were active can look quiet. The app has to send every user's current state again before anyone turns a journey on.",
+      "2 journeys come back paused, with everyone's place kept. Someone in the brand turns them on again. Whoever has waited too long by then leaves instead.",
+      "What its app sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have the app send every user's current state again, before anyone turns a journey on. Have it send them once more when the journeys are on, so whoever signed up meanwhile is taken in.",
     ]);
-    expect(heldBackWords({ ...NOTHING, apps: 2 }).at(-1)).toBe("What its 2 apps sent while it was stopped was refused, so people who were active can look quiet. Each app has to send every user's current state again before anyone turns a journey on.");
+    expect(heldBackWords({ ...NOTHING, apps: 2 }).at(-1)).toBe(
+      "What its 2 apps sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have each app send every user's current state again, before anyone turns a journey on. Have each send them once more when the journeys are on, so whoever signed up meanwhile is taken in.",
+    );
     expect(heldBackWords({ ...NOTHING, posts: 1, journeys: 1 })).toEqual([
       "Due while it was stopped, so marked not sent: 1 post. Someone in the brand can send it again if it's still wanted.",
-      "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again.",
+      "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again. Whoever has waited too long by then leaves it instead.",
     ]);
     expect(heldBackWords(NOTHING)).toEqual(["Nothing came due while it was stopped.", "It has no running journeys to pause."]);
     expect(heldBackWords({ ...NOTHING, offboarding: 1 })[0]).toBe("Too late now, so dropped: 1 offboarding email. Nothing can send it again.");

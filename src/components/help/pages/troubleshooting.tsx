@@ -58,6 +58,11 @@ export default function TroubleshootingHelp({
       </P>
       <UL>
         <li>
+          <strong>Your app</strong>, if one is connected: what it sent meanwhile was refused, but for people who said no to
+          email. Have it send every user&apos;s current state again before you turn a journey on, or people who were active
+          look quiet, and a journey for quiet people emails them.
+        </li>
+        <li>
           <strong>Journeys</strong> come back paused, with everyone&apos;s place kept. Turn each one on again in{" "}
           <Open href="/admin/lifecycle">Journeys</Open>, or on {w.a}&apos;s journey page for its welcome emails.
         </li>

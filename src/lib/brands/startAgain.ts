@@ -22,6 +22,9 @@ import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "./notSent";
  * - Something a worker was on when the brand stopped may have gone out: it says so.
  * - Its running journeys come back paused, with everyone's place kept, for a person to turn on.
  *
+ * Its app's changes were refused meanwhile, so what it knows of the app's users is as old as the stop.
+ * It says so: a journey for people who went quiet would otherwise take in the busy ones.
+ *
  * What sends nothing is left alone: reading a post's numbers, looking up a company, erasing or
  * moving a person. Each part can run again and does only what is left, so when one fails the brand
  * stays stopped and Start again carries on from there.
@@ -42,9 +45,11 @@ export interface HeldBack {
   offboarding: number;
   /** Running journeys, on either engine, that come back paused. */
   journeys: number;
+  /** Apps connected to it, whose changes were refused meanwhile. */
+  apps: number;
 }
 
-const NOTHING: Readonly<HeldBack> = { posts: 0, comments: 0, newsletters: 0, invites: 0, updates: 0, offboarding: 0, journeys: 0 };
+const NOTHING: Readonly<HeldBack> = { posts: 0, comments: 0, newsletters: 0, invites: 0, updates: 0, offboarding: 0, journeys: 0, apps: 0 };
 
 /** Rows read at a time, and changed at a time. */
 const PAGE = 300;
@@ -233,6 +238,7 @@ async function run(ctx: TenantContext, apply: boolean): Promise<HeldBack> {
   await holdBackPosts(one);
   await holdBackEmails(one);
   await holdBackJourneys(one);
+  held.apps = await forTenant(ctx).productConnections.count([["status", "==", "active"]]);
   return held;
 }
 
@@ -253,7 +259,7 @@ const KINDS: ReadonlyArray<[keyof HeldBack, one: string, many: string]> = [
 
 const listed = (parts: readonly string[]) => (parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 
-/** What is held back, in words that read right before and after: a line for what won't go, one for the journeys. Pure. */
+/** What is held back, in words that read right before and after: a line for what won't go, one for the journeys, and one for its apps when it has any. Pure. */
 export function heldBackWords(held: HeldBack): string[] {
   const parts = KINDS.filter(([kind]) => held[kind] > 0).map(([kind, one, many]) => `${held[kind].toLocaleString("en-GB")} ${held[kind] === 1 ? one : many}`);
   const alone = KINDS.reduce((n, [kind]) => n + held[kind], 0) === 1;
@@ -266,5 +272,8 @@ export function heldBackWords(held: HeldBack): string[] {
       : held.journeys === 1
         ? "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again."
         : `${held.journeys.toLocaleString("en-GB")} journeys come back paused, with everyone's place kept. Someone in the brand turns them on again.`,
+    ...(held.apps
+      ? [`What ${held.apps === 1 ? "its app" : `its ${held.apps.toLocaleString("en-GB")} apps`} sent while it was stopped was refused, so people who were active can look quiet. ${held.apps === 1 ? "The app" : "Each app"} has to send every user's current state again before anyone turns a journey on.`]
+      : []),
   ];
 }

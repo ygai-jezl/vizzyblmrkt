@@ -184,7 +184,7 @@ describe("a brand they had switched to", () => {
 
   it("stays, and says so, when it couldn't go; and is the sign-in page once their session ran out", async () => {
     await show({ brand: NAME, own: OWN });
-    door = () => answer(500);
+    door = () => answer(500, {});
     await click("Go to Mainstay Tools");
     expect(text()).toContain(AUTH_MESSAGES.somethingWentWrong);
     expect(document.querySelector("[aria-live]")?.textContent).toBe(AUTH_MESSAGES.somethingWentWrong);

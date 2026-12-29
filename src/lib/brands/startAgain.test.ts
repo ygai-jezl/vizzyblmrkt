@@ -36,7 +36,7 @@ const PLANS = "workspaces/ws_1/content_plans";
 
 let db: FakeFirestore;
 const everything = () => structuredClone(Object.fromEntries([...QUEUES, PLANS, "tenants", "organisation_changes"].map((c) => [c, db.dump(c)])));
-const NOTHING: HeldBack = { posts: 0, comments: 0, newsletters: 0, invites: 0, updates: 0, offboarding: 0, journeys: 0 };
+const NOTHING: HeldBack = { posts: 0, comments: 0, newsletters: 0, invites: 0, updates: 0, offboarding: 0, journeys: 0, apps: 0 };
 
 function post(id: string, over: Record<string, unknown> = {}) {
   db.seed("campaign_scheduled_posts", id, {
@@ -98,8 +98,9 @@ function busyShop() {
   job("off_due", "lifecycle", { signupId: "su_dee" });
   journey("lau_1", { su_eve: {}, su_fay: { scheduledAt: LATER } });
   lifecycle("lj_1", { audience: { kind: "product", connectionId: "pcn_1" } });
+  for (const [id, status] of [["pcn_1", "active"], ["pcn_old", "revoked"]]) db.seed("product_connections", id!, { tenantId: "ten_tidewell", name: "Tidewell app", status });
 }
-const BUSY: HeldBack = { posts: 1, comments: 1, newsletters: 1, invites: 1, updates: 2, offboarding: 1, journeys: 2 };
+const BUSY: HeldBack = { posts: 1, comments: 1, newsletters: 1, invites: 1, updates: 2, offboarding: 1, journeys: 2, apps: 1 };
 
 /** A fresh database with the shop in it, stopped two days ago. */
 function stoppedShop() {
@@ -313,7 +314,7 @@ describe("Start again", () => {
     const before = everything();
     await expect(start()).resolves.toEqual({ ok: false, why: "open" });
     await expect(checkStart("ten_tidewell")).resolves.toEqual({ ok: false, why: "open" });
-    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual(NOTHING);
+    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, apps: 1 });
     expect(everything()).toEqual(before);
     await expect(startBrand("ten_nobody", { actor: "script:sam" })).resolves.toEqual({ ok: false, why: "no_brand" });
     await expect(checkStart("ten_nobody")).resolves.toEqual({ ok: false, why: "no_brand" });
@@ -332,7 +333,9 @@ describe("the words", () => {
     expect(heldBackWords({ ...BUSY, newsletters: 2, invites: 1_200 })).toEqual([
       "Due while it was stopped, so marked not sent: 1 post, 1 comment under a post, 2 newsletters or emails to a list, 1,200 invites, 2 investor update emails and 1 offboarding email. Someone in the brand can send them again if they're still wanted.",
       "2 journeys come back paused, with everyone's place kept. Someone in the brand turns them on again.",
+      "What its app sent while it was stopped was refused, so people who were active can look quiet. The app has to send every user's current state again before anyone turns a journey on.",
     ]);
+    expect(heldBackWords({ ...NOTHING, apps: 2 }).at(-1)).toBe("What its 2 apps sent while it was stopped was refused, so people who were active can look quiet. Each app has to send every user's current state again before anyone turns a journey on.");
     expect(heldBackWords({ ...NOTHING, posts: 1, journeys: 1 })).toEqual([
       "Due while it was stopped, so marked not sent: 1 post. Someone in the brand can send it again if it's still wanted.",
       "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again.",
@@ -341,7 +344,7 @@ describe("the words", () => {
   });
 
   it("keep the house rules", () => {
-    for (const held of [NOTHING, BUSY, { ...NOTHING, posts: 1, journeys: 1 }, { ...NOTHING, comments: 3, updates: 1, offboarding: 4 }])
+    for (const held of [NOTHING, BUSY, { ...NOTHING, posts: 1, journeys: 1 }, { ...NOTHING, comments: 3, updates: 1, offboarding: 4, apps: 2 }])
       for (const line of heldBackWords(held)) {
         expect(dashesIn(line)).toEqual([]);
         expect(aiTellsIn(line)).toEqual([]);

@@ -11,6 +11,7 @@ import { __resetConnectionCaches, invalidateConnectionCaches } from "../connecti
 import { productUserDocId } from "../profile";
 import { SANDBOX_CATALOG } from "../sandbox";
 import { isSuppressedFor, suppressEmail } from "@/lib/email/suppression";
+import { BRAND_STOPPED } from "./contract";
 import { handleBatch, handleDeleteUser, handleGetUser, handleMe, handlePatchUser, handleUserEvent, type V2HttpDeps } from "./http";
 import { createSiteKey } from "@/lib/waitlist/siteKeys";
 import { personIdForAddress, personIdForProductUser } from "@/lib/ontology/personRef";
@@ -160,7 +161,7 @@ describe("a stopped brand", () => {
     w.setNow(NOW + HALF_MINUTE); // within half a minute of being stopped
     for (const res of await Promise.all(everyCall(w))) {
       expect(res.status).toBe(403);
-      expect(await json(res)).toEqual({ error: "brand_stopped", message: "This brand is stopped in YouGrow, so nothing you send is kept. You can still delete a user." });
+      expect(await json(res)).toEqual(BRAND_STOPPED);
     }
     expect(kept()).toEqual(before);
 
@@ -168,6 +169,82 @@ describe("a stopped brand", () => {
     w.setNow(NOW + 2 * HALF_MINUTE);
     expect((await Promise.all(everyCall(w))).map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
     expect(await json(await w.get("u_1"))).toMatchObject({ firstName: "Late", email: "alex@example.com" });
+  });
+
+  it("keeps a no to email its app sends, and nothing else of what came with it", async () => {
+    const w = await setup();
+    for (const id of ["u_1", "u_2", "u_3"]) await w.patch(id, { email: `${id}@example.com`, firstName: "Alex", consent: "consent" });
+    setStopped(w.db, "ten_A", true);
+    w.setNow(NOW + HALF_MINUTE);
+    const kept = async (res: Response) => {
+      expect(res.status).toBe(403);
+      return (await json(res)).kept;
+    };
+    // A mistake in another field never loses it.
+    expect(await kept(await w.patch("u_1", { subscribed: false, firstName: "Late", steps: "nonsense" }))).toEqual([{ userId: "u_1", fields: ["subscribed"] }]);
+    const batch = { users: [{ userId: "u_2", consent: null, traits: { plan: "pro" } }, { userId: "u_3", excluded: { reason: "staff" }, consent: "none" }, { userId: "u_4", firstName: "New" }, { userId: "u_5", subscribed: false, email: "new@example.com" }, { nobody: true }, 7] };
+    expect(await kept(await handleBatch(request("POST", w.auth, batch), w.deps))).toEqual([
+      { userId: "u_2", fields: ["consent"] },
+      { userId: "u_3", fields: ["consent", "excluded"] },
+      { userId: "u_5", fields: ["subscribed"] },
+    ]);
+    setStopped(w.db, "ten_A", false);
+    w.setNow(NOW + 2 * HALF_MINUTE);
+    expect(await json(await w.get("u_1"))).toMatchObject({ subscribed: false, firstName: "Alex", consent: "consent" });
+    expect(await json(await w.get("u_2"))).toMatchObject({ consent: null, traits: {}, subscribed: true });
+    expect(await json(await w.get("u_3"))).toMatchObject({ consent: "none", excluded: { reason: "staff" } });
+    expect((await w.get("u_4")).status).toBe(404);
+    // Somebody it never saw: only the no, so what comes after the brand is started again can't undo it unsaid.
+    expect(await json(await w.get("u_5"))).toMatchObject({ subscribed: false, email: null, firstName: null });
+    expect(await json(await w.patch("u_5", { email: "new@example.com", signedUpAt: new Date(NOW).toISOString() }))).toMatchObject({ applied: true, user: { subscribed: false } });
+  });
+
+  it("never takes a yes, an older word than the one it has, or anything of somebody who was deleted", async () => {
+    const w = await setup();
+    const at = (ms: number) => new Date(ms).toISOString();
+    await w.patch("u_1", { email: "alex@example.com", subscribed: false, consent: "none", excluded: { reason: "staff" } });
+    await w.patch("u_2", { email: "bo@example.com", updatedAt: at(NOW) });
+    await w.patch("u_3", { email: "cam@example.com" });
+    await w.del("u_3");
+    setStopped(w.db, "ten_A", true);
+    w.setNow(NOW + HALF_MINUTE);
+    const before = structuredClone(w.db.dump("product_users"));
+    for (const [id, body] of [
+      ["u_1", { subscribed: true, consent: "consent", excluded: null }],
+      ["u_2", { subscribed: false, updatedAt: at(NOW - 1000) }],
+      ["u_3", { subscribed: false }],
+      ["batch", { subscribed: false }],
+      ["u_1", "not json"],
+      ["u_1", [{ subscribed: false }]],
+    ] as const) {
+      const res = await w.patch(id, body);
+      expect([res.status, (await json(res)).kept], JSON.stringify(body)).toEqual([403, undefined]);
+    }
+    expect(w.db.dump("product_users")).toEqual(before);
+  });
+
+  it("keeps nothing at all once the brand's deletion has begun, or its record is gone", async () => {
+    for (const change of [(w: Awaited<ReturnType<typeof setup>>) => w.db.seed("tenants", "ten_A", { ...w.db.raw("tenants", "ten_A"), status: "suspended", deletingAt: "2026-09-25T00:00:00.000Z" }), (w: Awaited<ReturnType<typeof setup>>) => w.db.cols.get("tenants")!.delete("ten_A")]) {
+      const w = await setup();
+      __resetConnectionCaches();
+      change(w);
+      const res = await w.patch("u_1", { subscribed: false });
+      expect([res.status, await json(res)]).toEqual([403, BRAND_STOPPED]);
+      expect(w.db.dump("product_users")).toEqual([]);
+    }
+  });
+
+  it("asks the app to send a no again when it couldn't be kept", async () => {
+    const w = await setup();
+    await w.patch("u_1", { email: "alex@example.com" });
+    setStopped(w.db, "ten_A", true);
+    w.setNow(NOW + HALF_MINUTE);
+    w.db.writeFails = () => true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await w.patch("u_1", { subscribed: false })).status).toBe(500);
+    vi.restoreAllMocks();
+    w.db.writeFails = undefined;
+    expect((await json(await w.patch("u_1", { subscribed: false }))).kept).toEqual([{ userId: "u_1", fields: ["subscribed"] }]);
   });
 
   it("still erases a user when its app asks, as that is owed to them whatever the brand does", async () => {

@@ -19,7 +19,7 @@ const MAX_CACHE_ENTRIES = 5_000;
 
 const keyCache = new Map<string, { rec: ConnectionKeyRecord | null; until: number }>();
 const connectionCache = new Map<string, { conn: ProductConnection | null; until: number }>();
-const brandCache = new Map<string, { open: boolean; until: number }>();
+const brandCache = new Map<string, { standing: BrandStanding; until: number }>();
 
 function remember<V>(cache: Map<string, V>, key: string, value: V): void {
   if (cache.size >= MAX_CACHE_ENTRIES) {
@@ -74,19 +74,21 @@ export async function resolveConnection(keyId: string, nowMs: number, db?: Fires
   return { ctx, connection };
 }
 
+/** How the brand behind a key stands. `gone`: its record is, or its deletion has begun. */
+export type BrandStanding = "open" | "stopped" | "gone";
+
 /**
- * Whether the brand behind a key is open. Someone can stop a brand (src/lib/brands/stop.ts), and
- * then nothing its app sends is kept; one whose record is gone keeps nothing either. Read at most
- * every 30 seconds, so a key stops, and starts again, within that of its brand. Throws when the
- * record can't be read, as resolveConnection does.
+ * How the brand behind a key stands. Someone can stop a brand (src/lib/brands/stop.ts), and then what
+ * its app sends isn't kept. Read at most every 30 seconds, so a key stops, and starts again, within
+ * that of its brand. Throws when the record can't be read, as resolveConnection does.
  */
-export async function isBrandOpen(ctx: TenantContext, nowMs: number, db?: FirestoreLike): Promise<boolean> {
+export async function brandStanding(ctx: TenantContext, nowMs: number, db?: FirestoreLike): Promise<BrandStanding> {
   const hit = brandCache.get(ctx.tenantId);
-  if (hit && hit.until > nowMs) return hit.open;
+  if (hit && hit.until > nowMs) return hit.standing;
   const brand = await (db ? getTenantById(ctx.tenantId, db) : getTenantById(ctx.tenantId));
-  const open = brand !== null && !isStoppedBrand(brand);
-  remember(brandCache, ctx.tenantId, { open, until: nowMs + BRAND_CACHE_MS });
-  return open;
+  const standing = !brand || brand.deletingAt ? "gone" : isStoppedBrand(brand) ? "stopped" : "open";
+  remember(brandCache, ctx.tenantId, { standing, until: nowMs + BRAND_CACHE_MS });
+  return standing;
 }
 
 /** `Authorization: Basic base64(keyId:secret)` → its parts, or null. */

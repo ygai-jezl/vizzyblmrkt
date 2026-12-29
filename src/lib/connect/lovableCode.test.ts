@@ -2,6 +2,7 @@ import ts from "typescript";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { seedBrand } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { findTag, TAG_NAME } from "@/lib/sites/tagVerify";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -71,6 +72,7 @@ const createServerFn = () => {
 /** One brand's product in YouGrow, and `fetch` answered by its API. `edit` changes the shared file as Lovable's AI would. */
 async function yougrow(edit: (code: string) => string = (code) => code, host: Record<string, unknown> = {}) {
   const db = new FakeFirestore();
+  seedBrand(db, ctx.tenantId, { region: ctx.region });
   const { connection, secret } = await createConnection(ctx, { name: "Fernhill Plant Care", kind: "custom" }, db);
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
   const fetch = vi.fn(async (url: string, init: RequestInit) => {

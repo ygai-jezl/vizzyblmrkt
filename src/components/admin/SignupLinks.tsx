@@ -7,8 +7,13 @@ import { Badge, Banner, Button, Field, inputClass, Section } from "./connect/ui"
 
 /** What somebody pressed, asked about first: ending a link, stopping a brand, starting it again. */
 type Ask = { action: "end" | "stop" | "start"; id: string };
-/** What went wrong, or is left to do, with the row it is about, if any, and what Try again presses. */
-type Problem = { text: string; row?: string; again?: Ask };
+/** What went wrong, or what a Stop left to do, which Try again finishes. */
+type Problem = { text: string; again?: Ask };
+
+/** The row of a problem that is about none. */
+const PAGE = "page";
+/** The button that opens the form. */
+const NEW_LINK = "new-link";
 
 const named = (text: string, name: string) => text.replace("{name}", () => name);
 const errorWords = (code: unknown): string => (typeof code === "string" && Object.hasOwn(SIGNUP_LINKS_ERRORS, code) ? SIGNUP_LINKS_ERRORS[code as keyof typeof SIGNUP_LINKS_ERRORS] : SIGNUP_LINKS_ERRORS.failed);
@@ -23,15 +28,15 @@ const ASKS = {
  * Sign-up links for the people who run this copy: New link, Copy link and End it, and Stop and Start
  * again for the brands made with one, each asked first where it changes something for others.
  *
- * What comes up under a row takes the focus, and so does the row once that is answered, so somebody
- * with a keyboard or a screen reader is where the change is and hears what the row says now.
+ * What comes up takes the focus, and so does the row, or New link, once that is answered or put away.
+ * So somebody with a keyboard or a screen reader is where the change is and hears how it stands now.
  */
 export function SignupLinks({ initial, everything }: { initial: SignupLinkLists; everything: boolean }) {
   const [lists, setLists] = useState(initial);
   const [adding, setAdding] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problems, setProblems] = useState<Record<string, Problem>>({});
   const [answered, setAnswered] = useState<{ row: string } | null>(null);
 
   useEffect(() => {
@@ -41,7 +46,6 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
   /** Sends one change and loads the lists again, also after a no: what was done can differ from what was answered. */
   async function send(body: Record<string, unknown>, name: string): Promise<{ done: boolean; id?: string; left: boolean; problem: string | null }> {
     setBusy(true);
-    setProblem(null);
     const res = await fetch("/api/admin/signup-links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     const out = (await res?.json().catch(() => null)) as { id?: string; error?: string; left?: string | null } | null;
     const fresh = await fetch("/api/admin/signup-links").then((r) => (r.ok ? (r.json() as Promise<SignupLinkLists>) : null)).catch(() => null);
@@ -52,8 +56,12 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
     return { done, id: out?.id, left: Boolean(out?.left), problem: code && named(errorWords(code), name) };
   }
 
+  /** What was said goes once something else is pressed, but for a Stop that isn't finished: that stays with its brand. */
+  const unfinished = () => Object.fromEntries(Object.entries(problems).filter(([id, { again }]) => again && lists.brands.some((brand) => brand.id === id && brand.state === "stopped")));
+  const say = (row: string, problem: Problem | null) => setProblems(({ [row]: _was, ...others }) => (problem ? { ...others, [row]: problem } : others));
+
   function question(action: Ask["action"], id: string) {
-    setProblem(null);
+    setProblems(unfinished());
     setAsk({ action, id });
   }
 
@@ -62,18 +70,24 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
     const { left, problem: text } = await send(what.action === "end" ? { action: "end", linkId: what.id } : { action: what.action, brandId: what.id }, name);
     setAsk(null);
     // Stopping again finishes what it left. A start's pages follow on their own.
-    if (text) setProblem({ text, row: what.id, ...(left && what.action === "stop" ? { again: what } : {}) });
-    else setAnswered({ row: what.id });
+    say(what.id, text ? { text, ...(left && what.action === "stop" ? { again: what } : {}) } : null);
+    if (!text) setAnswered({ row: what.id });
   }
 
   async function make(link: { name: string; places: number; days: number }) {
+    setProblems(unfinished());
     const { done, id, problem: text } = await send({ action: "make", ...link }, link.name);
     if (done) setAdding(false);
-    if (text) setProblem({ text });
+    if (text) say(PAGE, { text });
     else if (id) setAnswered({ row: id });
   }
 
-  const trouble = problem ? <Trouble problem={problem} busy={busy} onAgain={(again) => void act(again)} /> : null;
+  /** With its question back in its place, which says Stopping… and has the focus meanwhile. */
+  function tryAgain(what: Ask) {
+    setAsk(what);
+    void act(what);
+  }
+
   /** Under a row: what was asked about it, or what went wrong with it. */
   const under = (row: { id: string; name: string }) => {
     if (ask?.id === row.id) {
@@ -90,10 +104,11 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
         />
       );
     }
-    return problem?.row === row.id ? trouble : null;
+    const problem = problems[row.id];
+    return problem ? <Trouble problem={problem} busy={busy} onAgain={tryAgain} /> : null;
   };
-  /** One that is about no row, or about one that has gone. */
-  const onItsOwn = ![...lists.links, ...lists.brands].some((row) => row.id === problem?.row);
+  /** About no row, or about one that has gone. */
+  const onTheirOwn = Object.entries(problems).filter(([id]) => ![...lists.links, ...lists.brands].some((row) => row.id === id));
 
   return (
     <div className="space-y-6">
@@ -104,18 +119,21 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
           {everything ? <p className="text-sm text-neutral-500">{W.everything}</p> : null}
         </div>
         {adding ? null : (
-          <Button tone="primary" disabled={busy} onClick={() => setAdding(true)}>
+          <Button id={NEW_LINK} tone="primary" disabled={busy} onClick={() => setAdding(true)}>
             {W.newLink}
           </Button>
         )}
       </div>
-      {onItsOwn ? trouble : null}
+      {onTheirOwn.map(([id, problem]) => (
+        <Trouble key={id} problem={problem} busy={busy} onAgain={tryAgain} />
+      ))}
       {adding ? (
         <NewLink
           busy={busy}
           onCancel={() => {
             setAdding(false);
-            setProblem(null);
+            say(PAGE, null);
+            setAnswered({ row: NEW_LINK });
           }}
           onMake={(link) => void make(link)}
         />
@@ -244,15 +262,19 @@ function NewLink({ busy, onMake, onCancel }: { busy: boolean; onMake: (link: { n
 const TONES = { open: "green", full: "amber", ended: "neutral" } as const;
 
 function LinkRow({ link, now, busy, onEnd, children }: { link: SignupLinkRow; now: string; busy: boolean; onEnd: () => void; children: React.ReactNode }) {
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const [copied, setCopied] = useState(false);
+  /** How often the browser wouldn't since it last did: each time, the address to copy by hand takes the focus. */
+  const [refused, setRefused] = useState(0);
 
   async function copy(address: string) {
     try {
       await navigator.clipboard.writeText(address);
-      setCopied("yes");
-      setTimeout(() => setCopied(null), 1500);
+      setRefused(0);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
     } catch {
-      setCopied("no");
+      setCopied(false);
+      setRefused((n) => n + 1);
     }
   }
 
@@ -268,8 +290,8 @@ function LinkRow({ link, now, busy, onEnd, children }: { link: SignupLinkRow; no
         </div>
         {link.address ? (
           <div className="flex gap-2">
-            <Button aria-label={`${copied === "yes" ? W.copied : W.copy}: ${link.name}`} onClick={() => void copy(link.address!)}>
-              {copied === "yes" ? W.copied : W.copy}
+            <Button aria-label={`${copied ? W.copied : W.copy}: ${link.name}`} onClick={() => void copy(link.address!)}>
+              {copied ? W.copied : W.copy}
             </Button>
             <Button tone="danger" aria-label={`${W.end}: ${link.name}`} disabled={busy} onClick={onEnd}>
               {W.end}
@@ -277,10 +299,10 @@ function LinkRow({ link, now, busy, onEnd, children }: { link: SignupLinkRow; no
           </div>
         ) : null}
       </div>
-      {copied === "no" && link.address ? (
-        <label className="block space-y-1 text-sm">
+      {refused && link.address ? (
+        <label key={refused} className="block space-y-1 text-sm">
           <span>{W.copyFailed}</span>
-          <input className={inputClass} readOnly value={link.address} onFocus={(e) => e.target.select()} />
+          <input className={inputClass} readOnly autoFocus value={link.address} onFocus={(e) => e.target.select()} />
         </label>
       ) : null}
       {children}

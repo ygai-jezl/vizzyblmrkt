@@ -104,7 +104,7 @@ export const SIGNUP_LINKS_ERRORS = {
   main_brand_unknown: "Set ADMIN_BOOTSTRAP_TENANT_ID to your main brand's id first. Without it, no brand can be stopped.",
   deleting: "Its deletion has begun, so it can't be started again.",
   /** Stopped, and this much is left to do. Try again does it. */
-  people_left: "{name} is stopped, but not everyone could be signed out of it.",
+  people_left: "{name} is stopped, but not everyone could be signed out of it. A page they have open could go on for up to 5 days.",
   pages_left: "{name} is stopped, but its pages may still show at its own address.",
   /** Started, and its hosted pages follow on their own. */
   pages_not_back: "{name} is open again, but its pages aren't back at its own address yet. YouGrow tries again once a day.",

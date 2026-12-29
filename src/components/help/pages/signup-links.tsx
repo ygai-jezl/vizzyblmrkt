@@ -128,7 +128,7 @@ export default function SignupLinksHelp() {
       <H2 id="messages">If you see this</H2>
       <Messages
         rows={[
-          [signupLinksExample(SIGNUP_LINKS_ERRORS.people_left), <>The brand is closed already. Press <strong>{W.tryAgain}</strong> to sign out the people who are left.</>],
+          [signupLinksExample(SIGNUP_LINKS_ERRORS.people_left), <>The brand is closed already. Press <strong>{W.tryAgain}</strong> to sign out the people who are left. Gone from the page since? Press <strong>{W.start}</strong>, then <strong>{W.stop}</strong>.</>],
           [signupLinksExample(SIGNUP_LINKS_ERRORS.pages_left), <>Press <strong>{W.tryAgain}</strong> to close them. YouGrow also closes them itself within a day.</>],
           [signupLinksExample(SIGNUP_LINKS_ERRORS.pages_not_back), "Nothing to do. Its people can work meanwhile, and the pages come back on their own."],
           [signupLinksExample(SIGNUP_LINKS_ERRORS.not_started), <>What came due while it was stopped couldn&apos;t all be held back, so it stays closed rather than send something late. Press <strong>{W.start}</strong> once more in a few minutes.</>],

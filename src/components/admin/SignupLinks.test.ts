@@ -148,10 +148,24 @@ describe("Settings › Sign-up links", () => {
     expect(writeText).toHaveBeenCalledWith(ADDRESS);
     // The label is all a screen reader hears of a button, so it changes too.
     expect(button(W.copied)?.getAttribute("aria-label")).toBe(`${W.copied}: ${FIVE.name}`);
-    writeText.mockRejectedValueOnce(new Error("NotAllowedError"));
+    writeText.mockRejectedValue(new Error("NotAllowedError"));
     await click(W.copied);
     expect(text()).toContain(W.copyFailed);
-    expect(document.querySelector<HTMLInputElement>("input[readonly]")?.value).toBe(ADDRESS);
+    const shown = () => document.querySelector<HTMLInputElement>("input[readonly]");
+    expect(shown()?.value).toBe(ADDRESS);
+    // Read out with its label, and ready to copy. The same again when it is pressed again.
+    expect(focused()).toBe(shown());
+    button(W.copy)!.focus();
+    await click(W.copy);
+    expect(focused()).toBe(shown());
+  });
+
+  it("gives New link the focus back when the form is put away", async () => {
+    await open();
+    await click(W.newLink);
+    expect(focused()).toBe(document.querySelector("form input"));
+    await click(W.cancel);
+    expect(focused()).toBe(button(W.newLink));
   });
 
   it("asks before it ends a link, and Cancel changes nothing", async () => {
@@ -197,12 +211,72 @@ describe("Settings › Sign-up links", () => {
     await inDialog(W.stop);
     // Beside the brand it is about, and read out, with Try again next.
     expect(row(FERN.id).contains(focused())).toBe(true);
-    expect(focused()?.textContent).toBe(`Fern Lane Suppers is stopped, but not everyone could be signed out of it.${W.tryAgain}`);
-    change = () => answer(200, { left: null });
+    expect(focused()?.textContent).toBe(`Fern Lane Suppers is stopped, but not everyone could be signed out of it. A page they have open could go on for up to 5 days.${W.tryAgain}`);
+    let done!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((r) => (done = r)) : Promise.resolve(after()))));
     await click(W.tryAgain);
-    expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }, { action: "stop", brandId: "ten_fern" }]);
+    // It takes a few seconds: it says so there, and keeps the focus.
+    expect(row(FERN.id).contains(focused())).toBe(true);
+    expect(focused()?.textContent).toContain(W.stopping);
+    await act(async () => done(answer(200, { left: null })));
+    expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }]);
     expect(text()).not.toContain("not everyone");
     expect(button(W.tryAgain)).toBeUndefined();
+    expect(focused()).toBe(row(FERN.id));
+  });
+
+  it("keeps an unfinished stop with its brand whatever else is pressed, until it is started again", async () => {
+    await open();
+    await click(W.stop);
+    change = () => answer(200, { left: "people_left" });
+    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
+    await inDialog(W.stop);
+    change = () => answer(200, { left: null });
+    await click(W.end);
+    await inDialog(W.end);
+    await click(W.newLink);
+    await type(W.name, "Friends");
+    change = () => answer(201, { id: FIVE.id });
+    await click(W.make);
+    await click(W.start, "Tidewell");
+    await inDialog(W.cancel);
+    expect(row(FERN.id).textContent).toContain("not everyone could be signed out of it.");
+    expect(button(W.tryAgain, "Fern Lane")).toBeTruthy();
+    change = () => answer(200, { left: null });
+    after = () => answer(200, LISTS);
+    await click(W.start, "Fern Lane");
+    await inDialog(W.start);
+    expect(text()).not.toContain("not everyone");
+  });
+
+  it("forgets it once somebody else has started the brand again", async () => {
+    await open();
+    await click(W.stop);
+    change = () => answer(200, { left: "people_left" });
+    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
+    await inDialog(W.stop);
+    change = () => answer(200, { left: null });
+    after = () => answer(200, LISTS);
+    await click(W.end);
+    await inDialog(W.end);
+    await click(W.start, "Tidewell");
+    expect(text()).not.toContain("not everyone");
+    expect(button(W.tryAgain)).toBeUndefined();
+  });
+
+  it("does one thing at a time: nothing else can be pressed, or put away, while a change is under way", async () => {
+    let done!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((r) => (done = r)) : Promise.resolve(after()))));
+    await open();
+    await click(W.stop);
+    await inDialog(W.stop);
+    expect([...document.querySelectorAll("button")].filter((b) => !b.disabled).map((b) => b.textContent)).toEqual([W.copy]);
+    await inDialog(W.stopping);
+    await act(async () => void dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(dialog()?.textContent).toContain(W.stopping);
+    await act(async () => done(answer(200, { left: null })));
+    expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }]);
+    expect(dialog()).toBeNull();
   });
 
   it("starts a brand again, and says when its pages follow later, with nothing to press", async () => {
@@ -297,6 +371,9 @@ describe("the words", () => {
   it("say a day by its name, with the year once it is another one", () => {
     expect(linkLine({ ...FIVE, ends: "2027-01-12T23:59:59.999Z" }, NOW)).toBe("3 of 5 places used. Ends today.");
     expect(linkLine({ ...FIVE, state: "ended", ends: "2026-01-12T09:00:00.000Z" }, NOW)).toBe("3 of 5 places used. Ended 12 Jan 2026.");
+    // Its last day is one by UTC, wherever this is read.
+    expect(linkLine({ ...FIVE, ends: "2027-01-30T00:30:00.000Z" }, NOW)).toContain("Ends 30 Jan.");
+    expect(linkLine({ ...FIVE, ends: "2027-01-30T23:30:00.000Z" }, NOW)).toContain("Ends 30 Jan.");
     // Somebody marked it stopped by hand, or it was never opened.
     expect(brandLine({ ...BIKES, stoppedAt: null }, NOW)).toBe("Made 6 Jan. Stopped. Link: Harbour expo.");
     expect(brandLine({ ...FERN, openedAt: null, link: null }, NOW)).toBe("Made 4 Jan.");

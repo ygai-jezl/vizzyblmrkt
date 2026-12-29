@@ -1199,7 +1199,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). Public pages and names, never a person.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. Public pages and names, never a person.
 
 - Status: built
 - Home: the brand's region
@@ -1524,14 +1524,14 @@ How the brand does one job, written by its team or brought from another assistan
 - Stores:
   - `brand_skills`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand_skill_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_skill_uses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per skill per Vizzy answer: the skill, its version, the whole answer's time and tokens, and Not for this; no words and no person, kept with no end date, after the skill is removed too.
+  - `brand_skill_uses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per skill per Vizzy answer or writer's draft: the skill, its version, a draft's job, the whole answer's or draft's time and tokens, and Not for this; no words and no person, kept with no end date, after the skill is removed too.
   - `brand/{tenantId}/skills/{skillId}/{file}`, Cloud Storage, in `src/lib/tenant/brandSkillStore.ts`. Files that came with a skill, scripts included, kept as they came, never run and read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Erase:
   - `removeSkill` in `src/lib/brandSkills/store.ts`, on removing the record (the skill's files, then the skill with every version in one transaction)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. A skill is picked by its name and when to use it, never found by search.
 - Numbers: none. No numbers an agent reads.
-- Made by: `skill_adapt` (see Learning)
+- Made by: `skill_adapt`, `skill_pick` (see Learning)
 
 ### What the autopilot learned (`learned`)
 
@@ -2835,11 +2835,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-162 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 75 none.
+163 kinds: 16 learn, 0 fleet only, 27 own, 45 gap and 75 none.
 
-211 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 101 none.
+212 call sites: 19 learn, 0 fleet only, 37 own, 55 gap and 101 none.
 
-Not learning: 155 of 211 call sites, under gap and none lines.
+Not learning: 156 of 212 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3057,6 +3057,8 @@ No line says this yet.
   - `src/lib/canvas/kinds/listDraft.ts`
 - `retro_measure` (rule, Weekly retro measure), look again by 2027-06-23. No model writes a retro task's measure, which comes from a fixed table, and only whoever runs this copy changes it, at most 3 a week, so there is no brand's writing here for the edit loops to learn from yet.
   - `src/lib/loops/retro/measure.ts`
+- `skill_pick` (AI purpose, Choosing a skill for a draft), look again by 2027-06-24. Not for this keeps a skill off that piece for good, and each draft keeps which skill it was written with beside what your team changed, but the next pick does not learn from either yet.
+  - `src/lib/brandSkills/writers/pick.ts`
 - `rising_search` (connector rule), look again by 2027-06-24. With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from them yet.
   - `src/lib/connectors/signals/detect.ts`
 - `losing_page` (connector rule), look again by 2027-06-24. With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, but neither those nor whether a refresh won clicks back moves the fixed cut offs that flag one yet.

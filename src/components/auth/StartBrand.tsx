@@ -2,12 +2,12 @@
 
 import { useEffect, useId, useState } from "react";
 import { signOut, type User } from "firebase/auth";
-import { accessDeniedMessage } from "@/lib/auth/accessDenied";
-import { goToStoppedPage, mintSession, mustSignOut, rememberSignupLink, startBrand } from "@/lib/auth/clientSession";
+import { goToStoppedPage, mintSession, mustSignOut, rememberSignupLink, startBrand, type MintResult } from "@/lib/auth/clientSession";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
 import { AUTH_LABELS, AUTH_MESSAGES, goToBrandLabel } from "@/lib/auth/messages";
 import { afterSignInPath } from "@/lib/auth/passwordClient";
 import type { LegalHrefs } from "@/lib/legal/hrefs";
+import { BRAND_NAME_MAX, isBrandName } from "@/lib/signupLinks/brandName";
 import { regionForTimeZone } from "@/lib/signupLinks/region";
 import { signedInAs, START_WORDS } from "@/lib/signupLinks/words";
 import { REGION_CONFIGS } from "@/lib/tenant/region";
@@ -19,9 +19,15 @@ import { AgreeLine, Foot, Form } from "./views";
 /**
  * A sign-up link's page (Work task 81): somebody new makes their account, then names their brand. The
  * account is Firebase's, and nothing of ours is on it until the brand is made, so somebody who stops
- * in between is still nobody here. Coming back, on this page or by signing in on /login, finds them at
- * Name your brand again.
+ * in between is still nobody here. Opening the link again finds them at Name your brand, in any
+ * browser once they sign in; so does signing in on /login in the browser they opened it in, which is
+ * the only one that remembers it.
  */
+
+/** How long to look for who is signed in here before the buttons work anyway. */
+const LOOK_MS = 10_000;
+/** How long making the brand and getting in to it may take before saying so. */
+const MAKE_MS = 45_000;
 
 export interface StartBrandProps {
   /** What the link's address ends with. */
@@ -44,15 +50,35 @@ export function StartBrand({ token, passwordSignin, legal, regions }: StartBrand
   useEffect(() => {
     rememberSignupLink(token);
     let gone = false;
-    void whoIsHere().then((found) => {
+    void within(LOOK_MS, whoIsHere, null).then(async (answer) => {
       if (gone) return;
-      if (found) setPhase(found);
+      switch (answer) {
+        case "ok":
+        case "name_your_brand":
+        case "link_closed":
+          setPhase(phaseOf(answer));
+          break;
+        case "brand_stopped":
+          return goToStoppedPage();
+        default:
+          // Anything else a fresh sign-in says better.
+          if (answer && mustSignOut(answer)) await signOut(getClientAuth()).catch(() => undefined);
+      }
       setLooking(false);
     });
     return () => {
       gone = true;
     };
   }, [token]);
+
+  // Back, after leaving for their brand: a page the browser kept whole would still say it is being made.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
 
   return (
     <>
@@ -73,13 +99,14 @@ export function StartBrand({ token, passwordSignin, legal, regions }: StartBrand
         return (
           <PasswordLogin
             selfServeSignup={false}
+            signupLinks
             legal={legal}
             onBrandStopped={goToStoppedPage}
             invited={{
               googleOnly: !passwordSignin,
               looking,
               error: phase.error,
-              onAnswer: (answer) => setPhase(answer === "ok" ? { kind: "here" } : answer === "link_closed" ? { kind: "closed" } : naming()),
+              onAnswer: (answer) => setPhase(phaseOf(answer)),
             }}
           />
         );
@@ -102,31 +129,38 @@ function said(phase: Phase): string {
 }
 
 const currentUser = (): User | null => getClientAuth().currentUser;
-const naming = (): Phase => ({ kind: "brand", email: currentUser()?.email ?? null });
 
-/** Where somebody this browser is already signed in as stands. Null for nobody, and for anything a fresh sign-in would say better. */
-async function whoIsHere(): Promise<Phase | null> {
+/** The page for each of the door's answers that has one of its own here. */
+function phaseOf(answer: "ok" | "name_your_brand" | "link_closed"): Phase {
+  if (answer === "name_your_brand") return { kind: "brand", email: currentUser()?.email ?? null };
+  return { kind: answer === "ok" ? "here" : "closed" };
+}
+
+/** What the door says to whoever this browser is signed in as. Null for nobody, and when it can't be asked. */
+async function whoIsHere(late: AbortSignal): Promise<MintResult | null> {
   try {
     const auth = getClientAuth();
     await auth.authStateReady();
-    if (!auth.currentUser) return null;
-    const result = await mintSession(auth.currentUser);
-    if (mustSignOut(result)) await signOut(auth).catch(() => undefined);
-    switch (result) {
-      case "name_your_brand":
-        return naming();
-      case "ok":
-        return { kind: "here" };
-      case "link_closed":
-        return { kind: "closed" };
-      case "brand_stopped":
-        goToStoppedPage();
-        return null;
-      default:
-        return null;
-    }
+    return auth.currentUser ? await mintSession(auth.currentUser, late) : null;
   } catch {
     return null; // no client sign-in config, or offline: the buttons will say so
+  }
+}
+
+/** What `work` gives, or `instead` once it has taken this long. Its signal then stops whatever it still had to ask. */
+async function within<T>(ms: number, work: (late: AbortSignal) => Promise<T>, instead: T): Promise<T> {
+  const late = new AbortController();
+  let timer = 0;
+  const tooLong = new Promise<T>((give) => {
+    timer = window.setTimeout(() => {
+      late.abort();
+      give(instead);
+    }, ms);
+  });
+  try {
+    return await Promise.race([work(late.signal), tooLong]);
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -134,9 +168,9 @@ async function whoIsHere(): Promise<Phase | null> {
 function NameBrand({ token, email, legal, regions, onLeave }: { token: string; email: string | null; legal: LegalHrefs; regions: Region[]; onLeave: (next: Phase) => void }) {
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
-  // This only ever runs in the browser, which knows its own time zone.
-  const [picked] = useState<Region>(() => regionForTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone, regions));
-  const [region, setRegion] = useState<Region>(picked);
+  // This only ever runs in the browser, which knows its own time zone. Null when that says nothing.
+  const [picked] = useState(() => regionForTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone, regions));
+  const [region, setRegion] = useState<Region>(picked ?? regions[0]!);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -146,13 +180,13 @@ function NameBrand({ token, email, legal, regions, onLeave }: { token: string; e
   }
 
   async function make() {
-    if (!name.trim()) return fail(START_WORDS.nameMissing);
+    if (!isBrandName(name)) return fail(START_WORDS.nameMissing);
     const user = currentUser();
     // Signed out in another tab.
     if (!user) return onLeave({ kind: "account", error: null });
     setBusy(true);
     setError(null);
-    const made = await startBrand(user, token, { name: name.trim(), website: website.trim(), region }).catch(() => "error" as const);
+    const made = await within(MAKE_MS, (late) => startBrand(user, token, { name: name.trim(), website: website.trim(), region }, late), "late" as const).catch(() => "error" as const);
     switch (made) {
       case "ok":
         // Stay busy: the page is leaving. A whole page load, so the new brand starts from a clean page.
@@ -163,6 +197,8 @@ function NameBrand({ token, email, legal, regions, onLeave }: { token: string; e
         return fail(AUTH_MESSAGES.tooManyTriesWait);
       case "not_made":
         return fail(START_WORDS.notMade);
+      case "late":
+        return fail(START_WORDS.tooSlow);
       case "link_closed":
         return onLeave({ kind: "closed" });
       case "link_unreadable":
@@ -172,7 +208,7 @@ function NameBrand({ token, email, legal, regions, onLeave }: { token: string; e
       case "brand_stopped":
         return goToStoppedPage();
       case "forbidden":
-        return fail(accessDeniedMessage());
+        return fail(START_WORDS.refused);
       default:
         if (!mustSignOut(made)) return fail(AUTH_MESSAGES.somethingWentWrong);
         // The door can't use this sign-in again: from the start, saying why.
@@ -235,7 +271,7 @@ export function NameBrandView(props: {
         <Form onSubmit={props.onSubmit}>
           <div>
             <FieldLabel htmlFor={nameId!}>{START_WORDS.brandName}</FieldLabel>
-            <input id={nameId} name="organization" autoComplete="organization" maxLength={120} required value={props.name} onChange={(e) => props.onName(e.target.value)} disabled={props.busy} autoFocus className={INPUT_CLASS} />
+            <input id={nameId} name="organization" autoComplete="organization" maxLength={BRAND_NAME_MAX} required value={props.name} onChange={(e) => props.onName(e.target.value)} disabled={props.busy} autoFocus className={INPUT_CLASS} />
           </div>
           <div>
             <FieldLabel htmlFor={siteId!}>

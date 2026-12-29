@@ -21,10 +21,13 @@ export const AUTH_MESSAGES = {
   googleOnly: "Your team signs in with Google. Use Sign in with Google.",
   emailNotConfirmed: "Confirm your email first. We've sent you a code.",
   codeHelp: "The code works for 10 minutes. Not getting one? Ask your admin to add this address.",
+  /** The same where this copy has sign-up links: it may be a founder, whose link another browser knows. */
+  codeHelpLinks: "The code works for 10 minutes. Not getting one? If you were sent a sign-up link, open it again. If not, ask your admin to add this address.",
   codeWrong: "That code isn't right. Check the email and try again.",
   codeExpired: "That code has expired. Send a new one.",
   codeTooMany: "Too many wrong codes. Send a new one.",
-  codeRateLimited: "You've asked for a lot of codes. Wait a few minutes, then try again.",
+  /** Theirs or other people's on the same network: the answer doesn't say which. */
+  codeRateLimited: "Too many codes were asked for in a short time. Wait a few minutes, then try again.",
   resetLinkBad: "This reset link has expired or was already used. Ask for a new one.",
   resetLinkWrongMode: "YouGrow doesn't use this kind of link. Ask for a new password reset instead.",
   resetDone: "Your password is saved. Sign in with it now.",
@@ -43,6 +46,7 @@ export const AUTH_MESSAGES = {
   codeIncomplete: "Enter all 6 digits from the email.",
   codeHelpOpen: "The code works for 10 minutes. Not getting one? Check your spam folder, or send a new one.",
   createListedOnly: "You can create an account once your admin has added your address.",
+  createListedOrLink: "You can create an account once your admin has added your address. Were you sent a sign-up link? Open it instead.",
   resetLinkOnce: "This link works once and expires after an hour.",
   passwordSigninOff: "Password sign-in is off in this copy of YouGrow. Sign in with Google instead.",
   passwordMissing: "Enter your password.",
@@ -58,7 +62,7 @@ export const AUTH_MESSAGES = {
     "This link has expired, was already used, or is for another account. Sign in with the address it was sent to, or ask for a new link.",
   linkUnavailable: "This copy of YouGrow can't send links yet. Ask your admin for help, or try a code again tomorrow.",
   confirmSignIn: "Sign in to finish confirming your email.",
-  linkRateLimited: "You've asked for a lot of emails. Wait a few minutes, then try again.",
+  linkRateLimited: "Too many emails were asked for in a short time. Wait a few minutes, then try again.",
   linkReopen: "Open the link from your email again to finish confirming your email.",
   googleAddressChanged:
     "Your Google address changed, so we moved your YouGrow account to the new one. Sign in with Google again to get in.",

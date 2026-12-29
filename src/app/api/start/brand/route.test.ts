@@ -108,6 +108,7 @@ describe("POST /api/start/brand", () => {
 
   it.each<[string, Record<string, unknown>]>([
     ["no name", { name: "  " }],
+    ["a name nobody can see", { name: "\u200b \u2060" }],
     ["a name too long", { name: "f".repeat(121) }],
     ["a region that isn't one", { region: "mars" }],
     ["no sign-in", { idToken: "" }],

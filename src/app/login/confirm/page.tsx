@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ConfirmEmail } from "@/components/auth/ConfirmEmail";
-import { isPasswordSigninAvailable } from "@/lib/auth/flags";
+import { isPasswordSigninAvailable, isSignupLinksEnabled } from "@/lib/auth/flags";
 
 // The switch is read on each request, so turning it on needs no new build.
 export const dynamic = "force-dynamic";
@@ -15,5 +15,5 @@ export const metadata: Metadata = { robots: { index: false, follow: false }, ref
  * so, and the link does nothing.
  */
 export default function ConfirmEmailPage() {
-  return <ConfirmEmail enabled={isPasswordSigninAvailable()} />;
+  return <ConfirmEmail enabled={isPasswordSigninAvailable()} signupLinks={isSignupLinksEnabled()} />;
 }

@@ -6,17 +6,18 @@ import { signInWithPopup, signOut } from "firebase/auth";
 import { getClientAuth, googleProvider } from "@/lib/auth/firebaseClient";
 import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, signInNote } from "@/lib/auth/accessDenied";
 import { goToStartPage, mintSession, mustSignOut } from "@/lib/auth/clientSession";
-import { AUTH_MESSAGES } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
 import { afterSignInPath } from "@/lib/auth/passwordClient";
 import { START_WORDS } from "@/lib/signupLinks/words";
 import { GoogleMark } from "./parts";
 
 /**
  * The sign-in page while password sign-in is unavailable: Google only, the same page and
- * behaviour as before password sign-in existed. `onBrandStopped`: the account's own brand is
- * stopped, and LoginClient says so in this page's place.
+ * behaviour as before password sign-in existed. `signupLinks`: founders come back through it too, so
+ * it speaks to them as well. `onBrandStopped`: the account's own brand is stopped, and LoginClient
+ * says so in this page's place.
  */
-export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void }) {
+export function GoogleOnlyLogin({ signupLinks, onBrandStopped }: { signupLinks: boolean; onBrandStopped: () => void }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,10 +26,10 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
     setBusy(true);
     setError(null);
     try {
-      const cred = await signInWithPopup(getClientAuth(), googleProvider());
+      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: signupLinks }));
       const result = await mintSession(cred.user);
       if (result === "forbidden" || result === "not_set_up") {
-        setError(result === "forbidden" ? accessDeniedMessage() : WORKSPACE_NOT_SET_UP_MESSAGE);
+        setError(result === "forbidden" ? accessDeniedMessage(signupLinks) : WORKSPACE_NOT_SET_UP_MESSAGE);
         setBusy(false);
         return;
       }
@@ -66,7 +67,7 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
         <p className="text-sm font-medium uppercase tracking-widest text-neutral-500">
           YouGrow
         </p>
-        <h1 className="text-2xl font-semibold">Admin sign in</h1>
+        <h1 className="text-2xl font-semibold">{signupLinks ? AUTH_LABELS.signInTitle : "Admin sign in"}</h1>
       </div>
       <button
         onClick={signIn}
@@ -78,7 +79,7 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
       </button>
       {error ? <p className="text-center text-sm text-red-600">{error}</p> : null}
       <p className="text-center text-xs text-neutral-400">
-        {signInNote()}
+        {signInNote(signupLinks)}
       </p>
     </main>
   );

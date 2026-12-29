@@ -5,9 +5,10 @@ import { useState } from "react";
 /**
  * The tenant brand mark shown at the top of the admin sidebar. Renders the
  * brand favicon (a plain <img>, NOT next/image — avoids configuring remote
- * image hosts), and falls back to a neutral monogram (first letter of the brand
- * name) when no favicon is set or the image fails to load. Image-load failure
- * can only be caught client-side, which is why this is a client component.
+ * image hosts), and falls back to a neutral monogram (the first character of the
+ * brand name that shows, an emoji whole) when no favicon is set or the image fails
+ * to load. Image-load failure can only be caught client-side, which is why this is
+ * a client component.
  */
 export function BrandFavicon({
   name,
@@ -27,7 +28,7 @@ export function BrandFavicon({
         style={{ width: size, height: size }}
         className="grid shrink-0 place-items-center rounded bg-neutral-200 text-xs font-semibold text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200"
       >
-        {(name?.trim()?.[0] ?? "?").toUpperCase()}
+        {(name?.match(/[^\p{Cc}\p{Cf}\p{Z}]/u)?.[0] ?? "?").toUpperCase()}
       </span>
     );
   }

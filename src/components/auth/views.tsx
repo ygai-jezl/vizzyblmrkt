@@ -174,13 +174,15 @@ export function CreateView(props: {
   busy: Busy;
   error: string | null;
   selfServeSignup: boolean;
+  /** This copy has sign-up links: whoever was sent one makes their account on its own page. */
+  signupLinks?: boolean;
   legal: LegalHrefs;
   onSubmit: () => void;
   onSignIn: () => void;
 }) {
   const locked = props.busy !== null;
   return (
-    <AuthCard title={AUTH_LABELS.createTitle} lead={props.selfServeSignup ? undefined : AUTH_MESSAGES.createListedOnly}>
+    <AuthCard title={AUTH_LABELS.createTitle} lead={props.selfServeSignup ? undefined : props.signupLinks ? AUTH_MESSAGES.createListedOrLink : AUTH_MESSAGES.createListedOnly}>
       <Form onSubmit={props.onSubmit}>
         <TextField label={AUTH_LABELS.name} autoComplete="name" value={props.name} onChange={props.onName} disabled={locked} autoFocus />
         <EmailField value={props.email} onChange={props.onEmail} disabled={locked} />
@@ -203,6 +205,8 @@ export function CreateView(props: {
 
 export function CodeView(props: {
   email: string;
+  /** No code has gone to that address yet: the error says why. */
+  unsent?: boolean;
   code: string;
   onCode: (v: string) => void;
   busy: Busy;
@@ -211,6 +215,8 @@ export function CodeView(props: {
   /** Seconds until another code can be sent; 0 shows the Resend code button. */
   resendIn: number;
   selfServeSignup: boolean;
+  /** This copy has sign-up links, and a founder is sent their code only in the browser that knows theirs. */
+  signupLinks?: boolean;
   /**
    * The address had too many wrong codes today (code_locked): no code field and no Resend code,
    * only Email me a link instead. The error says why (AUTH_MESSAGES.codeLocked).
@@ -230,7 +236,7 @@ export function CodeView(props: {
   const locked = props.busy !== null;
   const linkOnly = props.codesLocked === true && props.onEmailLink !== undefined;
   return (
-    <AuthCard title={AUTH_LABELS.codeTitle} lead={linkOnly ? undefined : codeSentMessage(props.email)}>
+    <AuthCard title={AUTH_LABELS.codeTitle} lead={linkOnly || props.unsent ? undefined : codeSentMessage(props.email)}>
       {linkOnly ? (
         props.linkSent === true && props.resendIn > 0 ? (
           <p className="text-center text-sm text-neutral-500 dark:text-neutral-400">{sendLinkInMessage(props.resendIn)}</p>
@@ -269,7 +275,7 @@ export function CodeView(props: {
             {AUTH_LABELS.startAgain}
           </LinkButton>
         </p>
-        <p className="text-xs">{props.selfServeSignup ? AUTH_MESSAGES.codeHelpOpen : AUTH_MESSAGES.codeHelp}</p>
+        <p className="text-xs">{props.selfServeSignup ? AUTH_MESSAGES.codeHelpOpen : props.signupLinks ? AUTH_MESSAGES.codeHelpLinks : AUTH_MESSAGES.codeHelp}</p>
       </Foot>
     </AuthCard>
   );

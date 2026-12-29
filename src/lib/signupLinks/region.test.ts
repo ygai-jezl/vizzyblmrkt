@@ -16,19 +16,23 @@ describe("regionForTimeZone", () => {
     ["America/Sao_Paulo", "us"],
     ["Pacific/Honolulu", "us"],
     ["Atlantic/Bermuda", "us"],
-    ["UTC", "us"],
+    ["America/Los_Angeles", "us"],
   ])("%s is nearest %s", (zone, region) => {
     expect(regionForTimeZone(zone, ALL)).toBe(region);
   });
 
-  it("never offers a region this copy keeps no data in, and copes with a browser that names no zone", () => {
-    expect(regionForTimeZone("Europe/London", ["us"])).toBe("us");
-    expect(regionForTimeZone("Asia/Tokyo", ["eu", "us"])).toBe("eu");
-    expect(regionForTimeZone(undefined, ALL)).toBe("us");
-    expect(regionForTimeZone("", ALL)).toBe("us");
+  it.each([["UTC"], ["Etc/GMT+5"], ["Antarctica/Troll"], ["constructor"], [""], [undefined]])("picks nothing from %s, which says nothing of where they are", (zone) => {
+    expect(regionForTimeZone(zone, ALL)).toBeNull();
   });
 
-  it("knows every time zone this machine does", () => {
-    for (const zone of Intl.supportedValuesOf("timeZone")) expect(ALL, zone).toContain(regionForTimeZone(zone, ALL));
+  it("picks nothing when the nearest region isn't one this copy keeps data in", () => {
+    expect(regionForTimeZone("Europe/London", ["us"])).toBeNull();
+    expect(regionForTimeZone("Asia/Tokyo", ["eu", "us"])).toBeNull();
+    expect(regionForTimeZone("Europe/London", ["us", "eu"])).toBe("eu");
+  });
+
+  it("knows where every time zone this machine names for a place is, but for a few far islands", () => {
+    const unknown = Intl.supportedValuesOf("timeZone").filter((zone) => zone.includes("/") && !/^(Etc|Antarctica)\//.test(zone) && !regionForTimeZone(zone, ALL));
+    expect(unknown).toEqual(["Atlantic/Cape_Verde", "Atlantic/South_Georgia", "Atlantic/St_Helena", "Atlantic/Stanley"]);
   });
 });

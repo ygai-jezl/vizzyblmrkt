@@ -7,6 +7,7 @@ import { destroySession, startBrand } from "@/lib/auth/session";
 import { clientIp } from "@/lib/http/clientIp";
 import { readRequestTextCapped } from "@/lib/http/readBody";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
+import { BRAND_NAME_MAX, isBrandName } from "@/lib/signupLinks/brandName";
 import { brandRegions, isRateLimited, type RateLimitConfig } from "@/lib/tenant";
 import { normalizeDomain } from "@/lib/tenant/tenantId";
 import { Region } from "@/lib/types/tenant";
@@ -24,7 +25,7 @@ const Body = z
   .object({
     idToken: z.string().min(1).max(10_000),
     signupLink: z.string().min(1).max(200),
-    name: z.string().trim().min(1).max(120),
+    name: z.string().trim().max(BRAND_NAME_MAX).refine(isBrandName),
     website: z.string().trim().max(300).optional(),
     region: Region,
   })

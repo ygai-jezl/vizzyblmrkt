@@ -2,7 +2,8 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
+import { accessDeniedMessage } from "@/lib/auth/accessDenied";
+import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage } from "@/lib/auth/messages";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { signedInAs, START_WORDS } from "@/lib/signupLinks/words";
 
@@ -20,7 +21,8 @@ const fb = vi.hoisted(() => ({
 const auth = vi.hoisted(() => ({ currentUser: null as unknown, authStateReady: vi.fn(async () => {}) }));
 vi.mock("next/navigation", () => ({ useRouter: () => nav }));
 vi.mock("firebase/auth", () => ({ ...fb, sendPasswordResetEmail: vi.fn(), validatePassword: vi.fn(async () => ({ isValid: true })), initializeRecaptchaConfig: vi.fn(async () => {}) }));
-vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: () => auth, googleProvider: () => ({}) }));
+const googleProvider = vi.hoisted(() => vi.fn((_: { anyone: boolean }) => ({})));
+vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: () => auth, googleProvider }));
 
 const { StartBrand, HereAlreadyView, LinkClosedView, LinkUnreadView } = await import("./StartBrand");
 const { LoginClient } = await import("./LoginClient");
@@ -44,6 +46,7 @@ let make: Array<() => Response>;
 let code: (init: RequestInit) => Response;
 const next = (answers: Array<() => Response>) => (answers.length > 1 ? answers.shift()! : answers[0]!)();
 const assign = vi.fn();
+const reload = vi.fn();
 let root: Root | null = null;
 
 const text = () => document.body.textContent ?? "";
@@ -97,7 +100,7 @@ beforeEach(() => {
   fb.createUserWithEmailAndPassword.mockImplementation(signedIn({ ...ADA, emailVerified: false, providerData: [{ providerId: "password" }] }));
   fb.signOut.mockImplementation(async () => void (auth.currentUser = null));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (url === "/api/auth/session" ? next(door) : url === "/api/start/brand" ? next(make) : code(init))));
-  vi.stubGlobal("location", { ...window.location, search: "", hash: "", assign });
+  vi.stubGlobal("location", { ...window.location, search: "", hash: "", assign, reload });
   // Nothing left from the last page, in its memory or the browser's.
   rememberSignupLink("");
   takeStoppedBrand();
@@ -106,10 +109,14 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await close();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
+
+/** Nothing answers for this long. */
+const waitFor = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 describe("the invitation", () => {
   it("lets nobody press anything until it knows whether this browser is signed in", async () => {
@@ -130,6 +137,34 @@ describe("the invitation", () => {
     expect([...document.querySelectorAll("button, a, input")].map((el) => el.textContent)).toEqual([AUTH_LABELS.google]);
     await click(AUTH_LABELS.google);
     expect(heading()).toBe(START_WORDS.nameTitle);
+    // Whoever is invited has an account of their own, on no domain of this copy's.
+    expect(googleProvider.mock.calls).toEqual([[{ anyone: true }]]);
+  });
+
+  it.each([
+    ["sign_in_again", AUTH_MESSAGES.signInAgainTitle],
+    ["address_updated", START_WORDS.title],
+  ])("never shows a form for a password where this copy offers none, after %s", async (error, title) => {
+    door = [() => answer(409, { error }), NAME_IT];
+    await start({ passwordSignin: false });
+    await click(AUTH_LABELS.google);
+    expect(fb.signOut).toHaveBeenCalledTimes(1);
+    expect(heading()).toBe(title);
+    if (error === "sign_in_again") await click(AUTH_LABELS.signIn);
+    else expect(text()).toContain(AUTH_MESSAGES.googleAddressChanged);
+    expect(heading()).toBe(START_WORDS.title);
+    expect(document.querySelector("input")).toBeNull();
+    await click(AUTH_LABELS.google);
+    expect(heading()).toBe(START_WORDS.nameTitle);
+  });
+
+  it("says whom to ask when the door says no to the account, without a word about this copy's settings", async () => {
+    door = [() => answer(403, { error: "access_denied" })];
+    await start();
+    await click(AUTH_LABELS.google);
+    expect(text()).toContain(START_WORDS.refused);
+    expect(text()).not.toContain("ADMIN_ALLOWED_EMAILS");
+    expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
   });
 
   it("takes an account with a password through its code, asking for no name", async () => {
@@ -148,6 +183,24 @@ describe("the invitation", () => {
     expect(sent("/api/auth/email-code")[1]).toEqual({ idToken: "id-token", code: "123456" });
     expect(heading()).toBe(START_WORDS.nameTitle);
     expect(sent("/api/auth/session")).toEqual([{ idToken: "id-token", signupLink: TOKEN }]);
+  });
+
+  it("doesn't say a code was sent when the link couldn't be checked, and does once one is", async () => {
+    code = () => answer(503, { error: "signup_link_unreadable" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    await start();
+    await type(AUTH_LABELS.email, "ada@example.com");
+    await type(AUTH_LABELS.password, "correct horse battery");
+    await click(AUTH_LABELS.createAccount);
+    expect(heading()).toBe(AUTH_LABELS.codeTitle);
+    expect(text()).toContain(START_WORDS.linkUnreadable);
+    expect(text()).not.toContain(codeSentMessage("ada@example.com"));
+    expect(text()).not.toContain(AUTH_MESSAGES.passwordUnavailable);
+    await waitFor(31_000);
+    code = () => answer(200, { ok: true, resendAfter: 30 });
+    await click(AUTH_LABELS.resendCode);
+    expect(text()).toContain(codeSentMessage("ada@example.com"));
+    expect(text()).not.toContain(START_WORDS.linkUnreadable);
   });
 
   it("goes back to itself from the code screen, and from signing in", async () => {
@@ -217,6 +270,38 @@ describe("the invitation", () => {
     expect(window.sessionStorage.getItem("vzb.stoppedBrand")).toBe("Tidewell Bike Repairs");
   });
 
+  it("opens after a while when no answer comes, and an answer that comes later changes nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    auth.currentUser = ADA;
+    let late: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn((_: string, init: RequestInit) => new Promise<Response>((done, no) => {
+      late = done;
+      init.signal?.addEventListener("abort", () => no(new DOMException("Aborted", "AbortError")));
+    })));
+    await start();
+    await waitFor(9_900);
+    expect(button(AUTH_LABELS.google)?.disabled).toBe(true);
+    await waitFor(200);
+    expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
+    await act(async () => late(IN()));
+    expect(heading()).toBe(START_WORDS.title);
+    // The next account to sign in here still comes with the link.
+    expect(rememberedSignupLink()).toBe(TOKEN);
+  });
+
+  it("asks the door nothing more once it has stopped waiting", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let ready: () => void = () => {};
+    auth.authStateReady.mockImplementationOnce(() => new Promise<void>((done) => (ready = done)));
+    auth.currentUser = ADA;
+    vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => (init.signal?.throwIfAborted(), IN())));
+    await start();
+    await waitFor(10_100);
+    await act(async () => ready());
+    expect(heading()).toBe(START_WORDS.title);
+    expect(rememberedSignupLink()).toBe(TOKEN);
+  });
+
   it("opens when this browser can't say who is signed in, or the door doesn't answer", async () => {
     auth.authStateReady.mockRejectedValueOnce(new Error("no storage"));
     await start();
@@ -264,6 +349,24 @@ describe("Name your brand", () => {
     expect(sent("/api/start/brand")).toMatchObject([{ name: "Harbour Kiln", website: "", region: "us" }]);
   });
 
+  it.each(["UTC", ""])("says it picked nothing when the time zone is %j, and still has them choose", async (timeZone) => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone } as Intl.ResolvedDateTimeFormatOptions);
+    await toNaming({ regions: ["eu", "asia"] });
+    expect(field(START_WORDS.region)?.value).toBe("eu");
+    expect(text()).toContain(START_WORDS.regionFixed);
+    expect(text()).not.toContain(START_WORDS.regionPicked);
+  });
+
+  it("asks for a name somebody can see", async () => {
+    await toNaming();
+    for (const nothing of ["   ", "\u200b", " \u2060 \u00ad"]) {
+      await type(START_WORDS.brandName, nothing);
+      await click(START_WORDS.make);
+      expect(text(), JSON.stringify(nothing)).toContain(START_WORDS.nameMissing);
+    }
+    expect(sent("/api/start/brand")).toEqual([]);
+  });
+
   it("asks nothing where there is only one region, and only names it", async () => {
     await toNaming({ regions: ["eu"] });
     expect(document.querySelector("select")).toBeNull();
@@ -288,6 +391,7 @@ describe("Name your brand", () => {
     ["a brand of theirs it couldn't check", () => answer(503, { error: "brand_unreadable" }), AUTH_MESSAGES.brandUnreadable],
     ["anything else", () => answer(500), AUTH_MESSAGES.somethingWentWrong],
     ["no connection", () => { throw new TypeError("offline"); }, AUTH_MESSAGES.somethingWentWrong],
+    ["an account the door says no to", () => answer(403, { error: "access_denied" }), START_WORDS.refused],
   ])("says what to do about %s, keeps what they typed, and can be pressed again", async (_, refusal, words) => {
     await toNaming();
     await type(START_WORDS.brandName, "Harbour Kiln");
@@ -301,6 +405,36 @@ describe("Name your brand", () => {
     door = [IN];
     await click(START_WORDS.make);
     expect(assign.mock.calls).toEqual([[HOME]]);
+  });
+
+  it("says so when no answer comes for long enough, and can be pressed again", async () => {
+    await toNaming();
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    const answered = vi.mocked(fetch).getMockImplementation()!;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>(() => {}));
+    await click(START_WORDS.make);
+    await waitFor(44_900);
+    expect(button(START_WORDS.making)?.disabled).toBe(true);
+    await waitFor(200);
+    expect(text()).toContain(START_WORDS.tooSlow);
+    expect(field(START_WORDS.brandName)?.value).toBe("Harbour Kiln");
+    vi.mocked(fetch).mockImplementation(answered);
+    door = [IN];
+    await click(START_WORDS.make);
+    expect(assign.mock.calls).toEqual([[HOME]]);
+  });
+
+  it("starts afresh when they come back to the page the browser kept, which would say it is still being made", async () => {
+    await toNaming();
+    const back = (persisted: boolean) => act(async () => void window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted })));
+    await back(false);
+    expect(reload).not.toHaveBeenCalled();
+    await back(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    await close();
+    await back(true);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("can be pressed again when the brand was made and signing in to it failed", async () => {
@@ -355,7 +489,7 @@ describe("Name your brand", () => {
 });
 
 describe("coming back by signing in, half way", () => {
-  const back = (over: { passwordSignin: boolean }) => open(createElement(LoginClient, { selfServeSignup: false, legal: LEGAL, ...over }));
+  const back = (over: { passwordSignin: boolean }) => open(createElement(LoginClient, { selfServeSignup: false, signupLinks: true, legal: LEGAL, ...over }));
 
   for (const passwordSignin of [false, true]) {
     describe(passwordSignin ? "on the page with passwords" : "on the Google only page", () => {
@@ -380,6 +514,15 @@ describe("coming back by signing in, half way", () => {
         expect(assign).not.toHaveBeenCalled();
       });
 
+      it("tells whoever began in another browser to open their link again", async () => {
+        door = [() => answer(403, { error: "access_denied" })];
+        await back({ passwordSignin });
+        await click(AUTH_LABELS.google);
+        expect(text()).toContain(accessDeniedMessage(true));
+        expect(text()).toContain("If you were sent a sign-up link, open it again.");
+        expect(googleProvider.mock.calls).toEqual([[{ anyone: true }]]);
+      });
+
       it("sends no link for somebody who never opened one", async () => {
         door = [IN];
         await back({ passwordSignin });
@@ -401,7 +544,7 @@ describe("coming back by signing in, half way", () => {
       heard({ ...ADA, providerData: [{ providerId: "password" }] });
       return () => {};
     });
-    await open(createElement(ConfirmEmail, { enabled: true }));
+    await open(createElement(ConfirmEmail, { enabled: true, signupLinks: true }));
     expect(leave.mock.calls).toEqual([[`/start/${TOKEN}`]]);
     expect(nav.push).not.toHaveBeenCalled();
   });

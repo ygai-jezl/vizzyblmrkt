@@ -74,6 +74,29 @@ describe("the sign-up link a browser came with", () => {
     expect(rememberedSignupLink()).toBe(TOKEN);
   });
 
+  it("is this page's own, though another tab opened a different one since", async () => {
+    const { mintSession, rememberSignupLink } = await load();
+    rememberSignupLink(TOKEN);
+    (await load()).rememberSignupLink("another");
+    await mintSession(user);
+    expect(bodies).toEqual([{ idToken: "id-token", signupLink: TOKEN }]);
+    // A page that came with none has the last one opened.
+    expect((await load()).rememberedSignupLink()).toBe("another");
+  });
+
+  it("isn't forgotten by an answer that comes once nobody is waiting for it", async () => {
+    const { mintSession, rememberSignupLink, rememberedSignupLink } = await load();
+    rememberSignupLink(TOKEN);
+    const late = new AbortController();
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      late.abort();
+      init.signal!.throwIfAborted();
+      return answer(200, { ok: true })();
+    });
+    await expect(mintSession(user, late.signal)).rejects.toThrow();
+    expect(rememberedSignupLink()).toBe(TOKEN);
+  });
+
   it("lasts as long as the page in a browser that keeps nothing", async () => {
     openPage("throws");
     const { mintSession, rememberSignupLink, rememberedSignupLink } = await load();

@@ -28,6 +28,10 @@ export const START_WORDS = {
   websiteWrong: "Enter a website like example.com, or leave it empty.",
   notMade: "We couldn't make your brand just now. Try again in a minute.",
   linkUnreadable: "We couldn't check your link just now. Try again in a minute.",
+  /** No answer yet about the brand they named. Pressing again never makes a second one. */
+  tooSlow: "This is taking longer than it should. Try again in a minute.",
+  /** An account the door says no to, on the link's own page. */
+  refused: "You can't make a brand with this account. Try another one, or ask the person who sent your link.",
 
   closedTitle: "This link isn't open",
   closedLead: "It may have ended, or run out of places. Ask the person who sent it for a new one.",
@@ -36,7 +40,8 @@ export const START_WORDS = {
   closedSince: "Your sign-up link isn't open any more. It may have ended, or run out of places. Ask the person who sent it for a new one.",
 
   hereTitle: "You already have a brand here",
-  hereLead: "This link is for somebody new, so nothing was used on it.",
+  /** True of whoever made it with this link too, and came back to the link after. */
+  hereLead: "You're signed in, so there's nothing more to do with this link.",
 } as const;
 
 /** "Signed in as ada@example.com." under Name your brand: the account the brand will belong to. */

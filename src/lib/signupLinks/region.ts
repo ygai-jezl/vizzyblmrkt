@@ -9,14 +9,15 @@ import type { Region } from "@/lib/types/tenant";
 
 /** Zones named for an ocean or another continent that belong to Europe's countries. */
 const EUROPES = new Set(["Atlantic/Azores", "Atlantic/Canary", "Atlantic/Faroe", "Atlantic/Faeroe", "Atlantic/Madeira", "Atlantic/Reykjavik", "Arctic/Longyearbyen", "Asia/Famagusta", "Asia/Nicosia"]);
-/** And to the United States. */
-const AMERICAS = new Set(["Pacific/Honolulu"]);
+/** And nearest the United States. */
+const AMERICAS = new Set(["Pacific/Honolulu", "Atlantic/Bermuda"]);
 
-/** The part of the world a zone's name starts with. Whatever isn't here is nearest the United States. */
-const NEAREST: Record<string, Region> = { Europe: "eu", Africa: "eu", Asia: "asia", Australia: "asia", Indian: "asia", Pacific: "asia" };
+/** The part of the world a zone's name starts with. "UTC" and the like name no place at all. */
+const NEAREST: Record<string, Region> = { America: "us", Europe: "eu", Africa: "eu", Asia: "asia", Australia: "asia", Indian: "asia", Pacific: "asia" };
 
-export function regionForTimeZone(timeZone: string | null | undefined, here: readonly Region[]): Region {
+/** Null when the zone says nothing, or nothing near is kept here: then the page never says it picked for them. */
+export function regionForTimeZone(timeZone: string | null | undefined, here: readonly Region[]): Region | null {
   const zone = timeZone ?? "";
-  const near = EUROPES.has(zone) ? "eu" : AMERICAS.has(zone) ? "us" : (NEAREST[zone.split("/")[0]!] ?? "us");
-  return here.includes(near) ? near : (here[0] ?? "us");
+  const near = EUROPES.has(zone) ? "eu" : AMERICAS.has(zone) ? "us" : NEAREST[zone.split("/")[0]!];
+  return near && here.includes(near) ? near : null;
 }

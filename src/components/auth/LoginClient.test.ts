@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signInNote } from "@/lib/auth/accessDenied";
 import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle, codeSentMessage, linkSentMessage, resendInMessage, resetSentMessage, sendLinkInMessage } from "@/lib/auth/messages";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -47,15 +48,41 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("/login with password sign-in unavailable", () => {
   it("is today's page: the same markup, only the Google button", () => {
-    const page = renderToStaticMarkup(createElement(LoginClient, { passwordSignin: false, selfServeSignup: false }));
+    const page = renderToStaticMarkup(createElement(LoginClient, { passwordSignin: false, selfServeSignup: false, signupLinks: false }));
     expect(page).toBe(TODAY);
     expect(page).not.toContain("<input");
     expect(page).not.toContain("<form");
   });
 });
 
+describe("/login on a copy with sign-up links", () => {
+  it("doesn't tell a founder the Google only page isn't for them", () => {
+    const page = html(createElement(LoginClient, { passwordSignin: false, selfServeSignup: false, signupLinks: true }));
+    expect(page).toContain(`<h1 class="text-2xl font-semibold">${AUTH_LABELS.signInTitle}</h1>`);
+    expect(page).toContain(signInNote(true));
+    expect(page).not.toContain("Admin sign in");
+    expect(page).not.toContain("Only accounts on");
+  });
+
+  it("points whoever was sent a link at it, where an account is made and where a code is waited for", () => {
+    const create = { name: "", onName: noop, email: "", onEmail: noop, password: "", onPassword: noop, busy: null, error: null, signupLinks: true, legal: LEGAL, onSubmit: noop, onSignIn: noop } as const;
+    expect(html(createElement(CreateView, { ...create, selfServeSignup: false }))).toContain(AUTH_MESSAGES.createListedOrLink);
+    // Open to anybody: there is nothing to be sent.
+    expect(html(createElement(CreateView, { ...create, selfServeSignup: true }))).not.toContain(AUTH_MESSAGES.createListedOrLink);
+    const code = { email: "alex@example.com", code: "", onCode: noop, busy: null, error: null, notice: null, resendIn: 0, signupLinks: true, onSubmit: noop, onResend: noop, onStartAgain: noop } as const;
+    expect(html(createElement(CodeView, { ...code, selfServeSignup: false }))).toContain(AUTH_MESSAGES.codeHelpLinks);
+    // On the link's own page their code was sent, so it is the spam folder to look in.
+    expect(html(createElement(CodeView, { ...code, selfServeSignup: true }))).toContain(AUTH_MESSAGES.codeHelpOpen);
+  });
+
+  it("is read on the server", async () => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "true");
+    expect(html(await LoginPage())).toContain(signInNote(true));
+  });
+});
+
 describe("/login with password sign-in available", () => {
-  const page = html(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, legal: LEGAL }));
+  const page = html(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, signupLinks: false, legal: LEGAL }));
 
   it("offers Google, then the email form", () => {
     expect(page).toContain(`<h1 class="text-2xl font-semibold">${AUTH_LABELS.signInTitle}</h1>`);
@@ -191,6 +218,11 @@ describe("the password screens", () => {
     expect(view).toContain(AUTH_MESSAGES.codeHelp);
     expect(view).toMatch(/<p[^>]*>That code isn't right/);
     expect(view).not.toContain("aria-live");
+    // Nothing was sent, and the error says why: not a word about a code that was.
+    const unsent = html(createElement(CodeView, { ...props, unsent: true, error: AUTH_MESSAGES.codeRateLimited }));
+    expect(unsent).toContain(AUTH_MESSAGES.codeRateLimited);
+    expect(unsent).not.toContain(codeSentMessage("alex@example.com"));
+    expect(unsent).toContain("one-time-code");
     const ready = html(createElement(CodeView, { ...props, resendIn: 0, selfServeSignup: true }));
     expect(ready).toContain(`>${AUTH_LABELS.resendCode}<`);
     expect(ready).toContain(AUTH_MESSAGES.codeHelpOpen);

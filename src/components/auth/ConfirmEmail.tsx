@@ -93,12 +93,12 @@ export function linkCheckPhase(result: Exclude<CheckLinkResult, { kind: "ok" }>)
 }
 
 /** What the page does with the door's answer once the link confirmed the account (as PasswordLogin does). */
-export function mintPhase(result: MintResult): ConfirmPhase {
+export function mintPhase(result: MintResult, signupLinks: boolean): ConfirmPhase {
   switch (result) {
     case "ok":
       return { kind: "leaving" };
     case "forbidden":
-      return { kind: "stopped", message: accessDeniedMessage() };
+      return { kind: "stopped", message: accessDeniedMessage(signupLinks) };
     case "not_set_up":
       return { kind: "stopped", message: WORKSPACE_NOT_SET_UP_MESSAGE };
     case "google_only":
@@ -133,7 +133,7 @@ export function mintPhase(result: MintResult): ConfirmPhase {
  * Then the server confirms the account, a fresh token carries that to the door, and the door's
  * answer is handled as on /login.
  */
-export function ConfirmEmail({ enabled }: { enabled: boolean }) {
+export function ConfirmEmail({ enabled, signupLinks }: { enabled: boolean; signupLinks: boolean }) {
   const router = useRouter();
   const [phase, setPhase] = useState<ConfirmPhase>(enabled ? { kind: "checking" } : { kind: "stopped", message: AUTH_MESSAGES.passwordSigninOff });
   const token = useRef<string | null>(null);
@@ -194,7 +194,7 @@ export function ConfirmEmail({ enabled }: { enabled: boolean }) {
       await user.getIdToken(true);
       const minted = await mintSession(user);
       if (mustSignOut(minted)) await signOut(getClientAuth()).catch(() => undefined);
-      const next = mintPhase(minted);
+      const next = mintPhase(minted, signupLinks);
       setPhase(next);
       if (minted === "name_your_brand") return goToStartPage();
       if (next.kind === "leaving") {

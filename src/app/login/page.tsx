@@ -1,5 +1,5 @@
 import { LoginClient } from "@/components/auth/LoginClient";
-import { isPasswordSigninAvailable, isSelfServeSignupOpen } from "@/lib/auth/flags";
+import { isPasswordSigninAvailable, isSelfServeSignupOpen, isSignupLinksEnabled } from "@/lib/auth/flags";
 import { closedBrandHere } from "@/lib/auth/session";
 import { legalHrefs } from "@/lib/legal/hrefs";
 
@@ -17,6 +17,7 @@ export default async function LoginPage() {
     <LoginClient
       passwordSignin={passwordSignin}
       selfServeSignup={passwordSignin && isSelfServeSignupOpen()}
+      signupLinks={isSignupLinksEnabled()}
       legal={passwordSignin ? legalHrefs() : undefined}
       closed={await closedBrandHere()}
     />

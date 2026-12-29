@@ -106,10 +106,10 @@ export function rememberSignupLink(token: string): void {
   }
 }
 
-/** The sign-up link this browser came with, or null. */
+/** The sign-up link this page came with, else the last one this browser opened, or null. */
 export function rememberedSignupLink(): string | null {
   try {
-    return window.localStorage.getItem(SIGNUP_LINK_KEY) ?? signupLinkHere;
+    return signupLinkHere || window.localStorage.getItem(SIGNUP_LINK_KEY);
   } catch {
     return signupLinkHere;
   }
@@ -157,16 +157,17 @@ export function msSinceSessionMint(now = Date.now()): number | null {
 /**
  * Exchange the signed-in user's ID token for a fresh session cookie,
  * handling the first-sign-in claims bootstrap (needsRefresh → force-refresh
- * the token so it carries tenant_id/region, then POST again).
+ * the token so it carries tenant_id/region, then POST again). `late` aborts
+ * once nobody waits for the answer: nothing more is asked, kept or forgotten.
  */
-export async function mintSession(user: User): Promise<MintResult> {
-  return (await mint(user)).result;
+export async function mintSession(user: User, late?: AbortSignal): Promise<MintResult> {
+  return (await mint(user, late)).result;
 }
 
 /** `brandClosed`: they are signed in, and the brand this browser had switched to was stopped or deleted. */
-async function mint(user: User): Promise<{ result: MintResult; brandClosed?: boolean }> {
-  let r = await postIdToken(await user.getIdToken());
-  if (r.needsRefresh) r = await postIdToken(await user.getIdToken(true));
+async function mint(user: User, late?: AbortSignal): Promise<{ result: MintResult; brandClosed?: boolean }> {
+  let r = await postIdToken(await user.getIdToken(), late);
+  if (r.needsRefresh) r = await postIdToken(await user.getIdToken(true), late);
   if (r.ok) {
     stampSessionMinted();
     forgetSignupLink();
@@ -187,13 +188,14 @@ export interface NewBrand {
  * Make the brand a newcomer named with a sign-up link, then sign them in to it. "ok" once they are.
  * Anything else can be pressed again: a brand that was made already is the one they get.
  */
-export async function startBrand(user: User, signupLink: string, brand: NewBrand): Promise<MintResult | "invalid_website" | "rate_limited" | "not_made"> {
+export async function startBrand(user: User, signupLink: string, brand: NewBrand, late?: AbortSignal): Promise<MintResult | "invalid_website" | "rate_limited" | "not_made"> {
   const res = await fetch("/api/start/brand", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ idToken: await user.getIdToken(), signupLink, ...brand }),
+    signal: late,
   });
-  if (res.ok) return mintSession(user);
+  if (res.ok) return mintSession(user, late);
   const body = (await res.json().catch(() => ({}))) as { error?: unknown; brand?: unknown };
   switch (body.error) {
     case "invalid_website":
@@ -244,12 +246,14 @@ export function mustSignOut(result: MintResult): boolean {
 
 async function postIdToken(
   idToken: string,
+  late?: AbortSignal,
 ): Promise<{ ok: boolean; brandClosed: boolean; needsRefresh: boolean; nameYourBrand: boolean; status: number; error?: string; brand?: string }> {
   const signupLink = rememberedSignupLink();
   const res = await fetch("/api/auth/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ idToken, ...(signupLink ? { signupLink } : {}) }),
+    signal: late,
   });
   const body = (await res.json().catch(() => ({}))) as {
     ok?: boolean;

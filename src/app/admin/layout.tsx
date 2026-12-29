@@ -200,7 +200,7 @@ export default async function AdminLayout({
     const brandResult = isBrandResultEnabled();
     const shell = (
       <>
-        <SessionKeeper />
+        <SessionKeeper signupLinks={isSignupLinksEnabled()} />
         {/* The microphone stays on the welcome's own page load (next.config.ts). */}
         <LeaveWelcomeByLoad />
         <SidebarV2
@@ -376,7 +376,7 @@ export default async function AdminLayout({
   return (
     <ToastProvider>
       <div className="flex min-h-screen">
-        <SessionKeeper />
+        <SessionKeeper signupLinks={isSignupLinksEnabled()} />
         <LeaveWelcomeByLoad />
         <AdminSidebar
           brands={brands}

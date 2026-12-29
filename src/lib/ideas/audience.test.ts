@@ -4,9 +4,17 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandMapDecidedSchema, brandMapDocId } from "@/lib/types/brandMap";
 import { BrandToneType, CampaignGoalType, TargetAudienceType, type Strategy } from "@/lib/types/campaign";
-import { MAX_PEOPLE, brandAudience, ideaAudience } from "./audience";
+import { MAX_PEOPLE, brandAudience, ideaAudience, ownWords } from "./audience";
 import { AUDIENCE_WORDS, GOAL_WORDS, TONE_WORDS } from "./strategyWords";
 import { SEVEN_IDEAS } from "./testing/sevenIdeas";
+
+// What Settings shows reads the tenant and the default store.
+const store = vi.hoisted(() => ({ db: null as unknown, voice: null as { summary: string } | null }));
+vi.mock("@/lib/tenant/firestore", async (orig) => ({ ...(await orig<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
+vi.mock("@/lib/tenant/registry", async (orig) => ({
+  ...(await orig<typeof import("@/lib/tenant/registry")>()),
+  getTenantById: async (tenantId: string) => ({ tenantId, brandVoice: store.voice }),
+}));
 
 const brand = (id: string): TenantContext => ({ tenantId: `ten_${id}`, region: "us", source: "idtoken", userId: "usr_1", email: "admin@example.com", role: "admin" });
 const ACME = brand("acme");
@@ -23,12 +31,14 @@ async function saveMap(ctx: TenantContext, map: { people?: string[]; line?: stri
     identity: { name: "Acme", statement: map.line ?? "" },
     names: [...(map.products ?? []).map(named("product")), ...(map.people ?? []).map(named("audience"))],
   });
-  const r = await saveBrandMap(ctx, { rev: 0, decided }, { db });
+  const r = await saveBrandMap(ctx, { baseRev: 0, decided }, { db });
   expect(r.ok).toBe(true);
 }
 
 beforeEach(() => {
   db = new FakeFirestore();
+  store.db = db;
+  store.voice = null;
   vi.stubEnv("BRAND_MAP_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -86,6 +96,17 @@ describe("who an idea is for", () => {
     const people = Array.from({ length: 12 }, (_, i) => `People ${i + 1}`);
     await saveMap(ACME, { people });
     expect((await brandAudience(ACME, db))!.words).toEqual(people.slice(0, MAX_PEOPLE));
+  });
+});
+
+describe("what Settings says stands in for a pick", () => {
+  it("gives the brand's words, whether there is a brand map to point to, and whether its voice is written", async () => {
+    expect(await ownWords(ACME)).toEqual({ audience: null, mapOn: true, voice: false });
+    await saveMap(ACME, { people: ["Dog owners"] });
+    store.voice = { summary: "Warm and plain" };
+    expect(await ownWords(ACME)).toEqual({ audience: { from: "brand_map", words: ["Dog owners"] }, mapOn: true, voice: true });
+    vi.stubEnv("BRAND_MAP_ENABLED", "");
+    expect(await ownWords(ACME)).toEqual({ audience: null, mapOn: false, voice: true });
   });
 });
 

@@ -1,6 +1,7 @@
 import type { ChipTone } from "@/components/admin/people/Chip";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { IDEA_STATUSES, type Idea, type IdeaStatus } from "@/lib/types/campaign";
+import type { IdeaAudience } from "./audience";
 
 /**
  * The words and colours of ideas (LAUNCH_IDEAS_ENABLED). Pure and client safe. The screens still
@@ -102,4 +103,22 @@ export function handedOffLine(
   const when = ideaDay(idea.handedOffAt);
   const who = whoDid(idea.handedOffBy, viewerId, names);
   return `Handed off to ${product}${when ? ` on ${when}` : ""}${who ? ` by ${who}` : ""}.`;
+}
+
+/** Who it's for and the tone, on an idea's Settings tab. The first choice of each is the brand's own. */
+export const WHO_WORDS = {
+  audience: "Who it's for",
+  ownAudience: "Use the brand's own words",
+  tone: "Tone",
+  ownTone: "Use your brand voice",
+  /** Nothing picked, and the brand hasn't said. */
+  noAudience: "Nobody has said who it's for yet, so we leave it out of what we write.",
+  noVoice: "Your brand voice isn't written yet, so we have no tone to keep to.",
+} as const;
+
+/** The people an idea is for, as Settings names them: "Dog owners, Groomers, Vets and 2 more". */
+export function peopleLine(audience: IdeaAudience): string {
+  const more = audience.words.length - 3;
+  const named = more > 0 ? [...audience.words.slice(0, 3), `${more} more`] : audience.words;
+  return new Intl.ListFormat("en-GB", { type: "conjunction" }).format(named);
 }

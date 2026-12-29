@@ -7,7 +7,8 @@ import { FORM_CODE_WORDS, FORM_LOOK_WORDS } from "@/lib/sites/words";
 import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isNavV2Enabled } from "@/lib/nav/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { ideaMessages } from "@/lib/ideas/words";
+import { WHO_WORDS, ideaMessages } from "@/lib/ideas/words";
+import { isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isWaitlistAbWinnerEnabled } from "@/lib/lifecycle/waitlist/flags";
 import { isResultsChatEnabled } from "@/lib/metrics/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -220,6 +221,33 @@ export default function LaunchAndWaitlistHelp({
           </P>
         </>
       ) : null}
+
+      <H2 id="who-its-for">Say who it&apos;s for</H2>
+      <P>
+        AI can write {w.a}&apos;s emails, make their pictures and run its voice chat. It goes by your brand&apos;s own words
+        for who it&apos;s for, and by your brand voice. A new {w.one} needs nothing here.
+      </P>
+      <Steps>
+        <li>
+          To check, open your {w.one}, then the <strong>Settings</strong> tab. Look under{" "}
+          <strong>Strategy &amp; Context</strong>.
+        </li>
+        <li>
+          Under <strong>{WHO_WORDS.audience}</strong>, a line says whose words we use now.
+          {isBrandMapUiEnabled() ? (
+            <>
+              {" "}
+              They come from your <Open href="/admin/brand-kit/map">brand map</Open>: the names under Who it is for, or its
+              sentence about your brand if there are none.
+            </>
+          ) : null}
+        </li>
+        <li>
+          Is this {w.one} for other people, or in another tone? Pick one under <strong>{WHO_WORDS.audience}</strong> or{" "}
+          <strong>{WHO_WORDS.tone}</strong>, then press <strong>Save changes</strong>. To go back, pick{" "}
+          <strong>{WHO_WORDS.ownAudience}</strong> or <strong>{WHO_WORDS.ownTone}</strong>.
+        </li>
+      </Steps>
 
       <H2 id="welcome">Turn on the welcome email</H2>
       <P>Every new {w.one} starts with a draft welcome journey. Nothing sends until you publish it.</P>

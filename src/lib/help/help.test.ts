@@ -817,9 +817,22 @@ describe("ideas on Launch and waitlist", () => {
 
   it("say nothing about ideas while they are off", () => {
     vi.stubEnv("NEXT_PUBLIC_NAV_V2_ENABLED", "true");
-    expect(ids(false)).toEqual(["create", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
+    expect(ids(false)).toEqual(["create", "who-its-for", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
     const text = md(false);
     for (const word of ["Hypothesis", "Idea card", "Just a list", "Hand off", "Compare"]) expect(text).not.toContain(word);
+  });
+
+  it("say whose words are used for who an idea is for, and point to the brand map only while it shows", () => {
+    expect(md(true)).not.toContain("/admin/brand-kit/map");
+    vi.stubEnv("NEXT_PUBLIC_BRAND_MAP_ENABLED", "true");
+    const text = md(true);
+    expect(text).toContain("## Say who it's for");
+    expect(text).toContain("/admin/brand-kit/map");
+    for (const label of ["Who it's for", "Tone", "Use the brand's own words", "Use your brand voice"]) expect(text).toContain(`**${label}**`);
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
   });
 
   it("show In more than one launch on the People list's page only while ideas are on", () => {

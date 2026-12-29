@@ -1,4 +1,6 @@
+import { isBrandMapEnabled } from "@/lib/brandMap/flags";
 import { decidedBrandMap } from "@/lib/brandMap/store";
+import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { strategyPicks, type Campaign } from "@/lib/types/campaign";
 import { AUDIENCE_WORDS } from "./strategyWords";
@@ -33,4 +35,18 @@ export async function brandAudience(ctx: TenantContext, db?: FirestoreLike): Pro
 export async function ideaAudience(ctx: TenantContext, idea: Pick<Campaign, "strategy">, db?: FirestoreLike): Promise<IdeaAudience | null> {
   const picked = strategyPicks(idea.strategy).targetAudience;
   return picked ? { from: "idea", words: [AUDIENCE_WORDS[picked]] } : brandAudience(ctx, db);
+}
+
+/** What an idea's Settings say stands in until a person picks an audience or a tone. */
+export interface OwnWords {
+  audience: IdeaAudience | null;
+  /** The brand map is on, so Settings can point to it. */
+  mapOn: boolean;
+  /** The brand has written its voice. */
+  voice: boolean;
+}
+
+export async function ownWords(ctx: TenantContext): Promise<OwnWords> {
+  const [audience, voice] = await Promise.all([brandAudience(ctx), activeBrandVoiceText(ctx.tenantId)]);
+  return { audience, mapOn: isBrandMapEnabled(), voice: Boolean(voice) };
 }

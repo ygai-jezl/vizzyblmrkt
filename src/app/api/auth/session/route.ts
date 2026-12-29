@@ -34,6 +34,11 @@ export const dynamic = "force-dynamic";
  *  - 403 { error: "brand_stopped", brand } if the account's own brand is stopped, with its name for
  *    the page that says so. Any session this browser still holds is cleared too
  *  - 503 { error: "brand_unreadable" } if that brand couldn't be read: no session, try again
+ *  - 200 { nameYourBrand: true } for a newcomer with a sign-up link that is open (`signupLink` in the
+ *    body, what the link's address ends with): no session until they have made their brand
+ *    (POST /api/start/brand)
+ *  - 403 { error: "link_closed" } when their link isn't open, and 503 { error: "link_unreadable" }
+ *    when that couldn't be checked: try again
  *  - 200 { needsRefresh: true } on first sign-in: claims were just minted; the
  *    client must force-refresh its ID token and POST again
  *  - 200 { ok: true } + Set-Cookie once the token carries the tenant/role claims. With
@@ -43,12 +48,12 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const elsewhere = sameOriginGuard(req);
   if (elsewhere) return elsewhere;
-  const body = (await req.json().catch(() => null)) as { idToken?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { idToken?: unknown; signupLink?: unknown } | null;
   if (!body?.idToken || typeof body.idToken !== "string") {
     return NextResponse.json({ error: "missing_id_token" }, { status: 400 });
   }
   try {
-    const access = await ensureAdminAccess(body.idToken);
+    const access = await ensureAdminAccess(body.idToken, Date.now(), body.signupLink);
     if (typeof access === "object") {
       await destroySession();
       return NextResponse.json({ error: "brand_stopped", brand: access.stoppedBrand }, { status: 403 });
@@ -67,7 +72,12 @@ export async function POST(req: Request) {
       case "address_updated":
         return NextResponse.json({ error: "address_updated" }, { status: 409 });
       case "brand_unreadable":
-        return NextResponse.json({ error: "brand_unreadable" }, { status: 503 });
+      case "link_unreadable":
+        return NextResponse.json({ error: access }, { status: 503 });
+      case "link_closed":
+        return NextResponse.json({ error: "link_closed" }, { status: 403 });
+      case "name_your_brand":
+        return NextResponse.json({ nameYourBrand: true });
       case "needs_refresh":
         return NextResponse.json({ needsRefresh: true });
       case "ready": {

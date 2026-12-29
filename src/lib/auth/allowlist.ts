@@ -1,5 +1,5 @@
 import { isSelfServeSignupOpen } from "./flags";
-import type { TrustedProvider } from "./trust";
+import { emailDomain, type TrustedProvider } from "./trust";
 
 /**
  * Admin access allow-list (AUTHORIZATION). Two lists, comma separated, both empty by default so
@@ -36,7 +36,7 @@ export function isAllowedAdmin(
   if (!email) return "forbidden";
   if (isListedAdminEmail(email)) return "allowed";
   const allowedDomains = list(process.env.ADMIN_ALLOWED_DOMAINS);
-  const domain = (hostedDomain ?? email.split("@")[1] ?? "").toLowerCase();
+  const domain = (hostedDomain ?? emailDomain(email)).toLowerCase();
   if (domain && allowedDomains.includes(domain)) return provider === "google.com" ? "allowed" : "google_only";
   // The self-serve seam: someone on no list who may create their own brand. Unreachable until
   // self-serve brand creation ships (isSelfServeSignupOpen is false whatever the switch says).

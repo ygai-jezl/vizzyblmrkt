@@ -50,6 +50,8 @@ describe("POST /api/auth/session", () => {
     ["sign_in_again", 409, { error: "sign_in_again" }],
     ["address_updated", 409, { error: "address_updated" }],
     ["brand_unreadable", 503, { error: "brand_unreadable" }],
+    ["link_unreadable", 503, { error: "link_unreadable" }],
+    ["link_closed", 403, { error: "link_closed" }],
     ["needs_refresh", 200, { needsRefresh: true }],
   ])("answers %s with %i and no cookie", async (access, status, body) => {
     session.ensureAdminAccess.mockResolvedValue(access);
@@ -74,7 +76,7 @@ describe("POST /api/auth/session", () => {
     const res = await POST(post({ idToken: "t" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    expect(session.ensureAdminAccess).toHaveBeenCalledWith("t");
+    expect(session.ensureAdminAccess).toHaveBeenCalledWith("t", expect.any(Number), undefined);
     expect(session.createSession).toHaveBeenCalledWith("t");
   });
 
@@ -87,6 +89,15 @@ describe("POST /api/auth/session", () => {
     session.switchedBrandClosed.mockRejectedValueOnce(new Error("registry down"));
     const res = await POST(post({ idToken: "t" }));
     expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+  });
+
+  it("asks a newcomer with a sign-up link for their brand's name, with no session yet", async () => {
+    session.ensureAdminAccess.mockResolvedValue("name_your_brand");
+    const res = await POST(post({ idToken: "t", signupLink: "their-link" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ nameYourBrand: true });
+    expect(session.ensureAdminAccess).toHaveBeenCalledWith("t", expect.any(Number), "their-link");
+    expect(session.createSession).not.toHaveBeenCalled();
   });
 
   it.each([

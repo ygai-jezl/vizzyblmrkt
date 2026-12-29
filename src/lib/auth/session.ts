@@ -1,12 +1,13 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import type { DecodedIdToken } from "firebase-admin/auth";
+import type { DecodedIdToken, UserRecord } from "firebase-admin/auth";
 import {
   ActiveBrandClosedError,
   tenantContextFromClaims,
   resolveActiveTenant,
   getTenantById,
   isStoppedBrand,
+  signupBrandIdOf,
   type VerifiedClaims,
 } from "@/lib/tenant";
 import { isMainBrand } from "@/lib/platform/mainBrand";
@@ -16,6 +17,7 @@ import type { TenantRole } from "@/lib/types/tenantUser";
 import { adminAuth } from "./adminAuth";
 import { isAllowedAdmin } from "./allowlist";
 import type { ClosedBrand } from "./messages";
+import { askSignupLink } from "./signupDoor";
 import {
   emailDomain,
   GOOGLE_ID_CLAIM,
@@ -38,7 +40,7 @@ import {
  * unswitched session stays fully claim-based / Firestore-decoupled. The candidate
  * is never trusted: one naming somebody else's brand falls back to the home tenant,
  * and one naming a brand of theirs that was stopped or deleted answers nothing at all.
- * The door reads one record more, at sign in only (ownBrand below).
+ * The door reads a few records more, at sign in only (ownBrand and offTheList below).
  *
  * This is the one door (ADR-0014, rule 1): only ensureAdminAccess gives an account its
  * tenant and role claims, and only this file makes session cookies or revokes them. The
@@ -76,6 +78,9 @@ export type AdminAccess =
   | "sign_in_again"
   | "address_updated"
   | "brand_unreadable"
+  | "name_your_brand"
+  | "link_closed"
+  | "link_unreadable"
   | StoppedBrand;
 
 /** The account's own brand is stopped: its name, for the page that says so. */
@@ -108,6 +113,17 @@ export interface StoppedBrand {
  *                           hasn't named its first workspace)
  *  - { stoppedBrand }     → the account's own brand is stopped (its name, for the stopped page)
  *  - "brand_unreadable"   → that brand couldn't be read, so nobody gets in on a guess: try again
+ *  - "name_your_brand"    → a newcomer on no list, with a sign-up link that is open: no session until
+ *                           they have made their brand (startBrand)
+ *  - "link_closed"        → a newcomer on no list, whose link isn't open
+ *  - "link_unreadable"    → whether it is open couldn't be read: try again
+ *
+ * Four questions, in this order (Work task 81):
+ *  1. On the admin list? In, as before: a sign-up link plays no part.
+ *  2. Made a brand with a sign-up link? Into that brand and no other (offTheList), whatever the
+ *     switch says now.
+ *  3. New here, with a link that is open? They name their brand.
+ *  4. None of these? Not let in. That includes someone taken off the admin list who has a link.
  *
  * The account's own brand is read only when it isn't the main one, which can't be stopped or
  * deleted: one read, and only when someone signs in. A deleted brand's account is "forbidden".
@@ -119,7 +135,33 @@ export interface StoppedBrand {
  * The local emulator runs the same checks: the seeded demo admin is verified, has its claims,
  * and has password and Google sign-in linked for its own address (src/lib/dev/seedAdmin.ts).
  */
-export async function ensureAdminAccess(idToken: string, now: number = Date.now()): Promise<AdminAccess> {
+export async function ensureAdminAccess(idToken: string, now: number = Date.now(), signupLink?: unknown): Promise<AdminAccess> {
+  try {
+    return await askDoor(idToken, now, signupLink);
+  } catch (err) {
+    if (err instanceof CouldNotCheck) return err.answer;
+    throw err;
+  }
+}
+
+/** One of the door's questions couldn't be answered, so nobody gets in and nothing is made. */
+class CouldNotCheck extends Error {
+  constructor(readonly answer: "brand_unreadable" | "link_unreadable") {
+    super(answer);
+  }
+}
+
+/** Ask the registry, or say it couldn't be asked: logged once, with a code and the address's domain only. */
+async function check<T>(answer: CouldNotCheck["answer"], who: { provider: string; email?: string }, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    logAuthEvent(`auth_${answer}`, "registry_read_failed", who.provider, who.email, { errorCode: String((err as { code?: unknown } | null)?.code ?? "unknown") });
+    throw new CouldNotCheck(answer);
+  }
+}
+
+async function askDoor(idToken: string, now: number, signupLink: unknown): Promise<AdminAccess> {
   const auth = adminAuth();
   let decoded: DecodedIdToken;
   try {
@@ -131,14 +173,23 @@ export async function ensureAdminAccess(idToken: string, now: number = Date.now(
   }
   const account = await auth.getUser(decoded.uid);
   // AUTHENTICATION: which sign-ins the door trusts at all (rules 2 and 4).
-  const verdict = judgeSignIn({ token: decoded, account, now });
+  let verdict = judgeSignIn({ token: decoded, account, now });
+  // An account that made a brand passed here then, though its claims may not say so yet. Never remove
+  // it: the brand would have nobody.
+  if (verdict.kind === "remove") {
+    const who = { provider: verdict.provider, email: account.email };
+    if (await check("brand_unreadable", who, () => signupBrandIdOf(decoded.uid))) verdict = judgeSignIn({ token: decoded, account, madeBrand: true, now });
+  }
   if (verdict.kind === "remove") {
     // Remove only an account whose address could get in. Someone on no list who signs in again
     // later fails rule 4 too, but their account can never hold anything of ours: refuse it as
     // before, without deleting it or counting it as a removal (the alert watches removals).
     const could = isAllowedAdmin(decoded.email, decoded.hd as string | undefined, verdict.provider);
     if (could === "google_only") return "google_only";
-    if (could !== "allowed") return "forbidden";
+    if (could !== "allowed") {
+      const start = await mayStart(decoded.uid, account, verdict.provider, signupLink);
+      if (start !== "name_your_brand") return start;
+    }
     await removeAccount(decoded.uid, account.email, verdict);
     return "sign_in_again";
   }
@@ -156,15 +207,14 @@ export async function ensureAdminAccess(idToken: string, now: number = Date.now(
   // AUTHORIZATION: which tenant/role this verified identity gets.
   const listed = isAllowedAdmin(decoded.email, decoded.hd as string | undefined, verdict.provider);
   if (listed === "google_only") return "google_only";
-  if (listed === "self_serve") {
-    // FUTURE(self-service): the self-serve seam. A verified identity on no admin list, while
-    // self-serve sign-up is open, will be routed to creating its OWN tenant here. Unreachable
-    // today (isSelfServeSignupOpen is false until self-serve brand creation ships), and it
-    // fails closed, so widening anything can never drop a stranger into the bootstrap tenant.
-    return "forbidden";
-  }
-  if (listed !== "allowed") return "forbidden";
+  // On no list, "self_serve" included: that seam is for anyone starting a brand with no link, which
+  // doesn't exist yet (isSelfServeSignupOpen is false until it ships). Nobody from here on is ever
+  // put in the main brand.
+  if (listed !== "allowed") return offTheList(decoded, account, verdict, signupLink);
   if (!decoded.tenant_id || !decoded.region) {
+    // Set since this sign-in's token was made, as a founder's are when somebody lists them later: the
+    // token only needs refreshing. Never written over.
+    if (account.customClaims?.tenant_id && account.customClaims.region) return "needs_refresh";
     // The tenant a first-time admin joins. No default: a deployment names its own.
     const tenantId = process.env.ADMIN_BOOTSTRAP_TENANT_ID?.trim();
     if (!tenantId) return "not_set_up";
@@ -177,12 +227,7 @@ export async function ensureAdminAccess(idToken: string, now: number = Date.now(
     });
     return "needs_refresh";
   }
-  const brand = await ownBrand(decoded.tenant_id as string).catch((err: unknown) => {
-    logAuthEvent("auth_brand_unreadable", "registry_read_failed", verdict.provider, account.email, {
-      errorCode: String((err as { code?: unknown } | null)?.code ?? "unknown"),
-    });
-    return "brand_unreadable" as const;
-  });
+  const brand = await check("brand_unreadable", { provider: verdict.provider, email: account.email }, () => ownBrand(decoded.tenant_id as string));
   if (brand === "gone") return "forbidden";
   if (brand !== "open") return brand;
   await backfillGoogleId(decoded.uid, account, googleIdToBackfill(decoded, account, verdict));
@@ -195,6 +240,47 @@ async function ownBrand(tenantId: string): Promise<"open" | "gone" | StoppedBran
   const brand = await getTenantById(tenantId);
   if (!brand) return "gone";
   return isStoppedBrand(brand) ? { stoppedBrand: brand.tenantName } : "open";
+}
+
+/**
+ * Someone on no admin list (Work task 81). The brand they made with a sign-up link and no other,
+ * whatever their claims name; or, for a newcomer with a link that is open, Name your brand.
+ */
+async function offTheList(decoded: DecodedIdToken, account: UserRecord, verdict: Extract<TrustVerdict, { kind: "pass" }>, signupLink: unknown): Promise<AdminAccess> {
+  const brand = await check("brand_unreadable", { provider: verdict.provider, email: account.email }, async () => {
+    const id = await signupBrandIdOf(decoded.uid);
+    return id ? getTenantById(id) : null;
+  });
+  if (!brand) {
+    const start = await mayStart(decoded.uid, account, verdict.provider, signupLink);
+    // They may stop here and come back tomorrow, when Google's having made the account just now no
+    // longer explains it. The Google account that did is what will.
+    if (start === "name_your_brand") await backfillGoogleId(decoded.uid, account, googleIdToBackfill(decoded, account, verdict));
+    return start;
+  }
+  if (isStoppedBrand(brand)) return { stoppedBrand: brand.tenantName };
+  if (decoded.tenant_id === brand.id && decoded.region) {
+    await backfillGoogleId(decoded.uid, account, googleIdToBackfill(decoded, account, verdict));
+    return "ready";
+  }
+  const claims = account.customClaims ?? {};
+  if (claims.tenant_id !== brand.id || !claims.region) {
+    const googleId = googleIdAtBootstrap(account);
+    await adminAuth().setCustomUserClaims(decoded.uid, {
+      ...claims,
+      tenant_id: brand.id,
+      region: brand.region,
+      role: "admin",
+      ...(googleId === null ? {} : { [GOOGLE_ID_CLAIM]: googleId }),
+    });
+  }
+  return "needs_refresh";
+}
+
+/** What a sign-up link does for an account on no list and with no brand: askSignupLink, in the door's own answers. */
+async function mayStart(uid: string, account: UserRecord, provider: string, signupLink: unknown): Promise<"name_your_brand" | "link_closed" | "forbidden"> {
+  const asked = await check("link_unreadable", { provider, email: account.email }, () => askSignupLink(signupLink, { uid, customClaims: account.customClaims }));
+  return ({ start: "name_your_brand", closed: "link_closed", no: "forbidden" } as const)[asked];
 }
 
 /** Firebase's answer for a sign-in, or a session cookie, that was revoked. */
@@ -220,7 +306,8 @@ async function stoppedSinceSignIn(token: string, err: unknown): Promise<StoppedB
 
 /**
  * An established admin whose Google address was renamed (same Google account id, judged in
- * ./trust.ts): check the NEW address against the admin lists, then move the account to it. Moving
+ * ./trust.ts): check the NEW address against the admin lists, then move the account to it. A founder
+ * is on none before or after: the brand they made is what lets them keep their account. Moving
  * the email revokes the account's tokens (Firebase moves tokensValidAfterTime), so this sign-in
  * can't be refreshed into a session: the answer is "address_updated", and the admin's next Google
  * sign-in carries the new address and gets in. Not allowed, or another account already has the
@@ -232,7 +319,9 @@ async function moveToRenamedAddress(
   newEmail: string,
   hostedDomain: string | undefined,
 ): Promise<AdminAccess> {
-  if (isAllowedAdmin(newEmail, hostedDomain, "google.com") !== "allowed") return "forbidden";
+  if (isAllowedAdmin(newEmail, hostedDomain, "google.com") !== "allowed") {
+    if (!(await check("brand_unreadable", { provider: "google.com", email: oldEmail }, () => signupBrandIdOf(uid)))) return "forbidden";
+  }
   const domains = { newEmailDomain: emailDomain(newEmail) };
   try {
     await adminAuth().updateUser(uid, { email: newEmail, emailVerified: true });

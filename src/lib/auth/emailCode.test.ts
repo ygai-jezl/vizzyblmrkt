@@ -330,6 +330,60 @@ describe("requestEmailCode", () => {
   });
 });
 
+describe("a newcomer with a sign-up link", () => {
+  const LINK = "k".repeat(40);
+  const says = (answer: "start" | "closed" | "no") => vi.fn(async (link: unknown) => (link === LINK ? answer : "no"));
+  const ask = (over: Partial<EmailCodeDeps>, signupLink: string | undefined = LINK) =>
+    requestEmailCode({ idToken: "tok-alex", ip: "203.0.113.7", ...(signupLink ? { signupLink } : {}) }, { ...deps, ...over });
+
+  it("is emailed their code, and a link in its place, when the sign-up link lets them start", async () => {
+    fa.addPasswordUser({ email: "sam@example.org" });
+    const askSignupLink = says("start");
+    expect(await ask({ askSignupLink })).toEqual({ status: 200, body: { ok: true, resendAfter: 30 } });
+    expect(sent.map((m) => m.to)).toEqual(["sam@example.org"]);
+    expect(askSignupLink).toHaveBeenCalledWith(LINK, expect.objectContaining({ uid: UID }));
+    expect(await requestEmailLink({ idToken: "tok-alex", ip: "203.0.113.7", signupLink: LINK }, { ...deps, askSignupLink })).toEqual({ status: 200, body: { ok: true, via: "link" } });
+    expect(sent).toHaveLength(2);
+  });
+
+  it.each(["closed", "no"] as const)("isn't emailed when it doesn't (%s), and the answer and the wait are the same", async (answer) => {
+    fa.addPasswordUser({ email: "sam@example.org" });
+    expect(await ask({ askSignupLink: says(answer) })).toEqual({ status: 200, body: { ok: true, resendAfter: 30 } });
+    expect([sent, sleeps]).toEqual([[], [SEND_FLOOR_MS]]);
+    expect(db.raw(EMAIL_CODES, UID)).toBeDefined();
+  });
+
+  it("someone on the list who opened a link gets theirs, whatever the link says", async () => {
+    fa.addPasswordUser();
+    await ask({ askSignupLink: says("no") });
+    expect(sent.map((m) => m.to)).toEqual([ADDRESS]);
+  });
+
+  it("with nobody's list or link, the link is never looked up", async () => {
+    fa.addPasswordUser({ email: "sam@example.org" });
+    db.collection = new Proxy(db.collection, {
+      apply: (target, _this, args: [string]) => {
+        if (["signup_links", "signup_places", "tenant_users"].includes(args[0])) throw new Error(`read ${args[0]}`);
+        return target.apply(db, args);
+      },
+    });
+    expect(await ask({}, "")).toMatchObject({ status: 200 });
+    expect(sent).toEqual([]);
+  });
+
+  it("is told to try again when the link can't be checked, on the list or not, and nothing is sent or kept", async () => {
+    const askSignupLink = vi.fn(async () => Promise.reject(new Error("registry down")));
+    for (const email of ["sam@example.org", ADDRESS]) {
+      __resetRateLimitState();
+      fa.addPasswordUser({ email });
+      expect(await ask({ askSignupLink })).toEqual({ status: 503, body: { error: "signup_link_unreadable" } });
+    }
+    expect(sent).toEqual([]);
+    expect(db.raw(EMAIL_CODES, UID)).toBeUndefined();
+    expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain(LINK);
+  });
+});
+
 describe("confirmEmailCode", () => {
   async function sendOne(): Promise<string> {
     await requestEmailCode({ idToken: "tok-alex", ip: "203.0.113.7" }, deps);

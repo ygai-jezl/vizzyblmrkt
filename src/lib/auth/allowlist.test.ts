@@ -120,3 +120,11 @@ describe("isListedAdminEmail", () => {
     expect(isListedAdminEmail(null)).toBe(false);
   });
 });
+
+describe("an address with two @s", () => {
+  it("is in the domain after the last one, so a listed domain in its first half lets nobody in", () => {
+    vi.stubEnv("ADMIN_ALLOWED_DOMAINS", "team.example");
+    expect(isAllowedAdmin('"ada@team.example"@elsewhere.example', undefined, "google.com")).toBe("forbidden");
+    expect(isAllowedAdmin('"ada@elsewhere.example"@team.example', undefined, "google.com")).toBe("allowed");
+  });
+});

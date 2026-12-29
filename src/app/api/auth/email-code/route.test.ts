@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signupLinkToken } from "@/lib/signupLinks/types";
+import { makeSignupLink } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 
@@ -236,6 +238,27 @@ describe("POST: send a code", () => {
     for (let i = 0; i < 5; i += 1) addPasswordUser({ uid: `uidVisitor${i}`, email: `person${i}@example.com` }, `tok-${i}`);
     for (let i = 0; i < 5; i += 1) expect((await send(`tok-${i}`, "198.51.100.4")).status).toBe(200);
     expect((await send("tok-0", "198.51.100.4")).status).toBe(429);
+  });
+});
+
+describe("POST: with the sign-up link they came with", () => {
+  const send = (body: Record<string, unknown>) => POST(req("POST", body));
+
+  it("emails a newcomer whose link is open, and nobody whose link isn't", async () => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "true");
+    const link = await makeSignupLink({ name: "First five", places: 5, days: 30 }, "uid_operator", db);
+    addPasswordUser({ email: "ada@example.net" });
+    const wrong = await send({ idToken: "tok-alex", signupLink: "x".repeat(40) });
+    expect([wrong.status, email.sendEmail.mock.calls.length]).toEqual([200, 0]);
+    const right = await send({ idToken: "tok-alex", signupLink: signupLinkToken(link) });
+    expect(await right.json()).toEqual(await wrong.json());
+    expect(email.sendEmail).toHaveBeenCalledTimes(1);
+    expect(email.sendEmail.mock.calls[0]![0].to).toBe("ada@example.net");
+  });
+
+  it("400s one that is no such thing", async () => {
+    addPasswordUser();
+    for (const signupLink of [7, { a: 1 }, "x".repeat(201)]) expect((await send({ idToken: "tok-alex", signupLink })).status).toBe(400);
   });
 });
 

@@ -20,6 +20,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { adminAuth } from "./adminAuth";
 import { isListedAdminEmail } from "./allowlist";
 import { isSelfServeSignupOpen } from "./flags";
+import { askSignupLink } from "./signupDoor";
 import { EMAIL_CODE_EMAIL, EMAIL_LINK_EMAIL } from "./messages";
 
 /**
@@ -32,7 +33,8 @@ import { EMAIL_CODE_EMAIL, EMAIL_LINK_EMAIL } from "./messages";
  *   the database (6 an hour, none after 15 wrong tries in a day: src/lib/tenant/emailCodes.ts).
  *   That cap fails closed, unlike the shared rate limiter. A code is made and stored (hashed)
  *   for every caller, but emailed only when the address may get in: exactly on
- *   ADMIN_ALLOWED_EMAILS, or anyone once self-serve sign-up is open. The answer is the same
+ *   ADMIN_ALLOWED_EMAILS, a newcomer with a sign-up link that is open (./signupDoor.ts), or anyone
+ *   once self-serve sign-up is open. The answer is the same
  *   either way, and every answer waits for the same SEND_FLOOR_MS while the email goes out
  *   inside the request (Cloud Run can pause work left running after a response), so neither
  *   the answer, a later check nor the time taken says whether an address is on the list.
@@ -99,6 +101,8 @@ export interface EmailCodeDeps {
   /** Waits this many milliseconds (a test's fake, or a real timer). */
   sleep?: (ms: number) => Promise<unknown>;
   now?: Date;
+  /** Whether a sign-up link lets the caller start a brand (a test's own answer, or ./signupDoor.ts). */
+  askSignupLink?: typeof askSignupLink;
 }
 
 /** What the route answers: an HTTP status and a JSON body. */
@@ -115,6 +119,7 @@ const RATE_LIMITED: EmailCodeAnswer = { status: 429, body: { error: "rate_limite
 const CODE_LOCKED_SEND: EmailCodeAnswer = { status: 429, body: { error: "code_locked" } };
 const LINK_UNAVAILABLE: EmailCodeAnswer = { status: 503, body: { error: "link_unavailable" } };
 const LINK_INVALID: EmailCodeAnswer = { status: 400, body: { error: "link_invalid" } };
+const SIGNUP_LINK_UNREADABLE: EmailCodeAnswer = { status: 503, body: { error: "signup_link_unreadable" } };
 
 // --- Who is asking ----------------------------------------------------------------------------
 
@@ -152,7 +157,8 @@ export function isEmailConfirmed(user: Pick<UserRecord, "emailVerified" | "custo
 /**
  * Whether an account with this address could get in once confirmed, so a code is worth sending:
  * its exact address is on ADMIN_ALLOWED_EMAILS (any case), or self-serve sign-up is open. The
- * domain list doesn't count: it is for Google sign-in only.
+ * domain list doesn't count: it is for Google sign-in only. A newcomer with a sign-up link could too,
+ * whatever their address (startSend asks).
  */
 export function mayGetIn(email: string): boolean {
   return isSelfServeSignupOpen() || isListedAdminEmail(email);
@@ -306,6 +312,8 @@ function refused(error: "invalid_id_token" | "not_a_password_account"): EmailCod
 // --- POST: send a code or a link -------------------------------------------------------------
 
 type VerifiedCaller = Extract<PasswordCaller, { ok: true }>;
+/** `signupLink` is what the address of the sign-up link they came with ends with, when they came with one. */
+type SendInput = { idToken: string; ip: string; signupLink?: string };
 
 /**
  * Everything a send goes through before anything is stored, codes and links alike: the per
@@ -315,11 +323,11 @@ type VerifiedCaller = Extract<PasswordCaller, { ok: true }>;
  * anything is counted.
  */
 async function startSend(
-  input: { idToken: string; ip: string },
+  input: SendInput,
   deps: EmailCodeDeps,
   via: "code" | "link",
   now: Date,
-): Promise<{ answer: EmailCodeAnswer } | { caller: VerifiedCaller }> {
+): Promise<{ answer: EmailCodeAnswer } | { caller: VerifiedCaller; mayGetIn: boolean }> {
   const limitOpts = { db: deps.db, now: now.getTime() };
   if (await isRateLimited(input.ip, EMAIL_CODE_LIMITS.ip, limitOpts)) return { answer: RATE_LIMITED };
   const caller = await verifyPasswordCaller(input.idToken, deps.auth ?? adminAuth());
@@ -331,6 +339,14 @@ async function startSend(
   }
   if (await isRateLimited(caller.uid, EMAIL_CODE_LIMITS.uid, limitOpts)) return { answer: RATE_LIMITED };
   if (await isRateLimited(addressKey(caller.email), EMAIL_CODE_LIMITS.to, limitOpts)) return { answer: RATE_LIMITED };
+  // Asked for everyone who came with one, whoever they are, so this answer says nothing of the list either.
+  let starts: boolean;
+  try {
+    starts = (await (deps.askSignupLink ?? askSignupLink)(input.signupLink, caller.user)) === "start";
+  } catch (err) {
+    console.warn(`[auth-code] a sign-up link couldn't be checked, so no ${via} was sent:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    return { answer: SIGNUP_LINK_UNREADABLE };
+  }
 
   // The hard cap per address, kept in the database. A database error refuses the send.
   let claim: Awaited<ReturnType<typeof claimEmailCodeSend>>;
@@ -344,11 +360,11 @@ async function startSend(
     console.info(`[auth-code] an address at ${domainOf(caller.email)} got no ${via} (${claim})`);
     return { answer: claim === "shut_out" ? CODE_LOCKED_SEND : RATE_LIMITED };
   }
-  return { caller };
+  return { caller, mayGetIn: mayGetIn(caller.email) || starts };
 }
 
 /** Send a code to the caller's address. See the file comment for who gets one. */
-export async function requestEmailCode(input: { idToken: string; ip: string }, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
+export async function requestEmailCode(input: SendInput, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
   const now = deps.now ?? new Date();
   const start = await startSend(input, deps, "code", now);
   if ("answer" in start) return start.answer;
@@ -359,7 +375,7 @@ export async function requestEmailCode(input: { idToken: string; ip: string }, d
   await putEmailCode(caller.uid, hashEmailCode(caller.uid, caller.email, code), { now, db: deps.db });
   // The floor starts now, and the email goes out while it runs, still inside the request.
   const floor = (deps.sleep ?? wait)(SEND_FLOOR_MS);
-  if (mayGetIn(caller.email)) {
+  if (start.mayGetIn) {
     void deliver(emailCodeMessage(caller.email, code), deps.send ?? sendEmail);
   } else {
     console.info(`[auth-code] an address at ${domainOf(caller.email)} can't get in, so its code was not emailed`);
@@ -374,7 +390,7 @@ export async function requestEmailCode(input: { idToken: string; ip: string }, d
  * stored for every caller, emailed only when the address may get in, and every answer waits for
  * SEND_FLOOR_MS. 200 { ok: true, via: "link" }, or 503 link_unavailable with no platform origin.
  */
-export async function requestEmailLink(input: { idToken: string; ip: string }, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
+export async function requestEmailLink(input: SendInput, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
   const now = deps.now ?? new Date();
   const start = await startSend(input, deps, "link", now);
   if ("answer" in start) return start.answer;
@@ -385,7 +401,7 @@ export async function requestEmailLink(input: { idToken: string; ip: string }, d
   if (!url) return LINK_UNAVAILABLE;
   await putEmailLink(caller.uid, hashEmailLink(caller.uid, caller.email, token), { now, db: deps.db });
   const floor = (deps.sleep ?? wait)(SEND_FLOOR_MS);
-  if (mayGetIn(caller.email)) {
+  if (start.mayGetIn) {
     void deliver(emailLinkMessage(caller.email, url), deps.send ?? sendEmail, "link");
   } else {
     console.info(`[auth-code] an address at ${domainOf(caller.email)} can't get in, so its link was not emailed`);

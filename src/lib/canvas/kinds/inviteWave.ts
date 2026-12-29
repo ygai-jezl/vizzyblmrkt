@@ -15,6 +15,9 @@ import { INVITE_LOCK_TEXT_FOR_VIZZY } from "@/lib/invites/lockText";
 import { inviteProductName } from "@/lib/invites/eligibility";
 import { defaultInviteCopy, ensureInviteLink } from "@/lib/invites/render";
 import { createWaveDraft, loadInviteSetup, updateWaveDraft } from "@/lib/invites/waves";
+import { countingTokens, keptForDraft, skillsForPiece } from "@/lib/brandSkills/writers/forPieces";
+import { aboutEmail } from "@/lib/brandSkills/writers/piece";
+import { skillsSaid } from "@/lib/brandSkills/writers/said";
 import { recordDraft } from "@/lib/agentRecord/record";
 import { wavePrint } from "@/lib/agentRecord/fingerprints";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
@@ -44,13 +47,13 @@ const InviteWaveInput = z.object({
 const AUTHOR_LIMIT = { prefix: "invite_author", burstLimit: 5, hourlyLimit: 20 };
 
 export interface InviteCopyWriter {
-  (args: { campaign: Campaign; brief: string; productName: string; audience: IdeaAudience | null; brandVoice: string | null; locale: string; usage: AiUsage }): Promise<
+  (args: { campaign: Campaign; brief: string; productName: string; audience: IdeaAudience | null; brandVoice: string | null; locale: string; brandSkills?: string; usage: AiUsage }): Promise<
     { subject: string; body: string } | null
   >;
 }
 
 /** On-brand invite copy from the copywriter; null when it falls back (the default invite copy is used then). */
-const writeWithAgent: InviteCopyWriter = async ({ campaign, brief, productName, audience, brandVoice, locale, usage }) => {
+const writeWithAgent: InviteCopyWriter = async ({ campaign, brief, productName, audience, brandVoice, locale, brandSkills, usage }) => {
   const r = await draftCopy({
     campaign,
     brief:
@@ -61,6 +64,7 @@ const writeWithAgent: InviteCopyWriter = async ({ campaign, brief, productName, 
     audience,
     brandVoice,
     locale,
+    brandSkills,
     usage,
   });
   const v = r.source === "agent3" ? r.variants[0] : null;
@@ -89,9 +93,10 @@ async function recorded(ctx: CanvasAuthorArgs["ctx"], wave: InviteWave, db?: Fir
 /**
  * `edited`: Vizzy's new words on a wave already there. `counted`: that wave already kept Vizzy's
  * stamp, so it was counted made when it was drafted; a person's own wave Vizzy rewrites is counted
- * made now, once, as its send counts kept or edited against Vizzy's stamp from then on.
+ * made now, once, as its send counts kept or edited against Vizzy's stamp from then on. `said`: the
+ * brand's skills its email followed, for Vizzy to pass on ("" for none).
  */
-function outcome(wave: InviteWave, campaign: Campaign, edited: boolean, counted = edited): CanvasAuthorOutcome {
+function outcome(wave: InviteWave, campaign: Campaign, said: string, edited: boolean, counted = edited): CanvasAuthorOutcome {
   const url = `/admin/launches/${campaign.id}/invites?wave=${wave.id}`;
   return {
     ok: true,
@@ -102,7 +107,7 @@ function outcome(wave: InviteWave, campaign: Campaign, edited: boolean, counted 
       `${edited ? "Updated the" : "Drafted an"} invite wave for up to ${wave.size.toLocaleString("en-GB")} ` +
       `${wave.size === 1 ? "person" : "people"} from the top of the ${campaign.waitlistName} waitlist. ` +
       // Vizzy relays this whatever the app calls a launch: the page is named, not the launch.
-      `Nothing is sent until you press Send invites on its Invites page.`,
+      `Nothing is sent until you press Send invites on its Invites page.${said}`,
     warnings: [],
     card: {
       kind: "invite_wave",
@@ -145,16 +150,27 @@ export async function authorInviteWaveDraft(
   let copy = req.data.subject && req.data.body ? { subject: req.data.subject, body: req.data.body } : null;
   const tenant = await getTenantById(ctx.tenantId, deps.db).catch(() => null);
   const locale = resolveCampaignLocale(setup.campaign, tenant);
+  let said = "";
   if (!copy) {
+    const started = Date.now();
+    const productName = inviteProductName(connection);
+    const [audience, skills] = await Promise.all([
+      ideaAudience(ctx, setup.campaign, deps.db),
+      // How the brand writes its emails, in its own words (BRAND_SKILLS_WRITERS_ENABLED).
+      skillsForPiece(ctx, { job: "emails", about: aboutEmail({ what: `An email inviting people on a waitlist into ${productName}, which is ready.`, launch: setup.campaign.waitlistName, brief }) }, { db: deps.db }),
+    ]);
+    const { usage, tokens } = countingTokens(aiUsage(ctx, "email_copy", { db: deps.db, tenant }));
     copy = await (deps.write ?? writeWithAgent)({
       campaign: setup.campaign,
       brief,
-      productName: inviteProductName(connection),
-      audience: await ideaAudience(ctx, setup.campaign, deps.db),
+      productName,
+      audience,
       brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }) || null,
       locale,
-      usage: aiUsage(ctx, "email_copy", { db: deps.db, tenant }),
+      ...(skills?.block ? { brandSkills: skills.block } : {}),
+      usage,
     }).catch(() => null);
+    if (copy) said = skillsSaid(await keptForDraft(ctx, skills, { job: "emails", ms: Date.now() - started, tokens: tokens() }, { db: deps.db }));
   }
   copy ??= defaultInviteCopy(locale);
   const body = ensureInviteLink(copy.body);
@@ -176,7 +192,7 @@ export async function authorInviteWaveDraft(
     );
     if (!r.ok) return { ok: false, status: r.status, error: r.error };
     await recorded(ctx, r.value, deps.db);
-    return outcome(r.value, setup.campaign, true, vizzyStamped(current.made));
+    return outcome(r.value, setup.campaign, said, true, vizzyStamped(current.made));
   }
 
   const waiting = await forTenant(ctx, deps.db)
@@ -200,7 +216,7 @@ export async function authorInviteWaveDraft(
   );
   if (!r.ok) return { ok: false, status: r.status, error: r.error, issues: r.detail ? [r.detail] : undefined };
   await recorded(ctx, r.value, deps.db);
-  return outcome(r.value, setup.campaign, false);
+  return outcome(r.value, setup.campaign, said, false);
 }
 
 export const inviteWaveCanvasKind: CanvasKind<"invite_wave"> = {

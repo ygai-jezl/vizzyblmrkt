@@ -473,3 +473,27 @@ describe("a follow-up", () => {
     expect(await ticked({ followUps: false, sent: [went("email", "I found your details in a list of investors.")] })).toBe(true);
   });
 });
+
+describe("the skills an intro followed (BRAND_SKILLS_WRITERS_ENABLED)", () => {
+  const skills = { used: [{ skillId: "bs_1", version: 1, name: "Investor intro", useId: null }], leftOut: null, files: [], unread: false, from: "", not: [] };
+  const withDraft: IntroContext = { ...JO, keep: true, draft: { ...kept("Hi Jo, could I send you 6 weeks of updates?"), skills } };
+
+  it("are named under it after a reload, and one that isn't for them is left out of the next draft", async () => {
+    await show(withDraft);
+    expect(host.textContent).toContain("Used:Investor intro");
+    await press("Not for this");
+    expect(host.textContent).toContain(`Noted. Press ${INTRO_WORDS.redraft} to write it without this skill.`);
+    // Its use wasn't kept, so nothing is sent until the next draft is asked for.
+    expect(sent).toEqual([]);
+    await press(INTRO_WORDS.redraft);
+    expect(sent.at(-1)).toMatchObject({ to: "intro", body: { notSkills: ["bs_1"] } });
+    // The new draft followed none, so there is no line.
+    expect(host.textContent).not.toContain("Used:");
+  });
+
+  it("send no list when nobody said so", async () => {
+    await show(JO);
+    await press(INTRO_WORDS.draft);
+    expect(sent.at(-1)!.body).not.toHaveProperty("notSkills");
+  });
+});

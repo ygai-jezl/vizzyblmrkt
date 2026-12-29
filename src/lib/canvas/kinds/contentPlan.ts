@@ -21,6 +21,8 @@ import { IntakeSchema, planFromIntake } from "@/lib/content/create/intake";
 import { runArchitect } from "@/lib/content/create/architectRun";
 import { keepWorkflow } from "@/lib/aiDrafts/places/workflow";
 import { fillPlanNodes } from "@/lib/content/create/fillPlan";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
+import { pieceSkillsSaid } from "@/lib/brandSkills/writers/said";
 import type { generateNode } from "@/lib/content/create/generateNode";
 import { checkPlanBlogFacts, isCitableBlogPlan, researchPlanBlog } from "@/lib/content/blog/hubActions";
 import { removePlanPageSoftly } from "@/lib/content/blog/pageActions";
@@ -111,6 +113,10 @@ function card(plan: ContentPlan, ws: Pick<Workspace, "id" | "name">, failed: num
   };
 }
 
+/** The brand's skills the pieces just written followed, for Vizzy to pass on (BRAND_SKILLS_WRITERS_ENABLED). "" with the switch off. */
+const writtenWith = (plan: ContentPlan, filled: string[]): string =>
+  isBrandSkillsWritersEnabled() ? pieceSkillsSaid(plan.graph.nodes.filter((n) => filled.includes(n.id)).map((n) => n.skills)) : "";
+
 export async function authorContentPlanDraft(
   { ctx, input, brief, made }: CanvasAuthorArgs,
   deps: ContentPlanDeps = {},
@@ -172,7 +178,8 @@ export async function authorContentPlanDraft(
       summary:
         `Rewrote ${result.filled.length} of ${req.data.nodeIds.length} piece${req.data.nodeIds.length === 1 ? "" : "s"} in “${plan.name}”.` +
         (result.notReached.length ? ` ${result.notReached.length} didn't fit in time — generate them on the canvas.` : "") +
-        " Review them on the canvas; nothing is scheduled.",
+        " Review them on the canvas; nothing is scheduled." +
+        writtenWith(fresh, result.filled),
       warnings: result.failed.map((id) => `${id}: couldn't be written`),
       card: c,
       // The plan counts no made of its own; each piece counts under its own writer's kind.
@@ -343,7 +350,8 @@ export async function authorContentPlanDraft(
       (sequence
         ? "Review the emails on the canvas."
         : "Approve the hub on the canvas, then press Generate for the promos and spokes.") +
-      " Nothing is scheduled.",
+      " Nothing is scheduled." +
+      writtenWith(plan, result.filled),
     warnings: result.failed.map((id) => `${id}: couldn't be written`),
     card: c,
     // Its pieces count made under their writers' kinds as they are written (fillPlanNodes).

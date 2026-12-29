@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
 import { useStylePick } from "@/components/admin/imageStyle/useStylePick";
+import { ScreenDraftSkills } from "@/components/admin/workspace/create/DraftSkills";
 import { IMAGE_LIMIT_MESSAGE } from "@/lib/plans/resources";
+import type { PieceSkills } from "@/lib/types/brandSkill";
 
 /**
  * Agent 3 — Creative Director side-panel docked beside the email preview. Lets
@@ -46,6 +48,9 @@ export function CreativeDirectorPanel({
   const [brief, setBrief] = useState("");
   const [variants, setVariants] = useState<CopyVariant[]>([]);
   const [source, setSource] = useState<"agent3" | "fallback" | null>(null);
+  // The brand's skills these options follow, and the ones someone said aren't for this email.
+  const [skills, setSkills] = useState<PieceSkills | null>(null);
+  const [notSkills, setNotSkills] = useState<string[]>([]);
   const [loadingCopy, setLoadingCopy] = useState(false);
   const [loadingImage, setLoadingImage] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -61,7 +66,7 @@ export function CreativeDirectorPanel({
       const res = await fetch("/api/admin/email/assist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignId, brief }),
+        body: JSON.stringify({ campaignId, brief, ...(notSkills.length ? { notSkills } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -70,6 +75,7 @@ export function CreativeDirectorPanel({
       }
       setVariants(Array.isArray(data.variants) ? data.variants : []);
       setSource(data.source ?? null);
+      setSkills(data.skills ?? null);
       if (data.source === "fallback") {
         setNote("Model unavailable — showing a templated draft you can edit.");
       }
@@ -178,6 +184,7 @@ export function CreativeDirectorPanel({
               </span>
             </button>
           ))}
+          <ScreenDraftSkills skills={skills} not={notSkills} press="Draft copy options" onNot={(id) => setNotSkills((now) => [...now, id])} />
         </div>
       ) : null}
 

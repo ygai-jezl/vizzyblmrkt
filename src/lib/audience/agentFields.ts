@@ -8,6 +8,7 @@ import { valueText } from "./fields";
 import { openFieldSuggestions, vizzyTextView } from "./fieldSuggestions";
 import { identityScrubber, type IdentityScrubber } from "./identityScrubber";
 import { isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "./peopleFlags";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { isFollowUpDraftsEnabled, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { keptOf } from "@/lib/raise/said/kept";
 import { readMessages, type MessageHistory } from "@/lib/raise/said/messages";
@@ -124,6 +125,8 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro" | "firstName">, 
         ...view(draft),
         savedAt: draft.at,
         ...(draft.followUp ? { followUp: true } : {}),
+        // The brand's skills it was written with, by name, as a content piece says it.
+        ...(isBrandSkillsWritersEnabled() && draft.skills?.used.length ? { followedSkills: draft.skills.used.map((s) => s.name) } : {}),
         ...(numbers?.old.length ? { oldNumbers: numbers.old.map((o) => ({ number: scrub(o.name), draftSays: o.was, deckSays: o.now })) } : {}),
         ...(numbers?.unchecked ? { numbersUnchecked: true } : {}),
       }

@@ -73,6 +73,8 @@ export interface DraftCopyInput {
    * absent ⇒ copy grounds on the tone a person picked for the launch, if they did.
    */
   brandVoice?: string | null;
+  /** The brand's own skills this email follows, ready for the prompt (BRAND_SKILLS_WRITERS_ENABLED). None: the prompt as it was. */
+  brandSkills?: string;
   /** The brand's usage: the call's tokens are counted. */
   usage: AiUsage;
 }
@@ -96,6 +98,7 @@ export async function draftCopy(input: DraftCopyInput): Promise<DraftCopyResult>
       : "None available. Write from the brief and what you are told above only.",
     merge_vars: MERGE_VARS.map((v) => `{{${v}}}`).join(", "),
     brief: input.brief,
+    brand_skills: input.brandSkills ? `\n\n${input.brandSkills}` : "",
     variant_count: count,
   });
 

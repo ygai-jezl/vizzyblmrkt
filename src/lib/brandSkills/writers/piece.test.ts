@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ContentPlanSchema, type ContentNode } from "@/lib/types/contentPlan";
-import { aboutNode, jobOfNode } from "./piece";
+import { aboutEmail, aboutIntro, aboutJourneyEmail, aboutNode, jobOfNode } from "./piece";
 
 const T = "2020-01-01T00:00:00.000Z";
 const plan = (nodes: Record<string, unknown>[] = [], over: Record<string, unknown> = {}) =>
@@ -36,5 +36,25 @@ describe("what the pick reads about a piece", () => {
   it("doesn't change when the piece is written, so the same brief finds the same pick", () => {
     const written = node({ body: "A fresh draft.", subject: "Back in stock", status: "generated" });
     expect(aboutNode(plan(), written)).toBe(aboutNode(plan(), node({})));
+  });
+});
+
+describe("what the pick reads about an email or an intro no workflow holds", () => {
+  it("is what was asked for, each part to its own limit, with nothing said of a part left empty", () => {
+    expect(aboutEmail({ what: "A one-off email to a waitlist.", launch: "Meadow Clinic", brief: "Flu clinic opens" })).toBe("A one-off email to a waitlist.\nFor: Meadow Clinic\nBrief: Flu clinic opens");
+    expect(aboutEmail({ what: "Email 1 of 3.", launch: "x".repeat(900), step: "Reminder to book", brief: "The end" })).toMatch(/\nFor: x{300}\nThis email: Reminder to book\nBrief: The end$/);
+    expect(aboutEmail({ what: "An email.", launch: "", brief: " " })).toBe("An email.");
+  });
+
+  it("says what each of a journey's emails is for, which the one brief can't", () => {
+    const of = (n: number, purpose: string) => aboutJourneyEmail({ product: "Sandbox", label: `Email ${n}`, purpose, n, of: 2, brief: "Warm" });
+    expect(of(1, "Welcome them")).toContain("Email 1 of 2 in a journey for people who use a product.\nProduct: Sandbox\nThis email: Email 1\nIts job: Welcome them\nBrief for the whole journey: Warm");
+    expect(of(2, "Nudge them")).toContain("Its job: Nudge them");
+  });
+
+  it("says how an intro goes and who reads it, by their firm", () => {
+    const intro = { channel: "email" as const, viaSomeone: false, firm: "Meadow Seed Fund", fund: ["Invests at: Seed", "Sectors: Health"], deck: "Seed deck" };
+    expect(aboutIntro(intro)).toBe("A first intro to an investor, by email.\nTheir firm: Meadow Seed Fund\nAbout the fund: Invests at: Seed; Sectors: Health\nDeck: Seed deck");
+    expect(aboutIntro({ ...intro, channel: "linkedin", viaSomeone: true, firm: "", fund: [], deck: "" })).toBe("A first intro to an investor, as a LinkedIn connection note, sent to someone who can introduce the founder.");
   });
 });

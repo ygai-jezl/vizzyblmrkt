@@ -271,10 +271,10 @@ export async function exportWholePerson(
   const complete = productDocs.every((d) => d.complete === true) && full.length === 0 && unread.length === 0;
   const { searchTokens: _tokens, ...person } = plain(contact);
   // The intro draft's loop stamp is YouGrow's own working mark, as on the messages, and so are the
-  // deck's numbers it was written from: the brand's figures, nothing about this person.
+  // deck's numbers it was written from and the skills it followed: the brand's, nothing about this person.
   const intro = person.raiseIntro as { draft?: Record<string, unknown> | null } | undefined;
-  if (intro?.draft && ("made" in intro.draft || "numbersFrom" in intro.draft)) {
-    const { made: _made, numbersFrom: _numbersFrom, ...draft } = intro.draft;
+  if (intro?.draft && ("made" in intro.draft || "numbersFrom" in intro.draft || "skills" in intro.draft)) {
+    const { made: _made, numbersFrom: _numbersFrom, skills: _skills, ...draft } = intro.draft;
     person.raiseIntro = { ...intro, draft };
   }
   return {
@@ -303,7 +303,7 @@ export async function exportWholePerson(
       // Never the team's internal marks (Right or Wrong, Not now, Vizzy's draft) or who on the team answered.
       ...(roomQuestions.length ? { roomQuestions: roomQuestions.map((q) => plain(roomQuestionForExport(q))) } : {}),
       // Oldest first, without the loop stamp, which is YouGrow's own working mark.
-      ...(messages.length ? { messages: [...messages].sort((a, b) => a.at.localeCompare(b.at)).map(({ made: _made, ...m }) => plain(m)) } : {}),
+      ...(messages.length ? { messages: [...messages].sort((a, b) => a.at.localeCompare(b.at)).map(({ made: _made, skills: _skills, ...m }) => plain(m)) } : {}),
       // Each item by its name, with when they last opened its Papermark link and for how long.
       ...(roomOpened.opened.length ? { roomOpened: roomOpened.opened } : {}),
       optOuts: optOuts.map(plain),

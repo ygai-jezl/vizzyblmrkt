@@ -7,6 +7,9 @@ import { generateTextWithDeadline, type AiUsage } from "@/lib/agents/gemini";
 import { draftEmailCopy } from "@/lib/content/create/emailCopy";
 import { buildProductOnboardingDraft } from "./templates/productOnboarding";
 import { buildFollowOnDraft, startingAfter } from "./templates/followOn";
+import { countingTokens, type SkillsForPiece, type WrittenEmail } from "@/lib/brandSkills/writers/forPieces";
+import { aboutJourneyEmail } from "@/lib/brandSkills/writers/piece";
+import type { SkillAsk } from "@/lib/brandSkills/writers/pick";
 import { isWhatsNewBlockEnabled } from "./flags";
 
 /**
@@ -180,7 +183,14 @@ export function applyOptions(draft: LifecycleDraft, options: ArchitectOptions): 
   return { ...sent, settings: { ...sent.settings, sendPolicy: { ...sent.settings.sendPolicy, hardStopDays } } };
 }
 
+/** How many emails a draft holds. */
+export const emailCount = (draft: Pick<LifecycleDraft, "pools">): number => draft.pools.reduce((n, p) => n + p.items.length, 0);
+
 type Generate = (prompt: string) => Promise<string | null>;
+/** Which of the brand's skills each email follows, asked for all of them at once (BRAND_SKILLS_WRITERS_ENABLED). Null with the switch off. */
+export type AskJourneySkills = (asks: readonly SkillAsk[]) => Promise<ReadonlyMap<string, SkillsForPiece> | null>;
+
+const purposeOf = (item: Pick<PoolItem, "id" | "label">): string => PURPOSES[item.id] ?? item.label;
 
 async function writeItem(
   item: PoolItem,
@@ -193,6 +203,8 @@ async function writeItem(
     usage: AiUsage;
     /** The journey this one continues from, when it does. */
     after?: ArchitectAfter | null;
+    /** The brand's skills this email follows, ready for the prompt. */
+    brandSkills?: string;
   },
 ): Promise<{ item: PoolItem; fellBack: boolean }> {
   const required = blocksIn(item.body);
@@ -210,7 +222,7 @@ async function writeItem(
     product_name: a.connection.name,
     email_label: item.label,
     position: `email ${index.n} of ${index.of} in the journey`,
-    email_purpose: PURPOSES[item.id] ?? item.label,
+    email_purpose: purposeOf(item),
     style:
       item.format === "letter"
         ? "a short personal note from the founder — plain, human, no marketing polish"
@@ -222,6 +234,7 @@ async function writeItem(
     required_blocks: required.length
       ? `This email MUST include these blocks, each on its own line:\n${required.map((b) => `- ${BLOCK_HELP[b] ?? `{{${b}}}`}`).join("\n")}`
       : "",
+    brand_skills: a.brandSkills ? `\n\n${a.brandSkills}` : "",
   });
   const drafted = await draftEmailCopy({ task, brandVoice: a.brandVoice, generate: a.generate, usage: a.usage });
   if (!drafted || !drafted.subject) return { item, fellBack: true };
@@ -243,6 +256,9 @@ async function writeItem(
  * email — three at a time, each bounded by a deadline. An email whose copy
  * can't be written keeps the template's placeholder copy (listed in `notes`).
  *
+ * With `askSkills`, each email also follows the brand's skills that fit it, and `skills` says
+ * which did.
+ *
  * With `after`, the journey continues from that one: `follow_on` builds the
  * sequence that comes next (its timing counted from that journey's end), and
  * `product_onboarding` simply starts after it instead of at sign-up.
@@ -255,9 +271,10 @@ export async function architectLifecycleDraft(a: {
   brandVoice?: string | null;
   generate?: Generate;
   after?: ArchitectAfter | null;
+  askSkills?: AskJourneySkills;
   /** The brand's usage: every email's tokens are counted. */
   usage: AiUsage;
-}): Promise<{ draft: LifecycleDraft; notes: string[]; /** Emails whose copy the model wrote (AI credits count each). */ written: number } | { error: "invalid_options"; detail: string }> {
+}): Promise<{ draft: LifecycleDraft; notes: string[]; /** Emails whose copy the model wrote (AI credits count each). */ written: number; /** What those emails followed; empty with the switch off. */ skills: WrittenEmail[] } | { error: "invalid_options"; detail: string }> {
   const parsed = ArchitectOptionsSchema.safeParse(a.options ?? {});
   if (!parsed.success) return { error: "invalid_options", detail: parsed.error.issues[0]?.message ?? "invalid" };
   const options = parsed.data;
@@ -276,10 +293,19 @@ export async function architectLifecycleDraft(a: {
       : after
         ? startingAfter(applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options), after.journeyId, after.name)
         : applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options);
-  if (!options.writeCopy) return { draft, notes: [], written: 0 };
+  if (!options.writeCopy) return { draft, notes: [], written: 0, skills: [] };
 
-  const generate: Generate = a.generate ?? ((prompt) => generateTextWithDeadline(prompt, { timeoutMs: 25_000, json: true, usage: a.usage }));
+  const writer = (usage: AiUsage): Generate => a.generate ?? ((prompt) => generateTextWithDeadline(prompt, { timeoutMs: 25_000, json: true, usage }));
   const items = draft.pools.flatMap((p) => p.items.map((item) => ({ poolId: p.id, item })));
+  // One check for the whole journey, so a skill for reminders shapes those and leaves the welcome alone.
+  const asked = await a.askSkills?.(
+    items.map(({ poolId, item }, i) => ({
+      id: `${poolId}:${item.id}`,
+      job: "emails" as const,
+      about: aboutJourneyEmail({ product: a.connection.name, label: item.label, purpose: purposeOf(item), n: i + 1, of: items.length, brief: a.brief ?? "" }),
+    })),
+  );
+  const skills: WrittenEmail[] = [];
   const written = new Map<string, PoolItem>();
   const notes: string[] = [];
   let next = 0;
@@ -288,17 +314,24 @@ export async function architectLifecycleDraft(a: {
     while (next < items.length) {
       const i = next++;
       const { poolId, item } = items[i]!;
+      const key = `${poolId}:${item.id}`;
+      const its = asked?.get(key);
+      const counted = countingTokens(a.usage);
       const r = await writeItem(item, { n: i + 1, of: items.length }, {
         connection: a.connection,
         brief: a.brief ?? "",
         brandVoice: a.brandVoice ?? null,
-        generate,
-        usage: a.usage,
+        generate: writer(counted.usage),
+        usage: counted.usage,
         after: a.template === "follow_on" ? after : null,
+        ...(its?.block ? { brandSkills: its.block } : {}),
       }).catch(() => ({ item, fellBack: true }));
-      written.set(`${poolId}:${item.id}`, r.item);
+      written.set(key, r.item);
       if (r.fellBack) notes.push(`kept template copy for "${item.label}"`);
-      else wrote += 1;
+      else {
+        wrote += 1;
+        if (its) skills.push({ key, skills: its, tokens: counted.tokens() });
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(3, items.length) }, worker));
@@ -309,5 +342,6 @@ export async function architectLifecycleDraft(a: {
     },
     notes,
     written: wrote,
+    skills,
   };
 }

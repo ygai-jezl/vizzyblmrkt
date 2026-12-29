@@ -126,6 +126,17 @@ describe("what a brand can pick", () => {
     for (const x of pickable(o)) expect(ResultNumberSchema.parse(x.number)).toEqual(x.number);
   });
 
+  it("says which is which when two actions of one app have one label", async () => {
+    app("pcn_club", { catalog: { ...NO_EVENTS, events: [{ name: "class.booked", label: "Bookings" }, { name: "event.booked", label: " Bookings " }, { name: "order.placed", label: "Orders" }, { name: "bookings", label: "" }, { name: "seat.held", label: "bookings" }] } });
+    app("pcn_shop", { name: "Kiln Shop", catalog: { ...NO_EVENTS, events: [{ name: "order.placed", label: "Orders" }] } });
+    const o = await resultOptions(KILN, deps());
+    expect(o.app?.state === "ready" && o.app.options.map((x) => `${x.source}: ${x.name}`)).toEqual([
+      "Kiln Club: Bookings (class.booked)", "Kiln Club: Bookings (event.booked)", "Kiln Club: Orders", "Kiln Club: bookings", "Kiln Club: bookings (seat.held)",
+      // Another app's is told apart by the app.
+      "Kiln Shop: Orders",
+    ]);
+  });
+
   it("never offers what an app tells YouGrow as a person's state, which can't arrive as an event", async () => {
     const [signedUp, step, booked] = [{ name: "user.signed_up", label: "Sign-ups" }, { name: "onboarding.step_completed", label: "Steps" }, { name: "workshop.booked", label: "Workshop bookings" }];
     app("pcn_club", { catalog: { ...NO_EVENTS, events: [signedUp, booked, step] } });

@@ -29,6 +29,8 @@ export const RESULT_WORDS = {
   notChecked: "We couldn't check this just now. Reload the page to try again.",
   lastWeek: (said: string) => `${said} last week`,
   countingLast: "Counting last week",
+  /** Early in the week a tool may still be on its last day. */
+  lastNotIn: "Last week isn't all in yet",
   notCounted: "We couldn't count last week just now",
   use: "Use this number",
   keep: "Keep the number I have",

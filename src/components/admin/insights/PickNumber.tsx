@@ -153,23 +153,25 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
     setError(why === "not_offered" ? W.notOffered : res?.status === 403 ? W.member : W.failed);
   }
 
-  const pick = (kind: Kind) => (isAdmin ? () => setRow(kind) : undefined);
+  /** Takes a row. Why a save was turned down was said of the choice before it. */
+  const take = (kind: Kind) => {
+    setRow(kind);
+    setError(null);
+  };
+  const pick = (kind: Kind) => (isAdmin ? () => take(kind) : undefined);
   const choose = (kind: Kind, set: (key: string) => void) =>
     isAdmin
       ? (chosen: string) => {
           set(chosen);
-          setRow(kind);
+          take(kind);
         }
       : undefined;
-  /** What a number came to last week, or that it is on its way. */
-  const lastWeek = (k: string | null) => {
-    const words = !k ? null : k in said ? said[k] : isAdmin ? W.countingLast : null;
-    return words ? (
-      <span className={SMALL} aria-live="polite">
-        {words}
-      </span>
-    ) : null;
-  };
+  /** What a number came to last week, or that it is on its way. It is there before its words, so a screen reader says them as they come. */
+  const lastWeek = (k: string | null) => (
+    <span className={SMALL} aria-live="polite">
+      {!k ? null : k in said ? said[k] : isAdmin ? W.countingLast : null}
+    </span>
+  );
 
   return (
     <section className="space-y-4 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
@@ -190,7 +192,7 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
                 ))}
               </Choose>
             ) : null}
-            {row === "payments" ? lastWeek(key) : null}
+            {lastWeek(row === "payments" ? key : null)}
           </Row>
         ) : payments ? (
           <PaymentsToCome choice={payments} />
@@ -220,7 +222,7 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
                 })}
               </Choose>
             ) : null}
-            {row === "event" ? lastWeek(key) : null}
+            {lastWeek(row === "event" ? key : null)}
           </Row>
         ) : app ? (
           <AppToCome choice={app} />

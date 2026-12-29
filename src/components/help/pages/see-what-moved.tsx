@@ -178,6 +178,7 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       <Messages
         rows={[
           [W.notCounted, <>You can still pick it. The week is counted again on its own.</>],
+          [W.lastNotIn, <>The tool is still finishing its Sunday. You can still pick it: the week shows on Wednesday.</>],
           [W.notChecked, <>Reload the page. The other choices still work.</>],
           [
             W.neverSent("Your app"),

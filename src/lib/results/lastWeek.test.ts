@@ -54,6 +54,25 @@ describe("what a number came to last week", () => {
     expect(await said(PAYMENTS, { live: (async () => ({ ok: false, status: 502, error: "provider_error" })) as unknown as UseDeps["live"] })).toBe("We couldn't read Stripe.");
   });
 
+  it("isn't all in yet while the tool is on its last day, and that is nothing to put right", async () => {
+    await seedStripe(KILN, db);
+    /** Stripe without one of its days, asked at a moment. */
+    const without = (day: string, iso: string): CountDeps => {
+      const now = new Date(iso);
+      const live = async (...args: Parameters<ReturnType<typeof stripeLive>>) => {
+        const answer = await stripeLive({ now })(...args);
+        return answer.ok ? { ...answer, value: { ...answer.value, rows: answer.value.rows.filter((r) => r.day !== day) } } : answer;
+      };
+      return { now, live: live as unknown as UseDeps["live"] };
+    };
+    const auckland = (deps: CountDeps) => said(PAYMENTS, deps, { timeZone: "Pacific/Auckland" });
+    // Monday morning there is still Sunday in UTC, so Stripe has told of every day up to the Saturday.
+    expect(await auckland(without("2026-11-15", "2026-11-15T20:30:00.000Z"))).toBe("Last week isn't all in yet");
+    // From the Wednesday, when a week is counted, a day that isn't there is one the tool left out.
+    expect(await auckland(without("2026-11-12", "2026-11-17T10:30:00.000Z"))).toBe("Last week isn't all in yet");
+    expect(await auckland(without("2026-11-12", "2026-11-17T11:30:00.000Z"))).toBe("Stripe answered, but not with every day of the week.");
+  });
+
   it("is why there is none for an action the app has never sent, and nothing for one it first sent since", async () => {
     expect(await said(BOOKINGS)).toBe("Kiln Club hasn't sent this yet, so there's nothing to count.");
     seedBooking(db, "b1", "pu_1", "2026-11-16T00:30:00.000Z");

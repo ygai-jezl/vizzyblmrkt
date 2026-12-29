@@ -246,6 +246,41 @@ describe("picking one", () => {
     await press();
     expect([alert(), router.replace.mock.calls.length, use()!.disabled]).toEqual([words, 0, false]);
   });
+
+  it("forgets why the last save was turned down once they choose another, or press again", async () => {
+    said["payments|dcn_stripe"] = () => Response.json({ said: "£700 last week" });
+    said["event|pcn_club|workshop.booked"] = () => Response.json({ said: "14 last week" });
+    saved = () => Response.json({ error: "not_offered" }, { status: 400 });
+    await mount(ALL);
+    await choose("Payments taken");
+    await press();
+    expect(alert()).toBe(W.notOffered);
+    await choose("Waitlist sign-ups");
+    expect(alert()).toBeNull();
+    await press();
+    expect(alert()).toBe(W.notOffered);
+    await chooseAction("event|pcn_club|workshop.booked");
+    expect(alert()).toBeNull();
+    await press();
+    let answer!: (r: Response) => void;
+    saved = () => new Promise((resolve) => (answer = resolve));
+    await press();
+    expect(alert()).toBeNull();
+    await act(async () => answer(Response.json({})));
+  });
+
+  it("has the place for what a choice came to before its words, so a screen reader says them", async () => {
+    let answer!: (r: Response) => void;
+    said["payments|dcn_stripe"] = () => new Promise((resolve) => (answer = resolve));
+    await mount(ALL);
+    const places = () => rows().map((r) => r.beside.querySelector("[aria-live=polite]"));
+    const [, payments, action] = places();
+    expect([payments!.textContent, action!.textContent]).toEqual(["", ""]);
+    await choose("Payments taken");
+    expect(payments!.textContent).toBe(W.countingLast);
+    await act(async () => answer(Response.json({ said: "£700 last week" })));
+    expect([payments!.textContent, places()[1] === payments, action!.textContent]).toEqual(["£700 last week", true, ""]);
+  });
 });
 
 describe("changing it", () => {

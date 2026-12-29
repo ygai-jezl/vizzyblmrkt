@@ -96,8 +96,10 @@ async function appChoice(ctx: TenantContext, deps: OptionDeps): Promise<AppChoic
   if (!live.length) return { state: "no_product", href: "/admin/products" };
   const options = live.flatMap((p) => {
     // Its catalog can name sign-ups and steps too. Those reach YouGrow as a person's state, never as an event to count.
-    const events = new Map((p.catalog?.events ?? []).filter((e) => canSendEvent(e.name)).map((e) => [e.name, e] as const));
-    return [...events.values()].map((e): ResultOption => ({ number: { kind: "event", connectionId: p.id, event: e.name }, name: e.label?.trim() || e.name, source: p.name }));
+    const events = new Map((p.catalog?.events ?? []).filter((e) => canSendEvent(e.name)).map((e) => [e.name, e.label?.trim() || e.name] as const));
+    // Two with one label say which is which by their own names too.
+    const nameOf = (event: string, label: string) => (label !== event && [...events.values()].filter((x) => x === label).length > 1 ? `${label} (${event})` : label);
+    return [...events].map(([event, label]): ResultOption => ({ number: { kind: "event", connectionId: p.id, event }, name: nameOf(event, label), source: p.name }));
   });
   if (options.length) return { state: "ready", options };
   return { state: "no_events", product: live[0]!.name, href: `/admin/products/${encodeURIComponent(live[0]!.id)}` };

@@ -1,8 +1,9 @@
+import { todayIn } from "@/lib/connectors/period";
 import type { TenantContext } from "@/lib/tenant/types";
 import { countWeek, type CountDeps } from "./count";
 import type { ResultOption } from "./options";
 import { missingInWords, valueInWords } from "./say";
-import { lastWeek, zoneOf } from "./week";
+import { lastWeek, readyOn, zoneOf } from "./week";
 import { RESULT_WORDS as W } from "./words";
 
 /**
@@ -12,7 +13,11 @@ import { RESULT_WORDS as W } from "./words";
  */
 export async function lastWeekInWords(ctx: TenantContext, brand: { createdAt: string; timeZone?: string | null }, option: ResultOption, deps: CountDeps = {}): Promise<string | null> {
   const [now, zone] = [deps.now ?? new Date(), zoneOf(brand.timeZone)];
-  const count = await countWeek(ctx, brand, { ...option, at: now.toISOString() }, lastWeek(now, zone), { ...deps, now });
+  const week = lastWeek(now, zone);
+  const count = await countWeek(ctx, brand, { ...option, at: now.toISOString() }, week, { ...deps, now });
   if (count.state === "counted") return W.lastWeek(valueInWords(count.value, count.currency));
-  return count.state === "missing" ? missingInWords(count.missing, zone) : null;
+  if (count.state === "before") return null;
+  // Until the week is ready its tool may not have finished it: east of UTC, Sunday isn't over there on Monday morning.
+  if (count.missing.why === "partial" && todayIn(now, zone) < readyOn(week)) return W.lastNotIn;
+  return missingInWords(count.missing, zone);
 }

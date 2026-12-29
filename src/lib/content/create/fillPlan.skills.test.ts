@@ -165,12 +165,13 @@ describe("what each writer is given", () => {
   it("reads what an issue of the brand's newsletter is about in the clippings saved for it", async () => {
     vi.stubEnv("NEWSLETTER_ONE_PER_BRAND_ENABLED", "true");
     seedNewsletter(db, "ten_A", "ws1");
-    seedClipping(db, "ten_A", "ws1", "c1", { title: "Ferns are back" });
+    seedClipping(db, "ten_A", "ws1", "c1", { title: "Link: plants.example.com", note: "Ferns are back in stock", text: null });
     const skillId = await skill("Restock issue", ["newsletters"], "Say the pot size first.");
-    planOf([{ ...LETTER, brief: "" }], { scope: { spark: "" } });
+    // A long angle doesn't push the clippings out.
+    planOf([{ ...LETTER, brief: "" }], { scope: { spark: "angle ".repeat(600) } });
     model.pick.mockResolvedValueOnce(picks());
     await write("hub");
-    expect(String(model.pick.mock.calls[0]![0])).toContain("Saved for it: Ferns are back");
+    expect(String(model.pick.mock.calls[0]![0])).toContain("Saved for it: Link: plants.example.com: Ferns are back in stock");
     expect(told()).not.toContain("<brand_skills>");
     // The same clippings aren't asked about again. One more is another issue to choose for.
     await write("hub");

@@ -20,6 +20,7 @@ import { outlineOn as brandHasOutlines } from "@/lib/content/blog/articleOutline
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { reviewHolds } from "@/lib/content/blog/refreshHold";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
+import { outlineSkillsChanged } from "@/lib/brandSkills/writers/forPieces";
 import { isAiOriginalsEnabled } from "@/lib/content/create/flags";
 import { isSeenOn, isSeenQuestionsOn, isSeenRestOn } from "@/lib/content/blog/hubActions";
 import { refreshAnswers } from "@/lib/content/blog/seen";
@@ -87,6 +88,9 @@ export default async function ContentPlanPage({
   const outlineHeld = outlineOn && (autopilotHolds(plan) || (await reviewHolds(ctx, plan.id)));
   // The brand's own approved figures (BRAND_FIGURES_ENABLED), as an outline points to them: what each says, never its number.
   const ownFigures = outlineOn ? ((await figuresForWriting(ctx))?.figures ?? []).map((f) => ({ key: f.key, text: f.text })) : [];
+  // A skill the outline was planned with that has changed or been turned off (BRAND_SKILLS_WRITERS_ENABLED): the box says a new one is made first.
+  const outline = outlineOn ? plan.blog?.outline : null;
+  const outlineSkillsChangedAt = outline && (await outlineSkillsChanged(ctx, outline)) ? outline.at : undefined;
   // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): a competitor's new points show on the Freshness card only with both grants.
   const theirPointsOn = theirCoverageOn && isRefreshTheirPointsEnabled() ? await brandCanUse(ctx, "article_refresh").catch(() => false) : false;
   // What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED): only for a brand that has publisher articles.
@@ -151,6 +155,7 @@ export default async function ContentPlanPage({
         refreshOn={isBlogRefreshEnabled()}
         aiDraftOn={isAiOriginalsEnabled()}
         skillsOn={isBrandSkillsWritersEnabled()}
+        outlineSkillsChangedAt={outlineSkillsChangedAt}
         editorialOn={isBlogEditorialEnabled()}
         seenOn={isSeenOn()}
         seenQuestionsOn={isSeenQuestionsOn()}

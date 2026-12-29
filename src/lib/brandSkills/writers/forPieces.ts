@@ -1,9 +1,11 @@
 import type { AiUsage } from "@/lib/agents/gemini";
 import type { TenantContext } from "@/lib/tenant/types";
 import { PieceSkillsSchema, type BrandSkillJob, type PieceSkills } from "@/lib/types/brandSkill";
-import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import { allIn } from "@/lib/content/blog/outlineEvidence";
+import type { BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { isBrandSkillsWritersEnabled } from "../flags";
 import { inTime } from "../inTime";
+import { mayUseSkills, skillsOn } from "../read";
 import { keepWriterUses } from "../uses";
 import type { SkillsDeps } from "../store";
 import { readSkills, type SkillsRead } from "./block";
@@ -76,6 +78,22 @@ export function skillsForNode(ctx: TenantContext, plan: Pick<ContentPlan, "name"
   let asked: Promise<SkillsForPiece | null> | null = null;
   const last = [lastPick(node.skills), isArticle(node) ? plan.blog?.outline?.skills : null];
   return () => (asked ??= skillsForPiece(ctx, { job, about: aboutNode(plan, node, clippings), not: node.skills?.not, last }, deps));
+}
+
+/**
+ * Whether a skill YouGrow's outline was planned with has since been changed, turned off or unticked
+ * for articles, so its sections keep an order nobody asks for now. A person's outline is theirs, and
+ * one whose skills can't be checked stands. The page asks this too, to say so before anyone writes from it.
+ */
+export async function outlineSkillsChanged(ctx: TenantContext, outline: Pick<BlogOutline, "by" | "skills">, deps: SkillsDeps = {}): Promise<boolean> {
+  if (outline.by === "person" || !outline.skills?.used.length || !isBrandSkillsWritersEnabled()) return false;
+  try {
+    const on = await inTime(mayUseSkills(ctx).then((may) => (may ? skillsOn(ctx, deps) : [])), READ_MS);
+    return !allIn(outline.skills.used, on.filter((s) => s.on.jobs.includes("articles")).map((s) => ({ skillId: s.id, version: s.on.version })));
+  } catch (err) {
+    console.warn("[brand-skills] an outline's skills couldn't be checked", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return false;
+  }
 }
 
 /** What the piece keeps once it is written, with each use kept for the testing lab. */

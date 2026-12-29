@@ -40,9 +40,9 @@ export const SHAPE_SETTLED = {
   template: "The skeleton above is the piece's shape: keep it, and let the skill guide the words that go in it.",
   outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else.",
 } as const;
-/** For an article's prompt, which says further down that its own rules hold and how long the piece is: where the skill sets either, it wins. */
-export const SKILL_OVER_RULES = ", except on length and tone, where the brand's skill comes first";
-export const SKILL_LENGTH = " If the brand's skill sets a length, write to that one instead.";
+/** For an article's prompt, which says further down that its own rules hold and how long the piece is. A longer article than this wouldn't fit where it is kept. */
+export const SKILL_OVER_RULES = ", except on length and tone, where the brief comes first and then the brand's skill";
+export const SKILL_LENGTH = ` If the brief doesn't set a length and the brand's skill does, write to the skill's, up to ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
 /** For the second pass, whose checklist knows nothing of the brand's skills: closing a gap must not undo one. */
 export const SKILL_BEATS_GAP =
   "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
@@ -52,29 +52,30 @@ const fenced = (s: string) => cleanText(s).replace(/<(?=\s*\/?\s*brand_(?:skills
 const attribute = (s: string) => fenced(s).replace(/["<>\n]/g, " ").replace(/\s+/g, " ").trim();
 
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const ownName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-/** The folders in a path, the nearest one first. */
-const folders = (path: string) => path.toLowerCase().split("/").slice(0, -1).filter((p) => p && p !== "." && p !== "..").reverse();
-/** How many folders two paths share, counted back from the file. */
-function sharedFolders(a: string, b: string): number {
-  const [x, y] = [folders(a), folders(b)];
-  const apart = x.findIndex((p, i) => p !== y[i]);
-  return apart < 0 ? x.length : apart;
+const ownName = (path: string) => path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+/** How much of the path's folders is written just before `at`, in characters: whole folders only, counted back from the file. */
+function foldersSaid(text: string, at: number, path: string): number {
+  let said = 0;
+  for (const folder of path.toLowerCase().split("/").slice(0, -1).reverse()) {
+    const start = at - said - folder.length - 1;
+    if (start < 0 || !text.startsWith(`${folder}/`, start) || /[\w-]/.test(text.charAt(start - 1))) break;
+    said += folder.length + 1;
+  }
+  return said;
 }
 /**
  * The files the instructions name, by their path or only their own name. Where two folders hold a
  * file of the same name, "posts/examples.md" is the one in posts; the name alone is both.
  */
 export function namedFiles<T extends { path: string }>(instructions: string, files: readonly T[]): T[] {
+  const text = instructions.toLowerCase();
   const named = new Set<T>();
   for (const own of new Set(files.map((f) => ownName(f.path)))) {
     const same = files.filter((f) => ownName(f.path) === own);
-    // The folders written before the name, if any. Both counts are capped to keep it quick on any text.
-    const mention = new RegExp(`(?<![\\w-])(?:[^\\s/"'\`()<>\\[\\]{}]{0,100}/){0,8}${escaped(own)}(?![\\w-]|\\.\\w)`, "gi");
-    for (const [said] of instructions.matchAll(mention)) {
-      const shared = same.map((f) => sharedFolders(said, f.path));
-      const most = Math.max(...shared);
-      same.forEach((f, i) => shared[i] === most && named.add(f));
+    for (const { index } of text.matchAll(new RegExp(`(?<![\\w-])${escaped(own)}(?![\\w-]|\\.\\w)`, "g"))) {
+      const said = same.map((f) => foldersSaid(text, index, f.path));
+      const most = Math.max(...said);
+      same.forEach((f, i) => said[i] === most && named.add(f));
     }
   }
   return files.filter((f) => named.has(f));

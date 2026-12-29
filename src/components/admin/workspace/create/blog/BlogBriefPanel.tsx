@@ -41,6 +41,7 @@ import {
   OUTLINE_MAKING,
   OUTLINE_NEEDS,
   OUTLINE_REPLACES,
+  OUTLINE_SKILL_CHANGED,
   OUTLINE_SKILL_REFUSED,
   OUTLINE_STALE,
   OUTLINE_TITLE,
@@ -1385,7 +1386,7 @@ export function OutlineBox({ brief, controls, press, busy, note }: { brief: Blog
   const [editing, setEditing] = useState(false);
   const { outline } = brief;
   const items = evidenceItems(brief, controls.proofAssets, { press, figures: controls.figures });
-  const old = outlineIsOld(brief, controls.notSkills);
+  const old = outlineIsOld(brief, controls.skills);
   const question = outlineQuestion(brief);
   const missing = outline ? outlineMissing(outline) : "";
   const act = !controls.held && !(editing && outline);
@@ -1435,7 +1436,7 @@ export function OutlineBox({ brief, controls, press, busy, note }: { brief: Blog
               <b className="font-medium">Would make it stronger:</b> {missing}
             </p>
           ) : null}
-          {old ? <p className={HINT}>{old === "skill" ? OUTLINE_SKILL_REFUSED : OUTLINE_STALE}</p> : null}
+          {old ? <p className={HINT}>{old === "refused" ? OUTLINE_SKILL_REFUSED : old === "changed" ? OUTLINE_SKILL_CHANGED : OUTLINE_STALE}</p> : null}
           {outline.by === "person" && !controls.held ? <p className={HINT}>{OUTLINE_REPLACES}</p> : null}
         </>
       )}

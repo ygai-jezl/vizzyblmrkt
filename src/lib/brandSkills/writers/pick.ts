@@ -46,7 +46,7 @@ export interface PickDeps extends SkillsDeps {
 }
 
 /** The longest brief the choice reads. */
-const ABOUT_CHARS = 3_000;
+const ABOUT_CHARS = 6_500;
 /** A choice from a short list: enough to weigh it, too little to be slow. */
 const THINKING = 256;
 

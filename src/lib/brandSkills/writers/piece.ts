@@ -21,13 +21,14 @@ export const isArticle = (node: Pick<ContentNode, "type" | "channel">) => node.t
  * issue of the brand's newsletter often has no brief: what it is about is the clippings saved for it.
  */
 export function aboutNode(plan: Pick<ContentPlan, "name" | "scope" | "strategy" | "blog">, node: Pick<ContentNode, "type" | "channel" | "role" | "brief">, clippings = ""): string {
-  const said: Array<[string, string | null | undefined]> = [
+  // Each part has its own limit, so a long one never pushes another out of what the pick reads.
+  const said: Array<[string, string | null | undefined, number?]> = [
     ["For", plan.name],
     ["Aim", plan.strategy.objective.replace(/_/g, " ")],
     ["Question it answers", isArticle(node) ? plan.blog?.primaryQuestion : ""],
-    ["Brief", node.brief],
-    ["Angle", plan.scope.spark],
-    ["Saved for it", clippings],
+    ["Brief", node.brief, 2_500],
+    ["Saved for it", clippings, 1_500],
+    ["Angle", plan.scope.spark, 1_500],
   ];
-  return [`${node.role}, ${channelLabel(node.channel)}.`, ...said.flatMap(([what, words]) => (words?.trim() ? [`${what}: ${words.trim()}`] : []))].join("\n");
+  return [`${node.role}, ${channelLabel(node.channel)}.`, ...said.flatMap(([what, words, most = 300]) => (words?.trim() ? [`${what}: ${words.trim().slice(0, most)}`] : []))].join("\n");
 }

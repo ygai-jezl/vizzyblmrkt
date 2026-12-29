@@ -8,14 +8,14 @@ import { aiDraftFor } from "./aiDraft";
 import { postEditPreferencesFor } from "@/lib/distribute/learnFromPostEdit";
 import { askOfPlan, loadArticleMap, type MapDeps } from "@/lib/content/blog/mapActions";
 import { keepOutline, makeOutline, outlineOn, type OutlineDeps } from "@/lib/content/blog/articleOutline";
-import { isFreshOutline, outlineSkillsStand } from "@/lib/content/blog/outlineEvidence";
+import { isFreshOutline } from "@/lib/content/blog/outlineEvidence";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { isBlogCitableEnabled } from "@/lib/content/blog/flags";
 import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { saveVersion } from "@/lib/content/blog/versions";
 import { keepArticleFigures } from "@/lib/brandFigures/articles";
-import { keptSkills, skillsForNode, type AskSkills } from "@/lib/brandSkills/writers/forPieces";
+import { keptSkills, outlineSkillsChanged, skillsForNode, type AskSkills } from "@/lib/brandSkills/writers/forPieces";
 import { jobOfNode } from "@/lib/brandSkills/writers/piece";
 import type { PickDeps } from "@/lib/brandSkills/writers/pick";
 import { PieceSkillsSchema } from "@/lib/types/brandSkill";
@@ -78,8 +78,8 @@ type WorkspaceBits = Pick<Workspace, "id" | "brandVoice" | "audience"> & Partial
 /**
  * The outline an article is written from (CREATE_BLOG_OUTLINE_ENABLED and the brand granted), or null:
  * then it is written as before. A fresh one on the brief is used by every writer. When there is none,
- * or it was planned with a skill the article doesn't follow now (`skills` set: the switch is on), be it
- * turned off, changed, or one someone said isn't for this article, only a person's Generate makes one, and keeps it on the brief: an agent's write (Vizzy, the
+ * or it was planned with a skill that has changed or been turned off since, or that someone said isn't
+ * for this article (`skills` set: the switch is on), only a person's Generate makes one, and keeps it on the brief: an agent's write (Vizzy, the
  * autopilot) has a deadline the writing needs, and the autopilot makes its own in a step before.
  */
 export async function outlineForWrite(
@@ -89,12 +89,12 @@ export async function outlineForWrite(
 ): Promise<{ outline: BlogOutline; made: boolean } | null> {
   if (!(await outlineOn(ctx, deps.outline))) return null;
   const { plan } = args;
-  const notSkills = args.skills ? plan.graph.nodes.find((n) => n.type === "hub")?.skills?.not : undefined;
+  const not = args.skills ? plan.graph.nodes.find((n) => n.type === "hub")?.skills?.not : undefined;
   const kept = plan.blog?.outline;
-  if (kept && isFreshOutline(plan.blog!, notSkills)) {
-    // Asked here only for an outline that followed one, and when they can't be checked it stands.
-    const now = kept.skills?.used.length ? await args.skills?.() : null;
-    if (!now || now.unread || outlineSkillsStand(kept, now.used)) return { outline: kept, made: false };
+  if (kept && isFreshOutline(plan.blog!, { not })) {
+    // When which skills fit can't be checked either, a new one would only be planned without any.
+    const again = args.skills && (await outlineSkillsChanged(ctx, kept, { db: deps.db })) && !(await args.skills())?.unread;
+    if (!again) return { outline: kept, made: false };
   }
   if (deps.quick || deps.deadlineMs || deps.by) return null;
   const outline = await (deps.outline?.make ?? makeOutline)(ctx, args, { db: deps.db }).catch(() => null);
@@ -165,9 +165,11 @@ export async function fillPlanNode(
     (deps.preferences ?? postEditPreferencesFor)(ctx, node.channel),
   ]);
   const clippingTitles = (issue?.clippings ?? []).map((c) => c.title).join(", ").slice(0, 1000);
+  // For the pick, with a few words of each: a link saved with only a note is titled by its site.
+  const clippingsAbout = (issue?.clippings ?? []).map((c) => `${c.title}: ${(c.note?.trim() || c.text?.trim() || "").slice(0, 160)}`).join("; ");
   // Which of the brand's skills it follows (BRAND_SKILLS_WRITERS_ENABLED): asked when the writing starts,
   // or its outline's, and the two share the answer.
-  const skills = issue?.leaveOpening ? null : skillsForNode(ctx, plan, node, { ...deps.skills, ...(deps.db ? { db: deps.db } : {}) }, clippingTitles);
+  const skills = issue?.leaveOpening ? null : skillsForNode(ctx, plan, node, { ...deps.skills, ...(deps.db ? { db: deps.db } : {}) }, clippingsAbout);
   // Planned before it is written: a CITABLE article only, never one filling a template's skeleton.
   const planned = blogHub && !skeletonBody?.trim() && isBlogCitableEnabled() ? await outlineForWrite(ctx, { workspaceId: ws.id, plan, map: brandMap, ...(skills ? { skills } : {}) }, deps) : null;
   // Nothing to write an opening from: no model call, and the words on the hub stay as they are.

@@ -10,7 +10,7 @@ vi.mock("@/lib/plans/brandAccess", () => plans);
 const { saveSkill, turnOff, turnOn } = await import("../store");
 const { bringSkill, memoryFiles, writeSkill } = await import("../testing/skills");
 const { namedFiles } = await import("./block");
-const { SKILLS_MS, countingTokens, keptSkills, lastPick, skillsForPiece, skillsForPieces } = await import("./forPieces");
+const { SKILLS_MS, countingTokens, keptSkills, lastPick, outlineSkillsChanged, skillsForPiece, skillsForPieces } = await import("./forPieces");
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_a" };
 const B: TenantContext = { ...A, tenantId: "ten_B", userId: "usr_b" };
@@ -250,16 +250,46 @@ describe("what the writer reads", () => {
     expect(named("Read notes(1).md.", "notes(1).md")).toEqual(["notes(1).md"]);
     // The same name in two folders.
     const both = ["emails/examples.md", "posts/examples.md"];
-    expect(named("Follow posts/examples.md", ...both)).toEqual(["posts/examples.md"]);
-    expect(named("Follow ../skill/posts/examples.md, never emails/other.md", ...both)).toEqual(["posts/examples.md"]);
+    for (const said of ["posts/examples.md", "**posts/examples.md**", "@posts/examples.md", "See:posts/examples.md", "\u201cposts/examples.md\u201d", "../skill/posts/examples.md", "まずposts/examples.mdを見る"]) {
+      expect(named(`Follow ${said}, never emails/other.md`, ...both), said).toEqual(["posts/examples.md"]);
+    }
     expect(named("Follow examples.md", ...both)).toEqual(both);
+    expect(named("Follow old-posts/examples.md", ...both)).toEqual(both);
     expect(named("Follow posts/examples.md and emails/examples.md", ...both)).toEqual(both);
+    // Folders with a space or brackets, and names that differ by a capital only.
+    expect(named("Read blog posts/examples.md", "posts/examples.md", "blog posts/examples.md")).toEqual(["blog posts/examples.md"]);
+    expect(named("Read q1 (new)/examples.md", "examples.md", "q1 (new)/examples.md")).toEqual(["q1 (new)/examples.md"]);
+    expect(named("Read posts/examples.md", "emails/Examples.md", "posts/examples.md")).toEqual(["posts/examples.md"]);
   });
 
   it("finds the files quickly in any text", () => {
     const started = performance.now();
-    for (const text of ["/".repeat(60_000), "a/".repeat(30_000), "a".repeat(60_000), "x.".repeat(30_000)]) expect(namedFiles(text, [{ path: "docs/a.md" }])).toEqual([]);
+    for (const text of ["/".repeat(60_000), "a/".repeat(30_000), "a".repeat(60_000), "x.".repeat(30_000), "docs/".repeat(12_000)]) expect(namedFiles(text, [{ path: "docs/a.md" }])).toEqual([]);
     expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
+describe("an outline whose skills have changed", () => {
+  it("is one with a skill in another version, off, or no longer ticked for articles; never a person's, and it stands when that can't be checked", async () => {
+    const id = await writeSkill(A, { name: "Guide", jobs: ["articles"] }, deps);
+    const outline = (version = 1, by: "model" | "person" = "model") => ({ by, skills: { from: "f", skillIds: [id], used: [{ skillId: id, version }] } });
+    const changed = (o: Parameters<typeof outlineSkillsChanged>[1], ctx = A) => outlineSkillsChanged(ctx, o, deps);
+    expect(await changed(outline())).toBe(false);
+    expect(await changed({ by: "model" })).toBe(false);
+    expect(await changed(outline(), B)).toBe(true);
+    await saveSkill(A, id, { name: "Guide", description: "x", jobs: ["articles"], instructions: "New." }, 1, { admin: true }, deps);
+    expect(await changed(outline())).toBe(false);
+    await turnOn(A, id, 2, deps);
+    expect(await changed(outline())).toBe(true);
+    expect(await changed(outline(1, "person"))).toBe(false);
+    expect(await changed(outline(2))).toBe(false);
+    await saveSkill(A, id, { name: "Guide", description: "x", jobs: ["posts"], instructions: "New." }, 2, { admin: true }, deps);
+    await turnOn(A, id, 3, deps);
+    expect(await changed(outline(3))).toBe(true);
+    plans.brandCanUse.mockRejectedValueOnce(new Error("down"));
+    expect(await changed(outline())).toBe(false);
+    vi.stubEnv("BRAND_SKILLS_WRITERS_ENABLED", "");
+    expect(await changed(outline())).toBe(false);
   });
 });
 

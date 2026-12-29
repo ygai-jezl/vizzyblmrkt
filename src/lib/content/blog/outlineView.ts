@@ -12,6 +12,8 @@ import { keptEvidence, outlineIsOld, type EvidenceItem } from "./outlineEvidence
 export const OUTLINE_TITLE = "The outline";
 export const OUTLINE_EMPTY = "It plans the article before it is written: what it argues, section by section, and what backs each one. Generate makes one first when there is none.";
 export const OUTLINE_STALE = "Research has run since this was made, so the next draft makes a new one first. Change it to keep it.";
+/** The same, when a skill it was planned with has changed or been turned off (BRAND_SKILLS_WRITERS_ENABLED). */
+export const OUTLINE_SKILL_CHANGED = "A skill this was planned with has changed or been turned off, so the next draft makes a new one first. Change it to keep it.";
 /** The same, when "Not for this" was pressed on a skill it was planned with (BRAND_SKILLS_WRITERS_ENABLED). */
 export const OUTLINE_SKILL_REFUSED = "This was planned with a skill someone said isn't for this article, so the next draft makes a new one first. Change it to keep it.";
 export const OUTLINE_MAKE = "Make the outline";

@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { BRAND_SKILL_LIMITS as L } from "@/lib/types/brandSkill";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
-import { OUTLINE_SKILL_REFUSED } from "@/lib/content/blog/outlineView";
+import { OUTLINE_SKILL_CHANGED, OUTLINE_SKILL_REFUSED } from "@/lib/content/blog/outlineView";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -161,6 +161,9 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
               A draft follows at most two skills, and {L.MAX_WORDS_IN_A_DRAFT.toLocaleString("en")} words in all with the text files they name. A skill
               is never cut short: if two are too long together, the one that fits best is used, and the line under the draft says so.
             </li>
+            <li>
+              A skill can set how long an article is, up to {L.MAX_ARTICLE_WORDS.toLocaleString("en")} words. A length in your brief comes first.
+            </li>
             <li>Writers have no tools and never run scripts, so they skip any line that needs one.</li>
           </UL>
           <P>
@@ -200,6 +203,7 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
             ? ([
                 [DRAFT_SKILLS_COPY.unread, "The check took too long or didn't work. The draft is complete, just not written with a skill."],
                 [OUTLINE_SKILL_REFUSED, "On an article's outline, after a Not for this. Do nothing and the next draft plans again without the skill. Change the outline to keep it."],
+                [OUTLINE_SKILL_CHANGED, "On an article's outline. Do nothing and the next draft plans again with the skills that are on now. Change the outline to keep it."],
               ] as Array<[string, string]>)
             : []),
         ]}

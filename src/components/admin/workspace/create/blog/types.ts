@@ -8,7 +8,7 @@ import type { AddressSaved } from "@/lib/content/blog/address";
 import type { LiveAction, LiveCheck } from "@/lib/content/blog/live";
 import type { FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 import type { SeenAnswers } from "./useSeenAnswers";
-import type { FigureEvidence } from "@/lib/content/blog/outlineEvidence";
+import type { FigureEvidence, OutlineSkillNews } from "@/lib/content/blog/outlineEvidence";
 import type { OutlineEdit } from "@/lib/content/blog/outlineView";
 
 /** What a Make again asks for: this article's own style ("brand" = the brand's), a format and its words. */
@@ -117,8 +117,8 @@ export interface OutlineControls {
   proofAssets: readonly string[];
   /** The brand's own approved figures, which a section can stand on too (BRAND_FIGURES_ENABLED). */
   figures?: readonly FigureEvidence[];
-  /** Skills someone said aren't for this article (BRAND_SKILLS_WRITERS_ENABLED). */
-  notSkills?: readonly string[];
+  /** What happened to the skills it was planned with (BRAND_SKILLS_WRITERS_ENABLED). */
+  skills?: OutlineSkillNews;
   /** The autopilot or a refresh review is working on the article: the outline is only shown. */
   held?: boolean;
   /** Make it from the brief as it is on screen, over the one there. */

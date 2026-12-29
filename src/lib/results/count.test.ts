@@ -93,6 +93,8 @@ describe("sign-ups in a week", () => {
     expect(await countWeek(KILN, { createdAt: "2026-12-08T23:30:00.000Z" }, SIGNUPS, weekOf("2026-W50", "Europe/Berlin"), deps())).toEqual({ state: "counted", value: 2, countedFrom: "2026-12-09" });
     expect(await countWeek(KILN, { createdAt: "2026-12-07T08:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 2 });
     expect(await countWeek(KILN, { createdAt: "2026-12-14T00:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "before" });
+    // A brand whose record says no day it was made is counted all the same, or it never would be.
+    for (const createdAt of ["", "last spring"]) expect(await countWeek(KILN, { createdAt }, SIGNUPS, WEEK, deps()), createdAt).toEqual({ state: "counted", value: 2 });
   });
 
   it("are counted later, never as nothing, when our own records can't be read", async () => {
@@ -249,8 +251,9 @@ describe("payments in a week", () => {
     const seen = vi.fn(live!);
     expect(await count({ live: seen })).toEqual({ state: "counted", value: 700, currency: "GBP" });
     expect(seen.mock.calls.map((c) => [c[1], c[2], c[3]])).toEqual([[{ kind: "job", job: "brand_result" }, STRIPE_CONNECTION, { stream: "payments_daily", from: "2026-12-07", to: "2026-12-13", by: "day", limit: expect.any(Number) }]]);
-    const pence = answer((a) => ({ rows: a.rows.map((r) => ({ ...r, monthlyRevenue: 0.1 })) }));
-    expect(await count({ live: pence })).toEqual({ state: "counted", value: 0.7, currency: "GBP" });
+    // Seven of 1.1 come to 7.699999999999999 when they are added one by one.
+    const pence = answer((a) => ({ rows: a.rows.map((r) => ({ ...r, monthlyRevenue: 1.1 })) }));
+    expect(await count({ live: pence })).toEqual({ state: "counted", value: 7.7, currency: "GBP" });
     // Another day's money isn't this week's, should a tool give it.
     const wider = answer((a) => ({ rows: [{ ...a.rows[0]!, day: "2026-12-06" }, ...a.rows, { ...a.rows[0]!, day: "2026-12-14" }] }));
     expect(await count({ live: wider })).toEqual({ state: "counted", value: 700, currency: "GBP" });
@@ -299,6 +302,7 @@ describe("payments in a week", () => {
     ["a day has no amount", "partial", () => ({ live: answer((a) => ({ rows: a.rows.map((r, i) => (i === 3 ? { ...r, monthlyRevenue: null } : r)) })) })],
     ["it hasn't finished the week", "partial", () => ({ live: answer((a) => ({ period: { ...a.period, to: "2026-12-12" } })) })],
     ["it named no currency", "currency", () => ({ live: answer((a) => ({ rows: a.rows.map((r) => ({ ...r, currency: null })) })) })],
+    ["it named one that isn't a currency's code", "currency", () => ({ live: answer((a) => ({ rows: a.rows.map((r) => ({ ...r, currency: "pounds" })) })) })],
     ["it named two currencies", "currency", () => ({ live: answer((a) => ({ rows: a.rows.map((r, i) => ({ ...r, currency: i ? "GBP" : "EUR" })) })) })],
     ["it left out amounts it couldn't price", "currency", () => ({ live: answer(() => ({ unpriced: true })) })],
     // It never said that it names none, so this is no reason to stop asking.

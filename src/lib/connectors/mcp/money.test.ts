@@ -75,7 +75,7 @@ const read = (server: ReturnType<typeof fakeMcpServer>, name: string, m = manife
   mcpLive({ manifest: m, connection, account: "acct_made_up", token: KEY, query: { stream: name, period: "last_7_days", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(server.transport));
 
 /** A metrics answer as such a tool sends it: one row a day, the value as text inside a list. */
-const series = (values: Array<[string, string, string | null]>) => ({
+const series = (values: Array<[string, string | null, string | null]>) => ({
   tooltip: "Made-up words around the data.",
   result: { data: values.map(([day, value, currency]) => ({ timestamp: `${day}T00:00:00.000Z`, dimensions: {}, results: [{ name: "made.up", value, currency }] })), next_page_url: null },
 });
@@ -151,6 +151,12 @@ describe("a metrics style MCP tool", () => {
     // Nothing was left out when every row named its own.
     const own = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", "gbp"]]), account: () => ({ isError: true, text: "made-up refusal" }) } });
     expect(await read(own, "payments_daily")).not.toHaveProperty("currencyFailed");
+    // Nor when the only row that didn't had no amount: the account was asked for nothing.
+    const empty = fakeMcpServer({ tools: { metrics: () => series([["2026-11-19", "4500", "gbp"], ["2026-11-20", null, null]]), account: () => ({ isError: true, text: "made-up refusal" }) } });
+    const said = await read(empty, "payments_daily");
+    expect(said).toMatchObject({ ok: true, rows: [{ day: "2026-11-19", currency: "GBP", monthlyRevenue: 45 }, { day: "2026-11-20", monthlyRevenue: null }] });
+    expect(toolCalls(empty.requests).map((c) => c.name)).toEqual(["metrics", "account"]);
+    for (const key of ["unpriced", "currencyFailed"]) expect(said).not.toHaveProperty(key);
   });
 
   it("reads only plain decimals as numbers, and only when the stream says its tool sends text", () => {

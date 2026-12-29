@@ -18,7 +18,7 @@ import { BrandMapPagesReader } from "./BrandMapPagesReader";
 import { useReportUnsaved } from "./brandMapLeave";
 import { BrandMapSubjects } from "./BrandMapSubjects";
 import { BrandMapSuggestions } from "./BrandMapSuggestions";
-import { decidedOf, firstRunFill, isBlank, isDirty, type BrandMapPageProps, type MapIssue } from "./brandMapForm";
+import { decidedOf, firstRunFill, isBlank, isDirty, researchWords, type BrandMapPageProps, type MapIssue } from "./brandMapForm";
 
 /**
  * Brand › Brand map. The decided half lives in the form until Save; suggestions come from
@@ -46,6 +46,7 @@ export function BrandMapEditor(props: BrandMapPageProps) {
   const dirty = isDirty(form, saved) || accepted.length > 0;
   useReportUnsaved(dirty);
   const editable = props.canEdit && !props.unreadable;
+  const words = researchWords(Boolean(props.readsPagesHere));
   // Each saved question's coverage, by its id (a question added since is not on it yet).
   const coverageOf = useMemo(
     () => (props.coverage ? new Map(props.coverage.subjects.flatMap((s) => s.questions.map((q) => [q.id, q] as const))) : null),
@@ -145,7 +146,7 @@ export function BrandMapEditor(props: BrandMapPageProps) {
       setForm(fill.decided);
       setAccepted(fill.accepted);
       setFreshSuggestions(res.data.map.suggestions);
-      setNote({ tone: "info", text: `Drafted from your website and a web search. Review, edit, then save. Nothing is used until you do.${onSubjects}` });
+      setNote({ tone: "info", text: `${words.drafted}${onSubjects}` });
     } else {
       setFreshSuggestions(res.data.map.suggestions);
       const here = (res.data.filed ?? 0) - proposed;
@@ -173,7 +174,7 @@ export function BrandMapEditor(props: BrandMapPageProps) {
           <p className="max-w-lg text-sm text-neutral-600 dark:text-neutral-300">
             {props.canEdit
               ? props.canResearch
-                ? "We read your site and your knowledge, search how people talk about your category, and draft the map for you to check. It takes about a minute."
+                ? words.before
                 : "Say what you are, the subjects you want to be known for, and the names you use. Every article is then written from it."
               : "An admin can set it up."}
           </p>

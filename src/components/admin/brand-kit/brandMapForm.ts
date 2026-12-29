@@ -48,6 +48,8 @@ export interface BrandMapPageProps {
    * shows Monitor beside Find, or Monitoring when it is watched (matched by name). Null = not shown.
    */
   competitors?: Array<{ id: string; name: string }> | null;
+  /** The brand has no website, so research reads the pages it made here in its place (IDEA_START_ENABLED). */
+  readsPagesHere?: boolean;
 }
 
 export interface MapIssue {
@@ -98,6 +100,15 @@ export function firstRunFill(
   const take = suggestions.filter((s) => s.from === "research" && !s.inferred);
   const { decided } = applyChanges(d, take.map((s) => s.change));
   return { decided, accepted: take.map((s) => s.key), waiting: suggestions.filter((s) => !take.includes(s)) };
+}
+
+/** What the page says research reads: before it runs, and once it has filled a blank map. */
+export function researchWords(readsPagesHere: boolean): { before: string; drafted: string } {
+  const [reads, from] = readsPagesHere ? ["the pages you made here", "what you have here"] : ["your site", "your website"];
+  return {
+    before: `We read ${reads} and your knowledge, search how people talk about your category, and draft the map for you to check. It takes about a minute.`,
+    drafted: `Drafted from ${from} and a web search. Review, edit, then save. Nothing is used until you do.`,
+  };
 }
 
 /** Words of a list typed as "one, two, three". */

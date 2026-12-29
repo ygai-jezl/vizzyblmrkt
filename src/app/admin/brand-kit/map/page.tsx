@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { requireAdminContext } from "@/lib/auth/session";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
@@ -135,6 +136,7 @@ export default async function BrandMapPage({ searchParams }: { searchParams?: Pr
           scale={scale}
           recordsDecided={Boolean(map?.recordsDecidedAt)}
           competitors={competitors}
+          readsPagesHere={!root && isIdeaStartEnabled()}
         />
       }
       editorLabel={scale ? "Who you are" : undefined}

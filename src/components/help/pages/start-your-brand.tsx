@@ -1,5 +1,6 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { accessDeniedMessage } from "@/lib/auth/accessDenied";
 import { AUTH_LABELS, AUTH_MESSAGES, PASSWORD_MIN_LENGTH } from "@/lib/auth/messages";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
 import { START_WORDS } from "@/lib/signupLinks/words";
@@ -50,6 +51,10 @@ export default function StartYourBrandHelp() {
           <strong>{AUTH_LABELS.confirmEmail}</strong>. With Google there is no code.
         </li>
       </Steps>
+      <P>
+        Opened the link inside another app, such as LinkedIn or Instagram? Google may not let you sign in there. Open it in
+        your browser instead.
+      </P>
 
       <H2 id="name">Name your brand</H2>
       <Steps>
@@ -58,20 +63,22 @@ export default function StartYourBrandHelp() {
           whoever runs your YouGrow.
         </li>
         <li>
-          Have a website? Type it under <strong>{START_WORDS.website}</strong>. None yet? Leave it empty, and add it later as
-          the <strong>Primary domain</strong> on <Open href="/admin/account">Settings › Sending</Open>.
+          Have a website of your own? Type it under <strong>{START_WORDS.website}</strong>. None yet, or only a page on a site
+          such as Instagram or Etsy? Leave it empty, and add one later as the <strong>Primary domain</strong> on{" "}
+          <Open href="/admin/account">Settings › Sending</Open>.
         </li>
         <li>
           Look at <strong>{START_WORDS.region}</strong>. YouGrow picks it from your time zone. Change it now if your data has
           to live somewhere else, because you can&apos;t later. Some copies of YouGrow have only one.
         </li>
         <li>
-          Press <strong>{START_WORDS.make}</strong>. You land on your brand&apos;s Home.
+          Press <strong>{START_WORDS.make}</strong>. You land in your brand.
         </li>
       </Steps>
       <P>
-        Stopped half way? Open the link again, or sign in as you did before. You come back to{" "}
-        <strong>{START_WORDS.nameTitle}</strong>.
+        Stopped half way? Open the link again and sign in as you did before: you come back to{" "}
+        <strong>{START_WORDS.nameTitle}</strong>. The <Open href="/login">sign-in page</Open> takes you back there too, but only
+        in the browser you first opened the link in.
       </P>
 
       <H2 id="link">What the link does</H2>
@@ -91,6 +98,11 @@ export default function StartYourBrandHelp() {
         their inbox is yours and then its own, such as <strong>Tidewell Bike Repairs via YouGrow</strong>. Once you have{" "}
         <Open href="/help/email-sending#domain">verified your sending domain</Open> and picked an address on it, they come from
         that address and your name stands alone.
+      </P>
+      <P>
+        Until then, answers to your emails go to this YouGrow&apos;s address, not to you, and the privacy policy your forms and
+        emails link to is this YouGrow&apos;s, if it has one. Add a <strong>Reply-to address</strong> and your own{" "}
+        <strong>Privacy Policy URL</strong> on <Open href="/admin/account">Settings › Sending</Open> to change both.
       </P>
 
       <H2 id="who-sees">Who sees your brand</H2>
@@ -123,11 +135,17 @@ export default function StartYourBrandHelp() {
         rows={[
           [START_WORDS.closedTitle, <>It has ended, or somebody used its last place. Ask the person who sent it for a new one. Made your brand already? Press <strong>{START_WORDS.haveBrand}</strong> and sign in.</>],
           [START_WORDS.closedSince, "You made an account and came back after the link closed. Open the new link and sign in with the same account to go on."],
-          [START_WORDS.hereTitle, "The account you are signed in with has a brand on this YouGrow, so no place was used. Press the button to go to it."],
+          [START_WORDS.hereTitle, "The account you are signed in with has a brand on this YouGrow: the one you made with your link, or another. Press the button to go to it."],
+          [START_WORDS.refused, "This YouGrow knows that account already, and it can't start a brand. Use another one, or ask the person who sent your link."],
+          [accessDeniedMessage(true), "You signed in where your link isn't known, and you haven't made your brand yet. Open the link in that browser."],
+          [AUTH_MESSAGES.popupBlocked, "Allow pop-ups for the page. Inside another app there may be no such setting: open the link in your browser instead."],
+          [AUTH_MESSAGES.emailInUse, <>You began before. Press <strong>{AUTH_LABELS.signIn}</strong> and use the same password: you get a new code if your address still needs one.</>],
           [AUTH_MESSAGES.codeHelpOpen, <>Look in your spam folder, then press <strong>{AUTH_LABELS.resendCode}</strong>. Typed the wrong address? Press <strong>{AUTH_LABELS.startAgain}</strong>.</>],
           [START_WORDS.websiteWrong, "Type the address on its own, such as example.com. You can add it later too."],
+          [START_WORDS.websiteShared, "YouGrow takes the whole site you type for yours: its icon, its words and its colours. So it has to be one of your own."],
           [START_WORDS.linkUnreadable, "Nothing is wrong with your link. Wait a minute, then try again."],
           [START_WORDS.notMade, "Nothing was made and no place was used. Wait a minute, then press the button again."],
+          [START_WORDS.tooSlow, "Wait a minute, then press the button again. That never makes a second brand or uses a second place."],
           [AUTH_MESSAGES.signInAgainTitle, "This can show the first time you use an address, to keep somebody else from taking it. You have lost nothing: sign in again, or make your account again if you used a password."],
         ]}
       />

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { AUTH_MESSAGES } from "@/lib/auth/messages";
 import { brandLine, SIGNUP_LINKS_WORDS, START_WORDS } from "@/lib/signupLinks/words";
 
 /**
@@ -61,6 +62,15 @@ describe("the help on sign-up links", { timeout: 30_000 }, () => {
     expect(md).toContain("or a sign-up link to start a brand of your own");
     expect(md).toContain(`[Start your brand](${ORIGIN}/help/start-your-brand.md)`);
     expect(md).toContain("Were you sent a sign-up link? Open it again instead");
+    // The code screen's own words there.
+    expect(md).toContain(AUTH_MESSAGES.codeHelpLinks);
+    expect(md).not.toContain(AUTH_MESSAGES.codeHelp);
+  });
+
+  it("on: says where signing in brings back somebody who stopped half way, and whose address and policy their emails have", async () => {
+    const md = (await load(true)).helpPageMarkdown("start-your-brand", ORIGIN)!;
+    expect(md).toContain("but only in the browser you first opened the link in");
+    expect(md).toContain("answers to your emails go to this YouGrow's address, not to you");
   });
 
   it("say what the screens say, in house style", async () => {

@@ -83,6 +83,8 @@ export default function SignupLinksHelp() {
         <li>No way into any other brand here, and no Add Brand.</li>
         <li>
           Emails that say <strong>via</strong> and this copy&apos;s name after theirs, until they verify a domain of their own.
+          Answers to them come to your copy&apos;s address until they set a <strong>Reply-to address</strong>, and their forms
+          and emails link your copy&apos;s privacy policy until they add their own.
         </li>
         <li>Newsletters only from a Mailchimp account of their own, never from yours.</li>
       </UL>

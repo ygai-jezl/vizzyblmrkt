@@ -182,7 +182,9 @@ export default function SignInAndPasswordsHelp({ signupLinks = isSignupLinksEnab
           [AUTH_MESSAGES.emailInUse, <>You already have an account. Sign in, or press {AUTH_LABELS.forgotPassword} on the sign-in page.</>],
           [AUTH_MESSAGES.usePasswordInstead, <>This address already has a password. Sign in with it, or reset it.</>],
           [AUTH_MESSAGES.emailNotConfirmed, <>Type the code from the email. See <Open href="/help/sign-in-and-passwords#code">The code</Open>.</>],
-          [AUTH_MESSAGES.codeHelp, <>No code came: your address may not be on the admin list yet. Ask your admin to add it.</>],
+          signupLinks
+            ? [AUTH_MESSAGES.codeHelpLinks, <>No code came. With a sign-up link, open it again: its own page sends you a code. Otherwise your address may not be on the admin list yet. Ask your admin to add it.</>]
+            : [AUTH_MESSAGES.codeHelp, <>No code came: your address may not be on the admin list yet. Ask your admin to add it.</>],
           [AUTH_MESSAGES.codeWrong, <>Check the latest email: a new code replaces the one before.</>],
           [AUTH_MESSAGES.codeExpired, <>Press {AUTH_LABELS.resendCode} and type the new code within 10 minutes.</>],
           [AUTH_MESSAGES.codeTooMany, <>Press {AUTH_LABELS.resendCode} for a new code.</>],

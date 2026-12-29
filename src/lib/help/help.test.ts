@@ -108,6 +108,7 @@ import { WORK_DECISION_CARD_TITLE, WORK_DECISION_CARD_WORDS, WORK_DECISION_KEEP 
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { signupLinksExample } from "@/components/help/pages/signup-links";
+import { accessDeniedMessage } from "@/lib/auth/accessDenied";
 import { SIGNUP_LINKS_ERRORS } from "@/lib/signupLinks/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
 import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
@@ -479,6 +480,8 @@ function isAppMessage(message: string): boolean {
   if ([addressError("too_many"), addressError("too_short"), builtError("version_not_found")].includes(message)) return true;
   // The same for saving one: the pass's minutes, and a check about a made-up field.
   if ([UPLOAD_WORDS.passOver, builtLine(BUILT_CHECK_WORDS.ownForm, { names: "an email field in index.html" })].includes(message)) return true;
+  // What the door says to somebody on no list, on a copy with sign-up links.
+  if (message === accessDeniedMessage(true)) return true;
   // Settings › Sign-up links names the brand a change was about, here a made-up one.
   if (Object.values(SIGNUP_LINKS_ERRORS).map(signupLinksExample).includes(message)) return true;
   // Built from a made-up task, as the app builds it from the real one.

@@ -14,7 +14,8 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - The answers are read from the account, the brand's team and the link as they are now, not from what the browser's sign-in says of itself.
 - Until the brand exists there is no session, and nothing of ours is on the account. The brand, its organisation on Free, its one admin, which Terms and Privacy Policy they agreed to, and the place on the link are written in one transaction. A brand with no plan has every feature, so it is never there without one.
 - One account makes one brand. Add Brand is for the people on the admin list.
-- The founder picks where their data lives, from the regions the copy has a database in. It starts from their browser's time zone. Their address on the network says less, and we would have to look it up.
+- The founder picks where their data lives, from the regions the copy has a database in. It starts from their browser's time zone, and says so when that is what picked it. Their address on the network says less, and we would have to look it up.
+- Founders in one room share an internet address, and the usual limits on emailed codes go by that. Whoever comes with a link that is open is counted under a higher one, and so is the link: 200 codes an hour, whoever has it.
 - A founder can type any name, so an email of theirs that goes from the copy's own address says "via" and the copy's name after it. Once a domain of theirs is verified, it says theirs alone. Their newsletters go only from a Mailchimp account of their own.
 - The tab where links are made lists the brands made with them: each one's name, its days, and whether it is stopped. Nothing inside a brand is on it.
 - `SIGNUP_LINKS_ENABLED` closes the links and hides the tab. It never locks a founder out of the brand they have.

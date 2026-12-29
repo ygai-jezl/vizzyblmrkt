@@ -732,16 +732,22 @@ Check these once, before you turn it on:
    plans off, every brand has every feature. What founders make with AI and the emails they send are on
    your bill either way: Free's AI credits and emails a month are shown, and going over them stops nothing
    yet.
-4. **How they sign in.** Google works for any Google account, unless your project's consent screen says
-   Internal: Google Auth Platform, Audience, then Make external. For an email and a password as well, set
-   up [Email and password sign-in](#email-and-password-sign-in-optional). Its codes need an email provider.
+4. **How they sign in.** Google works for any Google account once your project's consent screen lets
+   everybody in: Google Auth Platform, Audience, then **Make external** and **Publish app**. While that page
+   says Internal, only people in your organisation can sign in, and while it says Testing, only the accounts
+   you add there. With links on, the sign-in page offers any Google account, also where
+   `NEXT_PUBLIC_ADMIN_HD` names your domain; who gets in is still your admin list and your founders. For an
+   email and a password as well, set up
+   [Email and password sign-in](#email-and-password-sign-in-optional). Its codes need an email provider.
 5. **The name your emails come from.** Until a founder verifies a domain of their own, their emails go from
    your `EMAIL_FROM` address, and the name in the inbox is theirs, `via`, then yours. Give `EMAIL_FROM` the
-   name you want there: `YouGrow <hello@example.com>`. An unhappy reader marks your address as spam, so
+   name you want there: `YouGrow <hello@example.com>`. Answers come to that address until they set a
+   Reply-to of their own, so somebody should read it. An unhappy reader marks your address as spam, so
    send links to people you know, a few places at a time.
 6. **Your own pages.** With a [privacy policy and terms](#your-privacy-policy-terms-and-dpa) on the copy,
    founders agree to them as they make their brand, and the brand keeps which text it was. Other people's
-   customers will be in your database: the DPA is for that.
+   customers will be in your database: the DPA is for that. Their forms and emails link
+   `EMAIL_DEFAULT_PRIVACY_URL` until they add a privacy policy of their own.
 
 Then add `SIGNUP_LINKS_ENABLED` to `SWITCHES_ON` in your settings file and roll out. Open Settings ›
 Sign-up links, press **New link** and send its address to a founder.

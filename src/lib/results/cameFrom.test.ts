@@ -97,6 +97,8 @@ describe("sign-ups", () => {
     ["the form, when somebody came to it from another part of the site", JOIN, { referrerUrl: "https://shop.harbourkiln.example/" }],
     ["the form and an article", `${JOIN} and ${ARTICLE}`, {}],
     ["the form and somebody else's page", `${JOIN} and https://other.example/`, {}],
+    ["the form and their own app", `${JOIN} or kilnclub://book`, {}],
+    ["the form and an address we don't read to its end", `${JOIN} or https://other.example/caf\u00e9`, {}],
     ["nothing we can find in it", "See the link in our profile.", {}],
     ["something that isn't an address", "https://:80/", {}],
   ])("never says none of a post that links to %s", async (_page, links, theirs) => {
@@ -107,6 +109,8 @@ describe("sign-ups", () => {
     const comment = (link: string) => () => seedPost(db, "Its comment", { jobKind: "auto_plug_comment", body: `Book here: ${link}`, linkTag: codeFor.post("Glaze week") });
     expect(await beside("Link in the comments.", {}, comment(JOIN))).toBe(0);
     expect(await beside("Link in the comments.", {}, comment(ARTICLE))).toBeNull();
+    // Whoever read the article may have come from the post itself.
+    expect(await beside(ARTICLE, {}, comment(JOIN))).toBeNull();
   });
 
   it("counts somebody for the post that sent them to the page before the form", async () => {
@@ -120,7 +124,9 @@ describe("sign-ups", () => {
     seedSignup(db, "a tag that names nothing here, then ours", { referrerUrl: tagged, utm: { content: "yg-00000000" } });
     // The page they signed up on goes first.
     seedSignup(db, "by the other post", { referrerUrl: tagged, utm: { content: codeFor.post("Glaze week") } });
-    expect(rows(await trace(SIGNUPS))).toEqual([["What to wear", null], ["A team day in clay", 3], ["Glaze week", 1]]);
+    // Nobody any of these brought is left untold, so none is true of a post that brought nobody.
+    seedPost(db, "Open day", {}, "2026-11-14T09:01:00.000Z");
+    expect(rows(await trace(SIGNUPS))).toEqual([["What to wear", null], ["A team day in clay", 3], ["Glaze week", 1], ["Open day", 0]]);
   });
 
   it("says none of everything in a week nobody signed up", async () => {

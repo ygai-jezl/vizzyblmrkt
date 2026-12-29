@@ -141,7 +141,7 @@ function toolTime(left: () => number, toolMs: number, limit: NonNullable<CountDe
   return {
     limit: async (subject, config) => {
       had ??= left();
-      ranOut ||= left() < toolMs;
+      ranOut = left() < toolMs;
       return ranOut || (await limit(subject, config));
     },
     tooSlow: () => ranOut && had !== null && had >= TOOL_HAD_MS,

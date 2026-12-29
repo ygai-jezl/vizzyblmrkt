@@ -476,6 +476,16 @@ describe("the time a run has", () => {
     expect(console.warn).toHaveBeenLastCalledWith(outOfTime(2, 52));
   });
 
+  it("isn't spent on a brand found with too little of it left for reading its week", async () => {
+    seedKiln(db, { resultPick: SIGNUPS });
+    answersTake(30_000);
+    expect(await run(WEDNESDAY, {}, 34_000)).toEqual({ brands: 0, kept: 0, waiting: 0, failed: 0 });
+    expect(console.warn).toHaveBeenLastCalledWith(outOfTime(1, 1));
+    expect(await row(SIGNUPS)).toBeUndefined();
+    answersTake(30_000);
+    expect(await run(WEDNESDAY, {}, 36_000)).toMatchObject({ brands: 1, kept: 1 });
+  });
+
   it("is never started on a tool with less of it left than its slowest answer, and goes to somebody else", async () => {
     seedKiln(db, { resultPick: PAYMENTS });
     await seedStripe(KILN, db);

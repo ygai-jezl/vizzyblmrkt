@@ -448,8 +448,8 @@ function addressesIn(text: string): { start: number; address: string }[] {
   return out;
 }
 
-/** Every web address written in a post, read as the tagger reads them, whether or not it would tag one. */
-export const linksIn = (text: string): string[] => addressesIn(blankTokens(text)).map((a) => a.address).filter((a) => /^https?:/i.test(a));
+/** Every address written in a post, of any scheme, with those the tagger leaves alone for want of being sure of them. */
+export const linksIn = (text: string): string[] => [...text.matchAll(WRITTEN_ADDRESS_RE)].map((m) => withoutSentenceEnd(m[0]));
 
 /** The address without the full stop, comma, quote or closing bracket the sentence around it added. */
 function withoutSentenceEnd(run: string): string {

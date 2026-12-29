@@ -129,7 +129,7 @@ async function traceSignups(ctx: TenantContext, week: ResultWeek, out: WeekOut, 
     tally,
     capped: rows.length >= ROWS_MAX.signups,
     sees: (i) => {
-      const links = i.kind === "linkedin" || i.kind === "x" ? (out.links.get(i.code ?? "") ?? []) : [];
+      const links = out.links.get(i.code ?? "") ?? [];
       return allSay && links.length > 0 && links.every(opensForm);
     },
   };

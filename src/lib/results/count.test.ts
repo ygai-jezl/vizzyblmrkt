@@ -250,6 +250,9 @@ describe("payments in a week", () => {
     expect(seen.mock.calls.map((c) => [c[1], c[2], c[3]])).toEqual([[{ kind: "job", job: "brand_result" }, STRIPE_CONNECTION, { stream: "payments_daily", from: "2026-12-07", to: "2026-12-13", by: "day", limit: expect.any(Number) }]]);
     const pence = answer((a) => ({ rows: a.rows.map((r) => ({ ...r, monthlyRevenue: 0.1 })) }));
     expect(await count({ live: pence })).toEqual({ state: "counted", value: 0.7, currency: "GBP" });
+    // Another day's money isn't this week's, should a tool give it.
+    const wider = answer((a) => ({ rows: [{ ...a.rows[0]!, day: "2026-12-06" }, ...a.rows, { ...a.rows[0]!, day: "2026-12-14" }] }));
+    expect(await count({ live: wider })).toEqual({ state: "counted", value: 700, currency: "GBP" });
   });
 
   it("say whose days they are, when the tool's start at other moments than the brand's", async () => {
@@ -259,9 +262,17 @@ describe("payments in a week", () => {
     const summer = deps({ now, live: stripeLive({ now }) as UseDeps["live"] });
     expect(await countWeek(KILN, BRAND, PAYMENTS, weekOf("2027-W27", "Europe/London"), summer)).toEqual({ state: "counted", value: 700, currency: "GBP", toolZone: "UTC" });
     expect(await countWeek(KILN, BRAND, PAYMENTS, weekOf("2026-W50", "America/New_York"), deps())).toMatchObject({ value: 700, toolZone: "UTC" });
-    // A tool that doesn't say whose days they are is never spoken for.
-    const unnamed = deps({ live: answer((a) => ({ period: { ...a.period, timeZone: null } })) });
-    expect(await countWeek(KILN, BRAND, PAYMENTS, weekOf("2026-W50", "America/New_York"), unnamed)).toEqual({ state: "counted", value: 700, currency: "GBP" });
+    // The weeks its clocks change, London's starts or ends with Stripe's, and doesn't do both.
+    for (const [week, wednesday] of [["2026-W43", "2026-10-28"], ["2027-W12", "2027-03-31"]] as const) {
+      const then = new Date(`${wednesday}T09:00:00.000Z`);
+      const changing = await countWeek(KILN, BRAND, PAYMENTS, weekOf(week, "Europe/London"), deps({ now: then, live: stripeLive({ now: then }) as UseDeps["live"] }));
+      expect(changing, week).toMatchObject({ value: 700, toolZone: "UTC" });
+    }
+    // A tool that doesn't say whose days they are, or names a zone nobody knows, is never spoken for.
+    for (const timeZone of [null, "Mars/Olympus_Mons"]) {
+      const unnamed = deps({ live: answer((a) => ({ period: { ...a.period, timeZone } })) });
+      expect(await countWeek(KILN, BRAND, PAYMENTS, weekOf("2026-W50", "America/New_York"), unnamed)).toEqual({ state: "counted", value: 700, currency: "GBP" });
+    }
   });
 
   it("are a real nothing when Stripe says every day was nothing", async () => {

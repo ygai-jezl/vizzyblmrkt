@@ -804,6 +804,15 @@ describe("a brand moving to another organisation", () => {
       expect(us.raw(WORK_LOG, "r1")).not.toHaveProperty("shown");
       expect(await sendAfterTasks(ORG, stores)).toBe(0);
     });
+
+    it("isn't taken for sent when a row of it goes meanwhile: that says so, and the next go sends the rest", async () => {
+      for (const id of ["r1", "r2"]) at(us, WORK_LOG, id, ORG, { brandId: null, taskId: "t_moved" });
+      at(us, "work_plans", "p1", ORG, { taskId: "t_moved" });
+      us.onBeforeCommit = () => void us.cols.get(WORK_LOG)!.delete("r1");
+      await expect(sendAfterTasks(ORG, stores)).rejects.toMatchObject({ code: 5 });
+      expect(await sendAfterTasks(ORG, stores)).toBe(2);
+      expect([us.raw(WORK_LOG, "r2"), us.raw("work_plans", "p1")].map((row) => row?.organisationId)).toEqual([THIRD, THIRD]);
+    });
   });
 
   it("knows the repos its tasks have pull requests in, in one region", async () => {

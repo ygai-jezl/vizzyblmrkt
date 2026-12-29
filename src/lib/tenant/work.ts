@@ -1776,23 +1776,21 @@ export async function whoseWorkIn(organisationId: string, stores: WorkStores = {
 export async function sendAfterTasks(organisationId: string, stores: WorkStores = {}): Promise<number> {
   let sent = 0;
   for (const region of provisionedRegions()) {
-    await ifRegionIsHere(undefined, async () => {
-      const store = regionStore(region, stores);
-      const { rows, plans } = await keptUnder(store, organisationId);
-      const to = new Map<string, { rows: string[]; plans: string[] }>();
-      for (const kind of ["rows", "plans"] as const) {
-        for (const { id, task } of { rows, plans }[kind]) {
-          if (typeof task?.organisationId !== "string" || task.organisationId === organisationId) continue;
-          if (!to.has(task.organisationId)) to.set(task.organisationId, { rows: [], plans: [] });
-          to.get(task.organisationId)![kind].push(id);
-          sent += 1;
-        }
+    const store = regionStore(region, stores);
+    const kept = await ifRegionIsHere(null, () => keptUnder(store, organisationId));
+    const to = new Map<string, { rows: string[]; plans: string[] }>();
+    for (const kind of ["rows", "plans"] as const) {
+      for (const { id, task } of kept?.[kind] ?? []) {
+        if (typeof task?.organisationId !== "string" || task.organisationId === organisationId) continue;
+        if (!to.has(task.organisationId)) to.set(task.organisationId, { rows: [], plans: [] });
+        to.get(task.organisationId)![kind].push(id);
+        sent += 1;
       }
-      for (const [there, strayed] of to) {
-        await moveRows(store, strayed.rows, there);
-        await movePlans(store, strayed.plans, there);
-      }
-    });
+    }
+    for (const [there, strayed] of to) {
+      await moveRows(store, strayed.rows, there);
+      await movePlans(store, strayed.plans, there);
+    }
   }
   return sent;
 }

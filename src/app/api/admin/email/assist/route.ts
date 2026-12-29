@@ -8,6 +8,7 @@ import { forTenant } from "@/lib/tenant";
 import { draftCopy } from "@/lib/agents";
 import { aiUsage } from "@/lib/plans/meter";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
+import { ideaAudience } from "@/lib/ideas/audience";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
 import type { Broadcast } from "@/lib/types/broadcast";
 
@@ -64,7 +65,8 @@ export async function POST(req: Request) {
     variantCount: parsed.data.variantCount,
     performance,
     knowledgeContext,
-    // Tenant-global authored brand voice (no workspace on the launch path) — null ⇒ tone enum only.
+    audience: await ideaAudience(ctx, campaign),
+    // Tenant-global authored brand voice (no workspace on the launch path) — null ⇒ the launch's own tone, if picked.
     brandVoice: await activeBrandVoiceText(ctx.tenantId),
     usage: aiUsage(ctx, "email_copy"),
   });

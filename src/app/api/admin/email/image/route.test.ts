@@ -58,6 +58,24 @@ describe("POST /api/admin/email/image", () => {
     expect(await res.json()).toMatchObject({ imageStyleId: "paper_collage", styleId: "paper_collage" });
   });
 
+  it("asks who the launch is for: a person's pick, else the people on the brand map, else nobody", async () => {
+    const launch = (strategy: object, brandMaps?: object) =>
+      tenantMod.forTenant.mockReturnValue({ campaigns: { getById: vi.fn(async () => ({ id: "camp_1", strategy })) }, ...(brandMaps ? { brandMaps } : {}) } as never);
+    const audienceOf = async () => {
+      await POST(req({ campaignId: "camp_1", brief: "Launch day" }));
+      return last().audience;
+    };
+    const old = { targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER" };
+    launch(old);
+    expect(await audienceOf()).toBeNull();
+    launch({ ...old, chosen: ["audience"] });
+    expect(await audienceOf()).toEqual({ from: "idea", words: ["developers and technical founders"] });
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    launch(old, { getById: async () => ({ id: "bm_ten_A", tenantId: "ten_A", rev: 1, names: [{ id: "n_owners01", name: "Dog owners", kind: "audience" }] }) });
+    expect(await audienceOf()).toEqual({ from: "brand_map", words: ["Dog owners"] });
+    tenantMod.forTenant.mockImplementation(() => ({ campaigns: { getById: vi.fn(async () => ({ id: "camp_1" })) } }));
+  });
+
   it("keeps the style it was made in beside the brand's, only once there is an image, and only as theirs when they picked it", async () => {
     await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage", stylePicked: true }));
     expect(picks.keepPick).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: "ten_A" }), "image_style_pick", "launchEmail", { offered: "natural_photo", picked: "paper_collage", piece: expect.stringMatching(/^[0-9a-f]{12}$/) }, {}, { onlyReplaces: false });

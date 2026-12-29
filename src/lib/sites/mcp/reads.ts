@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
+import { readIdeaAudience } from "@/lib/ideas/audience";
+import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { IDEA_STATUS_LABEL } from "@/lib/ideas/words";
 import { lookViewOf } from "@/lib/looks/view";
 import { pageLookOf } from "@/lib/looks/looks";
@@ -12,7 +14,7 @@ import { searchBrand, type SearchHit } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { forTenant, getPageTakedown } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import type { Campaign } from "@/lib/types/campaign";
+import { strategyPicks, type Campaign } from "@/lib/types/campaign";
 import type { LaunchPage } from "@/lib/types/launchPage";
 import { isClosed } from "@/lib/waitlist/closed";
 import { isSearchEnabled } from "@/lib/search/flags";
@@ -25,7 +27,7 @@ import { pageStatus } from "../launchPages";
 import { currentPageKey } from "../pageKeys";
 import { pageResults } from "../pageResults";
 import { sitesDone, sitesRefuse, sitesTool, type SitesAnswer, type SitesCall, type SitesTool } from "./tools";
-import { SITES_READ_WORDS as W } from "./words";
+import { SITES_AUDIENCE_FROM, SITES_READ_WORDS as W, SITES_TONE_FROM } from "./words";
 import { brandPageAddresses } from "../tagVerify";
 
 /**
@@ -245,21 +247,30 @@ const getIdea = sitesTool({
   name: "get_idea",
   title: "Read an idea",
   description:
-    "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows: Count only when the idea shows counts, a Leaderboard only when the idea has a leaderboard).",
+    "One idea in full: what the team expects and for whom, its goal, who it's for and its tone in plain words with where each came from, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows: Count only when the idea shows counts, a Leaderboard only when the idea has a leaderboard).",
   kind: "read",
   input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
   run: async (call, args) => {
     const c = await ideaOf(call, args.idea);
     if (!c) return missing();
-    const [pages, hostedPage] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c)]);
+    const [pages, hostedPage, { audience, unread }] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c), readIdeaAudience(call.ctx, c, dbOf(call))]);
     const s = c.strategy;
+    const tone = strategyPicks(s).brandTone;
     return sitesDone({
       ...ideaLine(c, hostedPage === undefined ? undefined : Boolean(hostedPage?.liveVersion)),
       hypothesis: c.idea?.hypothesis ?? null,
       outcome: c.idea?.outcome ?? null,
-      plan: s
-        ? { goal: s.campaignGoal, target: s.targetCount, audience: s.targetAudience, tone: s.brandTone, toneNotes: cap(s.customToneInstructions, 1000), language: s.defaultLocale ?? null, languages: s.supportedLocales ?? [] }
-        : null,
+      plan: {
+        goal: s ? GOAL_WORDS[s.campaignGoal] : null,
+        target: s?.targetCount ?? null,
+        audience: audience?.words.join("; ") ?? null,
+        audienceFrom: SITES_AUDIENCE_FROM[unread ? "unread" : (audience?.from ?? "nobody")],
+        tone: tone ? TONE_WORDS[tone] : null,
+        toneFrom: SITES_TONE_FROM[tone ? "idea" : "brand"],
+        toneNotes: cap(s?.customToneInstructions, 1000),
+        language: s?.defaultLocale ?? null,
+        languages: s?.supportedLocales ?? [],
+      },
       pages: pages.map(pageLine),
       ...(hostedPage === undefined ? {} : { hostedPage }),
     });

@@ -133,6 +133,7 @@ export async function seedDemoData(): Promise<SeedResult> {
         targetCount: 10000,
         targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS",
         brandTone: "TECHNICAL_PEER",
+        chosen: ["audience", "tone"],
         customToneInstructions:
           "Avoid corporate fluff. Speak like a peer. Focus on speed and APIs.",
       },
@@ -169,6 +170,7 @@ export async function seedDemoData(): Promise<SeedResult> {
         targetCount: 10000,
         targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS",
         brandTone: "TECHNICAL_PEER",
+        chosen: ["audience", "tone"],
       },
       createdAt: now,
     } as never);

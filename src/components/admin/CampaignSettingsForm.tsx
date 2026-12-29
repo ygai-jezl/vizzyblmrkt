@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { LaunchLanguages } from "./LaunchLanguages";
 import { useRouter } from "next/navigation";
-import type { CampaignSettings } from "@/lib/admin/campaignSettings";
+import { withStrategyPick, type CampaignSettings } from "@/lib/admin/campaignSettings";
 import { buildSettingsPayload, type UiQuestion } from "@/lib/admin/campaignSettingsPayload";
 import type { EmailSenderConfig } from "@/lib/types/tenant";
 import { LOCALES, isLiveSupportedLocale, languageName } from "@/lib/i18n/locale";
@@ -13,6 +13,9 @@ import { ideaWord } from "@/lib/nav/terms";
 import { useWords } from "./nav/WordsProvider";
 import { READ_WITH_AI } from "@/lib/voiceInsights/words";
 import type { Idea } from "@/lib/types/campaign";
+import type { OwnWords } from "@/lib/ideas/audience";
+import { WHO_WORDS, peopleLine } from "@/lib/ideas/words";
+import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
 import { LaunchWhatsNew } from "./whatsNew/NewsletterWhatsNew";
 import { NewsletterNote } from "./newsletter/NewsletterNote";
 import { launchWhatsNewMoved, type LaunchNewsletterView } from "@/lib/newsletter/launchEnd";
@@ -36,7 +39,8 @@ const CAMPAIGN_GOAL_OPTIONS: { value: Strategy["campaignGoal"]; label: string }[
   { value: "EVENT_REGISTRATION", label: "Event / Webinar Registration" },
 ];
 
-const TARGET_AUDIENCE_OPTIONS: { value: Strategy["targetAudience"]; label: string }[] = [
+const TARGET_AUDIENCE_OPTIONS: { value: NonNullable<Strategy["targetAudience"]> | ""; label: string }[] = [
+  { value: "", label: WHO_WORDS.ownAudience },
   { value: "DEVELOPERS_TECHNICAL_FOUNDERS", label: "Developers & Technical Founders" },
   { value: "ENTERPRISE_DECISION_MAKERS", label: "Enterprise Decision Makers" },
   { value: "STARTUPS_INDIE_HACKERS", label: "Startups & Indie Hackers" },
@@ -44,7 +48,8 @@ const TARGET_AUDIENCE_OPTIONS: { value: Strategy["targetAudience"]; label: strin
   { value: "GENERAL_CONSUMERS", label: "General Consumers" },
 ];
 
-const BRAND_TONE_OPTIONS: { value: Strategy["brandTone"]; label: string }[] = [
+const BRAND_TONE_OPTIONS: { value: NonNullable<Strategy["brandTone"]> | ""; label: string }[] = [
+  { value: "", label: WHO_WORDS.ownTone },
   { value: "TECHNICAL_PEER", label: "Developer-to-Developer" },
   { value: "BOLD_CHALLENGER", label: "Bold & Disruptive" },
   { value: "ENTERPRISE_TRUST", label: "Enterprise Polish" },
@@ -78,6 +83,7 @@ export function CampaignSettingsForm({
   campaignId,
   initial,
   senderConfig,
+  ownWords,
   brandLanguages,
   pageLanguages,
   voiceInsights = false,
@@ -88,6 +94,8 @@ export function CampaignSettingsForm({
   campaignId: string;
   initial: CampaignSettings;
   senderConfig: EmailSenderConfig;
+  /** What we use until a person picks who it's for and a tone, said under each. */
+  ownWords: OwnWords;
   /**
    * The brand's one language list, default first (LANGUAGE_READERS_ENABLED). Given, the launch
    * offers it instead of a list of its own; languages it had of its own are shown so they can move.
@@ -137,6 +145,12 @@ export function CampaignSettingsForm({
       ...f,
       strategy: { ...f.strategy, [key]: value },
     }));
+    setDirty(true);
+    setStatus("idle");
+  }
+  // Who it's for and the tone: a pick is marked as a person's, and the first choice clears it.
+  function setPick(field: "audience" | "tone", value: string) {
+    setForm((f) => ({ ...f, strategy: withStrategyPick(f.strategy, field, value) }));
     setDirty(true);
     setStatus("idle");
   }
@@ -369,16 +383,24 @@ export function CampaignSettingsForm({
           />
         </div>
         <SelectField
-          label="Target audience / CRM filter"
-          value={form.strategy.targetAudience}
-          onChange={(v) => setStrategy("targetAudience", v)}
+          label={WHO_WORDS.audience}
+          value={form.strategy.targetAudience ?? ""}
+          onChange={(v) => setPick("audience", v)}
           options={TARGET_AUDIENCE_OPTIONS}
+          hint={form.strategy.targetAudience ? null : <OwnAudienceHint {...ownWords} />}
         />
         <SelectField
-          label="Brand tone & voice"
-          value={form.strategy.brandTone}
-          onChange={(v) => setStrategy("brandTone", v)}
+          label={WHO_WORDS.tone}
+          value={form.strategy.brandTone ?? ""}
+          onChange={(v) => setPick("tone", v)}
           options={BRAND_TONE_OPTIONS}
+          hint={
+            form.strategy.brandTone || ownWords.voice ? null : (
+              <>
+                {WHO_WORDS.noVoice} <HintLink href={BRAND_KIT_VOICE_ROUTE}>Write it</HintLink>, or pick a tone here.
+              </>
+            )
+          }
         />
         <SelectField
           label="Content language"
@@ -442,7 +464,7 @@ export function CampaignSettingsForm({
           label="Custom instructions"
           value={form.strategy.customToneInstructions ?? ""}
           onChange={(v) => setStrategy("customToneInstructions", v)}
-          placeholder="Avoid corporate fluff. Speak like a peer. Focus on speed and APIs."
+          placeholder={'Keep it short and friendly. Say "we", not our full name.'}
         />
       </Section>
 
@@ -845,16 +867,37 @@ function NumberField({
   );
 }
 
+/** A link inside a field's hint. */
+function HintLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} className="text-sky-700 hover:underline dark:text-sky-400">
+      {children}
+    </a>
+  );
+}
+
+/** Whose words stand in while nobody has picked who the idea is for, and where to change them. */
+function OwnAudienceHint({ audience, unread, mapOn }: OwnWords) {
+  const map = <HintLink href="/admin/brand-kit/map">your brand map</HintLink>;
+  if (audience?.from === "brand_line") return <>Now: the sentence on {map}, “{audience.words[0]}”</>;
+  if (audience) return <>Now: {peopleLine(audience)}, from {map}.</>;
+  if (unread) return <>We couldn&apos;t read {map} just now, so what we write leaves out who it&apos;s for. Reload this page to try again, or pick one here.</>;
+  if (mapOn) return <>Nobody has picked one, and {map} doesn&apos;t say, so what we write leaves it out. Add it there, or pick one here.</>;
+  return <>Nobody has picked one, so what we write leaves it out. Pick one here if you know.</>;
+}
+
 function SelectField<T extends string>({
   label,
   value,
   onChange,
   options,
+  hint,
 }: {
   label: string;
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
+  hint?: React.ReactNode;
 }) {
   return (
     <div className="space-y-1">
@@ -870,6 +913,7 @@ function SelectField<T extends string>({
           </option>
         ))}
       </select>
+      {hint ? <p className="text-xs text-neutral-500">{hint}</p> : null}
     </div>
   );
 }

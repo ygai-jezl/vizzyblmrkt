@@ -100,8 +100,12 @@ export type ConfigurationStyle = z.infer<typeof ConfigurationStyleSchema>;
 export const StrategySchema = z.object({
   campaignGoal: CampaignGoalType,
   targetCount: z.number().int().min(0).max(1_000_000_000),
-  targetAudience: TargetAudienceType,
-  brandTone: BrandToneType,
+  // Absent until a person picks one: our AI then uses the brand's own words (lib/ideas/audience).
+  // Read both through `strategyPicks`, never straight from the stored doc.
+  targetAudience: TargetAudienceType.optional(),
+  brandTone: BrandToneType.optional(),
+  /** Which of the two above a person picked. Written by the settings editor with every pick. */
+  chosen: z.array(z.enum(["audience", "tone"])).max(2).optional(),
   customToneInstructions: z.string().optional(),
   // Multilingual content config. `defaultLocale` is the base content language the
   // agents author in when nothing else resolves; `supportedLocales` is the
@@ -114,6 +118,38 @@ export const StrategySchema = z.object({
   supportedLocales: z.array(z.string()).optional(),
 });
 export type Strategy = z.infer<typeof StrategySchema>;
+
+type StrategyPicks = Pick<Strategy, "targetAudience" | "brandTone" | "chosen">;
+
+/**
+ * Every idea used to be saved with these two, picked by nobody, and those ideas still hold them.
+ * So a stored one counts as a pick only when `chosen` names it.
+ */
+const PICKED_BY_NOBODY = {
+  audience: "DEVELOPERS_TECHNICAL_FOUNDERS",
+  tone: "TECHNICAL_PEER",
+} as const;
+
+/**
+ * The audience and tone a person picked for an idea, leaving out what nobody picked. The one way
+ * to read them, and the shape the settings editor stores. Pure.
+ */
+export function strategyPicks(stored: StrategyPicks | null | undefined): StrategyPicks {
+  const audience = stored?.targetAudience;
+  const tone = stored?.brandTone;
+  const out: StrategyPicks = {};
+  const chosen: NonNullable<StrategyPicks["chosen"]> = [];
+  if (audience && (audience !== PICKED_BY_NOBODY.audience || stored?.chosen?.includes("audience"))) {
+    out.targetAudience = audience;
+    chosen.push("audience");
+  }
+  if (tone && (tone !== PICKED_BY_NOBODY.tone || stored?.chosen?.includes("tone"))) {
+    out.brandTone = tone;
+    chosen.push("tone");
+  }
+  if (chosen.length) out.chosen = chosen;
+  return out;
+}
 
 /**
  * Conversation modality. Voice-only today (the Gemini Live API real-time audio
@@ -256,7 +292,7 @@ export const CampaignSchema = z.object({
   // AI Strategy & Context. OPTIONAL on the stored shape so campaigns created
   // before this field existed still read cleanly (reads are not re-parsed; see
   // TenantCollection.find/getById). The settings editor always writes it, and
-  // `toCampaignSettings` backfills defaults for any legacy doc that lacks it.
+  // `toCampaignSettings` backfills the goal, count and language for a doc that lacks it.
   strategy: StrategySchema.optional(),
 
   // Post-signup Gemini Live voice conversation. OPTIONAL on the stored shape for

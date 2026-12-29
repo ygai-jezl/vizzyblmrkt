@@ -5,7 +5,8 @@ import { languageDirective, resolveCampaignLocale } from "@/lib/i18n/locale";
 import { writingLanguage } from "@/lib/i18n/writingLanguage";
 import { getMessage } from "@/lib/i18n/messages";
 import { renderPrompt } from "./prompts/registry";
-import { brandVoiceSection } from "./prompts/compose";
+import { ideaPictureSection, ideaSection } from "./prompts/compose";
+import type { IdeaAudience } from "@/lib/ideas/audience";
 import { generateText, generateImage, generateBlockImage, generateEbookImage, isUsageLimited, type AiUsage, type UsageLimited } from "./gemini";
 import { BLOCK_IMAGE_MODEL } from "./modelConfig";
 import { storeEmailImage } from "./imageStore";
@@ -64,11 +65,12 @@ export interface DraftCopyInput {
    * renders empty and Agent 3 writes ungrounded, exactly as before.
    */
   knowledgeContext?: string;
+  /** Who the launch is for, from `ideaAudience`. Null leaves it out. Never optional, so no caller forgets to ask. */
+  audience: IdeaAudience | null;
   /**
    * The tenant-global authored brand voice (already resolved to plaintext by
    * `resolveBrandVoiceText`). Fenced as untrusted before it enters the prompt. Optional:
-   * absent ⇒ the `[[brand_voice]]` placeholder renders empty and copy grounds on the
-   * campaign's tone enum only, exactly as before.
+   * absent ⇒ copy grounds on the tone a person picked for the launch, if they did.
    */
   brandVoice?: string | null;
   /** The brand's usage: the call's tokens are counted. */
@@ -80,29 +82,18 @@ export interface DraftCopyResult {
   source: "agent3" | "fallback";
 }
 
-function strategyVars(campaign: Campaign): Record<string, string> {
-  const s = campaign.strategy;
-  return {
-    brand_tone: s?.brandTone ?? "PRODUCT_LED_CASUAL",
-    target_audience: s?.targetAudience ?? "GENERAL_CONSUMERS",
-    campaign_goal: s?.campaignGoal ?? "PRE_LAUNCH_WAITLIST",
-    custom_tone: s?.customToneInstructions ?? "",
-  };
-}
-
 export async function draftCopy(input: DraftCopyInput): Promise<DraftCopyResult> {
   const count = Math.min(Math.max(input.variantCount ?? 3, 1), 5);
   // A launch with no language of its own is written in the brand's (CONTENT_LANGUAGE_ENABLED;
   // English, as before, when the switch is off or the brand has none).
   const locale = input.locale ?? resolveCampaignLocale(input.campaign, { defaultLocale: await writingLanguage(input.usage) });
   const prompt = renderPrompt("creative.draft_copy", {
-    ...strategyVars(input.campaign),
-    brand_voice: brandVoiceSection(input.brandVoice),
+    idea: ideaSection({ strategy: input.campaign.strategy, audience: input.audience, brandVoice: input.brandVoice }),
     response_language_directive: languageDirective(locale),
     performance: input.performance ?? "No prior sends yet.",
     knowledge_context: input.knowledgeContext?.trim()
       ? input.knowledgeContext
-      : "None available — write from the brief and brand tone only.",
+      : "None available. Write from the brief and what you are told above only.",
     merge_vars: MERGE_VARS.map((v) => `{{${v}}}`).join(", "),
     brief: input.brief,
     variant_count: count,
@@ -153,7 +144,9 @@ export interface GenerateHeroImageInput {
    * load images via `<base>/api/email-asset/<path>` (see imageStore.ts).
    */
   baseUrl?: string;
-  /** Resolved tenant-global brand voice (fenced as untrusted); absent ⇒ tone enum only. */
+  /** Who the launch is for, from `ideaAudience`. Null leaves it out. Never optional, so no caller forgets to ask. */
+  audience: IdeaAudience | null;
+  /** Resolved tenant-global brand voice (fenced as untrusted); absent ⇒ the tone a person picked, if they did. */
   brandVoice?: string | null;
   /**
    * The image style: written into the brief, and the image is made
@@ -188,8 +181,7 @@ export async function generateHeroImage(
   // At the image cap nothing is spent, the brief included.
   if (await input.usage.check("images")) return { imageUrl: null, source: "unavailable", reason: "image_limit" };
   const expandPrompt = renderPrompt("creative.image_brief", {
-    brand_tone: strategyVars(input.campaign).brand_tone,
-    brand_voice: brandVoiceSection(input.brandVoice),
+    idea: ideaPictureSection({ strategy: input.campaign.strategy, audience: input.audience, brandVoice: input.brandVoice }),
     brief: briefWithLook(briefWithDirection(input.brief, input.direction ?? null), input.learnedImageStyle),
   });
   // Expand the brief into a richer image prompt; fall back to the raw brief.

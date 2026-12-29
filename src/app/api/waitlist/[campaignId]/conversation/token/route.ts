@@ -14,6 +14,7 @@ import { isClosed, WAITLIST_CLOSED } from "@/lib/waitlist/closed";
 import { getLiveTokenClient } from "@/lib/agents/gemini";
 import { LIVE_MODEL, buildLiveConnectConfig } from "@/lib/agents/liveConversation";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
+import { ideaAudience } from "@/lib/ideas/audience";
 import { isLiveSupportedLocale, resolveCampaignLocale } from "@/lib/i18n/locale";
 import { VOICE_TOKEN_WINDOW_MS, VOICE_TOKENS_PER_SIGNUP, voiceChatDone } from "@/lib/waitlist/voiceChat";
 import { brandCanUseCostly } from "@/lib/plans/brandAccess";
@@ -182,8 +183,8 @@ export async function POST(
   const contentLocale = resolveCampaignLocale(campaign);
   const voiceLocale = isLiveSupportedLocale(contentLocale) ? contentLocale : "en";
 
-  // Tenant-global authored brand voice — the assistant embodies it (null ⇒ tone enum only).
-  const brandVoice = await activeBrandVoiceText(ctx.tenantId);
+  // Who the launch is for, and the tenant-global authored brand voice the assistant embodies (null leaves either out).
+  const [brandVoice, audience] = await Promise.all([activeBrandVoiceText(ctx.tenantId), ideaAudience(ctx, campaign)]);
 
   try {
     const token = await live.authTokens.create({
@@ -195,7 +196,7 @@ export async function POST(
         // Lock the model + per-launch prompt/modality server-side.
         liveConnectConstraints: {
           model: LIVE_MODEL,
-          config: buildLiveConnectConfig(campaign, voiceLocale, brandVoice),
+          config: buildLiveConnectConfig(campaign, { audience, brandVoice, locale: voiceLocale }),
         },
         httpOptions: { apiVersion: "v1alpha" },
       },

@@ -9,6 +9,7 @@ import type { AiUsage } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
+import { ideaAudience, type IdeaAudience } from "@/lib/ideas/audience";
 import { isInvitesEnabled } from "@/lib/invites/flags";
 import { INVITE_LOCK_TEXT_FOR_VIZZY } from "@/lib/invites/lockText";
 import { inviteProductName } from "@/lib/invites/eligibility";
@@ -43,13 +44,13 @@ const InviteWaveInput = z.object({
 const AUTHOR_LIMIT = { prefix: "invite_author", burstLimit: 5, hourlyLimit: 20 };
 
 export interface InviteCopyWriter {
-  (args: { campaign: Campaign; brief: string; productName: string; brandVoice: string | null; locale: string; usage: AiUsage }): Promise<
+  (args: { campaign: Campaign; brief: string; productName: string; audience: IdeaAudience | null; brandVoice: string | null; locale: string; usage: AiUsage }): Promise<
     { subject: string; body: string } | null
   >;
 }
 
 /** On-brand invite copy from the copywriter; null when it falls back (the default invite copy is used then). */
-const writeWithAgent: InviteCopyWriter = async ({ campaign, brief, productName, brandVoice, locale, usage }) => {
+const writeWithAgent: InviteCopyWriter = async ({ campaign, brief, productName, audience, brandVoice, locale, usage }) => {
   const r = await draftCopy({
     campaign,
     brief:
@@ -57,6 +58,7 @@ const writeWithAgent: InviteCopyWriter = async ({ campaign, brief, productName, 
       `Put {{invite_link}} on its own line where the button should go, and mention that the link works for ` +
       `{{invite_expires_days}} days. ${brief}`.trim(),
     variantCount: 1,
+    audience,
     brandVoice,
     locale,
     usage,
@@ -148,6 +150,7 @@ export async function authorInviteWaveDraft(
       campaign: setup.campaign,
       brief,
       productName: inviteProductName(connection),
+      audience: await ideaAudience(ctx, setup.campaign, deps.db),
       brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }) || null,
       locale,
       usage: aiUsage(ctx, "email_copy", { db: deps.db, tenant }),

@@ -58,6 +58,11 @@ const field = (label: string) => {
   return document.getElementById(named?.htmlFor ?? "") as HTMLInputElement | HTMLSelectElement | null;
 };
 const said = () => [...document.querySelectorAll("[aria-live]")].map((el) => el.textContent).filter(Boolean);
+/** From here on, what a screen reader hears: words that change in a live region that was there already. */
+function listening() {
+  const were = [...document.querySelectorAll("[aria-live]")].map((el) => [el, el.textContent] as const);
+  return () => were.filter(([el, was]) => el.isConnected && el.textContent !== was).map(([el]) => el.textContent);
+}
 /** The bodies sent to an address, in order. */
 const sent = (url: string) => vi.mocked(fetch).mock.calls.filter(([to]) => to === url).map(([, init]) => JSON.parse(String((init as RequestInit).body)));
 
@@ -479,24 +484,53 @@ describe("Name your brand", () => {
     await toNaming();
     await type(START_WORDS.brandName, "Harbour Kiln");
     make = [() => answer(409, { error: "sign_in_again" })];
+    const hear = listening();
     await click(START_WORDS.make);
     expect(fb.signOut).toHaveBeenCalledTimes(1);
     expect(heading()).toBe(START_WORDS.title);
     expect(text()).toContain(AUTH_MESSAGES.signInAgainBody);
+    // Read out, and the focus goes on from the first button: what had it is gone.
+    expect(hear()).toEqual([AUTH_MESSAGES.signInAgainBody]);
+    expect(document.activeElement).toBe(button(AUTH_LABELS.google));
     expect(button(AUTH_LABELS.google)?.disabled).toBe(false);
   });
 
-  it("starts again with another account, or when they signed out in another tab", async () => {
+  it("starts again with another account, or, saying so, when they signed out in another tab", async () => {
     await toNaming();
+    let hear = listening();
     await click(START_WORDS.otherAccount);
     expect(fb.signOut).toHaveBeenCalledTimes(1);
     expect(heading()).toBe(START_WORDS.title);
+    expect(hear()).toEqual([START_WORDS.title]);
+    expect(document.activeElement).toBe(button(AUTH_LABELS.google));
     await click(AUTH_LABELS.google);
     await type(START_WORDS.brandName, "Harbour Kiln");
     auth.currentUser = null;
+    hear = listening();
     await click(START_WORDS.make);
     expect(heading()).toBe(START_WORDS.title);
+    expect(text()).toContain(START_WORDS.signedOut);
+    expect(hear()).toEqual([START_WORDS.signedOut]);
+    expect(document.activeElement).toBe(button(AUTH_LABELS.google));
     expect(sent("/api/start/brand")).toEqual([]);
+  });
+
+  it("makes no brand for an account that isn't the one on the page, until they have seen it", async () => {
+    await toNaming();
+    await type(START_WORDS.brandName, "Harbour Kiln");
+    // A browser has one signed in account for all its tabs, and Ben signed in on another.
+    auth.currentUser = { ...ADA, uid: "u2", email: "ben@example.org", getIdToken: async () => "bens-token" };
+    await click(START_WORDS.make);
+    expect(sent("/api/start/brand")).toEqual([]);
+    expect(text()).toContain(signedInAs("ben@example.org"));
+    expect(text()).not.toContain(signedInAs("ada@example.com"));
+    expect(text()).toContain(START_WORDS.otherNow);
+    expect(said()).toContain(START_WORDS.otherNow);
+    expect(field(START_WORDS.brandName)?.value).toBe("Harbour Kiln");
+    door = [IN];
+    await click(START_WORDS.make);
+    expect(sent("/api/start/brand")).toEqual([{ idToken: "bens-token", signupLink: TOKEN, name: "Harbour Kiln", website: "", region: expect.any(String) }]);
+    expect(assign.mock.calls).toEqual([[HOME]]);
   });
 });
 

@@ -52,6 +52,8 @@ export interface InvitedProps {
   googleOnly: boolean;
   /** Still looking whether this browser is signed in: the invitation's buttons wait. */
   looking: boolean;
+  /** They came back to it from Name your brand, so its first button takes the focus. */
+  back: boolean;
   /** What to say from the start, after the account they had was no use. */
   error: string | null;
   onAnswer: (answer: "ok" | "name_your_brand" | "link_closed") => void;
@@ -400,6 +402,7 @@ export function PasswordLogin({ selfServeSignup, founders, legal, onBrandStopped
             onPassword={setPassword}
             busy={busy}
             looking={invited?.looking === true}
+            back={invited?.back === true}
             error={error}
             onGoogle={signInWithGoogle}
             onSubmit={createAccount}

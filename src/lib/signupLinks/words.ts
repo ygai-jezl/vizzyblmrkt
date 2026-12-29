@@ -24,6 +24,10 @@ export const START_WORDS = {
   agreePrefix: "By making a brand you agree to the",
   otherAccount: "Use another account",
 
+  /** Somebody signed in as another account, or out, in another tab while they typed. */
+  otherNow: "You're signed in with a different account now. If this brand is for that one, press Make my brand again.",
+  signedOut: "You were signed out, so your brand isn't made yet. Sign in again to go on.",
+
   nameMissing: "Enter your brand's name.",
   websiteWrong: "Enter a website like example.com, or leave it empty.",
   websiteShared: "That page is on somebody else's site, such as Instagram or Etsy. If you have no website of your own yet, leave Website empty.",

@@ -130,6 +130,8 @@ export function InviteView(props: {
   busy: Busy;
   /** Every button waits: the page is still looking whether this browser is signed in. */
   looking: boolean;
+  /** The screen before it is gone, and what had the focus with it: the first button takes it. */
+  back: boolean;
   error: string | null;
   onGoogle: () => void;
   onSubmit: () => void;
@@ -138,7 +140,7 @@ export function InviteView(props: {
   const locked = props.busy !== null || props.looking;
   return (
     <AuthCard title={START_WORDS.title} lead={START_WORDS.lead}>
-      <GoogleButton onClick={props.onGoogle} busy={props.busy === "google"} disabled={locked} />
+      <GoogleButton onClick={props.onGoogle} busy={props.busy === "google"} disabled={locked} autoFocus={props.back} />
       {props.googleOnly ? null : (
         <>
           <OrRule />

@@ -40,10 +40,17 @@ export interface StartBrandProps {
   regions: Region[];
 }
 
-type Phase = { kind: "account"; error: string | null } | { kind: "brand"; email: string | null } | { kind: "closed" } | { kind: "here" };
+/** The account a brand will belong to, as the page shows it. */
+interface Account {
+  uid: string;
+  email: string | null;
+}
+
+/** `back`: they came back to the invitation from Name your brand, with the reason when there is one. */
+type Phase = { kind: "account"; back: boolean; error: string | null } | { kind: "brand"; account: Account } | { kind: "closed" } | { kind: "here" };
 
 export function StartBrand({ token, passwordSignin, legal, regions }: StartBrandProps) {
-  const [phase, setPhase] = useState<Phase>({ kind: "account", error: null });
+  const [phase, setPhase] = useState<Phase>({ kind: "account", back: false, error: null });
   const [looking, setLooking] = useState(true);
 
   // Before any button can be pressed: every sign-in from here on carries the link.
@@ -94,7 +101,7 @@ export function StartBrand({ token, passwordSignin, legal, regions }: StartBrand
       case "here":
         return <HereAlreadyView name={null} />;
       case "brand":
-        return <NameBrand token={token} email={phase.email} legal={legal} regions={regions} onLeave={setPhase} />;
+        return <NameBrand token={token} account={phase.account} legal={legal} regions={regions} onLeave={setPhase} />;
       case "account":
         return (
           <PasswordLogin
@@ -105,6 +112,7 @@ export function StartBrand({ token, passwordSignin, legal, regions }: StartBrand
             invited={{
               googleOnly: !passwordSignin,
               looking,
+              back: phase.back,
               error: phase.error,
               onAnswer: (answer) => setPhase(phaseOf(answer)),
             }}
@@ -114,7 +122,7 @@ export function StartBrand({ token, passwordSignin, legal, regions }: StartBrand
   }
 }
 
-/** What a screen reader hears when the page changes under it. PasswordLogin and Name your brand say their own errors. */
+/** What a screen reader hears when the page changes under it, and why. The errors of one screen are its own to say. */
 function said(phase: Phase): string {
   switch (phase.kind) {
     case "closed":
@@ -124,15 +132,16 @@ function said(phase: Phase): string {
     case "brand":
       return START_WORDS.nameTitle;
     case "account":
-      return "";
+      return phase.error ?? (phase.back ? START_WORDS.title : "");
   }
 }
 
 const currentUser = (): User | null => getClientAuth().currentUser;
+const accountOf = (user: User | null): Account => ({ uid: user?.uid ?? "", email: user?.email ?? null });
 
 /** The page for each of the door's answers that has one of its own here. */
 function phaseOf(answer: "ok" | "name_your_brand" | "link_closed"): Phase {
-  if (answer === "name_your_brand") return { kind: "brand", email: currentUser()?.email ?? null };
+  if (answer === "name_your_brand") return { kind: "brand", account: accountOf(currentUser()) };
   return { kind: answer === "ok" ? "here" : "closed" };
 }
 
@@ -165,7 +174,7 @@ async function within<T>(ms: number, work: (late: AbortSignal) => Promise<T>, in
 }
 
 /** Name your brand: what they typed, and pressing Make my brand. */
-function NameBrand({ token, email, legal, regions, onLeave }: { token: string; email: string | null; legal: LegalHrefs; regions: Region[]; onLeave: (next: Phase) => void }) {
+function NameBrand({ token, account, legal, regions, onLeave }: { token: string; account: Account; legal: LegalHrefs; regions: Region[]; onLeave: (next: Phase) => void }) {
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
   // This only ever runs in the browser, which knows its own time zone. Null when that says nothing.
@@ -182,8 +191,12 @@ function NameBrand({ token, email, legal, regions, onLeave }: { token: string; e
   async function make() {
     if (!isBrandName(name)) return fail(START_WORDS.nameMissing);
     const user = currentUser();
-    // Signed out in another tab.
-    if (!user) return onLeave({ kind: "account", error: null });
+    // A browser has one account for all its tabs, and no brand can be given to another account later.
+    if (!user) return onLeave({ kind: "account", back: true, error: START_WORDS.signedOut });
+    if (user.uid !== account.uid) {
+      onLeave({ kind: "brand", account: accountOf(user) });
+      return fail(START_WORDS.otherNow);
+    }
     setBusy(true);
     setError(null);
     const made = await within(MAKE_MS, (late) => startBrand(user, token, { name: name.trim(), website: website.trim(), region }, late), "late" as const).catch(() => "error" as const);
@@ -215,14 +228,14 @@ function NameBrand({ token, email, legal, regions, onLeave }: { token: string; e
         if (!mustSignOut(made)) return fail(AUTH_MESSAGES.somethingWentWrong);
         // The door can't use this sign-in again: from the start, saying why.
         await signOut(getClientAuth()).catch(() => undefined);
-        return onLeave({ kind: "account", error: made === "address_updated" ? AUTH_MESSAGES.googleAddressChanged : AUTH_MESSAGES.signInAgainBody });
+        return onLeave({ kind: "account", back: true, error: made === "address_updated" ? AUTH_MESSAGES.googleAddressChanged : AUTH_MESSAGES.signInAgainBody });
     }
   }
 
   async function anotherAccount() {
     setBusy(true);
     await signOut(getClientAuth()).catch(() => undefined);
-    onLeave({ kind: "account", error: null });
+    onLeave({ kind: "account", back: true, error: null });
   }
 
   return (
@@ -235,7 +248,7 @@ function NameBrand({ token, email, legal, regions, onLeave }: { token: string; e
       region={region}
       onRegion={setRegion}
       regionPicked={region === picked}
-      email={email}
+      email={account.email}
       legal={legal}
       busy={busy}
       error={error}

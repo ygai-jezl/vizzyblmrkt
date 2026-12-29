@@ -86,7 +86,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       </P>
       <UL>
         <li>
-          <strong>Your number</strong>, and how far it is from the week before. People you removed from your waitlist aren&apos;t in it.
+          <strong>Your number</strong>, and how far it is from the week before. A sign-up you delete before the week shows isn&apos;t in it.
+          One you delete later still is.
         </li>
         <li>
           <strong>The last {WEEKS_SHOWN} weeks</strong>, a bar for each. Point at a bar to see its number, or press{" "}

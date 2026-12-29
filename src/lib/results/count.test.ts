@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import type { LiveAnswer } from "@/lib/connectors/live";
 import type { UseDeps } from "@/lib/connectors/byUse";
+import { setUpList } from "@/lib/raise/updates/list";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
@@ -39,15 +40,28 @@ afterEach(() => {
 });
 
 describe("sign-ups in a week", () => {
-  it("are those that arrived in it where the brand is, less any removed since", async () => {
+  it("are those that arrived in it where the brand is, whatever became of them since", async () => {
     signup("2026-12-07T00:00:00.000Z");
-    signup("2026-12-10T12:00:00.000Z", { status: "verified" });
-    signup("2026-12-13T23:59:59.999Z");
-    signup("2026-12-10T12:00:00.000Z", { status: "deleted" });
+    signup("2026-12-10T12:00:00.000Z", { status: "verified_active" });
+    signup("2026-12-13T23:59:59.999Z", { status: "offboarded" });
     signup("2026-12-06T23:59:59.999Z");
     signup("2026-12-14T00:00:00.000Z");
     signup("2026-12-10T12:00:00.000Z", { tenantId: "ten_other" });
     expect(await countWeek(KILN, BRAND, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 3 });
+  });
+
+  it("never have an investor in them who only joined the brand's updates list", async () => {
+    vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
+    const { list } = await setUpList(KILN, "Harbour Kiln Pottery", { db, now: new Date("2026-12-08T09:00:00.000Z") });
+    const theirs = await setUpList({ ...KILN, tenantId: "ten_other" }, "Somebody else", { db });
+    signup("2026-12-10T12:00:00.000Z");
+    signup("2026-12-10T12:00:00.000Z", { campaignId: theirs.list.id }); // Nobody else's list says whose a sign-up is.
+    for (const day of ["07", "09", "13"]) signup(`2026-12-${day}T12:00:00.000Z`, { campaignId: list.id });
+    signup("2026-12-15T12:00:00.000Z", { campaignId: list.id });
+    expect(await countWeek(KILN, BRAND, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 2 });
+    // Put away, its people are still investors.
+    db.seed("campaigns", list.id, { ...db.raw("campaigns", list.id)!, archivedAt: "2026-12-12T09:00:00.000Z" });
+    expect(await countWeek(KILN, BRAND, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 2 });
   });
 
   it("follow the clocks in the week they change", async () => {
@@ -80,6 +94,8 @@ describe("sign-ups in a week", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     signup("2026-12-10T12:00:00.000Z");
     await expect(countWeek(KILN, BRAND, SIGNUPS, WEEK, deps({ db: failingFirestore(db, { counts: true }) }))).rejects.toThrow();
+    // Nor when it can't be told who the investors are.
+    await expect(countWeek(KILN, BRAND, SIGNUPS, WEEK, deps({ db: failingFirestore(db, { collections: ["campaigns"] }) }))).rejects.toThrow();
   });
 });
 

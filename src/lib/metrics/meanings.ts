@@ -1105,7 +1105,7 @@ export const MEANINGS = {
     grain: "one sign up",
     unit: "count",
     source: "the app's own sign-up records",
-    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. At most the last 12 weeks, or the last 12 whole months before this one.",
+    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. The brand's one number also leaves out investors who joined for its updates. At most the last 12 weeks, or the last 12 whole months before this one.",
   },
   launchSignups: {
     name: "People on a launch",

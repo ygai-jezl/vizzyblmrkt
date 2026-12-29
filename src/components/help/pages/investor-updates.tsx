@@ -4,14 +4,16 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { BLOCK_SHORT, CHANGE_WARNINGS } from "@/lib/raise/docs/words";
 import { CHECK_WORDS, NUMBER_NOTES, UPDATE_ERRORS, UPDATE_WORDS } from "@/lib/raise/updates/words";
+import { isBrandResultEnabled } from "@/lib/results/flags";
 
 /**
  * /help/investor-updates, shown only while RAISE_UPDATES_ENABLED is on. Every label and message is
  * quoted from src/lib/raise/updates/words.ts, so the page says what the screens and emails say.
  * The examples use a made-up app, Acme, and made-up figures. With every send asking the consent
  * record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED, F2) it says what each email checks.
+ * With one number a week on (`brandResult`, BRAND_RESULT_ENABLED) it says these people aren't in it.
  */
-export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled() }: HelpBodyProps = {}) {
+export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConsentRecordEnabled(), consentCheck = isConsentCheckEnabled(), brandResult = isBrandResultEnabled() }: HelpBodyProps = {}) {
   const live = consentRecord && consentCheck;
   return (
     <article>
@@ -71,6 +73,13 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
         email whose link opens a page with a Confirm subscription button: opening the link changes nothing, so a mail scanner
         can&apos;t confirm for anyone. Only people who confirm get updates. The tab counts who is confirmed, who is waiting to
         confirm and who unsubscribed, and they show in People like anyone who joined a list. Their emails never go to Mailchimp.
+        {brandResult ? (
+          <>
+            {" "}
+            They aren&apos;t customers, so they are never in your one number&apos;s sign-ups (
+            <Open href="/help/see-what-moved">See what moved</Open>).
+          </>
+        ) : null}
       </P>
 
       <H2 id="draft">Draft this month&apos;s update</H2>

@@ -1,9 +1,7 @@
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { updateJourneyId } from "@/lib/raise/updates/send";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { CLUB, KILN, seedApp, seedKiln } from "./testing/kiln";
 import { codeFor, seedArticle, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, WEEK } from "./testing/week";
 import { INVESTOR_UPDATES, READ_MAX, wentOut } from "./wentOut";
@@ -208,15 +206,4 @@ it("says when there was more than it reads", async () => {
   expect((await wentOut(KILN, WEEK, db)).capped).toBe(false);
   seedPost(db, "one more", { jobKind: "performance_fetch" });
   expect((await wentOut(KILN, WEEK, db)).capped).toBe(true);
-});
-
-it("asks only what the indexes here can answer", async () => {
-  const ops: string[] = [];
-  await wentOut(KILN, WEEK, shapeRecordingFirestore(db, ops));
-  const ranged = [...new Set(ops.filter((o) => / (>=|<)$/.test(o)).map((o) => o.split(" ")[1]))].sort();
-  expect(ranged).toEqual(["createdAt", "scheduledAt"]);
-  const { indexes } = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as { indexes: Array<{ collectionGroup: string; fields: Array<{ fieldPath: string; order?: string }> }> };
-  const has = (collection: string, ...fields: string[]) => indexes.some((i) => i.collectionGroup === collection && i.fields.map((f) => `${f.fieldPath} ${f.order}`).join() === fields.map((f) => `${f} ASCENDING`).join());
-  expect(has("campaign_scheduled_posts", "tenantId", "status", "scheduledAt")).toBe(true);
-  expect(has("email_events", "tenantId", "type", "createdAt")).toBe(true);
 });

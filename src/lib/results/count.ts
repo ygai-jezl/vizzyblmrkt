@@ -3,19 +3,20 @@ import { isConnectorsEnabled } from "@/lib/connectors/flags";
 import { feedsPlanning } from "@/lib/connectors/grants";
 import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { addDays, isTimeZone, todayIn } from "@/lib/connectors/period";
-import { countSignupWindows, liveProductConnections } from "@/lib/insights/overview";
+import { liveProductConnections } from "@/lib/insights/overview";
 import { connectionHref } from "@/lib/metrics/outcomes";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { productEventCount } from "@/lib/work/counted";
 import { PAYMENTS_SOURCE, type OptionDeps } from "./options";
+import { countSignups } from "./signups";
 import { weekOf, type ResultWeek } from "./week";
 
 /**
  * A brand's one number in one week (BRAND_RESULT_ENABLED), as somebody could count it by hand:
  *
- * - sign-ups: those that arrived in the week, less any removed since;
+ * - sign-ups: those that arrived in the week and are still there, without the brand's investors;
  * - an app's own event: each time it reached YouGrow in the week, from the product picked;
  * - payments: the tool's seven days added up. The days are the tool's own, so Stripe's are UTC's.
  *
@@ -77,9 +78,7 @@ function countedSince(began: string, week: ResultWeek): { countedFrom?: string }
 async function signupsIn(ctx: TenantContext, brandSince: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
   const since = countedSince(brandSince, week);
   if (!since) return { state: "before" };
-  const [counted] = await countSignupWindows(ctx, [{ start: new Date(week.start), end: new Date(week.end) }], deps.db, true);
-  if (!counted || counted.signups === null) throw new Error("the week's sign-ups couldn't be counted");
-  return { state: "counted", value: counted.signups, ...since };
+  return { state: "counted", value: await countSignups(ctx, week, deps.db), ...since };
 }
 
 async function eventsIn(ctx: TenantContext, pick: ResultPick, number: { connectionId: string; event: string }, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {

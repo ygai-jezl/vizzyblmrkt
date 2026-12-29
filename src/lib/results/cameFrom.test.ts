@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultNumber } from "@/lib/types/brandResult";
 import { cameFrom, ITEMS_MAX, type WeekTrace } from "./cameFrom";
@@ -110,10 +108,11 @@ describe("sign-ups", () => {
     expect([t.items, t.traced, t.count]).toEqual([[], 0, { state: "counted", value: 2 }]);
   });
 
-  it("never looks at a sign-up since removed, one from another week, or another brand's", async () => {
+  it("never looks at an investor's sign-up, one from another week, or another brand's", async () => {
     seedPost(db, "A team day in clay");
     const code = codeFor.post("A team day in clay");
-    seedSignup(db, "removed", by(code, { status: "deleted" }));
+    db.seed("campaigns", "ul-investors", { tenantId: "ten_kiln", raiseUpdates: true, createdAt: at });
+    seedSignup(db, "an investor", by(code, { campaignId: "ul-investors" }));
     seedSignup(db, "the week before", by(code, { createdAt: "2026-11-08T23:59:59.999Z" }));
     seedSignup(db, "the week after", by(code, { createdAt: WEEK.end }));
     seedSignup(db, "theirs", by(code, { tenantId: "ten_other" }));
@@ -283,7 +282,7 @@ it("always adds up, whatever a week held", async () => {
   }
 });
 
-it.each<[string, ResultNumber]>([["signups", SIGNUPS], ["broadcasts", SIGNUPS], ["lifecycle_versions", SIGNUPS], ["product_events", BOOKINGS.number], ["email_events", BOOKINGS.number], ["lifecycle_journeys", BOOKINGS.number]])("throws when %s can't be read, so nothing is kept as untraced that wasn't looked at", async (collection, number) => {
+it.each<[string, ResultNumber]>([["signups", SIGNUPS], ["campaigns", SIGNUPS], ["broadcasts", SIGNUPS], ["lifecycle_versions", SIGNUPS], ["product_events", BOOKINGS.number], ["email_events", BOOKINGS.number], ["lifecycle_journeys", BOOKINGS.number]])("throws when %s can't be read, so nothing is kept as untraced that wasn't looked at", async (collection, number) => {
   seedJourney(db, "lcj_first", "First class");
   seedSignup(db, "s1", { utm: { content: "yg-00000000" } });
   seedClick(db, "lcj_first", "u1", "2026-11-13T09:00:00.000Z");
@@ -291,18 +290,4 @@ it.each<[string, ResultNumber]>([["signups", SIGNUPS], ["broadcasts", SIGNUPS], 
   const [count, out] = [await counted(KILN, number), await wentOut(KILN, WEEK, db)];
   await expect(cameFrom(KILN, number, count, WEEK, out, db)).resolves.toBeTruthy();
   await expect(cameFrom(KILN, number, count, WEEK, out, failingFirestore(db, { collections: [collection] }))).rejects.toThrow(collection);
-});
-
-it("asks only what the indexes here can answer", async () => {
-  const out = await wentOut(KILN, WEEK, db);
-  const shape = async (number: ResultNumber) => {
-    const ops: string[] = [];
-    await cameFrom(KILN, number, { state: "counted", value: 9 }, WEEK, out, shapeRecordingFirestore(db, ops));
-    return ops.filter((o) => o.startsWith("where")).map((o) => o.slice(6));
-  };
-  expect(await shape(SIGNUPS)).toEqual(["tenantId ==", "createdAt >=", "createdAt <"]);
-  expect((await shape(BOOKINGS.number)).sort()).toEqual(["tenantId ==", "connectionId ==", "event ==", "receivedAt >=", "receivedAt <", "tenantId ==", "type ==", "createdAt >=", "createdAt <", "tenantId ==", "type in"].sort());
-  const { indexes } = JSON.parse(readFileSync("firestore.indexes.json", "utf8")) as { indexes: Array<{ collectionGroup: string; fields: Array<{ fieldPath: string; order?: string }> }> };
-  const has = (collection: string, ...fields: string[]) => indexes.some((i) => i.collectionGroup === collection && i.fields.map((f) => `${f.fieldPath} ${f.order}`).join() === fields.map((f) => `${f} ASCENDING`).join());
-  expect([has("signups", "tenantId", "createdAt"), has("product_events", "tenantId", "connectionId", "event", "receivedAt"), has("email_events", "tenantId", "type", "createdAt")]).toEqual([true, true, true]);
 });

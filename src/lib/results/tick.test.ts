@@ -4,12 +4,14 @@ import { disconnect } from "@/lib/connectors/service";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { forTenant, readResultWeeks, resultWeekId, type TenantContext } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
+import { setUpList } from "@/lib/raise/updates/list";
 import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { indexCheckingFirestore, withNoIndex, type QueryRun } from "@/lib/tenant/testing/queryIndex";
 import type { ResultPick } from "@/lib/types/brandResult";
-import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { BOOKINGS, CLUB, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
-import { seedBooking, seedPost, seedSignup } from "./testing/week";
+import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedNewsletter, seedPost, seedSignup } from "./testing/week";
 import { isResultTick, runResultWeeks, type ResultTickDeps } from "./tick";
 
 // The job that keeps each brand's week (BRAND_RESULT_ENABLED), for a made-up pottery studio and its
@@ -113,8 +115,8 @@ describe("a brand's week", () => {
       createdAt: WEDNESDAY.toISOString(),
     });
     expect(kept?.items).toMatchObject([{ kind: "linkedin", title: "A team day in clay", came: 1 }]);
-    // Somebody is removed since, and the job comes round again: the week stands as it was counted.
-    seedSignup(db, "su_2", { status: "deleted" });
+    // Somebody is deleted since, and the job comes round again: the week stands as it was counted.
+    await forTenant(KILN, db).signups.delete("su_2");
     expect(await run(later(WEDNESDAY, 1))).toEqual({ brands: 0, kept: 0, waiting: 0, failed: 0 });
     expect(await rows()).toEqual([kept]);
   });
@@ -171,6 +173,36 @@ describe("a brand's week", () => {
     seedKiln(db, { resultPick: SIGNUPS });
     expect(await run(WEDNESDAY)).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
     expect(db.dump("result_weeks").map((r) => r.tenantId)).toEqual(["ten_kiln"]);
+  });
+});
+
+describe("its queries", () => {
+  // Firestore refuses one that needs an index it doesn't have, and only once deployed.
+  it.each([["sign-ups", SIGNUPS], ["payments", PAYMENTS], ["an app's action", EVENT]] as const)("all have the index they need, for %s", async (_name, pick) => {
+    vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
+    seedKiln(db, { resultPick: pick });
+    seedApp(db);
+    await seedStripe(KILN, db);
+    const { list } = await setUpList(KILN, "Harbour Kiln Pottery", { db });
+    seedPost(db, "A team day in clay");
+    seedPost(db, "An older post", {}, "2026-10-12T09:00:00.000Z");
+    seedNewsletter(db, "Issue 4");
+    seedArticle(db, "What to wear", "https://harbourkiln.example/journal/what-to-wear");
+    seedJourney(db, "lcj_welcome", "Welcome");
+    seedEmail(db, "lcj_welcome", "pu_1", { connectionId: CLUB, recipientKind: "product_user" });
+    seedClick(db, "lcj_welcome", "pu_1", "2026-11-13T10:00:00.000Z");
+    seedBooking(db, "ev_1", "pu_1");
+    seedSignup(db, "su_1", { utm: { content: codeFor.post("An older post") } });
+    seedSignup(db, "su_2", { utm: { content: codeFor.email("lcj_welcome", "e1") } });
+    seedSignup(db, "su_3", { utm: { content: codeFor.newsletter("Never sent") } });
+    seedSignup(db, "su_investor", { campaignId: list.id });
+    const runs: QueryRun[] = [];
+    expect(await run(WEDNESDAY, { db: indexCheckingFirestore(db, runs) })).toMatchObject({ kept: 1, failed: 0 });
+    // Everything a week is made of was asked for: nothing here is passed by never being run.
+    const asked = new Set(runs.map((r) => r.collection));
+    const theirOwn = pick === SIGNUPS ? ["signups", "campaigns"] : pick === EVENT ? ["product_events"] : [];
+    for (const c of ["campaign_scheduled_posts", "broadcasts", "email_events", "workspaces", "product_connections", ...theirOwn]) expect(asked, c).toContain(c);
+    expect(withNoIndex(runs)).toEqual([]);
   });
 });
 

@@ -70,7 +70,7 @@ describe("the See what moved help switch", { timeout: 30_000 }, () => {
     expect(layout.match(/ brandResult=\{brandResult\}/g)).toHaveLength(2);
   });
 
-  it("Write and schedule says where the box to tag links went, and Brand map where the number is picked", async () => {
+  it("Write and schedule says where the box to tag links went, Brand map where the number is picked, and Investor updates who isn't in it", async () => {
     const { text } = await load(true);
     const link = `[See what moved](${ORIGIN}/help/see-what-moved.md)`;
     // On the server each page reads the switch itself; the drawer passes it.
@@ -78,13 +78,14 @@ describe("the See what moved help switch", { timeout: 30_000 }, () => {
       expect(write).toContain(`The box is with the question **${words.pickTitle}** Once you have a number, press **${words.change}** to get back to it (${link}).`);
       expect([...dashesIn(write), ...aiTellsIn(write)]).toEqual([]);
     }
+    expect(text("investor-updates")).toContain(`They aren't customers, so they are never in your one number's sign-ups (${link}).`);
     expect(text("brand-map")).toContain(`press **Edit** to say the goal. It starts from what you told Vizzy you want first. **${words.goalKnow}** is the one number you pick on Insights (${link}).`);
     vi.unstubAllEnvs();
     const off = (await load(false)).text;
     for (const props of [{}, { brandResult: false }]) {
       expect(off("write-and-schedule", props)).toContain(`an admin ticks **${LINK_TAGS_WORDS.toggle}**. From then on YouGrow adds a tag`);
       expect(off("brand-map", props)).toContain("press **Edit** to say the goal and how you'll know. It starts from what you told Vizzy you want first.");
-      for (const slug of ["write-and-schedule", "brand-map"]) expect(off(slug, props), slug).not.toContain("see-what-moved");
+      for (const slug of ["write-and-schedule", "brand-map", "investor-updates"]) expect(off(slug, props), slug).not.toContain("see-what-moved");
     }
   });
 

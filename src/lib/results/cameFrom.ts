@@ -4,6 +4,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultNumber } from "@/lib/types/brandResult";
 import type { WeekCount } from "./count";
+import { investorLaunches } from "./signups";
 import type { ResultWeek } from "./week";
 import { broadcastOut, INVESTOR_UPDATES, journeysOf, pageAt, postOut, type WeekOut, type WentOut } from "./wentOut";
 
@@ -80,12 +81,15 @@ async function behindCodes(ctx: TenantContext, codes: readonly string[], out: We
 }
 
 async function traceSignups(ctx: TenantContext, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<{ tally: Tally; capped: boolean }> {
-  const rows = await forTenant(ctx, db).signups.findFields(["utm", "pageUrl", "referrerUrl", "status"], {
-    where: [["createdAt", ">=", week.start], ["createdAt", "<", week.end]],
-    orderBy: [["createdAt", "asc"]],
-    limit: ROWS_MAX.signups,
-  });
-  const signups = rows.filter((s) => s.status !== "deleted").map((s) => ({ ...s, code: s.utm?.content?.trim() ?? "" }));
+  const [investors, rows] = await Promise.all([
+    investorLaunches(ctx, db),
+    forTenant(ctx, db).signups.findFields(["campaignId", "utm", "pageUrl", "referrerUrl"], {
+      where: [["createdAt", ">=", week.start], ["createdAt", "<", week.end]],
+      orderBy: [["createdAt", "asc"]],
+      limit: ROWS_MAX.signups,
+    }),
+  ]);
+  const signups = rows.filter((s) => !investors.has(s.campaignId)).map((s) => ({ ...s, code: s.utm?.content?.trim() ?? "" }));
   const behind = await behindCodes(ctx, [...new Set(signups.map((s) => s.code).filter(isLinkCode))], out, db);
   const articleAt = (address: string | null | undefined) => out.articles.get((address && pageAt(address)) || "");
   const tally = tallyOf(out.items);

@@ -68,6 +68,7 @@ export const AUTH_MESSAGES = {
     "Your Google address changed, so we moved your YouGrow account to the new one. Sign in with Google again to get in.",
   brandStopped: "Its pages are closed and nothing is being sent. Your work is kept. To open it again, ask whoever runs your YouGrow.",
   brandUnreadable: "We couldn't check your brand just now. Try again in a minute.",
+  otherBrand: "That account opens another brand. To keep your work, sign in with the one you used here.",
   brandGoneTitle: "That brand isn't here any more",
   brandGone: "It was deleted. Your own brand is as you left it.",
 } as const;

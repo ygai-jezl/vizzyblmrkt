@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { signOut } from "firebase/auth";
 import type { FoundersHere } from "@/lib/auth/accessDenied";
-import { takeStoppedBrand } from "@/lib/auth/clientSession";
-import { getClientAuth } from "@/lib/auth/firebaseClient";
+import { openBrand, signOutHere, takeStoppedBrand } from "@/lib/auth/clientSession";
 import { AUTH_MESSAGES, type ClosedBrand } from "@/lib/auth/messages";
 import type { LegalHrefs } from "@/lib/legal/hrefs";
 import { GoogleOnlyLogin } from "./GoogleOnlyLogin";
@@ -42,28 +40,24 @@ export function LoginClient({ passwordSignin, selfServeSignup, founders, legal, 
   }, []);
   useEffect(showStopped, [showStopped]);
 
-  async function signOutHere() {
-    // Both halves: the ended session, or /login would say it again, and this browser's own sign-in.
-    // Neither can let anyone in, so the sign-in page comes back whatever happens to them.
-    await Promise.allSettled([fetch("/api/auth/session", { method: "DELETE" }), (async () => signOut(getClientAuth()))()]);
+  async function leave() {
+    // The ended session goes too, or /login would say it again. The sign-in page comes back whatever
+    // happens to it.
+    await signOutHere();
     setClosed(null);
   }
 
   async function goHome(tenantId: string) {
     setError(null);
-    const res = await fetch("/api/admin/tenants/switch", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ tenantId }),
-    }).catch(() => null);
+    const opened = await openBrand(tenantId);
     // A whole page load, so nothing of the closed brand is left on it.
-    if (res?.ok) window.location.assign("/admin");
+    if (opened === 200) window.location.assign("/admin");
     // Their session ran out while they read this: sign in, then.
-    else if (res?.status === 401) setClosed(null);
+    else if (opened === 401) setClosed(null);
     else setError(AUTH_MESSAGES.somethingWentWrong);
   }
 
-  if (closed) return <BrandClosedView closed={closed} error={error} onLeave={() => (closed.own ? goHome(closed.own.id) : signOutHere())} />;
+  if (closed) return <BrandClosedView closed={closed} error={error} onLeave={() => (closed.own ? goHome(closed.own.id) : leave())} />;
   if (!passwordSignin) return <GoogleOnlyLogin founders={founders} onBrandStopped={showStopped} />;
   return <PasswordLogin selfServeSignup={selfServeSignup} founders={founders} legal={legal ?? NO_LEGAL} onBrandStopped={showStopped} />;
 }

@@ -226,7 +226,7 @@ describe("every other way in", () => {
   it("signing back in over a page left open goes there too, and a brand that can't be checked says so", async () => {
     const back = async () => {
       window.localStorage.setItem("vzb.sessionMintedAt", String(Date.now()));
-      await open(createElement(SessionKeeper, { founder: false }));
+      await open(createElement(SessionKeeper, { brandId: "ten_tidewell", founder: false }));
       await act(async () => void window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)));
       await click(AUTH_LABELS.google);
     };

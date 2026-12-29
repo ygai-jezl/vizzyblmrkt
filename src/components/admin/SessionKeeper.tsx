@@ -9,12 +9,12 @@ import { authErrorCode } from "@/lib/auth/passwordClient";
 import {
   goToStoppedPage,
   installSessionFetchInterceptor,
-  mintSession,
   msSinceSessionMint,
   mustSignOut,
   refreshSession,
   REMINT_AFTER_MS,
   SESSION_EXPIRED_EVENT,
+  signBackInTo,
 } from "@/lib/auth/clientSession";
 
 /** How often the proactive timer re-checks the mint age. */
@@ -27,10 +27,12 @@ const REFRESH_CHECK_MS = 10 * 60 * 1000;
  * installs the 401 fetch interceptor. Only when silent recovery is impossible
  * does it overlay a re-auth prompt — in place, so a canvas full of unsaved
  * work survives the sign-in and the operator can simply retry their action.
- * `founder`: the page's brand was made with a sign-up link, so whoever has it
- * open is on no list, and any Google account of theirs can be picked.
+ * `brandId`: the brand the page was opened in, which has to be open again
+ * before its work can be saved. `founder`: that brand was made with a sign-up
+ * link, so whoever has it open is on no list, and any Google account of theirs
+ * can be picked.
  */
-export function SessionKeeper({ founder }: { founder: boolean }) {
+export function SessionKeeper({ brandId, founder }: { brandId: string; founder: boolean }) {
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +68,7 @@ export function SessionKeeper({ founder }: { founder: boolean }) {
     setError(null);
     try {
       const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: founder }));
-      const result = await mintSession(cred.user);
+      const result = await signBackInTo(brandId, cred.user);
       if (result === "ok") {
         setExpired(false);
         setBusy(false);
@@ -87,7 +89,9 @@ export function SessionKeeper({ founder }: { founder: boolean }) {
                 ? AUTH_MESSAGES.googleAddressChanged
                 : result === "brand_unreadable"
                   ? AUTH_MESSAGES.brandUnreadable
-                  : "Sign-in failed. Please try again.",
+                  : result === "other_brand"
+                    ? AUTH_MESSAGES.otherBrand
+                    : "Sign-in failed. Please try again.",
       );
     } catch (err) {
       // A password account's address: Google can't sign it in here, the sign-in page can.

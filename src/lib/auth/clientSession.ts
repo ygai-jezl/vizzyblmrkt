@@ -176,6 +176,36 @@ async function mint(user: User, late?: AbortSignal): Promise<{ result: MintResul
   return { result: r.nameYourBrand ? "name_your_brand" : refusalOf(r) };
 }
 
+/** Open a brand of theirs in this browser: the answer's status, or 0 when none came. */
+export function openBrand(tenantId: string): Promise<number> {
+  return fetch("/api/admin/tenants/switch", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ tenantId }),
+  }).then((res) => res.status, () => 0);
+}
+
+/** Sign this browser out: our session, and its own sign-in. Neither half waits for the other to work. */
+export async function signOutHere(): Promise<void> {
+  await Promise.allSettled([fetch("/api/auth/session", { method: "DELETE" }), (async () => signOut(getClientAuth()))()]);
+}
+
+/**
+ * Sign somebody back in over a page left open in a brand. They may pick another account, and what the
+ * page saves next goes to whichever brand is open: so the page's own is opened again, and where that
+ * account can't open it ("other_brand") nobody is left signed in.
+ */
+export async function signBackInTo(tenantId: string, user: User): Promise<MintResult | "other_brand"> {
+  const { result, brandClosed } = await mint(user);
+  if (result !== "ok") return result;
+  const opened = brandClosed ? 409 : await openBrand(tenantId);
+  if (opened === 200) return "ok";
+  // Stopped or deleted meanwhile: /login says so, and takes them to their own.
+  if (opened === 409) return "brand_stopped";
+  await signOutHere();
+  return opened === 403 ? "other_brand" : "error";
+}
+
 /** What a newcomer says on Name your brand. */
 export interface NewBrand {
   name: string;
@@ -241,7 +271,7 @@ function refusalOf(r: { status: number; error?: string; brand?: string }): MintR
 }
 
 /** The door's answers after which the browser's Firebase sign-in can't be used again: sign out. */
-export function mustSignOut(result: MintResult): boolean {
+export function mustSignOut(result: MintResult | "other_brand"): boolean {
   return result === "sign_in_again" || result === "address_updated";
 }
 

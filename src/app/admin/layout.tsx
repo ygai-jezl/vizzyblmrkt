@@ -164,7 +164,7 @@ export default async function AdminLayout({
   // Somebody who made their brand with a sign-up link has that one: Add Brand isn't shown to them.
   const canAddBrand = isOnAdminList(ctx);
   // A brand made with a sign-up link is a founder's, who is on no list, links on or not.
-  const keeper = <SessionKeeper founder={tenant?.signupLink !== undefined} />;
+  const keeper = <SessionKeeper brandId={ctx.tenantId} founder={tenant?.signupLink !== undefined} />;
   // Screens link to /developers only where this YouGrow publishes it.
   const docs = isDevelopersDocsEnabled();
 

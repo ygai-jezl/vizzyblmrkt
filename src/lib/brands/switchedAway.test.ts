@@ -34,13 +34,14 @@ const by = { actor: "script:sam", sleep: async () => {} };
 
 beforeEach(async () => {
   vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
+  vi.stubEnv("ADMIN_ALLOWED_EMAILS", "sam@mainstay.test");
   for (const name of ["AUDIENCE_ADD_PERSON_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_PERSON_LINKS_ENABLED"]) vi.stubEnv(name, "true");
   db = new FakeFirestore();
   store.db = db;
   seedBrand(db, "ten_main", { tenantName: "Mainstay Tools" });
   jar.clear();
   jar.set("__session", "s");
-  auth.verifySessionCookie.mockResolvedValue({ uid: "uid_sam", tenant_id: "ten_main", region: "us", role: "admin" });
+  auth.verifySessionCookie.mockResolvedValue({ uid: "uid_sam", email: "sam@mainstay.test", email_verified: true, tenant_id: "ten_main", region: "us", role: "admin" });
   auth.listUsers.mockResolvedValue({ users: [{ uid: "uid_sam", customClaims: { tenant_id: "ten_main" } }] });
   // Sam makes a brand in the app, and is switched into it.
   expect((await makeBrand(post("/api/admin/tenants", { name: "Tidewell Bikes", rootDomain: "tidewell.test", region: "us" }))).status).toBe(201);

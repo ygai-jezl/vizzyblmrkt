@@ -99,6 +99,25 @@ export async function ifRegionIsHere<T>(none: T, read: () => Promise<T>): Promis
   }
 }
 
+/**
+ * The regions a new brand's data can live in here: those this copy has a database in. A brand made in
+ * one it has none in would lose everything written to it. Throws when a region doesn't answer, which
+ * says nothing about whether it is there.
+ */
+export async function brandRegions(stores: OrganisationStores = {}): Promise<Region[]> {
+  const here = await Promise.all(
+    provisionedRegions().map((region) =>
+      ifRegionIsHere(null, async () => {
+        const people: QueryLike = regionStore(region, stores).collection("signups");
+        // Only whether the database answers: nobody's details are read.
+        await (people.select?.() ?? people).limit(1).get();
+        return region;
+      }),
+    ),
+  );
+  return here.filter((r): r is Region => r !== null);
+}
+
 /** `ocn_` and 20 random base32 characters. */
 export function newOrganisationConnectionId(): string {
   const bytes = randomBytes(20);

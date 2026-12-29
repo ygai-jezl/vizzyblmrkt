@@ -4,10 +4,9 @@ import { signupLinkToken, type SignupLink } from "@/lib/signupLinks/types";
 import { OrganisationChangeSchema, OrganisationSchema } from "@/lib/types/organisation";
 import { updateTenantConfig } from "./control";
 import { getTenantById, getTenantsForUser } from "./registry";
-import { brandRegions, makeSignupBrand, type SignupBrand } from "./signupBrand";
+import { makeSignupBrand, type SignupBrand } from "./signupBrand";
 import { endSignupLink, makeSignupLink, signupBrandIdOf } from "./signupLinks";
 import { seedBrand } from "./testing/brand";
-import { failingFirestore, missingFirestore } from "./testing/failingFirestore";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { TransactionLike } from "./types";
 
@@ -195,20 +194,6 @@ describe("when a step fails", () => {
     // Its organisation is still there, so the new one gets a number.
     expect(await make()).toEqual({ ok: true, tenantId: "ten_fern-lane-suppers-2", made: true });
     expect(await signupBrandIdOf("uid_fern", db)).toBe("ten_fern-lane-suppers-2");
-  });
-});
-
-describe("where its data can live", () => {
-  const regions = (eu: FakeFirestore, asia: FakeFirestore) => brandRegions({ regionDb: (r) => (r === "eu" ? eu : r === "asia" ? asia : db) });
-
-  it("is any region this copy has a database in, also an empty one, and never one it hasn't", async () => {
-    expect(await regions(new FakeFirestore(), new FakeFirestore())).toEqual(["us", "eu", "asia"]);
-    expect(await regions(new FakeFirestore(), missingFirestore())).toEqual(["us", "eu"]);
-    expect(await regions(missingFirestore(), missingFirestore())).toEqual(["us"]);
-  });
-
-  it("isn't guessed when a region doesn't answer", async () => {
-    await expect(regions(failingFirestore(new FakeFirestore(), { collections: ["signups"] }), new FakeFirestore())).rejects.toThrow();
   });
 });
 

@@ -78,7 +78,7 @@ const shipPath = vi.hoisted(() => ({
   runShipPathLane: vi.fn(async (_opts: { deadlineMs: number }): Promise<Record<string, unknown>> => ({ regions: 2, repos: 1, tasks: 6, failedReads: 1, left: 0, regionsSkipped: [] })),
 }));
 vi.mock("@/lib/work/shipPath/run", () => (loaded.add("ship-path"), shipPath));
-const resultWeeks = vi.hoisted(() => ({ runResultWeeks: vi.fn(async () => ({ brands: 2, kept: 1, waiting: 1, failed: 0 })) }));
+const resultWeeks = vi.hoisted(() => ({ RESULT_WEEKS_BUDGET_MS: 40_000, runResultWeeks: vi.fn(async () => ({ brands: 2, kept: 1, waiting: 1, failed: 0 })) }));
 vi.mock("@/lib/results/tick", () => (loaded.add("result-weeks"), resultWeeks));
 const sourceRepo = vi.hoisted(() => ({ readSourceRepo: vi.fn() }));
 vi.mock("@/lib/work/delivery/sourceRepo", () => (loaded.add("source-repo"), sourceRepo));

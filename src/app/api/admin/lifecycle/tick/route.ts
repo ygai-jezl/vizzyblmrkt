@@ -164,8 +164,6 @@ const BQ_ANONYMISE_BUDGET_MS = 100_000;
 const DELIVERY_BUDGET_MS = 15_000;
 /** How you ship's daily run (WORK_SHIP_PATH_ENABLED): every 5th tick at offset 0, and nothing to do but once a day. Up to 10 s for each busy repo. */
 const SHIP_PATH_BUDGET_MS = 30_000;
-/** One number, one week (BRAND_RESULT_ENABLED): up to 3 brands, one whose number is a tool's only with time left for its slowest answer (15 s). */
-const RESULT_WEEKS_BUDGET_MS = 40_000;
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -392,8 +390,9 @@ export async function POST(req: Request) {
         : Promise.resolve(null);
       const resultWeeksRun = resultWeeks
         ? timedTickJob("result-weeks", async () => {
+            const { runResultWeeks, RESULT_WEEKS_BUDGET_MS } = await import("@/lib/results/tick");
+            // Up to 3 brands, one whose number is a tool's only with time left for its slowest answer (15 s).
             const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + RESULT_WEEKS_BUDGET_MS);
-            const { runResultWeeks } = await import("@/lib/results/tick");
             // Whose turn it is, judged when the tick began: the journeys before it can take up to 80 s.
             return runResultWeeks({ deadlineMs, startedMs: started });
           }).catch((err: unknown) => {

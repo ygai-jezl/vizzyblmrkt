@@ -27,7 +27,8 @@ import { readyWeek, zoneOf, type ResultWeek } from "./week";
  * and nothing is held against the tool. One brand's failure never stops the rest.
  *
  * A run keeps to its time: it asks a tool nothing it might not live to hear the answer to, and says in
- * the log how many brands it left for the next one.
+ * the log how many brands it left for the next one. A look cut short that way waits an hour, unless the
+ * tool had nearly all the time a run can give and still wasn't done: then the tool can't be read.
  */
 const TICK_MS = 120_000;
 const EVERY = 15;
@@ -35,8 +36,12 @@ const OFFSET = 12;
 const BRANDS_PER_RUN = 3;
 /** How many brands' weeks are looked up at once. */
 export const LOOKUPS_AT_ONCE = 50;
+/** The most time a run is given. */
+export const RESULT_WEEKS_BUDGET_MS = 40_000;
 /** What a look needs left to start: time for our own reads, and with a tool to ask, for its slowest answer too. */
 const OWN_READS_MS = 5_000;
+/** A tool that had this long and wasn't done is too slow to be read here. Less, and it was YouGrow that had no time. */
+const TOOL_HAD_MS = 30_000;
 const HOUR_MS = 3_600_000;
 /** How many times a week waits a day for a tool, before it is kept without it. */
 export const MAX_WAITS = 2;
@@ -125,6 +130,24 @@ async function lookLater(look: Look, now: Date, deps: ResultTickDeps): Promise<v
 /** The slowest a tool that gives payments may take to answer. */
 const slowestTool = (catalog: readonly ConnectorManifest[]) => Math.max(0, ...catalog.filter((m) => m.uses.includes(PAYMENTS_SOURCE.use)).map((m) => m.api.timeoutMs ?? 0));
 
+/**
+ * One look's time for its tool. A look asks a tool several things in turn, and a slow tool may take its whole wait
+ * over each, so one there is no time left for isn't asked: YouGrow is too busy, which is nothing against the tool,
+ * unless the tool had plenty of time (TOOL_HAD_MS) when it was first asked.
+ */
+function toolTime(left: () => number, toolMs: number, limit: NonNullable<CountDeps["limit"]>): Required<Pick<CountDeps, "limit" | "tooSlow">> {
+  let had: number | null = null;
+  let ranOut = false;
+  return {
+    limit: async (subject, config) => {
+      had ??= left();
+      ranOut ||= left() < toolMs;
+      return ranOut || (await limit(subject, config));
+    },
+    tooSlow: () => ranOut && had !== null && had >= TOOL_HAD_MS,
+  };
+}
+
 /** `startedMs`: when the tick began, so work before this one can't move it to another tick's turn. */
 export async function runResultWeeks(opts: { deadlineMs: number; startedMs?: number }, deps: ResultTickDeps = {}): Promise<ResultWeeksRun> {
   const run: ResultWeeksRun = { brands: 0, kept: 0, waiting: 0, failed: 0 };
@@ -159,9 +182,6 @@ export async function runResultWeeks(opts: { deadlineMs: number; startedMs?: num
 
   let noTime = Math.max(0, picked.length - lookedFor);
   const toolMs = slowestTool((deps.catalog ?? listConnectors)());
-  // One look asks a tool several things in turn, and a slow tool may take its whole wait over each. One there is
-  // no time left for isn't asked: YouGrow is too busy, which is nothing against the tool.
-  const limit: CountDeps["limit"] = async (subject, config) => left() < toolMs || (await (deps.limit ?? isRateLimited)(subject, config));
   for (const look of queue) {
     if (run.brands >= BRANDS_PER_RUN) break;
     if (left() < OWN_READS_MS + (look.brand.resultPick.number.kind === "payments" ? toolMs : 0)) {
@@ -169,7 +189,7 @@ export async function runResultWeeks(opts: { deadlineMs: number; startedMs?: num
       continue;
     }
     try {
-      const done = await lookAt(look, now, { ...deps, limit });
+      const done = await lookAt(look, now, { ...deps, ...toolTime(left, toolMs, deps.limit ?? isRateLimited) });
       // Nothing to say of this brand yet, so it takes nobody's place.
       if (done === "before") continue;
       run[done] += 1;

@@ -15,7 +15,7 @@ import type { ResultPick } from "@/lib/types/brandResult";
 import { BOOKINGS, CLUB, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedNewsletter, seedPost, seedSignup } from "./testing/week";
-import { isResultTick, LOOKUPS_AT_ONCE, runResultWeeks, type ResultTickDeps } from "./tick";
+import { isResultTick, LOOKUPS_AT_ONCE, RESULT_WEEKS_BUDGET_MS, runResultWeeks, type ResultTickDeps } from "./tick";
 
 // The job that keeps each brand's week (BRAND_RESULT_ENABLED), for a made-up pottery studio and its
 // neighbours. The tool is a stand in, so no provider is called.
@@ -41,6 +41,43 @@ const run = (now: Date, over: ResultTickDeps = {}, leftMs = 60_000) =>
   runResultWeeks({ deadlineMs: Date.now() + leftMs, startedMs: now.getTime() }, { db, now, catalog: stripeCatalog, live: stripeLive({ now }) as UseDeps["live"], listTenants: () => listAllTenants(db), ...over });
 const rows = async (ctx: TenantContext = KILN) => (await forTenant(ctx, db).resultWeeks.find()).sort((a, b) => a.week.localeCompare(b.week));
 const row = async (pick: ResultPick = SIGNUPS, week = W46, ctx: TenantContext = KILN) => (await readResultWeeks(ctx, pick.number, [week], db)).get(week);
+/** Date.now() moves on only when it is told to. */
+function clock() {
+  let ms = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => ms);
+  return { wait: (more: number) => void (ms += more), now: () => ms };
+}
+/**
+ * The real way to Stripe, up to the network, for the pottery: a session is opened, asked for the numbers and then
+ * for the account's currency, and closed. `on` is told of each request before it is answered, and may answer it itself.
+ */
+async function realStripe(on: (what: string) => Response | void) {
+  for (const k of ["CONNECTOR_MCP_ENABLED", "CONNECTOR_STRIPE_ENABLED"]) vi.stubEnv(k, "true");
+  vi.stubEnv("CONNECTORS_VAULT_KEY", "made-up-vault-root-0123456789abcdef");
+  const id = "dcn_slowstripeaaaaaaaaaa";
+  const pick: ResultPick = { ...PAYMENTS, number: { kind: "payments", connectionId: id } };
+  seedKiln(db, { resultPick: pick });
+  const days = Array.from({ length: 7 }, (_, i) => `2026-11-${String(9 + i).padStart(2, "0")}T00:00:00.000Z`);
+  const stripe = fakeMcpServer({
+    sessionId: "made-up",
+    tools: {
+      stripe_api_read: () => ({ id: "acct_madeup0000000001", object: "account", default_currency: "gbp", settings: { dashboard: { display_name: "Kiln" } }, business_profile: { name: "Kiln" } }),
+      stripe_analytics: () => ({ tooltip: "x", result: { data: days.map((timestamp, i) => ({ id: `m${i}`, dimensions: {}, results: [{ currency: null, metric: "m", name: "n", value: "10000" }], timestamp })), next_page_url: null, livemode: false } }),
+    },
+  });
+  const own = { db, transport: stripe.transport, limit: async () => false, log: () => {}, now: WEDNESDAY };
+  expect(await connect(KILN, NIA, "stripe", { fields: { apiKey: "rk_test_madeup000000000" } }, { ...own, newId: () => id })).toMatchObject({ ok: true });
+  await setGrants(KILN, NIA, id, { grants: PLANNING }, own);
+  const asked: string[] = [];
+  const transport: Transport = async (url, init, opts) => {
+    const body = init.body ? (JSON.parse(String(init.body)) as { method: string; params?: { name?: string } }) : { method: "close" };
+    const what = body.params?.name ?? body.method;
+    asked.push(what);
+    return on(what) ?? stripe.transport(url, init, opts);
+  };
+  const live: UseDeps["live"] = (ctx, actor, connection, query, deps) => readLiveFor(ctx, actor, connection, query, { ...deps, transport, log: () => {} });
+  return { id, pick, asked, over: { live, catalog: undefined, limit: async () => false } satisfies ResultTickDeps };
+}
 
 beforeEach(() => {
   db = new FakeFirestore();
@@ -266,6 +303,26 @@ describe("a week whose tool can't be read", () => {
     expect(await row({ ...PAYMENTS, number: { kind: "payments", connectionId: "dcn_neverthere" } })).toMatchObject({ state: "kept", waits: 0, missing: { why: "gone" } });
   });
 
+  it.each<[string, () => Response]>([
+    ["turned YouGrow down", () => new Response("{}", { status: 503, headers: { "content-type": "application/json" } })],
+    ["asked it to slow down", () => new Response("{}", { status: 429, headers: { "content-type": "application/json" } })],
+    [
+      "never answered",
+      () => {
+        throw Object.assign(new Error("The operation timed out"), { name: "TimeoutError" });
+      },
+    ],
+  ])("is asked again when the tool gave its numbers and then %s over their currency", async (_what, bad) => {
+    let broken = true;
+    const { pick, over, asked } = await realStripe((what) => (broken && what === "stripe_api_read" ? bad() : undefined));
+    expect(await run(WEDNESDAY, over)).toMatchObject({ waiting: 1 });
+    expect(asked).toContain("stripe_analytics");
+    expect(await row(pick)).toMatchObject({ state: "waiting", waits: 1, value: null, missing: { tool: "Stripe", why: "failed" } });
+    broken = false;
+    expect(await run(later(WEDNESDAY, 24), over)).toMatchObject({ kept: 1 });
+    expect(await row(pick)).toMatchObject({ state: "kept", value: 700, currency: "GBP", missing: null });
+  });
+
   it("is counted once this copy's connections are switched on again", async () => {
     vi.stubEnv("CONNECTORS_ENABLED", "");
     expect(await run(WEDNESDAY)).toMatchObject({ waiting: 1 });
@@ -310,6 +367,13 @@ describe("a look that fails on YouGrow's side", () => {
     // YouGrow's own limit on how often it asks: nothing is wrong with the tool.
     expect(await run(thursday, { live: async () => ({ ok: false, status: 429, error: "busy" }) as never })).toMatchObject({ failed: 1 });
     expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", waits: 1, missing: { tool: "Stripe", why: "failed" }, retryAt: new Date(thursday.getTime() + 3_600_000).toISOString() });
+  });
+
+  it("holds nothing against a tool whose numbers came and whose currency YouGrow's own limit stopped it asking for", async () => {
+    const { pick, over, asked } = await realStripe(() => {});
+    expect(await run(WEDNESDAY, { ...over, limit: async () => asked.at(-1) === "stripe_analytics" })).toMatchObject({ failed: 1, kept: 0 });
+    expect(asked).not.toContain("stripe_api_read");
+    expect(await row(pick)).toMatchObject({ state: "waiting", waits: 0, missing: null, retryAt: new Date(WEDNESDAY.getTime() + 3_600_000).toISOString() });
   });
 
   it("leaves a brand whose own weeks can't be read for the next run", async () => {
@@ -367,12 +431,6 @@ describe("whose turn it is", () => {
 });
 
 describe("the time a run has", () => {
-  /** Date.now() moves on only when it is told to. */
-  function clock() {
-    let ms = Date.now();
-    vi.spyOn(Date, "now").mockImplementation(() => ms);
-    return { wait: (more: number) => void (ms += more), now: () => ms };
-  }
   /** Each answer about a brand's weeks takes this long, and what is asked for together comes back together. */
   function answersTake(ms: number): void {
     const { wait } = clock();
@@ -426,39 +484,44 @@ describe("the time a run has", () => {
     expect(console.warn).toHaveBeenLastCalledWith(outOfTime(1, 2));
   });
 
-  it("is kept to when each of a tool's answers is slow, and nothing is held against the tool", async () => {
-    for (const k of ["CONNECTOR_MCP_ENABLED", "CONNECTOR_STRIPE_ENABLED"]) vi.stubEnv(k, "true");
-    vi.stubEnv("CONNECTORS_VAULT_KEY", "made-up-vault-root-0123456789abcdef");
-    const id = "dcn_slowstripeaaaaaaaaaa";
-    const pick: ResultPick = { ...PAYMENTS, number: { kind: "payments", connectionId: id } };
-    seedKiln(db, { resultPick: pick });
-    // The real way to Stripe, up to the network: a session is opened, asked twice at most, and closed.
-    const days = Array.from({ length: 7 }, (_, i) => `2026-11-${String(9 + i).padStart(2, "0")}T00:00:00.000Z`);
-    const stripe = fakeMcpServer({
-      sessionId: "made-up",
-      tools: {
-        stripe_api_read: () => ({ id: "acct_madeup0000000001", object: "account", default_currency: "gbp", settings: { dashboard: { display_name: "Kiln" } }, business_profile: { name: "Kiln" } }),
-        stripe_analytics: () => ({ tooltip: "x", result: { data: days.map((timestamp, i) => ({ id: `m${i}`, dimensions: {}, results: [{ currency: null, metric: "m", name: "n", value: "10000" }], timestamp })), next_page_url: null, livemode: false } }),
-      },
-    });
-    const own = { db, transport: stripe.transport, limit: async () => false, log: () => {}, now: WEDNESDAY };
-    expect(await connect(KILN, NIA, "stripe", { fields: { apiKey: "rk_test_madeup000000000" } }, { ...own, newId: () => id })).toMatchObject({ ok: true });
-    await setGrants(KILN, NIA, id, { grants: PLANNING }, own);
+  /** Every answer of Stripe's takes this long, but for its goodbye. */
+  const slowly = async (ms: number) => {
+    const slow = { ms: 0 };
+    const stripe = await realStripe((what) => (what === "close" ? undefined : time.wait(slow.ms)));
     const time = clock();
-    const slow: Transport = (url, init, opts) => {
-      if (init.method !== "DELETE") time.wait(14_000);
-      return stripe.transport(url, init, opts);
-    };
-    const live: UseDeps["live"] = (ctx, actor, connection, query, deps) => readLiveFor(ctx, actor, connection, query, { ...deps, transport: slow, log: () => {} });
-    const [began, unlimited] = [time.now(), { live, catalog: undefined, limit: async () => false }];
-    expect(await run(WEDNESDAY, unlimited, 25_000)).toEqual({ brands: 1, kept: 0, waiting: 0, failed: 1 });
+    slow.ms = ms;
+    return { ...stripe, time };
+  };
+
+  it("is kept to when each of a tool's answers is slow, and nothing is held against the tool", async () => {
+    const { id, pick, over, time } = await slowly(14_000);
+    const began = time.now();
+    expect(await run(WEDNESDAY, over, 25_000)).toEqual({ brands: 1, kept: 0, waiting: 0, failed: 1 });
     expect(time.now() - began).toBeLessThanOrEqual(25_000);
     expect(await row(pick)).toMatchObject({ state: "waiting", waits: 0, missing: null, retryAt: new Date(WEDNESDAY.getTime() + 3_600_000).toISOString() });
     expect((await forTenant(KILN, db).dataConnections.getById(id))?.health).toMatchObject({ state: "ok", failures: 0 });
-    expect(await run(later(WEDNESDAY, 1), unlimited, 120_000)).toMatchObject({ kept: 1 });
+    expect(await run(later(WEDNESDAY, 1), over, 120_000)).toMatchObject({ kept: 1 });
     expect(await row(pick)).toMatchObject({ value: 700, currency: "GBP" });
     // YouGrow's own limit on how often it asks still holds.
     await eraseResultWeeks(KILN, id, db);
-    expect(await run(later(WEDNESDAY, 2), { ...unlimited, limit: async () => true }, 120_000)).toMatchObject({ failed: 1 });
+    expect(await run(later(WEDNESDAY, 2), { ...over, limit: async () => true }, 120_000)).toMatchObject({ failed: 1 });
+  });
+
+  it("is enough for a tool that takes 7 seconds over each answer", async () => {
+    const { pick, over } = await slowly(7_000);
+    expect(await run(WEDNESDAY, over, RESULT_WEEKS_BUDGET_MS)).toMatchObject({ kept: 1 });
+    expect(await row(pick)).toMatchObject({ value: 700, currency: "GBP" });
+  });
+
+  it.each([9_000, 13_000])("is never enough for one that takes %i ms, so it is waited for twice and then named", async (ms) => {
+    const { pick, over, time, asked } = await slowly(ms);
+    for (const [day, state] of ["waiting", "waiting", "kept"].entries()) {
+      const began = time.now();
+      expect(await run(later(WEDNESDAY, 24 * day), over, RESULT_WEEKS_BUDGET_MS)).toMatchObject({ brands: 1, failed: 0 });
+      expect(time.now() - began).toBeLessThanOrEqual(RESULT_WEEKS_BUDGET_MS);
+      expect(await row(pick)).toMatchObject({ state, waits: Math.min(day + 1, 2), value: null, missing: { tool: "Stripe", why: "failed", since: null } });
+    }
+    // Three looks in all, not one an hour for a week.
+    expect(asked.filter((what) => what === "initialize")).toHaveLength(3);
   });
 });

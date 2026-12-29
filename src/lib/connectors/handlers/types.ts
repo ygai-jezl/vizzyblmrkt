@@ -83,6 +83,9 @@ export type LiveRow = Record<string, string | number | null>;
  * - period: the days actually read, in the provider's time zone;
  * - totals: the provider's own totals for the period, by measure, where it gives them;
  * - more: the provider has rows this answer leaves out;
+ * - unpriced: an amount of money was left out for want of a currency (a note says so). With
+ *   currencyFailed, the code of what went wrong when the account's own was asked for: the provider
+ *   never said it has none, and the next read may well be given it;
  * - unreadShape: the provider answered, but not in the shape the manifest reads: the rows aren't
  *   where it says (rows is empty and its note says so), or there are rows but none holds any of the
  *   stream's numbers where it says (rows as read, every number null). A flag, so no reader has to
@@ -94,7 +97,7 @@ export type LiveRow = Record<string, string | number | null>;
  *   when there are none, and never for an empty list.
  */
 export type LiveHookResult =
-  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; unreadShape?: true; unreadMeasures?: string[] }
+  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; currencyFailed?: ConnectorErrorCode; unreadShape?: true; unreadMeasures?: string[] }
   | HookFailure;
 
 /** One thing a signed in connection can read, for the picker: a site, a property. */

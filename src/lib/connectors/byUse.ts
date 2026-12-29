@@ -103,6 +103,8 @@ export interface UseRead {
   unmatchedPeople?: number;
   /** True when a row's amount of money was left out for want of a currency (its note says so): the read isn't whole. Live reads only. */
   unpriced?: true;
+  /** Beside unpriced: the code of what went wrong when the tool was asked for the account's own currency, so it never said that it has none. */
+  currencyFailed?: string;
   /** True when the tool answered in a shape this connector doesn't read, so no number in it was read (see LiveHookResult): the read isn't whole. Live reads only. */
   unreadShape?: true;
   /** The measures no row reads, each judged on its own, when the shape as a whole is read (see LiveHookResult). Live reads only. */
@@ -318,6 +320,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     notes: a.notes,
     ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}),
     ...(a.unpriced ? { unpriced: true as const } : {}),
+    ...(a.currencyFailed ? { currencyFailed: a.currencyFailed } : {}),
     ...(a.unreadShape ? { unreadShape: true as const } : {}),
     ...(a.unreadMeasures?.length ? { unreadMeasures: a.unreadMeasures } : {}),
   });

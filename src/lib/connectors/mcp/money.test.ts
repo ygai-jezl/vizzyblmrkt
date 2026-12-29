@@ -139,6 +139,20 @@ describe("a metrics style MCP tool", () => {
     expect(toolCalls(counts.requests).map((c) => c.name)).toEqual(["metrics"]);
   });
 
+  it("tells an account that names no currency from one that couldn't be asked", async () => {
+    const account = (answer: unknown) => fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", null]]), account: () => answer } });
+    const none = await read(account({ id: "acct_made_up", name: "Acme" }), "payments_daily");
+    expect(none).toMatchObject({ ok: true, unpriced: true });
+    expect(none).not.toHaveProperty("currencyFailed");
+    // The amounts have no figure either way, with the same note: only a reader that would ask again later needs to know.
+    const refused = await read(account({ isError: true, text: "made-up refusal" }), "payments_daily");
+    expect(refused).toMatchObject({ ok: true, unpriced: true, currencyFailed: "query_refused", rows: [{ day: "2026-11-20", currency: null, monthlyRevenue: null }] });
+    expect(refused.ok && none.ok && refused.notes).toEqual(none.ok && none.notes);
+    // Nothing was left out when every row named its own.
+    const own = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", "gbp"]]), account: () => ({ isError: true, text: "made-up refusal" }) } });
+    expect(await read(own, "payments_daily")).not.toHaveProperty("currencyFailed");
+  });
+
   it("reads only plain decimals as numbers, and only when the stream says its tool sends text", () => {
     for (const ok of ["0", "1250000", "-12", "3.5", " 42 "]) expect(numberAt(ok, true), ok).not.toBeNull();
     for (const bad of ["1,250", "12%", "1e5", "£4", "", "0x10", "1.2.3"]) expect(numberAt(bad, true), bad).toBeNull();

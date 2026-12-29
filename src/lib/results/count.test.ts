@@ -289,6 +289,8 @@ describe("payments in a week", () => {
     ["it named no currency", "currency", () => ({ live: answer((a) => ({ rows: a.rows.map((r) => ({ ...r, currency: null })) })) })],
     ["it named two currencies", "currency", () => ({ live: answer((a) => ({ rows: a.rows.map((r, i) => ({ ...r, currency: i ? "GBP" : "EUR" })) })) })],
     ["it left out amounts it couldn't price", "currency", () => ({ live: answer(() => ({ unpriced: true })) })],
+    // It never said that it names none, so this is no reason to stop asking.
+    ["it didn't answer when asked for its currency", "failed", () => ({ live: answer(() => ({ unpriced: true, currencyFailed: "provider_error" })) })],
   ])("are never a zero when %s: %s", async (_when, expected, arrange) => {
     const more = arrange() ?? undefined;
     expect(why(await count(more as CountDeps | undefined))).toEqual(["Stripe", expected]);
@@ -304,9 +306,15 @@ describe("payments in a week", () => {
     expect(await count()).toEqual({ state: "missing", missing: { tool: "Stripe", why: "gone", since: "2026-12-10T08:00:00.000Z", href: "/admin/account/connections" } });
   });
 
-  it("are counted later when it is YouGrow that couldn't ask", async () => {
-    await expect(count({ live: async () => ({ ok: false, status: 429, error: "busy" }) })).rejects.toThrow("busy");
+  it("are counted later when it is YouGrow that couldn't ask, or couldn't ask for the currency", async () => {
+    const busy: UseDeps["live"] = async () => ({ ok: false, status: 429, error: "busy" });
+    const halfWay = answer(() => ({ unpriced: true, currencyFailed: "busy" }));
+    await expect(count({ live: busy })).rejects.toThrow("busy");
+    await expect(count({ live: halfWay })).rejects.toThrow("busy");
     await expect(count({ live: async () => Promise.reject(new Error("Firestore is away")) })).rejects.toThrow("network");
+    // Unless it was the tool that left YouGrow no time to.
+    for (const live of [busy, halfWay]) expect(why(await count({ live, tooSlow: () => true }))).toEqual(["Stripe", "failed"]);
+    await expect(count({ live: async () => Promise.reject(new Error("Firestore is away")), tooSlow: () => true })).rejects.toThrow("network");
   });
 });
 

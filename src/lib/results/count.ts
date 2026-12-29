@@ -68,6 +68,8 @@ export interface CountDeps extends OptionDeps {
   live?: UseDeps["live"];
   /** Whether a tool may not be asked anything more just now, as `isRateLimited` answers. */
   limit?: UseDeps["limit"];
+  /** Whether it may not be because the tool took so long over what it was asked before: its doing, not YouGrow's. */
+  tooSlow?: () => boolean;
 }
 
 /** Whether a week could be counted from something that began at a moment: whole, from a day part way through, or not at all. */
@@ -161,10 +163,12 @@ async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: st
     { db: deps.db, now: deps.now, job: "brand_result", limit: deps.limit, ...(deps.catalog ? { manifestOf: (id) => deps.catalog!().find((m) => m.id === id) ?? null } : {}), ...(deps.live ? { live: deps.live } : {}) },
   );
   const read = result.reads.find((r) => r.connectionId === connectionId);
-  if (!read) {
-    const failed = result.failed.find((f) => f.connectionId === connectionId);
-    // Ours, or YouGrow's own limit on how often it asks: nothing is wrong with the tool.
-    if (failed?.ours || failed?.code === "busy") throw new Error(`the week's payments couldn't be read: ${failed.code}`);
+  // Amounts can come with no currency while the question that names the account's goes unanswered. That is a failure
+  // like any other, never a tool that names none.
+  const failed: { code: string; ours?: true } | undefined = read?.currencyFailed ? { code: read.currencyFailed } : result.failed.find((f) => f.connectionId === connectionId);
+  if (!read || failed) {
+    // Ours, or YouGrow's own limit on how often it asks: nothing is wrong with the tool, unless it was too slow.
+    if (failed?.ours || (failed?.code === "busy" && !deps.tooSlow?.())) throw new Error(`the week's payments couldn't be read: ${failed.code}`);
     return missing("failed", failed ? ((await connections.getById(connectionId))?.health.since ?? null) : null);
   }
   const total = addedUp(read, week);

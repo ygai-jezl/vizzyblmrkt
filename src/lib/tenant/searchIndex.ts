@@ -427,10 +427,21 @@ export function searchStoreFor(ctx: Pick<TenantContext, "tenantId" | "region">):
     },
 
     async clear() {
-      const before = await (await docs()).count().get();
       const fs = await db();
-      await fs.recursiveDelete(fs.doc(root));
-      return before.data().count;
+      const left = async () => {
+        const [chunks, manifests] = await Promise.all([docs(), sources()].map(async (col) => (await (await col).count().get()).data().count));
+        return { chunks: chunks!, all: chunks! + manifests! };
+      };
+      const before = await left();
+      // recursiveDelete reads 5,000 at a time and carries on after the last name it was given. Enterprise
+      // only sorts by name when asked, so with more than that some stay: it is asked until none do.
+      for (let there = before.all; ; ) {
+        await fs.recursiveDelete(fs.doc(root));
+        const { all } = await left();
+        if (!all) return before.chunks;
+        if (all >= there) throw new Error("search_index_left");
+        there = all;
+      }
     },
 
     async familyResume() {

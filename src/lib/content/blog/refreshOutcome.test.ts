@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { RefreshRecord } from "@/lib/types/articleRefresh";
@@ -92,10 +93,41 @@ describe("what came of a refresh", () => {
     expect(await measureOutcomes(ctx, deps)).toBe(0);
   });
 
-  it("says there was no Search Console when no property reads the page", async () => {
+  it("tries again the next day when the connections can't be read, and gets a real result", async () => {
+    const db = new FakeFirestore();
+    db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));
+    const dayDocs = async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) => days(from, to, each);
+    // The brand's connections can't be read just now, which says nothing about whether it has any.
+    expect(await measureOutcomes(ctx, { db: failingFirestore(db, { collections: ["data_connections"] }), now: () => NOW, dayDocs })).toBe(0);
+    expect((db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome).toBeNull();
+    expect(await measureOutcomes(ctx, { db, now: () => new Date(NOW.getTime() + 86_400_000), connections: async () => [conn], dayDocs })).toBe(1);
+    expect((db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome).toMatchObject({ searchConsole: true, before: { clicks: 280 }, after: { clicks: 420 } });
+  });
+
+  it("stores nothing when the brand's other articles can't be read, rather than a result with nothing beside it", async () => {
+    const db = new FakeFirestore();
+    db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));
+    const down = failingFirestore(db, { collections: ["freshness_watch"] });
+    expect(await measureOutcomes(ctx, { db: down, now: () => NOW, connections: async () => [conn], dayDocs: async (_c, _k, from, to, each) => days(from, to, each) })).toBe(0);
+    expect((db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome).toBeNull();
+  });
+
+  it("waits while its Search Console hasn't collected the last of the 28 days", async () => {
+    const db = new FakeFirestore();
+    db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));
+    const at = (lastDay: string) => ({ ...conn, collect: { gen: 1, lastDay } }) as unknown as DataConnection;
+    const dayDocs = async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) => days(from, to, each);
+    expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [at("2026-12-20")], dayDocs })).toBe(0);
+    expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [at("2026-12-27")], dayDocs })).toBe(1);
+  });
+
+  it("says there was no Search Console only once no property could still read the 28 days before", async () => {
     const db = new FakeFirestore();
     db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due", observation: { ...record({ reviewId: "x" }).observation, liveUrl: "https://elsewhere.example/post" } }));
-    expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [conn] })).toBe(1);
+    const none = { db, connections: async () => [conn] };
+    expect(await measureOutcomes(ctx, { ...none, now: () => NOW })).toBe(0);
+    expect((db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome).toBeNull();
+    expect(await measureOutcomes(ctx, { ...none, now: () => new Date("2027-01-27T12:00:00.000Z") })).toBe(1);
     expect((db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome).toMatchObject({ searchConsole: false, lift: null });
   });
 });

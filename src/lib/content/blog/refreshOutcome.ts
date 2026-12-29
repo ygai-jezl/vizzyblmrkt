@@ -5,6 +5,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PageWindow, RefreshRecord } from "@/lib/types/articleRefresh";
 import type { DataConnection } from "@/lib/types/dataConnection";
+import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
 import { accountCovers, articlePageKey, freshnessWatchId, signalPageKey } from "./freshnessPages";
 import { listRecords, recordId } from "./refreshRecords";
@@ -53,61 +54,85 @@ export function liftOf(before: number, after: number, controlBefore: number, con
   return Math.round(((after / before) / (controlAfter / controlBefore) - 1) * 1000) / 1000;
 }
 
-const noSearchConsole = (at: string): RefreshRecord["outcome"] => ({ searchConsole: false, before: null, after: null, control: null, lift: null, measuredAt: at });
+const noSearchConsole = (at: string): NonNullable<RefreshRecord["outcome"]> => ({ searchConsole: false, before: null, after: null, control: null, lift: null, measuredAt: at });
 
-/** Measure the brand's refreshes whose 28 days after are now final. Returns how many it measured. */
+/**
+ * Measure the brand's refreshes whose 28 days after are now final. Returns how many it measured.
+ *
+ * What can't be read today is tried again tomorrow, and nothing is stored: the connections or the
+ * brand's articles didn't answer, no connection reads the page just now, or its last days aren't
+ * collected yet. A refresh is said to have no Search Console only once the days before it are gone,
+ * so one bad day never costs it its result.
+ */
 export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}): Promise<number> {
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
   const ready = now.getTime() - (OUTCOME.WINDOW_DAYS + OUTCOME.LAG_DAYS) * DAY_MS;
   const records = await listRecords(ctx, deps).catch(() => [] as RefreshRecord[]);
-  const due = records
-    .filter((r) => r.decision?.outcome === "applied" && r.decision.real && !r.outcome && Date.parse(r.decision.at) <= ready)
-    .slice(0, OUTCOME.PER_BRAND_PER_DAY);
+  const due = records.filter((r) => r.decision?.outcome === "applied" && r.decision.real && !r.outcome && Date.parse(r.decision.at) <= ready);
   if (!due.length) return 0;
-  const conns = deps.connections ? await deps.connections(ctx) : [...(await planningConnections(ctx, { db: deps.db }).catch(() => new Map<string, DataConnection>())).values()];
-  const watch = await forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId)).catch(() => null);
+  let conns: DataConnection[];
+  let pages: FreshnessWatchDoc["pages"];
+  try {
+    conns = deps.connections ? await deps.connections(ctx) : [...(await planningConnections(ctx, { db: deps.db })).values()];
+    pages = (await forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId)))?.pages ?? [];
+  } catch (err) {
+    console.warn(`[refresh] results for ${ctx.tenantId} wait for tomorrow:`, err instanceof Error ? err.message.slice(0, 160) : "error");
+    return 0;
+  }
   const repo = forTenant(ctx, deps.db).refreshRecords;
   let measured = 0;
+  let read = 0;
   for (const r of due) {
-    const outcome = await measureOne(ctx, r, records, conns, watch?.pages ?? [], now, deps).catch(() => null);
+    const plan = planOf(r, conns, now);
+    if (plan === "wait") continue;
+    // Only a result reads 56 days of rows, so only those count against the day's cap.
+    if (plan !== "none" && (read += 1) > OUTCOME.PER_BRAND_PER_DAY) break;
+    const outcome = plan === "none" ? noSearchConsole(at) : await measureOne(ctx, r, plan, records, pages, at, deps).catch(() => null);
     if (!outcome) continue;
-    const done = await repo.claim(recordId(r.reviewId), (cur) => (cur.outcome ? null : { outcome: { ...outcome, measuredAt: at } })).catch(() => null);
+    const done = await repo.claim(recordId(r.reviewId), (cur) => (cur.outcome ? null : { outcome })).catch(() => null);
     if (done) measured += 1;
   }
   return measured;
 }
 
+/** What to read for a refresh's result. */
+interface Reading {
+  conn: DataConnection;
+  gen: number;
+  /** The article's page, as Search Console keys it. */
+  key: string;
+  /** The first and last day read, and the day the change was made, which counts on neither side. */
+  from: string;
+  split: string;
+  to: string;
+}
+
+/** What to read for a refresh's result, "wait" to try again tomorrow, or "none": nothing reads its page, and the days before it are gone. Pure. */
+function planOf(r: RefreshRecord, conns: readonly DataConnection[], now: Date): Reading | "wait" | "none" {
+  const decided = Date.parse(r.decision!.at);
+  const from = dayOf(decided - OUTCOME.WINDOW_DAYS * DAY_MS);
+  const to = dayOf(decided + OUTCOME.WINDOW_DAYS * DAY_MS);
+  if (from < dayOf(now.getTime() - OUTCOME.KEPT_DAYS * DAY_MS)) return "none";
+  const key = r.observation.liveUrl ? articlePageKey(r.observation.liveUrl) : null;
+  if (!key) return "none";
+  const host = new URL(r.observation.liveUrl!).hostname;
+  const conn = conns.find((c) => c.account && accountCovers(c.account, host));
+  const collect = conn?.collect;
+  if (!conn || !collect || collect.gen === undefined || collect.gen === null) return "wait";
+  if (collect.lastDay && collect.lastDay < to) return "wait";
+  return { conn, gen: collect.gen, key, from, split: dayOf(decided), to };
+}
+
 async function measureOne(
   ctx: TenantContext,
   r: RefreshRecord,
+  { conn, gen, key, from, split, to }: Reading,
   all: RefreshRecord[],
-  conns: DataConnection[],
-  pages: Array<{ key: string; planId: string }>,
-  now: Date,
+  pages: ReadonlyArray<{ key: string; planId: string }>,
+  at: string,
   deps: OutcomeDeps,
 ): Promise<NonNullable<RefreshRecord["outcome"]>> {
-  const at = now.toISOString();
-  const liveUrl = r.observation.liveUrl;
-  if (!liveUrl) return noSearchConsole(at)!;
-  let url: URL;
-  try {
-    url = new URL(liveUrl);
-  } catch {
-    return noSearchConsole(at)!;
-  }
-  const key = articlePageKey(liveUrl);
-  const conn = conns.find((c) => c.account && accountCovers(c.account, url.hostname));
-  const gen = conn?.collect?.gen;
-  if (!conn || (gen === undefined || gen === null)) return noSearchConsole(at)!;
-
-  const decided = Date.parse(r.decision!.at);
-  const split = dayOf(decided);
-  const from = dayOf(decided - OUTCOME.WINDOW_DAYS * DAY_MS);
-  const to = dayOf(decided + OUTCOME.WINDOW_DAYS * DAY_MS);
-  // The before window has to still be kept.
-  if (from < dayOf(now.getTime() - OUTCOME.KEPT_DAYS * DAY_MS)) return noSearchConsole(at)!;
-
   // The control: the brand's other live articles not refreshed in these 56 days.
   const refreshed = new Set(
     all

@@ -14,6 +14,8 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   getDb: (id?: string) => store.of(id),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+const legal = vi.hoisted(() => ({ links: [] as Array<{ href: string; label: string }> }));
+vi.mock("@/lib/legal/pages", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/legal/pages")>()), legalLinks: () => legal.links }));
 
 import { HereAlreadyView, LinkClosedView, LinkUnreadView, StartBrand } from "@/components/auth/StartBrand";
 import { signupLinkToken, type SignupLink } from "@/lib/signupLinks/types";
@@ -48,6 +50,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   getAdminContext.mockReset().mockResolvedValue(null);
+  legal.links = [];
 });
 
 describe("/start/<token>", () => {
@@ -68,6 +71,12 @@ describe("/start/<token>", () => {
     vi.stubEnv("PASSWORD_SIGNIN_ENABLED", "true");
     vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099");
     expect((await open()).props).toMatchObject({ passwordSignin: true });
+  });
+
+  it("hands over the pages a founder agrees to, where this copy publishes them", async () => {
+    // Their brand keeps which text it was, so the page has to say that they agree to it.
+    legal.links = [{ href: "/privacy", label: "Privacy" }, { href: "/terms", label: "Terms" }];
+    expect((await open()).props).toMatchObject({ legal: { terms: "/terms", privacy: "/privacy" } });
   });
 
   it("is one page for every link that can't be used, whatever is wrong with it", async () => {

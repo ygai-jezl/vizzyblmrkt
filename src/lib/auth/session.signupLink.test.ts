@@ -191,6 +191,36 @@ describe("2. someone who made a brand with a link", () => {
     expect(auth.updateUser).not.toHaveBeenCalled();
   });
 
+  it("who began with a password has Google's id kept from their first sign-in with it, so a new address there loses them nothing", async () => {
+    await makeBrand();
+    const claims = { email_code: true, tenant_id: FERN, region: "eu", role: "admin" };
+    signIn({ provider: "password", claims, tokenClaims: claims });
+    expect(await knock()).toBe("ready");
+    expect(auth.setCustomUserClaims).not.toHaveBeenCalled();
+    signIn({ claims, tokenClaims: claims });
+    expect(await knock()).toBe("ready");
+    const kept = { ...claims, google_id: GOOGLE };
+    expect(auth.setCustomUserClaims.mock.calls).toEqual([["uid_ada", kept]]);
+    // Without it, the same Google account at its new address is somebody else's.
+    const providerData = [{ providerId: "google.com", email: "ada@example.net", uid: GOOGLE }];
+    signIn({ claims, tokenClaims: claims, user: { providerData } });
+    expect(await knock()).toBe("forbidden");
+    signIn({ claims: kept, tokenClaims: claims, user: { providerData } });
+    expect(await knock()).toBe("address_updated");
+  });
+
+  it("doesn't get in with a sign-in, or an account, that doesn't say where the brand's data lives: both are put right", async () => {
+    await makeBrand();
+    const whole = { tenant_id: FERN, region: "eu", role: "admin", google_id: GOOGLE };
+    const { region: _nowhere, ...without } = whole;
+    signIn({ claims: whole, tokenClaims: without });
+    expect(await knock()).toBe("needs_refresh");
+    expect(auth.setCustomUserClaims).not.toHaveBeenCalled();
+    signIn({ claims: without, tokenClaims: without });
+    expect(await knock()).toBe("needs_refresh");
+    expect(auth.setCustomUserClaims.mock.calls).toEqual([["uid_ada", whole]]);
+  });
+
   it("is never removed, though their account doesn't say it is theirs yet and they come back another day", async () => {
     await makeBrand();
     signIn({ signedInAt: CREATED + DAY });

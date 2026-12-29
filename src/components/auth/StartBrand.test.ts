@@ -333,6 +333,17 @@ describe("Name your brand", () => {
     expect(rememberedSignupLink()).toBeNull();
   });
 
+  it("makes it with this page's own link, whichever one another tab opened since", async () => {
+    await toNaming();
+    // What a tab opened later leaves in the browser. The place, and who sees the brand listed, go by the link.
+    window.localStorage.setItem("vzb.signupLink", "z".repeat(40));
+    await type(START_WORDS.brandName, "Fern Lane Suppers");
+    door = [IN];
+    await click(START_WORDS.make);
+    expect(sent("/api/start/brand")).toMatchObject([{ signupLink: TOKEN }]);
+    for (const body of sent("/api/auth/session")) expect(body.signupLink).toBe(TOKEN);
+  });
+
   it("needs only a name, and picks the region from this browser's time zone until they change it", async () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Asia/Kolkata" } as Intl.ResolvedDateTimeFormatOptions);
     await toNaming();

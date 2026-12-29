@@ -18,34 +18,37 @@ async function load(on: boolean, plans = true) {
   vi.stubEnv("PASSWORD_SIGNIN_ENABLED", "true");
   vi.stubEnv("MANDRILL_API_KEY", "test-key-not-real");
   vi.stubEnv("SIGNUP_LINKS_ENABLED", on ? "true" : "");
-  const [pages, agent, api, links, start] = await Promise.all([
+  const [pages, agent, api, links, start, linksPage, startPage] = await Promise.all([
     import("./pages"),
     import("./agentFiles"),
     import("./agentApi"),
     import("@/app/help/signup-links.md/route"),
     import("@/app/help/start-your-brand.md/route"),
+    import("@/app/help/signup-links/page"),
+    import("@/app/help/start-your-brand/page"),
   ]);
-  return { ...pages, ...agent, ...api, files: [links.GET, start.GET] };
+  return { ...pages, ...agent, ...api, files: [links.GET, start.GET], html: [linksPage.default, startPage.default] };
 }
 
 // Each case loads the help bodies afresh, which can take several seconds on a busy machine.
 describe("the help on sign-up links", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("off: neither page is listed, served as Markdown or given to Vizzy, and nothing links to them", async () => {
-    const { shownHelpPages, helpLlmsTxt, helpPageMarkdown, agentHelpPage, nextHelpPage, files } = await load(false);
+  it("off: neither page is listed, served or given to Vizzy, and nothing links to them", async () => {
+    const { shownHelpPages, helpLlmsTxt, helpPageMarkdown, agentHelpPage, nextHelpPage, files, html } = await load(false);
     for (const slug of SLUGS) {
       expect(shownHelpPages().map((p) => p.slug)).not.toContain(slug);
       expect(helpLlmsTxt(ORIGIN)).not.toContain(slug);
       expect(agentHelpPage(slug, ORIGIN).status).toBe(404);
     }
     expect(files.map((GET) => GET().status)).toEqual([404, 404]);
+    for (const Page of html) expect(() => Page()).toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
     expect(helpPageMarkdown("sign-in-and-passwords", ORIGIN)).not.toContain("sign-up link");
     expect(nextHelpPage("plan-and-usage")?.slug).toBe("sign-in-and-passwords");
   });
 
   it("on: listed for the people who run the copy, then for the founder, who reads on to signing in", async () => {
-    const { shownHelpPages, helpLlmsTxt, agentHelpPage, nextHelpPage, files } = await load(true);
+    const { shownHelpPages, helpLlmsTxt, agentHelpPage, nextHelpPage, files, html } = await load(true);
     const slugs = shownHelpPages().map((p) => p.slug);
     expect(slugs.slice(slugs.indexOf("signup-links"), slugs.indexOf("sign-in-and-passwords"))).toEqual(SLUGS);
     for (const slug of SLUGS) {
@@ -53,6 +56,7 @@ describe("the help on sign-up links", { timeout: 30_000 }, () => {
       expect(agentHelpPage(slug, ORIGIN).status).toBe(200);
     }
     expect(files.map((GET) => GET().status)).toEqual([200, 200]);
+    for (const Page of html) expect(Page()).toBeTruthy();
     expect(nextHelpPage("start-your-brand")?.slug).toBe("sign-in-and-passwords");
   });
 

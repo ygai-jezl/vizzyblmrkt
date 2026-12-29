@@ -148,8 +148,11 @@ describe("POST /api/start/brand", () => {
   it("makes no second brand for a founder whose own is stopped", async () => {
     await press();
     setStopped(db, FERN, true);
+    expect(jar.delete).not.toHaveBeenCalled();
     expect(await press({ name: "Fern Lane Again" })).toEqual({ status: 403, body: { error: "brand_stopped", brand: "Fern Lane Suppers" } });
     expect(brands()).toEqual([FERN]);
+    // Whoever this browser was signed in as goes with it, as when the door says the same.
+    expect(jar.delete.mock.calls.map(([cookie]) => cookie.name)).toContain("__session");
   });
 
   it("turns down a sign-in Google doesn't vouch for, and any other site", async () => {

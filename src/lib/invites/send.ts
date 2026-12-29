@@ -172,7 +172,6 @@ export async function processInviteJob(
       signupId: signup.id,
       variantId: "control",
       type: "send",
-      clicksTracked: true,
       ts: new Date().toISOString(),
       mandrillMessageId: res.id ?? null,
       personId,

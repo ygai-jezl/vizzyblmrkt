@@ -29,7 +29,7 @@ import type { ConsentInputs } from "@/lib/email/consentCheck";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { lifecycleUnsubscribeLinks, resolvePrivacyUrl } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
-import { enrolmentSendMetadata } from "@/lib/email/mandrillWebhook";
+import { METADATA_LIMIT_BYTES, enrolmentSendMetadata, metadataBytes } from "@/lib/email/mandrillWebhook";
 import { resolveFooterBrand } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
@@ -800,6 +800,10 @@ async function deliver(
           "lifecycle",
           { db: deps.db, personId, made, ...(hour === undefined ? {} : { chose: { hour, insightId } }) },
         );
+  // Named by its enrolment: its opens and clicks belong to this entry, not to an earlier
+  // one's same email, and the whole of it fits what the provider keeps (250 bytes; the
+  // older form is 240 for a seven-letter brand id, and is dropped whole once it's over).
+  const metadata = sent ? sent.metadata : enrolmentSendMetadata({ tenantId: ctx.tenantId, enrolmentId: s.enrolment.id, nodeId: d.nodeId, variantId: item.id });
 
   const result = await (deps.send ?? sendEmail)({
     to,
@@ -813,13 +817,7 @@ async function deliver(
     // Shadow mail isn't attributed: opens in the operator's inbox aren't the user's.
     ...(mode === "shadow"
       ? { tags: ["lifecycle-shadow"] }
-      : {
-          tags: ["lifecycle"],
-          // Named by its enrolment: its opens and clicks belong to this entry, not to an earlier
-          // one's same email, and the whole of it fits what the provider keeps (250 bytes; the
-          // older form is 240 for a seven-letter brand id, and is dropped whole once it's over).
-          metadata: sent ? sent.metadata : enrolmentSendMetadata({ tenantId: ctx.tenantId, enrolmentId: s.enrolment.id, nodeId: d.nodeId, variantId: item.id }),
-        }),
+      : { tags: ["lifecycle"], metadata }),
     ...(links.apiUrl ? { listUnsubscribe: { url: links.apiUrl, oneClick: true } } : {}),
   }).catch(
     // sendEmail doesn't throw; if it ever does, the message may have gone out.
@@ -860,7 +858,8 @@ async function deliver(
           variantId: item.id,
           type: "send",
           test: mode === "test",
-          clicksTracked: tracking.clicks,
+          // Only Mandrill tells of a click, and never whose it was once the metadata is over its limit.
+          clicksTracked: tracking.clicks && result.provider === "mandrill" && metadataBytes(metadata) <= METADATA_LIMIT_BYTES,
           ts: iso(atMs),
           mandrillMessageId: result.id ?? null,
           personId,

@@ -44,7 +44,7 @@ export const EmailEventSchema = z.object({
   type: EmailEventType,
   /** On a send: it went to a journey's test recipient, while the journey was in test. A real one has none. */
   test: z.literal(true).optional(),
-  /** On a send: whether its clicks were tracked. Without that, no click here doesn't mean nobody clicked. None on rows from before this was kept. */
+  /** On a product journey's send: whether a click in it could be told to YouGrow, and whose it was. Without that, no click doesn't mean nobody clicked. None on rows from before this was kept. */
   clicksTracked: z.boolean().optional(),
   /** Mandrill message id (msg._id), for audit/debug. */
   mandrillMessageId: z.string().nullable().optional(),

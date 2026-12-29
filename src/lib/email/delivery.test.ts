@@ -895,8 +895,7 @@ describe("processEmailJobs: the person on a waitlist journey's send (ONTOLOGY_PE
     const person = personIdForSignup("ten_P", { email: "ada@example.com", phone: null });
     const [send] = db.dump("email_sends");
     expect(send).toMatchObject({ engine: "waitlist", signupId: "s1", personId: person });
-    expect(db.dump("email_events")).toEqual([expect.objectContaining({ type: "send", signupId: "s1", personId: person, clicksTracked: true })]);
-    expect(db.dump("email_events")[0]).not.toHaveProperty("test");
+    expect(db.dump("email_events")).toEqual([expect.objectContaining({ type: "send", signupId: "s1", personId: person })]);
   });
 
   it("counts records_off beside made once the step went, with send records off (LOOPS_ENABLED)", async () => {

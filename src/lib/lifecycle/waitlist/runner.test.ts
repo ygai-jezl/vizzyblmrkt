@@ -108,8 +108,6 @@ describe("waitlist journeys on the lifecycle engine", () => {
     expect(e.nextRunAt).toBe(iso(T0 + 24 * HOUR));
     const events = await forTenant(system, w.db).emailEvents.find({ where: [["journeyId", "==", w.journey.id]] });
     expect(events.map((x) => [x.type, x.campaignId, x.recipientKind, x.nodeId])).toEqual([["send", CAMPAIGN_ID, "signup", "email1"]]);
-    // What a brand's one number reads later: somebody who clicked in this one would have been seen.
-    expect(events[0]).toMatchObject({ clicksTracked: true });
     expect(events[0]).not.toHaveProperty("test");
 
     // A day later: hasn't used the voice chat (missing = hasn't, as on the original engine) → the nudge.
@@ -123,7 +121,7 @@ describe("waitlist journeys on the lifecycle engine", () => {
     const w = await world({ mode: "test", testEmails: ["ada@example.test"] });
     expect(await w.run()).toBe("sent");
     expect(w.sent.map((m) => m.to)).toEqual(["ada@example.test"]);
-    expect(w.db.dump("email_events")).toEqual([expect.objectContaining({ type: "send", test: true, clicksTracked: true })]);
+    expect(w.db.dump("email_events")).toEqual([expect.objectContaining({ type: "send", test: true })]);
   });
 
   it("reads signup.* conditions like the original engine (someone who used the voice chat gets the other branch)", async () => {

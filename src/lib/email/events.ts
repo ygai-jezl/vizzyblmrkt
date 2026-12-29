@@ -23,7 +23,7 @@ export interface RecordEventInput {
   signupId: string;
   variantId: string;
   type: EmailEventType;
-  /** Sends: it was a journey's test, and whether its clicks were tracked (src/lib/types/emailEvent.ts). */
+  /** Sends: it was a journey's test, and whether a click in it could be told to YouGrow (src/lib/types/emailEvent.ts). */
   test?: boolean;
   clicksTracked?: boolean;
   ts: string;

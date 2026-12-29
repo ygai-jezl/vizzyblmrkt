@@ -117,6 +117,12 @@ export const OrganisationSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   /**
+   * The brand whose deletion takes this organisation with it, once that is on its way: no other brand
+   * may join it from then on, or theirs would go too. Written by closeOrganisation
+   * (src/lib/tenant/brandDeletion.ts), and gone with the organisation.
+   */
+  closingFor: Id.optional().catch(undefined),
+  /**
    * Keep full transcripts of coding sessions (K's Work slice, decision S15): an owner's choice for
    * the whole organisation, with who made it and when. Missing or null reads as off.
    */

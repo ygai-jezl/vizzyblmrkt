@@ -8,7 +8,7 @@ import { getDb } from "./firestore";
 import { laneMarkId, LOOP_LANE } from "./loopLane";
 import { deleteOAuthTokensOfGrant, OAUTH_TOKENS } from "./oauthTokens";
 import { ifRegionIsHere, provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
-import { brandDeletedRowId, ORGANISATION_CHANGES, organisationIdFor, organisationIdOf, organisationMembership, ORGANISATIONS } from "./organisations";
+import { brandDeletedRowId, ORGANISATION_CHANGES, organisationIdFor, organisationIdOf, ORGANISATIONS } from "./organisations";
 import { databaseIdForRegion } from "./region";
 import { TENANT_FIELD, TenantCollection } from "./repository";
 import type { FirestoreLike, QueryLike, TenantContext } from "./types";
@@ -199,6 +199,12 @@ export interface BrandOrganisations {
   shared: string | null;
   /** The others it was in before. What it left there comes along, and they stay. */
   left: string[];
+  /**
+   * Ones that would be its own, going by their list of brands, when that list can't be believed:
+   * `others` say by their own records that they are in it, or, with none named, it can't be read.
+   * Deleting one would take what is theirs, so somebody has to put it right first.
+   */
+  tangled: Array<{ organisationId: string; others: string[] }>;
 }
 
 /** Every organisation a brand is in or has been in, from its record and its organisations' change log. */
@@ -217,17 +223,39 @@ export async function organisationsOfBrand(tenantId: string, db?: FirestoreLike)
       }
     },
   );
-  const out: BrandOrganisations = { own: [], shared: null, left: [] };
+  const out: BrandOrganisations = { own: [], shared: null, left: [], tangled: [] };
   for (const id of ids) {
-    const { brandIds } = await organisationMembership(id, store);
-    const alone = brandIds.every((other) => other === tenantId);
+    const snap = await store.collection(ORGANISATIONS).doc(id).get();
+    const listed = snap.exists ? snap.data()?.brandIds : [];
+    const alone = !Array.isArray(listed) || listed.every((other) => other === tenantId);
     // An id made for this brand: org_<its id>, or with 6 characters after it when that was taken.
     const its = id === current || id === first || (id.startsWith(`${first}_`) && /^[a-z0-9]{6}$/.test(id.slice(first.length + 1)));
-    if (alone && its) out.own.push(id);
-    else if (id === current) out.shared = id;
+    if (alone && its) {
+      const pointing = await store.collection(TENANTS).where("organisationId", "==", id).limit(PAGE).get();
+      const others = pointing.docs.map((d) => d.id).filter((other) => other !== tenantId);
+      if (others.length || !Array.isArray(listed)) out.tangled.push({ organisationId: id, others });
+      else out.own.push(id);
+    } else if (id === current) out.shared = id;
     else out.left.push(id);
   }
   return out;
+}
+
+/**
+ * Keep everybody else out of an organisation that goes with a brand, from before anything in it does:
+ * nobody joins one with this on it (./organisations.ts). False when another brand is on its list by now.
+ */
+export async function closeOrganisation(organisationId: string, tenantId: string, db?: FirestoreLike): Promise<boolean> {
+  const store = controlDb(db);
+  const ref = store.collection(ORGANISATIONS).doc(organisationId);
+  return store.runTransaction(async (tx) => {
+    const org = (await tx.get(ref)).data();
+    // One that was never made has nothing to join.
+    if (!org) return true;
+    if (!Array.isArray(org.brandIds) || org.brandIds.some((id) => id !== tenantId)) return false;
+    if (org.closingFor !== tenantId) tx.update(ref, { closingFor: tenantId });
+    return true;
+  });
 }
 
 /** What an organisation keeps in every region, or in the ones asked for, by its id. */
@@ -253,9 +281,8 @@ export function organisationRows(organisationId: string, stores: OrganisationSto
         let gone = 0;
         for (;;) {
           const { docs } = await rows().limit(PAGE).get();
-          await store.runTransaction(async (tx) => {
-            for (const d of docs) tx.delete(store.collection(collection).doc(d.id));
-          });
+          // One by one, not in a transaction: that takes 10 MiB at most, and a plan can be long.
+          await Promise.all(docs.map((d) => store.collection(collection).doc(d.id).delete()));
           gone += docs.length;
           if (docs.length < PAGE) return gone;
         }

@@ -160,6 +160,7 @@ export { gcsAuditSink } from "./auditSink";
 export type { AuditObjectSink } from "./auditSink";
 export {
   beginBrandDeletion,
+  closeOrganisation,
   countBrandKeys,
   eraseBrandKeys,
   eraseOrganisationTraces,
@@ -371,6 +372,7 @@ export {
   eraseOrganisationWork,
   repointBrandWork,
   countBrandWork,
+  workLeftBehindIn,
   brandWorkHome,
   createSuggestedWorkTask,
   saveDraftedWorkLog,

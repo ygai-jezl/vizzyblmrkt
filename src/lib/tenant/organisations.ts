@@ -207,6 +207,7 @@ export async function ensureBrandOrganisation(
     const linked = organisationIdOf(brandSnap);
     if (linked) return { status: "exists", organisationId: linked };
     const orgSnap = await tx.get(orgRef);
+    if (isGoing(brandSnap, orgSnap)) return { status: "conflict", organisationId: orgId };
     const now = new Date().toISOString();
     const brandName = brandSnap.data()?.tenantName;
 
@@ -269,6 +270,13 @@ export async function ensureBrandOrganisation(
 }
 
 /**
+ * Whether a brand is being deleted, or an organisation is going with one that is (closingFor). A move
+ * then would put a brand among what is being deleted, or leave part of a deleted one behind with
+ * somebody else.
+ */
+const isGoing = (brand: DocSnapLike, organisation?: DocSnapLike): boolean => Boolean(brand.data()?.deletingAt || organisation?.data()?.closingFor);
+
+/**
  * What may stop Bring in (Connectors 3 group 4, ADR-0015) inside the move's own transaction:
  * - `expectFrom`: the organisation the brand must still be in, the one whose owners the caller
  *   checked; a brand moved meanwhile is refused as "changed";
@@ -287,14 +295,15 @@ export interface AttachGuards {
  * the target's plan. The organisation it leaves is kept, even when empty. With `maxBrands` (the
  * target plan's brands allowance) the move is refused as full when the target already has that
  * many; the check is inside the transaction, so two moves can't both pass it. The guards are
- * checked there too (AttachGuards).
+ * checked there too (AttachGuards). A brand that is being deleted, and an organisation that is going
+ * with one, are refused ("going").
  */
 export async function attachBrandToOrganisation(
   tenantId: string,
   organisationId: string,
   opts: { actor: string; maxBrands?: number | null } & AttachGuards,
   db: FirestoreLike = defaultDb(),
-): Promise<"moved" | "already" | "missing" | "full" | "changed" | "narrower"> {
+): Promise<"moved" | "already" | "missing" | "full" | "changed" | "narrower" | "going"> {
   const brandRef = db.collection(TENANTS).doc(tenantId);
   const targetRef = db.collection(ORGANISATIONS).doc(organisationId);
   return db.runTransaction(async (tx) => {
@@ -302,6 +311,7 @@ export async function attachBrandToOrganisation(
     const targetSnap = await tx.get(targetRef);
     const target = organisationOf(targetSnap);
     if (!brandSnap.exists || !target) return "missing";
+    if (isGoing(brandSnap, targetSnap)) return "going";
     const fromId = organisationIdOf(brandSnap);
     const fromRef = fromId && fromId !== organisationId ? db.collection(ORGANISATIONS).doc(fromId) : null;
     const fromSnap = fromRef ? await tx.get(fromRef) : null;
@@ -366,12 +376,16 @@ export async function reusableOrganisationId(tenantId: string, db: FirestoreLike
  *   the caller has just disconnected (reusableOrganisationId), or null for none: any other
  *   existing organisation is passed over for a new id, so a move never takes up an id that may
  *   still carry a sign in.
+ *
+ * A brand that is being deleted stays where it is (moved: false, going: true), but when Delete a brand
+ * itself takes it out of an organisation it shares (`toDelete`). An organisation that is going with
+ * one is never taken up.
  */
 export async function moveBrandToNewOrganisation(
   tenantId: string,
-  opts: { plan: PlanId; actor: string; ownerIds?: string[]; expectFrom?: string; takeUp?: string | null },
+  opts: { plan: PlanId; actor: string; ownerIds?: string[]; expectFrom?: string; takeUp?: string | null; toDelete?: true },
   db: FirestoreLike = defaultDb(),
-): Promise<{ organisationId: string; moved: boolean; changed?: true } | null> {
+): Promise<{ organisationId: string; moved: boolean; changed?: true; going?: true } | null> {
   const plan = checkPlan(opts.plan);
   const ownerIds = cleanOwners(opts.ownerIds);
   const brandRef = db.collection(TENANTS).doc(tenantId);
@@ -380,6 +394,7 @@ export async function moveBrandToNewOrganisation(
     if (!brandSnap.exists) return null;
     const fromId = organisationIdOf(brandSnap);
     if (opts.expectFrom !== undefined && fromId !== opts.expectFrom) return { organisationId: fromId ?? "", moved: false, changed: true };
+    if (!opts.toDelete && isGoing(brandSnap)) return { organisationId: fromId ?? "", moved: false, going: true };
     const fromRef = fromId ? db.collection(ORGANISATIONS).doc(fromId) : null;
     const fromSnap = fromRef ? await tx.get(fromRef) : null;
     const fromBrands = fromSnap?.exists ? idsOf(fromSnap.data()?.brandIds) : [];
@@ -387,7 +402,7 @@ export async function moveBrandToNewOrganisation(
 
     // Find the target, reading every candidate before any write. An existing one is taken up only
     // when it is empty and, with `takeUp` given, is the one the caller cleared.
-    const taken = (snap: DocSnapLike) => snap.exists && (idsOf(snap.data()?.brandIds).length > 0 || (opts.takeUp !== undefined && snap.id !== opts.takeUp));
+    const taken = (snap: DocSnapLike) => snap.exists && (idsOf(snap.data()?.brandIds).length > 0 || Boolean(snap.data()?.closingFor) || (opts.takeUp !== undefined && snap.id !== opts.takeUp));
     let targetRef: DocRefLike = db.collection(ORGANISATIONS).doc(organisationIdFor(tenantId));
     let targetSnap = await tx.get(targetRef);
     for (let tries = 0; taken(targetSnap); tries += 1) {

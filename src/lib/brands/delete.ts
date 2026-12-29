@@ -25,7 +25,7 @@ import {
 import { Region, type Tenant } from "@/lib/types/tenant";
 import { brandFolderStore } from "@/lib/workspace/assetStore";
 import { byHandWords } from "./deleteByHand";
-import { keepsChats, LAST_LOOK, peopleOf, STEPS, type DeleteRun, type DeleteStores, type PeopleLeaving, type StepName } from "./deleteSteps";
+import { keepsChats, LAST_LOOK, leftBehindByOthers, peopleOf, STEPS, tangledWords, type DeleteRun, type DeleteStores, type LeftBehind, type PeopleLeaving, type StepName } from "./deleteSteps";
 import { mainBrandInTheWay, STOP_REFUSAL_WORDS } from "./stop";
 
 /**
@@ -106,6 +106,7 @@ async function whatIsInTheWay(run: DeleteRun, opts: LookOptions): Promise<string
     if (!Number.isFinite(stoppedAt)) words.push(opts.local ? "It isn't stopped. Stop it first with scripts/stop-brand.ts." : "It isn't stopped. Stop it first with scripts/stop-brand.ts, then wait a day, in case somebody changes their mind.");
     else if (!opts.local && from > Date.now()) words.push(`It has to be stopped for a day first. It can be deleted from ${new Date(from).toISOString()}.`);
   }
+  words.push(...(brand ? (await organisationsOfBrand(run.ctx.tenantId)).tangled : []).map(tangledWords));
   if (opts.local) return words;
   const without = new Set(opts.without);
   const settings = await settingsFor(run);
@@ -149,6 +150,8 @@ export interface BrandLook {
   people: PeopleLeaving;
   /** An organisation with other brands in it. It leaves that one first, and takes this many tasks along. */
   shared: { organisationId: string; tasks: number } | null;
+  /** Work other brands left in an organisation of its own. It is counted in `there`, and taken to where they are now first. */
+  leftBehind: LeftBehind[];
   byHand: string[];
 }
 
@@ -168,7 +171,7 @@ export async function lookAtBrand(tenantId: string, opts: LookOptions = {}): Pro
   }
   const there = [...counts].flatMap(([place, n]) => (n ? [{ place, n }] : []));
   const people = brand ? await peopleOf(run) : { deleted: 0, moved: 0, leaving: 0 };
-  const organisationId = brand ? (await organisationsOfBrand(tenantId)).shared : null;
+  const { shared: organisationId, own } = brand ? await organisationsOfBrand(tenantId) : { shared: null, own: [] };
   return {
     ok: true,
     brand,
@@ -177,7 +180,8 @@ export async function lookAtBrand(tenantId: string, opts: LookOptions = {}): Pro
     there,
     empty: counts.size - there.length,
     people,
-    shared: organisationId ? { organisationId, tasks: await countBrandWork(run.ctx, organisationId) } : null,
+    shared: organisationId ? { organisationId, tasks: await countBrandWork(run.ctx, organisationId, run.stores) } : null,
+    leftBehind: await leftBehindByOthers(run, own),
     byHand: brand ? await byHandWords(run.ctx, brand, people) : [],
   };
 }

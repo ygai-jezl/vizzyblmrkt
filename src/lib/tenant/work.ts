@@ -8,7 +8,7 @@ import { organisationIdFor, organisationMembership } from "./organisations";
 import { countAgentDecision } from "@/lib/loops/decisions";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type AgentTransitionOk, type TransitionError } from "./agentActions";
 import { retryOnceOnExists } from "./ontologyEvents";
-import { changeWorkSession, eraseWorkSessionsIn, listWorkSessionsOfTask, repointBrandSessions, unlinkTaskSessions, type DroppedStream } from "./workSessions";
+import { changeWorkSession, eraseWorkSessionsIn, listWorkSessionsOfTask, repointBrandSessions, unlinkTaskSessions, WORK_SESSIONS, type DroppedStream } from "./workSessions";
 import { WORK_SHIP_PATHS } from "./workShipPaths";
 import { deleteSessionTranscript, transcriptStoreOf, type TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
@@ -1524,15 +1524,16 @@ export interface WorkEraseCounts {
   refs: boolean;
 }
 
-/** Delete every document of one organisation in one collection, a page at a time. */
-async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, organisationId: string): Promise<number> {
+/**
+ * Delete every document of one organisation in one collection, a page at a time. One by one, not in a
+ * transaction: Firestore takes 10 MiB in one at most, and a page of long plans is more.
+ */
+async function deleteAllWhere(col: () => CollectionLike, organisationId: string): Promise<number> {
   let n = 0;
   for (;;) {
     const page = await col().where(ORG_FIELD, "==", organisationId).limit(PAGE).get();
     if (page.empty) break;
-    await store.runTransaction(async (txn) => {
-      for (const d of page.docs) txn.delete(col().doc(d.id));
-    });
+    await Promise.all(page.docs.map((d) => col().doc(d.id).delete()));
     n += page.docs.length;
   }
   return n;
@@ -1554,14 +1555,14 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
     try {
       await ifRegionIsHere(undefined, async () => {
         const store = regionStore(region, stores);
-        out.tasks += await deleteAllWhere(store, () => store.collection(WORK_TASKS), organisationId);
-        out.rows += await deleteAllWhere(store, () => store.collection(WORK_LOG), organisationId);
-        out.plans += await deleteAllWhere(store, () => store.collection(WORK_PLANS), organisationId);
+        out.tasks += await deleteAllWhere(() => store.collection(WORK_TASKS), organisationId);
+        out.rows += await deleteAllWhere(() => store.collection(WORK_LOG), organisationId);
+        out.plans += await deleteAllWhere(() => store.collection(WORK_PLANS), organisationId);
         const parts = transcriptStoreOf(stores);
         const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId));
         out.sessions += sessions.sessions;
         out.sessionNotes += sessions.notes;
-        out.shipPaths += await deleteAllWhere(store, () => store.collection(WORK_SHIP_PATHS), organisationId);
+        out.shipPaths += await deleteAllWhere(() => store.collection(WORK_SHIP_PATHS), organisationId);
       });
     } catch (err) {
       console.warn(`[work] erasing ${organisationId} in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
@@ -1680,17 +1681,44 @@ export async function repointBrandWork(
       for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId, shown: FieldValue.delete() });
     });
   }
+  // Plans one by one: a page of long ones is more than a transaction takes (10 MiB).
   const plans = [...planIds];
-  for (let i = 0; i < plans.length; i += PAGE) {
-    const page = plans.slice(i, i + PAGE);
-    await store.runTransaction(async (txn) => {
-      for (const id of page) txn.update(store.collection(WORK_PLANS).doc(id), { [ORG_FIELD]: toOrganisationId });
-    });
+  for (let i = 0; i < plans.length; i += ROW_READS_AT_ONCE) {
+    await Promise.all(plans.slice(i, i + ROW_READS_AT_ONCE).map((id) => store.collection(WORK_PLANS).doc(id).update({ [ORG_FIELD]: toOrganisationId })));
   }
   // The coding sessions made with a key in the brand, and their notes, keeping links only to the
   // tasks that moved. Their open workstreams on tasks that stayed end in the organisation they leave.
   const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived, (dropped) => endStreams(fromOrganisationId, dropped, write, stores));
   return { tasks: moved, rows: rows.length, plans: plans.length, sessions: sessions.sessions };
+}
+
+/**
+ * How much of other brands' Work is still kept under an organisation, by brand: what a move left there
+ * when it stopped part way (repointBrandWork takes it along when it is run again). A Log row about a
+ * task that isn't that brand's own is the organisation's, whichever brand it names, so it isn't counted.
+ */
+export async function workLeftBehindIn(organisationId: string, except: string, stores: WorkStores = {}): Promise<Map<string, number>> {
+  const left = new Map<string, number>();
+  const count = (brandId: unknown) => {
+    if (typeof brandId === "string" && brandId && brandId !== except) left.set(brandId, (left.get(brandId) ?? 0) + 1);
+  };
+  for (const region of provisionedRegions()) {
+    await ifRegionIsHere(undefined, async () => {
+      const store = regionStore(region, stores);
+      const under = (collection: string, ...fields: string[]) => {
+        const all: QueryLike = store.collection(collection).where(ORG_FIELD, "==", organisationId);
+        return allPages(() => all.select?.(...fields) ?? all, Number.MAX_SAFE_INTEGER);
+      };
+      const tasks = new Map((await under(WORK_TASKS, "brandId")).map((d) => [d.id, d.data.brandId]));
+      for (const brandId of tasks.values()) count(brandId);
+      for (const d of await under(WORK_SESSIONS, "brandId")) count(d.data.brandId);
+      for (const d of await under(WORK_LOG, "brandId", "taskId")) {
+        const about = d.data.taskId;
+        if (typeof about !== "string" || !tasks.has(about) || tasks.get(about) === d.data.brandId) count(d.data.brandId);
+      }
+    });
+  }
+  return left;
 }
 
 /** A Done row ("Unlinked from this task") for each open workstream a brand move took off a session. */

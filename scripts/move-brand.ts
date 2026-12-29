@@ -83,6 +83,8 @@ async function main() {
 
   const brand = await tenantLib.getTenantById(tenantId);
   if (!brand) refuse(TOOL, `No brand "${tenantId}" in ${where.project}.`);
+  const going = "being deleted, so nothing can be moved with it. scripts/delete-brand.ts finishes deleting it.";
+  if (brand.deletingAt) refuse(TOOL, `${tenantId} is ${going}`);
   const from = brand.organisationId ? await tenantLib.getOrganisation(brand.organisationId) : null;
   const orgText = (o: { id: string; name: string; plan: string; brandIds: string[] }) =>
     `${o.id} "${o.name}" (${planById(o.plan)?.name ?? o.plan}, ${count(o.brandIds.length, "brand")})`;
@@ -167,6 +169,7 @@ async function main() {
     // takeUp: only the id just cleared may be taken up again; any other existing one is passed over.
     const res = await tenantLib.moveBrandToNewOrganisation(tenantId, { plan, actor: actor!, takeUp: reusedId });
     if (!res) refuse(TOOL, `${tenantId} went missing.`);
+    if (res.going) refuse(TOOL, `${tenantId} is ${going} Nothing changed.`);
     say(res.moved ? `done: ${tenantId} is in ${res.organisationId} on ${planById(plan)!.name}.` : `${tenantId} is on its own in ${res.organisationId} already; nothing changed.`);
     if (res.moved) await afterMove(res.organisationId);
     return;
@@ -174,6 +177,7 @@ async function main() {
 
   const target = await tenantLib.getOrganisation(to);
   if (!target) refuse(TOOL, `Organisation "${to}" is missing or doesn't read.`);
+  if (target.closingFor) refuse(TOOL, `${target.id} goes with ${target.closingFor}, which is ${going}`);
   if (brand.organisationId === target.id && target.brandIds.includes(tenantId)) {
     say(`It is in ${target.id} already.`);
     say("nothing to change");
@@ -201,6 +205,7 @@ async function main() {
   const res = await tenantLib.attachBrandToOrganisation(tenantId, target.id, { actor: actor!, maxBrands });
   if (res === "full") refuse(TOOL, `${target.id} filled up meanwhile: nothing changed.`);
   if (res === "missing") refuse(TOOL, "The brand or the organisation went missing: nothing changed.");
+  if (res === "going") refuse(TOOL, "The brand, or one in that organisation, is being deleted: nothing changed.");
   say(res === "already" ? `${tenantId} is in ${target.id} already; nothing changed.` : `done: ${tenantId} is in ${target.id} on ${targetPlan.name}.`);
   if (res === "moved" && (!from || from.id !== target.id)) await afterMove(target.id);
 }

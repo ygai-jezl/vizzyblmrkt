@@ -4,6 +4,7 @@ import { sourceFiles, stripComments } from "@/lib/ontology/storeScan";
 import type { Region } from "@/lib/types/tenant";
 import {
   beginBrandDeletion,
+  closeOrganisation,
   countBrandKeys,
   eraseBrandKeys,
   eraseOrganisationTraces,
@@ -17,6 +18,7 @@ import {
 } from "./brandDeletion";
 import { createTenant } from "./control";
 import { TenantIsolationError } from "./errors";
+import { attachBrandToOrganisation, ensureBrandOrganisation, moveBrandToNewOrganisation } from "./organisations";
 import { databaseIdForRegion, DEFAULT_DATABASE_ID } from "./region";
 import { seedBrand } from "./testing/brand";
 import { missingFirestore } from "./testing/failingFirestore";
@@ -187,7 +189,7 @@ describe("the organisations a brand is in, or was", () => {
     was("ten_tidewell", "org_ten_tidewell", "org_ten_kiln", "org_ten_tidewell_x7k2p9", "org_ten_kiln");
     // Rows about another brand say nothing about this one.
     was("ten_kiln", "org_ten_tidewell_aaaaaa");
-    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell_x7k2p9"], shared: null, left: ["org_ten_tidewell", "org_ten_kiln"] });
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell_x7k2p9"], shared: null, left: ["org_ten_tidewell", "org_ten_kiln"], tangled: [] });
   });
 
   it("name the one it still shares, and the one of its own it left empty", async () => {
@@ -195,12 +197,12 @@ describe("the organisations a brand is in, or was", () => {
     organisation("org_ten_kiln", ["ten_kiln", "ten_tidewell"]);
     organisation("org_ten_tidewell", []);
     was("ten_tidewell", "org_ten_kiln");
-    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell"], shared: "org_ten_kiln", left: [] });
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell"], shared: "org_ten_kiln", left: [], tangled: [] });
   });
 
   it("are its first one alone when it never had one, since its Work is kept under that id", async () => {
     seedBrand(db, "ten_tidewell");
-    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell"], shared: null, left: [] });
+    await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toEqual({ own: ["org_ten_tidewell"], shared: null, left: [], tangled: [] });
     // Another brand's organisation that only looks like one of its own.
     was("ten_tidewell", "org_ten_tidewell_too");
     organisation("org_ten_tidewell_too", []);
@@ -211,6 +213,50 @@ describe("the organisations a brand is in, or was", () => {
     seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln" });
     organisation("org_ten_kiln", ["ten_tidewell"]);
     await expect(organisationsOfBrand("ten_tidewell", db)).resolves.toMatchObject({ own: expect.arrayContaining(["org_ten_kiln"]), shared: null });
+  });
+
+  it("are never its own on the word of a list that leaves out a brand that says it is in there", async () => {
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_kiln" });
+    seedBrand(db, "ten_kiln", { organisationId: "org_ten_kiln" });
+    organisation("org_ten_kiln", ["ten_tidewell"]);
+    // Its first one too, which another brand points at and which has no record.
+    seedBrand(db, "ten_quayside", { organisationId: "org_ten_tidewell" });
+    const its = await organisationsOfBrand("ten_tidewell", db);
+    expect(its).toMatchObject({ own: [], shared: null, left: [] });
+    expect(its.tangled).toEqual(expect.arrayContaining([{ organisationId: "org_ten_kiln", others: ["ten_kiln"] }, { organisationId: "org_ten_tidewell", others: ["ten_quayside"] }]));
+    // Nor on a list that isn't one.
+    for (const brandIds of [undefined, { 0: "ten_kiln" }, "ten_tidewell"]) {
+      db.seed("organisations", "org_ten_kiln", { name: "Kiln", plan: "free", brandIds });
+      Object.assign(db.raw("tenants", "ten_kiln")!, { organisationId: "org_other" });
+      expect((await organisationsOfBrand("ten_tidewell", db)).tangled).toContainEqual({ organisationId: "org_ten_kiln", others: [] });
+    }
+  });
+
+  it("are closed to everybody else once they are going: nobody joins, and a brand being deleted joins none", async () => {
+    seedBrand(db, "ten_tidewell", { organisationId: "org_ten_tidewell", status: "suspended", stoppedAt: "2026-12-01T00:00:00.000Z", deletingAt: "2026-12-02T00:00:00.000Z" });
+    seedBrand(db, "ten_kiln", { organisationId: "org_ten_kiln" });
+    const full = { planSince: "2026-01-01", ownerIds: [], createdBy: "seed", createdAt: "2026-01-01", updatedAt: "2026-01-01", plan: "free" };
+    db.seed("organisations", "org_ten_tidewell", { name: "Tidewell", brandIds: ["ten_tidewell"], ...full });
+    db.seed("organisations", "org_ten_kiln", { name: "Kiln", brandIds: ["ten_kiln"], ...full });
+    const join = (tenantId: string, to: string) => attachBrandToOrganisation(tenantId, to, { actor: "script:alex", maxBrands: null }, db);
+    // Not theirs alone, or not there at all.
+    await expect(closeOrganisation("org_ten_kiln", "ten_tidewell", db)).resolves.toBe(false);
+    await expect(closeOrganisation("org_never_made", "ten_tidewell", db)).resolves.toBe(true);
+    await expect(closeOrganisation("org_ten_tidewell", "ten_tidewell", db)).resolves.toBe(true);
+    await expect(closeOrganisation("org_ten_tidewell", "ten_tidewell", db)).resolves.toBe(true);
+    await expect(join("ten_kiln", "org_ten_tidewell")).resolves.toBe("going");
+    await expect(join("ten_tidewell", "org_ten_kiln")).resolves.toBe("going");
+    await expect(moveBrandToNewOrganisation("ten_tidewell", { plan: "free", actor: "script:alex" }, db)).resolves.toMatchObject({ moved: false, going: true });
+    expect([db.raw("tenants", "ten_kiln")?.organisationId, db.raw("tenants", "ten_tidewell")?.organisationId]).toEqual(["org_ten_kiln", "org_ten_tidewell"]);
+    // Nor does the backfill give it a fresh start.
+    Object.assign(db.raw("tenants", "ten_tidewell")!, { organisationId: undefined });
+    await expect(ensureBrandOrganisation("ten_tidewell", { plan: "free", createdBy: "backfill" }, db)).resolves.toMatchObject({ status: "conflict" });
+    // One left empty, and going, isn't taken up by a brand that moves out.
+    db.seed("organisations", "org_ten_kiln", { name: "Kiln", brandIds: ["ten_kiln", "ten_quayside"], ...full });
+    db.seed("organisations", "org_ten_quayside", { name: "Quayside", brandIds: [], closingFor: "ten_tidewell", ...full });
+    seedBrand(db, "ten_quayside", { organisationId: "org_ten_kiln" });
+    const out = await moveBrandToNewOrganisation("ten_quayside", { plan: "free", actor: "script:alex" }, db);
+    expect(out).toMatchObject({ moved: true, organisationId: expect.stringMatching(/^org_ten_quayside_[a-z0-9]{6}$/) });
   });
 
   it("are found on a change log of any length", async () => {

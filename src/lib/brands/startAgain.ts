@@ -131,7 +131,7 @@ async function holdBackPosts({ ctx, nowMs, apply, held }: Run): Promise<void> {
   const stillLooks = (p: Pick<ScheduledPost, "jobKind" | "createdAt">) => p.jobKind === "auto_plug_comment" && nowMs <= Date.parse(p.createdAt) + AUTO_PLUG_WINDOW_MS;
   // One that is out already only needs marking so, which its worker does.
   const goes = (p: Pick<ScheduledPost, "jobKind" | "publishedRef" | "createdAt">) => POST_SENDS[p.jobKind] !== null && !p.publishedRef && !stillLooks(p);
-  await eachOverdue(queue, ["jobKind", "publishedRef", "createdAt", "channel"], overdue, async (rows) => {
+  await eachOverdue(queue, ["jobKind", "publishedRef", "createdAt", "channel", "status"], overdue, async (rows) => {
     // One at a time: each also marks its place in its content plan, and a plan can hold many.
     for (const row of rows.filter(goes)) {
       if (apply) {

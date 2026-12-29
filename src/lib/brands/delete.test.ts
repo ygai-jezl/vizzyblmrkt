@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { organisationShareDescription, shareDescription } from "@/lib/connectors/shareAccess";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import type { DocRefLike, TransactionLike } from "@/lib/tenant/types";
 import type { Region } from "@/lib/types/tenant";
 import { DELETE_PLAN } from "./deletePlan";
 import { ENGINE, HARBOUR, MadeUpCopy, MAIN, orgOf, QUAYSIDE, TIDEWELL } from "./testing/copy";
@@ -19,7 +20,7 @@ vi.mock("@/lib/tenant/searchIndex", () => ({ searchStoreFor: (ctx: { tenantId: s
 const { deleteBrand, DeletionStoppedError, lookAtBrand, STORE_SETTINGS } = await import("./delete");
 const { ACCOUNTS, STEPS } = await import("./deleteSteps");
 const { startBrand } = await import("./stop");
-const { createTenant, givePart, newLiveId } = await import("@/lib/tenant");
+const { attachBrandToOrganisation, createTenant, givePart, newLiveId, repointBrandWork } = await import("@/lib/tenant");
 
 const WHEN = "2026-06-01T09:00:00.000Z";
 const enc = { ct: "Y3Q=", iv: "aXY=", tag: "dGFn" };
@@ -276,7 +277,7 @@ describe("a run that stops half way", () => {
       expect([copy.accounts.has("u-sam"), copy.accounts.get("u-ana")?.claims?.tenant_id], `write ${n}`).toEqual([false, HARBOUR.id]);
     }
     // Every kind of step that writes was stopped at least once.
-    const all = ["begin", ...Object.keys(STEPS).filter((name) => name !== "leave" || world.shared)];
+    const all = ["begin", ...Object.keys(STEPS)];
     expect([...stoppedAt].sort()).toEqual(all.sort());
     // The audit log has the database's own number for it, never its words.
     expect([...codes]).toContain("14");
@@ -330,6 +331,138 @@ describe("a run that stops half way", () => {
     nobodyElseLost(before);
     const total = (place: string) => (one.deleted[place] ?? 0) + (two.deleted[place] ?? 0);
     expect(["control:tenants", ACCOUNTS].map(total)).toEqual([1, 1]);
+  });
+});
+
+describe("an organisation that isn't only its own", () => {
+  const refused = async () => {
+    const before = copy.all();
+    const done = await remove();
+    expect(copy.all()).toEqual(before);
+    if (done.ok) throw new Error("it was deleted");
+    expect(await look()).toMatchObject({ inTheWay: [done.why] });
+    words(done.why);
+    return done.why;
+  };
+
+  it.each([
+    ["leaves out a brand that is in it", (o: Record<string, unknown>) => void (o.brandIds = [TIDEWELL.id])],
+    ["is missing", (o: Record<string, unknown>) => void delete o.brandIds],
+    ["isn't one", (o: Record<string, unknown>) => void (o.brandIds = { 0: QUAYSIDE.id })],
+  ])("stops it before anything goes when its list of brands %s", async (_, damage) => {
+    await madeUp({ shared: true });
+    damage(copy.control.raw("organisations", orgOf(QUAYSIDE))!);
+    expect(await refused()).toContain(`Its organisation, ${orgOf(QUAYSIDE)}, isn't in order: ${QUAYSIDE.id} is in it by its own record, and not on its list, so what is theirs would go too.`);
+  });
+
+  it("stops it when that has no record, or another brand says it is in its first one", async () => {
+    await madeUp({ shared: true });
+    copy.control.cols.get("organisations")!.delete(orgOf(QUAYSIDE));
+    expect(await refused()).toContain(`scripts/move-brand.ts --tenant ${QUAYSIDE.id} --to ${orgOf(QUAYSIDE)}`);
+    await madeUp();
+    Object.assign(copy.control.raw("tenants", HARBOUR.id)!, { organisationId: orgOf(TIDEWELL) });
+    expect(await refused()).toContain(`${HARBOUR.id} is in it by its own record`);
+    // Nobody else points at one whose list can't be read.
+    await madeUp();
+    delete copy.control.raw("organisations", orgOf(TIDEWELL))!.brandIds;
+    expect(await refused()).toContain("can't be read, so this can't tell who else is in it");
+  });
+
+  it("gives back the Work another brand left there when it moved out, before it goes", async () => {
+    // Harbour's was in Tidewell's organisation. Its move to its own stopped after its record had moved.
+    const org = orgOf(TIDEWELL);
+    for (const c of ["work_tasks", "work_log", "work_plans", "work_sessions", "work_session_notes"]) for (const [, r] of copy.eu.cols.get(c)!) if (r.brandId === HARBOUR.id) r.organisationId = org;
+    const theirs = () => ["work_tasks", "work_log", "work_plans", "work_sessions"].flatMap((c) => [...copy.eu.cols.get(c)!].filter(([, r]) => r.brandId === HARBOUR.id).map(([id, r]) => [c, id, r.organisationId]));
+    const before = theirs();
+    expect(before.length).toBeGreaterThan(3);
+    const seen = await look();
+    expect(seen.inTheWay).toEqual([]);
+    expect(seen.leftBehind).toMatchObject([{ organisationId: org, brand: { id: HARBOUR.id }, n: expect.any(Number) }]);
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    // A line that says where each task was is added, and nothing of theirs is lost.
+    const now = theirs();
+    for (const [c, id] of before) expect(now, `${c}/${id}`).toContainEqual([c, id, orgOf(HARBOUR)]);
+    expect([...copy.eu.cols.get("work_session_notes")!].filter(([, r]) => r.brandId === HARBOUR.id).map(([, r]) => r.organisationId)).toEqual([orgOf(HARBOUR)]);
+    expect(copy.control.raw("tenants", TIDEWELL.id)).toBeUndefined();
+  });
+
+  it("lets what a brand that is gone left there go with it", async () => {
+    copy.eu.seed("work_tasks", "wt_nobodys", { organisationId: orgOf(TIDEWELL), brandId: "ten_longgone", title: "Nobody's" });
+    expect((await look()).leftBehind).toEqual([]);
+    await remove();
+    expect(copy.eu.raw("work_tasks", "wt_nobodys")).toBeUndefined();
+  });
+
+  it("stops before anything it keeps goes when a task of its can't be read here, and never says Deleted", async () => {
+    await madeUp({ shared: true });
+    copy.eu.seed("work_tasks", "wt_newer", { organisationId: orgOf(QUAYSIDE), brandId: TIDEWELL.id, title: "From a newer build", ref: 77, status: "a status this build doesn't know" });
+    const cut = await remove().catch((err: unknown) => err);
+    expect(cut).toBeInstanceOf(DeletionStoppedError);
+    expect((cut as Error).message).toContain(`1 of its tasks couldn't be taken out of ${orgOf(QUAYSIDE)}: this copy of the code can't read them.`);
+    words((cut as Error).message);
+    expect(copy.audit.at(-1)?.entry).toMatchObject({ status: "failed", step: "leave", error: "tasks_unread" });
+    expect(copy.eu.dump("signups").some((r) => r.tenantId === TIDEWELL.id)).toBe(true);
+    copy.eu.cols.get("work_tasks")!.delete("wt_newer");
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    allGone();
+  });
+
+  it("goes whole when it kept more long plans than a transaction takes", async () => {
+    for (let i = 0; i < 300; i++) copy.eu.seed("work_plans", `wp_long_${i}`, { organisationId: orgOf(TIDEWELL), brandId: TIDEWELL.id, taskId: "t", text: "x".repeat(40_000) });
+    // Firestore turns one down past 10 MiB, and what is deleted counts.
+    const real = copy.eu.runTransaction.bind(copy.eu);
+    copy.eu.runTransaction = ((fn: (txn: TransactionLike) => Promise<unknown>) =>
+      real(async (txn) => {
+        let bytes = 0;
+        const weigh = (ref: DocRefLike) => void (bytes += String(copy.eu.raw("work_plans", ref.id)?.text ?? "").length);
+        const out = await fn({ ...txn, get: (ref) => txn.get(ref), create: (ref, d) => txn.create(ref, d), set: (ref, d) => txn.set(ref, d), update: (ref, d) => (weigh(ref), txn.update(ref, d)), delete: (ref) => (weigh(ref), txn.delete(ref)) });
+        if (bytes > 10 * 1024 * 1024) throw Object.assign(new Error("3 INVALID_ARGUMENT: Transaction too big. Decrease transaction size."), { code: 3 });
+        return out;
+      })) as typeof copy.eu.runTransaction;
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    allGone();
+  });
+});
+
+describe("somebody moving brands between organisations meanwhile", () => {
+  const moveInto = async (brand: typeof HARBOUR, to: string) => {
+    const from = String(copy.control.raw("tenants", brand.id)?.organisationId);
+    const moved = await attachBrandToOrganisation(brand.id, to, { actor: "script:alex", maxBrands: null });
+    if (moved === "moved") await repointBrandWork({ tenantId: brand.id, region: brand.region }, from, to, "script:alex", copy.stores);
+    return moved;
+  };
+  const after = (step: keyof typeof STEPS, what: () => Promise<unknown>) => {
+    const real = STEPS[step].remove;
+    vi.spyOn(STEPS[step], "remove").mockImplementationOnce(async (run) => {
+      await real(run);
+      await what();
+    });
+  };
+
+  it("can't put another brand in one that is going, or this one in another's, from when it has left the ones it shares", async () => {
+    const said: unknown[] = [];
+    for (const step of ["leave", "sign_ins", "organisation", "record"] as const) {
+      await madeUp();
+      const before = copy.all();
+      after(step, async () => said.push(await moveInto(HARBOUR, orgOf(TIDEWELL)), await moveInto(TIDEWELL, orgOf(HARBOUR))));
+      await expect(remove(), step).resolves.toMatchObject({ ok: true });
+      allGone(step);
+      nobodyElseLost(before);
+      vi.restoreAllMocks();
+      for (const how of ["log", "warn", "error"] as const) vi.spyOn(console, how).mockImplementation(() => {});
+    }
+    // Once both have gone there is nothing to join, or to move.
+    expect(new Set(said)).toEqual(new Set(["going", "missing"]));
+  });
+
+  it("before that, is found: the one that joined keeps what is theirs", async () => {
+    // Harbour joins as the pages are being taken down, the step before it leaves.
+    after("connections", () => moveInto(HARBOUR, orgOf(TIDEWELL)));
+    await expect(remove()).resolves.toMatchObject({ ok: true });
+    expect([copy.control.raw("tenants", HARBOUR.id)?.organisationId, copy.control.raw("organisations", orgOf(TIDEWELL))?.brandIds]).toEqual([orgOf(TIDEWELL), [HARBOUR.id]]);
+    const work = ["work_tasks", "work_log", "work_sessions"].flatMap((c) => [...copy.eu.cols.get(c)!].filter(([, r]) => r.brandId === HARBOUR.id).map(([, r]) => r.organisationId));
+    expect(new Set(work)).toEqual(new Set([orgOf(TIDEWELL)]));
+    expect(copy.control.raw("tenants", TIDEWELL.id)).toBeUndefined();
   });
 });
 

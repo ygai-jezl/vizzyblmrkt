@@ -579,14 +579,13 @@ function transcriptStartingAgain(t: WorkSession["transcript"]): WorkSession["tra
 }
 
 /** Delete every document of one organisation in one collection, a page at a time. */
-async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, organisationId: string): Promise<number> {
+async function deleteAllWhere(col: () => CollectionLike, organisationId: string): Promise<number> {
   let n = 0;
   for (;;) {
     const page = await col().where(ORG_FIELD, "==", organisationId).limit(PAGE).get();
     if (page.empty) break;
-    await store.runTransaction(async (txn) => {
-      for (const d of page.docs) txn.delete(col().doc(d.id));
-    });
+    // One by one: a page of long documents is more than a transaction takes (10 MiB).
+    await Promise.all(page.docs.map((d) => col().doc(d.id).delete()));
     n += page.docs.length;
   }
   return n;
@@ -598,15 +597,13 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
  * failure leaves the records to find again and throws.
  */
 export async function eraseWorkSessionsIn(store: FirestoreLike, organisationId: string, parts?: (sessionId: string) => Promise<unknown>): Promise<{ sessions: number; notes: number }> {
-  const notes = await deleteAllWhere(store, () => store.collection(WORK_SESSION_NOTES), organisationId);
+  const notes = await deleteAllWhere(() => store.collection(WORK_SESSION_NOTES), organisationId);
   let sessions = 0;
   for (;;) {
     const page = await store.collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).limit(PAGE).get();
     if (page.empty) break;
     if (parts) for (const d of page.docs) await parts(d.id);
-    await store.runTransaction(async (txn) => {
-      for (const d of page.docs) txn.delete(store.collection(WORK_SESSIONS).doc(d.id));
-    });
+    await Promise.all(page.docs.map((d) => store.collection(WORK_SESSIONS).doc(d.id).delete()));
     sessions += page.docs.length;
   }
   return { sessions, notes };

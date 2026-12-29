@@ -54,6 +54,8 @@ export const RESULT_WORDS = {
   howEvent: "People who clicked a link in one of your emails, and did it within a day.",
   noTrace: (tool: string) => `${tool} doesn't say which link a payment came from, so we can't tell what brought it.`,
   tooFew: "That's too few to judge by. Keep going before you drop anything.",
+  /** Of what went out with no count beside it: an app can't see a post, and a newsletter's readers have joined. */
+  cantTell: "Where there's no number, we can't tell.",
   capped: "There was more than we can look through, so something may be missing.",
   ask: "Ask Vizzy what to do next",
   /** What the button asks. */

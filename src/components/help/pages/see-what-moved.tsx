@@ -117,8 +117,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       </UL>
       <P>
         The real figure is often higher. Someone who comes back on their own a week later isn&apos;t in it, and for each email YouGrow keeps
-        only a person&apos;s first click. Newsletters usually show no count for sign-ups, because the people who read them have already
-        joined.
+        only a person&apos;s first click. <strong>{W.cantTell}</strong> Newsletters usually have none for sign-ups, because the people who
+        read them have already joined.
       </P>
       <P>
         When fewer than {TOO_FEW} came from everything together, the card says <strong>{W.tooFew}</strong> Two people more or less can be

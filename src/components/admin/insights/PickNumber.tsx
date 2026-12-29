@@ -18,9 +18,9 @@ type Kind = ResultNumber["kind"];
 function Row({ name, hint, checked = false, onPick, children }: { name: string; hint: string; checked?: boolean; onPick?: () => void; children?: ReactNode }) {
   return (
     <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2.5 ${checked ? "border-blue-600 dark:border-blue-500" : "border-neutral-200 dark:border-neutral-800"}`}>
-      <label className="flex min-w-48 flex-1 items-start gap-3">
+      <label className="flex min-w-0 flex-[1_1_12rem] items-start gap-3">
         <input type="radio" name="result-number" checked={checked} disabled={!onPick} onChange={() => onPick?.()} className="mt-1" />
-        <span>
+        <span className="min-w-0">
           <span className="block text-sm font-medium">{name}</span>
           <span className={`block ${SMALL}`}>{hint}</span>
         </span>

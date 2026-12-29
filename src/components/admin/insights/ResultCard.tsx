@@ -33,7 +33,7 @@ function Weeks({ view, currency }: { view: ResultView; currency?: string }) {
           </span>
         ))}
       </div>
-      <div className={`flex justify-between ${SMALL}`}>
+      <div className={`flex justify-between gap-4 ${SMALL}`}>
         <span>{dayInWords(weeks[0]!.from)}</span>
         <span>{dayInWords(weeks.at(-1)!.from)}</span>
       </div>
@@ -112,6 +112,7 @@ function HowTraced({ week, source }: { week: ResultWeekDoc; source: string }) {
       <strong className="mr-1.5 font-medium text-neutral-900 dark:text-neutral-100">{W.cameFromIt(valueInWords(week.traced))}</strong>
       {week.number.kind === "signups" ? W.howSignups : W.howEvent}
       {week.traced < TOO_FEW ? ` ${W.tooFew}` : ""}
+      {week.items.some((i) => i.came === null) ? ` ${W.cantTell}` : ""}
     </p>
   );
 }
@@ -142,7 +143,7 @@ export function ResultCard({ view, isAdmin, children }: { view: ResultView; isAd
   return (
     <Card title={W.cardTitle} note={weekInWords(week)}>
       {toCome}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <div>
           {week.value === null ? null : <p className="text-4xl font-semibold tabular-nums">{valueInWords(week.value, week.currency)}</p>}
           <p className="mt-1 text-sm font-semibold">{pick.name}</p>

@@ -64,7 +64,7 @@ describe("a week", () => {
       "LinkedIn post: Glaze week", "Friday 13 November", "None yet",
       "Article: What to wear to your first class", "Live since 3 November", "1",
       "We can't trace the rest", "They came another way, or came back later", "12",
-      "Came from it: 7", W.howSignups,
+      "Came from it: 7", `${W.howSignups} ${W.cantTell}`,
       "Ask Vizzy what to do next", "Change the number",
     ]);
   });
@@ -104,12 +104,19 @@ describe("a week", () => {
     expect(said).toContain(W.howEvent);
     expect(said).not.toContain(W.howSignups);
   });
+
+  it("says that a blank beside something means we can't tell, and only where there is one", () => {
+    expect(read().join(" ")).toContain(W.cantTell);
+    expect(read({}, { items: [item("A team day in clay", 6), item("Glaze week", 0)] }).join(" ")).not.toContain(W.cantTell);
+    // Payments say why of all of them at once.
+    expect(read({}, { traced: null, items: [item("A team day in clay", null)] }).join(" ")).not.toContain(W.cantTell);
+  });
 });
 
 describe("too few to judge", () => {
   it("says so under five, and not from five", () => {
-    expect(read({}, { traced: 4 })).toContain(`${W.howSignups} ${W.tooFew}`);
-    expect(read({}, { traced: 0 })).toContain(`${W.howSignups} ${W.tooFew}`);
+    expect(read({}, { traced: 4 })).toContain(`${W.howSignups} ${W.tooFew} ${W.cantTell}`);
+    expect(read({}, { traced: 0 })).toContain(`${W.howSignups} ${W.tooFew} ${W.cantTell}`);
     expect(read({}, { traced: 5 }).join(" ")).not.toContain(W.tooFew);
   });
 

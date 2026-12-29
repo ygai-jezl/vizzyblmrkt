@@ -3,7 +3,7 @@ import { knownConnector } from "@/lib/connectors/registry";
 import { hasOwnMailchimpKey } from "@/lib/mailchimp/keyBox";
 import { campaignTag, weeklyTag } from "@/lib/mailchimp/sync";
 import { newsletterTag } from "@/lib/newsletter/audience";
-import { forTenant, listOrganisationConnections, sendingDomainHeldElsewhere, type TenantContext } from "@/lib/tenant";
+import { forTenant, ideasInAudit, listOrganisationConnections, sendingDomainHeldElsewhere, type TenantContext } from "@/lib/tenant";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { Tenant } from "@/lib/types/tenant";
 import type { PeopleLeaving } from "./deleteSteps";
@@ -24,9 +24,9 @@ export async function connectionsThatGo(ctx: TenantContext, own: readonly string
 
 const SIGN_INS: Readonly<Record<string, string>> = { x: "X", instagram: "Instagram", linkedin: "LinkedIn", linkedin_org: "LinkedIn Pages", github: "GitHub", gitlab: "GitLab" };
 
-export async function byHandWords(ctx: TenantContext, brand: Tenant, people: PeopleLeaving): Promise<string[]> {
+/** `own` are the organisations that go with it. */
+export async function byHandWords(ctx: TenantContext, brand: Tenant, own: readonly string[], people: PeopleLeaving): Promise<string[]> {
   const words: string[] = [];
-  const repo = forTenant(ctx);
 
   const sending: string[] = [];
   for (const { domain } of brand.emailSenderConfig?.domains ?? []) if (!(await sendingDomainHeldElsewhere([domain], brand.id))) sending.push(domain);
@@ -40,8 +40,9 @@ export async function byHandWords(ctx: TenantContext, brand: Tenant, people: Peo
   if (ownMailchimp) {
     words.push("In its own Mailchimp account, a webhook may still tell YouGrow who unsubscribes. Somebody there can delete it, in its audience's webhook settings.");
   } else if (!brand.mailchimpConfig?.requiresOwnApiKey) {
-    const ideas = (await repo.campaigns.findFields([], {})).map((idea) => idea.id).sort();
-    if (ideas.length) words.push(`In the shared Mailchimp audience, if you have one: the people who are there only for this brand, and its tags. They are ${and.format([...ideas.flatMap((id) => [campaignTag(id), weeklyTag(id)]), newsletterTag(brand.id)])}.`);
+    // Deleting an idea leaves its people and its tags in the audience, so those it had before count too.
+    const ideas = [...new Set([...(await forTenant(ctx).campaigns.findFields([], {})).map((idea) => idea.id), ...(await ideasInAudit(brand.id))])].sort();
+    if (ideas.length) words.push(`In the shared Mailchimp audience, if you have one: the people who are there only for this brand, and its tags. Look for ${and.format([...ideas.flatMap((id) => [campaignTag(id), weeklyTag(id)]), newsletterTag(brand.id)])}.`);
   }
 
   const github = brand.gitConnections?.github;
@@ -50,7 +51,7 @@ export async function byHandWords(ctx: TenantContext, brand: Tenant, people: Peo
   const connected = new Set<string>(ownMailchimp ? ["Mailchimp"] : []);
   for (const [provider, conn] of Object.entries(brand.gitConnections ?? {})) if (conn.kind !== "app") connected.add(SIGN_INS[provider] ?? provider);
   for (const platform of Object.keys(brand.socialConnections ?? {})) connected.add(SIGN_INS[platform] ?? platform);
-  for (const conn of await repo.dataConnections.find()) if (!conn.source && conn.status === "connected") connected.add(knownConnector(conn.connectorId)?.name ?? conn.connectorId);
+  for (const conn of await connectionsThatGo(ctx, own)) if (conn.status === "connected") connected.add(knownConnector(conn.connectorId)?.name ?? conn.connectorId);
   if (connected.size) words.push(`YouGrow deletes its sign-ins and keys for ${and.format([...connected].sort())}, so it can't use them again. Whoever connected them can also take YouGrow off in their own settings there, or delete the key they made for it.`);
 
   if (people.deleted) words.push("If anybody whose account goes is on this copy's own admin list (ADMIN_ALLOWED_EMAILS or ADMIN_ALLOWED_DOMAINS), take them off it. Otherwise signing in again puts them in the main brand.");

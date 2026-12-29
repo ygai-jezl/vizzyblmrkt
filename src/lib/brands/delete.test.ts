@@ -22,7 +22,7 @@ const { ACCOUNTS, STEPS } = await import("./deleteSteps");
 const { startBrand } = await import("./stop");
 const { workScopeFor } = await import("@/lib/work/scope");
 const { listTasks } = await import("@/lib/work/service");
-const { addTenantMember, attachBrandToOrganisation, createOrganisationConnection, createTenant, givePart, moveBrandToNewOrganisation, newLiveId, repointBrandWork, workShipPathId } = await import("@/lib/tenant");
+const { addTenantMember, attachBrandToOrganisation, createOrganisationConnection, createTenant, deleteLaunch, givePart, moveBrandToNewOrganisation, newLiveId, repointBrandWork, workShipPathId } = await import("@/lib/tenant");
 
 const WHEN = "2026-06-01T09:00:00.000Z";
 const enc = { ct: "Y3Q=", iv: "aXY=", tag: "dGFn" };
@@ -72,12 +72,12 @@ const connectionOf = (organisationId: string) => [...copy.eu.cols.get("organisat
 
 /** Give a brand part of what an organisation connected. */
 async function partFrom(organisationId: string, brand: { tenantId: string; region: Region }): Promise<void> {
-  const [connectionId] = connectionOf(organisationId);
+  const [connectionId, { connectorId }] = connectionOf(organisationId);
   const part = await givePart(
     {
       source: { organisationId, connectionId, region: "eu" },
       brand,
-      record: { id: `dcn_${"p".repeat(20)}`, connectorId: "cloudflare", method: "token_fields", label: "Shared", account: "part-of-it", ownerUid: "u-quinn", grants: [{ to: "members", can: "read" }], secrets: {}, health: { state: "ok", lastOkAt: WHEN, lastCheckedAt: WHEN, lastErrorCode: null, failures: 0, pausedUntil: null }, pausedAt: null, pausedBy: null, status: "connected", createdAt: WHEN, updatedAt: WHEN, disconnectedAt: null },
+      record: { id: `dcn_${"p".repeat(20)}`, connectorId: String(connectorId), method: "token_fields", label: "Shared", account: "part-of-it", ownerUid: "u-quinn", grants: [{ to: "members", can: "read" }], secrets: {}, health: { state: "ok", lastOkAt: WHEN, lastCheckedAt: WHEN, lastErrorCode: null, failures: 0, pausedUntil: null }, pausedAt: null, pausedBy: null, status: "connected", createdAt: WHEN, updatedAt: WHEN, disconnectedAt: null },
       recordActivity: [{ kind: "connected", by: "u-quinn", at: WHEN, code: "part_given" }],
       by: "u-quinn",
       at: WHEN,
@@ -1283,9 +1283,9 @@ describe("what is left to do by hand", () => {
     expect(byHand).toEqual([
       "In your account at the email provider: tidewell.test.",
       "On your reCAPTCHA key, if you have one: tidewell.test and repairs.example, unless another brand's site is on it.",
-      "In the shared Mailchimp audience, if you have one: the people who are there only for this brand, and its tags. They are waitlist-tidewell-1, weekly-tidewell-1, waitlist-tidewell-row, weekly-tidewell-row and newsletter-ten_tidewell.",
+      "In the shared Mailchimp audience, if you have one: the people who are there only for this brand, and its tags. Look for waitlist-tidewell-1, weekly-tidewell-1, waitlist-tidewell-row, weekly-tidewell-row and newsletter-ten_tidewell.",
       "On GitHub, the YouGrow app is still installed for tidewell-repairs. Somebody there can uninstall it.",
-      "YouGrow deletes its sign-ins and keys for Cloudflare, LinkedIn and X, so it can't use them again. Whoever connected them can also take YouGrow off in their own settings there, or delete the key they made for it.",
+      "YouGrow deletes its sign-ins and keys for ChartMogul, Cloudflare, LinkedIn and X, so it can't use them again. Whoever connected them can also take YouGrow off in their own settings there, or delete the key they made for it.",
       "If anybody whose account goes is on this copy's own admin list (ADMIN_ALLOWED_EMAILS or ADMIN_ALLOWED_DOMAINS), take them off it. Otherwise signing in again puts them in the main brand.",
     ]);
     words(...byHand);
@@ -1299,11 +1299,32 @@ describe("what is left to do by hand", () => {
     expect(copy.control.raw("tenants", "ten_new")).toBeUndefined();
   });
 
-  it("never has what another brand connected and gave it part of", async () => {
+  it("names what it and an organisation that goes with it connected, and never what another one gave it part of", async () => {
     await madeUp({ shared: true });
-    for (const [, row] of copy.eu.cols.get("data_connections")!) if (row.tenantId === TIDEWELL.id && !row.source) Object.assign(row, { status: "disconnected", disconnectedAt: WHEN, secrets: {} });
-    expect(copy.eu.dump("data_connections").filter((row) => row.tenantId === TIDEWELL.id && row.status === "connected")).toEqual([expect.objectContaining({ connectorId: "cloudflare", source: expect.anything() })]);
-    expect((await look()).byHand.join("\n")).not.toContain("Cloudflare");
+    const signIns = async () => (await look()).byHand.filter((line) => line.startsWith("YouGrow deletes its sign-ins"));
+    const end = (row: Record<string, unknown>) => Object.assign(row, { status: "disconnected", disconnectedAt: WHEN, secrets: {} });
+    expect(await signIns()).toEqual([expect.stringContaining("keys for ChartMogul and Cloudflare, so")]);
+    for (const [, row] of copy.eu.cols.get("data_connections")!) if (row.tenantId === TIDEWELL.id && !row.source) end(row);
+    // This one is its first organisation's, which it left before and which goes with it.
+    expect(await signIns()).toEqual([expect.stringContaining("keys for ChartMogul, so")]);
+    end(connectionOf(orgOf(TIDEWELL))[1]);
+    expect(copy.eu.dump("data_connections").filter((row) => row.tenantId === TIDEWELL.id && row.status === "connected")).toEqual([expect.objectContaining({ connectorId: "chartmogul", source: expect.anything() })]);
+    expect(await signIns()).toEqual([]);
+  });
+
+  it("names the Mailchimp tags of ideas deleted before the brand was, going by the audit log", async () => {
+    const mailchimp = async () => (await look()).byHand.filter((line) => line.includes("Mailchimp"));
+    const ctx = { tenantId: TIDEWELL.id, region: TIDEWELL.region, source: "idtoken" as const, userId: "u-sam" };
+    const deleteIdea = (id: string) => deleteLaunch(ctx, id, copy.stores, undefined, copy.stores.audit);
+    // Somebody else's, on the same log.
+    await deleteLaunch({ ...ctx, tenantId: HARBOUR.id, region: HARBOUR.region }, "harbour-1", copy.stores, undefined, copy.stores.audit);
+    const before = await mailchimp();
+    await deleteIdea("tidewell-1");
+    expect(await mailchimp()).toEqual(before);
+    await deleteIdea("tidewell-row");
+    expect(copy.eu.dump("campaigns").filter((row) => row.tenantId === TIDEWELL.id)).toEqual([]);
+    expect(await mailchimp()).toEqual(before);
+    expect(before).toEqual([expect.stringMatching(/Look for waitlist-tidewell-1, weekly-tidewell-1, waitlist-tidewell-row, weekly-tidewell-row and newsletter-ten_tidewell\.$/)]);
   });
 
   it("leaves the people in its own Mailchimp account alone, and says what YouGrow has there", async () => {

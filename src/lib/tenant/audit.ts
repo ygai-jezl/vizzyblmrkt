@@ -209,5 +209,11 @@ export async function recordLaunchDeletion(
   }
 }
 
+/** The ids of a brand's ideas that the operational index names: each one archived, restored or deleted, gone or not. */
+export async function ideasInAudit(tenantId: string, db: FirestoreLike = getDb() as unknown as FirestoreLike): Promise<string[]> {
+  const { docs } = await db.collection("audit_events").where("tenantId", "==", tenantId).get();
+  return [...new Set(docs.map((d) => d.data().campaignId).filter((id): id is string => typeof id === "string"))];
+}
+
 /** The field erase's audit row in the operational index, as a launch's deletion is. */
 export const recordFieldErase = (entry: FieldEraseAudit, db?: FirestoreLike): Promise<void> => recordLaunchDeletion(entry, db);

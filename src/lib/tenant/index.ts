@@ -156,6 +156,7 @@ export {
   writeAuditObject,
   auditObjectPath,
   auditEntryId,
+  ideasInAudit,
 } from "./audit";
 export type { AuditEntry, BrandDeletionAudit, FieldEraseAudit, LaunchDeletionAudit, LaunchDeletionCounts } from "./audit";
 export { gcsAuditSink } from "./auditSink";

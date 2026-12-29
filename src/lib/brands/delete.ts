@@ -232,7 +232,7 @@ export async function lookAtBrand(tenantId: string, opts: LookOptions = {}): Pro
     people,
     shared: organisationId ? { organisationId, tasks: await countBrandWork(run.ctx, organisationId, run.stores) } : null,
     leftBehind: await leftBehindByOthers(run, own),
-    byHand: brand ? await byHandWords(run.ctx, brand, people) : [],
+    byHand: brand ? await byHandWords(run.ctx, brand, own, people) : [],
   };
 }
 

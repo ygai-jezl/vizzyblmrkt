@@ -43,9 +43,9 @@ export const QUAYSIDE: MadeUpBrand = { id: "ten_quayside", word: "quayside", reg
 
 const T0 = "2026-06-01T09:00:00.000Z";
 export const ENGINE = "projects/example-project/locations/us-central1/reasoningEngines/4242";
-/** What a connection and an organisation's have alike: Cloudflare, with a made-up key. */
-const connected = (label: string) => ({
-  connectorId: "cloudflare",
+/** What a connection and an organisation's have alike, with a made-up key. Each is to a tool of its own, so nothing can take one for the other. */
+const connected = (connectorId: "cloudflare" | "chartmogul", label: string) => ({
+  connectorId,
   method: "token_fields" as const,
   label,
   secrets: { token: { blob: { ct: "Y3Q=", iv: "aXY=", tag: "dGFn" }, encKeyId: "00112233aabbccdd", sealedAt: T0 } },
@@ -250,7 +250,7 @@ export class MadeUpCopy {
     for (const place of placesThat("history")) put(place, `${word}-row`, { tenantId, about: word });
     // A whole connection, since ending what it connected reads it.
     regional.cols.get("data_connections")?.delete(`${word}-row`);
-    await createDataConnection(ctx, { id: `dcn_${id20()}`, account: word, ownerUid: `u-${word}`, grants: [{ to: "members", can: "read" }], ...connected(word) }, [{ kind: "connected", by: `u-${word}`, at: T0 }], regional);
+    await createDataConnection(ctx, { id: `dcn_${id20()}`, account: word, ownerUid: `u-${word}`, grants: [{ to: "members", can: "read" }], ...connected("cloudflare", word) }, [{ kind: "connected", by: `u-${word}`, at: T0 }], regional);
 
     for (const folder of foldersOf(tenantId)) for (const file of ["a.png", "deep/er/b.svg"]) this.files.set(`${folder}${file}`, word);
     const page = (text: string) => new Map([["index.html", { data: new TextEncoder().encode(text), type: "text/html" }]]);
@@ -275,7 +275,7 @@ export class MadeUpCopy {
     await this.work(brand, teamsList);
     regional.seed("work_ship_paths", word, { organisationId, about: word });
     await createOrganisationConnection(
-      { id: `ocn_${id20()}`, organisationId, region, createdBy: `u-${word}`, signerUid: null, connectedFromTenantId: tenantId, collectHold: null, parts: [], ...connected(word) },
+      { id: `ocn_${id20()}`, organisationId, region, createdBy: `u-${word}`, signerUid: null, connectedFromTenantId: tenantId, collectHold: null, parts: [], ...connected("chartmogul", word) },
       [{ kind: "connected", by: `u-${word}`, at: T0 }],
       { regionDb: (r) => this.dbOf(r) },
     );

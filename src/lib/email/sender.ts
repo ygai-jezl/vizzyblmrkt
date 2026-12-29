@@ -1,3 +1,4 @@
+import { isSignupLinksEnabled } from "@/lib/auth/flags";
 import type { Tenant } from "@/lib/types/tenant";
 
 /**
@@ -60,6 +61,28 @@ export function resolveSender(
   const replyTo = campaign?.emailReplyTo?.trim() || cfg?.replyTo?.trim() || undefined;
 
   return { fromName, fromEmail, replyTo };
+}
+
+/**
+ * The name an email shows in somebody's inbox. A brand made with a sign-up link (Work task 81) is named
+ * whatever its founder typed, so while its email goes out from this copy's own address the name says
+ * so: "Tidewell Bike Repairs via YouGrow". Once a domain of theirs is verified, the address says who
+ * they are. Every other brand's name is left as it is. A brand whose record couldn't be read may be
+ * either, so on a copy with sign-up links it says "via" too.
+ *
+ * For every email this copy sends for a brand (sender.test.ts reads each place). Not for a newsletter,
+ * which goes from the brand's own Mailchimp, or for the footer, which names the brand alone.
+ */
+export function inboxName(tenant: Tenant | null | undefined, sender: Pick<ResolvedSender, "fromName" | "fromEmail">): string | undefined {
+  if (!sender.fromName || sender.fromEmail) return sender.fromName;
+  if (tenant ? !tenant.signupLink : !isSignupLinksEnabled()) return sender.fromName;
+  // The name gives way, never the end of it.
+  return `${sender.fromName.slice(0, 120)} via ${copyName()}`;
+}
+
+/** This copy's name as its own emails carry it (EMAIL_FROM), or the domain they come from. */
+function copyName(): string {
+  return envFromName() || process.env.EMAIL_FROM?.match(/@([^\s<>@]+)>?\s*$/)?.[1] || APP_BRAND_FALLBACK;
 }
 
 /** App-default brand, used only when a tenant has configured no sender identity. */

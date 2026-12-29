@@ -8,7 +8,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { sendEmail, type EmailMessage, type EmailResult } from "@/lib/email";
 import { transactionalTag } from "@/lib/email/sends";
 import { verificationEmail } from "@/lib/email/templates";
-import { resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveSender } from "@/lib/email/sender";
 import { resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { emailLinkOrigin } from "@/lib/email/footer";
 import { liftUnsubscribe, suppressionReasonOf } from "@/lib/email/suppression";
@@ -107,7 +107,7 @@ async function sendConfirmation(
   }
   const sender = resolveSender(tenant, campaign);
   try {
-    const r = await (deps.send ?? sendEmail)({ ...message, fromEmail: sender.fromEmail, fromName: sender.fromName, replyTo: sender.replyTo, ...transactionalTag(ctx.tenantId) });
+    const r = await (deps.send ?? sendEmail)({ ...message, fromEmail: sender.fromEmail, fromName: inboxName(tenant, sender), replyTo: sender.replyTo, ...transactionalTag(ctx.tenantId) });
     return wasSent(r);
   } catch (err) {
     console.warn(`[site-signups] confirmation failed for ${campaign.id}:`, err);

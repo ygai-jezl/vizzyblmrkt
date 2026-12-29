@@ -22,7 +22,7 @@ import { noShadow, ShadowTally, signupGate } from "@/lib/email/consentGate";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
-import { resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveSender } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { launchJourneyName } from "@/lib/insights/names";
 import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
@@ -433,7 +433,7 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
     html: email.html,
     text: email.text,
     fromEmail: sender.fromEmail,
-    fromName: sender.fromName,
+    fromName: inboxName(tenant, sender),
     replyTo: sender.replyTo,
     ...(unsub.apiUrl ? { listUnsubscribe: { url: unsub.apiUrl, oneClick: true } } : {}),
     track: { opens: settings.tracking.opens, clicks: settings.tracking.clicks },

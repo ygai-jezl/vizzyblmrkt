@@ -3,7 +3,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { EmailJob } from "@/lib/types/emailJob";
 import type { Invite } from "@/lib/types/invite";
 import { sendEmail } from "@/lib/email";
-import { resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveSender } from "@/lib/email/sender";
 import { sendMetadata } from "@/lib/email/sends";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { emailLinkOrigin, journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
@@ -148,7 +148,7 @@ export async function processInviteJob(
     html: rendered.html,
     text: rendered.text,
     fromEmail: sender.fromEmail,
-    fromName: sender.fromName,
+    fromName: inboxName(tenant, sender),
     replyTo: sender.replyTo,
     ...(unsub.apiUrl ? { listUnsubscribe: { url: unsub.apiUrl, oneClick: true } } : {}),
     track: { opens: true, clicks: true },

@@ -30,7 +30,7 @@ import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { lifecycleUnsubscribeLinks, resolvePrivacyUrl } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
 import { METADATA_LIMIT_BYTES, enrolmentSendMetadata, metadataBytes } from "@/lib/email/mandrillWebhook";
-import { resolveFooterBrand } from "@/lib/email/sender";
+import { inboxName, resolveFooterBrand } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import type { AiDraft } from "@/lib/types/lifecycle";
@@ -811,7 +811,7 @@ async function deliver(
     html: email.html,
     text: email.text,
     fromEmail: sender.fromEmail,
-    fromName: sender.fromName,
+    fromName: inboxName(tenant, sender),
     replyTo: sender.replyTo,
     track: { opens: tracking.opens, clicks: tracking.clicks },
     // Shadow mail isn't attributed: opens in the operator's inbox aren't the user's.

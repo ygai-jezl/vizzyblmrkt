@@ -5,7 +5,7 @@ import { recordEmailEvent } from "@/lib/email/events";
 import { journeyFooterValues, resolvePrivacyUrl, unsubscribeLinks } from "@/lib/email/footer";
 import { enqueueEmailJob } from "@/lib/email/jobs";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
-import { resolveFooterBrand, resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveFooterBrand, resolveSender } from "@/lib/email/sender";
 import { sendMetadata } from "@/lib/email/sends";
 import { isSuppressed } from "@/lib/email/suppression";
 import { signupGate, type ShadowTally } from "@/lib/email/consentGate";
@@ -47,7 +47,7 @@ export const brandOf = (tenant: Tenant | null | undefined, list?: Campaign | nul
 export interface FromLine {
   /** As the page shows it and the update keeps it: "Acme <hello@acme.example>". */
   line: string;
-  /** The name every email goes with: the sender name, else the brand's, never the deployment's. */
+  /** The name every email goes with (inboxName): the sender name, else the brand's, never the deployment's alone. */
   name: string;
   /** The brand's own address when its domain is verified; none for the deployment's own. */
   email?: string;
@@ -58,7 +58,8 @@ export interface FromLine {
 /** The From line an update goes with: the brand's verified address, else the deployment's own, always with the brand's name. */
 export function fromLine(tenant: Tenant | null | undefined, list: Campaign | null): FromLine {
   const s = resolveSender(tenant, list);
-  const name = s.fromName || brandOf(tenant, list);
+  const brand = s.fromName || brandOf(tenant, list);
+  const name = inboxName(tenant, { fromEmail: s.fromEmail, fromName: brand }) ?? brand;
   const env = (process.env.EMAIL_FROM ?? "").match(/<([^>]+)>/)?.[1] ?? process.env.EMAIL_FROM ?? "";
   const address = s.fromEmail || env.trim();
   return { line: address ? `${name} <${address}>` : name, name, ...(s.fromEmail ? { email: s.fromEmail } : {}), ...(s.replyTo ? { replyTo: s.replyTo } : {}), verified: Boolean(s.fromEmail) };

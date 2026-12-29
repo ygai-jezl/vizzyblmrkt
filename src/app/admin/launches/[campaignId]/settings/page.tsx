@@ -45,16 +45,16 @@ export default async function LaunchSettingsPage({
   const journeyPaused = welcome?.view.status === "paused";
   // Engine move: how many people are waiting part-way through the paused journey —
   // on the lifecycle engine (which always holds), plus any still finishing on the original.
+  // Counted whatever WAITLIST_JOURNEY_HOLD_ON_PAUSE says: a brand that was stopped and started
+  // again has everyone held (src/lib/brands/startAgain.ts). Null when it couldn't be counted.
   const moved = welcome?.view.engine === "lifecycle";
-  const holdOnPause = moved || isHoldOnPauseEnabled();
-  const waiting = !journeyPaused || !holdOnPause
+  const waiting = !journeyPaused
     ? null
-    : await Promise.all([
-        moved && welcome?.view.journeyId ? countHeldWaitlistEnrolments(ctx, welcome.view.journeyId) : 0,
-        isHoldOnPauseEnabled() ? countHeldJourneySteps(ctx, campaignId) : 0,
-      ])
+    : await Promise.all([moved && welcome?.view.journeyId ? countHeldWaitlistEnrolments(ctx, welcome.view.journeyId) : 0, countHeldJourneySteps(ctx, campaignId)])
         .then(([a, b]) => a + b)
         .catch(() => null);
+  // Pausing ends people's sequences only on the original engine with that switch off, and then nobody waits.
+  const holdOnPause = moved || isHoldOnPauseEnabled() || waiting !== 0;
 
   return (
     <div className="max-w-3xl space-y-4">

@@ -1,0 +1,109 @@
+import { createElement, isValidElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { seedBrand } from "@/lib/tenant/testing/brand";
+
+/**
+ * What a launch's Settings tab says turning its welcome emails back on will do, and what it does
+ * (src/lib/journey/service.ts). Made up brand and people; no email leaves the test.
+ */
+vi.hoisted(() => {
+  for (const name of ["NEXT_PUBLIC_NAV_V2_ENABLED", "NEXT_PUBLIC_NAV_V2_PHASE2_ENABLED", "NEXT_PUBLIC_NAV_V2_PHASE3_ENABLED"]) process.env[name] = "true";
+});
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
+const went = vi.hoisted(() => ({ to: [] as string[] }));
+vi.mock("@/lib/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email")>()),
+  sendEmail: async (m: { to: string }) => {
+    went.to.push(m.to);
+    return { sent: true, provider: "mandrill", id: "m1" };
+  },
+}));
+vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => ({ tenantId: "ten_tidewell", region: "us", role: "admin", userId: "u_1", source: "idtoken" }) }));
+vi.mock("@/lib/admin/campaignSettings", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/admin/campaignSettings")>()), toCampaignSettings: () => ({}) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), notFound: () => { throw new Error("404"); } }));
+
+const { default: SettingsPage } = await import("./page");
+const { ArchiveLaunchSection } = await import("@/components/admin/ArchiveLaunchSection");
+const { startBrand } = await import("@/lib/brands/stop");
+const { setJourneyState } = await import("@/lib/journey/service");
+
+const NOW = Date.parse("2026-12-28T10:00:00.000Z");
+const day = (d: number) => new Date(NOW + d * 86_400_000).toISOString();
+const GRAPH = {
+  nodes: [
+    { id: "trigger", type: "trigger", position: { x: 0, y: 0 }, data: {} },
+    { id: "email1", type: "email", position: { x: 0, y: 0 }, data: { subject: "Welcome", body: "Hi" } },
+    { id: "wait1", type: "wait", position: { x: 0, y: 0 }, data: { waitHours: 24 } },
+    { id: "email2", type: "email", position: { x: 0, y: 0 }, data: { subject: "Next", body: "More" } },
+  ],
+  edges: [
+    { id: "e0", source: "trigger", target: "email1", sourceHandle: null },
+    { id: "e1", source: "email1", target: "wait1", sourceHandle: null },
+    { id: "e2", source: "wait1", target: "email2", sourceHandle: null },
+  ],
+};
+let db: FakeFirestore;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
+  vi.stubEnv("WAITLIST_JOURNEY_HOLD_ON_PAUSE", "");
+  went.to = [];
+  db = new FakeFirestore();
+  store.db = db;
+  seedBrand(db, "ten_main");
+  seedBrand(db, "ten_tidewell", { status: "suspended", stoppedAt: day(-3), tenantName: "Tidewell Bike Repairs" });
+  db.seed("campaigns", "camp1", { tenantId: "ten_tidewell", waitlistName: "Fernlight", archivedAt: null, createdAt: day(-20), updatedAt: day(-20) });
+  db.seed("journeys", "journey_camp1", { tenantId: "ten_tidewell", campaignId: "camp1", status: "active", graph: GRAPH, createdAt: day(-20), updatedAt: day(-20) });
+  for (const who of ["ada", "ben"]) {
+    db.seed("signups", who, { tenantId: "ten_tidewell", campaignId: "camp1", email: `${who}@example.test`, firstName: who, status: "verified_active", verified: true, amountReferred: 0, score: 0, createdAt: day(-20) });
+    for (const [node, status, due] of [["email1", "done", day(-10)], ["email2", "pending", day(-2)]] as const) {
+      const id = `journey:journey_camp1:${node}:${who}`;
+      db.seed("email_jobs", id, { tenantId: "ten_tidewell", campaignId: "camp1", type: "journey_step", status, dedupeKey: id, scheduledAt: due, attempts: 0, claimedAt: null, payload: { journeyId: "journey_camp1", nodeId: node, signupId: who }, createdAt: day(-20) });
+    }
+  }
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+function find(node: unknown, type: unknown): ReactElement | null {
+  if (Array.isArray(node)) return node.map((n) => find(n, type)).find(Boolean) ?? null;
+  if (!isValidElement(node)) return null;
+  return node.type === type ? node : find((node.props as { children?: unknown }).children, type);
+}
+/** The words about its paused welcome emails, as the tab shows them. */
+async function says(): Promise<string> {
+  const section = find(await SettingsPage({ params: Promise.resolve({ campaignId: "camp1" }) }), ArchiveLaunchSection)!;
+  return renderToStaticMarkup(createElement(ArchiveLaunchSection, section.props as never)).replace(/<[^>]+>/g, " ").replace(/&rsquo;|&#x27;/g, "'").replace(/\s+/g, " ");
+}
+const turnOn = () => setJourneyState({ tenantId: "ten_tidewell", region: "us", source: "system" }, "camp1", "activate");
+
+describe("turning welcome emails back on", () => {
+  it("after the brand was stopped and started again: says who waits, and sends each their next email", async () => {
+    await startBrand("ten_tidewell", { actor: "script:sam" });
+    expect(await says()).toContain("2 people are waiting part-way through. Turning it back on sends each of them their next email, and new signups get the welcome.");
+    await turnOn();
+    expect(went.to.sort()).toEqual(["ada@example.test", "ben@example.test"]);
+  });
+
+  it("on a copy where pausing ends people's sequences: says so only when nobody waits, and never on a guess", async () => {
+    Object.assign(db.raw("tenants", "ten_tidewell")!, { status: "active" });
+    Object.assign(db.raw("journeys", "journey_camp1")!, { status: "paused" });
+    const lost = "People who were part-way through when it paused won't get the rest.";
+    expect(await says()).toContain(lost);
+    const collection = db.collection.bind(db);
+    db.collection = (name: string) => {
+      if (name === "email_jobs") throw new Error("can't be counted");
+      return collection(name);
+    };
+    const unsure = await says();
+    expect(unsure).not.toContain(lost);
+    expect(unsure).toContain("Turning it back on sends new signups the welcome, and anyone waiting part-way through their next email.");
+  });
+});

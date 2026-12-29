@@ -13,9 +13,9 @@
  * and a Vizzy chat, or a site or a repo that is being read, for up to 15.
  *
  * DRY RUN by default: it shows the brand and what would happen. Pass --apply --by <label> to do it.
- * If some people couldn't be signed out, or starting again failed part way, it says so: run it again,
- * which is always safe. The copy's main brand is refused, so set ADMIN_BOOTSTRAP_TENANT_ID as the
- * copy has it.
+ * If some people couldn't be signed out, or starting again failed part way, it says so, with what it
+ * had held back by then: run it again, which is always safe. The copy's main brand is refused, so set
+ * ADMIN_BOOTSTRAP_TENANT_ID as the copy has it.
  *
  *   GOOGLE_CLOUD_PROJECT=<your-project> ADMIN_BOOTSTRAP_TENANT_ID=<main brand> npx tsx scripts/stop-brand.ts --tenant <tenantId>
  *   GOOGLE_CLOUD_PROJECT=<your-project> ADMIN_BOOTSTRAP_TENANT_ID=<main brand> npx tsx scripts/stop-brand.ts --tenant <tenantId> --apply --by <label>
@@ -45,7 +45,7 @@ async function main() {
   // Imported after the environment is settled, so the library reads it.
   const { getTenantById, hasLivePages, isStoppedBrand, livePageStoreOf, scriptActor } = await import("@/lib/tenant");
   const { checkStart, checkStop, followPages, mainBrandWords, startBrand, stopBrand, STOP_REFUSAL_WORDS, whoIsIn } = await import("@/lib/brands/stop");
-  const { heldBackWords } = await import("@/lib/brands/startAgain");
+  const { heldBackWords, StartCutShort } = await import("@/lib/brands/startAgain");
 
   printHeader(TOOL, where, [`mode=${apply ? "APPLY" : "dry run"}${start ? ", start again" : ""}`, await mainBrandWords()].filter(Boolean));
   let actor = "";
@@ -83,9 +83,11 @@ async function main() {
       if (await hasLivePages({ tenantId, region: brand.region })) say(pagesNow("come back"));
       return say("Dry run: nothing was changed. Run again with --apply --by <label> to start it.");
     }
-    const started = await startBrand(tenantId, { actor }).catch((err: unknown) =>
-      refuse(TOOL, `It couldn't be started: ${err instanceof Error ? err.message : String(err)}. It is still stopped and nothing went out. Run this again to carry on.`),
-    );
+    const started = await startBrand(tenantId, { actor }).catch((err: unknown) => {
+      const done = err instanceof StartCutShort ? heldBackWords(err.held, { cutShort: true }) : [];
+      if (done.length) ["This much was done before it failed. The next run leaves it out:", ...done].forEach(say);
+      return refuse(TOOL, `It couldn't be started: ${err instanceof Error ? err.message : String(err)}. It is still stopped and nothing went out. Run this again to carry on.`);
+    });
     if (!started.ok) return started.why === "deleting" ? refuse(TOOL, deleting) : say("Somebody else started it just now.");
     heldBackWords(started.held).forEach(say);
     say("Started again. Its people can sign in now.");

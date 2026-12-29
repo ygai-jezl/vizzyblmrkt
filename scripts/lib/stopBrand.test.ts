@@ -109,7 +109,7 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
     const look = await run(...TENANT, "--start");
     expect(look.said).toContain("is stopped, since ");
-    expect(look.said).toContain("Nothing came due while it was stopped.");
+    expect(look.said).toContain("Nothing is waiting that came due while it was stopped.");
     expect(look.said).toContain("Dry run: nothing was changed.");
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
     expect((await run(...TENANT, "--start", ...APPLY)).said).toContain("Started again.");
@@ -138,11 +138,44 @@ describe("stop-brand", { timeout: 30_000 }, () => {
     };
     const cut = await run(...TENANT, "--start", ...APPLY);
     expect(cut).toMatchObject({ failed: true, said: expect.stringContaining("the database went away. It is still stopped and nothing went out. Run this again to carry on.") });
+    expect(cut.said).not.toContain("done before it failed");
     expect(db.raw("tenants", "ten_tidewell")?.status).toBe("suspended");
     const done = await run(...TENANT, "--start", ...APPLY);
     expect(done).toMatchObject({ failed: false, said: expect.stringContaining(words) });
     expect(done.said).toContain("Started again.");
     expect(db.raw("campaign_scheduled_posts", "p_due")).toMatchObject({ status: "failed", lastError: "brand_stopped" });
+  });
+
+  it("says what a Start that failed had held back, which the next one can't", async () => {
+    await run(...TENANT, ...APPLY);
+    const due = "2026-01-10T09:00:00.000Z";
+    const queued = { tenantId: "ten_tidewell", campaignId: "lau_1", status: "pending", scheduledAt: due, attempts: 0, claimedAt: null, createdAt: due };
+    db.seed("email_jobs", "off_due", { ...queued, type: "lifecycle", dedupeKey: "off_due", payload: { signupId: "su_dee" } });
+    db.seed("invite_waves", "wave_1", { tenantId: "ten_tidewell", campaignId: "lau_1", status: "sent" });
+    db.seed("invites", "i_due", { tenantId: "ten_tidewell", campaignId: "lau_1", waveId: "wave_1", signupId: "su_dee", status: "queued", createdAt: due, updatedAt: due });
+    db.seed("email_jobs", "invite:i_due", { ...queued, status: "processing", claimedAt: due, type: "invite", dedupeKey: "invite:i_due", payload: { inviteId: "i_due" } });
+    db.seed("lifecycle_journeys", "lj_1", { tenantId: "ten_tidewell", name: "Welcome", status: "active", createdAt: due, updatedAt: due });
+    db.seed("product_connections", "pcn_1", { tenantId: "ten_tidewell", name: "Tidewell app", kind: "custom", status: "active" });
+    // Everything is held back, and then the brand can't be opened.
+    db.writeFails = () => db.raw("lifecycle_journeys", "lj_1")?.status === "paused";
+    const cut = await run(...TENANT, "--start", ...APPLY);
+    db.writeFails = undefined;
+    expect(cut.failed).toBe(true);
+    const lines = cut.said.split("\n").map((line) => line.replace("[stop-brand] ", "")).filter(Boolean);
+    expect(lines.slice(lines.indexOf("This much was done before it failed. The next run leaves it out:"))).toEqual([
+      "This much was done before it failed. The next run leaves it out:",
+      "Due while it was stopped, so marked not sent: 1 invite. Someone in the brand can send it again if it's still wanted. It was on its way as the brand stopped, so check whether it went first.",
+      "Too late now, so dropped: 1 offboarding email. Nothing can send it again.",
+      "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again. Whoever has waited too long by then leaves it instead.",
+      expect.stringMatching(/^It couldn't be started: UNAVAILABLE.*\. It is still stopped and nothing went out\. Run this again to carry on\.$/),
+    ]);
+    const done = await run(...TENANT, "--start", ...APPLY);
+    expect(done.failed).toBe(false);
+    expect(done.said).toContain("Nothing is waiting that came due while it was stopped.");
+    expect(done.said).toContain("It has no running journeys to pause.");
+    // What its app has to do is said by the run that opens it.
+    expect(done.said).toContain("What its app sent while it was stopped was refused");
+    expect(done.said).toContain("Started again.");
   });
 
   it("fails, and says to run it again, when people are still signed in", async () => {

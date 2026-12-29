@@ -3,7 +3,7 @@ import { mainBrandId } from "@/lib/platform/mainBrand";
 import { forTenant, getTenantById, hasLivePages, isStoppedBrand, keepAddress, livePageStoreOf, setBrandStopped } from "@/lib/tenant";
 import type { LivePageStores, TenantContext } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { holdBackOverdue, whatIsOverdue, type HeldBack } from "./startAgain";
+import { holdBackOverdue, StartCutShort, whatIsOverdue, type HeldBack } from "./startAgain";
 
 /**
  * Stop a brand, and start it again (Work task 81). Stopped, nobody can open it, its pages and forms
@@ -157,14 +157,16 @@ export async function checkStart(tenantId: string): Promise<StartCheck> {
 /**
  * Start a stopped brand again. What came due while it was stopped is held back first
  * (src/lib/brands/startAgain.ts), then it opens, its pages come back and its people sign in as before.
- * When holding back fails this throws with the brand still stopped, and asking again carries on from
- * there.
+ * When any of that fails before it opens, this throws StartCutShort with the brand still stopped and
+ * what it had held back by then, and asking again carries on from there.
  */
 export async function startBrand(tenantId: string, opts: { actor: string } & LivePageStores): Promise<Started> {
   const check = await stoppedBrand(tenantId);
   if (!check.ok) return check;
   const held = await holdBackOverdue(contextOf(check.brand));
-  const opened = await setBrandStopped(tenantId, { stopped: false, actor: opts.actor });
+  const opened = await setBrandStopped(tenantId, { stopped: false, actor: opts.actor }).catch((err: unknown) => {
+    throw new StartCutShort(held, err);
+  });
   if (opened === "missing") return { ok: false, why: "no_brand" };
   if (opened === "deleting") return { ok: false, why: "deleting" };
   return { ...check, held, pages: await followPages(check.brand, opts) };

@@ -33,7 +33,8 @@ import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "./notSent";
  *
  * What sends nothing is left alone: reading a post's numbers, looking up a company, erasing or
  * moving a person. Each part can run again and does only what is left, so when one fails the brand
- * stays stopped and Start again carries on from there.
+ * stays stopped and Start again carries on from there. The next run doesn't find what this one held
+ * back, so a run that fails says how much that was (StartCutShort).
  */
 
 /** What Start again holds back, by kind. */
@@ -59,9 +60,31 @@ export interface HeldBack {
 
 const NOTHING: Readonly<HeldBack> = { posts: 0, newsletters: 0, invites: 0, updates: 0, unsure: 0, comments: 0, offboarding: 0, journeys: 0, apps: 0 };
 
+/** Start again failed part way, with the brand still stopped. */
+export class StartCutShort extends Error {
+  constructor(
+    /** What it had held back by then. Another run finds only the rest. */
+    readonly held: HeldBack,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "StartCutShort";
+  }
+}
+
 /** Rows read at a time, and changed at a time. */
 const PAGE = 300;
 const AT_ONCE = 20;
+
+/** `fn` for each, some at a time. When one fails no more are begun, and those under way finish first, so each is counted or left. */
+async function forEach<T>(items: readonly T[], fn: (item: T) => Promise<unknown>): Promise<void> {
+  const failed: unknown[] = [];
+  await mapLimit(items, AT_ONCE, async (item) => {
+    if (failed.length) return;
+    await fn(item).catch((err: unknown) => failed.push(err));
+  });
+  if (failed.length) throw failed[0];
+}
 
 type Queued = { id: string; tenantId: string; status: string; scheduledAt: string; claimedAt?: string | null };
 
@@ -221,18 +244,20 @@ async function holdBackEmails(run: Run): Promise<void> {
       }
     }
   };
-  await eachOverdue(repos.emailJobs, ["type", "payload", "emailSentAt", "status"], overdue, (rows) => mapLimit(rows.filter((j) => !j.emailSentAt), AT_ONCE, one));
+  await eachOverdue(repos.emailJobs, ["type", "payload", "emailSentAt", "status"], overdue, (rows) => forEach(rows.filter((j) => !j.emailSentAt), one));
 
   for (const [updateId, jobs] of updates) {
-    const unsure = jobs.reduce((n, job) => n + halfSent(job), 0);
     if (apply) {
       const all = await repos.emailJobs.count([["payload.updateId", "==", updateId]]);
-      // The update first: a run that fails after this finds the same emails, and says the same.
+      const unsure = jobs.reduce((n, job) => n + halfSent(job), 0);
+      // The update first: a run that fails after this finds the same emails, and its page says the same.
       if (!(await setUnsent(ctx, updateId, { left: jobs.length, unsure, jobs: all }))) continue; // No such update: its worker only closes the jobs.
-      await mapLimit(jobs, AT_ONCE, ({ id }) => repos.emailJobs.deleteUnless(id, (cur) => !goes(cur)));
     }
-    held.updates += jobs.length;
-    held.unsure += unsure;
+    await forEach(jobs, async (job) => {
+      if (apply) await repos.emailJobs.deleteUnless(job.id, (cur) => !goes(cur));
+      held.updates += 1;
+      held.unsure += halfSent(job);
+    });
   }
 }
 
@@ -240,10 +265,6 @@ async function holdBackJourneys({ ctx, nowMs, apply, held }: Run): Promise<void>
   const repos = forTenant(ctx);
   // The original engine's, one for each launch.
   const originals = await repos.journeys.find({ where: [["status", "==", "active"]] });
-  for (const journey of originals) {
-    if (apply) await pauseAndHoldEveryone(ctx, journey, { now: nowMs });
-    held.journeys += 1;
-  }
   const launches = new Set(originals.map((j) => j.campaignId));
   for (const journey of await repos.lifecycleJourneys.find({ where: [["status", "==", "active"]] })) {
     if (apply) {
@@ -251,28 +272,37 @@ async function holdBackJourneys({ ctx, nowMs, apply, held }: Run): Promise<void>
       if (journey.goLiveSweep) await repos.lifecycleJourneys.update(journey.id, { goLiveSweep: null });
       await setLifecycleJourneyStatus(ctx, journey.id, "paused", { nowMs });
     }
-    // A launch that moved engines while people were still finishing on the first has both, as one journey on its page.
+    // A launch that moved engines while people were still finishing on the first has both, as one
+    // journey on its page. It counts once the original is paused too, which is why that goes last.
     if (!(journey.audience?.kind === "waitlist" && launches.has(journey.audience.campaignId))) held.journeys += 1;
+  }
+  for (const journey of originals) {
+    if (apply) await pauseAndHoldEveryone(ctx, journey, { now: nowMs });
+    held.journeys += 1;
   }
 }
 
 async function run(ctx: TenantContext, apply: boolean): Promise<HeldBack> {
   const held = { ...NOTHING };
   const one: Run = { ctx, nowMs: Date.now(), apply, held };
-  await holdBackPosts(one);
-  await holdBackEmails(one);
-  await holdBackJourneys(one);
-  held.apps = await forTenant(ctx).productConnections.count([
-    ["kind", "==", "custom"],
-    ["status", "in", ["active", "paused"]],
-  ]);
+  try {
+    await holdBackPosts(one);
+    await holdBackEmails(one);
+    await holdBackJourneys(one);
+    held.apps = await forTenant(ctx).productConnections.count([
+      ["kind", "==", "custom"],
+      ["status", "in", ["active", "paused"]],
+    ]);
+  } catch (err) {
+    throw apply ? new StartCutShort(held, err) : err;
+  }
   return held;
 }
 
 /** What Start again would hold back now. Reads only. */
 export const whatIsOverdue = (ctx: TenantContext): Promise<HeldBack> => run(ctx, false);
 
-/** Hold it back. Only for a stopped brand, just before it opens. */
+/** Hold it back. Only for a stopped brand, just before it opens. Throws StartCutShort when it fails part way. */
 export const holdBackOverdue = (ctx: TenantContext): Promise<HeldBack> => run(ctx, true);
 
 type Kind = [keyof HeldBack, one: string, many: string];
@@ -292,11 +322,11 @@ const DROPPED: readonly Kind[] = [
 const listed = (parts: readonly string[]) => (parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 
 /**
- * What is held back, in words that read right before and after: a line for what somebody can send
- * again, one for what is dropped, one for the journeys, and one for its apps, each when there is any.
- * Pure.
+ * What is held back, in words that read right before and after, and on a run that carries on from one
+ * that failed: a line for what somebody can send again, one for what is dropped, one for the journeys,
+ * and one for its apps. `cutShort` is for a run that failed: only what it did. Pure.
  */
-export function heldBackWords(held: HeldBack): string[] {
+export function heldBackWords(held: HeldBack, { cutShort = false }: { cutShort?: boolean } = {}): string[] {
   const of = (kinds: readonly Kind[]) => ({
     words: listed(kinds.filter(([kind]) => held[kind] > 0).map(([kind, one, many]) => `${held[kind].toLocaleString("en-GB")} ${held[kind] === 1 ? one : many}`)),
     n: kinds.reduce((sum, [kind]) => sum + held[kind], 0),
@@ -304,17 +334,22 @@ export function heldBackWords(held: HeldBack): string[] {
   const [again, dropped] = [of(AGAIN), of(DROPPED)];
   const many = held.apps > 1;
   const unsure = held.unsure === 0 ? "" : again.n === 1 ? " It was on its way as the brand stopped, so check whether it went first." : ` ${held.unsure.toLocaleString("en-GB")} of them ${held.unsure === 1 ? "was on its" : "were on their"} way as the brand stopped, so check whether ${held.unsure === 1 ? "it" : "they"} went first.`;
-  return [
+  const queued = [
     ...(again.n
       ? [`Due while it was stopped, so marked not sent: ${again.words}. Someone in the brand can send ${again.n === 1 ? "it" : "them"} again if ${again.n === 1 ? "it's" : "they're"} still wanted.${unsure}`]
       : []),
     ...(dropped.n ? [`Too late now, so dropped: ${dropped.words}. Nothing can send ${dropped.n === 1 ? "it" : "them"} again.`] : []),
-    ...(again.n || dropped.n ? [] : ["Nothing came due while it was stopped."]),
+  ];
+  const journeys =
     held.journeys === 0
-      ? "It has no running journeys to pause."
+      ? []
       : held.journeys === 1
-        ? "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again. Whoever has waited too long by then leaves it instead."
-        : `${held.journeys.toLocaleString("en-GB")} journeys come back paused, with everyone's place kept. Someone in the brand turns them on again. Whoever has waited too long by then leaves instead.`,
+        ? ["1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again. Whoever has waited too long by then leaves it instead."]
+        : [`${held.journeys.toLocaleString("en-GB")} journeys come back paused, with everyone's place kept. Someone in the brand turns them on again. Whoever has waited too long by then leaves instead.`];
+  if (cutShort) return [...queued, ...journeys];
+  return [
+    ...(queued.length ? queued : ["Nothing is waiting that came due while it was stopped."]),
+    ...(journeys.length ? journeys : ["It has no running journeys to pause."]),
     ...(held.apps
       ? [
           `What ${many ? `its ${held.apps.toLocaleString("en-GB")} apps` : "its app"} sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have ${many ? "each app" : "the app"} send every user's current state again, before anyone turns a journey on. Have ${many ? "each" : "it"} send them once more when the journeys are on, so whoever signed up meanwhile is taken in.`,

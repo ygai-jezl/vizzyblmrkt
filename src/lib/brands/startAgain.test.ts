@@ -28,7 +28,7 @@ import { processEmailJobs } from "@/lib/email/delivery";
 import { setJourneyState } from "@/lib/journey/service";
 import { forTenant, setBrandStopped, type TenantContext } from "@/lib/tenant";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
-import { holdBackOverdue, heldBackWords, whatIsOverdue, type HeldBack } from "./startAgain";
+import { holdBackOverdue, heldBackWords, StartCutShort, whatIsOverdue, type HeldBack } from "./startAgain";
 import { checkStart, startBrand } from "./stop";
 
 const NOW = Date.parse("2026-12-28T10:00:00.000Z");
@@ -309,6 +309,25 @@ describe("what came due while a brand was stopped", () => {
     await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, offboarding: 643 });
     expect(db.dump("email_jobs").filter((j) => j.status === "pending")).toHaveLength(7);
   });
+
+  it("that fails part way says how much it held back, once whatever was under way is done", async () => {
+    for (let i = 0; i < 90; i += 1) job(`off_${i}`, "lifecycle", {});
+    const dropped = () => db.dump("email_jobs").filter((j) => j.status === "done").length;
+    let writes = 0;
+    db.writeFails = () => (writes += 1) === 30;
+    const cut = (await holdBackOverdue(TIDEWELL).catch((err: unknown) => err)) as StartCutShort;
+    const then = dropped();
+    db.writeFails = undefined;
+    expect(cut).toBeInstanceOf(StartCutShort);
+    expect(cut.message).toContain("turned down");
+    expect(cut.held).toEqual({ ...NOTHING, offboarding: then });
+    // It began no more once one had failed, and none of the others went on behind its back.
+    expect(then).toBeGreaterThanOrEqual(29);
+    expect(then).toBeLessThan(60);
+    await new Promise((r) => setImmediate(r));
+    expect(dropped()).toBe(then);
+    await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, offboarding: 90 - then });
+  });
 });
 
 describe("Start again", () => {
@@ -338,28 +357,45 @@ describe("Start again", () => {
   it("wherever it fails the brand stays stopped, and running it again ends in the same place", async () => {
     // A post's badge in its plan is only marked if it can be: that failing isn't in the way.
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    busyShop();
-    await start();
+    const busier = () => {
+      busyShop();
+      const cut = { status: "processing", claimedAt: at(-60) };
+      post("p_cut", { channel: "x", ...cut });
+      newsletter("b_cut", { status: "sending", mailchimpCampaignId: "mc_1" }, cut);
+      invite("i_cut", {}, cut);
+      Object.assign(jobNow(`raise_update:${UPDATE}:su_cal`)!, cut);
+      // The journey's launch moved engines, so it has one there too.
+      lifecycle("lj_moved", { audience: { kind: "waitlist", campaignId: "lau_1" } });
+    };
+    const all: HeldBack = { ...BUSY, posts: 2, newsletters: 2, invites: 2, unsure: 4 };
+    busier();
+    await expect(start()).resolves.toMatchObject({ held: all });
     const clean = everything();
     let failed = 0;
     for (let n = 1; ; n += 1) {
       stoppedShop();
-      busyShop();
+      busier();
       let writes = 0;
       db.writeFails = () => (writes += 1) === n;
-      const opened = await start().then(() => true, () => false);
+      const first = await start().catch((err: unknown) => err);
       db.writeFails = undefined;
       if (writes < n) break;
-      if (!opened) {
+      if (first instanceof Error) {
         failed += 1;
         expect(status(), `failed at write ${n}`).toBe("suspended");
-        await expect(start(), `again after write ${n}`).resolves.toMatchObject({ ok: true });
+        expect(first, `at write ${n}`).toBeInstanceOf(StartCutShort);
+        const { held } = first as StartCutShort;
+        const again = await start();
+        if (!again.ok) throw new Error(`it wouldn't start after write ${n}`);
+        // Between them the two runs say all of it, and nothing twice. What its app has to do is said by the one that opens it.
+        const both = Object.fromEntries(Object.entries(again.held).map(([kind, m]) => [kind, m + (kind === "apps" ? 0 : held[kind as keyof HeldBack])]));
+        expect(both, `said after write ${n}`).toEqual(all);
       }
       expect(everything(), `after write ${n}`).toEqual(clean);
     }
-    // Two posts, a newsletter and its job, an invite and its job, the update and its two emails, the
-    // offboarding email, two steps, their journey, the other journey twice, and opening the brand.
-    expect(failed).toBe(16);
+    // Three posts, two newsletters and their jobs, two invites and theirs, the update and its two emails,
+    // the offboarding email, the other journey twice, the moved one, two steps, their journey, and opening the brand.
+    expect(failed).toBe(22);
   });
 
   it("asked again, says it's open and changes nothing", async () => {
@@ -460,11 +496,18 @@ describe("the words", () => {
       "Due while it was stopped, so marked not sent: 1 post. Someone in the brand can send it again if it's still wanted.",
       "1 journey comes back paused, with everyone's place kept. Someone in the brand turns it on again. Whoever has waited too long by then leaves it instead.",
     ]);
-    expect(heldBackWords(NOTHING)).toEqual(["Nothing came due while it was stopped.", "It has no running journeys to pause."]);
+    expect(heldBackWords(NOTHING)).toEqual(["Nothing is waiting that came due while it was stopped.", "It has no running journeys to pause."]);
     expect(heldBackWords({ ...NOTHING, offboarding: 1 })[0]).toBe("Too late now, so dropped: 1 offboarding email. Nothing can send it again.");
     expect(heldBackWords({ ...NOTHING, posts: 1, unsure: 1 })[0]).toContain("It was on its way as the brand stopped, so check whether it went first.");
     expect(heldBackWords({ ...NOTHING, posts: 2, unsure: 1 })[0]).toContain("1 of them was on its way as the brand stopped, so check whether it went first.");
     expect(heldBackWords({ ...NOTHING, posts: 9, unsure: 2 })[0]).toContain("2 of them were on their way as the brand stopped, so check whether they went first.");
+  });
+
+  it("after a run that failed say only what it did", () => {
+    const [sent, dropped, journeys] = heldBackWords(BUSY);
+    expect(heldBackWords(BUSY, { cutShort: true })).toEqual([sent, dropped, journeys]);
+    expect(heldBackWords({ ...NOTHING, journeys: 1, apps: 1 }, { cutShort: true })).toEqual([heldBackWords({ ...NOTHING, journeys: 1 })[1]]);
+    expect(heldBackWords({ ...NOTHING, apps: 1 }, { cutShort: true })).toEqual([]);
   });
 
   it("keep the house rules", () => {

@@ -1,5 +1,6 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { Messages, NextPage, Open, Warning } from "@/components/help/blocks";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isPhoneLayoutEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
 import { PHONE_WORDS } from "@/lib/nav/phoneWords";
@@ -24,7 +25,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * (`nextActionCard`), #next-action says how Your next action works: the steps and their why, the
  * buttons, a quick question's answer waiting in About your business, Dismiss, Show another, when a
  * new card comes, and the messages it shows. With the panel's sizes on (`vizzySizes`, Work task 38),
- * Ask Vizzy says how to make the panel wider: its edge, Split screen, then Full screen.
+ * Ask Vizzy says how to make the panel wider: its edge, Split screen, then Full screen. With
+ * IDEA_START_ENABLED (`ideaStart`, Work task 81), the welcome also comes to a brand that has only the
+ * idea made with it, and the card starts with a page that waits to be published.
  */
 export default function GetSetUpHelp({
   ideaWords = isIdeaWordsEnabled(),
@@ -33,7 +36,9 @@ export default function GetSetUpHelp({
   nextActionCard = isNextActionCardEnabled(),
   phoneLayout = isPhoneLayoutEnabled(),
   vizzySizes = isVizzyPanelSizesEnabled(),
+  ideaStart = isIdeaStartEnabled(),
 }: HelpBodyProps = {}) {
+  const ownIdea = ideaStart ? " The idea made from your sentence as you named your brand doesn't count." : "";
   return (
     <article>
       <H1>Get set up</H1>
@@ -59,13 +64,13 @@ export default function GetSetUpHelp({
               The first time an admin opens Home for a new brand, YouGrow opens a welcome page. Choose{" "}
               <strong>{WELCOME_WORDS.talk}</strong> to talk it through by voice in 3 to 5 minutes, or answer 4 quick questions
               instead. <strong>Skip for now</strong> goes straight to Home. It shows once per brand. Members don&apos;t see it,
-              and a brand that already has something in it never gets it.
+              and a brand that already has something in it never gets it.{ownIdea}
             </P>
           ) : (
             <P>
               The first time an admin opens Home for a new brand, YouGrow opens a welcome page. Choose{" "}
               <strong>Answer 4 quick questions</strong>, or <strong>Skip for now</strong> to go straight to Home. It shows
-              once per brand. Members don&apos;t see it, and a brand that already has something in it never gets it.
+              once per brand. Members don&apos;t see it, and a brand that already has something in it never gets it.{ownIdea}
             </P>
           )}
           <P>
@@ -164,6 +169,13 @@ export default function GetSetUpHelp({
                 you do. A goal you named shows how far you&apos;ve got, and counts as done once you get there. What you&apos;ve
                 done moves to the top of the card as a green note, marked {NEXT_ACTION_WORDS.doneToday} on the day you did it.
               </P>
+              {ideaStart ? (
+                <P>
+                  While you have one {ideaWords ? "idea" : "launch"} and its page waits to be published, the first step opens that
+                  page. Vizzy offers to write a page only where your plan includes it, and suggests nothing that needs a website
+                  while you have none.
+                </P>
+              ) : null}
               <P>
                 <strong>{NEXT_ACTION_WORDS.dismiss}</strong> takes a step off the card. Add a reason if you like: Vizzy reads it,
                 and won&apos;t suggest that step again for 30 days. <strong>{NEXT_ACTION_WORDS.another}</strong> asks Vizzy for a

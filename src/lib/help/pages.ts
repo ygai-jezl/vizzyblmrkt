@@ -259,6 +259,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   builders?: BuildersHelp;
   /** Founders make a brand of their own with a link (isSignupLinksEnabled(), Work task 81, a server switch, from the shell too). */
   signupLinks?: boolean;
+  /** A founder's sentence becomes their first idea, and research reads the pages of a brand with no website (isIdeaStartEnabled(), Work task 81, a server switch, from the shell too). */
+  ideaStart?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

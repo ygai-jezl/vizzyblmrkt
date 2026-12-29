@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isOnAdminList } from "@/lib/auth/allowlist";
-import { isSignupLinksEnabled } from "@/lib/auth/flags";
+import { isIdeaStartEnabled, isSignupLinksEnabled } from "@/lib/auth/flags";
 import { getAdminContextWithHome } from "@/lib/auth/session";
 import {
   forTenant,
@@ -337,6 +337,7 @@ export default async function AdminLayout({
               sitesHosting={isSitesHostingEnabled()}
               builders={buildersHelp()}
               signupLinks={isSignupLinksEnabled()}
+              ideaStart={isIdeaStartEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

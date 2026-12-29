@@ -750,6 +750,11 @@ Check these once, before you turn it on:
    founders agree to them as they make their brand, and the brand keeps which text it was. Other people's
    customers will be in your database: the DPA is for that. Their forms and emails link
    `EMAIL_DEFAULT_PRIVACY_URL` until they add a privacy policy of their own.
+7. **An idea to start with (optional).** `IDEA_START_ENABLED` also asks a founder what they are making.
+   Their sentence becomes their first idea, on a page that waits until they publish it, and no AI writes
+   any of it. It needs the page editor: `SITES_PAGES_ENABLED`, `SITES_LOOKS_ENABLED`,
+   `SITES_BLOCKS_ENABLED`, `SITES_PUBLISH_ENABLED` and `SITES_EDITOR_ENABLED`. Until the page has it, the
+   sentence is kept with the brand's name in the default database, not in the region the founder picked.
 
 Then add `SIGNUP_LINKS_ENABLED` to `SWITCHES_ON` in your settings file and roll out. Open Settings ›
 Sign-up links, press **New link** and send its address to a founder.

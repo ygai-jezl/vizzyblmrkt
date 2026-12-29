@@ -4,7 +4,8 @@ import { addDays, dayStartInstant, isTimeZone, isoWeekOf, todayIn } from "@/lib/
 /**
  * The weeks One number, one week counts (BRAND_RESULT_ENABLED): whole weeks, Monday to Sunday, in the
  * brand's own time zone. A week the clocks change is an hour shorter or longer, and is still one week.
- * Pure: the moment is always given.
+ * Each is counted in the time zone the brand has then, so when it moves to another, the hours between
+ * the two Mondays are in both weeks or in neither, once. Pure: the moment is always given.
  */
 export interface ResultWeek {
   /** The ISO week: "2026-W52". */

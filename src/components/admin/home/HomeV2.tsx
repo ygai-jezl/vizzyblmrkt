@@ -344,7 +344,7 @@ export async function HomeV2() {
           This week
         </h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {homeTiles(growth.firstRun && !guide ? "launch" : growth.current, signals, week, new Date(), { ideas, number }).map((t) => {
+          {homeTiles(growth.firstRun && !guide ? "launch" : growth.current, signals, week, new Date(), { ideas, number }).map((t, i) => {
             const figure = (
               <>
                 <p className="text-xs text-shell-muted">{t.label}</p>
@@ -353,11 +353,11 @@ export async function HomeV2() {
               </>
             );
             return t.href ? (
-              <Link key={t.label} href={t.href} className={`${TILE} hover:bg-shell-hover`}>
+              <Link key={i} href={t.href} className={`${TILE} hover:bg-shell-hover`}>
                 {figure}
               </Link>
             ) : (
-              <div key={t.label} className={TILE}>
+              <div key={i} className={TILE}>
                 {figure}
               </div>
             );

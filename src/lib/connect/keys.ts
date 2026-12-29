@@ -193,6 +193,8 @@ export async function revokeConnection(
   const repo = forTenant(ctx, db).productConnections;
   const conn = await repo.getById(connectionId);
   if (!conn) return false;
+  // Asked twice, it was still cut off the first time: `updatedAt` says when, and results/count.ts goes by it.
+  if (conn.status === "revoked") return true;
   await deleteConnectionKey(conn.keyId, ctx.tenantId, db);
   await repo.update(connectionId, {
     status: "revoked",

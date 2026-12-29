@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant, getConnectionKey } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -17,6 +17,7 @@ const ctxB: TenantContext = { tenantId: "ten_B", region: "us", source: "system" 
 beforeAll(() => {
   process.env.CONNECT_SECRET_ENC_KEY = "unit-test-connect-root-key-rotate-me";
 });
+afterEach(() => void vi.useRealTimers());
 
 describe("connection credentials", () => {
   it("creates the regional record + control-plane routing, returning the secret once", async () => {
@@ -78,6 +79,11 @@ describe("connection credentials", () => {
     expect(after).toMatchObject({ status: "revoked", secretEnc: null, prevSecretEnc: null });
     expect(connectionSecrets(after)).toEqual([]);
     expect(await rotateConnectionSecret(ctxA, connection.id, db)).toBeNull();
+
+    // Asked again a week later, it still says when it was cut off.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(after.updatedAt) + 7 * 86_400_000 });
+    expect(await revokeConnection(ctxA, connection.id, db)).toBe(true);
+    expect((await forTenant(ctxA, db).productConnections.getById(connection.id))!.updatedAt).toBe(after.updatedAt);
   });
 
   it("never lets another tenant revoke or rotate a connection", async () => {

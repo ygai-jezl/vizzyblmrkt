@@ -50,6 +50,8 @@ import { isEditModeEnabled } from "@/lib/content/editor/flags";
 import { CitableChecklist } from "./blog/CitableChecklist";
 import { splitBlogTitle } from "./preview/contentPreviewHelpers";
 import { hubSaid } from "./hubSaid";
+import { isIssuePlan } from "@/lib/newsletter/issuesTab";
+import { ISSUES_WORDS } from "@/lib/newsletter/words";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
@@ -1165,6 +1167,7 @@ export function ContentCanvas({
   const hubApproved = hubCn?.status === "approved";
   // An issue of the brand's newsletter is only its hub: there is nothing after it to generate.
   const hasRest = nodes.some((n) => cnOf(n).type !== "hub");
+  const isIssue = isIssuePlan(planId);
 
   async function genHub() {
     if (!hubCn) return;
@@ -1174,13 +1177,13 @@ export function ContentCanvas({
     const ok = await save();
     if (!ok) {
       setBusy(false);
-      setMsg("Save failed — hub not generated.");
+      setMsg(`Saving failed, so the ${isIssue ? "issue" : "hub"} wasn't generated.`);
       return;
     }
     if (citableBlog && hubCn.channel === "blog") await writeBlogHub(hubCn.id);
     else await generateOne(hubCn.id);
     setBusy(false);
-    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest));
+    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest, isIssue));
   }
 
   async function genRest() {
@@ -1383,7 +1386,7 @@ export function ContentCanvas({
             disabled={busy}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-60 dark:bg-white dark:text-neutral-900"
           >
-            {busy ? "Generating…" : "✨ Generate hub"}
+            {busy ? "Generating…" : isIssue ? `✨ ${ISSUES_WORDS.generate}` : "✨ Generate hub"}
           </button>
         ) : !hasRest ? null : (
           <button

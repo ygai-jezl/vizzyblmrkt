@@ -184,6 +184,9 @@ describe("loading This week", () => {
     db.seed("workspaces/ws_nl/content_plans", PLAN_ID, plan(PLAN_ID, "", "empty", [], "Say hello to bakers."));
     expect(await loadThisWeek(ctxA, { id: "ws_nl" }, deps(db))).toMatchObject({ clippings: { count: 0, hasBrief: true } });
     expect(THIS_WEEK_WORDS.clippings(0, false, true)).toContain("written from the issue's brief");
+    expect(THIS_WEEK_WORDS.clippings(1, true, false)).toContain("your newest clipping.");
+    expect(THIS_WEEK_WORDS.clippings(1, false, false)).toContain("the clipping saved since");
+    expect(THIS_WEEK_WORDS.clippings(4, true, false)).toContain("your newest 4 clippings.");
     seedClipping(db, "ten_A", "ws_nl", "c1");
     seedClipping(db, "ten_A", "ws_nl", "c2", { text: null, url: "https://acme.example.com" });
     expect(await loadThisWeek(ctxA, { id: "ws_nl" }, deps(db))).toMatchObject({ clippings: { count: 1, wordless: 1, firstIssue: false } });

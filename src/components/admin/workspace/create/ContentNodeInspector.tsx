@@ -418,7 +418,7 @@ export function ContentNodeInspector({
               type="button"
               onClick={onSuggestBrief}
               disabled={briefBusy || busy}
-              title="Write a brief from the nodes this is connected to"
+              title="Write a brief from the pieces this is connected to"
               className="rounded border border-neutral-300 px-2 py-0.5 text-[11px] hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
             >
               {briefBusy ? "Writing…" : "✨ Suggest brief"}
@@ -435,7 +435,9 @@ export function ContentNodeInspector({
           placeholder={
             briefBusy
               ? "Generating brief from connections…"
-              : "The AI's generation instruction for this node — connect it to another node to auto-write one, or refine it here."
+              : isBriefable
+                ? "What this should say, in your own words. Connect it to another piece and YouGrow writes this for you."
+                : "What this should be about, in your own words. YouGrow writes from it."
           }
           className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-xs leading-relaxed disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-900"
         />
@@ -487,7 +489,7 @@ export function ContentNodeInspector({
             value={node.body}
             onChange={(e) => onUpdate({ body: e.target.value })}
             rows={16}
-            placeholder={busy ? "Generating…" : "Generate to draft this node, or write it here."}
+            placeholder={busy ? "Generating…" : "Generate it, or write it here."}
             className="w-full rounded-md border border-neutral-300 px-3 py-2 font-mono text-xs leading-relaxed dark:border-neutral-700 dark:bg-neutral-900"
           />
         </div>
@@ -499,7 +501,7 @@ export function ContentNodeInspector({
             onChange={(e) => onUpdate({ body: e.target.value })}
             readOnly={Boolean(isEmail && node.layout)}
             rows={16}
-            placeholder={busy ? "Generating…" : "Generate to draft this node, or write it here."}
+            placeholder={busy ? "Generating…" : "Generate it, or write it here."}
             className={`mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 font-mono text-xs leading-relaxed dark:border-neutral-700 dark:bg-neutral-900 ${
               isEmail && node.layout ? "opacity-60" : ""
             }`}

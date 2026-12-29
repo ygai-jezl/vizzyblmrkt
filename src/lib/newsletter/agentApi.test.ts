@@ -4,7 +4,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { AGENT_WORDS, agentNewsletter } from "./agentApi";
 import { seedBrand, seedNewsletter } from "./testing/seed";
-import { GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS } from "./words";
+import { GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, SETTINGS_WORDS } from "./words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 const ctxA = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_a" } as TenantContext;
@@ -97,6 +97,15 @@ describe("get_newsletter", () => {
       leftOutNote: GENERATE_AGAIN_NOTE,
     });
     expect(body.sectionsNote).toBe(AGENT_WORDS.sections);
+  });
+
+  it("says which ticked list gets nobody new, and stays quiet about one that fills", async () => {
+    const db = seeded();
+    db.seed("journeys", "journey_cmp_a", { tenantId: "ten_A", campaignId: "cmp_a", status: "active", graph: { nodes: [{ id: "end", type: "exit", data: { exitTargetKind: "weekly" } }], edges: [] } });
+    const body = (await agentNewsletter(ctxA, deps(db))).body as { whoGetsIt: { lists: Array<Record<string, unknown>> } };
+    const [fills, doesNot] = body.whoGetsIt.lists;
+    expect(fills).not.toHaveProperty("problem");
+    expect(doesNot).toMatchObject({ launchId: "cmp_b", problem: SETTINGS_WORDS.notFilling.neither, journeyUrl: "/admin/launches/cmp_b/journey" });
   });
 
   it("leaves the counts out, and says why, when Mailchimp isn't connected", async () => {

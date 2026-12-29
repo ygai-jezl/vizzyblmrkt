@@ -32,7 +32,7 @@ export const MAILCHIMP_WORDS = {
     "In Mailchimp, press your profile icon, then Profile.",
     "Open Extras, then API keys.",
     "Press Create A Key, name it YouGrow, then press Generate Key.",
-    "Copy the key and paste it here. Mailchimp shows it only once.",
+    "Copy the key, then paste it into the Mailchimp API key box in YouGrow. Mailchimp shows it only once.",
   ],
   keyLabel: "Mailchimp API key",
   keyKept: "Leave this empty to keep the key you have and only change the audience.",
@@ -49,7 +49,7 @@ export const MAILCHIMP_WORDS = {
   },
   noAudiences: "That Mailchimp account has no audience yet. Make one in Mailchimp, then press Find audiences again.",
   whoJoins:
-    "From now on, YouGrow adds people to it as they join a waitlist or reach a weekly newsletter step. People who did that earlier aren't added.",
+    "From now on, YouGrow adds people to your audience as they join a waitlist or reach a weekly newsletter step. People who did that earlier aren't added.",
   /** Under the list, when they pick another audience than the one in use. */
   leaves: "Unsubscribes from newsletters you already sent go to your old audience, and YouGrow won't hear about those.",
   save: "Use this audience",

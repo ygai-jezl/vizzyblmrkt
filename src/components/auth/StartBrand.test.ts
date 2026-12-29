@@ -180,7 +180,7 @@ describe("the invitation", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     await type(AUTH_LABELS.code, "123456");
     await click(AUTH_LABELS.confirmEmail);
-    expect(sent("/api/auth/email-code")[1]).toEqual({ idToken: "id-token", code: "123456" });
+    expect(sent("/api/auth/email-code")[1]).toEqual({ idToken: "id-token", code: "123456", signupLink: TOKEN });
     expect(heading()).toBe(START_WORDS.nameTitle);
     expect(sent("/api/auth/session")).toEqual([{ idToken: "id-token", signupLink: TOKEN }]);
   });

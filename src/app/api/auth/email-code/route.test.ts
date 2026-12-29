@@ -260,6 +260,19 @@ describe("POST: with the sign-up link they came with", () => {
     addPasswordUser();
     for (const signupLink of [7, { a: 1 }, "x".repeat(201)]) expect((await send({ idToken: "tok-alex", signupLink })).status).toBe(400);
   });
+
+  it("is taken with a check too, so everybody in a room of founders can type their code", async () => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "true");
+    const signupLink = signupLinkToken(await makeSignupLink({ name: "A room", places: 20, days: 30 }, "uid_operator", db));
+    for (let i = 0; i < 12; i += 1) addPasswordUser({ uid: `uidFounder${i}`, email: `founder${i}@example.net` }, `tok-${i}`);
+    const checkAll = async (more: Record<string, unknown>) => {
+      const answers = [];
+      for (let i = 0; i < 12; i += 1) answers.push((await PUT(req("PUT", { idToken: `tok-${i}`, code: "000000", ...more }))).status);
+      return answers;
+    };
+    expect(await checkAll({ signupLink })).toEqual(Array(12).fill(400));
+    expect(await checkAll({})).toEqual([...Array(10).fill(400), 429, 429]);
+  });
 });
 
 describe("PUT: check the code", () => {

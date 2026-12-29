@@ -238,7 +238,7 @@ async function callEmailCode(method: "POST" | "PUT", body: Record<string, string
 /** What a 503 says: their sign-up link couldn't be checked, or this copy can't do passwords just now. */
 const notNow = (body: Record<string, unknown>) => ({ kind: body.error === "signup_link_unreadable" ? ("signup_link_unreadable" as const) : ("unavailable" as const) });
 
-/** The sign-up link this browser came with, so the server knows a newcomer may be sent their code. */
+/** The sign-up link this browser came with, so the server knows a newcomer may be sent their code, and may be one of a room. */
 function signupLinkToo(): { signupLink?: string } {
   const signupLink = rememberedSignupLink();
   return signupLink ? { signupLink } : {};
@@ -264,7 +264,7 @@ export async function requestEmailCode(idToken: string): Promise<SendCodeResult>
 /** Sends the typed code to the server to check. Never throws. */
 export async function checkEmailCode(idToken: string, code: string): Promise<CheckCodeResult> {
   try {
-    const { status, body } = await callEmailCode("PUT", { idToken, code });
+    const { status, body } = await callEmailCode("PUT", { idToken, code, ...signupLinkToo() });
     if (status === 200 && body.ok === true) return { kind: "ok" };
     if (status === 429) return { kind: "rate_limited" };
     if (status === 503) return { kind: "unavailable" };
@@ -304,7 +304,7 @@ export async function requestEmailLink(idToken: string): Promise<SendLinkResult>
 /** Sends an opened link's token to the server to confirm the signed-in account. Never throws. */
 export async function checkEmailLink(idToken: string, link: string): Promise<CheckLinkResult> {
   try {
-    const { status, body } = await callEmailCode("PUT", { idToken, link });
+    const { status, body } = await callEmailCode("PUT", { idToken, link, ...signupLinkToo() });
     if (status === 200 && body.ok === true) return { kind: "ok" };
     if (status === 401) return { kind: "sign_in" };
     if (status === 429) return { kind: "rate_limited" };

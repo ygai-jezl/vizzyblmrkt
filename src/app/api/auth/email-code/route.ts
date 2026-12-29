@@ -27,9 +27,10 @@ export const dynamic = "force-dynamic";
  *  - PUT  { idToken, code }         check a code: 200 { ok: true }, or 400 code_wrong (with
  *                                   attemptsLeft), code_expired, code_too_many or code_locked
  *  - PUT  { idToken, link }         open a link: 200 { ok: true }, or 400 link_invalid
- * POST also takes `signupLink`, what the address of the sign-up link they came with ends with: a
- * newcomer with one that is open may get in, so they are sent their code. 503 signup_link_unreadable
- * when that couldn't be checked, and nothing was sent.
+ * Both also take `signupLink`, what the address of the sign-up link they came with ends with: a
+ * newcomer with one that is open may get in, so they are sent their code, and a room of them behind
+ * one address has room for its tries. 503 signup_link_unreadable from POST when that couldn't be
+ * checked, and nothing was sent.
  * All: 403 from the same-origin check, 503 password_signin_disabled while password sign-in is
  * unavailable, 400 invalid_input, 401 invalid_id_token, 400 not_a_password_account,
  * 429 rate_limited.
@@ -38,12 +39,12 @@ export const dynamic = "force-dynamic";
 /** An ID token is a couple of kilobytes; nothing here needs more. */
 const MAX_BODY_BYTES = 16_384;
 
-const IdToken = z.string().min(1).max(10_000);
-const SendBody = z.object({ idToken: IdToken, via: z.enum(["code", "link"]).optional(), signupLink: z.string().max(200).optional() });
+const Asker = z.object({ idToken: z.string().min(1).max(10_000), signupLink: z.string().max(200).optional() });
+const SendBody = Asker.extend({ via: z.enum(["code", "link"]).optional() });
 /** A code or a link, never both. */
 const CheckBody = z.union([
-  z.object({ idToken: IdToken, code: z.string().regex(/^\d{6}$/) }).strict(),
-  z.object({ idToken: IdToken, link: z.string().regex(LINK_TOKEN_RE) }).strict(),
+  Asker.extend({ code: z.string().regex(/^\d{6}$/) }).strict(),
+  Asker.extend({ link: z.string().regex(LINK_TOKEN_RE) }).strict(),
 ]);
 
 async function parse<T>(req: Request, schema: z.ZodType<T>): Promise<T | null> {
@@ -85,8 +86,9 @@ export async function POST(req: Request) {
   if (stop) return stop;
   const body = await parse(req, SendBody);
   if (!body) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-  const input = { idToken: body.idToken, ip: clientIp(req.headers), ...(body.signupLink ? { signupLink: body.signupLink } : {}) };
-  return answer(() => (body.via === "link" ? requestEmailLink(input) : requestEmailCode(input)));
+  const { via, ...asker } = body;
+  const input = { ...asker, ip: clientIp(req.headers) };
+  return answer(() => (via === "link" ? requestEmailLink(input) : requestEmailCode(input)));
 }
 
 /** Check the code the account holder typed, or the link they opened. */
@@ -96,9 +98,5 @@ export async function PUT(req: Request) {
   const body = await parse(req, CheckBody);
   if (!body) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   const ip = clientIp(req.headers);
-  return answer(() =>
-    "link" in body
-      ? confirmEmailLink({ idToken: body.idToken, link: body.link, ip })
-      : confirmEmailCode({ idToken: body.idToken, code: body.code, ip }),
-  );
+  return answer(() => ("link" in body ? confirmEmailLink({ ...body, ip }) : confirmEmailCode({ ...body, ip })));
 }

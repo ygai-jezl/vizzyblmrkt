@@ -15,8 +15,8 @@ import { Region } from "@/lib/types/tenant";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Per visitor. A founder needs one; a room of them behind one address needs a few each. */
-const START_LIMIT: RateLimitConfig = { prefix: "start-brand-ip", burstLimit: 10, hourlyLimit: 60 };
+/** Per visitor. A founder needs one or two; a room of them behind one address, as many as there are places on a link. */
+const START_LIMIT: RateLimitConfig = { prefix: "start-brand-ip", burstLimit: 60, hourlyLimit: 200 };
 
 /** An ID token is a couple of kilobytes; nothing here needs more. */
 const MAX_BODY_BYTES = 16_384;

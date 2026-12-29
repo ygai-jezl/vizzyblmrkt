@@ -169,11 +169,11 @@ describe("POST /api/start/brand", () => {
     expect((await press()).status).toBe(200);
   });
 
-  it("stops one visitor who keeps pressing", async () => {
+  it("has room for a link's worth of founders behind one address, and stops a visitor who keeps pressing", async () => {
     vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
     const answers: number[] = [];
-    for (let i = 0; i < 12; i++) answers.push((await press()).status);
-    expect(answers.slice(0, 10).every((s) => s === 403)).toBe(true);
-    expect(answers.slice(10)).toEqual([429, 429]);
+    for (let i = 0; i < 62; i++) answers.push((await press()).status);
+    expect(answers.slice(0, 60).every((s) => s === 403)).toBe(true);
+    expect(answers.slice(60)).toEqual([429, 429]);
   });
 });

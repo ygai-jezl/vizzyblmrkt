@@ -384,6 +384,73 @@ describe("a newcomer with a sign-up link", () => {
   });
 });
 
+describe("a room of founders behind one address", () => {
+  const LINK = "k".repeat(40);
+  const ROOM = 40;
+  const at0 = { ip: "203.0.113.7", signupLink: LINK };
+  let answer: "start" | "closed" | "no";
+  let ask: (i: number, over?: Partial<Parameters<typeof requestEmailCode>[0]>) => Promise<number>;
+  let check: (i: number, code: string) => Promise<number>;
+  beforeEach(() => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "true");
+    answer = "start";
+    for (let i = 0; i <= 60; i += 1) fa.addPasswordUser({ uid: `uidFounder${i}`, email: `founder${i}@example.org` }, `tok-${i}`);
+    deps.askSignupLink = async () => answer;
+    ask = async (i, over = {}) => (await requestEmailCode({ idToken: `tok-${i}`, ...at0, ...over }, deps)).status;
+    check = async (i, code) => (await confirmEmailCode({ idToken: `tok-${i}`, code, ...at0 }, deps)).status;
+  });
+
+  it("all get their code within the minute, and can all type it", async () => {
+    for (let i = 0; i < ROOM; i += 1) expect(await ask(i), `founder ${i}`).toBe(200);
+    expect(sent).toHaveLength(ROOM);
+    for (let i = 0; i < ROOM; i += 1) expect(await check(i, sent[i]!.subject.slice(0, 6)), `founder ${i}`).toBe(200);
+    expect([...fa.users.values()].filter((u) => u.emailVerified)).toHaveLength(ROOM);
+  });
+
+  it.each(["closed", "no"] as const)("gives nobody more tries for saying they have a link: %s", async (says) => {
+    answer = says;
+    const asked = [];
+    for (let i = 0; i < 7; i += 1) asked.push(await ask(i));
+    expect(asked).toEqual([200, 200, 200, 200, 200, 429, 429]);
+    const checked = [];
+    for (let i = 0; i < 12; i += 1) checked.push(await check(i, "000000"));
+    expect(checked).toEqual([...Array(10).fill(400), 429, 429]);
+  });
+
+  it("counts everybody as usual on a copy with no sign-up links", async () => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
+    for (let i = 0; i < 5; i += 1) expect(await ask(i, { idToken: "nope" })).toBe(401);
+    expect(await ask(6, { idToken: "nope" })).toBe(429);
+    for (let i = 0; i < 10; i += 1) await check(i, "000000");
+    expect(await check(11, "000000")).toBe(429);
+  });
+
+  it("caps what one link can have sent, wherever it is asked from", async () => {
+    for (let i = 0; i < 60; i += 1) expect(await ask(i, { ip: `198.51.100.${i}` }), `send ${i + 1}`).toBe(200);
+    expect(await ask(60, { ip: "198.51.100.60" })).toBe(429);
+    expect(sent).toHaveLength(60);
+    // Another link has its own.
+    expect(await ask(59, { ip: "198.51.100.61", signupLink: "m".repeat(40) })).toBe(200);
+    expect(JSON.stringify(db.dump("rate_limits"))).not.toContain(LINK);
+  });
+
+  it("can still type a code while the link can't be read, at the usual pace", async () => {
+    await ask(0);
+    deps.askSignupLink = async () => Promise.reject(new Error("registry down"));
+    expect(await check(0, sent[0]!.subject.slice(0, 6))).toBe(200);
+    for (let i = 1; i < 10; i += 1) expect(await check(i, "000000")).toBe(400);
+    expect(await check(10, "000000")).toBe(429);
+  });
+
+  it("opens the link that confirms an address in the same way", async () => {
+    const open = async (i: number) => (await confirmEmailLink({ idToken: `tok-${i}`, link: "Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0", ...at0 }, deps)).status;
+    for (let i = 0; i < ROOM; i += 1) expect(await open(i), `founder ${i}`).toBe(400);
+    answer = "no";
+    for (let i = 0; i < 10; i += 1) expect(await open(i)).toBe(400);
+    expect(await open(10)).toBe(429);
+  });
+});
+
 describe("confirmEmailCode", () => {
   async function sendOne(): Promise<string> {
     await requestEmailCode({ idToken: "tok-alex", ip: "203.0.113.7" }, deps);

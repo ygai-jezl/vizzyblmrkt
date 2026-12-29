@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { signOut } from "firebase/auth";
+import type { FoundersHere } from "@/lib/auth/accessDenied";
 import { takeStoppedBrand } from "@/lib/auth/clientSession";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
 import { AUTH_MESSAGES, type ClosedBrand } from "@/lib/auth/messages";
@@ -15,8 +16,8 @@ export interface LoginClientProps {
   passwordSignin: boolean;
   /** Anyone may create an account (isSelfServeSignupOpen); off, only addresses an admin added. */
   selfServeSignup: boolean;
-  /** Founders make a brand here with a sign-up link (isSignupLinksEnabled), so people on no list sign in too. */
-  signupLinks: boolean;
+  /** Whether founders sign in here too, who are on no list, and whether one may be coming with a sign-up link. */
+  founders: FoundersHere;
   /** The legal pages this copy publishes, linked under Create account. */
   legal?: LegalHrefs;
   /** The brand this browser had open when it was stopped or deleted (closedBrandHere). */
@@ -32,7 +33,7 @@ const NO_LEGAL: LegalHrefs = { terms: null, privacy: null };
  * ended with the brand (closed). So does a brand they had switched to that was stopped or deleted: they
  * are still signed in, and the button takes them to their own.
  */
-export function LoginClient({ passwordSignin, selfServeSignup, signupLinks, legal, closed: found }: LoginClientProps) {
+export function LoginClient({ passwordSignin, selfServeSignup, founders, legal, closed: found }: LoginClientProps) {
   const [closed, setClosed] = useState<ClosedBrand | null>(found ?? null);
   const [error, setError] = useState<string | null>(null);
   const showStopped = useCallback(() => {
@@ -63,6 +64,6 @@ export function LoginClient({ passwordSignin, selfServeSignup, signupLinks, lega
   }
 
   if (closed) return <BrandClosedView closed={closed} error={error} onLeave={() => (closed.own ? goHome(closed.own.id) : signOutHere())} />;
-  if (!passwordSignin) return <GoogleOnlyLogin signupLinks={signupLinks} onBrandStopped={showStopped} />;
-  return <PasswordLogin selfServeSignup={selfServeSignup} signupLinks={signupLinks} legal={legal ?? NO_LEGAL} onBrandStopped={showStopped} />;
+  if (!passwordSignin) return <GoogleOnlyLogin founders={founders} onBrandStopped={showStopped} />;
+  return <PasswordLogin selfServeSignup={selfServeSignup} founders={founders} legal={legal ?? NO_LEGAL} onBrandStopped={showStopped} />;
 }

@@ -97,6 +97,11 @@ export async function signupBrandIdOf(accountId: string, db: FirestoreLike = def
   return brandOfPlace(await db.collection(PLACES).doc(accountId).get());
 }
 
+/** Whether any brand made with a link is still here. */
+export async function anySignupBrand(db: FirestoreLike = defaultDb()): Promise<boolean> {
+  return !(await db.collection(PLACES).limit(1).get()).empty;
+}
+
 /** The newest brands made with a link, by id, for the people who run the copy, and whether there are older ones. */
 export async function listSignupBrandIds(db: FirestoreLike = defaultDb()): Promise<{ ids: string[]; more: boolean }> {
   const { docs } = await db.collection(PLACES).orderBy("at", "desc").limit(SIGNUP_LISTED + 1).get();

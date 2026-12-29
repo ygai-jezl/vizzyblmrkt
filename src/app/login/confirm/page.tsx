@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ConfirmEmail } from "@/components/auth/ConfirmEmail";
-import { isPasswordSigninAvailable, isSignupLinksEnabled } from "@/lib/auth/flags";
+import { isPasswordSigninAvailable } from "@/lib/auth/flags";
+import { foundersHere } from "@/lib/signupLinks/founders";
 
 // The switch is read on each request, so turning it on needs no new build.
 export const dynamic = "force-dynamic";
@@ -14,6 +15,6 @@ export const metadata: Metadata = { robots: { index: false, follow: false }, ref
  * asking for the email and password first when it isn't. With password sign-in unavailable it says
  * so, and the link does nothing.
  */
-export default function ConfirmEmailPage() {
-  return <ConfirmEmail enabled={isPasswordSigninAvailable()} signupLinks={isSignupLinksEnabled()} />;
+export default async function ConfirmEmailPage() {
+  return <ConfirmEmail enabled={isPasswordSigninAvailable()} founders={await foundersHere()} />;
 }

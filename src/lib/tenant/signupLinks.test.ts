@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signupLinkState, signupLinkToken, type SignupLink } from "@/lib/signupLinks/types";
-import { endSignupLink, listSignupBrandIds, listSignupLinks, makeSignupLink, openSignupLink, signupBrandIdOf, signupPlaceIn } from "./signupLinks";
+import { anySignupBrand, endSignupLink, listSignupBrandIds, listSignupLinks, makeSignupLink, openSignupLink, signupBrandIdOf, signupPlaceIn } from "./signupLinks";
 import { FakeFirestore } from "./testing/fakeFirestore";
 
 // Made up accounts and brands.
@@ -197,6 +197,14 @@ describe("a place on a link", () => {
     await join(link, "uid_kiln", "ten_kiln", NOW + 2);
     await join(link, "uid_lumen", "ten_lumen", NOW + 1);
     expect(await listSignupBrandIds(db)).toEqual({ ids: ["ten_kiln", "ten_lumen", "ten_fern"], more: false });
+  });
+
+  it("know whether there is one at all, links on or off, for the sign-in pages", async () => {
+    const link = await make();
+    expect(await anySignupBrand(db)).toBe(false);
+    await join(link, "uid_fern", "ten_fern");
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
+    expect(await anySignupBrand(db)).toBe(true);
   });
 });
 

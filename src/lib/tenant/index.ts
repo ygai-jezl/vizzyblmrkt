@@ -113,7 +113,7 @@ export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClai
 export type { AddPageTagClaimResult } from "./pageTags";
 export { siteAddressNamesOf, siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
 export { makeSignupBrand, type SignupBrand, type SignupBrandResult } from "./signupBrand";
-export { endSignupLink, listSignupBrandIds, listSignupLinks, makeSignupLink, openSignupLink, signupBrandIdOf } from "./signupLinks";
+export { anySignupBrand, endSignupLink, listSignupBrandIds, listSignupLinks, makeSignupLink, openSignupLink, signupBrandIdOf } from "./signupLinks";
 export {
   ORGANISATIONS,
   ORGANISATION_CHANGES,

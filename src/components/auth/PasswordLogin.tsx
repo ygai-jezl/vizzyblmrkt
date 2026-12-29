@@ -11,7 +11,7 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
+import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, type FoundersHere } from "@/lib/auth/accessDenied";
 import { goToStartPage, mintSession } from "@/lib/auth/clientSession";
 import { getClientAuth, googleProvider } from "@/lib/auth/firebaseClient";
 import { AUTH_MESSAGES, linkSentMessage, resetSentMessage } from "@/lib/auth/messages";
@@ -64,11 +64,11 @@ const hasPassword = (user: User) => user.providerData.some((p) => p.providerId =
  * code, and ask for a password reset. The password goes from this page to Identity Platform only;
  * our server sees Google's ID token. Every way in ends at mintSession (the door), and each of its
  * answers has its own screen or message. `onBrandStopped`: the account's own brand is stopped, and
- * LoginClient says so in this page's place. `signupLinks`: this copy has them, so whoever is here may
- * be a founder who is on no list. `invited`: it is on a sign-up link's page. On /login a newcomer who
- * came with a link and stopped half way is taken back to that page.
+ * LoginClient says so in this page's place. `founders`: whether whoever is here may be one, who is on
+ * no list. `invited`: it is on a sign-up link's page. On /login a newcomer who came with a link and
+ * stopped half way is taken back to that page.
  */
-export function PasswordLogin({ selfServeSignup, signupLinks, legal, onBrandStopped, invited }: { selfServeSignup: boolean; signupLinks: boolean; legal: LegalHrefs; onBrandStopped: () => void; invited?: InvitedProps }) {
+export function PasswordLogin({ selfServeSignup, founders, legal, onBrandStopped, invited }: { selfServeSignup: boolean; founders: FoundersHere; legal: LegalHrefs; onBrandStopped: () => void; invited?: InvitedProps }) {
   const router = useRouter();
   // Where an account is created: the invitation has fewer fields.
   const createView: PasswordLoginView = invited ? "invite" : "create";
@@ -147,7 +147,7 @@ export function PasswordLogin({ selfServeSignup, signupLinks, legal, onBrandStop
         router.refresh();
         return;
       case "forbidden":
-        return fail(invited ? START_WORDS.refused : accessDeniedMessage(signupLinks));
+        return fail(invited ? START_WORDS.refused : accessDeniedMessage(founders));
       case "not_set_up":
         return fail(WORKSPACE_NOT_SET_UP_MESSAGE);
       case "google_only":
@@ -211,7 +211,7 @@ export function PasswordLogin({ selfServeSignup, signupLinks, legal, onBrandStop
     setError(null);
     setNotice(null);
     try {
-      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: signupLinks }));
+      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: founders !== "none" }));
       await finish(cred.user, false);
     } catch (err) {
       const named = authErrorEmail(err);
@@ -418,7 +418,7 @@ export function PasswordLogin({ selfServeSignup, signupLinks, legal, onBrandStop
             busy={busy}
             error={error}
             selfServeSignup={selfServeSignup}
-            signupLinks={signupLinks}
+            signupLinks={founders === "links"}
             legal={legal}
             onSubmit={createAccount}
             onSignIn={() => show("sign_in")}
@@ -436,7 +436,7 @@ export function PasswordLogin({ selfServeSignup, signupLinks, legal, onBrandStop
             notice={notice}
             resendIn={resendIn}
             selfServeSignup={selfServeSignup || invited !== undefined}
-            signupLinks={signupLinks}
+            signupLinks={founders === "links"}
             codesLocked={codesLocked}
             linkSent={linkSent}
             onSubmit={confirmCode}

@@ -8,6 +8,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 // What the server knows of the session this browser had (src/lib/auth/session.stoppedHere.test.ts).
 const session = vi.hoisted(() => ({ closedBrandHere: vi.fn(async (): Promise<import("@/lib/auth/messages").ClosedBrand | null> => null) }));
 vi.mock("@/lib/auth/session", () => session);
+// Whether founders sign in here (src/lib/signupLinks/founders.test.ts).
+const founders = vi.hoisted(() => ({ foundersHere: vi.fn(async () => "none") }));
+vi.mock("@/lib/signupLinks/founders", () => founders);
 const { LoginClient } = await import("./LoginClient");
 const { CodeView, CreateView, ForgotView, SignInAgainView, SignInView } = await import("./views");
 const { liveMessage } = await import("./parts");
@@ -48,7 +51,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("/login with password sign-in unavailable", () => {
   it("is today's page: the same markup, only the Google button", () => {
-    const page = renderToStaticMarkup(createElement(LoginClient, { passwordSignin: false, selfServeSignup: false, signupLinks: false }));
+    const page = renderToStaticMarkup(createElement(LoginClient, { passwordSignin: false, selfServeSignup: false, founders: "none" }));
     expect(page).toBe(TODAY);
     expect(page).not.toContain("<input");
     expect(page).not.toContain("<form");
@@ -56,12 +59,14 @@ describe("/login with password sign-in unavailable", () => {
 });
 
 describe("/login on a copy with sign-up links", () => {
-  it("doesn't tell a founder the Google only page isn't for them", () => {
-    const page = html(createElement(LoginClient, { passwordSignin: false, selfServeSignup: false, signupLinks: true }));
-    expect(page).toContain(`<h1 class="text-2xl font-semibold">${AUTH_LABELS.signInTitle}</h1>`);
-    expect(page).toContain(signInNote(true));
-    expect(page).not.toContain("Admin sign in");
-    expect(page).not.toContain("Only accounts on");
+  it("doesn't tell a founder the Google only page isn't for them, nor once the links are out", () => {
+    for (const here of ["links", "some"] as const) {
+      const page = html(createElement(LoginClient, { passwordSignin: false, selfServeSignup: false, founders: here }));
+      expect(page).toContain(`<h1 class="text-2xl font-semibold">${AUTH_LABELS.signInTitle}</h1>`);
+      expect(page).toContain(signInNote(here));
+      expect(page).not.toContain("Admin sign in");
+      expect(page).not.toContain("Only accounts on");
+    }
   });
 
   it("points whoever was sent a link at it, where an account is made and where a code is waited for", () => {
@@ -75,14 +80,16 @@ describe("/login on a copy with sign-up links", () => {
     expect(html(createElement(CodeView, { ...code, selfServeSignup: true }))).toContain(AUTH_MESSAGES.codeHelpOpen);
   });
 
-  it("is read on the server", async () => {
-    vi.stubEnv("SIGNUP_LINKS_ENABLED", "true");
-    expect(html(await LoginPage())).toContain(signInNote(true));
+  it("is asked on the server", async () => {
+    for (const here of ["links", "some"] as const) {
+      founders.foundersHere.mockResolvedValueOnce(here);
+      expect(html(await LoginPage())).toContain(signInNote(here));
+    }
   });
 });
 
 describe("/login with password sign-in available", () => {
-  const page = html(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, signupLinks: false, legal: LEGAL }));
+  const page = html(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, founders: "none", legal: LEGAL }));
 
   it("offers Google, then the email form", () => {
     expect(page).toContain(`<h1 class="text-2xl font-semibold">${AUTH_LABELS.signInTitle}</h1>`);

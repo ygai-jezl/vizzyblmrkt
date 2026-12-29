@@ -99,7 +99,7 @@ export function StartBrand({ token, passwordSignin, legal, regions }: StartBrand
         return (
           <PasswordLogin
             selfServeSignup={false}
-            signupLinks
+            founders="links"
             legal={legal}
             onBrandStopped={goToStoppedPage}
             invited={{

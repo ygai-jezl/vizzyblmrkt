@@ -18,7 +18,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - Founders in one room share an internet address, and the usual limits on emailed codes go by that. Whoever comes with a link that is open is counted under a higher one, and so is the link: 200 codes an hour, whoever has it.
 - A founder can type any name, so an email of theirs that goes from the copy's own address says "via" and the copy's name after it. Once a domain of theirs is verified, it says theirs alone. Their newsletters go only from a Mailchimp account of their own.
 - The tab where links are made lists the brands made with them: each one's name, its days, and whether it is stopped. Nothing inside a brand is on it.
-- `SIGNUP_LINKS_ENABLED` closes the links and hides the tab. It never locks a founder out of the brand they have.
+- `SIGNUP_LINKS_ENABLED` closes the links and hides the tab. It never locks a founder out of the brand they have, so the sign-in page goes on offering any Google account, and speaking to founders, while one of them has a brand here.
 
 **Why not open the door to everyone.** AI and email are on the bill of whoever runs the copy, and Free's AI credits and emails a month are counted or shown, not enforced. Links keep the number of strangers to what somebody chose. `SELF_SERVE_SIGNUP_ENABLED` still lets nobody in.
 

@@ -481,7 +481,7 @@ function isAppMessage(message: string): boolean {
   // The same for saving one: the pass's minutes, and a check about a made-up field.
   if ([UPLOAD_WORDS.passOver, builtLine(BUILT_CHECK_WORDS.ownForm, { names: "an email field in index.html" })].includes(message)) return true;
   // What the door says to somebody on no list, on a copy with sign-up links.
-  if (message === accessDeniedMessage(true)) return true;
+  if (message === accessDeniedMessage("links")) return true;
   // Settings › Sign-up links names the brand a change was about, here a made-up one.
   if (Object.values(SIGNUP_LINKS_ERRORS).map(signupLinksExample).includes(message)) return true;
   // Built from a made-up task, as the app builds it from the real one.

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
-import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
+import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, type FoundersHere } from "@/lib/auth/accessDenied";
 import { goToStartPage, mintSession, mustSignOut, type MintResult } from "@/lib/auth/clientSession";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
 import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
@@ -93,12 +93,12 @@ export function linkCheckPhase(result: Exclude<CheckLinkResult, { kind: "ok" }>)
 }
 
 /** What the page does with the door's answer once the link confirmed the account (as PasswordLogin does). */
-export function mintPhase(result: MintResult, signupLinks: boolean): ConfirmPhase {
+export function mintPhase(result: MintResult, founders: FoundersHere): ConfirmPhase {
   switch (result) {
     case "ok":
       return { kind: "leaving" };
     case "forbidden":
-      return { kind: "stopped", message: accessDeniedMessage(signupLinks) };
+      return { kind: "stopped", message: accessDeniedMessage(founders) };
     case "not_set_up":
       return { kind: "stopped", message: WORKSPACE_NOT_SET_UP_MESSAGE };
     case "google_only":
@@ -133,7 +133,7 @@ export function mintPhase(result: MintResult, signupLinks: boolean): ConfirmPhas
  * Then the server confirms the account, a fresh token carries that to the door, and the door's
  * answer is handled as on /login.
  */
-export function ConfirmEmail({ enabled, signupLinks }: { enabled: boolean; signupLinks: boolean }) {
+export function ConfirmEmail({ enabled, founders }: { enabled: boolean; founders: FoundersHere }) {
   const router = useRouter();
   const [phase, setPhase] = useState<ConfirmPhase>(enabled ? { kind: "checking" } : { kind: "stopped", message: AUTH_MESSAGES.passwordSigninOff });
   const token = useRef<string | null>(null);
@@ -194,7 +194,7 @@ export function ConfirmEmail({ enabled, signupLinks }: { enabled: boolean; signu
       await user.getIdToken(true);
       const minted = await mintSession(user);
       if (mustSignOut(minted)) await signOut(getClientAuth()).catch(() => undefined);
-      const next = mintPhase(minted, signupLinks);
+      const next = mintPhase(minted, founders);
       setPhase(next);
       if (minted === "name_your_brand") return goToStartPage();
       if (next.kind === "leaving") {

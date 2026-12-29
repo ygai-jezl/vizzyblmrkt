@@ -2,7 +2,7 @@
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { accessDeniedMessage } from "@/lib/auth/accessDenied";
+import { accessDeniedMessage, type FoundersHere } from "@/lib/auth/accessDenied";
 import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage } from "@/lib/auth/messages";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { signedInAs, START_WORDS } from "@/lib/signupLinks/words";
@@ -501,7 +501,7 @@ describe("Name your brand", () => {
 });
 
 describe("coming back by signing in, half way", () => {
-  const back = (over: { passwordSignin: boolean }) => open(createElement(LoginClient, { selfServeSignup: false, signupLinks: true, legal: LEGAL, ...over }));
+  const back = (over: { passwordSignin: boolean; founders?: FoundersHere }) => open(createElement(LoginClient, { selfServeSignup: false, founders: "links", legal: LEGAL, ...over }));
 
   for (const passwordSignin of [false, true]) {
     describe(passwordSignin ? "on the page with passwords" : "on the Google only page", () => {
@@ -530,9 +530,21 @@ describe("coming back by signing in, half way", () => {
         door = [() => answer(403, { error: "access_denied" })];
         await back({ passwordSignin });
         await click(AUTH_LABELS.google);
-        expect(text()).toContain(accessDeniedMessage(true));
+        expect(text()).toContain(accessDeniedMessage("links"));
         expect(text()).toContain("If you were sent a sign-up link, open it again.");
         expect(googleProvider.mock.calls).toEqual([[{ anyone: true }]]);
+      });
+
+      it("lets a founder pick their own Google account once the links are out, and keeps the team's chooser where there is none", async () => {
+        door = [() => answer(403, { error: "access_denied" })];
+        for (const founders of ["some", "none"] as const) {
+          await back({ passwordSignin, founders });
+          await click(AUTH_LABELS.google);
+          expect(googleProvider.mock.lastCall).toEqual([{ anyone: founders === "some" }]);
+          expect(text()).toContain(accessDeniedMessage(founders));
+          expect(text()).not.toContain("sign-up link");
+          await close();
+        }
       });
 
       it("sends no link for somebody who never opened one", async () => {
@@ -556,7 +568,7 @@ describe("coming back by signing in, half way", () => {
       heard({ ...ADA, providerData: [{ providerId: "password" }] });
       return () => {};
     });
-    await open(createElement(ConfirmEmail, { enabled: true, signupLinks: true }));
+    await open(createElement(ConfirmEmail, { enabled: true, founders: "links" }));
     expect(leave.mock.calls).toEqual([[`/start/${TOKEN}`]]);
     expect(nav.push).not.toHaveBeenCalled();
   });

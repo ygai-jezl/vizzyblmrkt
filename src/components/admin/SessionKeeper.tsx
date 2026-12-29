@@ -27,9 +27,10 @@ const REFRESH_CHECK_MS = 10 * 60 * 1000;
  * installs the 401 fetch interceptor. Only when silent recovery is impossible
  * does it overlay a re-auth prompt — in place, so a canvas full of unsaved
  * work survives the sign-in and the operator can simply retry their action.
- * `signupLinks`: it may be a founder's page, whose account is on no list.
+ * `founder`: the page's brand was made with a sign-up link, so whoever has it
+ * open is on no list, and any Google account of theirs can be picked.
  */
-export function SessionKeeper({ signupLinks }: { signupLinks: boolean }) {
+export function SessionKeeper({ founder }: { founder: boolean }) {
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export function SessionKeeper({ signupLinks }: { signupLinks: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: signupLinks }));
+      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: founder }));
       const result = await mintSession(cred.user);
       if (result === "ok") {
         setExpired(false);
@@ -77,7 +78,7 @@ export function SessionKeeper({ signupLinks }: { signupLinks: boolean }) {
       if (mustSignOut(result)) await signOut(getClientAuth()).catch(() => undefined);
       setError(
         result === "forbidden"
-          ? accessDeniedMessage(signupLinks)
+          ? accessDeniedMessage(founder ? "some" : "none")
           : result === "not_set_up"
             ? WORKSPACE_NOT_SET_UP_MESSAGE
             : result === "sign_in_again"

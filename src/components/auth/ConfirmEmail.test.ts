@@ -6,6 +6,9 @@ import { START_WORDS } from "@/lib/signupLinks/words";
 import { WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+// Whether founders sign in here (src/lib/signupLinks/founders.test.ts).
+const founders = vi.hoisted(() => ({ foundersHere: vi.fn(async () => "none") }));
+vi.mock("@/lib/signupLinks/founders", () => founders);
 const { ConfirmEmailView, confirmLinkStop, linkCheckPhase, mintPhase, reloadOnNewLink, takeConfirmLink } = await import("./ConfirmEmail");
 type ConfirmPhase = Parameters<typeof ConfirmEmailView>[0]["phase"];
 const { default: ConfirmEmailPage, dynamic, metadata } = await import("@/app/login/confirm/page");
@@ -27,9 +30,9 @@ describe("/login/confirm", () => {
     expect(dynamic).toBe("force-dynamic");
   });
 
-  it("says password sign-in is off while it is unavailable", () => {
+  it("says password sign-in is off while it is unavailable", async () => {
     vi.stubEnv("PASSWORD_SIGNIN_ENABLED", "");
-    const page = html(ConfirmEmailPage());
+    const page = html(await ConfirmEmailPage());
     expect(page).toContain(AUTH_MESSAGES.passwordSigninOff);
     expect(page).toContain('href="/login"');
     expect(page).not.toContain("<input");
@@ -38,13 +41,20 @@ describe("/login/confirm", () => {
     vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "");
     vi.stubEnv("MANDRILL_API_KEY", "");
     vi.stubEnv("RESEND_API_KEY", "");
-    expect(html(ConfirmEmailPage())).toContain(AUTH_MESSAGES.passwordSigninOff);
+    expect(html(await ConfirmEmailPage())).toContain(AUTH_MESSAGES.passwordSigninOff);
   });
 
-  it("confirms first while it is available, with one live region", () => {
+  it("speaks to founders where they sign in", async () => {
+    for (const here of ["none", "some", "links"]) {
+      founders.foundersHere.mockResolvedValueOnce(here);
+      expect((await ConfirmEmailPage()).props).toMatchObject({ founders: here });
+    }
+  });
+
+  it("confirms first while it is available, with one live region", async () => {
     vi.stubEnv("PASSWORD_SIGNIN_ENABLED", "true");
     vi.stubEnv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099");
-    const page = html(ConfirmEmailPage());
+    const page = html(await ConfirmEmailPage());
     expect(page).toContain(`<h1 class="text-2xl font-semibold">${AUTH_LABELS.confirmTitle}</h1>`);
     expect(page).toContain(AUTH_LABELS.confirming);
     expect(page).not.toContain(AUTH_MESSAGES.passwordSigninOff);
@@ -109,22 +119,22 @@ describe("what the page does next", () => {
   });
 
   it("with each of the door's answers, as on /login", () => {
-    expect(mintPhase("ok", false)).toEqual({ kind: "leaving" });
-    expect(mintPhase("forbidden", false)).toMatchObject({ kind: "stopped", message: expect.stringContaining("Access denied") });
+    expect(mintPhase("ok", "none")).toEqual({ kind: "leaving" });
+    expect(mintPhase("forbidden", "none")).toMatchObject({ kind: "stopped", message: expect.stringContaining("Access denied") });
     // Where this copy has sign-up links it may be a founder, in another browser than the one they began in.
-    expect(mintPhase("forbidden", true)).toMatchObject({ kind: "stopped", message: expect.stringContaining("If you were sent a sign-up link, open it again.") });
-    expect(mintPhase("not_set_up", false)).toEqual({ kind: "stopped", message: WORKSPACE_NOT_SET_UP_MESSAGE });
-    expect(mintPhase("google_only", false)).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleOnly });
-    expect(mintPhase("sign_in_again", false)).toEqual({ kind: "sign_in_again" });
-    expect(mintPhase("address_updated", false)).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleAddressChanged });
-    expect(mintPhase("brand_stopped", false)).toEqual({ kind: "leaving", to: "/login" });
-    expect(mintPhase("brand_unreadable", false)).toEqual({ kind: "retry", message: AUTH_MESSAGES.brandUnreadable });
+    expect(mintPhase("forbidden", "links")).toMatchObject({ kind: "stopped", message: expect.stringContaining("If you were sent a sign-up link, open it again.") });
+    expect(mintPhase("not_set_up", "none")).toEqual({ kind: "stopped", message: WORKSPACE_NOT_SET_UP_MESSAGE });
+    expect(mintPhase("google_only", "none")).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleOnly });
+    expect(mintPhase("sign_in_again", "none")).toEqual({ kind: "sign_in_again" });
+    expect(mintPhase("address_updated", "none")).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleAddressChanged });
+    expect(mintPhase("brand_stopped", "none")).toEqual({ kind: "leaving", to: "/login" });
+    expect(mintPhase("brand_unreadable", "none")).toEqual({ kind: "retry", message: AUTH_MESSAGES.brandUnreadable });
     // Off to their sign-up link's page.
-    expect(mintPhase("name_your_brand", false)).toEqual({ kind: "leaving" });
-    expect(mintPhase("link_closed", false)).toEqual({ kind: "stopped", message: START_WORDS.closedSince });
-    expect(mintPhase("link_unreadable", false)).toEqual({ kind: "retry", message: START_WORDS.linkUnreadable });
-    expect(mintPhase("email_not_verified", false)).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
-    expect(mintPhase("error", false)).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
+    expect(mintPhase("name_your_brand", "none")).toEqual({ kind: "leaving" });
+    expect(mintPhase("link_closed", "none")).toEqual({ kind: "stopped", message: START_WORDS.closedSince });
+    expect(mintPhase("link_unreadable", "none")).toEqual({ kind: "retry", message: START_WORDS.linkUnreadable });
+    expect(mintPhase("email_not_verified", "none")).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
+    expect(mintPhase("error", "none")).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
   });
 });
 

@@ -163,6 +163,8 @@ export default async function AdminLayout({
   };
   // Somebody who made their brand with a sign-up link has that one: Add Brand isn't shown to them.
   const canAddBrand = isOnAdminList(ctx);
+  // A brand made with a sign-up link is a founder's, who is on no list, links on or not.
+  const keeper = <SessionKeeper founder={tenant?.signupLink !== undefined} />;
   // Screens link to /developers only where this YouGrow publishes it.
   const docs = isDevelopersDocsEnabled();
 
@@ -200,7 +202,7 @@ export default async function AdminLayout({
     const brandResult = isBrandResultEnabled();
     const shell = (
       <>
-        <SessionKeeper signupLinks={isSignupLinksEnabled()} />
+        {keeper}
         {/* The microphone stays on the welcome's own page load (next.config.ts). */}
         <LeaveWelcomeByLoad />
         <SidebarV2
@@ -376,7 +378,7 @@ export default async function AdminLayout({
   return (
     <ToastProvider>
       <div className="flex min-h-screen">
-        <SessionKeeper signupLinks={isSignupLinksEnabled()} />
+        {keeper}
         <LeaveWelcomeByLoad />
         <AdminSidebar
           brands={brands}

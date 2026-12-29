@@ -137,7 +137,7 @@ export default function StartYourBrandHelp() {
           [START_WORDS.closedSince, "You made an account and came back after the link closed. Open the new link and sign in with the same account to go on."],
           [START_WORDS.hereTitle, "The account you are signed in with has a brand on this YouGrow: the one you made with your link, or another. Press the button to go to it."],
           [START_WORDS.refused, "This YouGrow knows that account already, and it can't start a brand. Use another one, or ask the person who sent your link."],
-          [accessDeniedMessage(true), "You signed in where your link isn't known, and you haven't made your brand yet. Open the link in that browser."],
+          [accessDeniedMessage("links"), "You signed in where your link isn't known, and you haven't made your brand yet. Open the link in that browser."],
           [AUTH_MESSAGES.popupBlocked, "Allow pop-ups for the page. Inside another app there may be no such setting: open the link in your browser instead."],
           [AUTH_MESSAGES.emailInUse, <>You began before. Press <strong>{AUTH_LABELS.signIn}</strong> and use the same password: you get a new code if your address still needs one.</>],
           [AUTH_MESSAGES.codeHelpOpen, <>Look in your spam folder, then press <strong>{AUTH_LABELS.resendCode}</strong>. Typed the wrong address? Press <strong>{AUTH_LABELS.startAgain}</strong>.</>],

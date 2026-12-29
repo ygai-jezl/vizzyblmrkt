@@ -735,9 +735,9 @@ Check these once, before you turn it on:
 4. **How they sign in.** Google works for any Google account once your project's consent screen lets
    everybody in: Google Auth Platform, Audience, then **Make external** and **Publish app**. While that page
    says Internal, only people in your organisation can sign in, and while it says Testing, only the accounts
-   you add there. With links on, the sign-in page offers any Google account, also where
-   `NEXT_PUBLIC_ADMIN_HD` names your domain; who gets in is still your admin list and your founders. For an
-   email and a password as well, set up
+   you add there. With links on, and after that for as long as a founder has a brand here, the sign-in page
+   offers any Google account, also where `NEXT_PUBLIC_ADMIN_HD` names your domain. Who gets in is still your
+   admin list and your founders. For an email and a password as well, set up
    [Email and password sign-in](#email-and-password-sign-in-optional). Its codes need an email provider.
 5. **The name your emails come from.** Until a founder verifies a domain of their own, their emails go from
    your `EMAIL_FROM` address, and the name in the inbox is theirs, `via`, then yours. Give `EMAIL_FROM` the

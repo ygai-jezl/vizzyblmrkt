@@ -595,10 +595,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "email_send",
     name: "Email send",
-    description: "One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes.",
+    description: "One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes. A journey email also keeps the hour it went and the product's insight it carried, by id, with RULE_RESULTS_KEPT_ENABLED on.",
     place: "signals",
     status: "built",
-    madeBy: ["send_time", "ab_split", "lifecycle_lines"],
+    madeBy: ["send_time", "ab_split", "lifecycle_lines", "insight_pick"],
     home: "brand",
     personal: "people",
     stores: [regional("email_sends")],
@@ -1122,7 +1122,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "enrolment",
     name: "Journey enrolment",
-    description: "One person's way through one journey: where they are, what they were sent and when they left.",
+    description: "One person's way through one journey: where they are, what they were sent and when they left, with each email's hour and insight while RULE_RESULTS_KEPT_ENABLED is on.",
     place: "customers",
     status: "built",
     madeBy: ["journey_next_step", "send_time", "ab_split", "insight_pick"],
@@ -1674,7 +1674,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "The brand's strategy, one record per brand, approved by a person: who it's for (audiences and 3 to 5 focus buying situations), who it competes with (in groups, found by the competitor finder or watched), where it wins and where they do (claims, each with its proof or shown as a gap), what it is not, and the quarter's goal. Keeps the draft a person edits, the approved one everything reads, the last 5 approved, the names marked Not a competitor, the stars, ticks, groups and edits people made, the weekly check that sets the approved strategy against what the watched competitors publish, How it went: the last 12 months added up for each focus situation and the rest of the map, each with where its numbers came from, and the month's one suggestion with the ones put off with Not now and why.",
     place: "content",
     status: "built",
-    madeBy: ["brand_strategy", "competitor_find", "competitor_claim_match", "strategy_check", "strategy_month", "strategy_suggest"],
+    madeBy: ["brand_strategy", "competitor_find", "strategy_check", "strategy_month", "strategy_suggest"],
     home: "brand",
     personal: "none",
     stores: [regional("brand_strategy", "one document per brand; `by` and decisions hold the admin's email or user id")],
@@ -2009,7 +2009,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "kept_pick",
     name: "What people pick over a suggestion",
     description:
-      "The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).",
+      "The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; what was done about an article due a refresh, by why it was due; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days, with the newest 50 quiet ones in order as days and an answer only. Ids from fixed lists, numbers, days and a short hash of the task, image, article or journey email a choice was for, so its newest choice replaces its last, how many choices there have been, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2018,12 +2018,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional("loop_days", "`lp:` documents only, one per place and situation under the one map `d`, written through forTenant"),
       side("loop_days", "src/lib/tenant/loops.ts", {
-        note: "each goes 400 days after the day of its last choice, and the investor follow-up counts at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on",
+        note: "each goes 400 days after the day of its last choice, and the investor follow-ups at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on, and the articles due, the counts of choices and the follow-ups in order only with RULE_RESULTS_KEPT_ENABLED too",
       }),
     ],
     links: [],
     events: [],
-    erase: { none: "ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts)" },
+    erase: { none: "ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console, and what was done about articles losing clicks, also go when a site's collected data is erased (src/lib/connectors/erase.ts)" },
     export: { none: NOT_PERSONAL },
     search: { none: "ids and counts, not text" },
     numbers: { none: "raw choices for the counting learner (src/lib/loops/picks/rule.ts); its count shows in words beside the suggestion it moves" },
@@ -2200,7 +2200,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [regional("article_reviews")],
     links: [{ to: "content_plan", via: "planId", many: false }],
     events: [],
-    erase: { paths: [brandPath("deleteContentPlan", WORKSPACE_CONTENT)] },
+    erase: {
+      paths: [
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property blank the searches it found in Search Console and the reasons said in its numbers; what it proposed stays"),
+      ],
+    },
     export: { none: NOT_PERSONAL },
     search: { none: "working state; the article is searched as itself" },
     numbers: { meanings: ["changesProposed", "reviewsLeftThisMonth"], tool: "review_article" },
@@ -2217,13 +2222,40 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [regional("refresh_records")],
     links: [{ to: "content_plan", via: "planId", many: false }],
     events: [],
-    erase: { none: "counts, dates and the article's address only, no copy and no person; kept for the clock readout" },
+    erase: {
+      paths: [
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property take out Search Console's clicks before and after and the reasons said in its numbers; what a person decided stays, with no copy and no person, for the clock readout"),
+      ],
+    },
     export: { none: NOT_PERSONAL },
     search: { none: "numbers, read through the clock readout" },
     numbers: {
       meanings: ["refreshes", "nothingShare", "proposedAvg", "acceptedAvg", "costCentsAvg", "clickLift", "resultsNeeded", "withResults", "clicksPerDollar"],
       tool: "list_articles_due",
     },
+  },
+  {
+    id: "article_result",
+    name: "Article result",
+    description: "What a live blog article got from Google in the 90 days after it began, in three parts (days 1 to 28, 29 to 56 and 57 to 90): one from the day it went live, and one from the day its page showed each refresh. Added up from Search Console's daily rows before they go, with where the article came from. Numbers and ids only; nothing learns from them yet.",
+    place: "content",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("article_results")],
+    links: [{ to: "content_plan", via: "planId", many: false }],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("deleteWorkspace", "src/lib/admin/workspaces.ts"),
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property delete every result added up from that Search Console connection, or from its old site"),
+      ],
+    },
+    export: { none: NOT_PERSONAL },
+    search: { none: "numbers; the article is searched as itself" },
+    numbers: { meanings: ["searchClicks", "searchImpressions", "searchPosition", "daysCollected", "daysPageCut"], tool: "list_articles_due" },
   },
 
   // ===== Partner and agent: who acts for the brand ===========================================

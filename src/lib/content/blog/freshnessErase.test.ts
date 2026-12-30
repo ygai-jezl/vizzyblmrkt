@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forTenant } from "@/lib/tenant";
+import { seedSearchConsole } from "@/lib/connectors/testing/signals";
+import { changeDataConnection, forTenant } from "@/lib/tenant";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
+import type { ArticleReviewDoc, RefreshRecord } from "@/lib/types/articleRefresh";
 import { nextUpDocId } from "@/lib/types/autopilot";
 import { BlogArticleMetaSchema, type ContentPlan } from "@/lib/types/contentPlan";
-import { clearSearchConsoleArticles, clearSearchConsoleReasons, FRESHNESS_CLEAR } from "./freshnessErase";
+import { clearRefreshesLeftBehind, clearSearchConsoleArticles, clearSearchConsoleReasons, clearSearchConsoleRefreshes, FRESHNESS_CLEAR } from "./freshnessErase";
 import { freshnessWatchId, LIVE_ARTICLES, liveArticles } from "./freshnessPages";
-import { FRESH, FRESH_REASONS, seedFreshArticle } from "./testing/freshness";
+import { evidenceLine } from "./refreshWords";
+import { FRESH, FRESH_REASONS, PAST_NUMBERS, seedFreshArticle, seedPastRefresh } from "./testing/freshness";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
 // Search Console's numbers taken out of article freshness, as an erase does: Harbour Blooms' live
@@ -121,5 +124,68 @@ describe("clearing Search Console's figures from article freshness", () => {
     expect(kinds((await card(db)).blog!.freshness!.reasons)).toEqual(["losing_clicks", "dead_link", "within_reach"]);
     expect(await clearSearchConsoleArticles(H, { db })).toEqual({ articles: 1, failed: false, finished: true });
     expect(kinds((await card(db)).blog!.freshness!.reasons)).toEqual(["dead_link"]);
+  });
+});
+
+describe("clearing what past refreshes kept from Search Console", () => {
+  const all = (db: FakeFirestore) => JSON.stringify([...db.dump("refresh_records"), ...db.dump("article_reviews")]);
+  const record = (db: FakeFirestore, id: string) => db.raw("refresh_records", `rr_${id}`) as unknown as RefreshRecord;
+
+  it("leaves no number and no search on any record or review, and keeps what a person decided", async () => {
+    const db = new FakeFirestore();
+    seedPastRefresh(H, db, "rv_one", { from: { connectionId: "dcn_1", gen: 1 } });
+    // Measured before a result said where it came from.
+    seedPastRefresh(H, db, "rv_two", { from: null });
+    for (const n of PAST_NUMBERS) expect(all(db), n).toContain(n);
+    const before = record(db, "rv_one");
+    expect(await clearSearchConsoleRefreshes(H, "dcn_1", "all", { db })).toEqual({ refreshes: 4, failed: false, finished: true });
+    for (const n of PAST_NUMBERS) expect(all(db), n).not.toContain(n);
+    const after = record(db, "rv_one");
+    expect(after).toEqual({ ...before, outcome: null, observation: { ...before.observation, reasons: ["1 link no longer opens"], due: ["old_figure"] } });
+    const review = db.raw("article_reviews", "ar_rv_one") as unknown as ArticleReviewDoc;
+    expect(review.proposals).toMatchObject([{ id: "p1", new: "## How much light does it need?\n\nBright, but not direct.", why: "" }, { id: "p2", why: "The page it links to is gone" }]);
+    expect(review.evidence.map(evidenceLine)).toEqual(["A search from Search Console, taken out with its connection", "gone.example.net no longer opens"]);
+    // A second run finds nothing to clear.
+    expect(await clearSearchConsoleRefreshes(H, "dcn_1", "all", { db })).toEqual({ refreshes: 0, failed: false, finished: true });
+  });
+
+  it("leaves another connection's results, a site this erase leaves, and another brand's", async () => {
+    const db = new FakeFirestore();
+    seedPastRefresh(H, db, "rv_shop", { from: { connectionId: "dcn_2", gen: 0 } });
+    seedPastRefresh(H, db, "rv_now", { from: { connectionId: "dcn_1", gen: 2 } });
+    seedPastRefresh(H, db, "rv_then", { from: { connectionId: "dcn_1", gen: 1 } });
+    seedPastRefresh({ ...H, tenantId: "ten_other" }, db, "rv_theirs", { from: null });
+    const theirs = [record(db, "rv_theirs"), db.raw("article_reviews", "ar_rv_theirs")];
+    expect(await clearSearchConsoleRefreshes(H, "dcn_1", [0, 1], { db })).toMatchObject({ finished: true });
+    expect(record(db, "rv_shop").outcome).not.toBeNull();
+    expect(record(db, "rv_now").outcome).not.toBeNull();
+    expect(record(db, "rv_then").outcome).toBeNull();
+    expect([record(db, "rv_theirs"), db.raw("article_reviews", "ar_rv_theirs")]).toEqual(theirs);
+  });
+
+  it("leaves none behind for a brand whose Search Console ended before erases reached them, and only for that one", async () => {
+    const db = new FakeFirestore();
+    const ID = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    await seedSearchConsole(H, db, ID);
+    seedPastRefresh(H, db, "rv_one", { from: { connectionId: ID, gen: 0 } });
+    seedPastRefresh(H, db, "rv_two", { from: null });
+    const before = all(db);
+    expect(await clearRefreshesLeftBehind(H, { db })).toBe(0);
+    await expect(clearRefreshesLeftBehind(H, { db: failingFirestore(db, { collections: ["data_connections"] }) })).rejects.toThrow();
+    expect(all(db)).toBe(before);
+    await changeDataConnection(H, ID, () => ({ patch: { status: "disconnected" }, activity: [] }), db);
+    expect(await clearRefreshesLeftBehind(H, { db })).toBe(4);
+    for (const n of PAST_NUMBERS) expect(all(db), n).not.toContain(n);
+  });
+
+  it("reaches every one past a page, stops before the deadline, and says when it failed", async () => {
+    const db = new FakeFirestore();
+    for (let i = 0; i < FRESHNESS_CLEAR.PAGE + 3; i += 1) seedPastRefresh(H, db, `rv_${i}`, { from: null });
+    expect(await clearSearchConsoleRefreshes(H, "dcn_1", "all", { db, deadlineMs: Date.now() })).toEqual({ refreshes: 0, failed: false, finished: false });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await clearSearchConsoleRefreshes(H, "dcn_1", "all", { db: failingFirestore(db, { collections: ["article_reviews"] }) })).toMatchObject({ failed: true, finished: false });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(await clearSearchConsoleRefreshes(H, "dcn_1", "all", { db })).toEqual({ refreshes: FRESHNESS_CLEAR.PAGE + 3, failed: false, finished: true });
+    for (const n of PAST_NUMBERS) expect(all(db), n).not.toContain(n);
   });
 });

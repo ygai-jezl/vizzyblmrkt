@@ -9,8 +9,10 @@ import type { ContentNode } from "@/lib/types/contentPlan";
 import type { Tenant } from "@/lib/types/tenant";
 import { articleFreshness, nextEvents } from "./freshness";
 import { freshnessWatchId } from "./freshnessPages";
+import { dueReasonsNow, keepDueAnswer } from "./refreshDue";
 import { clockReadout, readoutLine } from "./refreshReadout";
 import { listRecords } from "./refreshRecords";
+import { foundNow, settle } from "./settled";
 
 /**
  * Article freshness's settings and a person's check (BLOG_FRESHNESS_ENABLED): the brand's refresh
@@ -67,12 +69,15 @@ export async function saveRefresh(ctx: TenantContext, raw: unknown, deps: Refres
 /**
  * "Checked, nothing to change": the clock starts again from now, Updated stays as it is (Google's
  * rule: a date moves only for a real change), and the check is recorded under its clock. The
- * article leaves the brand's due list until the watch finds a reason again.
+ * article leaves the brand's due list until the watch finds a reason it wasn't checked for
+ * (./settled.ts). Pressed by a person, it is also their answer to why it was due (./refreshDue.ts);
+ * a review that counts as a check keeps its own, or, where it found nothing, none.
  */
 export async function markChecked(
   ctx: TenantContext,
   args: { workspaceId: string; planId: string; nodeId: string },
   deps: RefreshDeps = {},
+  by: "person" | "review" = "person",
 ): Promise<{ ok: true; node: ContentNode } | { ok: false; status: number; error: string }> {
   if (!isBlogFreshnessEnabled()) return { ok: false, status: 503, error: "unavailable" };
   const plan = await getContentPlan(ctx, args.workspaceId, args.planId, deps.db);
@@ -81,6 +86,7 @@ export async function markChecked(
   if (!hub.blog?.live || !hub.blog.freshness || !hub.blog.dates?.published) return { ok: false, status: 409, error: "no_clock" };
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
+  const due = by === "person" ? await dueReasonsNow(ctx, hub.blog.freshness, deps) : [];
   const node = await updateContentPlanNode(ctx, args.workspaceId, args.planId, args.nodeId, { made: { unstamped: "person_marked_checked" } }, deps.db, {
     setFreshness: (stored, current) => {
       if (!stored) return stored;
@@ -94,6 +100,8 @@ export async function markChecked(
         checkedAt: at,
         // The clock starts again, so the next look counts the subject's open questions afresh.
         openAtStart: null,
+        // What each reason stood on is settled, so the next look raises it only for something new.
+        settled: settle(stored, foundNow({ body: current.body, sources: plan.blog?.sources ?? [], dates, deadLinks: stored.deadLinks }, now), at),
         // And what a competitor published that it doesn't cover is let go; what was compared stays seen.
         ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
         // So is a newer source the press led to (PUBLISHER_REFRESH_ENABLED); what was compared stays seen.
@@ -105,6 +113,7 @@ export async function markChecked(
   });
   if (!node) return { ok: false, status: 404, error: "node_not_found" };
   await leaveDueList(ctx, args.planId, at, deps);
+  await keepDueAnswer(ctx, args.planId, due, "nothing", deps);
   return { ok: true, node };
 }
 

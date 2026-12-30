@@ -1030,4 +1030,6 @@ export async function deleteContentPlan(
   await repo.aiOriginals.deleteWhere([["planId", "==", planId], ["workspaceId", "==", workspaceId]]).catch(() => 0);
   // And each AI draft kept for it, beside what the team used (AI_DRAFTS_KEPT_ENABLED).
   await repo.aiDrafts.deleteWhere([["planId", "==", planId], ["workspaceId", "==", workspaceId]]).catch(() => 0);
+  // And what it got from Google, added up (RULE_RESULTS_KEPT_ENABLED).
+  await repo.articleResults.deleteWhere([["planId", "==", planId], ["workspaceId", "==", workspaceId]]).catch(() => 0);
 }

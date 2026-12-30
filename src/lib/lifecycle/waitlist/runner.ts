@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { CountBuffer } from "@/lib/loops/count";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
 import { claimLifecycleSend, forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -28,7 +29,7 @@ import { syncSignupToWeekly } from "@/lib/mailchimp";
 import { computeRanks } from "@/lib/waitlist/rank";
 import { decideNext, type WalkEnv, type WalkState } from "../planner";
 import { walkStateOf } from "../walk";
-import { personalOffsetMinutes, resolveTimezone } from "../sendWindow";
+import { localHour, personalOffsetMinutes, resolveTimezone } from "../sendWindow";
 import { isTestRecipient, lowestMode } from "../policy";
 import { COUNTER_TTL_MS, counterDocId, utcDayKey } from "../enrol";
 import {
@@ -151,6 +152,8 @@ interface Scope {
   settings: LifecycleSettings;
   mode: DeliveryMode;
   nowMs: number;
+  /** The zone its send window is kept in. */
+  tz: string;
 }
 
 /**
@@ -293,6 +296,7 @@ async function processWaitlistWith(
       settings,
       mode,
       nowMs,
+      tz,
     };
     const state = walkStateOf(leased, nowMs);
     return await runWalkLoop(run, decideNext(state, env(state)), {
@@ -388,6 +392,8 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
   // What made the email (LOOPS_ENABLED, learning loops step 5): when it went is YouGrow's, its
   // words a person's or Vizzy's journey draft. Read once per run.
   const made = await s.cache.stamps.stamp(ctx, "send_time");
+  // The hour it goes, kept on the enrolment and on its send record (RULE_RESULTS_KEPT_ENABLED). A waitlist email has no insight.
+  const hour = isRuleResultsKeptEnabled() ? localHour(atMs, s.tz) : undefined;
   // With EMAIL_SEND_RECORDS_ENABLED, a send record and a short {t, s}: a canvas node's id alone takes this form past Mandrill's 250 bytes.
   const sent = shadow
     ? null
@@ -403,7 +409,7 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
           recipientKind: "signup",
         },
         "waitlist_v2",
-        { db: deps.db, personId, made },
+        { db: deps.db, personId, made, ...(hour === undefined ? {} : { chose: { hour } }) },
       );
   const result = await (deps.send ?? sendEmail)({
     to,
@@ -448,9 +454,9 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
       ).catch(() => {});
     }
     if (result.sent || result.provider === "log") {
-      return { kind: "sent", status: "sent", reason: result.sent ? null : "log provider (not delivered)", insightId: null, atMs };
+      return { kind: "sent", status: "sent", reason: result.sent ? null : "log provider (not delivered)", insightId: null, atMs, hour };
     }
-    return { kind: "sent", status: "unknown", reason: result.reason ?? "ambiguous", insightId: null, atMs };
+    return { kind: "sent", status: "unknown", reason: result.reason ?? "ambiguous", insightId: null, atMs, hour };
   }
 
   // A definite failure: nothing went out, so give the day's slot back.

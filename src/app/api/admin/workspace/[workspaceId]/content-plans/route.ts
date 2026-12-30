@@ -7,6 +7,7 @@ import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { IntakeSchema, planFromIntake } from "@/lib/content/create/intake";
 import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
+import { cameFromOf } from "@/lib/content/blog/cameFrom";
 import { briefWithPick } from "@/lib/brandStrategy/basedOn";
 import { usedPick } from "@/lib/nextUp/pick";
 import { briefWithRun } from "@/lib/autopilot/runs";
@@ -50,7 +51,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   // Write it from Next up's sort: the competitors' questions are read from the stored run too, never only from the page.
   const runId = parsed.data.blog?.runId;
   if (fields.blog && runId && isTheirFiguresEnabled()) fields.blog = await briefWithRun(ctx, fields.blog, runId);
-  const plan = await createContentPlan(ctx, workspaceId, fields);
+  // Where the article came from, from what the brand has stored: never what the page says (RULE_RESULTS_KEPT_ENABLED).
+  const cameFrom = await cameFromOf(ctx, fields, { runId });
+  const plan = await createContentPlan(ctx, workspaceId, { ...fields, ...(cameFrom ? { cameFrom } : {}) });
   // A suggested angle the wizard sent back is used as written or as edited (AI_DRAFTS_KEPT_ENABLED; soft).
   await pairUsedAngle(ctx, { id: angleDraftIdOf(body?.angleDraftId), spark: fields.scope.spark, planId: plan.id });
   // Written from one of Next up's picks: the pick counts kept once (LOOPS_ENABLED), read on the server by the brief's question.

@@ -110,18 +110,32 @@ function withoutCitations(markdown: string): string {
 /** A credit that ends a sentence or a source line: "..., Semrush, 2024". */
 const CREDIT_YEAR = /,\s*(?:19|20)\d{2}\s*[.!?]?\s*$/;
 
+/** One old year in a sentence that states a figure from it: `stands` is the year with the sentence's figures, whatever the words round them. */
+export interface OldFigure {
+  year: number;
+  stands: string;
+}
+
 /**
- * The years at least OLD_FIGURE_YEARS old that a copy states a figure from ("In 2023, 38% of
+ * The figures a copy states from a year at least OLD_FIGURE_YEARS old ("In 2023, 38% of
  * buyers..."). A year counts only in a sentence that also states a figure, outside citations:
  * "placeholder dates from 2024" is history, and "[Semrush, 2024](...)" is an old source.
  */
-export function oldFigureYears(markdown: string, now: Date): number[] {
+export function oldFigures(markdown: string, now: Date): OldFigure[] {
   const limit = now.getUTCFullYear() - OLD_FIGURE_YEARS;
-  const years = new Set<number>();
+  const out = new Map<string, OldFigure>();
   for (const sentence of withoutCitations(markdown).split(/(?<=[.!?])\s+|\n+/)) {
     const figures = articleFigures(sentence.replace(CREDIT_YEAR, " ").replace(DAY_OF_MONTH, " "));
-    if (!figures.some((f) => !YEAR.test(f.display))) continue; // a date, not a statistic
-    for (const f of figures) if (YEAR.test(f.display) && Number(f.display) <= limit) years.add(Number(f.display));
+    const said = figures.filter((f) => !YEAR.test(f.display)).map((f) => f.display);
+    if (!said.length) continue; // a date, not a statistic
+    for (const f of figures) {
+      if (!YEAR.test(f.display) || Number(f.display) > limit) continue;
+      const stands = `${f.display}: ${[...new Set(said)].sort().join(", ")}`;
+      out.set(stands, { year: Number(f.display), stands });
+    }
   }
-  return [...years].sort();
+  return [...out.values()];
 }
+
+/** The years those figures are from, oldest first. */
+export const oldFigureYears = (markdown: string, now: Date): number[] => [...new Set(oldFigures(markdown, now).map((f) => f.year))].sort();

@@ -83,6 +83,11 @@ export function offsetMs(tz: string, utcMs: number): number {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(utcMs / 1000) * 1000;
 }
 
+/** The hour of the instant in the zone, 0 to 23. */
+export function localHour(utcMs: number, tz: string): number {
+  return localParts(utcMs, tz).hour;
+}
+
 /** YYYY-MM-DD of the instant in the zone. */
 export function localDateKey(utcMs: number, tz: string): string {
   const p = localParts(utcMs, tz);

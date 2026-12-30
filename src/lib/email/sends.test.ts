@@ -85,6 +85,20 @@ describe("sendMetadata", () => {
     });
   });
 
+  it("puts the hour and insight right for a failed try, and never on an email that went", async () => {
+    const db = new FakeFirestore();
+    const store = db as unknown as FirestoreLike;
+    const send = (hour: number, insightId: string | null) => sendMetadata(ctx, longLifecycle, "lifecycle", { db: store, ...SENT_BY_PERSON, chose: { hour, insightId } });
+    const { s: id } = await send(9, "ins_a");
+    await send(10, "ins_b");
+    const kept = () => db.raw("email_sends", id!) as { hour: number; insightId: string | null };
+    expect(kept()).toMatchObject({ hour: 10, insightId: "ins_b" });
+    // Delivered, then the same step again on a second entry to the journey: the opens are the first one's.
+    db.seed("email_sends", id!, { ...kept(), deliveredAt: "2026-12-01T10:00:05.000Z" });
+    await send(15, null);
+    expect(kept()).toMatchObject({ hour: 10, insightId: "ins_b" });
+  });
+
   it("gives another brand's record nothing, and an erased record null", async () => {
     const db = new FakeFirestore() as unknown as FirestoreLike;
     const a = await sendMetadata(ctx, longWaitlist, "waitlist_v2", { db, ...SENT_BY_PERSON });

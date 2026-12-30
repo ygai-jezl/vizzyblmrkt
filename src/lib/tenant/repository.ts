@@ -74,6 +74,7 @@ import type { LoopDayDoc } from "@/lib/types/loopDay";
 import type { LiveWatchDoc, LiveWatchSeen } from "@/lib/types/liveWatch";
 import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { ArticleReviewDoc, ArticleVersionsDoc, RefreshRecord } from "@/lib/types/articleRefresh";
+import type { ArticleResult } from "@/lib/types/articleResult";
 import type { AiOriginalDoc } from "@/lib/types/aiOriginal";
 import type { AiDraftDoc } from "@/lib/types/aiDraft";
 import type { StoredEvent } from "@/lib/types/ontologyEvent";
@@ -770,6 +771,8 @@ export interface TenantRepositories {
   articleReviews: TenantCollection<ArticleReviewDoc>;
   /** Article refresh: one record per review, for the monthly cap and the clock readout (src/lib/content/blog/refreshRecords.ts). */
   refreshRecords: TenantCollection<RefreshRecord>;
+  /** What each live article got from Google after it began, added up while its days are kept (src/lib/content/blog/articleResults.ts). */
+  articleResults: TenantCollection<ArticleResult>;
   /**
    * The event history: one row per thing that happened to a person, company, idea or agent
    * action. Append only: written only through ./ontologyEvents.ts and ./agentActions.ts.
@@ -1025,6 +1028,7 @@ export function forTenant(
     aiDrafts: new TenantCollection<AiDraftDoc>(regionalDb, "ai_drafts", t),
     articleReviews: new TenantCollection<ArticleReviewDoc>(regionalDb, "article_reviews", t),
     refreshRecords: new TenantCollection<RefreshRecord>(regionalDb, "refresh_records", t),
+    articleResults: new TenantCollection<ArticleResult>(regionalDb, "article_results", t),
     // A person's history and agents' suggestions are personal: regional, beside the person.
     ontologyEvents: new TenantCollection<StoredEvent>(regionalDb, "ontology_events", t),
     agentActions: new TenantCollection<AgentAction>(regionalDb, "agent_actions", t),

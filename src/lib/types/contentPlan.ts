@@ -875,6 +875,23 @@ export const FreshnessNewerSourceSchema = z.object({
     .default(null),
 });
 export type FreshnessNewerSource = z.infer<typeof FreshnessNewerSourceSchema>;
+/**
+ * What "Checked, nothing to change", or a refresh review, settled on a live article (src/lib/content/blog/settled.ts): what
+ * each reason stood on when a person looked, by a short hash, so the daily look raises one again
+ * only for something they haven't seen. For the two reasons read from Search Console, when they were
+ * settled: they rest 28 days, and an erase of its numbers clears them. A new field, so a build
+ * without it strips it and reads the rest of the record as it always did.
+ */
+export const FreshnessSettledSchema = z.object({
+  figures: z.array(z.string().max(16)).max(300).default([]),
+  links: z.array(z.string().max(16)).max(300).default([]),
+  sources: z.array(z.string().max(16)).max(300).default([]),
+  noPageDate: z.boolean().default(false),
+  losingAt: z.string().max(40).nullable().default(null),
+  reachAt: z.string().max(40).nullable().default(null),
+});
+export type FreshnessSettled = z.infer<typeof FreshnessSettledSchema>;
+
 /** The clocks a live article can have, in days (the owner's test, 2026-11-24). */
 export const FRESHNESS_CLOCKS = [20, 30, 45] as const;
 export type FreshnessClock = (typeof FRESHNESS_CLOCKS)[number];
@@ -912,6 +929,8 @@ export const BlogArticleFreshnessSchema = z.object({
   theirPoints: FreshnessTheirPointsSchema.optional().catch(undefined),
   /** A newer source the press led to (PUBLISHER_REFRESH_ENABLED). Absent: none looked at. */
   newerSource: FreshnessNewerSourceSchema.optional().catch(undefined),
+  /** What a check settled, so it isn't raised again. Absent: never checked, or nothing to settle. */
+  settled: FreshnessSettledSchema.optional().catch(undefined),
 });
 export type BlogArticleFreshness = z.infer<typeof BlogArticleFreshnessSchema>;
 export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
@@ -1143,6 +1162,10 @@ export const ContentTopologySchema = z.object({
 });
 export type ContentTopology = z.infer<typeof ContentTopologySchema>;
 
+/** Where an article came from (src/lib/content/blog/cameFrom.ts). */
+export const CAME_FROM = ["next_up", "suggestion", "autopilot", "person"] as const;
+export type CameFrom = (typeof CAME_FROM)[number];
+
 export const ContentPlanSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -1181,6 +1204,8 @@ export const ContentPlanSchema = z.object({
     .object({ runId: z.string().max(64), state: z.enum(["working", "done", "stopped"]), at: z.string().max(40) })
     .nullable()
     .optional(),
+  /** Blog only: where the article came from, worked out by the server when it was made (RULE_RESULTS_KEPT_ENABLED). Absent: not known. */
+  cameFrom: z.enum(CAME_FROM).optional().catch(undefined),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

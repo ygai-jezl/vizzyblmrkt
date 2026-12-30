@@ -19,6 +19,17 @@ export interface FreshnessDueItem {
   subjectId: string | null;
 }
 
+/** A live article's page, and since when: what a refresh's result needs to know which articles were left alone (refreshOutcome.ts). */
+export interface FreshnessPage {
+  key: string;
+  planId: string;
+  workspaceId: string;
+  /** The day it went live. Missing: a look before this was kept. */
+  since?: string;
+  /** The day the page itself says it was last updated, or null when it doesn't. */
+  updatedOn?: string | null;
+}
+
 export interface FreshnessWatchDoc {
   id: string;
   tenantId: string;
@@ -43,7 +54,7 @@ export interface FreshnessWatchDoc {
   /** Live articles on each clock. */
   byClock: Record<"20" | "30" | "45", number>;
   /** Every live article's page, as Search Console keys pages (host and path), for matching rows. */
-  pages: Array<{ key: string; planId: string; workspaceId: string }>;
+  pages: FreshnessPage[];
   /** Due first, then soon, earliest first; at most 20. */
   due: FreshnessDueItem[];
   /** Links checked today, against the daily cap. */

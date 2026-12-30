@@ -29,6 +29,7 @@ import { asksText, theirsOnBrief, trayAskLines } from "./trays";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { recordPlanDraft } from "@/lib/agentRecord/drafts";
 import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 
 /**
  * The run's own steps, past find and sort: picking the question (a scheduled run), then in Draft
@@ -230,7 +231,7 @@ export const createStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
     plan = await createContentPlan(
       ctx,
       workspace.id,
-      { ...fields, authoredBy: "agent", agentBrief: `autopilot:${run.id}`, autopilot: { runId: run.id, state: "working", at: new Date().toISOString() } },
+      { ...fields, ...(isRuleResultsKeptEnabled() ? { cameFrom: "autopilot" as const } : {}), authoredBy: "agent", agentBrief: `autopilot:${run.id}`, autopilot: { runId: run.id, state: "working", at: new Date().toISOString() } },
       deps.db,
       { id: planId },
     );

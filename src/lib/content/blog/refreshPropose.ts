@@ -18,12 +18,14 @@ import { articleFigures, figureSet, wordsOf } from "./figures";
 import { articleFreshness, nextEvents } from "./freshness";
 import { inlineLinks } from "./markdown";
 import { leaveDueList, markChecked } from "./refreshAdmin";
+import { keepDueAnswer } from "./refreshDue";
 import { reviewId } from "./refreshHold";
 import { readReview, type StepFn, type StepResult } from "./refreshReview";
 import { saveVersion } from "./versions";
 import { settledTheirPoints } from "./theirNewPoints";
 import { settledNewerSource } from "./newerSourceReason";
 import { recordDecision } from "./refreshRecords";
+import { foundNow, settle } from "./settled";
 import { figureProposals, staleFigureChanges, swapsOf } from "./refreshOwnFigures";
 import { keepArticleFigures, statedNow } from "@/lib/brandFigures/articles";
 import { statedAfter, stillStated, withStated, withSwaps } from "@/lib/brandFigures/stated";
@@ -287,7 +289,8 @@ export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, dead
   const proposals = figureProposals(body, review.evidence, dismissed, fingerprintOf);
   const ownSwaps = proposals.flatMap((p) => swapsOf(p).map((s) => s.old));
   proposals.push(...linkProposals(body, review.evidence, dismissed, proposals.length));
-  const forModel = review.evidence.filter((e) => !CODE_ONLY.has(e.kind));
+  // A search blanked by a Disconnect since it was found says nothing.
+  const forModel = review.evidence.filter((e) => !CODE_ONLY.has(e.kind) && !(e.kind === "page_search" && !e.text));
   if (forModel.length && proposals.length < PROPOSE.MAX) {
     const generate = deps.generate ?? generateTextWithDeadline;
     const prompt = renderPrompt("content.blog_refresh_propose", {
@@ -426,7 +429,8 @@ export async function applyReview(
   const at = now.toISOString();
   const real = applied.some((p) => p.real);
 
-  await saveVersion(ctx, { plan, node, reason: "apply" }, deps);
+  // At the same moment as the change, so the daily look can tell which copy its page showed before it.
+  await saveVersion(ctx, { plan, node, reason: "apply" }, { ...deps, now: () => now });
   // The brief keeps the sources the changes cite (so the fact check keeps their links); the canvas takes it back.
   // The question the review was started for (Next up's Add to that article), once a change for it is
   // applied, joins the brief's questions with its map id: the brand map counts it as answered here.
@@ -448,7 +452,7 @@ export async function applyReview(
     : {};
   const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, node.id, { body, status: "generated", made: stamp, ...blog }, deps.db, {
     ...(real ? { setDates: (stored) => (stored?.published ? { ...stored, updated: { at, source: "change" as const } } : stored) } : {}),
-    setFreshness: (stored, current) => (stored ? freshnessAfter(stored, current, at, real, now) : stored),
+    setFreshness: (stored, current) => (stored ? freshnessAfter(stored, current, plan.blog?.sources ?? [], at, real, now) : stored),
   });
   if (!updated) return { ok: false, status: 404, error: "not_found" };
   await countMade(ctx, "blog_refresh", stamp, { type: "content_plan", db: deps.db });
@@ -475,11 +479,16 @@ export async function applyReview(
   // brand map now, whether or not the check runs.
   if (questions) await syncPlanPageSoftly(ctx, { workspaceId: plan.workspaceId, planId: plan.id }, { db: deps.db });
   await recordDecision(ctx, review, { outcome: "applied", accepted: applied.length, real, byUid: ctx.userId ?? null }, deps);
+  // Links alone aren't a change to what the article says: that is an answer only when a real one was
+  // turned down beside them, and one a person ticked that no longer fits is no answer. Nor is it with
+  // a figure to change by hand: they may well have changed that, as with Done (dismissReview).
+  const turnedDown = !review.byHand?.length && !skipped.some((p) => p.real) && review.proposals.some((p) => p.real && !applied.includes(p));
+  if (real || turnedDown) await keepDueAnswer(ctx, plan.id, review.why.due, real ? "changed" : "nothing", deps);
   return { ok: true, node: updated, applied: applied.length, skipped: skipped.length, real, review: after, brief };
 }
 
-/** The article's freshness after Apply: a real change starts the clock from now as an update; links alone, as a check. */
-function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, at: string, real: boolean, now: Date): BlogArticleFreshness {
+/** The article's freshness after Apply: a real change starts the clock from now as an update; links alone, as a check. Either way what it was due for is settled. */
+function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, sources: readonly BlogSource[], at: string, real: boolean, now: Date): BlogArticleFreshness {
   const dates = current.blog?.dates;
   const state = articleFreshness(
     { publishedAt: dates?.published?.at ?? null, updatedAt: real ? at : (dates?.updated?.at ?? null), checkedAt: real ? stored.checkedAt : at, clockDays: stored.clockDays, signals: [] },
@@ -489,6 +498,7 @@ function freshnessAfter(stored: BlogArticleFreshness, current: ContentNode, at: 
     ...stored,
     ...(real ? {} : { checkedAt: at }),
     openAtStart: null,
+    settled: settle(stored, foundNow({ body: current.body, sources, dates, deadLinks: stored.deadLinks }, now), at),
     // Checked or updated: what a competitor published that it didn't cover is let go; what was compared stays seen.
     ...(stored.theirPoints ? { theirPoints: settledTheirPoints(stored.theirPoints) } : {}),
     // So is a newer source the press led to (PUBLISHER_REFRESH_ENABLED).
@@ -517,12 +527,14 @@ export async function dismissReview(
     )
     .catch(() => null);
   if (!review) return { ok: false, status: 409, error: "not_ready" };
-  const checked = await markChecked(ctx, { workspaceId: args.workspaceId, planId: args.planId, nodeId: review.nodeId }, deps).catch(() => null);
+  const checked = await markChecked(ctx, { workspaceId: args.workspaceId, planId: args.planId, nodeId: review.nodeId }, deps, "review").catch(() => null);
   await recordDecision(ctx, review, { outcome: "dismissed", accepted: 0, real: false, byUid: ctx.userId ?? null }, deps);
+  // With a figure to change by hand on it, Done may well mean it was: that is no answer either way.
+  if (!review.byHand?.length) await keepDueAnswer(ctx, args.planId, review.why.due, "nothing", deps);
   return { ok: true, review, node: checked?.ok ? checked.node : null };
 }
 
 /** A review that found nothing worth changing counts as a check: the clock starts again, Updated stays. */
 export async function checkedByReview(ctx: TenantContext, review: ArticleReviewDoc, deps: ApplyDeps = {}): Promise<void> {
-  await markChecked(ctx, { workspaceId: review.workspaceId, planId: review.planId, nodeId: review.nodeId }, deps).catch(() => null);
+  await markChecked(ctx, { workspaceId: review.workspaceId, planId: review.planId, nodeId: review.nodeId }, deps, "review").catch(() => null);
 }

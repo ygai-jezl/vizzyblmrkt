@@ -46,6 +46,10 @@ export interface EmailSend extends EmailEngagement {
   /** What made the email (LOOPS_ENABLED, learning loops step 5): its stamp, or why it has none.
    *  Kept on the record only: Mandrill's metadata stays `{t, s}`. Written with a new record. */
   made?: Made;
+  /** What YouGrow chose for it (RULE_RESULTS_KEPT_ENABLED), as on the enrolment's own list: the hour
+   *  it went, in the zone its send window is kept in, and the product's insight it carried. */
+  hour?: number;
+  insightId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

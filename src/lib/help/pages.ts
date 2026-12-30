@@ -80,6 +80,8 @@ export interface LearningHelpProps {
   draftsKept?: boolean;
   /** Suggestions are kept beside what a team chose (isPicksKeptEnabled()). */
   picksKept?: boolean;
+  /** What came of what YouGrow's fixed rules decided is kept (isRuleResultsKeptEnabled()). */
+  resultsKept?: boolean;
 }
 
 /** What the help says about app builders, each a server switch: the drawer gets them from the admin shell together (buildersHelp() in ./builders.ts). */

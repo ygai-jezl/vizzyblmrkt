@@ -704,6 +704,22 @@ export const MEANINGS = {
     unit: "count",
     source: "the brand's refresh clock setting; in the clock test each new live article gets one of the three at random",
   },
+  daysCollected: {
+    name: "Days with numbers",
+    definition: "How many of the days in this part of an article's result had numbers collected from Search Console.",
+    grain: "one part of one article's result: days 1 to 28, 29 to 56 or 57 to 90 since it went live or was refreshed",
+    unit: "count",
+    source: "Search Console's daily page numbers, kept 90 days",
+    caveat: "A day that wasn't collected is missing from the clicks and impressions, not zero.",
+  },
+  daysPageCut: {
+    name: "Days its page was cut",
+    definition: "Of those days, how many kept only the site's busiest pages and left this article's page out.",
+    grain: "one part of one article's result: days 1 to 28, 29 to 56 or 57 to 90 since it went live or was refreshed",
+    unit: "count",
+    source: "Search Console's daily page numbers, kept 90 days",
+    caveat: "On those days the page may have had a few clicks or impressions that aren't counted.",
+  },
   liveArticles: {
     name: "Live articles on this clock",
     definition: "Live blog articles that have this refresh clock.",
@@ -751,7 +767,7 @@ export const MEANINGS = {
   },
   clickLift: {
     name: "Click change after a refresh",
-    definition: "Google clicks on the article's page in the 28 days after a refresh against the 28 days before, beside the same change for the brand's articles left alone: 0.12 means 12% better than those. The mean over the clock's refreshes; clickLiftRange gives its 95% range.",
+    definition: "Google clicks on the article's page in the 28 days after its live page showed a refresh against the 28 days before, beside the same change for the brand's articles that were live and left alone all through those days: 0.12 means 12% better than those. The mean over the clock's refreshes; clickLiftRange gives its 95% range.",
     grain: "one clock, from its refreshes with results",
     unit: "ratio",
     source: "Search Console's daily page numbers, kept 90 days",

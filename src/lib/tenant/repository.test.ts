@@ -676,3 +676,20 @@ describe("brand figures", () => {
     expect(db.raw("brand_figures", "bfg_1")).toMatchObject({ tenantId: "ten_B", value: 140 });
   });
 });
+
+describe("article results", () => {
+  const result = { planId: "plan_1", workspaceId: "ws_1", began: "live", startDay: "2026-08-30", cameFrom: null, connectionId: "dcn_1", gen: 0, changedOn: null, d28: null, d56: null, d90: null } as never;
+
+  it("one brand can't read, find, change, delete or take over another's result", async () => {
+    const db = new FakeFirestore();
+    await forTenant(ctxB, db).articleResults.create("ares_plan_1_live", result);
+    const a = forTenant(ctxA, db).articleResults;
+    expect(await a.getById("ares_plan_1_live")).toBeNull();
+    expect(await a.find()).toEqual([]);
+    expect(await a.deleteWhere([["connectionId", "==", "dcn_1"]])).toBe(0);
+    await expect(a.claim("ares_plan_1_live", () => ({ changedOn: "2026-09-01" }))).resolves.toBeNull();
+    await expect(a.delete("ares_plan_1_live")).rejects.toBeInstanceOf(TenantIsolationError);
+    await expect(a.upsert("ares_plan_1_live", () => result, () => ({ gen: 9 }))).rejects.toBeInstanceOf(TenantIsolationError);
+    expect(db.raw("article_results", "ares_plan_1_live")).toMatchObject({ tenantId: "ten_B", gen: 0, changedOn: null });
+  });
+});

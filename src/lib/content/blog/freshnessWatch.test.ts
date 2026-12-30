@@ -7,6 +7,7 @@ import { BlogArticleMetaSchema, BlogBriefSchema, BlogSourceSchema } from "@/lib/
 import type { Tenant } from "@/lib/types/tenant";
 import { articlePageKey, bareHost, freshnessWatchId, outboundLinks, runFreshness, sweepBrand } from "./freshnessWatch";
 import { setArticleLive } from "./live";
+import { PAST_NUMBERS, seedPastRefresh } from "./testing/freshness";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -157,6 +158,18 @@ describe("the freshness watch", () => {
     expect((await forTenant(A, db).freshnessWatch.getById(freshnessWatchId("ten_A")))?.linksToday).toBe(0);
     vi.stubEnv("BLOG_FRESHNESS_ENABLED", "");
     expect(await run(new Date("2026-11-27T12:30:00.000Z"))).toEqual({ brands: 0, articles: 0, due: 0 });
+  });
+
+  it("takes Search Console's numbers off past refreshes once the brand has none connected (BLOG_REFRESH_ENABLED)", async () => {
+    const { db, tenant } = world();
+    seedPastRefresh(A, db, "rv_one", { from: null });
+    const kept = () => JSON.stringify([...db.dump("refresh_records"), ...db.dump("article_reviews")]);
+    const run = (now: Date) => runFreshness({ deadlineMs: Date.now() + 60_000 }, { ...deps(db, now), listTenants: async () => [tenant] });
+    await run(NOW);
+    expect(kept()).toContain(PAST_NUMBERS[0]);
+    vi.stubEnv("BLOG_REFRESH_ENABLED", "true");
+    await run(new Date("2026-11-25T12:30:00.000Z"));
+    for (const n of PAST_NUMBERS) expect(kept(), n).not.toContain(n);
   });
 });
 

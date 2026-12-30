@@ -407,6 +407,24 @@ describe("waitlist journeys on the lifecycle engine: a journey's own style", () 
   });
 });
 
+describe("the hour a waitlist journey's email went (RULE_RESULTS_KEPT_ENABLED)", () => {
+  it("is on the person's place in the journey and on the send record, in the journey's zone, and nowhere with the switch off", async () => {
+    vi.stubEnv("EMAIL_SEND_RECORDS_ENABLED", "true");
+    const off = await world();
+    await off.run();
+    expect((await off.enrolment()).sentItems[0]).not.toHaveProperty("hour");
+    expect(off.db.dump("email_sends")[0]).not.toHaveProperty("hour");
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    const w = await world();
+    expect(await w.run()).toBe("sent");
+    const zone = w.version.settings.sendPolicy.fallbackTimezone;
+    const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(T0));
+    expect((await w.enrolment()).sentItems).toEqual([expect.objectContaining({ hour })]);
+    expect((await w.enrolment()).sentItems[0]).not.toHaveProperty("insightId");
+    expect(w.db.dump("email_sends")).toEqual([expect.objectContaining({ hour })]);
+  });
+});
+
 describe("the person on a waitlist journey's send (ONTOLOGY_PERSON_IDS_ENABLED)", () => {
   beforeEach(() => {
     vi.stubEnv("EMAIL_SEND_RECORDS_ENABLED", "true");

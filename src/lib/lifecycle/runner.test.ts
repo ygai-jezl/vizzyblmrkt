@@ -7,6 +7,7 @@ import { suppressEmailCategory } from "@/lib/email/suppression";
 import type { EmailResult } from "@/lib/email";
 import type { ProductContext } from "@/lib/connect/protocol";
 import type { DeliveryMode } from "@/lib/types/lifecycle";
+import { eraseProductUserHistory } from "@/lib/connect/erase";
 import { enrolUser, enrolmentDocId, counterDocId } from "./enrol";
 import { personIdForAddress, personIdForProductUser } from "@/lib/ontology/personRef";
 import { recordConsent } from "@/lib/tenant";
@@ -903,5 +904,75 @@ describe("the What's new block (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED, Work task 39)
     const first = cache.whatsNew(CONNECTION_ID, T0);
     expect(cache.whatsNew(CONNECTION_ID, T0)).toBe(first);
     expect((await first)?.draftId).toBe("wnd_life");
+  });
+});
+
+describe("what YouGrow chose for an email (RULE_RESULTS_KEPT_ENABLED)", () => {
+  beforeEach(() => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    vi.stubEnv("EMAIL_SEND_RECORDS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** The welcome, then the next email with the product's insight in it. */
+  async function twoEmails() {
+    const w = await world();
+    const next = await throughWelcome(w);
+    w.setContext(productContext({ done: ALL_DONE }));
+    expect(await w.run(next)).toBe("sent");
+    return { w, at: [T0 + 15 * MIN, next] };
+  }
+  const hourIn = (tz: string, ms: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hourCycle: "h23" }).format(ms));
+
+  it("is on the person's place in the journey and on the send record: the hour in their own zone, and the insight's id when it had one", async () => {
+    const { w, at } = await twoEmails();
+    const zone = w.users[0]!.timezone ?? "UTC";
+    const [welcome, second] = (await w.get()).sentItems;
+    expect(welcome).toMatchObject({ itemId: "w", hour: hourIn(zone, at[0]!) });
+    expect(welcome).not.toHaveProperty("insightId");
+    expect(second).toMatchObject({ itemId: "e1", hour: hourIn(zone, at[1]!), insightId: "i_sov" });
+    expect(w.db.dump("email_sends").map((r) => [r.variantId, r.hour, r.insightId])).toEqual([
+      ["w", hourIn(zone, at[0]!), null],
+      ["e1", hourIn(zone, at[1]!), "i_sov"],
+    ]);
+    for (const m of w.sent) expect(Object.keys(m.metadata ?? {})).toEqual(["t", "s"]);
+  });
+
+  it("is on the place in the journey for an email named by its enrolment, which has no send record", async () => {
+    vi.stubEnv("LIFECYCLE_SEND_TRACKING", "true");
+    const { w } = await twoEmails();
+    expect(w.db.dump("email_sends")).toEqual([]);
+    expect((await w.get()).sentItems.map((s) => [s.itemId, typeof s.hour, s.insightId])).toEqual([["w", "number", undefined], ["e1", "number", "i_sov"]]);
+  });
+
+  it("says the hour it went, not the hour of a try that failed", async () => {
+    const w = await world();
+    await w.run(T0);
+    w.setResult(() => ({ sent: false, provider: "mandrill", reason: "down" }));
+    expect(await w.run(T0 + 15 * MIN)).toBe("failed");
+    w.setResult(() => ({ sent: true, provider: "mandrill", id: "m_2" }));
+    // Out of its first hours by the next try, so it goes in the next morning's window.
+    expect(await w.run(T0 + 15 * MIN + 3 * HOUR)).toBe("waiting");
+    const later = Date.parse((await w.get()).nextRunAt!);
+    expect(await w.run(later)).toBe("sent");
+    expect(new Date(later).getUTCHours()).not.toBe(new Date(T0 + 15 * MIN).getUTCHours());
+    const hour = hourIn(w.users[0]!.timezone ?? "UTC", later);
+    expect(w.db.dump("email_sends")).toEqual([expect.objectContaining({ hour })]);
+    expect((await w.get()).sentItems).toEqual([expect.objectContaining({ hour })]);
+  });
+
+  it("goes with the person", async () => {
+    const { w } = await twoEmails();
+    await eraseProductUserHistory(system, w.users[0]!.id, w.db);
+    expect(JSON.stringify([w.db.dump("lifecycle_enrolments"), w.db.dump("email_sends")])).toBe("[[],[]]");
+  });
+
+  it("is nowhere while the switch is off", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "");
+    const { w } = await twoEmails();
+    for (const row of [...(await w.get()).sentItems, ...w.db.dump("email_sends")]) {
+      expect(row).not.toHaveProperty("hour");
+      expect(row).not.toHaveProperty("insightId");
+    }
   });
 });

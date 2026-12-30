@@ -578,6 +578,13 @@ export const SentItemSchema = z.object({
   line: z.string().max(400).optional(),
   /** Whether this email asked for opens and clicks, so "not opened" is never said of one that couldn't tell. */
   tracked: z.object({ opens: z.boolean(), clicks: z.boolean() }).optional(),
+  /**
+   * What YouGrow chose for it (RULE_RESULTS_KEPT_ENABLED): the hour it went, 0 to 23 in the zone its
+   * send window is kept in, and the product's insight it carried, by id. Read leniently: neither
+   * is ever a reason to refuse a person's place in a journey.
+   */
+  hour: z.number().int().min(0).max(23).optional().catch(undefined),
+  insightId: z.string().optional().catch(undefined),
 });
 export type SentItem = z.infer<typeof SentItemSchema>;
 

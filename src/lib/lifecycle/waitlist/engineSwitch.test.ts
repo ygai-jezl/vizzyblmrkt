@@ -20,10 +20,13 @@ vi.mock("@/lib/email", async (importOriginal) => {
 
 import { holdBackOverdue } from "@/lib/brands/startAgain";
 import { processEmailJobs } from "@/lib/email/delivery";
+import { loadWelcomeJourney } from "@/lib/journey/launchJourneyLoad";
 import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { countWaitingForLaunch, setJourneyState } from "@/lib/journey/service";
 import { setLaunchArchived } from "@/lib/tenant/launchArchive";
-import { publishLifecycleJourney, setLifecycleJourneyStatus } from "../service";
+import type { Journey } from "@/lib/types/journey";
+import { publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus, updateLifecycleDelivery } from "../service";
+import { convertLegacyJourney } from "./convert";
 import { countDoubleSends, engineStatus, reconcileWaitlistDrains, switchEngine } from "./engineSwitch";
 import { waitlistJourneyId } from "./ids";
 import { runWaitlistTick } from "./tick";
@@ -221,6 +224,8 @@ describe("switching a launch to the lifecycle engine", () => {
     expect(await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 })).toMatchObject({ ok: true, value: { engine: "lifecycle" } });
     const id = waitlistJourneyId(CAMPAIGN_ID);
     expect((await forTenant(system, w.db).lifecycleJourneys.getById(id))!.status).toBe("draft");
+    // However many scheduled runs come by before somebody publishes it.
+    await w.tick();
     // Joining before it's published: nothing yet (the first publish enrols them).
     expect(await w.join("lin")).toBe("skipped");
     const published = await publishLifecycleJourney(ctx, id, { db: w.db, nowMs: T0 + H });
@@ -411,6 +416,28 @@ it("wherever pausing a launch's emails fails, it says they're paused only when n
   }
 });
 
+it("wherever turning a moved launch's emails on fails, it says they are on only when nobody on the original is left waiting", async () => {
+  const seen = new Set<string>();
+  for (let n = 1; ; n += 1) {
+    const w = world();
+    await w.join("ada");
+    await w.worker();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+    let writes = 0;
+    w.db.writeFails = () => (writes += 1) === n;
+    await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db).catch(() => undefined);
+    w.db.writeFails = undefined;
+    const repo = forTenant(system, w.db);
+    const original = (await repo.journeys.getById(`journey_${CAMPAIGN_ID}`))!.status;
+    const says = (await repo.lifecycleJourneys.getById(waitlistJourneyId(CAMPAIGN_ID)))!.status;
+    seen.add(`${says} ${original}`);
+    if (writes < n) break;
+    if (says === "active") expect(original, `failed at write ${n}`).toBe("active");
+  }
+  expect([...seen].sort()).toEqual(["active active", "paused active", "paused paused"]);
+});
+
 describe("switching back never turns emails on", () => {
   const originalOf = async (db: FakeFirestore) => (await forTenant(system, db).journeys.getById(`journey_${CAMPAIGN_ID}`))!;
   /** Nobody is part way through on the original, so it has retired by the time the launch goes back. */
@@ -440,16 +467,91 @@ describe("switching back never turns emails on", () => {
     expect([w.original(), w.lifecycle()]).toEqual([["lin@example.test Welcome"], ["grace@example.test Welcome", "grace@example.test Second"]]);
   });
 
-  it("a draft nobody has published is a draft again, not one that is on", async () => {
+  /** A launch whose original journey nobody ever published moves, and its emails are published on the new engine, for new people only. */
+  const movedAsADraft = async () => {
     const w = world({ original: "draft" });
+    seedSignup(w.db, "ada");
     await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
-    await goBack(w);
+    vi.setSystemTime(T0 + H);
+    const published = await publishLifecycleJourney(ctx, waitlistJourneyId(CAMPAIGN_ID), { db: w.db, nowMs: T0 + H, existingSignups: "skip" });
+    expect(published.ok).toBe(true);
+    return w;
+  };
+
+  it.each([
+    ["never published on the new engine either", false, false],
+    ["published there", true, false],
+    ["published there, then paused", true, true],
+  ])("a draft nobody has published stays one, and nobody gets its words: %s", async (_when, published, paused) => {
+    const w = published ? await movedAsADraft() : world({ original: "draft" });
+    if (!published) await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    // The scheduled run comes by. Nobody is on the original, and there is nothing to retire.
+    await w.tick();
+    if (paused) await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+    expect((await engineStatus(ctx, CAMPAIGN_ID, w.db))!.comesBackAs).toBe("draft");
+    expect(await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + 2 * H })).toMatchObject({ ok: true });
+    const original = await originalOf(w.db);
+    expect(original.status).toBe("draft");
+    expect(original.retiredAt ?? null).toBeNull();
+    // On the launch's own pages it is a draft too, so nothing offers to turn it on in one press.
+    expect((await loadWelcomeJourney(ctx, (await forTenant(system, w.db).campaigns.getById(CAMPAIGN_ID))!, w.db)).view.status).toBe("draft");
+    expect(await w.join("lin")).toBe("skipped");
+    await w.worker();
+    await w.tick();
+    expect([w.original(), w.lifecycle()]).toEqual([[], []]);
+    // It can move again, as the draft it is.
+    expect(await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 + 3 * H })).toMatchObject({ ok: true, value: { engine: "lifecycle" } });
+  });
+
+  it("one that an earlier version retired is a draft again too", async () => {
+    const w = await movedAsADraft();
+    Object.assign(w.db.raw("journeys", `journey_${CAMPAIGN_ID}`)!, { status: "paused", retiredAt: new Date(T0 + H).toISOString() });
+    expect((await engineStatus(ctx, CAMPAIGN_ID, w.db))!.comesBackAs).toBe("draft");
+    await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + 2 * H });
     expect(await originalOf(w.db)).toMatchObject({ status: "draft", retiredAt: null });
+  });
+
+  it.each(["test", "shadow"] as const)("they come back paused where the new engine's reach nobody real: in %s", async (deliveryMode) => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    const delivery = { deliveryMode, shadowInbox: ctx.email, testRecipients: { userIds: [], emails: ["me@example.test"] } };
+    expect((await updateLifecycleDelivery(ctx, waitlistJourneyId(CAMPAIGN_ID), delivery, { db: w.db, nowMs: T0 })).ok).toBe(true);
+    await goBack(w);
+    expect(await originalOf(w.db)).toMatchObject({ status: "paused", retiredAt: null });
     await w.join("lin");
     await w.worker();
     expect(w.original()).toEqual([]);
-    // It can move again, as the draft it is.
-    expect(await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 + 2 * H })).toMatchObject({ ok: true, value: { engine: "lifecycle" } });
+  });
+
+  it("the page can say how they come back before it is done, and what they are after", async () => {
+    const now = async (w: ReturnType<typeof world>) => {
+      const s = (await engineStatus(ctx, CAMPAIGN_ID, w.db))!;
+      return [s.comesBackAs, s.preview.original.status];
+    };
+    const w = world();
+    expect(await now(w)).toEqual([null, "active"]);
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    expect(await now(w)).toEqual(["active", "active"]);
+    await reconcileWaitlistDrains(system, { db: w.db, nowMs: T0 });
+    expect(await now(w)).toEqual(["active", "paused"]);
+    await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+    expect(await now(w)).toEqual(["paused", "paused"]);
+    const none = world({ original: "none" });
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: none.db, nowMs: T0 });
+    expect(await now(none)).toEqual([null, null]);
+  });
+
+  it("a pause that failed half way: they are off on the original, and the page says so", async () => {
+    const w = world();
+    await w.join("ada");
+    await w.worker();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    let writes = 0;
+    w.db.writeFails = () => (writes += 1) === 2;
+    await expect(setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db)).rejects.toThrow();
+    w.db.writeFails = undefined;
+    const s = (await engineStatus(ctx, CAMPAIGN_ID, w.db))!;
+    expect([s.preview.lifecycle.status, s.comesBackAs]).toEqual(["active", "paused"]);
   });
 
   it("with no newer journey left to go by, they come back paused", async () => {
@@ -482,6 +584,77 @@ it("a moved launch whose emails are paused, then switched back: turning them on 
     ["ada@example.test Welcome", "ada@example.test Second"],
     ["grace@example.test Welcome", "grace@example.test Second"],
   ]);
+});
+
+describe("once a launch has switched back, the people still on the new engine", () => {
+  const stillThere = async (db: FakeFirestore) => (await engineStatus(ctx, CAMPAIGN_ID, db))!.stillThere;
+  const onItsOwnPage = (db: FakeFirestore, status: "active" | "paused") => setLifecycleJourneyStatus(ctx, waitlistJourneyId(CAMPAIGN_ID), status, { db });
+
+  it.each([
+    ["which has no original journey", "none" as const],
+    ["whose original nobody published", "draft" as const],
+    ["whose original is live", "active" as const],
+  ])("are shown on the page, and can be paused and let go from their own journey: a launch %s", async (_which, original) => {
+    const w = world({ original });
+    expect(await stillThere(w.db)).toBeNull();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    if (original !== "active") {
+      const { draft } = convertLegacyJourney({ id: "written there", tenantId: TENANT_ID, campaignId: CAMPAIGN_ID, status: "active", graph: GRAPH, createdAt: "", updatedAt: "" } as unknown as Journey);
+      expect((await saveLifecycleDraft(ctx, waitlistJourneyId(CAMPAIGN_ID), draft!, { db: w.db, nowMs: T0, authoredBy: "human" })).ok).toBe(true);
+      expect((await publishLifecycleJourney(ctx, waitlistJourneyId(CAMPAIGN_ID), { db: w.db, nowMs: T0 })).ok).toBe(true);
+    }
+    await w.join("grace");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome"]);
+    // While the launch is there, they are its own.
+    expect(await stillThere(w.db)).toBeNull();
+    await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+    expect(await stillThere(w.db)).toEqual({ people: 1, paused: false });
+
+    await onItsOwnPage(w.db, "paused");
+    vi.setSystemTime(T0 + 30 * H);
+    await w.tick();
+    expect(w.lifecycle()).toHaveLength(1);
+    expect(await stillThere(w.db)).toEqual({ people: 1, paused: true });
+    await onItsOwnPage(w.db, "active");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome", "grace@example.test Second"]);
+    expect(await stillThere(w.db)).toBeNull();
+  });
+
+  it("keep their emails: the launch isn't rehearsed there until they are through", async () => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    await w.join("grace");
+    await w.tick();
+    await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+    expect(await switchEngine(ctx, CAMPAIGN_ID, "rehearse", { db: w.db, nowMs: T0 + H })).toMatchObject({ ok: false, status: 409, error: "people_still_there" });
+    vi.setSystemTime(T0 + 30 * H);
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome", "grace@example.test Second"]);
+    expect(await switchEngine(ctx, CAMPAIGN_ID, "rehearse", { db: w.db, nowMs: T0 + 30 * H })).toMatchObject({ ok: true });
+  });
+});
+
+it("moving a draft again keeps what was written in the new editor, unless the original has been changed since", async () => {
+  const w = world({ original: "draft" });
+  const id = waitlistJourneyId(CAMPAIGN_ID);
+  const subject = async () => (await forTenant(system, w.db).lifecycleJourneys.getById(id))!.draft.pools[0]!.items[0]!.subject;
+  const move = async (action: "switch" | "rollback", nowMs: number) => expect((await switchEngine(ctx, CAMPAIGN_ID, action, { db: w.db, nowMs })).ok).toBe(true);
+  await move("switch", T0);
+  expect(await subject()).toBe("Welcome");
+  const draft = structuredClone((await forTenant(system, w.db).lifecycleJourneys.getById(id))!.draft);
+  draft.pools[0]!.items[0]!.subject = "Written in the new editor";
+  expect((await saveLifecycleDraft(ctx, id, draft, { db: w.db, nowMs: T0 + H, authoredBy: "human" })).ok).toBe(true);
+
+  await move("rollback", T0 + 2 * H);
+  await move("switch", T0 + 3 * H);
+  expect(await subject()).toBe("Written in the new editor");
+
+  await move("rollback", T0 + 4 * H);
+  await forTenant(system, w.db).journeys.update(`journey_${CAMPAIGN_ID}`, { updatedAt: new Date(T0 + 5 * H).toISOString() });
+  await move("switch", T0 + 6 * H);
+  expect(await subject()).toBe("Welcome");
 });
 
 describe("a moved launch paused before its brand was stopped", () => {

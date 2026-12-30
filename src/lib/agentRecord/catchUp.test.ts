@@ -152,6 +152,19 @@ describe("closing what moved on another way", () => {
     expect(await run(db)).toEqual({ read: 2, closed: 0 });
   });
 
+  it("closes one nobody turned on as stale once its launch has moved to the new engine, and leaves it waiting when the launch is back", async () => {
+    const db = new FakeFirestore();
+    for (const [id, waitlistEngine] of [["camp1", "lifecycle"], ["camp2", "legacy"]] as const) {
+      db.seed("campaigns", id, { tenantId: "ten_A", waitlistName: id, waitlistEngine });
+      db.seed("journeys", `journey_${id}`, { tenantId: "ten_A", campaignId: id, status: "draft", graph: { nodes: [], edges: [] } });
+      await record(db, { action: "launch_journey.draft", draft: { kind: "launch_journey", ref: `journey_${id}` }, launchId: id, href: "/x" });
+    }
+    await run(db);
+    const byRef = new Map((await records(db)).map((a) => [a.draft!.ref, a]));
+    expect(stateOf(byRef.get("journey_camp1"))).toEqual(["declined", "stale", "system"]);
+    expect(stateOf(byRef.get("journey_camp2"))).toEqual(["proposed", null, null]);
+  });
+
   it("closes a style suggestion replaced with no record of it as stale, and leaves the current one", async () => {
     const db = new FakeFirestore();
     const old = "2026-12-01T09:00:00.000Z";

@@ -1,7 +1,7 @@
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
-import type { JourneyStatus } from "@/lib/types/journey";
+import type { Journey, JourneyStatus } from "@/lib/types/journey";
 import type { LifecycleDraft, LifecycleJourney } from "@/lib/types/lifecycle";
 import {
   createWaitlistJourney,
@@ -27,9 +27,10 @@ import { isWaitlistEngineEnabled, isWaitlistEnginePilot } from "./flags";
  *                  NO backfill, then the launch flips — new signups get only the
  *                  new engine. People part-way through finish on the original
  *                  journey, which retires itself once nobody is left
- *                  (reconcileWaitlistDrains).
+ *                  (reconcileWaitlistDrains). A draft nobody published stays one.
  *   rollback       new signups go back to the original engine; people already on
- *                  the new one finish there. Emails that are off stay off.
+ *                  the new one finish there. Emails that are off stay off, and
+ *                  what was never published stays unpublished.
  *
  * The emergency brake is WAITLIST_ENGINE_ENABLED=false: everyone on the new
  * engine waits, and nobody is dropped. Every switch is recorded on the launch.
@@ -48,6 +49,16 @@ export interface EngineStatus {
   doubleSends: number;
   /** The original journey retired itself once everyone had finished on it. */
   originalRetired: boolean;
+  /** While it runs on the lifecycle engine: how its original journey would be if it switched back now. Null when it has none. */
+  comesBackAs: JourneyStatus | null;
+  /** Once it is back on the original engine: who is still part way through its journey on the lifecycle engine. Null when nobody is. */
+  stillThere: StillThere | null;
+}
+
+/** People part way through the journey a launch has switched back from, and whether it is paused, so that they wait. */
+export interface StillThere {
+  people: number;
+  paused: boolean;
 }
 
 const fail = (status: number, error: string, detail?: unknown): ServiceResult<never> => ({ ok: false, status, error, detail });
@@ -78,15 +89,17 @@ export async function countDoubleSends(ctx: TenantContext, campaignId: string, d
 
 export async function engineStatus(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<EngineStatus | null> {
   const repo = forTenant(ctx, db);
-  const [campaign, preview, doubleSends, original] = await Promise.all([
+  const [campaign, preview, doubleSends, original, moved] = await Promise.all([
     repo.campaigns.getById(campaignId),
     previewEngineMove(ctx, campaignId, db),
     countDoubleSends(ctx, campaignId, db).catch(() => 0),
     repo.journeys.getById(`journey_${campaignId}`),
+    repo.lifecycleJourneys.getById(waitlistJourneyId(campaignId)),
   ]);
   if (!campaign || !preview) return null;
+  const engine = campaign.waitlistEngine ?? "legacy";
   return {
-    engine: campaign.waitlistEngine ?? "legacy",
+    engine,
     since: campaign.waitlistEngineSince ?? null,
     history: campaign.waitlistEngineHistory ?? [],
     enabled: isWaitlistEngineEnabled(),
@@ -94,6 +107,8 @@ export async function engineStatus(ctx: TenantContext, campaignId: string, db?: 
     preview,
     doubleSends,
     originalRetired: Boolean(original?.retiredAt),
+    comesBackAs: engine === "lifecycle" ? comesBackAs(campaign, original, moved) : null,
+    stillThere: await stillOnLifecycle(ctx, campaign, db),
   };
 }
 
@@ -135,14 +150,34 @@ async function purgeRehearsal(ctx: TenantContext, campaignId: string, db?: Fires
 }
 
 /**
- * How a retired original journey comes back when its launch switches back: as the launch's emails are
- * now, so that switching back never turns any on. (While people are still finishing on the original it
- * hasn't retired, and Pause covers both.)
+ * How a launch's original journey is once the launch has switched back, or null when it has none. One that
+ * hasn't retired stays as it is: people are still finishing there, and Pause covers both, or nobody has ever
+ * published it. A retired one comes back as the launch's emails are now, so that switching back never turns
+ * any on: it sends only where the newer one really does, to people and not to a test or a shadow inbox.
+ * Drafts used to retire too: one that moved as a draft, so that the newer journey was first published after
+ * the switch or never, is a draft again. Nobody has published its words.
  */
-function comesBackAs(moved: LifecycleJourney | null): JourneyStatus {
-  if (moved?.status === "active") return "active";
-  // Never published since the launch moved: it moved as a draft, and is one still.
-  return moved && !moved.publishedVersion ? "draft" : "paused";
+function comesBackAs(campaign: Pick<Campaign, "waitlistEngineSince">, original: Journey | null, moved: LifecycleJourney | null): JourneyStatus | null {
+  if (!original?.retiredAt) return original?.status ?? null;
+  const since = campaign.waitlistEngineSince;
+  if (moved && since && !(moved.liveSince && moved.liveSince <= since)) return "draft";
+  return moved?.status === "active" && moved.deliveryMode === "live" ? "active" : "paused";
+}
+
+/**
+ * The people still part way through the journey a launch has switched back from: its emails to them go on,
+ * and are paused and turned on again from that journey's own page. Null when nobody is, for a launch that
+ * never moved, and while it runs there or rehearses.
+ */
+export async function stillOnLifecycle(ctx: TenantContext, campaign: Pick<Campaign, "id" | "waitlistEngine" | "waitlistEngineSince">, db?: FirestoreLike): Promise<StillThere | null> {
+  if (!campaign.waitlistEngineSince || (campaign.waitlistEngine ?? "legacy") !== "legacy") return null;
+  const repo = forTenant(ctx, db);
+  const id = waitlistJourneyId(campaign.id);
+  const people = await repo.waitlistEnrolments.count([
+    ["journeyId", "==", id],
+    ["status", "==", "active"],
+  ]);
+  return people ? { people, paused: (await repo.lifecycleJourneys.getById(id))?.status !== "active" } : null;
 }
 
 export async function switchEngine(
@@ -163,7 +198,7 @@ export async function switchEngine(
     if (engine !== "lifecycle") return fail(409, "not_on_lifecycle");
     const [original, moved] = await Promise.all([repo.journeys.getById(`journey_${campaignId}`), repo.lifecycleJourneys.getById(waitlistJourneyId(campaignId))]);
     if (original?.retiredAt) {
-      await repo.journeys.update(original.id, { status: comesBackAs(moved), retiredAt: null, updatedAt: new Date(nowMs).toISOString() });
+      await repo.journeys.update(original.id, { status: comesBackAs(campaign, original, moved) ?? "paused", retiredAt: null, updatedAt: new Date(nowMs).toISOString() });
     }
     await recordEngine(ctx, campaign, "legacy", d);
     return { ok: true, value: { engine: "legacy" } };
@@ -194,6 +229,8 @@ export async function switchEngine(
   if (action === "rehearse") {
     if (neverRan) return fail(409, "nothing_to_rehearse");
     if (!ctx.email) return fail(409, "no_shadow_inbox");
+    // The rehearsal takes that journey's emails to the operator's inbox: not while real people are still on it.
+    if (await stillOnLifecycle(ctx, campaign, deps.db)) return fail(409, "people_still_there");
     const saved = await saveConverted(ctx, campaignId, draft!, d);
     if (!saved.ok) return saved;
     const delivery = await updateLifecycleDelivery(ctx, saved.value.id, { deliveryMode: "shadow", shadowInbox: ctx.email }, d);
@@ -208,11 +245,14 @@ export async function switchEngine(
   // switch
   const purged = await purgeRehearsal(ctx, campaignId, deps.db);
   if (neverRan) {
-    // Nothing to drain: the launch starts on the new engine with a draft to publish.
-    if (draft) {
+    // Nothing to drain: the launch starts on the new engine with a draft to publish. On one that was there
+    // before, what was written in the new editor stays, unless the original has been changed after that.
+    const there = await repo.lifecycleJourneys.getById(waitlistJourneyId(campaignId));
+    const isLater = !campaign.waitlistEngineSince || (original !== null && original.updatedAt > campaign.waitlistEngineSince);
+    if (draft && (!there || isLater)) {
       const saved = await saveConverted(ctx, campaignId, draft, d);
       if (!saved.ok) return saved;
-    } else if (!(await repo.lifecycleJourneys.getById(waitlistJourneyId(campaignId)))) {
+    } else if (!there) {
       const created = await createWaitlistJourney(ctx, { campaignId }, d);
       if (!created.ok) return created;
     }
@@ -236,7 +276,9 @@ export async function switchEngine(
 
 /**
  * Retire each moved launch's original journey once nobody is left part-way
- * through it (run by the tick). Idempotent; counts only.
+ * through it (run by the tick). A draft has nobody to wait for and nothing to
+ * retire from: marking it would hide that nobody ever published it, from the
+ * first publish on the new engine and from switching back. Idempotent; counts only.
  */
 export async function reconcileWaitlistDrains(ctx: TenantContext, deps: { db?: FirestoreLike; nowMs?: number } = {}): Promise<{ retired: number }> {
   const repo = forTenant(ctx, deps.db);
@@ -244,7 +286,7 @@ export async function reconcileWaitlistDrains(ctx: TenantContext, deps: { db?: F
   let retired = 0;
   for (const c of moved) {
     const original = await repo.journeys.getById(`journey_${c.id}`);
-    if (!original || original.retiredAt) continue;
+    if (!original || original.retiredAt || original.status === "draft") continue;
     const left = await Promise.all(
       (["pending", "held", "processing"] as const).map((status) =>
         repo.emailJobs.count([

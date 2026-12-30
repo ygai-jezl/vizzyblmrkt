@@ -22,6 +22,8 @@ interface Status {
   pilot: boolean;
   doubleSends: number;
   originalRetired: boolean;
+  comesBackAs: "draft" | "active" | "paused" | null;
+  stillThere: { people: number; paused: boolean } | null;
   preview: {
     original: { exists: boolean; status: string | null; emails: number; peopleInJourney: number };
     verifiedSignups: number;
@@ -46,22 +48,28 @@ const errorsFor = (w: IdeaWord): Record<string, string> => ({
   cannot_convert: "This journey can't be moved as it is. See what's blocking it below.",
   nothing_to_rehearse: "There's nothing to rehearse: the welcome journey hasn't been published.",
   no_shadow_inbox: "Your account has no email address to send the rehearsal to.",
+  people_still_there: "People are still finishing on the new engine, and a rehearsal would send their emails to you. Rehearse once nobody is left there.",
   already_moved: `This ${w.one} has already moved.`,
 });
 
-/** What switching back does to the welcome emails: they stay off if they are off, and the original engine may have none to send. */
-function switchBackWords({ original, lifecycle }: Status["preview"], w: IdeaWord): { ask: string; done: string } {
-  const ask = "Switch back? New signups go back to the original engine.";
-  if (!original.exists) {
-    return {
-      ask: `${ask} It has no welcome emails for this ${w.one}, so they get none. People already on the new engine finish there.`,
-      done: `Switched back. The original engine has no welcome emails for this ${w.one}.`,
-    };
-  }
-  if (lifecycle.status !== "active") {
-    return { ask: `${ask} The welcome emails stay off until you turn them on.`, done: "Switched back. The welcome emails are off: turn them on when you're ready." };
-  }
-  return { ask: `${ask} People already on the new engine finish there.`, done: "Switched back. New signups get the original engine's emails again." };
+/** The question before switching back: what new signups get, by how the original journey comes back, and what happens to the people on the new engine. */
+function switchBackAsk({ comesBackAs: as, preview }: Status, w: IdeaWord): string {
+  const isOn = preview.lifecycle.status === "active";
+  const theirs = isOn ? "People already on the new engine finish there." : "People already on the new engine wait until you turn its emails on.";
+  const back = "Switch back? New signups go back to the original engine";
+  if (as === "active") return `${back} and get its welcome emails. ${theirs}`;
+  // Turned on again, they go on for everybody, on both engines.
+  if (as === "paused") return `${back}. The welcome emails stay off until you turn them on.${isOn ? ` ${theirs}` : ""}`;
+  if (as === "draft") return `${back}. Its welcome emails aren't published, so they get none until you publish them. ${theirs}`;
+  return `${back}. It has no welcome emails for this ${w.one}, so they get none. ${theirs}`;
+}
+
+/** What it says once it has, by how the original journey came back. */
+function switchedBackWords(original: string | null, w: IdeaWord): string {
+  if (original === "active") return "Switched back. New signups get the original engine's emails again.";
+  if (original === "paused") return "Switched back. The welcome emails are off: turn them on when you're ready.";
+  if (original === "draft") return "Switched back. The original engine's welcome emails aren't published, so new signups get none until you publish them.";
+  return `Switched back. The original engine has no welcome emails for this ${w.one}.`;
 }
 
 const BUTTON =
@@ -133,6 +141,15 @@ export function EngineSection({ campaignId }: { campaignId: string }) {
         </ul>
       ) : (
         <div className="space-y-2 text-sm">
+          {status.stillThere ? (
+            <p className="text-neutral-600 dark:text-neutral-400">
+              {status.stillThere.people.toLocaleString("en-GB")} {status.stillThere.people === 1 ? "person is" : "people are"}{" "}
+              {status.stillThere.paused ? "waiting on the new engine, where the emails are paused." : "finishing on the new engine."}{" "}
+              <a href={`/admin/lifecycle/${p.lifecycle.journeyId}`} className="font-medium underline underline-offset-4">
+                {status.stillThere.paused ? "Open their journey to turn it on" : "Open their journey to pause it"}
+              </a>
+            </p>
+          ) : null}
           {conversion ? (
             conversion.ok ? (
               <p className="text-neutral-600 dark:text-neutral-400">
@@ -220,7 +237,7 @@ export function EngineSection({ campaignId }: { campaignId: string }) {
               type="button"
               className={BUTTON}
               disabled={busy !== null}
-              onClick={() => void act("rollback", switchBackWords(p, w).ask, (now) => switchBackWords(now.preview, w).done)}
+              onClick={() => void act("rollback", switchBackAsk(status, w), (now) => switchedBackWords(now.preview.original.status, w))}
             >
               Switch back
             </button>

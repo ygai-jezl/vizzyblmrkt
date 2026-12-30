@@ -8747,6 +8747,12 @@ Decision (engine move D1–D6, one PR, every part behind a flag off in prod):
   lifecycle) with rehearsal in shadow, a switch with no backfill, a drain that
   retires the original journey, and rollback; a pilot list
   (`WAITLIST_ENGINE_PILOT_TENANTS`, `*` = everyone); the zero-double-send check.
+  Amended 30 Dec 2026: rollback turns nothing on. A retired original comes back
+  as the launch's emails are on the lifecycle engine, so on only where those
+  reach real people, and one nobody ever published stays a draft (drafts no
+  longer retire). Whoever is still part way on the lifecycle engine is paused
+  and let go from that journey's own page, which the launch links to, and a
+  rehearsal waits until nobody is.
 - **D6** — retirement as a switch, not a deletion: `WAITLIST_LEGACY_EDITOR`
   (`read_only`, then `retired`) once every launch has moved and drained and 30
   days have passed. The original engine keeps sending whatever is queued, and

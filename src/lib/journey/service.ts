@@ -220,17 +220,18 @@ async function setMovedLaunchState(
     return { ok: true, status: "paused" };
   }
 
-  let movedRelease: WaitlistReleaseSummary | undefined;
-  if (moved && moved.publishedVersion && moved.status !== "active") {
-    const r = await setLifecycleJourneyStatus(ctx, moved.id, "active", { db });
-    if (r.ok) movedRelease = r.value.released;
-  }
+  // The original first: a moved launch says its emails are on once its newer journey is, so where this fails it can be pressed again.
   let held: ReleaseSummary | undefined;
   if (original?.status === "paused" && !original.retiredAt) {
     const overdue = await endLongOverdueSteps(ctx, original, { db });
     await repo.journeys.update(original.id, { status: "active", keepsPlaces: null, updatedAt: now });
     held = await releaseHeldJourneySteps(ctx, { ...original, status: "active" }, { db });
     held.expired += overdue;
+  }
+  let movedRelease: WaitlistReleaseSummary | undefined;
+  if (moved && moved.publishedVersion && moved.status !== "active") {
+    const r = await setLifecycleJourneyStatus(ctx, moved.id, "active", { db });
+    if (r.ok) movedRelease = r.value.released;
   }
   const result = await processEmailJobs(ctx, 25, db);
   return { ok: true, status: "active", enqueued: 0, ...(held ? { held } : {}), ...(movedRelease ? { moved: movedRelease } : {}), result };

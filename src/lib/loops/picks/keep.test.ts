@@ -5,7 +5,7 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, type PickPlace } from "@/lib/types/loopPicks";
-import { countFollowUpPick, forgetPicks, keepPick, pickHash, readKept, readPicks, sayNo } from "./keep";
+import { countFollowUpPick, forgetPicks, keepPick, keepQuietAnswer, pickHash, readKept, readPicks, readQuietAnswers, sayNo } from "./keep";
 
 // Keeping what people pick (PICKS_KEPT_ENABLED). Made-up brands Hearth and Lumen.
 const hearth: TenantContext = { tenantId: "ten_hearth", region: "eu", source: "idtoken", userId: "usr_h", role: "admin", email: "admin@example.com" };
@@ -178,6 +178,38 @@ describe("saying no to what the choices suggest", () => {
     const db = new FakeFirestore();
     db.seed(LOOP_DAYS, "lp:ten_hearth:lifecycle_lines:0123456789ab", { tenantId: "ten_hearth", d: { picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: "soon" } });
     expect(await readKept(hearth, "lifecycle_lines", ["0123456789ab"], db)).toEqual([{ picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: null, answers: 1, sinceNo: 1 }]);
+  });
+});
+
+describe("answers to quiet follow-ups, in order (RULE_RESULTS_KEPT_ENABLED)", () => {
+  beforeEach(() => vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true"));
+
+  it("keeps the newest 50 and how many there have been, two at once included", async () => {
+    const db = new FakeFirestore();
+    for (let i = 1; i <= 51; i++) await keepQuietAnswer(hearth, { days: i, pick: "dismissed" }, { db, now: day(1) });
+    await Promise.all([200, 14].map((days) => keepQuietAnswer(hearth, { days, pick: "followed_up" }, { db, now: day(2) })));
+    const { picks, answers } = await readQuietAnswers(hearth, db);
+    expect(picks).toHaveLength(LOOP_RULES.quietAnswersKept);
+    expect(picks[0]).toEqual({ days: 4, picked: "dismissed" });
+    // Anything over 90 days counts as 90.
+    expect(picks.slice(-2).map((p) => p.days).sort()).toEqual([14, 90]);
+    expect(answers).toBe(53);
+    expect(await readQuietAnswers(lumen, db)).toEqual({ picks: [], answers: 0 });
+  });
+
+  it("refuses days that aren't a whole number, never throws, and keeps nothing with either switch off", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const db = new FakeFirestore();
+    for (const days of [-1, 2.5, Number.NaN]) expect(await keepQuietAnswer(hearth, { days, pick: "dismissed" }, { db })).toBe(false);
+    expect(await keepQuietAnswer(hearth, { days: 15, pick: "Sam" as never }, { db })).toBe(false);
+    expect(await keepQuietAnswer(hearth, { days: 15, pick: "dismissed" }, { db: failingFirestore(db, { collections: [LOOP_DAYS] }) })).toBe(false);
+    expect(logged(warn)).not.toMatch(/Sam|lp:/);
+    for (const off of ["PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED"]) {
+      vi.stubEnv(off, "");
+      expect(await keepQuietAnswer(hearth, { days: 15, pick: "dismissed" }, { db }), off).toBe(false);
+      vi.stubEnv(off, "true");
+    }
+    expect(db.dump(LOOP_DAYS)).toEqual([]);
   });
 });
 

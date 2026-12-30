@@ -680,6 +680,8 @@ export const LOOP_RULES = {
   picksKept: 20,
   /** A rule over collected numbers keeps its newest 60 answers, because moving a cut off needs answers on both sides of it: 50 to read, and 10 more so those 50 are still there when a person answers what they suggested. */
   signalPicksKept: 60,
+  /** The investor board keeps its newest 50 answers to quiet follow-ups, enough to see a team wait longer over time and too few to be a log of its fundraising. */
+  quietAnswersKept: 50,
   /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
   picksDays: 400,
   /** A suggestion moves to what a team picks once 4 of its last 5 choices agree and it was picked on 3 different days, so one odd pick never moves it, and one busy afternoon alone never starts it. */

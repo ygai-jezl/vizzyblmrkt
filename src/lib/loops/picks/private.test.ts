@@ -161,7 +161,25 @@ describe("an investor follow-up", () => {
     for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Kim", "Ash", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);
   });
 
+  it("keeps the quiet ones in order as days and an answer, and nothing that says whose, which stage or when", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    const { w, people, decide } = await raised();
+    await decide(1, "dismiss");
+    await decide(0, "followed_up");
+    expect(await clearFollowUpsAfterWrite(w.ctx, people[2]!, [w.ids.lastTouch], member, { db, now: NOW })).toMatchObject({ acted: 1 });
+    await clearFollowUpsAfterWrite(w.ctx, people[4]!, [w.ids.lastTouch], { type: "system", id: null }, { db, now: NOW });
+    const doc = (await kept()).find((d) => d.id === "lp:ten_a:investor_quiet:last");
+    expect(doc).toEqual({
+      id: "lp:ten_a:investor_quiet:last",
+      tenantId: "ten_a",
+      ttlAt: new Date("2027-12-01T00:00:00.000Z"),
+      d: { picks: [{ days: 22, picked: "dismissed" }, { days: 15, picked: "followed_up" }, { days: 22, picked: "followed_up" }], n: 3 },
+    });
+    for (const p of [...people, "Sam", "Priya", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_", "opt_", w.stage("contacted")]) expect(JSON.stringify(doc)).not.toContain(p);
+  });
+
   it("counts nothing with the switch off", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
     vi.stubEnv("PICKS_KEPT_ENABLED", "");
     const { decide } = await raised();
     expect((await decide(0, "dismiss")).status).toBe(200);

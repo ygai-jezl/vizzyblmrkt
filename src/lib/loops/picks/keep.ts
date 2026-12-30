@@ -3,7 +3,7 @@ import { z } from "zod";
 import { forTenant } from "@/lib/tenant";
 import { addToLoopDay, loopDayId, pickCountsTtlAt, picksTtlAt, readLoopDays, readLoopDaysTx, runLoopsTransaction, setLoopDayTx, ttlMs } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { PICK_PLACES, PickDay, type FollowUpPick, type PickEntry, type PickPlace, type PickSituation } from "@/lib/types/loopPicks";
+import { FOLLOWUP_DAYS_MAX, PICK_PLACES, PickDay, QuietAnswerSchema, type FollowUpPick, type PickEntry, type PickPlace, type PickSituation, type QuietAnswer } from "@/lib/types/loopPicks";
 import { OPTION_ID } from "@/lib/types/recordField";
 import { LOOP_RULES } from "../registry";
 import { isPicksKeptEnabled, isRuleResultsKeptEnabled } from "./flags";
@@ -179,9 +179,6 @@ export async function forgetPicks<P extends PickPlace>(ctx: TenantContext, place
   await Promise.all(kept.flatMap((doc) => (doc ? [forTenant(ctx, db).loopDays.delete(doc.id)] : [])));
 }
 
-/** The most days a follow-up is counted at: anything longer counts there, so one odd date never makes a count of its own. */
-const FOLLOWUP_DAYS_MAX = 90;
-
 /**
  * Count one follow-up a person dealt with, by its board stage and how many days it had been quiet or
  * past its date. Counts only, added with no read: nothing kept names the investor, the follow-up or
@@ -199,4 +196,47 @@ export async function countFollowUpPick(ctx: TenantContext, input: { stage: stri
     console.warn("[picks] counting a follow-up failed:", err instanceof Error ? err.name : "error");
     return false;
   }
+}
+
+const quietAnswersId = (ctx: TenantContext) => loopDayId.picks(ctx.tenantId, "investor_quiet", "last");
+
+function quietAnswersOf(d: unknown): QuietAnswer[] {
+  const stored = (d as { picks?: unknown } | null | undefined)?.picks;
+  return Array.isArray(stored) ? stored.flatMap((e) => QuietAnswerSchema.safeParse(e).data ?? []) : [];
+}
+
+/**
+ * Keep what a person did with one follow-up raised because it went quiet (RULE_RESULTS_KEPT_ENABLED),
+ * after the ones before it: its days and followed up or dismissed, nothing else, and when they go
+ * says only a month. Beside them, how many there have been. Never throws.
+ */
+export async function keepQuietAnswer(ctx: TenantContext, input: { days: number; pick: FollowUpPick }, deps: PickDeps = {}): Promise<boolean> {
+  if (!isPicksKeptEnabled() || !isRuleResultsKeptEnabled()) return false;
+  const answer = QuietAnswerSchema.safeParse({ days: Math.min(input.days, FOLLOWUP_DAYS_MAX), picked: input.pick });
+  if (!answer.success) return false;
+  try {
+    const id = quietAnswersId(ctx);
+    const now = deps.now ?? new Date();
+    await runLoopsTransaction(
+      ctx,
+      async (txn) => {
+        const [doc] = await readLoopDaysTx(txn, ctx, [id], deps.db);
+        const before = quietAnswersOf(doc?.d);
+        const n = (countOf(doc?.d, "n") ?? before.length) + 1;
+        setLoopDayTx(txn, ctx, id, { picks: [...before, answer.data].slice(-LOOP_RULES.quietAnswersKept), ...besides({ saidNo: saidNoOf(doc?.d), n, nAtNo: countOf(doc?.d, "nAtNo") }) }, { ttlAt: pickCountsTtlAt(now) }, deps.db);
+      },
+      deps.db,
+    );
+    return true;
+  } catch (err) {
+    console.warn("[picks] keeping a follow-up's answer failed:", err instanceof Error ? err.name : "error");
+    return false;
+  }
+}
+
+/** A brand's answers to quiet follow-ups, oldest first, with how many there have been. */
+export async function readQuietAnswers(ctx: TenantContext, db?: FirestoreLike): Promise<{ picks: QuietAnswer[]; answers: number }> {
+  const [doc] = await readLoopDays(ctx, [quietAnswersId(ctx)], db);
+  const picks = quietAnswersOf(doc?.d);
+  return { picks, answers: countOf(doc?.d, "n") ?? picks.length };
 }

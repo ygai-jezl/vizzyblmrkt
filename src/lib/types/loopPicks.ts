@@ -78,9 +78,18 @@ export const PICK_PLACES = {
   },
 } as const;
 
-/** The follow-ups an investor board raised: counted by stage and by how many days it had been, never listed one by one. */
+/** The follow-ups an investor board raised: counted by stage and by how many days it had been. */
 export const FOLLOWUP_PICKS = ["followed_up", "dismissed"] as const;
 export type FollowUpPick = (typeof FOLLOWUP_PICKS)[number];
+/** The most days a follow-up is kept at: anything longer counts there, so one odd date never makes a count of its own. */
+export const FOLLOWUP_DAYS_MAX = 90;
+/**
+ * What a person did with a follow-up raised because it went quiet, and for how many days it had been
+ * (RULE_RESULTS_KEPT_ENABLED). The newest are listed in order, so a team that changes its mind shows;
+ * so each is only those two things, with no stage, no day it was decided and nothing that says whose.
+ */
+export const QuietAnswerSchema = z.object({ days: z.number().int().min(0).max(FOLLOWUP_DAYS_MAX), picked: z.enum(FOLLOWUP_PICKS) }).strict();
+export type QuietAnswer = z.infer<typeof QuietAnswerSchema>;
 
 export type PickPlace = keyof typeof PICK_PLACES;
 export type PickSituation<P extends PickPlace> = z.infer<(typeof PICK_PLACES)[P]["situation"]>;

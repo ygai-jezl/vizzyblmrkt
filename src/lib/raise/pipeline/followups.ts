@@ -4,7 +4,7 @@ import { readFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
 import { personHref } from "@/lib/audience/paths";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
-import { countFollowUpPick } from "@/lib/loops/picks/keep";
+import { countFollowUpPick, keepQuietAnswer } from "@/lib/loops/picks/keep";
 import { agentActionReviewItem, getAgentAction, listAgentActionsForPerson, listOpenAgentActions, pageAgentActions } from "@/lib/ontology/agentActions";
 import type { EventActor } from "@/lib/ontology/events";
 import type { ReviewItem } from "@/lib/review/summary";
@@ -44,7 +44,9 @@ import { REVIEW_WORDS } from "./words";
  *   deletes their follow-ups, and their export includes them, as for every agent action.
  * - Review rows carry no name, address or value beyond the brand's own stage name and a day count.
  * - With PICKS_KEPT_ENABLED, one a person followed up or dismissed adds 1 to a count by stage, due
- *   reason and days (countFollowUpPick): no person, no date and no id of the follow-up.
+ *   reason and days (countFollowUpPick): no person, no date and no id of the follow-up. With
+ *   RULE_RESULTS_KEPT_ENABLED too, a quiet one's days and answer are also kept in order
+ *   (keepQuietAnswer), with no stage either.
  */
 
 export const RAISE_FOLLOWUP_ACTION = "raise_followup.suggest";
@@ -224,7 +226,10 @@ async function countPick(ctx: TenantContext, a: AgentAction, pick: FollowUpPick,
   const stage = stageField ? basis[stageField] : null;
   const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
   const days = quietDays(dateField ? basis[dateField] : null, todayFor(tenant?.timeZone, deps.now));
-  if (due && days !== null && typeof stage === "string") await countFollowUpPick(ctx, { stage, due, days, pick }, { db: deps.db, now: deps.now });
+  if (!due || days === null || typeof stage !== "string") return;
+  await countFollowUpPick(ctx, { stage, due, days, pick }, { db: deps.db, now: deps.now });
+  // The quiet ones in order too, with no stage (RULE_RESULTS_KEPT_ENABLED).
+  if (due === "quiet") await keepQuietAnswer(ctx, { days, pick }, { db: deps.db, now: deps.now });
 }
 
 /**

@@ -7,14 +7,16 @@ import { subjectQuestions } from "@/lib/brandMap/records";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { meaningWords } from "@/lib/content/blog/coverage";
 import { listOpenAgentActions } from "@/lib/ontology/agentActions";
-import { changeDataConnection, proposeAgentAction, transitionAgentAction, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, getTenantById, proposeAgentAction, transitionAgentAction, type TenantContext } from "@/lib/tenant";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { agentDedupeKey, type AgentAction, type SignalRef } from "@/lib/types/agentAction";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { DataSignal, DataSignalRule } from "@/lib/types/dataSignal";
 import type { MetricSnapshot, SnapshotRow } from "@/lib/types/metricSnapshot";
+import type { Tenant } from "@/lib/types/tenant";
 import { pendingWith } from "../erase";
+import { isSignalCutoffLearningEnabled } from "../flags";
 import { feedsPlanning } from "../grants";
 import { collectedStream } from "../manifest";
 import { planningId, rolledId, topicKey } from "../keys";
@@ -24,6 +26,7 @@ import { addDays, daysIn, todayIn } from "../period";
 import { compareRows, putSnapshot, readDayDocs, readSnapshot, ttlFor } from "../snapshots";
 import { proposalReason } from "./words";
 import { DATA_SIGNAL_ACTION, EXPIRY_DAYS, PROPOSE_QUESTION_ACTION, SIGNALS_AGENT, SIGNALS_REVIEW_HREF } from "./names";
+import { heldBack, RULES } from "./rules";
 import { blankSignal, getSignal, linkAction, saveDetection, signalIdFor, type Detection } from "./store";
 
 /**
@@ -58,16 +61,16 @@ import { blankSignal, getSignal, linkAction, saveDetection, signalIdFor, type De
  * suggestion is open nothing new is proposed for it; a dismissed or planned one stays away 30
  * days. An open suggestion whose rule was checked again and no longer holds is declined as stale.
  *
+ * A brand's own cut off (SIGNAL_CUTOFF_LEARNING_ENABLED, Work task 53) holds back most of the hits
+ * under it before any row is written (heldBack in ./rules.ts), so they take no place from the bigger
+ * ones. One already open stays open, and is refreshed as before.
+ *
  * Detection also writes Search Console's subject planning doc (`subject_r28`): the top 100 searches
  * of the 28 days, each mapped to its nearest decided subject by meaning (nearestSubjectsMany), so
  * Next up and the context pack can say how much demand sits near a subject.
  */
 
-export const RULES = {
-  rising: { days: 14, minImpressions: 50, factor: 2, newImpressions: 80, minDaysSeen: 4 },
-  losing: { days: 28, minClicks: 40, dropShare: 0.4, minDrop: 20 },
-  reach: { minPosition: 5, maxPosition: 20, minImpressions: 100 },
-} as const;
+export { RULES };
 export const CAPS = { newPerDay: 5, open: 15 } as const;
 /** The searches mapped to subjects for the subject planning doc. */
 export const TOP_SEARCHES = 100;
@@ -337,6 +340,8 @@ export interface DetectDeps {
   /** The brand map's view (tests stub it); default reads the map. */
   map?: (ctx: TenantContext) => Promise<MapView | null>;
   embed?: typeof embedDocuments;
+  /** The brand's record, for its own cut offs (read only while they are on). */
+  loadTenant?: (id: string) => Promise<Tenant | null>;
 }
 
 /** Shared meaningful words as a share of the subject name's: the word fallback of nearest. */
@@ -572,13 +577,19 @@ async function detectNow(ctx: TenantContext, conn: DataConnection, others: reado
   const holding = new Set<string>();
   const idOf = (rule: DataSignalRule, key: Detection["key"]) => signalIdFor(ctx.tenantId, conn.id, c.gen, rule, key);
 
+  // The brand's own cut offs. A brand that can't be read fails the look, which is tried again: with
+  // YouGrow's numbers it would suggest what the team said is too small.
+  const own = isSignalCutoffLearningEnabled() ? ((await (deps.loadTenant ?? getTenantById)(ctx.tenantId))?.ruleNumbers?.signals ?? null) : null;
+  const waiting = new Set((own ? await openConnectorSuggestions(ctx, store) : []).flatMap((a) => a.signals.filter((s) => s.kind === "data_signal").map((s) => s.ref)));
+  const shows = (rule: DataSignalRule, key: Detection["key"], at: number) => !own || !heldBack({ id: idOf(rule, key), rule, at }, own, waiting);
+
   // Rising searches: the 28 topic days.
   const r = RULES.rising;
   const topics = newTally(last, r.days, r.days);
   let rising: RisingHit[] | null = null;
   if (c.backfilledTo <= topics.days[0]!) {
     await readDayDocs(ctx, owner, SEARCH_STREAM, "topic", topics.days[0]!, last, { ...store, each: (doc) => addDay(topics, doc, topicOf) });
-    rising = risingSearches(topics);
+    rising = risingSearches(topics)?.filter((h) => shows("rising_search", { topic: h.key }, h.impressions)) ?? null;
   }
   topics.keys.clear();
 
@@ -588,13 +599,13 @@ async function detectNow(ctx: TenantContext, conn: DataConnection, others: reado
   let losing: LosingHit[] | null = null;
   if (c.backfilledTo <= pages.days[0]!) {
     await readDayDocs(ctx, owner, SEARCH_STREAM, "page", pages.days[0]!, last, { ...store, each: (doc) => addDay(pages, doc, pageOf) });
-    losing = losingPages(pages);
+    losing = losingPages(pages)?.filter((h) => shows("losing_page", { page: h.label, host: h.host ?? "" }, h.before - h.clicks)) ?? null;
   }
   pages.keys.clear();
 
   // Within reach: the questions' planning doc.
   const questionsDoc = await readSnapshot(ctx, planningId(conn.id, c.gen, SEARCH_STREAM, "question"), store);
-  const reach = questionsDoc ? withinReach(questionsDoc) : null;
+  const reach = questionsDoc ? withinReach(questionsDoc).filter((h) => shows("within_reach", { topic: topicKey(h.label) }, h.impressions)) : null;
 
   // The subject planning doc, and each rising search's nearest subject, in one lookup.
   const topDoc = await readSnapshot(ctx, rolledId(conn.id, c.gen, SEARCH_STREAM, "topic", "r28"), store);

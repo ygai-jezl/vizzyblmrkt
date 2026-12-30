@@ -47,6 +47,7 @@ import {
   type StoredImageStyle,
 } from "@/lib/types/imageStyle";
 import { NotesRestSchema, type NotesRest } from "@/lib/types/brandNote";
+import { RuleNumbersSchema, type RuleNumbers } from "@/lib/types/ruleNumbers";
 import { isDeckLookKey, isPageLookKey, type PageLookKey } from "@/lib/looks/keys";
 import {
   BusinessProfileSchema,
@@ -378,6 +379,29 @@ export async function setTenantRefresh(
       updatedAt: new Date().toISOString(),
     });
     return true;
+  });
+}
+
+/**
+ * Change the numbers the brand's admin accepted in place of YouGrow's own (src/lib/types/ruleNumbers.ts),
+ * the only writer of them. `change` gets what they are now and answers what they become, or null to
+ * leave them, so an offer worked out from a number that has since moved changes nothing. Returns the
+ * numbers saved, or null when nothing was. A part left out is YouGrow's own.
+ */
+export async function changeTenantRuleNumbers(
+  id: string,
+  change: (now: RuleNumbers) => RuleNumbers | null,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<RuleNumbers | null> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return null;
+    const next = change(RuleNumbersSchema.safeParse(snap.data()?.ruleNumbers).data ?? {});
+    if (!next) return null;
+    const saved = RuleNumbersSchema.parse(next);
+    tx.update(ref, { ruleNumbers: saved, updatedAt: new Date().toISOString() });
+    return saved;
   });
 }
 

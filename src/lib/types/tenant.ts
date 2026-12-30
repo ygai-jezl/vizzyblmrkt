@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ImageStyleSuggestionSchema, StoredImageStyleSchema } from "./imageStyle";
 import { NotesRestSchema } from "./brandNote";
 import { PlanIdSchema } from "./organisation";
+import { RuleNumbersSchema } from "./ruleNumbers";
 import { BusinessProfileSchema, OnboardingVoiceDaySchema, SidebarRevealSchema } from "./businessProfile";
 
 /**
@@ -934,6 +935,9 @@ export const TenantSchema = z.object({
   refreshShare: z.number().int().min(0).max(3).optional().catch(undefined),
   /** With a fixed clock accepted from the clock readout, a tenth of new live articles keep testing (BLOG_REFRESH_ENABLED). */
   refreshKeepTesting: z.boolean().optional().catch(undefined),
+  /** The numbers an admin accepted in place of YouGrow's own, from what the team did with its suggestions
+   *  (Work task 53, src/lib/types/ruleNumbers.ts). Unset or damaged: YouGrow's own. */
+  ruleNumbers: RuleNumbersSchema.optional().catch(undefined),
   /** The next article autopilot's settings (CREATE_ARTICLE_AUTOPILOT_ENABLED, src/lib/autopilot).
    *  Unset: off. A damaged value reads as off. */
   autopilot: AutopilotSettingsSchema.optional().catch(undefined),

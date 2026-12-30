@@ -38,6 +38,8 @@ export const LOOP_SWITCHES = {
   NOTES_REMOVED_REST_ENABLED: () => process.env.NOTES_REMOVED_REST_ENABLED === "true",
   /** AI lines turned down (Work task 54): Review asks about a journey email whose AI lines a team keeps swapping or skipping, counted from its own answers. */
   LIFECYCLE_PICKS_LEARNING_ENABLED: () => process.env.LIFECYCLE_PICKS_LEARNING_ENABLED === "true",
+  /** Suggestion cut offs (Work task 53): how big a number a suggestion from Search Console needs is offered from what a team used and dismissed, and an admin accepts it. */
+  SIGNAL_CUTOFF_LEARNING_ENABLED: () => process.env.SIGNAL_CUTOFF_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

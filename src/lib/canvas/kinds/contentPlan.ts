@@ -24,6 +24,7 @@ import { fillPlanNodes } from "@/lib/content/create/fillPlan";
 import type { generateNode } from "@/lib/content/create/generateNode";
 import { checkPlanBlogFacts, isCitableBlogPlan, researchPlanBlog } from "@/lib/content/blog/hubActions";
 import { removePlanPageSoftly } from "@/lib/content/blog/pageActions";
+import { cameFromOf } from "@/lib/content/blog/cameFrom";
 import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
 import { agentWritten } from "@/lib/content/blog/brief";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
@@ -205,7 +206,8 @@ export async function authorContentPlanDraft(
   // The plan keeps no stamp of its own and counts no made: it only gathers pieces, and each piece
   // is stamped and counted under its own writer's kind, as the autopilot's are (learning loops
   // step 5). Nothing could answer a made plan, so it would only ever read as unused.
-  const created = await createContentPlan(ctx, home.id, { ...fields, authoredBy: "agent", agentRevision: 1, agentBrief: brief.slice(0, 4000) }, deps.db);
+  const cameFrom = await cameFromOf(ctx, fields, {}, { db: deps.db });
+  const created = await createContentPlan(ctx, home.id, { ...fields, ...(cameFrom ? { cameFrom } : {}), authoredBy: "agent", agentRevision: 1, agentBrief: brief.slice(0, 4000) }, deps.db);
   // A blog hub is researched while the architect lays out the plan (neither needs the
   // other). Research is fail-soft: without it the hub is written from the brand's own
   // knowledge alone.

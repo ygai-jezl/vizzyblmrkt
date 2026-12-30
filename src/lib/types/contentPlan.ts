@@ -1162,6 +1162,10 @@ export const ContentTopologySchema = z.object({
 });
 export type ContentTopology = z.infer<typeof ContentTopologySchema>;
 
+/** Where an article came from (src/lib/content/blog/cameFrom.ts). */
+export const CAME_FROM = ["next_up", "suggestion", "autopilot", "person"] as const;
+export type CameFrom = (typeof CAME_FROM)[number];
+
 export const ContentPlanSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -1200,6 +1204,8 @@ export const ContentPlanSchema = z.object({
     .object({ runId: z.string().max(64), state: z.enum(["working", "done", "stopped"]), at: z.string().max(40) })
     .nullable()
     .optional(),
+  /** Blog only: where the article came from, worked out by the server when it was made (RULE_RESULTS_KEPT_ENABLED). Absent: not known. */
+  cameFrom: z.enum(CAME_FROM).optional().catch(undefined),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

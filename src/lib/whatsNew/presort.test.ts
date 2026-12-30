@@ -58,6 +58,13 @@ describe("a pull request's own release note", () => {
     expect(releaseNoteOf(body)).toEqual({ kind: "note", text: "You can now pin a list. Pinned lists show first." });
   });
 
+  it("knows the heading with a colon or closing marks, and passes a long run of spaces once", () => {
+    for (const heading of ["## What's new", "## What's new:", "## What's new ##", "## Changelog :  ## ", "# For users   "]) expect(releaseNoteOf(`${heading}\nYou can pin a list.`), heading).toEqual({ kind: "note", text: "You can pin a list." });
+    const began = performance.now();
+    expect(releaseNoteOf(`## What's new${" ".repeat(100_000)}in this one\nYou can pin a list.`)).toBeNull();
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
+
   it("reads none, n/a and the like as nothing for users", () => {
     for (const v of ["none", "N/A", "n/a.", "nothing", "-", "not user facing"]) expect(releaseNoteOf(`Release note: ${v}`), v).toEqual({ kind: "none" });
   });

@@ -298,4 +298,17 @@ describe("withoutInlineImages", () => {
     ].join("\n");
     expect(withoutInlineImages(md)).toBe(["# Plans", "", "See [our pricing](https://acme.example.test/pricing) and .", "", "[docs]: https://acme.example.test/docs"].join("\n"));
   });
+
+  it("takes out a drawing whose address holds brackets, all of it", () => {
+    const drawing = "![a turned square](data:image/svg+xml,%3Csvg%3E%3Cg%20transform='rotate(45)'%3E%3Cuse%20fill='url(%23a)'/%3E%3C/g%3E%3C/svg%3E)";
+    expect(withoutInlineImages(`Our mark ${drawing} on tea.`)).toBe("Our mark  on tea.");
+  });
+
+  it("goes through a file of pictures that never close once", () => {
+    for (const md of ["![](data:".repeat(50_000), `![](data:${"(a)".repeat(150_000)}`, "![](data:(a)(a)".repeat(30_000)]) {
+      const began = performance.now();
+      expect(withoutInlineImages(md)).toBe(md);
+      expect(performance.now() - began).toBeLessThan(1_000);
+    }
+  });
 });

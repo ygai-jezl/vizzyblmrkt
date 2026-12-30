@@ -289,7 +289,8 @@ export const proposeStep: StepFn = async (ctx, { review, plan, node, usage, dead
   const proposals = figureProposals(body, review.evidence, dismissed, fingerprintOf);
   const ownSwaps = proposals.flatMap((p) => swapsOf(p).map((s) => s.old));
   proposals.push(...linkProposals(body, review.evidence, dismissed, proposals.length));
-  const forModel = review.evidence.filter((e) => !CODE_ONLY.has(e.kind));
+  // A search blanked by a Disconnect since it was found says nothing.
+  const forModel = review.evidence.filter((e) => !CODE_ONLY.has(e.kind) && !(e.kind === "page_search" && !e.text));
   if (forModel.length && proposals.length < PROPOSE.MAX) {
     const generate = deps.generate ?? generateTextWithDeadline;
     const prompt = renderPrompt("content.blog_refresh_propose", {
@@ -428,7 +429,8 @@ export async function applyReview(
   const at = now.toISOString();
   const real = applied.some((p) => p.real);
 
-  await saveVersion(ctx, { plan, node, reason: "apply" }, deps);
+  // At the same moment as the change, so the daily look can tell which copy its page showed before it.
+  await saveVersion(ctx, { plan, node, reason: "apply" }, { ...deps, now: () => now });
   // The brief keeps the sources the changes cite (so the fact check keeps their links); the canvas takes it back.
   // The question the review was started for (Next up's Add to that article), once a change for it is
   // applied, joins the brief's questions with its map id: the brand map counts it as answered here.
@@ -477,7 +479,10 @@ export async function applyReview(
   // brand map now, whether or not the check runs.
   if (questions) await syncPlanPageSoftly(ctx, { workspaceId: plan.workspaceId, planId: plan.id }, { db: deps.db });
   await recordDecision(ctx, review, { outcome: "applied", accepted: applied.length, real, byUid: ctx.userId ?? null }, deps);
-  await keepDueAnswer(ctx, plan.id, review.why.due, "changed", deps);
+  // Links alone aren't a change to what the article says: that is an answer only when a real one was
+  // turned down beside them, and one a person ticked that no longer fits is no answer.
+  const turnedDown = !skipped.some((p) => p.real) && review.proposals.some((p) => p.real && !applied.includes(p));
+  if (real || turnedDown) await keepDueAnswer(ctx, plan.id, review.why.due, real ? "changed" : "nothing", deps);
   return { ok: true, node: updated, applied: applied.length, skipped: skipped.length, real, review: after, brief };
 }
 
@@ -523,7 +528,8 @@ export async function dismissReview(
   if (!review) return { ok: false, status: 409, error: "not_ready" };
   const checked = await markChecked(ctx, { workspaceId: args.workspaceId, planId: args.planId, nodeId: review.nodeId }, deps, "review").catch(() => null);
   await recordDecision(ctx, review, { outcome: "dismissed", accepted: 0, real: false, byUid: ctx.userId ?? null }, deps);
-  await keepDueAnswer(ctx, args.planId, review.why.due, "nothing", deps);
+  // With a figure to change by hand on it, Done may well mean it was: that is no answer either way.
+  if (!review.byHand?.length) await keepDueAnswer(ctx, args.planId, review.why.due, "nothing", deps);
   return { ok: true, review, node: checked?.ok ? checked.node : null };
 }
 

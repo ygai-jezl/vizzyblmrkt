@@ -128,7 +128,7 @@ export async function readPicks<P extends PickPlace>(ctx: TenantContext, place: 
 export interface Kept<P extends PickPlace> {
   picks: PickEntry<P>[];
   saidNo: string | null;
-  /** Every answer it has had, and how many of them came after that last no (all of them when nobody said no). */
+  /** Every answer it has had, and how many of them came after that last no (all of them when nobody said no; for a no from before they were counted, those on a later day). */
   answers: number;
   sinceNo: number;
 }
@@ -136,7 +136,9 @@ export interface Kept<P extends PickPlace> {
 function keptOf<P extends PickPlace>(place: P, d: unknown): Kept<P> {
   const picks = picksOf(place, d);
   const answers = countOf(d, "n") ?? picks.length;
-  return { picks, saidNo: saidNoOf(d), answers, sinceNo: Math.max(0, answers - (countOf(d, "nAtNo") ?? 0)) };
+  const saidNo = saidNoOf(d);
+  const atNo = countOf(d, "nAtNo");
+  return { picks, saidNo, answers, sinceNo: saidNo && atNo === null ? picks.filter((p) => p.on > saidNo).length : Math.max(0, answers - (atNo ?? 0)) };
 }
 
 /** The same read, with the day a person said no beside each situation's choices. */
@@ -208,7 +210,9 @@ function quietAnswersOf(d: unknown): QuietAnswer[] {
 /**
  * Keep what a person did with one follow-up raised because it went quiet (RULE_RESULTS_KEPT_ENABLED),
  * after the ones before it: its days and followed up or dismissed, nothing else, and when they go
- * says only a month. Beside them, how many there have been. Never throws.
+ * says only a month. In order, they could still be matched to the follow-ups the brand closed last,
+ * which name their investor: so they stay in the brand, and only a count is ever shown. Beside
+ * them, how many there have been. Never throws.
  */
 export async function keepQuietAnswer(ctx: TenantContext, input: { days: number; pick: FollowUpPick }, deps: PickDeps = {}): Promise<boolean> {
   if (!isPicksKeptEnabled() || !isRuleResultsKeptEnabled()) return false;

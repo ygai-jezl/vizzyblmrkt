@@ -158,7 +158,6 @@ export async function eraseConnectionData(
   const { signals, declined, withdrawn } = await eraseSuggestions(ctx, connectionId, gens, { db: opts.db, now: opts.now });
   // What a team answered goes with the numbers it was asked from.
   if (searchConsole) await forgetPicks(ctx, "data_signals", DATA_SIGNAL_RULES, opts.db);
-  if (searchConsole) await forgetPicks(ctx, "refresh_due", ["losing_clicks"], opts.db);
   // The due list and Next up first (two documents), so Review, Next up and Vizzy stop at once.
   // These steps never throw: a failure is logged there and keeps the erase pending here.
   const due = searchConsole ? await clearSearchConsoleDue(ctx, { db: opts.db, now: opts.now }) : null;
@@ -171,6 +170,8 @@ export async function eraseConnectionData(
     searchConsole && (search !== "failed" || opts.lastTry)
       ? await clearSearchConsoleArticles(ctx, { db: opts.db, deadlineMs })
       : null;
+  // After the reasons are off the articles and reviews, so a Checked pressed meanwhile leaves no answer behind.
+  if (searchConsole) await forgetPicks(ctx, "refresh_due", ["losing_clicks"], opts.db);
   const freshness: EraseCounts["freshness"] = !searchConsole ? "skipped" : due?.failed || !refreshes?.finished || !articles?.finished ? "unfinished" : "cleared";
   if (search === "failed" || freshness === "unfinished") return { snapshots, signals, declined, withdrawn, search, freshness };
   const at = (opts.now ?? new Date()).toISOString();

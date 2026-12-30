@@ -153,9 +153,11 @@ describe("saying no to what the choices suggest", () => {
     const choice = (n: number) => ({ offered: "line_art", picked: "soft_3d", piece: task(n), on: `2026-12-0${n}` });
     // Gone 400 days after the last choice still, not after the no.
     expect(db.raw(LOOP_DAYS, id)).toEqual({ tenantId: "ten_hearth", ttlAt: picksTtlAt(day(2)), d: { picks: [choice(1), choice(2)], saidNo: "2026-12-09" } });
-    await pick(3);
+    // Answers weren't counted yet when it was said, so the ones on a later day are what came after it.
+    expect((await readKept(hearth, "image_style_pick", ["linkedin"], db))[0]).toMatchObject({ answers: 2, sinceNo: 0 });
+    await keepPick(hearth, "image_style_pick", "linkedin", { offered: "line_art", picked: "soft_3d", piece: task(3) }, { db, now: day(10) });
     expect(await readKept(hearth, "image_style_pick", ["linkedin", "x"], db)).toEqual([
-      { picks: [choice(1), choice(2), choice(3)], saidNo: "2026-12-09", answers: 3, sinceNo: 3 },
+      { picks: [choice(1), choice(2), { ...choice(3), on: "2026-12-10" }], saidNo: "2026-12-09", answers: 3, sinceNo: 1 },
       { picks: [], saidNo: null, answers: 0, sinceNo: 0 },
     ]);
   });

@@ -26,7 +26,9 @@ export function dueReasons(reasons: readonly FreshnessReason[]): RefreshDueReaso
 /** The same for a live article as it is stored, with the reasons worked out when read that are on for the brand. */
 export async function dueReasonsNow(ctx: TenantContext, f: BlogArticleFreshness, deps: { loadTenant?: (id: string) => Promise<Tenant | null> } = {}): Promise<RefreshDueReason[]> {
   if (!isRuleResultsKeptEnabled()) return [];
-  const theirs = Boolean(f.theirPoints?.raised) && isRefreshTheirPointsEnabled() && (await brandCanUse(ctx, "competitor_articles", deps.loadTenant).catch(() => false));
+  // Both grants, as the daily look asks (runFreshness).
+  const granted = async (f: "article_refresh" | "competitor_articles") => brandCanUse(ctx, f, deps.loadTenant).catch(() => false);
+  const theirs = Boolean(f.theirPoints?.raised) && isRefreshTheirPointsEnabled() && (await granted("article_refresh")) && (await granted("competitor_articles"));
   const press = Boolean(f.newerSource?.raised) && (await newerSourcesOnFor(ctx, deps.loadTenant).catch(() => false));
   return dueReasons(freshnessReasons(f, { theirs, press }));
 }

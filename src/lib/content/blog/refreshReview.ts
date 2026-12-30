@@ -29,7 +29,8 @@ import { briefTexts, textKey } from "./brief";
 import { isTheirFiguresEnabled } from "./flags";
 import { computeCoverage } from "./coverage";
 import { articleFigures, factFiguresOnPage, figureSet, wordsOf } from "./figures";
-import { accountCovers, bareHost } from "./freshnessPages";
+import { refreshReviewWithout } from "./freshnessErase";
+import { accountCovers, bareHost, freshnessWatchId } from "./freshnessPages";
 import { checkLinkState, outboundLinks, type LinkState } from "./freshnessWatch";
 import { isSeenOn, tenantBrand } from "./hubActions";
 import { outlineArticle } from "./outline";
@@ -297,6 +298,10 @@ export async function advanceReview(ctx: TenantContext, planId: string, opts: { 
   const plan = await getContentPlan(ctx, review.workspaceId, planId, deps.db).catch(() => null);
   const node = plan ? hubOf(plan, review.nodeId) : undefined;
   const spent = { searches: 0, tokens: 0 };
+  // An erase of Search Console's numbers moves this count on before it clears the reviews
+  // (freshnessErase.ts), so what this step read before one is taken out again below.
+  const clears = () => forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId)).then((w) => w?.searchConsoleClears ?? 0, () => null);
+  const clearsBefore = await clears();
   let result: StepResult;
   if (!plan || !node || !node.blog?.live) {
     result = { error: "article_gone" };
@@ -311,7 +316,9 @@ export async function advanceReview(ctx: TenantContext, planId: string, opts: { 
       result = { error: "step_failed" };
     }
   }
-  const after = await finishStep(ctx, review, step, result, spent, deps);
+  let after = await finishStep(ctx, review, step, result, spent, deps);
+  const clearsNow = await clears();
+  if (after && (clearsNow === null || clearsNow !== clearsBefore)) after = (await repoOf(ctx, deps).claim(reviewId(planId), refreshReviewWithout)) ?? after;
   // Finished: what it proposed, and (for nothing or a failure) the decision, on its record.
   if (after && !after.active && after.reviewId === review.reviewId) {
     if (after.state === "ready" || after.state === "nothing") await recordProposals(ctx, after, deps);

@@ -3,11 +3,12 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { BlogArticleMetaSchema } from "@/lib/types/contentPlan";
+import { BlogArticleFreshnessSchema, BlogArticleMetaSchema } from "@/lib/types/contentPlan";
 import type { Tenant } from "@/lib/types/tenant";
 import { readKept, readPicks } from "@/lib/loops/picks/keep";
 import { freshnessWatchId, sweepBrand } from "./freshnessWatch";
 import { markChecked, readRefresh, saveRefresh } from "./refreshAdmin";
+import { dueReasonsNow } from "./refreshDue";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
 const ADMIN: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", role: "admin" };
@@ -88,6 +89,19 @@ describe("Checked, nothing to change", () => {
     await raise(after);
     await markChecked(by, args, { db, now: () => after });
     expect(await readKept(ADMIN, "refresh_due", ["losing_clicks"], db)).toEqual([{ picks: [{ picked: "nothing", piece: expect.any(String), on: "2027-01-24" }], saidNo: null, answers: 1, sinceNo: 1 }]);
+  });
+
+  it("answers a competitor's new points only for a brand that was shown them, which takes both grants", async () => {
+    for (const s of ["PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED", "COMPETITORS_ENABLED", "COMPETITOR_ARTICLES_ENABLED", "COMPETITOR_ARTICLES_PLANNING_ENABLED", "COMPETITOR_COVERAGE_ENABLED", "BLOG_REFRESH_ENABLED", "REFRESH_THEIR_POINTS_ENABLED"]) vi.stubEnv(s, "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "competitor_articles,article_refresh");
+    const f = BlogArticleFreshnessSchema.parse({
+      clockDays: 30, arm: "test", assignedAt: "2026-10-04T00:00:00.000Z", checkedAt: null, state: "due", reasons: [], dueAt: "2026-11-02T00:00:00.000Z", sweptAt: "2026-11-24T00:00:00.000Z", deadLinks: [], linksCheckedAt: null, openAtStart: null, events: [],
+      theirPoints: { seen: ["p_1"], raised: { articleId: "p_1", competitor: "Rivalco", title: "", url: "", publishedAt: "2026-11-20", missing: ["What it costs for a small team", "Which prompts buyers ask"], at: "2026-11-21T08:00:00.000Z" } },
+    });
+    const now = (...grants: string[]) => dueReasonsNow(ADMIN, f, { loadTenant: async () => ({ id: "ten_A", region: "us", status: "active", grantedFeatures: grants }) as unknown as Tenant });
+    expect(await now("competitor_articles", "article_refresh")).toEqual(["their_new_points"]);
+    expect(await now("competitor_articles")).toEqual([]);
+    expect(await now("article_refresh")).toEqual([]);
   });
 
   it("needs a live article with a clock, and is off with its switch off", async () => {

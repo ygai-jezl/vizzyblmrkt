@@ -389,6 +389,22 @@ describe("Search Console's figures in article freshness", () => {
     expect(kinds()).toEqual(["connected", "disconnected", "erased:all"]);
   });
 
+  it("take what a person answered about them too, though they pressed Checked while the erase ran", async () => {
+    await seed();
+    const id = `lp:${A.tenantId}:refresh_due:losing_clicks`;
+    await eraseConnectionData(A, ID, "all", {
+      by: "system",
+      now: NOW,
+      db,
+      searchIndex: (ctx) => {
+        // Between the past refreshes and the articles, which still show the reason.
+        db.seed("loop_days", id, { tenantId: A.tenantId, d: { picks: [{ picked: "nothing", piece: "0123456789ab", on: "2026-11-23" }] } });
+        return searchIndex(ctx);
+      },
+    });
+    expect(db.raw("loop_days", id)).toBeUndefined();
+  });
+
   it("leave past refreshes too, and stay pending while that fails", async () => {
     await seed();
     seedPastRefresh(A, db, "rv_one", { from: { connectionId: ID, gen: 0 } });

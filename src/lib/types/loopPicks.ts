@@ -86,7 +86,7 @@ export const FOLLOWUP_DAYS_MAX = 90;
 /**
  * What a person did with a follow-up raised because it went quiet, and for how many days it had been
  * (RULE_RESULTS_KEPT_ENABLED). The newest are listed in order, so a team that changes its mind shows;
- * so each is only those two things, with no stage, no day it was decided and nothing that says whose.
+ * so each is only those two things, with no stage, no day it was decided and no id.
  */
 export const QuietAnswerSchema = z.object({ days: z.number().int().min(0).max(FOLLOWUP_DAYS_MAX), picked: z.enum(FOLLOWUP_PICKS) }).strict();
 export type QuietAnswer = z.infer<typeof QuietAnswerSchema>;

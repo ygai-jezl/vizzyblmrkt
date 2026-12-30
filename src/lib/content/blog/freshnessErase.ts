@@ -188,12 +188,13 @@ export function refreshRecordWithout(r: RefreshRecord, connectionId: string, gen
 
 /** The same for a review: those reasons, the searches it found on the page, and why a change stands on one. Pure. */
 export function refreshReviewWithout(r: ArticleReviewDoc): Partial<ArticleReviewDoc> | null {
-  const searches = new Set(r.evidence.filter((e) => e.kind === "page_search" && (e.text || e.detail)).map((e) => e.id));
+  const searches = new Set(r.evidence.filter((e) => e.kind === "page_search").map((e) => e.id));
+  const told = r.evidence.some((e) => searches.has(e.id) && (e.text || e.detail)) || r.proposals.some((p) => p.why && p.evidenceIds.some((id) => searches.has(id)));
   const said = r.why.reasons.some(saidFromSearchConsole) || Boolean(r.why.due?.includes("losing_clicks"));
-  if (!searches.size && !said) return null;
+  if (!told && !said) return null;
   return {
     ...(said ? { why: withoutSaid(r.why) } : {}),
-    ...(searches.size
+    ...(told
       ? {
           evidence: r.evidence.map((e) => (searches.has(e.id) ? { ...e, text: "", detail: "" } : e)),
           proposals: r.proposals.map((p) => (p.evidenceIds.some((id) => searches.has(id)) ? { ...p, why: "" } : p)),

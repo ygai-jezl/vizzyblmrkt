@@ -88,7 +88,7 @@ describe("Checked, nothing to change", () => {
     const after = new Date("2027-01-24T12:00:00.000Z");
     await raise(after);
     await markChecked(by, args, { db, now: () => after });
-    expect(await readKept(ADMIN, "refresh_due", ["losing_clicks"], db)).toEqual([{ picks: [{ picked: "nothing", piece: expect.any(String), on: "2027-01-24" }], saidNo: null, answers: 1, sinceNo: 1 }]);
+    expect(await readKept(ADMIN, "refresh_due", ["losing_clicks"], db)).toEqual([{ picks: [{ picked: "nothing", piece: expect.any(String), on: "2027-01-24" }], saidNo: null, answers: 1, sinceNo: 1, sinceChange: 1 }]);
   });
 
   it("answers a competitor's new points only for a brand that was shown them, which takes both grants", async () => {

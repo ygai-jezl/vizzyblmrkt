@@ -5,7 +5,7 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, type PickPlace } from "@/lib/types/loopPicks";
-import { countFollowUpPick, forgetPicks, keepPick, keepQuietAnswer, pickHash, readKept, readPicks, readQuietAnswers, sayNo } from "./keep";
+import { answerQuietOffer, countFollowUpPick, forgetPicks, keepPick, keepQuietAnswer, pickHash, readKept, readPicks, readQuietAnswers, sayNo, startAgain } from "./keep";
 
 // Keeping what people pick (PICKS_KEPT_ENABLED). Made-up brands Hearth and Lumen.
 const hearth: TenantContext = { tenantId: "ten_hearth", region: "eu", source: "idtoken", userId: "usr_h", role: "admin", email: "admin@example.com" };
@@ -157,8 +157,8 @@ describe("saying no to what the choices suggest", () => {
     expect((await readKept(hearth, "image_style_pick", ["linkedin"], db))[0]).toMatchObject({ answers: 2, sinceNo: 0 });
     await keepPick(hearth, "image_style_pick", "linkedin", { offered: "line_art", picked: "soft_3d", piece: task(3) }, { db, now: day(10) });
     expect(await readKept(hearth, "image_style_pick", ["linkedin", "x"], db)).toEqual([
-      { picks: [choice(1), choice(2), { ...choice(3), on: "2026-12-10" }], saidNo: "2026-12-09", answers: 3, sinceNo: 1 },
-      { picks: [], saidNo: null, answers: 0, sinceNo: 0 },
+      { picks: [choice(1), choice(2), { ...choice(3), on: "2026-12-10" }], saidNo: "2026-12-09", answers: 3, sinceNo: 1, sinceChange: 3 },
+      { picks: [], saidNo: null, answers: 0, sinceNo: 0, sinceChange: 0 },
     ]);
   });
 
@@ -179,7 +179,7 @@ describe("saying no to what the choices suggest", () => {
   it("reads a day that isn't one as no answer", async () => {
     const db = new FakeFirestore();
     db.seed(LOOP_DAYS, "lp:ten_hearth:lifecycle_lines:0123456789ab", { tenantId: "ten_hearth", d: { picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: "soon" } });
-    expect(await readKept(hearth, "lifecycle_lines", ["0123456789ab"], db)).toEqual([{ picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: null, answers: 1, sinceNo: 1 }]);
+    expect(await readKept(hearth, "lifecycle_lines", ["0123456789ab"], db)).toEqual([{ picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: null, answers: 1, sinceNo: 1, sinceChange: 1 }]);
   });
 });
 
@@ -196,7 +196,7 @@ describe("answers to quiet follow-ups, in order (RULE_RESULTS_KEPT_ENABLED)", ()
     // Anything over 90 days counts as 90.
     expect(picks.slice(-2).map((p) => p.days).sort()).toEqual([14, 90]);
     expect(answers).toBe(53);
-    expect(await readQuietAnswers(lumen, db)).toEqual({ picks: [], answers: 0 });
+    expect(await readQuietAnswers(lumen, db)).toEqual({ picks: [], answers: 0, saidNo: null, sinceNo: 0, sinceChange: 0 });
   });
 
   it("refuses days that aren't a whole number, never throws, and keeps nothing with either switch off", async () => {
@@ -233,6 +233,39 @@ describe("how many answers a rule has had (RULE_RESULTS_KEPT_ENABLED)", () => {
     await answer(db, 66);
     expect(await counts(db)).toEqual([66, 1]);
     expect(db.raw(LOOP_DAYS, ID)).toMatchObject({ d: { n: 66, nAtNo: 65, saidNo: "2026-12-02" } });
+  });
+
+  it("starts the count again when what the answers suggest changes, and an earlier no is over", async () => {
+    const db = new FakeFirestore();
+    const kept = async () => (await readKept(hearth, "data_signals", ["rising_search"], db))[0]!;
+    for (let i = 1; i <= 3; i++) await answer(db, i);
+    await sayNo(hearth, "data_signals", "rising_search", { db, now: day(2) });
+    await startAgain(hearth, "data_signals", "rising_search", { db, now: day(3) });
+    expect(await kept()).toMatchObject({ answers: 3, saidNo: null, sinceChange: 0 });
+    // The answers stay, and go on the day they were going to.
+    expect(db.raw(LOOP_DAYS, ID)).toMatchObject({ ttlAt: picksTtlAt(day(1)), d: { n: 3, nAtChange: 3 } });
+    await answer(db, 4);
+    await sayNo(hearth, "data_signals", "rising_search", { db, now: day(4) });
+    await answer(db, 5);
+    expect(await kept()).toMatchObject({ answers: 5, saidNo: "2026-12-04", sinceNo: 1, sinceChange: 2 });
+    expect((await kept()).picks).toHaveLength(5);
+    // None kept: every answer from here on is a new one.
+    await startAgain(hearth, "data_signals", "losing_page", { db, now: day(3) });
+    expect(db.dump(LOOP_DAYS)).toHaveLength(1);
+    await expect(startAgain(hearth, "data_signals", "rising_search", { db: failingFirestore(db, { collections: [LOOP_DAYS] }) })).rejects.toThrow();
+  });
+
+  it("does the same for quiet investors' answers", async () => {
+    const db = new FakeFirestore();
+    const say = (days: number) => keepQuietAnswer(hearth, { days, pick: "dismissed" }, { db, now: day(1) });
+    await say(15);
+    await say(16);
+    await answerQuietOffer(hearth, "change", { db, now: day(2) });
+    await say(22);
+    await answerQuietOffer(hearth, "no", { db, now: day(3) });
+    expect(await readQuietAnswers(hearth, db)).toEqual({ picks: [15, 16, 22].map((days) => ({ days, picked: "dismissed" })), answers: 3, saidNo: "2026-12-03", sinceNo: 0, sinceChange: 1 });
+    await answerQuietOffer(lumen, "no", { db, now: day(3) });
+    expect(db.dump(LOOP_DAYS)).toHaveLength(1);
   });
 
   it("counts two answers at once, both of them", async () => {

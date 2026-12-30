@@ -711,6 +711,22 @@ export const LOOP_RULES = {
   noteTakenOut: 2,
   /** A journey email's AI lines are questioned once 8 of the last 10 a person decided were swapped or skipped, so an email whose lines work now and then keeps them. */
   linesTurnedDown: { of: 10, down: 8 },
+  /** A search rule's number is looked at after 20 answers, then after every 10 more, over the newest 50, because looking after each one would find a pattern in chance. */
+  cutoffLooks: { first: 20, every: 10, newest: 50 },
+  /** A higher number needs 10 answers or more below it, 9 in 10 of them dismissed, so almost nothing a team would use is held back. */
+  cutoffBelow: { answers: 10, dismissed: 0.9 },
+  /** And 5 answers or more from it up, half of them used, so a team that dismisses everything is never told that a number is why. */
+  cutoffFrom: { answers: 5, used: 0.5 },
+  /** Three numbers are tried, 2, 4 and 8 times YouGrow's own, and the lowest that fits is offered, because each extra try adds a chance of a false pattern. */
+  cutoffTimes: [2, 4, 8],
+  /** 1 in 5 suggestions below a number a team accepted still show, so its answers can bring the number back down. */
+  cutoffStillShown: 5,
+  /** Keeping a number as it is hides the offer until 10 more answers, so the next one rests on something new. */
+  offerRest: 10,
+  /** A reason to refresh is questioned once 8 of the last 10 articles due for it needed no change, which a reason that is right 7 times in 10 almost never reaches. */
+  reasonNothing: { of: 10, nothing: 8 },
+  /** Waiting longer before a quiet follow-up is offered once 8 of the last 10 were dismissed, the same count as a reason to refresh. */
+  quietDismissed: { of: 10, dismissed: 8 },
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,
   /** Or once it stays there 28 days, whichever comes first: the stages' own window, so a quiet brand's stall still shows. */

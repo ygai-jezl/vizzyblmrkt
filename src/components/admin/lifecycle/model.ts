@@ -82,6 +82,8 @@ export interface JourneyDetail {
   } | null;
   /** Waitlist journeys: people waiting while it's paused (or the launch archived). */
   held?: number;
+  /** A paused product journey that takes in people when it's resumed: whoever signed up in this many hours. Only sent then. */
+  resumeHours?: number;
   connection: {
     id: string;
     name: string;

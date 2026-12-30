@@ -249,7 +249,8 @@ export default function TroubleshootingHelp({
       <H2 id="nobody-joins">Nobody joins my journey</H2>
       <UL>
         <li>
-          <strong>Not published, or paused.</strong> Press <strong>Publish</strong>, or <strong>Resume</strong>.
+          <strong>Not published, or paused.</strong> Press <strong>Publish</strong>, or <strong>Resume</strong>. A live journey
+          for new users then takes in whoever signed up while it, or its product, was paused.
         </li>
         <li>
           <strong>Test mode.</strong> Only listed test users join. Add them on the <strong>Delivery</strong> tab, or switch to

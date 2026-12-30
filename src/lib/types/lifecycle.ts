@@ -469,7 +469,7 @@ export const LifecycleJourneySchema = z.object({
    * signed up inside the window once the journey can first email everyone (its
    * mode or the environment's ceiling rose to live). Resumable: the cursor is the
    * `lastSeenAt` reached. Cleared when it drops below live, so the next go-live
-   * sweeps again.
+   * sweeps again, and when it is turned on after a pause, its own or its product's.
    */
   goLiveSweep: z
     .object({

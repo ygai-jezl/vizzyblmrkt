@@ -544,8 +544,10 @@ export async function publishLifecycleJourney(
 /**
  * Pause, resume or archive. Activating needs a published version. Resuming a
  * waitlist journey releases the people who waited while it was paused (paced),
- * and is refused while its launch is archived. `withLaunch` when its launch is
- * paused with it: turning the launch's emails on turns this one on too.
+ * and is refused while its launch is archived. Resuming a product's sign-up
+ * journey has it look again for who signed up meanwhile (./goLive.ts).
+ * `withLaunch` when its launch is paused with it: turning the launch's emails on
+ * turns this one on too.
  */
 export async function setLifecycleJourneyStatus(
   ctx: TenantContext,
@@ -564,7 +566,13 @@ export async function setLifecycleJourneyStatus(
   }
   const nowMs = deps.nowMs ?? Date.now();
   const withLaunch = status === "paused" && deps.withLaunch === true && isWaitlistJourney(journey);
-  const patch = { status, updatedAt: new Date(nowMs).toISOString(), ...(withLaunch || journey.pausedWithLaunch ? { pausedWithLaunch: withLaunch || null } : {}) };
+  const patch = {
+    status,
+    updatedAt: new Date(nowMs).toISOString(),
+    ...(withLaunch || journey.pausedWithLaunch ? { pausedWithLaunch: withLaunch || null } : {}),
+    // On again after a pause, it looks for who signed up meanwhile.
+    ...(journey.goLiveSweep ? { goLiveSweep: null } : {}),
+  };
   const releases = status === "active" && isWaitlistJourney(journey);
   // Nobody gets an email months late: whoever waited too long leaves before anything can go out.
   const overdue = releases ? await endLongOverdueWaitlistEnrolments(ctx, journeyId, { now: nowMs, db: deps.db }) : 0;

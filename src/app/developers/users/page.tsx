@@ -206,7 +206,8 @@ export const yougrowSignup = functions.auth.user().onCreate(async (user) => {
         We create the person&apos;s profile, and <C>signedUpAt</C> enrols them in every published journey that starts on
         sign-up — as long as they&apos;re inside the journey&apos;s sign-up window (72 hours by default), so importing past
         users won&apos;t email them all. We check on every write, so a retry or a late write still enrols them while
-        they&apos;re inside the window; and when a journey goes live, we enrol everyone still inside it ourselves (see{" "}
+        they&apos;re inside the window; and when a journey goes live, or is turned on again after a pause, we enrol everyone
+        still inside it ourselves (see{" "}
         <a className="underline" href="#test-mode">
           test mode
         </a>
@@ -704,8 +705,8 @@ await yg.users.batch(users.map((u) => ({ userId: u.id, ...stateOf(u), updatedAt:
       </P>
       <P>
         When the journey goes live, or this YouGrow starts sending for real, we enrol everyone whose <C>signedUpAt</C> is
-        still inside the journey&apos;s window. You don&apos;t resend anyone, and nobody outside the window gets a late
-        welcome.
+        still inside the journey&apos;s window. We do the same when a live journey, or your product, is turned on again after a
+        pause. You don&apos;t resend anyone, and nobody outside the window gets a late welcome.
       </P>
 
       <H2 id="checking">Checking your integration</H2>

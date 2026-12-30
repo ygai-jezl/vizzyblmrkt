@@ -422,6 +422,12 @@ export function JourneyEditor({
           {detail.held} {detail.held === 1 ? "person is" : "people are"} waiting while this is paused. They carry on when you resume it.
         </Banner>
       ) : null}
+      {journey.status === "paused" && detail.resumeHours ? (
+        <Banner tone="info">
+          While this is paused, its emails wait and nobody new joins. When you resume it, everyone in it carries on, and anyone who
+          signed up in the last {detail.resumeHours === 1 ? "hour" : `${detail.resumeHours} hours`} joins too.
+        </Banner>
+      ) : null}
       {waitlist && launch?.archived ? <Banner tone="info">This {w.one} is archived, so nothing is sent until it&rsquo;s restored.</Banner> : null}
       {staleFromChat ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">

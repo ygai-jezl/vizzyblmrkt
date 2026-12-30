@@ -110,6 +110,21 @@ describe("a journey opened at one email", () => {
   });
 });
 
+describe("a paused journey", () => {
+  const paused = async (over: Record<string, unknown>) => {
+    vi.stubGlobal("fetch", async () => Response.json({ ...DETAIL, journey: { ...JOURNEY, status: "paused" }, ...over }));
+    await draw(createElement(JourneyEditor, { key: JSON.stringify(over), journeyId: "lj_1", canEdit: true }));
+    return container.textContent;
+  };
+
+  it("says who joins when it is resumed, where anybody does", async () => {
+    const joins = "When you resume it, everyone in it carries on, and anyone who signed up in the last";
+    expect(await paused({ resumeHours: 72 })).toContain(`While this is paused, its emails wait and nobody new joins. ${joins} 72 hours joins too.`);
+    expect(await paused({ resumeHours: 1 })).toContain(`${joins} hour joins too.`);
+    expect(await paused({})).not.toContain("nobody new joins");
+  });
+});
+
 describe("Not now on the card", () => {
   const EMAIL = { journeyId: "lj_1", poolId: "p_later", itemId: "i_two" };
 

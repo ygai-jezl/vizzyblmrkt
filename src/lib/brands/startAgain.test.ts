@@ -90,8 +90,6 @@ function journey(launch: string, steps: Record<string, Record<string, unknown>> 
 const lifecycle = (id: string, over: Record<string, unknown> = {}) =>
   db.seed("lifecycle_journeys", id, { tenantId: "ten_tidewell", name: id, status: "active", createdAt: DUE, updatedAt: DUE, ...over });
 
-/** A journey's mark that going live has looked for new users (src/lib/lifecycle/goLive.ts), so it won't again. */
-const LOOKED = { status: "done", cursor: null, enrolled: 3, updatedAt: DUE };
 const connection = (id: string, over: Record<string, unknown> = {}) => db.seed("product_connections", id, { tenantId: "ten_tidewell", name: "Tidewell app", kind: "custom", status: "active", ...over });
 
 /** A bike shop stopped with one of everything due, and one of each to come. */
@@ -107,7 +105,7 @@ function busyShop() {
   update(["su_ann", "su_ben", "su_cal"], ["su_ben", "su_cal"]);
   job("off_due", "lifecycle", { signupId: "su_dee" });
   journey("lau_1", { su_eve: {}, su_fay: { scheduledAt: LATER } });
-  lifecycle("lj_1", { audience: { kind: "product", connectionId: "pcn_1" }, goLiveSweep: LOOKED });
+  lifecycle("lj_1", { audience: { kind: "product", connectionId: "pcn_1" } });
   connection("pcn_1");
   connection("pcn_old", { status: "revoked" });
 }
@@ -179,21 +177,20 @@ describe("what came due while a brand was stopped", () => {
   it("brings its running journeys back paused with everyone's place kept, on both engines", async () => {
     const id = journey("lau_1", { su_eve: {}, su_fay: { scheduledAt: LATER } });
     journey("lau_2", { su_gus: {} }, "paused");
-    lifecycle("lj_on", { audience: { kind: "product", connectionId: "pcn_1" }, goLiveSweep: LOOKED });
+    lifecycle("lj_on", { audience: { kind: "product", connectionId: "pcn_1" } });
     lifecycle("lj_draft", { status: "draft" });
-    lifecycle("lj_paused", { status: "paused", goLiveSweep: LOOKED });
+    lifecycle("lj_paused", { status: "paused" });
     await expect(holdBackOverdue(TIDEWELL)).resolves.toEqual({ ...NOTHING, journeys: 2 });
     expect(db.raw("journeys", id)).toMatchObject({ status: "paused" });
     // Both wait, each since it came due: nobody's sequence ends because the brand was stopped.
     expect(jobNow(`journey:${id}:email1:su_eve`)).toMatchObject({ status: "held", heldReason: "journey_paused", heldAt: DUE, scheduledAt: DUE });
     expect(jobNow(`journey:${id}:email1:su_fay`)).toMatchObject({ status: "held", heldAt: LATER, scheduledAt: LATER });
-    // Turned on again, it looks for the new users who came meanwhile.
-    expect(db.raw("lifecycle_journeys", "lj_on")).toMatchObject({ status: "paused", updatedAt: at(0), goLiveSweep: null });
+    expect(db.raw("lifecycle_journeys", "lj_on")).toMatchObject({ status: "paused", updatedAt: at(0) });
     expect(db.raw("lifecycle_journeys", "lj_on")).not.toHaveProperty("pausedWithLaunch");
     expect(db.raw("lifecycle_journeys", "lj_draft")).toMatchObject({ status: "draft", updatedAt: DUE });
     // One that was paused already is as it was.
     expect(db.raw("journeys", "journey_lau_2")).toMatchObject({ status: "paused", updatedAt: DUE });
-    expect(db.raw("lifecycle_journeys", "lj_paused")).toMatchObject({ status: "paused", updatedAt: DUE, goLiveSweep: LOOKED });
+    expect(db.raw("lifecycle_journeys", "lj_paused")).toMatchObject({ status: "paused", updatedAt: DUE });
     expect(jobNow("journey:journey_lau_2:email1:su_gus")).toMatchObject({ status: "pending" });
   });
 
@@ -406,8 +403,8 @@ describe("Start again", () => {
       expect(everything(), `after write ${n}`).toEqual(clean);
     }
     // Three posts, two newsletters and their jobs, two invites and theirs, the update and its two emails,
-    // the offboarding email, the other journey twice, the moved one, two steps, their journey, and opening the brand.
-    expect(failed).toBe(22);
+    // the offboarding email, the other journey, the moved one, two steps, their journey, and opening the brand.
+    expect(failed).toBe(21);
   });
 
   it("asked again, says it's open and changes nothing", async () => {

@@ -4,9 +4,11 @@ import { forTenant } from "@/lib/tenant";
 import type { DeliveryMode, LifecycleSettings } from "@/lib/types/lifecycle";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
 import { enrolmentDocId, enrolUser } from "./enrol";
+import { patchConnection } from "@/lib/connect/adminApi";
+import { getJourneyDetail } from "./adminApi";
 import { sweepGoLive } from "./goLive";
-import { updateLifecycleDelivery } from "./service";
-import { T0, ctx, publishOnboarding, seedUser, seedWorld, system } from "./testing/fixtures";
+import { setLifecycleJourneyStatus, updateLifecycleDelivery } from "./service";
+import { CONNECTION_ID, T0, ctx, publishOnboarding, seedUser, seedWorld, system } from "./testing/fixtures";
 
 const HOUR = 3600_000;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -111,6 +113,109 @@ describe("the go-live sweep (LIFECYCLE_GO_LIVE_SWEEP)", () => {
   });
 });
 
+describe("who signs up while a journey is paused", () => {
+  const NOBODY = { journeys: 0, enrolled: 0 };
+  /** A live journey that has looked for its first people already, as any that has run a while has. */
+  async function running(settings?: Partial<LifecycleSettings>) {
+    const w = await setup("live", settings);
+    await w.sweep(T0 + HOUR);
+    const turn = async (status: "active" | "paused", nowMs: number) =>
+      expect(await setLifecycleJourneyStatus(ctx, w.journey.id, status, { db: w.db, nowMs })).toMatchObject({ ok: true });
+    const turnProduct = (status: "active" | "paused") => patchConnection(ctx, CONNECTION_ID, { status }, w.db);
+    return { ...w, turn, turnProduct };
+  }
+
+  it("joins it once it is turned on again, unless that is longer ago than its settings say", async () => {
+    const w = await running();
+    await w.turn("paused", T0 + 2 * HOUR);
+    const [longAgo, mia] = [signUp(w.db, "long_ago", T0 + 3 * HOUR), signUp(w.db, "mia", T0 + 10 * HOUR)];
+    expect(await w.sweep(T0 + 11 * HOUR)).toEqual(NOBODY);
+
+    await w.turn("active", T0 + 80 * HOUR);
+    expect(await w.sweep(T0 + 80 * HOUR)).toEqual({ journeys: 1, enrolled: 1 });
+    expect([await w.enrolled(longAgo), await w.enrolled(mia)]).toEqual([false, true]);
+    // Their clock starts at the sign-up, as if it had never been paused, and it looks once.
+    expect(await w.repo.lifecycleEnrolments.getById(enrolmentDocId(w.journey.id, mia.id))).toMatchObject({ anchorAt: iso(T0 + 10 * HOUR) });
+    expect(await w.sweep(T0 + 81 * HOUR)).toEqual(NOBODY);
+  });
+
+  it("joins it once a paused product is on again, and nobody joins before", async () => {
+    const w = await running();
+    expect((await w.turnProduct("paused")).status).toBe(200);
+    const mia = signUp(w.db, "mia", T0 + 3 * HOUR);
+    // Its journey goes live meanwhile, which has it look: not while the product is paused.
+    await w.setMode("test", T0 + 4 * HOUR);
+    await w.sweep(T0 + 4 * HOUR);
+    await w.setMode("live", T0 + 5 * HOUR);
+    expect(await w.sweep(T0 + 5 * HOUR)).toEqual(NOBODY);
+    expect(await w.enrolled(mia)).toBe(false);
+
+    expect((await w.turnProduct("active")).status).toBe(200);
+    expect(await w.sweep(T0 + 6 * HOUR)).toEqual({ journeys: 1, enrolled: 1 });
+    expect(await w.enrolled(mia)).toBe(true);
+  });
+
+  it("joins it wherever turning the product on fails, once that is pressed again", async () => {
+    const reached: number[] = [];
+    for (let n = 1; ; n += 1) {
+      const w = await running();
+      await w.turnProduct("paused");
+      const mia = signUp(w.db, "mia", T0 + 3 * HOUR);
+      let writes = 0;
+      w.db.writeFails = () => (writes += 1) === n;
+      const on = () => w.turnProduct("active").then((r) => r.status === 200, () => false);
+      const first = await on();
+      w.db.writeFails = undefined;
+      // The scheduled run comes between the two presses.
+      await w.sweep(T0 + 4 * HOUR);
+      if (first) break;
+      reached.push(n);
+      expect(await on()).toBe(true);
+      await w.sweep(T0 + 5 * HOUR);
+      expect(await w.enrolled(mia), `failed at write ${n}`).toBe(true);
+    }
+    expect(reached).toEqual([1, 2]);
+  });
+
+  it("only its own product's journeys look again, and changing anything else on the product has none look", async () => {
+    const w = await running();
+    const looked = await w.marker();
+    await patchConnection(ctx, CONNECTION_ID, { name: "Tidewell app" }, w.db);
+    await patchConnection(ctx, CONNECTION_ID, { status: "active" }, w.db);
+    expect(await w.marker()).toEqual(looked);
+    w.db.seed("product_connections", "pcn_other", { ...w.db.raw("product_connections", CONNECTION_ID), keyId: "ygk_other", status: "paused" });
+    await patchConnection(ctx, "pcn_other", { status: "active" }, w.db);
+    expect(await w.marker()).toEqual(looked);
+  });
+
+  it("its page says how far back resuming it looks, only where that takes anybody in", async () => {
+    const hours = async (w: Awaited<ReturnType<typeof running>>) => ((await getJourneyDetail(ctx, w.journey.id, w.db)).body as { resumeHours?: number }).resumeHours;
+    const w = await running({ trigger: { event: "user.signed_up", maxEventAgeHours: 48 } });
+    expect(await hours(w)).toBeUndefined();
+    await w.turn("paused", T0 + 2 * HOUR);
+    expect(await hours(w)).toBe(48);
+
+    await w.setMode("shadow", T0 + 3 * HOUR);
+    await w.setMode("test", T0 + 3 * HOUR);
+    expect(await hours(w)).toBeUndefined();
+    await w.setMode("live", T0 + 3 * HOUR);
+    await w.turnProduct("paused");
+    expect(await hours(w)).toBeUndefined();
+    await w.turnProduct("active");
+    process.env.LIFECYCLE_GO_LIVE_SWEEP = "false";
+    expect(await hours(w)).toBeUndefined();
+    process.env.LIFECYCLE_GO_LIVE_SWEEP = "true";
+    process.env.LIFECYCLE_MODE_CEILING = "test";
+    expect(await hours(w)).toBeUndefined();
+    process.env.LIFECYCLE_MODE_CEILING = "live";
+    expect(await hours(w)).toBe(48);
+
+    const other = await running({ trigger: { event: "report.exported", maxEventAgeHours: 72 } });
+    await other.turn("paused", T0 + 2 * HOUR);
+    expect(await hours(other)).toBeUndefined();
+  });
+});
+
 describe("the person on a go-live enrolment (ONTOLOGY_PERSON_IDS_ENABLED)", () => {
   beforeEach(() => {
     vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", "true");
@@ -132,13 +237,11 @@ describe("the person on a go-live enrolment (ONTOLOGY_PERSON_IDS_ENABLED)", () =
     }
   });
 
-  it("reads no connection while the switch is off", async () => {
+  it("writes no person while the switch is off", async () => {
     vi.stubEnv("ONTOLOGY_PERSON_IDS_ENABLED", "false");
     const w = await setup("test");
     expect((await w.setMode("live", T0 + 2 * HOUR)).ok).toBe(true);
-    const before = w.db.collectionCalls("product_connections");
-    await w.sweep(T0 + 3 * HOUR);
-    expect(w.db.collectionCalls("product_connections")).toBe(before);
+    expect(await w.sweep(T0 + 3 * HOUR)).toEqual({ journeys: 1, enrolled: 1 });
     expect(await w.repo.lifecycleEnrolments.getById(enrolmentDocId(w.journey.id, w.recent.id))).not.toHaveProperty("personId");
   });
 });

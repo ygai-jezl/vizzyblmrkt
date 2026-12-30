@@ -52,6 +52,7 @@ import { brandHasWhatsNewBlock } from "@/lib/whatsNew/access";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { isOntologyPersonIdsEnabled } from "@/lib/ontology/flags";
 import { checkDatesNow, enrolOnDateByHand } from "./dateStart";
+import { takesInFrom } from "./goLive";
 import { runEnrolmentNow, type RunnerDeps } from "./runner";
 import { keptForJourney, skillsForPieces } from "@/lib/brandSkills/writers/forPieces";
 import { NotSkillsSchema } from "@/lib/types/brandSkill";
@@ -226,10 +227,12 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
   const own = journeyStyleDetail(tenant);
   const whatsNewBlock = await brandHasWhatsNewBlock(ctx, async () => tenant);
   const others = siblings.filter((o) => o.id !== id && o.status !== "archived" && o.audience?.kind !== "waitlist");
+  const resumeHours = journey.status === "paused" && connection?.status === "active" ? takesInFrom(journey, version) : null;
   return ok({
     journey,
     audience: "product",
     launch: null,
+    ...(resumeHours ? { resumeHours } : {}),
     connection: connection
       ? {
           id: connection.id,

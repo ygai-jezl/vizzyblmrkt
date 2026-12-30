@@ -47,7 +47,7 @@ export default function OnboardingJourneysHelp({
       <Warning>
         Publish it before your developer starts sending sign-ups. A journey only takes people who signed up in the last 72 hours.
         To reach further back, raise <strong>Ignore events older than (hours)</strong> on its <strong>Settings</strong> tab, up
-        to 720.
+        to 720. The same hours count when you resume a live journey you paused: it takes in whoever signed up meanwhile.
       </Warning>
 
       <H2 id="build">Build it from the 7-day template</H2>

@@ -3,10 +3,10 @@ import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import type { LifecycleJourney, LifecycleVersion } from "@/lib/types/lifecycle";
+import type { ProductConnection } from "@/lib/types/productConnection";
 import { aboutOf, enrolmentIdFor, enrolUser, versionDocId } from "./enrol";
 import { enrolTargets } from "./entities";
-import { lifecycleModeCeiling } from "./flags";
-import { isOntologyPersonIdsEnabled } from "@/lib/ontology/flags";
+import { isLifecycleGoLiveSweepEnabled, lifecycleModeCeiling } from "./flags";
 import { lowestMode } from "./policy";
 
 /**
@@ -19,7 +19,9 @@ import { lowestMode } from "./policy";
  * It reads the connection's users by `lastSeenAt` (the existing index): anyone who
  * signed up inside the window was seen inside it. Pages resume from a cursor on the
  * journey, and enrolment is idempotent, so re-reading the edge of a page is safe.
- * Dropping below live clears the marker, so the next go-live sweeps again.
+ * Dropping below live clears the marker, so the next go-live sweeps again. So does
+ * turning a journey on after a pause (./service.ts), or its product (lookAgain):
+ * nobody goes in while either is paused.
  */
 
 /** Users per page. A batch write gives at most 100 users the same `lastSeenAt`, so a page always gets past a tie. */
@@ -53,10 +55,30 @@ export async function sweepGoLive(
       await repo.lifecycleJourneys.update(journey.id, { goLiveSweep: done(journey, 0, deps.now()) });
       continue;
     }
+    // Nobody goes into a paused product's journeys, however they'd come (./enrol.ts). It looks once that is on again.
+    const connection = await repo.productConnections.getById(journey.connectionId);
+    if (connection?.status !== "active") continue;
     out.journeys += 1;
-    out.enrolled += await sweepJourney(ctx, journey, version, deps);
+    out.enrolled += await sweepJourney(ctx, journey, version, connection, deps);
   }
   return out;
+}
+
+/** A paused product is turned on again: its journeys look once more for the people who signed up meanwhile. */
+export async function lookAgain(ctx: TenantContext, connectionId: string, db?: FirestoreLike): Promise<void> {
+  const repo = forTenant(ctx, db);
+  const journeys = await repo.lifecycleJourneys.find({ where: [["connectionId", "==", connectionId], ["status", "==", "active"]], limit: 100 });
+  await Promise.all(journeys.filter((j) => j.goLiveSweep).map((j) => repo.lifecycleJourneys.update(j.id, { goLiveSweep: null })));
+}
+
+/**
+ * How many hours back a sign-up journey looks for people when it is turned on after a pause, for the
+ * words on its page. Null for one that takes in nobody then: it starts on something else, or isn't live.
+ */
+export function takesInFrom(journey: LifecycleJourney, version: LifecycleVersion | null): number | null {
+  const trigger = version?.settings.trigger;
+  if (!isLifecycleGoLiveSweepEnabled() || trigger?.event !== RESERVED_EVENTS.signedUp) return null;
+  return lowestMode(journey.deliveryMode, lifecycleModeCeiling()) === "live" ? trigger.maxEventAgeHours : null;
 }
 
 function done(journey: LifecycleJourney, enrolled: number, nowMs: number): NonNullable<LifecycleJourney["goLiveSweep"]> {
@@ -67,6 +89,7 @@ async function sweepJourney(
   ctx: TenantContext,
   journey: LifecycleJourney,
   version: LifecycleVersion,
+  connection: ProductConnection,
   deps: { db?: FirestoreLike; now: () => number; deadlineMs: number; pageSize?: number },
 ): Promise<number> {
   const repo = forTenant(ctx, deps.db);
@@ -76,8 +99,6 @@ async function sweepJourney(
   let cursor = journey.goLiveSweep?.cursor ?? null;
   let enrolled = journey.goLiveSweep?.enrolled ?? 0;
   let added = 0;
-  // The person on each enrolment comes from the connection: read once per sweep, only when it's needed.
-  const connection = isOntologyPersonIdsEnabled() ? await repo.productConnections.getById(journey.connectionId) : undefined;
   while (deps.now() < deps.deadlineMs) {
     const where: WhereClause[] = [
       ["connectionId", "==", journey.connectionId],

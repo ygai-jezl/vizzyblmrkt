@@ -54,7 +54,7 @@ describe("a first intro written with a brand's skill", () => {
     expect(body).toMatchObject({ drafted: true, body: "Hi Jo, could I send you 6 weeks of updates first?", skills: { used: [{ skillId: id, version: 1, name: "Investor intro" }] } });
     expect(prompt).toContain("Offer 6 weeks of updates");
     // The rules that come after the skill allow no figure but the deck's, and set the ask: what the skill may change is said between them.
-    for (const said of ["One kind of figure may come from the skill: a length of time it tells you to offer or ask for", "What to ask for, and how to end, come from the skill where it says"]) {
+    for (const said of ["One kind of figure may come from the skill, and there it comes before the rule on numbers below: a length of time it tells you to offer or ask for", "What to ask for, and how to end, come from the skill where it says"]) {
       expect(prompt.indexOf(said)).toBeGreaterThan(prompt.indexOf("</brand_skills>"));
       expect(prompt.indexOf(said)).toBeLessThan(prompt.indexOf("At most one number, copied exactly"));
     }
@@ -88,6 +88,22 @@ describe("a first intro written with a brand's skill", () => {
     const contact = (await forTenant(w.ctx, db).contacts.getById(jo))!;
     expect(vizzyIntros(contact, (s) => s)?.draft).not.toHaveProperty("followedSkills");
     expect(db.dump("brand_skill_uses")).toEqual([]);
+  });
+
+  it("asks an introducer for the introduction, whatever the skill asks an investor for", async () => {
+    await skill("Ask for 20 minutes next week. We charge £49 a month.");
+    const direct = await draft("Hi Jo, could we find 20 minutes next week?");
+    expect(direct.prompt).toContain("What to ask for, and how to end, come from the skill where it says");
+    expect(direct.prompt).not.toContain("what it asks them for is the introduction");
+    // A price in the skill isn't one an intro may use, so the prompt never says it is.
+    expect(direct.prompt).toContain("Its figures are another matter");
+    expect(direct.prompt).not.toContain("its opening hours, its prices");
+
+    const route = w.rf.byPreset["raise.route_in"]!.key;
+    await forTenant(w.ctx, db).contacts.claim(jo, (c) => ({ fields: { ...c.fields, [route]: "Sam Rivera" } }) as never);
+    const warm = await draft("Hi, would you introduce me to Jo?");
+    expect(warm.prompt).toContain("so what it asks them for is the introduction. What the skill says to offer an investor, or to ask one for, belongs in the blurb they can forward.");
+    expect(warm.prompt).not.toContain("What to ask for, and how to end, come from the skill");
   });
 
   it("holds a LinkedIn note to its limit, whatever the skill says", async () => {

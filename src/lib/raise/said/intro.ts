@@ -164,7 +164,7 @@ export function madeUpFigures(text: string, facts: readonly string[], more = isR
  * Why a model draft can't be used, or null: a figure that isn't exactly one of the facts' figures
  * (a figure with no currency sign may match one with), words about terms, a dash as punctuation,
  * or an AI tell. `more`: other lines its figures may come from. `skills`: the brand's skills it was
- * written with, whose lengths of time it may offer or ask for (./offeredTime.ts). An amount, a
+ * written with: a length of time one offers or asks for, it may offer or ask for too (./offeredTime.ts). An amount, a
  * percentage or a count there may be a worked example, an old number or what never to say. Pure.
  */
 export function introProblem(d: { subject: string; body: string }, f: IntroFacts, more: readonly string[] = [], skills = ""): "figure" | "terms" | "dashes" | "ai_tells" | null {
@@ -276,7 +276,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     deck_title: facts.deckTitle || "(none)",
     cover: facts.cover || "(none)",
     numbers: facts.numbers.map((l) => `- ${l}`).join("\n") || "(none)",
-    brand_skills: skills?.block ? `\n\n${skills.block}\n${introNote(channel === "linkedin" ? noteRoom : null)}` : "",
+    brand_skills: skills?.block ? `\n\n${skills.block}\n${introNote(channel === "linkedin" ? noteRoom : null, !!facts.routeIn)}` : "",
     // The team's rules for this channel, when learned and not held back (empty otherwise).
     team_style: learned?.block.rules ? introPromptBlock(learned.block.rules) : "",
   });

@@ -35,6 +35,9 @@ const FOLLOW = [
 /** An article's figures and links need a source of their own, which its checks look for. */
 const ARTICLE_FACTS = "- The skill isn't a source. State a figure from it, or link to an address in it, only when the material above gives it too.";
 const OWN_FACTS = "- What the skill says about the brand itself, such as its opening hours, its prices or an address to link to, you can use as written. A worked example in it only shows the shape: never carry its details over.";
+/** An intro's figures come from the deck: what may come from the skill is said after it, by introNote. */
+const INTRO_OWN_FACTS = "- What the skill says about the brand in words, you can use as written. Its figures are another matter: which of them you may write is said after the skill. A worked example in it only shows the shape: never carry its details over.";
+const FACTS: Partial<Record<BrandSkillJob, string>> = { articles: ARTICLE_FACTS, investors: INTRO_OWN_FACTS };
 const FIRST_WINS = "- There are two skills. Where they disagree, follow the first.";
 
 /** Said after the skills when something above already settled the piece's shape. */
@@ -44,12 +47,19 @@ export const SHAPE_SETTLED = {
 } as const;
 /** For a newsletter whose web address isn't known yet. A line written around a link loses the whole line when the link has nothing to go to, and that can be the very line the skill asks for. */
 export const NO_ADDRESS_YET = "This piece has no web address yet, so never write {{hub_url}} or a link to it. Where the skill asks for a line that would carry that link, write the line without the link.";
-/** For an intro to an investor, whose rules come after the skill and which code checks against them. `max`: a LinkedIn note's limit, which no skill can move. */
-export const introNote = (max: number | null): string =>
+/**
+ * For an intro to an investor, whose rules come after the skill and which code checks against them.
+ * `max`: a LinkedIn note's limit, which no skill can move. `introducer`: it is written to someone who
+ * can introduce the founder, so what the skill asks an investor for isn't what it asks them.
+ */
+export const introNote = (max: number | null, introducer: boolean): string =>
   [
     "What the rules below rule out stays out, whatever the skill says: the size of a round, a valuation or other terms, anyone or anything invented, and the words and dashes they name.",
-    "What to ask for, and how to end, come from the skill where it says, before the rules below on those. Never write a name you weren't given, or a gap to fill in.",
-    "One kind of figure may come from the skill: a length of time it tells you to offer or ask for, such as 20 minutes or 6 weeks of updates. Write it in the sentence that offers it or asks for it. Any other figure in the skill, and any length of time that is a claim about the business, stays out unless the deck gives it.",
+    introducer
+      ? "This one goes to someone who can introduce the founder, so what it asks them for is the introduction. What the skill says to offer an investor, or to ask one for, belongs in the blurb they can forward. How to end comes from the skill where it says, before the rule below on that."
+      : "What to ask for, and how to end, come from the skill where it says, before the rules below on those.",
+    "Never write a name you weren't given, or a gap to fill in.",
+    "One kind of figure may come from the skill, and there it comes before the rule on numbers below: a length of time it tells you to offer or ask for, such as 20 minutes or 6 weeks of updates. Write it in the sentence that offers it or asks for it. Any other figure in the skill, and any length of time that is a claim about the business, stays out unless the deck gives it.",
     ...(max === null ? [] : [`The body is never more than ${max} characters.`]),
   ].join(" ");
 /** For one email of a product's journey, whose prompt says further down how long it is, and says above that its brief is data. */
@@ -139,7 +149,7 @@ export async function readSkills(ctx: TenantContext, picked: readonly OnSkill[],
     read.used.push({ skillId: skill.id, version: skill.on.version, name });
   }
   read.files = read.files.slice(0, 20);
-  if (parts.length) read.block = [FOLLOW, job === "articles" ? ARTICLE_FACTS : OWN_FACTS, ...(parts.length > 1 ? [FIRST_WINS] : []), "<brand_skills>", ...parts, "</brand_skills>"].join("\n");
+  if (parts.length) read.block = [FOLLOW, FACTS[job] ?? OWN_FACTS, ...(parts.length > 1 ? [FIRST_WINS] : []), "<brand_skills>", ...parts, "</brand_skills>"].join("\n");
   return read;
 }
 

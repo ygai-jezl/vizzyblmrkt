@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { loadPersonTimeline } from "@/lib/audience/personTimelineView";
-import { readQuietAnswers } from "@/lib/loops/picks/keep";
+import { keepQuietAnswer, readQuietAnswers } from "@/lib/loops/picks/keep";
 import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { AgentAction } from "@/lib/types/agentAction";
@@ -11,7 +11,7 @@ import { agentRaisePipeline } from "./agentApi";
 import { boardRequest, moveRequest, type BoardCard } from "./board";
 import { decideFollowUp, followUpReviewItems, openFollowUpPeople, RAISE_FOLLOWUP_ACTION } from "./followups";
 import { followUpBrand } from "./followupsTick";
-import { setQuietAfter } from "./quietAfter";
+import { keepQuietAfter, setQuietAfter, type QuietOffer } from "./quietAfter";
 import { boardWorld, type BoardWorld } from "./testing/world";
 
 // A brand's own Quiet after: every place that used to say 14 goes by it, and a longer one clears
@@ -20,6 +20,7 @@ const NOW = new Date("2026-11-26T07:00:00.000Z");
 const LAST_TOUCH = { 7: "2026-11-19", 14: "2026-11-12", 21: "2026-11-05", 30: "2026-10-27" } as const;
 const ON = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_FOLLOWUPS_ENABLED", "PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED", "INVESTOR_QUIET_LEARNING_ENABLED"];
 
+let person = 0;
 let db: FakeFirestore;
 let w: BoardWorld;
 /** Who last heard from us how many days ago. */
@@ -30,7 +31,7 @@ const set = (from: number, to: number, ctx: TenantContext = w.ctx) => setQuietAf
 const tick = async (at = NOW) => followUpBrand(w.ctx, (await loadTenant("ten_a"))!, { nowMs: at.getTime(), stop: () => false }, db);
 const openNow = async () => [...(await openFollowUpPeople(w.ctx, db, NOW))].sort();
 const followUps = () => db.dump("agent_actions").filter((a) => a.action === RAISE_FOLLOWUP_ACTION) as unknown as AgentAction[];
-const board = async (ctx: TenantContext = w.ctx) => (await boardRequest(ctx, deps())).body as { quietAfterDays: number; quietChoices?: number[]; totals: { quiet: number }; columns: Array<{ cards: BoardCard[] }> };
+const board = async (ctx: TenantContext = w.ctx) => (await boardRequest(ctx, deps())).body as { quietAfterDays: number; quietChoices?: number[]; quietOffer?: QuietOffer | null; totals: { quiet: number }; columns: Array<{ cards: BoardCard[] }> };
 const seed = (id: string) =>
   db.seed("tenants", id, { tenantName: `Example ${id}`, rootDomain: "example.com", status: "active", region: "us", timeZone: "Europe/London", allowedOrigins: ["https://example.com"], billingTier: "mvp_free", ownerId: "u_owner", createdAt: "2026-09-01T00:00:00.000Z", updatedAt: "2026-09-01T00:00:00.000Z" });
 
@@ -40,13 +41,90 @@ beforeEach(async () => {
   db = new FakeFirestore();
   seed("ten_a");
   seed("ten_b");
-  w = await boardWorld(db);
+  // Someone new each time: the limit on how often one person loads the board outlives a test's database.
+  w = await boardWorld(db, { ctx: { tenantId: "ten_a", region: "us", source: "idtoken", userId: `u_admin${++person}`, role: "admin" } });
   const add = (days: keyof typeof LAST_TOUCH) => w.add({ email: `after${days}@example.com`, stage: "contacted", lastTouch: LAST_TOUCH[days] });
   who = { 7: await add(7), 14: await add(14), 21: await add(21), 30: await add(30) };
 });
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+/** Quiet follow-ups the team answered, in turn: `dismissed` of them after the ones it followed up. */
+const answers = async (dismissed: number, followed = 0, ctx: TenantContext = w.ctx) => {
+  for (let i = 0; i < followed + dismissed; i++) await keepQuietAnswer(ctx, { days: 15, pick: i < followed ? "followed_up" : "dismissed" }, { db, now: NOW });
+};
+const keep = (from: number, to: number, ctx: TenantContext = w.ctx) => keepQuietAfter(ctx, { from, to }, deps());
+
+describe("the offer to wait longer", () => {
+  it("comes once 8 of the last 10 were dismissed, never for 7 or before there are 10", async () => {
+    await answers(9);
+    expect((await board()).quietOffer).toBeNull();
+    await answers(0, 3);
+    expect((await board()).quietOffer).toBeNull();
+    // The last 10 are now 3 followed up and 7 dismissed, then 2 and 8.
+    await answers(7);
+    expect((await board()).quietOffer).toBeNull();
+    await answers(1);
+    expect((await board()).quietOffer).toEqual({ dismissed: 8, of: 10, to: 21 });
+  });
+
+  it("goes up one step at a time, on answers given since the last change, and stops at 30", async () => {
+    await answers(10);
+    expect((await set(14, 21)).status).toBe(200);
+    expect(await board()).toMatchObject({ quietAfterDays: 21, quietOffer: null });
+    await answers(9);
+    expect((await board()).quietOffer).toBeNull();
+    await answers(1);
+    expect((await board()).quietOffer).toEqual({ dismissed: 10, of: 10, to: 30 });
+    await set(21, 30);
+    await answers(10);
+    expect(await board()).toMatchObject({ quietAfterDays: 30, quietOffer: null });
+    // Back down by hand: the count starts again from there too.
+    await set(30, 7);
+    expect((await board()).quietOffer).toBeNull();
+    await answers(10);
+    expect((await board()).quietOffer).toMatchObject({ to: 14 });
+  });
+
+  it("rests when kept, until 10 new answers", async () => {
+    await answers(10);
+    expect((await keep(14, 21)).status).toBe(200);
+    expect(await board()).toMatchObject({ quietAfterDays: 14, quietOffer: null });
+    await answers(9);
+    expect((await board()).quietOffer).toBeNull();
+    await answers(1);
+    expect((await board()).quietOffer).toEqual({ dismissed: 10, of: 10, to: 21 });
+  });
+
+  it("is only kept while it is what is offered", async () => {
+    expect(await keep(14, 21)).toMatchObject({ status: 409, body: { error: "changed" } });
+    await answers(10);
+    expect((await keep(14, 30)).status).toBe(409);
+    expect((await keep(21, 30)).status).toBe(409);
+    expect((await board()).quietOffer).not.toBeNull();
+  });
+
+  it("is for that brand's admins alone, and gone with follow-ups or the switch off", async () => {
+    await answers(10);
+    const member: TenantContext = { ...w.ctx, userId: "u_member", role: "member" };
+    expect(await board(member)).not.toHaveProperty("quietOffer");
+    expect((await keep(14, 21, member)).status).toBe(403);
+    const other: TenantContext = { ...w.ctx, tenantId: "ten_b" };
+    expect((await keep(14, 21, other)).status).toBe(409);
+    vi.stubEnv("RAISE_FOLLOWUPS_ENABLED", "false");
+    expect(await board()).toMatchObject({ quietChoices: [7, 14, 21, 30], quietOffer: null });
+    vi.stubEnv("INVESTOR_QUIET_LEARNING_ENABLED", "false");
+    expect(await board()).not.toHaveProperty("quietOffer");
+    expect((await keep(14, 21)).status).toBe(404);
+  });
+
+  it("leaves the board as it is when its answers can't be read", async () => {
+    await answers(10);
+    const r = await boardRequest(w.ctx, { ...deps(), db: failingFirestore(db, { collections: ["loop_days"] }) });
+    expect(r).toMatchObject({ status: 200, body: { quietAfterDays: 14, quietOffer: null, totals: { quiet: 3 } } });
+  });
 });
 
 describe("a brand's own Quiet after", () => {

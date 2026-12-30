@@ -71,6 +71,28 @@ describe("Quiet after", () => {
     expect(picker()!.value).toBe("30");
   });
 
+  it("offers the next number up with its count, takes it, and keeps it as it is", async () => {
+    const offered = () => board({ quietOffer: { dismissed: 8, of: 10, to: 21 } });
+    const labels = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+    const press = (label: string) => act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+    await draw(offered());
+    expect(text()).toContain("Your team dismissed 8 of the last 10 follow-ups for someone quiet. Use 21 days?");
+    expect(labels()).toEqual(["Use 21 days", "Keep 14 days"]);
+    await press("Use 21 days");
+    expect(sent.at(-1)).toEqual(["/api/admin/raise/pipeline/quiet-after", "PUT", { from: 14, to: 21 }]);
+    expect(labels()).toEqual([]);
+    expect(picker()!.value).toBe("21");
+
+    answer = { status: 200, body: { ok: true } };
+    await draw(offered());
+    await press("Keep 14 days");
+    expect(sent.at(-1)).toEqual(["/api/admin/raise/pipeline/quiet-after", "POST", { from: 14, to: 21 }]);
+    expect(text()).toContain("Still 14 days. YouGrow won't ask again until your team has answered 10 more.");
+    expect(labels()).toEqual([]);
+    expect(picker()!.value).toBe("14");
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
+
   it("goes back to the number shown when it couldn't save, and loads the board when someone else changed it", async () => {
     await draw(board());
     answer = { status: 503, body: { error: "not_saved", message: QUIET_WORDS.failed } };

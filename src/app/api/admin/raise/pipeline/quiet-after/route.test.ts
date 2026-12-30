@@ -10,7 +10,10 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
   getDb: () => store.db,
 }));
-const { PUT } = await import("./route");
+const { POST, PUT } = await import("./route");
+// Loaded here, as a save loads it to clear Review's count, and the first load is slow.
+await import("@/lib/review/summary");
+const { keepQuietAnswer } = await import("@/lib/loops/picks/keep");
 
 const admin = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "u_admin", role: "admin" } as const;
 const ON = ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED", "INVESTOR_QUIET_LEARNING_ENABLED"];
@@ -60,5 +63,24 @@ describe("PUT /api/admin/raise/pipeline/quiet-after", () => {
     expect([failed.status, await failed.json()]).toEqual([503, { error: "not_saved", message: "Couldn't save that. Try again." }]);
     expect(saved()).toEqual({ quietAfterDays: 21 });
     vi.restoreAllMocks();
+  });
+});
+
+describe("POST /api/admin/raise/pipeline/quiet-after", () => {
+  const post = (body: unknown) => POST(new Request("http://localhost/api/admin/raise/pipeline/quiet-after", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+
+  it("keeps the number as it is, for an admin and the offer there is", async () => {
+    vi.stubEnv("RAISE_FOLLOWUPS_ENABLED", "true");
+    expect((await post({ from: 14, to: 21 })).status).toBe(409);
+    for (let i = 0; i < 10; i++) await keepQuietAnswer(admin, { days: 15, pick: "dismissed" }, { db });
+    session.getAdminContext.mockResolvedValue({ ...admin, role: "member" });
+    expect((await post({ from: 14, to: 21 })).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await post({ from: 14, to: 21 })).status).toBe(401);
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await post({ from: 14 })).status).toBe(400);
+    expect((await post({ from: 14, to: 21 })).status).toBe(200);
+    expect(saved()).toBeUndefined();
+    expect((await post({ from: 14, to: 21 })).status).toBe(409);
   });
 });

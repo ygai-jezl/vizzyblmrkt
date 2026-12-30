@@ -7,7 +7,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import type { Tenant } from "@/lib/types/tenant";
 import { OPTION_ID, optionLabel, type RecordField } from "@/lib/types/recordField";
-import { QUIET_AFTER_CHOICES } from "@/lib/types/ruleNumbers";
+import { QUIET_AFTER_CHOICES, type QuietAfter } from "@/lib/types/ruleNumbers";
 import { dueReasons, dueTallies, quietDays, todayFor, type DueReason } from "./due";
 import { boardKind, raiseFieldsOf, type RaiseFields, type StageOption } from "./fields";
 import { isInvestorQuietLearningEnabled, isRaiseFollowupsEnabled, quietAfterOf } from "./flags";
@@ -15,6 +15,7 @@ import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { DRAFT_PATHS, draftsFromRows, oldNumberPeople, type PersonDraft } from "@/lib/raise/said/oldNumbersRead";
 import { clearFollowUpsAfterWrite, openFollowUpPeople } from "./followups";
 import type { FieldPresetKey, RaiseKit, StageRole } from "./presets";
+import { quietOffer } from "./quietAfter";
 import { BOARD_CAP, BOARD_WORDS, NOUNS } from "./words";
 
 /**
@@ -73,7 +74,7 @@ export interface PipelineRead {
   kind: RaiseKit;
   today: string;
   /** The brand's days before someone is quiet, which every card here was read with. */
-  quietAfterDays: number;
+  quietAfterDays: QuietAfter;
   columns: BoardColumn[];
   totals: { people: number; quiet: number; nextStepPast: number; overdue: number; capped: boolean };
 }
@@ -265,7 +266,12 @@ export async function boardRequest(ctx: TenantContext, deps: BoardDeps = {}): Pr
     withFollowUps(deps, followUps),
   );
   if (!board.setUp) return { status: 200, body: { setUp: false } };
-  const oldNumbers = checksDrafts ? await oldNumberPeople(ctx, drafts, { db: deps.db }) : null;
+  const picksQuiet = ctx.role === "admin" && isInvestorQuietLearningEnabled();
+  const [oldNumbers, offer] = await Promise.all([
+    checksDrafts ? oldNumberPeople(ctx, drafts, { db: deps.db }) : null,
+    // The board shows without the offer when its answers can't be read.
+    picksQuiet ? quietOffer(ctx, board.quietAfterDays, deps.db).catch(() => null) : null,
+  ]);
   const rf = board.fields;
   const by = rf.byPreset;
   return {
@@ -278,8 +284,8 @@ export async function boardRequest(ctx: TenantContext, deps: BoardDeps = {}): Pr
       noun: { one: NOUNS[board.kind].one, many: NOUNS[board.kind].many },
       today: board.today,
       quietAfterDays: board.quietAfterDays,
-      // Admins pick the brand's own (INVESTOR_QUIET_LEARNING_ENABLED).
-      ...(ctx.role === "admin" && isInvestorQuietLearningEnabled() ? { quietChoices: QUIET_AFTER_CHOICES } : {}),
+      // Admins pick the brand's own, and are offered a longer one (INVESTOR_QUIET_LEARNING_ENABLED).
+      ...(picksQuiet ? { quietChoices: QUIET_AFTER_CHOICES, quietOffer: offer } : {}),
       canMove: ctx.role === "admin",
       followUps,
       fields: {

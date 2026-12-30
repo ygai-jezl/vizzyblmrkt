@@ -1,3 +1,4 @@
+import { LOOP_RULES } from "@/lib/loops/registry";
 import { dayWords } from "@/lib/views/words";
 import { QUIET_AFTER_DAYS } from "./due";
 import type { RaiseKit } from "./presets";
@@ -124,6 +125,11 @@ export const QUIET_WORDS = {
   /** `cleared`: open follow-ups in Review that came up sooner than the new number. */
   saved: (n: number, cleared: number) =>
     `Quiet after ${plural(n, "day", "days")}, for your whole team.${cleared ? ` ${plural(cleared, "follow-up that came up sooner was", "follow-ups that came up sooner were")} cleared from Review.` : ""}`,
+  /** The offer of the next number up, from the team's own answers. */
+  asks: (o: { dismissed: number; of: number; to: number }) => `Your team dismissed ${o.dismissed} of the last ${o.of} follow-ups for someone quiet. Use ${plural(o.to, "day", "days")}?`,
+  use: (n: number) => `Use ${plural(n, "day", "days")}`,
+  keep: (n: number) => `Keep ${plural(n, "day", "days")}`,
+  kept: (n: number) => `Still ${plural(n, "day", "days")}. YouGrow won't ask again until your team has answered ${LOOP_RULES.offerRest} more.`,
   changed: "Someone changed this since the page was opened. The board now shows it as it is.",
   failed: "Couldn't save that. Try again.",
 } as const;

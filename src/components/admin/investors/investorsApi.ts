@@ -36,6 +36,8 @@ export interface BoardAnswer {
   quietAfterDays: number;
   /** For an admin (INVESTOR_QUIET_LEARNING_ENABLED): the numbers Quiet after can be. */
   quietChoices?: readonly number[];
+  /** And the next one up, when most of the team's newest quiet follow-ups were dismissed. */
+  quietOffer?: { dismissed: number; of: number; to: number } | null;
   canMove: boolean;
   followUps: boolean;
   fields: { stage?: BoardField; passReason?: BoardField; firm?: BoardField; tier?: BoardField; lastTouch?: BoardField; nextStepDate?: BoardField };
@@ -74,6 +76,9 @@ export function boardErrorText(data: unknown): string {
 /** Set how many days without a touch make someone quiet, from the number the board showed. `cleared`: follow-ups that came up sooner. */
 export const saveQuietAfter = (from: number, to: number) =>
   api<{ cleared?: number; message?: string } & Failed>("/api/admin/raise/pipeline/quiet-after", { method: "PUT", body: JSON.stringify({ from, to }) });
+
+/** Keep it as it is, where the board offered `to`. */
+export const keepQuietAfter = (from: number, to: number) => api<{ message?: string } & Failed>("/api/admin/raise/pipeline/quiet-after", post({ from, to }));
 
 /** The message for a Quiet after that didn't save. */
 export const quietErrorText = (data: unknown): string => (data as { message?: string } | null)?.message ?? QUIET_WORDS.failed;

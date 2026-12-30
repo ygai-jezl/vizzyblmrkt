@@ -1,4 +1,5 @@
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
+import { isRuleOfferOn } from "@/lib/loops/picks/flags";
 
 /**
  * Flags for the brand map. Each is off unless "true": listed "false" in apphosting.yaml
@@ -82,6 +83,16 @@ export function isBlogFreshnessUiEnabled(): boolean {
  */
 export function isBlogRefreshEnabled(): boolean {
   return isBlogFreshnessEnabled() && process.env.BLOG_REFRESH_ENABLED === "true";
+}
+
+/**
+ * A brand's own say in which reasons make a live article due (Work task 53, ADR-0060): when a team
+ * mostly found nothing to change for one of four, the Refresh clock offers admins to move it to look
+ * soon. Needs article freshness, picks and rules' results kept (isRuleOfferOn). Off, every reason
+ * counts as YouGrow has it, and nothing is offered.
+ */
+export function isRefreshReasonLearningEnabled(): boolean {
+  return isBlogFreshnessEnabled() && isRuleOfferOn("REFRESH_REASON_LEARNING_ENABLED");
 }
 
 /** The same, for screens: Review for refresh, the proposals, Versions and the clock readout. */

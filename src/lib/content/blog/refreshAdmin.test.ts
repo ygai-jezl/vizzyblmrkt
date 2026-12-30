@@ -88,7 +88,7 @@ describe("Checked, nothing to change", () => {
     const after = new Date("2027-01-24T12:00:00.000Z");
     await raise(after);
     await markChecked(by, args, { db, now: () => after });
-    expect(await readKept(ADMIN, "refresh_due", ["losing_clicks"], db)).toEqual([{ picks: [{ picked: "nothing", piece: expect.any(String), on: "2027-01-24" }], saidNo: null, answers: 1, sinceNo: 1 }]);
+    expect(await readKept(ADMIN, "refresh_due", ["losing_clicks"], db)).toEqual([{ picks: [{ picked: "nothing", piece: expect.any(String), on: "2027-01-24" }], saidNo: null, answers: 1, sinceNo: 1, sinceChange: 1 }]);
   });
 
   it("answers a competitor's new points only for a brand that was shown them, which takes both grants", async () => {
@@ -102,6 +102,10 @@ describe("Checked, nothing to change", () => {
     expect(await now("competitor_articles", "article_refresh")).toEqual(["their_new_points"]);
     expect(await now("competitor_articles")).toEqual([]);
     expect(await now("article_refresh")).toEqual([]);
+    // Moved to look soon by the brand, it made nothing due: an answer to the article is no answer to it.
+    vi.stubEnv("REFRESH_REASON_LEARNING_ENABLED", "true");
+    const moved = { id: "ten_A", region: "us", status: "active", grantedFeatures: ["competitor_articles", "article_refresh"], ruleNumbers: { refreshSoon: ["their_new_points"] } } as unknown as Tenant;
+    expect(await dueReasonsNow(ADMIN, f, { loadTenant: async () => moved })).toEqual([]);
   });
 
   it("needs a live article with a clock, and is off with its switch off", async () => {

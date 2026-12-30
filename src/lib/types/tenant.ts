@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ImageStyleSuggestionSchema, StoredImageStyleSchema } from "./imageStyle";
 import { NotesRestSchema } from "./brandNote";
 import { PlanIdSchema } from "./organisation";
+import { RuleNumbersSchema } from "./ruleNumbers";
 import { BusinessProfileSchema, OnboardingVoiceDaySchema, SidebarRevealSchema } from "./businessProfile";
 
 /**
@@ -152,8 +153,20 @@ export const SenderDomainSchema = z.object({
    * web-routing capability.
    */
   capabilities: DomainCapabilitiesSchema.optional(),
-  /** Pending DNS-TXT ownership challenge token (cleared once proven). */
+  /**
+   * The token in this brand's own DNS-TXT record. Issued when web routing or sending asks for that
+   * record, and cleared once routing is proven, unless sending asked for it too (`ownRecord`).
+   */
   dnsTxtToken: z.string().optional(),
+  /**
+   * Set when the email provider's word on this domain isn't enough for this brand, because someone
+   * else here may have earned it: every brand shares one account there. The brand then shows a DNS
+   * record of its own (`dnsTxtToken`). `needed` until it is found, `unread` when the last look
+   * couldn't be made, `found` for good. Decided in sendingProof in src/lib/domains/ownership.ts.
+   */
+  ownRecord: z.enum(["needed", "unread", "found"]).optional(),
+  /** When the domain first counted as verified for this brand. From then on the provider's word is enough. */
+  verifiedAt: z.string().optional(),
   /** When web routing was last revoked (origins pulled from allowedOrigins). */
   revokedAt: z.string().optional(),
 });
@@ -934,6 +947,9 @@ export const TenantSchema = z.object({
   refreshShare: z.number().int().min(0).max(3).optional().catch(undefined),
   /** With a fixed clock accepted from the clock readout, a tenth of new live articles keep testing (BLOG_REFRESH_ENABLED). */
   refreshKeepTesting: z.boolean().optional().catch(undefined),
+  /** The numbers an admin accepted in place of YouGrow's own, from what the team did with its suggestions
+   *  (Work task 53, src/lib/types/ruleNumbers.ts). Unset or damaged: YouGrow's own. */
+  ruleNumbers: RuleNumbersSchema.optional().catch(undefined),
   /**
    * Tag the links in what I send (LINK_TAGS_ENABLED, src/lib/linkTags): while `on`, links to the
    * brand's own pages in its posts, newsletters and journey emails go out with utm tags. Who set it

@@ -4,13 +4,13 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
-## ADR-0060 · What came of a fixed rule is kept before it is lost, and nothing learns from it by itself (2026-12-30)
+## ADR-0060 · What came of a fixed rule is kept before it is lost, and only an admin moves one (2026-12-30)
 
 **Context.** YouGrow has fixed numbers all through it: a search is rising at 50 impressions, an old figure makes an article due at once, an investor is quiet after 14 days. Work task 53 asked for results to move them. Most of those rules have none to learn from. Search Console's daily rows go after 90 days and nothing added them up, a review said what a person did and not why the article had come up, and an email's record didn't say which insight it carried. Four faults also taught the wrong thing: an article marked checked came up again the next day for the same reason, a failed read was stored as a result, a refresh was judged beside articles that had only just gone live, and its 28 days began when someone pressed Apply and not when the live page changed.
 
 **Decision.**
 - The faults are fixed with no switch, as they were wrong in what is already live. A refresh is measured from the day its live page was seen to change, beside articles that were live and left alone all through those days. Results measured the old way are measured again once while their days are still kept, and count for nothing until then. A refresh that Restore undid before its page changed has no result, so a later edit by hand never stands in for it.
-- Everything new is kept behind one switch, `RULE_RESULTS_KEPT_ENABLED`, and nothing reads it to decide anything. Answers people gave also need `PICKS_KEPT_ENABLED` (ADR-0054).
+- Everything new is kept behind one switch, `RULE_RESULTS_KEPT_ENABLED`, and nothing it keeps changes a rule by itself. Answers people gave also need `PICKS_KEPT_ENABLED` (ADR-0054).
 - What an article got from Google is added up in three parts, days 1 to 28, 29 to 56 and 57 to 90, each once its last day is final. One total at 90 days would come too late: by then the first days have gone. A part says how many days it had, and on how many the page was cut from the 500 rows a day keeps. A day that wasn't collected is missing and never zero, and so is a page that no day read has, since that property may not be the one that reads it.
 - They start on the day an article went live and again on the day its page showed a refresh, beside where the idea came from: Next up, a suggestion, the autopilot or a person. The server works that out from what it has stored and never from what the browser says.
 - Only a person's answer counts. Marking an article checked and dismissing every change both say nothing was needed. A review where YouGrow itself found nothing says nothing, or the rule would agree with itself. Fixing only a link counts when real changes were turned down beside it, as nothing needed. Done on a review that leaves figures to change by hand says nothing either way. An article is one answer for each reason it was due for, its last one.
@@ -18,9 +18,22 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - Google's numbers go when their connection does, those on past refreshes included, and so do the answers they led to. That is what Disconnect already promised. A result says which connection it came from, so a brand with two sites loses only one's, and it stays that connection's: another's numbers never fill in for it. When two could read the same page, it waits for the first that has it. A connection that ended before this is cleared by the next daily look, so nobody has to run anything.
 - The learning lines say what is true. Rules that wait for people to be sent something different to compare say so, rules nobody can call wrong yet say so, and two with nothing to learn are none. A line for a rule that was never built came off the list.
 
-**Why not move the numbers from results now.** There are too few. Eight articles on each side is months of writing for most brands, and opens at one hour say nothing about another. A person's answers come first, as offers an admin accepts, in the next step.
+**Why not move the numbers from results now.** There are too few. Eight articles on each side is months of writing for most brands, and opens at one hour say nothing about another. A person's answers come first, as offers an admin accepts.
 
 **Why not keep the daily rows for longer.** They hold every page and search of the site, and the promise is 90 days. The totals are a few numbers for each article.
+
+**The second step: offers an admin accepts.** Three kinds of rule may now move for one brand, each behind its own switch, and each only when an admin presses a button. All three also need `RULE_RESULTS_KEPT_ENABLED` and `PICKS_KEPT_ENABLED`, as the answers come from there.
+- `SIGNAL_CUTOFF_LEARNING_ENABLED`: how big a number a rising search, a page losing clicks or a question within reach needs before it is suggested. Review asks after 20 answers to one of them, and after every 10 more. It offers 2, 4 or 8 times YouGrow's own number, the lowest that fits: at least 10 answers below it with 9 in 10 dismissed, and at least 5 from it up with half used. A team that dismisses everything is never told that a number is why. 1 in 5 of the smaller ones still shows, picked by its own id so it is the same ones each day, and those answers are how the number can come back down.
+- `REFRESH_REASON_LEARNING_ENABLED`: whether losing clicks, an old figure, a competitor's new points or a newer source makes an article due now or only worth a look soon. The Refresh clock asks when 8 of the last 10 articles due for one needed no change. A dead link is always due, since a reader meets it today.
+- `INVESTOR_QUIET_LEARNING_ENABLED`: when someone on the investor or funding board is quiet. It is a setting first, 7, 14, 21 or 30 days for the whole brand, because the board, Review, a person's page and Vizzy must agree on who is quiet. The board asks to use the next one up when 8 of the last 10 quiet follow-ups were dismissed.
+- Only answers since the number last changed count, or an offer would be made from answers to a rule that is no longer there. Keeping a number as it is hides the offer until 10 more answers.
+- What is accepted is worked out again on the server when the button is pressed, so an old page can't set a cut off or move a reason nobody was offered. Quiet after is a setting an admin may pick anyway, so there the server checks only that the number hasn't changed since the page was opened.
+- An article is one answer for each reason, its last one. When it comes round again after someone kept or moved the reason, that is a new answer, or a brand with few articles would never be asked again.
+- Follow-ups that a longer number makes too soon are cleared as nobody's answer: the team didn't dismiss them, the setting did.
+- An accepted number is the brand's own setting, so it stays when Google is disconnected. The answers it came from go, as promised.
+- With a switch off, every brand is back on YouGrow's own number, whatever it had accepted. Nothing stored is lost.
+
+**Why an offer and not a change by itself.** These numbers decide what a team is shown. One that moved quietly would hide things nobody chose to hide, and ten answers are enough to ask a question and too few to act alone.
 
 **Consequences.** Results older than 90 days when the switch goes on are lost, so it is worth turning on early. The clock readout may go back to "too early" while old results are measured again. A brand without Search Console keeps no results, and an article whose first days were never collected says how many it had.
 
@@ -3316,7 +3329,8 @@ Decision, behind the same `GITHUB_APP_LINK_ENABLED` (no new switch):
   either path, and not for a brand with no connection, since it could reach repositories no
   brand's admin checked (`github_connection_read_failed`, `github_token_failed`). A Job
   without the app keeps the static fallback, as a self-hosted copy that clones with one token
-  does today.
+  does today. Since 2026-12-28 that fallback is for the copy's main brand alone: the app marks
+  that brand's runs with `USE_COPY_GIT_TOKEN`, and no other run gets the token.
 - **Past 500.** GitHub takes at most 500 `repository_ids` for one token, and the listing reads
   the first 500. The list keeps the first 500 GitHub lists and is marked `capped`; the rest are
   held back and the line adds "YouGrow reads at most 500 repositories from one GitHub

@@ -1,6 +1,6 @@
 import { parse, type HTMLElement } from "node-html-parser";
 import TurndownService from "turndown";
-import { safeFetch, assertPublicUrl } from "../ssrf";
+import { assertPublicUrl, fetchHtml } from "../ssrf";
 import { renderPage, closeBrowser } from "../render";
 import { scraperUserAgent } from "../config";
 
@@ -83,11 +83,8 @@ export async function crawlAndCollect(opts: {
       if (seen.has(next)) continue;
       seen.add(next);
       try {
-        const res = await safeFetch(next, { headers: { "User-Agent": scraperUserAgent() } });
-        if (!res.ok) continue;
-        const ct = res.headers.get("content-type") ?? "";
-        if (!ct.includes("text/html")) continue;
-        const html = await res.text();
+        const html = await fetchHtml(next, { "User-Agent": scraperUserAgent() });
+        if (html === null) continue;
         let { title, markdown, links } = extract(html, next, origin);
         // SPA fallback: static HTML was thin → render with JS and re-extract.
         if (markdown.length < MIN_STATIC_CHARS) {

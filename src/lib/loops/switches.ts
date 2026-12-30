@@ -38,6 +38,12 @@ export const LOOP_SWITCHES = {
   NOTES_REMOVED_REST_ENABLED: () => process.env.NOTES_REMOVED_REST_ENABLED === "true",
   /** AI lines turned down (Work task 54): Review asks about a journey email whose AI lines a team keeps swapping or skipping, counted from its own answers. */
   LIFECYCLE_PICKS_LEARNING_ENABLED: () => process.env.LIFECYCLE_PICKS_LEARNING_ENABLED === "true",
+  /** Suggestion cut offs (Work task 53): how big a number a suggestion from Search Console needs is offered from what a team used and dismissed, and an admin accepts it. */
+  SIGNAL_CUTOFF_LEARNING_ENABLED: () => process.env.SIGNAL_CUTOFF_LEARNING_ENABLED === "true",
+  /** Refresh reasons (Work task 53): a reason that makes a live article due now is offered as look soon, from how often a team found nothing to change, and an admin accepts it. */
+  REFRESH_REASON_LEARNING_ENABLED: () => process.env.REFRESH_REASON_LEARNING_ENABLED === "true",
+  /** Quiet after (Work task 53): the days before someone on an investor board is quiet, a brand's own, with a longer one offered from how many quiet follow-ups a team dismissed, and an admin accepts it. */
+  INVESTOR_QUIET_LEARNING_ENABLED: () => process.env.INVESTOR_QUIET_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

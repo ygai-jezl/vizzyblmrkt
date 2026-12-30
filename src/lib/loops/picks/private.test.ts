@@ -134,7 +134,7 @@ describe("an investor follow-up", () => {
     const board = await readPipeline(w.ctx, { cap: 500 }, { db, loadTenant, now: () => NOW });
     if (!board.setUp) throw new Error("not set up");
     const cards = board.columns.flatMap((c) => c.cards).filter((c) => c.due.length);
-    await proposeFollowUps(w.ctx, cards, { fields: { stage: w.ids.stage, lastTouch: w.ids.lastTouch, nextStepDate: w.ids.nextStepDate }, now: NOW, openNow: 0, maxOpen: 50, maxNew: 25 }, db);
+    await proposeFollowUps(w.ctx, cards, { fields: { stage: w.ids.stage, lastTouch: w.ids.lastTouch, nextStepDate: w.ids.nextStepDate }, quietAfterDays: 14, now: NOW, openNow: 0, maxOpen: 50, maxNew: 25 }, db);
     const open = await listOpenAgentActions(w.ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 50, now: NOW.toISOString(), db });
     const of = (i: number) => open.find((a) => a.personId === people[i])!;
     const decide = (i: number, op: "followed_up" | "dismiss") => decideFollowUp(w.ctx, of(i).id, { op, rev: of(i).rev }, { db, loadTenant, now: () => NOW, forget: () => {} });

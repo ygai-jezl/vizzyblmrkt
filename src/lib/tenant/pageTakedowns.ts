@@ -6,7 +6,8 @@ import type { DocRefLike, FirestoreLike } from "./types";
  * is here the idea's address says the page isn't available and its sign-up route refuses. Control
  * plane, `page_takedowns/{tenantId}~{campaignId}`, since the public page reads it before it knows
  * anything else and the operators' list reads across brands. Keeps the reason, the report it came
- * from and who took it down (a user id). Lifted on restore; erased with the idea.
+ * from and who took it down (a user id). Lifted on restore and by nothing the brand does: it outlives
+ * the idea, so an idea made again under the same id is still down.
  */
 
 const COLLECTION = "page_takedowns";
@@ -69,7 +70,7 @@ export async function getPageTakedown(tenantId: string, campaignId: string, db: 
   };
 }
 
-/** Lift a take down (restore, or the idea erased). False when there was none. */
+/** Lift a take down with no report to decide on. False when there was none. */
 export async function liftPageTakedown(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb()): Promise<boolean> {
   if (!nameable(tenantId, campaignId)) return false;
   const ref = db.collection(COLLECTION).doc(pageTakedownId(tenantId, campaignId));

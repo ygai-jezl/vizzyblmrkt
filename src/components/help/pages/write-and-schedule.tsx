@@ -28,7 +28,7 @@ import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
-import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
+import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshReasonLearningEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { isPublisherRefreshEnabled, isPublisherSourcesEnabled } from "@/lib/publishers/flags";
@@ -37,7 +37,9 @@ import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
 import { KEPT_APPLIED_SAID, KIND_SAID, NOTHING_FITS_SAID } from "@/lib/content/blog/refreshWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
+import { REASON_NAMES, REASON_WORDS } from "@/lib/content/blog/refreshReasonWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { REFRESH_DUE_REASONS } from "@/lib/types/articleRefresh";
 import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -47,6 +49,9 @@ import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 
+/** The reasons the Refresh clock may ask about, in its own words: "losing clicks, old figures, a competitor's new points and a newer source". */
+const REASONS_ASKED = REFRESH_DUE_REASONS.map((r) => REASON_NAMES[r].charAt(0).toLowerCase() + REASON_NAMES[r].slice(1)).join(", ").replace(/, ([^,]*)$/, " and $1");
+
 /**
  * The How to drawer passes the server's switches (connectorSignals, ideaWords): it can't read them
  * itself. With ideas in the words a launch is called an idea; "about our launch" is the general
@@ -55,7 +60,9 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
  * notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
  * With Your figures (BRAND_FIGURES_ENABLED, `brandFigures`) it says how an article states a number the
  * brand approved, and what a check and a refresh review do with it. With results kept
- * (RULE_RESULTS_KEPT_ENABLED, Work task 53, `resultsKept`) it says what is kept of each article's results.
+ * (RULE_RESULTS_KEPT_ENABLED, Work task 53, `resultsKept`) it says what is kept of each article's results,
+ * and with reasons a brand may move (REFRESH_REASON_LEARNING_ENABLED, `refreshReasons`) when one is
+ * offered as look soon and what that changes.
  * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people in.
  */
 export default function WriteAndScheduleHelp({
@@ -66,6 +73,7 @@ export default function WriteAndScheduleHelp({
   mailchimpConnect = isMailchimpConnectEnabled(),
   brandFigures = isBrandFiguresEnabled(),
   resultsKept = isRuleResultsKeptEnabled(),
+  refreshReasons = isRefreshReasonLearningEnabled(),
   linkTags = isLinkTagsEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
@@ -543,6 +551,16 @@ export default function WriteAndScheduleHelp({
             haven&apos;t seen. A drop in clicks, or a page a refresh could lift onto page one, is left for 28 days, so the next
             look has new numbers. A refresh review settles them the same way.
           </P>
+          {refreshReasons ? (
+            <P>
+              When {LOOP_RULES.reasonNothing.nothing} of the last {LOOP_RULES.reasonNothing.of} articles due for the same reason needed no
+              change, <strong>Refresh clock</strong> on <Open href="/admin/brand-kit/map">Brand › Brand map</Open> asks an admin to{" "}
+              <strong>{REASON_WORDS.move}</strong>. It asks about four reasons: {REASONS_ASKED}. From the next daily look, a reason moved
+              there only asks for a look soon, so an article with another strong reason, or past its clock, is still due. A link that no
+              longer opens is always due now. <strong>{REASON_WORDS.keep}</strong> leaves it, and YouGrow won&apos;t ask again until your
+              team has answered {LOOP_RULES.offerRest} more. An admin can move a reason back there at any time.
+            </P>
+          ) : null}
           {resultsKept ? (
             <>
               <H2 id="results">What each article got from Google</H2>
@@ -796,7 +814,8 @@ export default function WriteAndScheduleHelp({
             </li>
             <li>
               Press <strong>{THIS_WEEK_WORDS.sendNow}</strong>, or pick a time under <strong>{THIS_WEEK_WORDS.scheduleLabel}</strong>{" "}
-              and press <strong>{THIS_WEEK_WORDS.schedule}</strong>.
+              and press <strong>{THIS_WEEK_WORDS.schedule}</strong>. Read any warning above the button first, such as
+              Mailchimp not being connected.
             </li>
           </Steps>
           <P>
@@ -1043,8 +1062,8 @@ export default function WriteAndScheduleHelp({
                       [
                         broadcastErrorText("mailchimp_config:not_connected"),
                         <>
-                          Nothing went out. An admin connects it (<Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>), then
-                          someone sends the issue again.
+                          Nothing goes out until an admin connects it (<Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>). Then
+                          send the issue.
                         </>,
                       ],
                       [broadcastErrorText("stop_catch_up:unreadable"), "Mailchimp was busy or down. Send again in a few minutes. Nothing went out."],
@@ -1065,6 +1084,10 @@ export default function WriteAndScheduleHelp({
                   `Follow the link under the list, click the End step, choose "${LAUNCH_WORDS.subscribeTo("Acme weekly")}" and press Publish. People who already finished the journey aren't added.`,
                 ],
                 [SETTINGS_WORDS.notFilling.neither, "Do both: change the End step and press Publish, then turn the welcome emails on."],
+                [
+                  "New people don't reach this sign-up list",
+                  `On ${THIS_WEEK_WORDS.tab}, ${THIS_WEEK_WORDS.seeWhy} opens the newsletter's Settings, where the line under that list says why and links to its welcome emails.`,
+                ],
                 [broadcastErrorText("newsletter_no_lists"), `Open the newsletter's Settings, tick lists under ${SETTINGS_WORDS.whoTitle} and press ${SETTINGS_WORDS.save}.`],
                 [broadcastErrorText("newsletter_nobody"), `Nobody on those lists has reached their ${w.one}'s weekly newsletter step yet. Tick another list, or send once people join.`],
                 [broadcastErrorText("newsletter_missing"), "Someone archived the newsletter. Make it again or pick a programme on Content, then write the issue there."],

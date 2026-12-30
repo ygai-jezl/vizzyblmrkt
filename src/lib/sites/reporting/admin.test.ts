@@ -4,6 +4,7 @@ const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { handleDecidePageReport, handleListPageReports } from "./admin";
 import { pageReportReviewItems } from "./review";
@@ -71,6 +72,20 @@ describe("the list", () => {
     vi.stubEnv("SITES_PUBLISH_ENABLED", "true");
     session.getAdminContext.mockResolvedValue(null);
     expect((await handleListPageReports(req("GET"), deps)).status).toBe(401);
+  });
+});
+
+describe("a page taken down whose idea was deleted since", () => {
+  it("is still in the list, with its id for a name, and only then says the idea is gone", async () => {
+    const { db, deps } = world();
+    await handleDecidePageReport(req("POST", { action: "take_down" }), "prp_a", deps);
+    await handleDecidePageReport(req("POST", { action: "take_down" }), "prp_b", deps);
+    await forTenant({ tenantId: "ten_A", region: "us", source: "system" }, db).campaigns.delete("spring");
+    const down = async (d = deps) => ((await (await handleListPageReports(req("GET"), d)).json()) as { down: Array<Record<string, unknown>> }).down.map((r) => [r.ideaName, r.ideaGone]).sort();
+    expect(await down()).toEqual([["Ledger for cafes", false], ["spring", true]]);
+    // A brand's data that can't be read right now isn't an idea that was deleted.
+    const unreadable = { collection: () => { throw new Error("unavailable"); } } as unknown as FirestoreLike;
+    expect(await down({ db: unreadable, controlDb: db })).toEqual([["ledger", false], ["spring", false]]);
   });
 });
 

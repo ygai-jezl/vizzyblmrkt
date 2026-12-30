@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ConnectionView } from "@/lib/connectors/service";
 import { FIND_WORDS } from "@/lib/raise/find/words";
+import type { DataSignalRule } from "@/lib/types/dataSignal";
+import { ChangedCutoffs, type ChangedCutoff } from "./ChangedCutoffs";
 import { connectedActions, revealManage, type ConnectedActions, type ConnectedNote } from "./connectedActions";
 import { BetaTag, ConnectorTile } from "./ConnectorTile";
 import { DialogFrame } from "./GivePartDialog";
@@ -83,6 +85,8 @@ export interface ConnectedProps {
    * that finds investors leads there. Null: no way on from its card, as before.
    */
   findPath?: string | null;
+  /** The numbers an admin changed for suggestions from Search Console (SIGNAL_CUTOFF_LEARNING_ENABLED), for admins; none while it is off. */
+  cutoffs?: readonly ChangedCutoff[];
   /** The server's clock when the page was drawn, so server and browser write the same times. */
   now: string;
 }
@@ -97,7 +101,7 @@ const td = "border-b border-neutral-100 px-3 py-2.5 align-top dark:border-neutra
  * Pause or Resume, Disconnect, and the recent activity. Every change goes through the routes under
  * /api/admin/connectors; members see names and states, read only.
  */
-export function ConnectedView({ connections: initial, isAdmin, uid, chat, collect = false, planning = false, selected: wanted = null, owner = false, findPath = null, now: drawnAt }: ConnectedProps) {
+export function ConnectedView({ connections: initial, isAdmin, uid, chat, collect = false, planning = false, selected: wanted = null, owner = false, findPath = null, cutoffs = [], now: drawnAt }: ConnectedProps) {
   const router = useRouter();
   const [connections, setConnections] = useState(initial);
   // Chosen once, explicitly, then only by a click or an action: never worked out again from state.
@@ -109,6 +113,8 @@ export function ConnectedView({ connections: initial, isAdmin, uid, chat, collec
   const [stopping, setStopping] = useState<ConnectionView | null>(null);
   // Each row pick, counted, so the Manage card is brought into view after it is drawn.
   const [picks, setPicks] = useState(0);
+  // The suggestion numbers put back to YouGrow's own since the page was drawn.
+  const [cutoffsBack, setCutoffsBack] = useState<ReadonlySet<DataSignalRule>>(new Set());
   const manageRef = useRef<HTMLElement | null>(null);
 
   // A refresh from the server (router.refresh) brings the latest list; the selection stays.
@@ -227,7 +233,7 @@ export function ConnectedView({ connections: initial, isAdmin, uid, chat, collec
       {isAdmin ? (
         <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
           {selected ? (
-            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} findPath={findPath} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
+            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} findPath={findPath} cutoffs={cutoffs} cutoffsBack={cutoffsBack} onCutoffBack={(rule) => setCutoffsBack((s) => new Set([...s, rule]))} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
           ) : live.length ? (
             <p className={NOTE_PLAIN}>{CONNECTED_COPY.chooseRow}</p>
           ) : null}
@@ -476,6 +482,9 @@ function ManageCard({
   collect,
   planning,
   findPath,
+  cutoffs,
+  cutoffsBack,
+  onCutoffBack,
   now,
   busy,
   actions,
@@ -489,6 +498,9 @@ function ManageCard({
   collect: boolean;
   planning: boolean;
   findPath: string | null;
+  cutoffs: readonly ChangedCutoff[];
+  cutoffsBack: ReadonlySet<DataSignalRule>;
+  onCutoffBack: (rule: DataSignalRule) => void;
   now: Date;
   busy: string | null;
   /** So a row pick on a narrow screen can bring the card into view. */
@@ -580,6 +592,7 @@ function ManageCard({
           ))}
         </div>
       ) : null}
+      {c.connectorId === "search-console" && acts ? <ChangedCutoffs cutoffs={cutoffs} back={cutoffsBack} onBack={onCutoffBack} /> : null}
       {files && c.connectorOn && c.status === "connected" ? <DriveFiles c={c} uid={uid} busy={busy} paused={paused} onSignInAgain={actions.reconnect} /> : null}
       {sa ? (
         <div className="space-y-1">

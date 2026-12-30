@@ -2,11 +2,13 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { isAutopilotEnabled, isNextUpKeepUpEnabled } from "@/lib/autopilot/flags";
 import { isBlogLiveWatchEnabled } from "@/lib/brandMap/flags";
 import { isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
-import { isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
+import { isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSharingEnabled, isSignalCutoffLearningEnabled } from "@/lib/connectors/flags";
+import { CUTOFF_WORDS, offerTitle } from "@/lib/connectors/signals/cutoffWords";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { isAgentRecordDecksEnabled, isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
-import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
+import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
+import { isInvestorQuietLearningEnabled, isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isAssetTranslationsEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { REVIEW_WORDS as FOLLOW_UP_WORDS } from "@/lib/raise/pipeline/words";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
@@ -61,6 +63,10 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * While AI lines a team keeps turning down are counted (LIFECYCLE_PICKS_LEARNING_ENABLED, Work task
  * 54, `linesTurnedDown`), admins also see the emails they were for, and Approve AI lines says what
  * each button does.
+ * While a brand may move the fixed rules behind them (Work task 53), Plan or dismiss what your
+ * numbers suggest says what the offer of another number does (SIGNAL_CUTOFF_LEARNING_ENABLED,
+ * `signalCutoffs`), and Follow-ups from your board that the days are the brand's own
+ * (INVESTOR_QUIET_LEARNING_ENABLED, `quietAfter`).
  */
 export default function ReviewAndApprovalsHelp({
   vizzyFields = isVizzyFieldsEnabled(),
@@ -84,6 +90,8 @@ export default function ReviewAndApprovalsHelp({
   pageLanguages = isPageLanguagesEnabled(),
   loopsRetro = isLoopsRetroOn(),
   linesTurnedDown = isLinesTurnedDownOn(),
+  signalCutoffs = isSignalCutoffLearningEnabled(),
+  quietAfter = isInvestorQuietLearningEnabled(),
 }: HelpBodyProps = {}) {
   const numbers = connectorsCollect && connectorSignals;
   const agents = work && workKeys;
@@ -248,7 +256,8 @@ export default function ReviewAndApprovalsHelp({
         ) : null}
         {raiseFollowUps ? (
           <li>
-            <strong>{FOLLOW_UP_WORDS.title}</strong>: people on your investor or funding board who have been quiet for 14 days, or whose
+            <strong>{FOLLOW_UP_WORDS.title}</strong>: people on your investor or funding board who have been quiet for {QUIET_AFTER_DAYS} days
+            {quietAfter ? <>, or as long as your <Open href="/help/investors-and-funding#quiet-after">Quiet after</Open> says</> : null}, or whose
             next step date has passed. Everyone on the team sees them; admins press <strong>{FOLLOW_UP_WORDS.followedUp}</strong> or{" "}
             <strong>{FOLLOW_UP_WORDS.dismiss}</strong> (<Open href="/help/investors-and-funding#follow-ups">Follow-ups in Review</Open>).
           </li>
@@ -395,6 +404,17 @@ export default function ReviewAndApprovalsHelp({
               Or press <strong>Dismiss</strong>. It won&apos;t come back for 30 days.
             </li>
           </Steps>
+          {signalCutoffs ? (
+            <P>
+              Those answers count. When your team keeps dismissing the small ones of a kind and using the bigger ones, an admin
+              sees a question at the top of the list, such as &quot;{offerTitle("rising_search", { from: 50, to: 100 })}&quot;, with how many were
+              dismissed and used. <strong>{CUTOFF_WORDS.take(100)}</strong> changes the number for your brand, and takes away nothing
+              already waiting. 1 in {LOOP_RULES.cutoffStillShown} of the smaller ones still shows, so YouGrow can offer the lower number
+              again if your team starts using them. <strong>{CUTOFF_WORDS.keep(50)}</strong> leaves it, and YouGrow won&apos;t ask again
+              until your team has answered {LOOP_RULES.offerRest} more. To change it back later, press{" "}
+              <strong>{CUTOFF_WORDS.back}</strong> on the connection (<Open href="/help/connected-data#suggestions">What your numbers suggest</Open>).
+            </P>
+          ) : null}
           <P>
             {SIGNALS_HELP.planning} A search more people make waits on your brand map as a proposed question instead, when
             your map is kept at any size (<Open href="/help/brand-map#from-searches">Questions from Google searches</Open>).

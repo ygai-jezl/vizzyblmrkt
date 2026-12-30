@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { IssueBroadcastView, ThisWeekView } from "@/lib/newsletter/thisWeek";
+import type { IssueBroadcastView, SendWarning, ThisWeekView } from "@/lib/newsletter/thisWeek";
 import { CARD_WORDS, GENERATE_AGAIN_NOTE, SETTINGS_WORDS, THIS_WEEK_WORDS as W, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { WhatsNewCard } from "@/components/admin/whatsNew/WhatsNewCard";
 
@@ -23,6 +23,22 @@ function whenText(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+function Said({ text, link }: SendWarning) {
+  return (
+    <>
+      {text}
+      {link ? (
+        <>
+          {" "}
+          <Link href={link.href} className="underline">
+            {link.label}
+          </Link>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 export function ThisWeek({ view }: { view: ThisWeekView }) {
   const router = useRouter();
   const [broadcast, setBroadcast] = useState<IssueBroadcastView | null>(view.broadcast);
@@ -34,6 +50,10 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
 
   const status = broadcast?.status ?? null;
   const live = status === "queued" || status === "sending" || status === "sent";
+  // A refused send says a warning's own words in red: they keep their link there and aren't said twice.
+  const refused = error ?? (status === "failed" ? issueSendError(broadcast?.lastError) : null);
+  const inRed = view.warnings.find((w) => w.text === refused) ?? { text: refused ?? "", link: null };
+  const warnings = view.warnings.filter((w) => w.text !== refused);
 
   async function writeIssue() {
     setBusy(true);
@@ -198,7 +218,7 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
             ) : null}
             {status === "failed" && !error ? (
               <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-                {issueSendError(broadcast?.lastError)}
+                <Said {...inRed} />
               </p>
             ) : null}
 
@@ -225,6 +245,15 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
                   />
                   <span className="block text-xs text-neutral-500">{W.scheduleHelp}</span>
                 </label>
+                {warnings.length ? (
+                  <ul className="max-w-lg space-y-1 text-xs text-amber-800 dark:text-amber-300">
+                    {warnings.map((w) => (
+                      <li key={w.text}>
+                        <Said {...w} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <button type="button" onClick={send} disabled={busy || !subject.trim()} className={primary}>
                   {busy ? W.working : scheduledLocal.trim() ? W.schedule : W.sendNow}
                 </button>
@@ -236,7 +265,7 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
 
         {error ? (
           <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-            {error}
+            <Said {...inRed} />
           </p>
         ) : null}
       </section>

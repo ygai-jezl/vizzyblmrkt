@@ -586,8 +586,8 @@ export default function MakeAPageHelp({
         says the page isn&apos;t available, nobody can join from it, and your card says so.
       </P>
       <P>
-        Only they can put it back. Until then Publish and Restore stay off. If you think it came down by mistake, ask whoever runs your
-        YouGrow.
+        Only they can put it back. Until then Publish and Restore stay off, and deleting the idea and making it again doesn&apos;t bring
+        the page back. If you think it came down by mistake, ask whoever runs your YouGrow.
       </P>
 
       <H2 id="messages">If you see a message</H2>

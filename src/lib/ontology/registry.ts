@@ -429,7 +429,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [{ to: "idea", via: "page_reports.tenantId and campaignId", many: false }],
     events: [],
     states: ["open", "dismissed", "taken_down", "restored"],
-    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")] },
+    erase: {
+      paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")],
+      gaps: ["the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too", "no path deletes a whole brand and everything it holds"],
+    },
     export: { none: "a visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept" },
     search: { none: "read only by the people who run the copy, on Page reports" },
     numbers: { none: "Review counts the open ones for the people who run the copy; never a number for a brand" },
@@ -457,7 +460,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "page_report", via: "page_takedowns.reportId", many: false },
     ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE, brandPath("liftPageTakedown", "src/lib/tenant/pageTakedowns.ts")] },
+    erase: {
+      paths: [brandPath("decidePageReport", "src/lib/tenant/pageReports.ts", "the people who run this copy restore the page")],
+      gaps: ["it stays when its idea is deleted, or the brand could bring the page back by making the idea again", "no path deletes a whole brand and everything it holds"],
+    },
     export: { none: "a decision by the people who run the copy, with no one's personal data" },
     search: { none: "a decision, never searched" },
     numbers: { none: NO_NUMBERS },
@@ -2546,6 +2552,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       control("tenants", CONTROL, "`billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it"),
       control("tenants", CONTROL, "`raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id"),
+      control("tenants", CONTROL, "`ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased"),
       control("tenants", CONTROL, "`linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id"),
       control("tenants", TENANT_LOOKUP, "the lookups by id, host and member"),
       control("tenants", "workers/knowledge-scraper/src/gitToken.ts", "the scraper reads the brand's repo connection"),

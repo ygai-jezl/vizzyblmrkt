@@ -1647,7 +1647,7 @@ export const MEANINGS = {
   },
   quietPeople: {
     name: "Quiet people",
-    definition: "People in a stage in play whose Last touch is 14 or more days ago, in the brand's time zone.",
+    definition: "People in a stage in play whose Last touch is quietAfterDays or more days ago, in the brand's time zone.",
     grain: "one person",
     unit: "count",
     source: "the brand's People fields, checked when asked (get_raise_pipeline)",
@@ -1663,7 +1663,7 @@ export const MEANINGS = {
   },
   overduePeople: {
     name: "Overdue people",
-    definition: "People quiet for 14 days or past their next step date, each counted once.",
+    definition: "People quiet for quietAfterDays or past their next step date, each counted once.",
     grain: "one person",
     unit: "count",
     source: "the brand's People fields, checked when asked (get_raise_pipeline)",
@@ -1686,10 +1686,10 @@ export const MEANINGS = {
   },
   quietAfterDays: {
     name: "Days before a follow-up",
-    definition: "The days without a touch before a follow-up comes up: YouGrow's rule.",
+    definition: "The days without a touch before a follow-up comes up: 14, unless the brand's admins picked their own on the board.",
     grain: "a day",
     unit: "count",
-    source: "YouGrow's follow-up rule, the same for every brand for now",
+    source: "YouGrow's follow-up rule, or the brand's own Quiet after",
   },
   // What people did with what YouGrow made, for the learning loops (ADR-0017). get_learning returns
   // the first four by kind for a brand (step 5); get_image_style the liked and remade shares per look.

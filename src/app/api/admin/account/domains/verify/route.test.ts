@@ -1,11 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { EmailSenderConfig, SenderDomain } from "@/lib/types/tenant";
 
 // Settings › Sending › Verify: re-runs Mandrill's checks for one of this brand's domains and
 // saves the result. With EMAIL_DOMAIN_RECORD_CHECKS_ENABLED it also looks up SPF and DMARC in
-// DNS, so those rows get real ticks; the domain's status stays Mandrill's verdict.
+// DNS, so those rows get real ticks; the domain's status stays Mandrill's verdict. Here the brand
+// has the domain to itself; ../ownRecord.test.ts is about two brands with one.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
+const registry = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()),
+  getDb: () => registry.db,
+}));
 
 const store = vi.hoisted(() => ({ config: { domains: [] } as EmailSenderConfig }));
 vi.mock("@/lib/admin/senderConfig", async (importOriginal) => ({
@@ -52,6 +59,7 @@ function domainRow(): SenderDomain {
     spfValid: false,
     records: senderDnsRecords("mail.acme.example", "KEY"),
     addedAt: "2026-11-23T00:00:00.000Z",
+    lastCheckedAt: "2026-11-23T00:00:00.000Z", // Mandrill said not verified yet when it was added
     verifyTxtKey: "KEY",
   };
 }
@@ -70,6 +78,7 @@ const row = (host: string) => saved().records.find((r) => r.host === host && !r.
 beforeEach(() => {
   vi.clearAllMocks();
   store.config = { domains: [domainRow()] };
+  registry.db = new FakeFirestore();
   session.getAdminContext.mockResolvedValue(admin);
   provider.mandrillConfigured.mockReturnValue(true);
   provider.checkSendingDomain.mockResolvedValue(verifiedByMandrill);
@@ -130,6 +139,15 @@ describe("POST /api/admin/account/domains/verify", () => {
     provider.checkSendingDomain.mockResolvedValue({ ...verifiedByMandrill, dkimValid: false, status: "pending" });
     await POST(req({ domain: "mail.acme.example" }));
     expect(saved().status).toBe("pending");
+  });
+
+  it("a check Mandrill didn't answer changes nothing but the note, so a verified domain keeps sending", async () => {
+    store.config = { domains: [{ ...domainRow(), status: "verified", dkimValid: true, spfValid: true, records: senderDnsRecords("mail.acme.example", "KEY").map((r) => ({ ...r, valid: true })) }] };
+    const before = structuredClone(saved());
+    provider.checkSendingDomain.mockResolvedValue({ ok: false, dkimValid: false, spfValid: false, ownershipValid: false, status: "pending", detail: "timeout" });
+    const body = await (await POST(req({ domain: "mail.acme.example", background: true }))).json();
+    expect(body).toMatchObject({ ok: false, reason: "timeout" });
+    expect(saved()).toEqual({ ...before, detail: "timeout", verifiedAt: expect.any(String) });
   });
 
   it("without an email provider, returns the domain unchanged and does no DNS lookup", async () => {

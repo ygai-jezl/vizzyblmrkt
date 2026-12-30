@@ -1,4 +1,5 @@
 import type { JobsClient } from "@google-cloud/run";
+import { isMainBrand } from "@/lib/platform/mainBrand";
 import type { Region } from "@/lib/types/tenant";
 import type {
   KnowledgeChunkSource,
@@ -54,6 +55,16 @@ export function ingestionJobResourceName(): string {
   return `projects/${project}/locations/${location}/jobs/${job}`;
 }
 
+/**
+ * The copy's own Git token (GIT_TOKEN_GITHUB, GIT_TOKEN_GITLAB on the Job) opens whatever the person
+ * who set the copy up can open, so only the main brand's runs may use it. The Job can't tell which
+ * brand that is: the app says so with the run, and without it the reader uses a brand's own
+ * connection or no token at all (workers/knowledge-scraper/src/gitToken.ts).
+ */
+function copyGitToken(tenantId: string): Array<{ name: string; value: string }> {
+  return isMainBrand(tenantId) ? [{ name: "USE_COPY_GIT_TOKEN", value: "true" }] : [];
+}
+
 /** Build the runJob request (pure — unit-tested without the GCP client). */
 export function buildRunJobRequest(vars: IngestionJobVars): {
   name: string;
@@ -83,6 +94,7 @@ export function buildRunJobRequest(vars: IngestionJobVars): {
   if (vars.onePage) env.push({ name: "KNOWLEDGE_MAX_PAGES", value: "1" });
   // Only sent when on, so a job image from before the embedding count sees nothing new.
   if (vars.usageMeter) env.push({ name: "USAGE_METER_ENABLED", value: "true" });
+  env.push(...copyGitToken(vars.tenantId));
   return {
     name: ingestionJobResourceName(),
     overrides: { containerOverrides: [{ env }] },
@@ -136,6 +148,7 @@ export function buildProductMapRunRequest(vars: ProductMapJobVars): ReturnType<t
             ...(vars.usageMeter ? [{ name: "USAGE_METER_ENABLED", value: "true" }] : []),
             // Only sent with the meter on and for a charged run, so an image from before credits sees nothing new.
             ...(vars.usageMeter && vars.creditAction ? [{ name: "CREDIT_ACTION", value: vars.creditAction }] : []),
+            ...copyGitToken(vars.tenantId),
           ],
         },
       ],

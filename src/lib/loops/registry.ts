@@ -464,17 +464,17 @@ export const LOOPS = {
   ),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
-  rising_search: gap(
-    "With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from those answers yet.",
-    PICKS_LATER,
+  rising_search: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many impressions a rising search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the search, and it changes only when an admin accepts.",
   ),
-  losing_page: gap(
-    "With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, and with results kept what an article got from Google after a refresh is kept too, but neither moves the fixed cut offs that flag one yet.",
-    PICKS_LATER,
+  losing_page: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many clicks a page must lose is offered as a higher number once your team dismissed 9 in 10 of the small losses and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the page, and it changes only when an admin accepts.",
   ),
-  within_reach: gap(
-    "With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but those answers don't move the fixed cut offs yet, and nothing checks whether an article then moved up.",
-    PICKS_LATER,
+  within_reach: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many impressions a question's search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; it changes only when an admin accepts, and nothing checks yet whether an article then moved up.",
   ),
 
   // ----- Rule decisions (RULE_DECISIONS above) -----
@@ -514,9 +514,9 @@ export const LOOPS = {
     PICKS_LATER,
   ),
   freshness_clock: own("refresh_record", "Each article gets a 20, 30 or 45 day clock in turn, and where article refresh is turned on, the refresh records show which clock gains clicks and a person accepts the clock it suggests."),
-  refresh_due: gap(
-    "With picks and results kept, what your team did about an article is kept beside why it was due, for falling clicks, an old figure, a competitor's new points and a newer source, but those reasons make one due for every brand alike and don't move from it yet.",
-    PICKS_LATER,
+  refresh_due: counted(
+    "REFRESH_REASON_LEARNING_ENABLED",
+    "When 8 of the last 10 articles due for falling clicks, an old figure, a competitor's new points or a newer source needed no change, admins are offered to move that reason to look soon, and can move it back; a dead link is always due now.",
   ),
   found_live: none("An article a person put up on their own site counts as approved by them, which is a fact to record, not a taste to learn."),
   competitor_coverage: none("The flags compare competitor articles from the last 90 days with the questions the brand has answered, drafted or planned on each subject, plain counts anyone can check, so there is no taste in them."),
@@ -560,9 +560,9 @@ export const LOOPS = {
     "WORK_KIND_LEARNING_ENABLED",
     "The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.",
   ),
-  investor_quiet: gap(
-    "With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, and with results kept too the newest 50 quiet ones are kept in order, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.",
-    PICKS_LATER,
+  investor_quiet: counted(
+    "INVESTOR_QUIET_LEARNING_ENABLED",
+    "When your team dismissed 8 of its last 10 follow-ups for someone quiet, the board offers admins the next Quiet after up, from 7 to 14, 21 or 30 days, and it changes only when one accepts or picks another; the answers are kept as days alone, never by investor.",
   ),
   three_alike: gap(
     "A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.",
@@ -713,6 +713,22 @@ export const LOOP_RULES = {
   noteTakenOut: 2,
   /** A journey email's AI lines are questioned once 8 of the last 10 a person decided were swapped or skipped, so an email whose lines work now and then keeps them. */
   linesTurnedDown: { of: 10, down: 8 },
+  /** A search rule's number is looked at after 20 answers, then after every 10 more, over the newest 50, because looking after each one would find a pattern in chance. */
+  cutoffLooks: { first: 20, every: 10, newest: 50 },
+  /** A higher number needs 10 answers or more below it, 9 in 10 of them dismissed, so almost nothing a team would use is held back. */
+  cutoffBelow: { answers: 10, dismissed: 0.9 },
+  /** And 5 answers or more from it up, half of them used, so a team that dismisses everything is never told that a number is why. */
+  cutoffFrom: { answers: 5, used: 0.5 },
+  /** Three numbers are tried, 2, 4 and 8 times YouGrow's own, and the lowest that fits is offered, because each extra try adds a chance of a false pattern. */
+  cutoffTimes: [2, 4, 8],
+  /** 1 in 5 suggestions below a number a team accepted still show, so its answers can bring the number back down. */
+  cutoffStillShown: 5,
+  /** Keeping a number as it is hides the offer until 10 more answers, so the next one rests on something new. */
+  offerRest: 10,
+  /** A reason to refresh is questioned once 8 of the last 10 articles due for it needed no change, which a reason that is right 7 times in 10 almost never reaches. */
+  reasonNothing: { of: 10, nothing: 8 },
+  /** Waiting longer before a quiet follow-up is offered once 8 of the last 10 were dismissed, the same count as a reason to refresh. */
+  quietDismissed: { of: 10, dismissed: 8 },
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,
   /** Or once it stays there 28 days, whichever comes first: the stages' own window, so a quiet brand's stall still shows. */

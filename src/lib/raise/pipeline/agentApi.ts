@@ -6,10 +6,9 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { areaLabel, NO_REASON_KEY, RAISE_REASONS } from "@/lib/raise/reasons";
 import { readPipeline } from "./board";
-import { QUIET_AFTER_DAYS } from "./due";
 import { isRaiseFollowupsEnabled, isRaisePipelineEnabled } from "./flags";
 import { RAISE_FOLLOWUP_ACTION } from "./followups";
-import { AGENT_DRAFTS_NOTE, AGENT_NOT_SET_UP, AGENT_NOTE, NOUNS, ROLE_WORDS } from "./words";
+import { AGENT_DRAFTS_NOTE, AGENT_NOT_SET_UP, agentNote, NOUNS, ROLE_WORDS } from "./words";
 import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { DRAFT_PATHS, draftsFromRows, oldNumberPeople, type PersonDraft } from "@/lib/raise/said/oldNumbersRead";
 import { lookPaths, lookResultsOn, looksForVizzy, peopleFromRows, resultsFromPeople, type LookPerson } from "@/lib/raise/said/lookResults";
@@ -107,7 +106,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
       noReasonPasses,
     },
     followUps: {
-      quietAfterDays: QUIET_AFTER_DAYS,
+      quietAfterDays: board.quietAfterDays,
       quietPeople: board.totals.quiet,
       nextStepPastPeople: board.totals.nextStepPast,
       overduePeople: board.totals.overdue,
@@ -126,7 +125,7 @@ export async function agentRaisePipeline(ctx: TenantContext, deps: AgentPipeline
       capped: board.totals.capped,
       ...(looks?.setUp ? { looks: looksForVizzy(looks) } : {}),
       meanings: meaningsOf(numberKeys(counts)),
-      note: oldNumbers ? `${AGENT_NOTE} ${AGENT_DRAFTS_NOTE}` : AGENT_NOTE,
+      note: `${agentNote(board.quietAfterDays)}${oldNumbers ? ` ${AGENT_DRAFTS_NOTE}` : ""}`,
     },
   };
 }

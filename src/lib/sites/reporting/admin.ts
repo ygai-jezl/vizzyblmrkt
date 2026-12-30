@@ -29,6 +29,8 @@ export interface PageReportRow {
   decidedAt: string | null;
   brandName: string;
   ideaName: string;
+  /** The idea was deleted since: only its take down and this report are left, and its name is its id. */
+  ideaGone: boolean;
   /** The idea's address, to look at the page. */
   address: string;
   /** Its page at the brand's own address, when one built in an editor can be seen there. */
@@ -58,7 +60,8 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
   const row = async (r: PageReportRecord): Promise<PageReportRow> => {
     const brand = await brandOf(r.tenantId);
     const ctx: TenantContext = { tenantId: r.tenantId, region: r.region, source: "system" };
-    const idea = await forTenant(ctx, deps.db).campaigns.getById(r.campaignId).catch(() => null);
+    // null when it was deleted, undefined when it couldn't be read.
+    const idea = await forTenant(ctx, deps.db).campaigns.getById(r.campaignId).catch(() => undefined);
     const behind = r.state === "taken_down" && (await mayStillShow(ctx, brand, r.campaignId, deps));
     return {
       id: r.id,
@@ -69,6 +72,7 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
       decidedAt: r.decidedAt,
       brandName: brand?.tenantName ?? r.tenantId,
       ideaName: idea?.waitlistName ?? r.campaignId,
+      ideaGone: idea === null,
       address: pageAddress(origin, r.tenantId, r.campaignId),
       hosted: r.state === "open" || behind ? await livePageUrl(ctx, brand, r.campaignId, deps).catch(() => null) : null,
       behind,

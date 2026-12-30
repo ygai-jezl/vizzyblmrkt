@@ -27,3 +27,12 @@ export function isRuleResultsKeptEnabled(): boolean {
 export function isCountedOn(sw: LoopSwitch): boolean {
   return LOOP_SWITCHES[sw]() && isPicksKeptEnabled();
 }
+
+/**
+ * Whether a rule may offer a team another number from its own answers (Work task 53, ./cutoff.ts):
+ * its own switch, picks being kept, and rules' results being kept, which is what counts the answers.
+ * Off = YouGrow's own numbers everywhere, whatever a brand accepted while it was on.
+ */
+export function isRuleOfferOn(sw: LoopSwitch): boolean {
+  return isCountedOn(sw) && isRuleResultsKeptEnabled();
+}

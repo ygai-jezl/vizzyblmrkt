@@ -15,6 +15,7 @@ import { useFindInvestors } from "./FindInvestors";
 import { useFoundFirms } from "./FoundFirms";
 import { OldNumbersLine } from "./OldNumbersLine";
 import { PassReasonDialog } from "./PassReasonDialog";
+import { QuietAfter } from "./QuietAfter";
 import { boardErrorText, loadBoard, moveCard, type BoardAnswer, type BoardCard, type BoardColumn } from "./investorsApi";
 
 /**
@@ -109,7 +110,7 @@ export function movedCard(board: BoardAnswer, card: BoardCard, to: string, reaso
     const o = reason ? board.reasonOptions.find((r) => r.optionId === reason) : undefined;
     passReason = o ? { optionId: o.optionId, key: o.key, label: o.label } : null;
   } else if (was?.role === "passed") passReason = null;
-  return { ...card, stageOptionId: to, passReason, due: role && role !== "archived" ? dueReasons(card, role, board.today) : [] };
+  return { ...card, stageOptionId: to, passReason, due: role && role !== "archived" ? dueReasons(card, role, board.today, board.quietAfterDays) : [] };
 }
 
 /**
@@ -204,6 +205,7 @@ export function boardPasteButton(board: Pick<BoardAnswer, "kind" | "totals">, on
 export function BoardView({
   board,
   actions,
+  quiet,
   below,
   error = null,
   onMove,
@@ -212,6 +214,8 @@ export function BoardView({
   board: BoardAnswer;
   /** Buttons beside How the board works. */
   actions?: ReactNode;
+  /** Under the counts, for admins: Quiet after. */
+  quiet?: ReactNode;
   /** Under the header, over the columns: finding investors, and the firms found that have nobody here. */
   below?: ReactNode;
   error?: string | null;
@@ -225,9 +229,11 @@ export function BoardView({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+        {/* With Quiet after, whose offer is a long line, this side shrinks before the buttons wrap below it. */}
+        <div className={board.quietChoices ? "min-w-0 flex-1 basis-72" : "min-w-0"}>
           <p className="text-sm font-medium">{BOARD_WORDS.guidance}</p>
           <p className="text-sm text-neutral-500 dark:text-neutral-400">{countsLine(board)}</p>
+          {quiet}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <HowToLink path={BOARD_WORDS.helpHref} className="text-sm underline underline-offset-2">
@@ -410,6 +416,7 @@ export function InvestorBoard({
       <BoardView
         board={board}
         actions={board.kind === "raising" ? find.button : null}
+        quiet={<QuietAfter board={board} onChanged={reload} />}
         below={
           board.kind === "raising" ? (
             <>

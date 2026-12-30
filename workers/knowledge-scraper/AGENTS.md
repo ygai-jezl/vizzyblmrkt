@@ -17,8 +17,11 @@ Firestore database. `README.md` in this folder has the detail. The root `AGENTS.
     `listKnowledgePages` reads in `src/lib/tenant/knowledge.ts`.
   - The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) match
     `UsageMeterDoc` in `src/lib/types/usageMeter.ts`.
+  - Which addresses are private (`src/ssrf.ts`) is a copy of `src/lib/security/ssrf.ts`;
+    `src/lib/security/ssrf.sync.test.ts` in the app compares them.
 - Every fetch goes through the SSRF guard in `src/ssrf.ts`. Don't bypass it, and re-check each
-  redirect.
+  redirect. The headless browser goes out only through `src/gate.ts`: a route handler in
+  `src/render.ts` is no guard by itself, since Playwright never asks it about a redirect's next hop.
 - The root `npm run lint` and `npm test` skip this folder. Test it here.
 
 ## Commands (run inside this folder)
@@ -26,7 +29,7 @@ Firestore database. `README.md` in this folder has the detail. The root `AGENTS.
 ```bash
 npm ci              # its locked dependencies; adding one is ask first
 npm run typecheck
-npm test            # Vitest: chunker, config, embed, pages and git token tests
+npm test            # Vitest: chunker, config, embed, pages, git token and web guard tests
 npm run build
 ```
 

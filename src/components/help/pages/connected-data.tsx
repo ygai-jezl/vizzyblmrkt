@@ -2,7 +2,8 @@ import { H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, betaLine, readsTitleOf } from "@/components/admin/connectors/words";
-import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
+import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled, isSignalCutoffLearningEnabled } from "@/lib/connectors/flags";
+import { CUTOFF_WORDS } from "@/lib/connectors/signals/cutoffWords";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
@@ -223,7 +224,9 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
  * (isConnectorInvestorsEnabled): the tools that do only that, and their marks, are on the page only
  * then. The How to drawer passes what the server said. `picksKept` is whether what your team did with
  * a suggestion is kept with its numbers (isPicksKeptEnabled), and `resultsKept` whether what each
- * article got from Google is added up before its days go (isRuleResultsKeptEnabled).
+ * article got from Google is added up before its days go (isRuleResultsKeptEnabled), and
+ * `signalCutoffs` whether a brand may move how big a number a suggestion needs
+ * (isSignalCutoffLearningEnabled).
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -239,6 +242,7 @@ export default function ConnectedDataHelp({
   findInvestors = isConnectorInvestorsEnabled(),
   picksKept = isPicksKeptEnabled(),
   resultsKept = isRuleResultsKeptEnabled(),
+  signalCutoffs = isSignalCutoffLearningEnabled(),
 }: HelpBodyProps = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
   // Disconnect words, each only while it is offered.
@@ -488,6 +492,15 @@ export default function ConnectedDataHelp({
             {SIGNALS_HELP.planning} <Open href="/help/connected-data#who-can-read">Who can read it</Open> explains how to choose. {SIGNALS_HELP.noChat}
           </P>
           <P>{SIGNALS_HELP.strict}</P>
+          {signalCutoffs ? (
+            <P>
+              Those are where YouGrow starts. When what your team uses and dismisses points to another number, Review asks an
+              admin (<Open href="/help/review-and-approvals#numbers">Plan or dismiss what your numbers suggest</Open>). A number an admin
+              accepted shows under <strong>{CUTOFF_WORDS.heading}</strong> when you press the connection&apos;s row, and{" "}
+              <strong>{CUTOFF_WORDS.back}</strong> there goes back to YouGrow&apos;s own. It is your brand&apos;s setting, so it stays if you
+              disconnect.
+            </P>
+          ) : null}
           <UL>
             <li>
               {SIGNALS_HELP.review} See <Open href="/help/review-and-approvals#numbers">Review and approvals</Open>.

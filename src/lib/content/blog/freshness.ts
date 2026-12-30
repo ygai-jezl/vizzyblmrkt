@@ -1,3 +1,4 @@
+import type { RefreshDueReason } from "@/lib/types/articleRefresh";
 import type { BlogArticleFreshness, FreshnessClock, FreshnessReason } from "@/lib/types/contentPlan";
 import { FRESHNESS_CLOCKS } from "@/lib/types/contentPlan";
 import { isDayOnly } from "./dates";
@@ -47,6 +48,14 @@ export interface FreshnessInput {
   clockDays: FreshnessClock;
   /** Reasons found by the watch (Search Console, sources, links, questions, the page). */
   signals: FreshnessReason[];
+  /** The reasons this brand moved to look soon (softened below): none unless given. */
+  lookSoon?: readonly RefreshDueReason[];
+}
+
+/** Reasons with those a brand moved to look soon counted as soft ones (REFRESH_REASON_LEARNING_ENABLED). A dead link is never one a brand may move. */
+export function softened(reasons: readonly FreshnessReason[], lookSoon: readonly RefreshDueReason[]): FreshnessReason[] {
+  const moved = new Set<string>(lookSoon);
+  return reasons.map((r) => (r.hard && moved.has(r.kind) ? { ...r, hard: false } : r));
 }
 
 /**
@@ -64,7 +73,7 @@ export function articleFreshness(
   const due = base + input.clockDays * DAY_MS;
   const days = Math.floor((now.getTime() - base) / DAY_MS);
   const age: FreshnessReason[] = now.getTime() >= due ? [{ kind: "age", detail: `${days} days since its last update or check, on a ${input.clockDays}-day clock`, hard: true }] : [];
-  const reasons = [...age, ...input.signals].slice(0, 12);
+  const reasons = [...age, ...softened(input.signals, input.lookSoon ?? [])].slice(0, 12);
   const state = reasons.some((r) => r.hard) ? "due" : reasons.length || now.getTime() >= due - SOON_DAYS * DAY_MS ? "soon" : "fresh";
   return { state, reasons, dueAt: new Date(due).toISOString() };
 }

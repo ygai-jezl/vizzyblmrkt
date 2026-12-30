@@ -38,6 +38,7 @@ function Row({ row, children }: { row: PageReportRow; children: React.ReactNode 
       <p className="text-xs text-neutral-500">
         {row.state === "taken_down" ? PAGE_REPORT_WORDS.takenDownOn.replace("{when}", day(row.decidedAt)) : PAGE_REPORT_WORDS.sent.replace("{when}", day(row.createdAt))}
       </p>
+      {row.state === "taken_down" && row.ideaGone ? <p className="text-sm">{PAGE_REPORT_WORDS.ideaGone}</p> : null}
       {children}
     </li>
   );

@@ -122,6 +122,7 @@ describe("reading the newsletter", () => {
     const v = view(await getNewsletter(ctxA, deps(db)));
     expect(v.newsletter).toMatchObject({ name: "Example Co weekly", settings: { lists: [], whatsNew: { productIds: [], heading: "What's new" } } });
     expect(v.counts).toEqual({ ok: true });
+    expect(v.mailchimpProblem).toBeNull();
     expect(v.launches.find((l) => l.id === "cmp_a1")?.count).toBe(40);
     expect(v.launches.find((l) => l.id === "cmp_a2")?.count).toBe(3);
     expect(sizes.mock.calls[0]![1]).toEqual(["weekly-cmp_a2", "weekly-cmp_a1", "weekly-cmp_a_old"]);
@@ -132,11 +133,13 @@ describe("reading the newsletter", () => {
     await postNewsletter(ctxA, { kind: "new" }, deps(db));
     const none = view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } })));
     expect(none.counts).toEqual({ ok: false, why: "no_mailchimp" });
+    expect(none.mailchimpProblem).toBe("mailchimp_config:shared_not_configured");
     expect(none.launches.every((l) => l.count === null)).toBe(true);
     // Settings offers to connect Mailchimp only where an admin can (its key is kept sealed).
     expect(none.mailchimpConnect).toBe(false);
     for (const [name, value] of Object.entries(MAILCHIMP_CONNECT_ON)) vi.stubEnv(name, value);
-    expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } }))).mailchimpConnect).toBe(true);
+    // Then the answer is to connect it, as a refused send says.
+    expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: null, sizes } })))).toMatchObject({ mailchimpConnect: true, mailchimpProblem: "mailchimp_config:not_connected" });
     const failing = vi.fn(async () => ({ ok: false as const, reason: "API Key Invalid" }));
     expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: CFG, sizes: failing } }))).counts).toEqual({ ok: false, why: "unreadable" });
     const throwing = vi.fn(async () => {

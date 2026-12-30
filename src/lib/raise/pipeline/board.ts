@@ -7,13 +7,15 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import type { Tenant } from "@/lib/types/tenant";
 import { OPTION_ID, optionLabel, type RecordField } from "@/lib/types/recordField";
-import { dueReasons, dueTallies, quietDays, QUIET_AFTER_DAYS, todayFor, type DueReason } from "./due";
+import { QUIET_AFTER_CHOICES, type QuietAfter } from "@/lib/types/ruleNumbers";
+import { dueReasons, dueTallies, quietDays, todayFor, type DueReason } from "./due";
 import { boardKind, raiseFieldsOf, type RaiseFields, type StageOption } from "./fields";
-import { isRaiseFollowupsEnabled } from "./flags";
+import { isInvestorQuietLearningEnabled, isRaiseFollowupsEnabled, quietAfterOf } from "./flags";
 import { isStaleIntrosEnabled } from "@/lib/raise/said/flags";
 import { DRAFT_PATHS, draftsFromRows, oldNumberPeople, type PersonDraft } from "@/lib/raise/said/oldNumbersRead";
 import { clearFollowUpsAfterWrite, openFollowUpPeople } from "./followups";
 import type { FieldPresetKey, RaiseKit, StageRole } from "./presets";
+import { quietOffer } from "./quietAfter";
 import { BOARD_CAP, BOARD_WORDS, NOUNS } from "./words";
 
 /**
@@ -71,6 +73,8 @@ export interface PipelineRead {
   fields: RaiseFields;
   kind: RaiseKit;
   today: string;
+  /** The brand's days before someone is quiet, which every card here was read with. */
+  quietAfterDays: QuietAfter;
   columns: BoardColumn[];
   totals: { people: number; quiet: number; nextStepPast: number; overdue: number; capped: boolean };
 }
@@ -107,7 +111,7 @@ const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : nul
 const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
 /** One person as a card. Pure. */
-export function cardOf(p: PersonRow, rf: RaiseFields, today: string, followUps: ReadonlySet<string> = new Set()): BoardCard {
+export function cardOf(p: PersonRow, rf: RaiseFields, today: string, quietAfter: number, followUps: ReadonlySet<string> = new Set()): BoardCard {
   const values = p.fields ?? {};
   const value = (preset: FieldPresetKey) => {
     const f = rf.byPreset[preset];
@@ -132,7 +136,7 @@ export function cardOf(p: PersonRow, rf: RaiseFields, today: string, followUps: 
     lastTouch,
     stageOptionId: stageId,
     passReason: reason ? { optionId: reason.optionId, key: reason.key, label: reason.label } : null,
-    due: dueReasons({ lastTouch, nextStepDate }, role, today),
+    due: dueReasons({ lastTouch, nextStepDate }, role, today, quietAfter),
     quietDays: quietDays(lastTouch, today),
     followUp: followUps.has(p.id),
   };
@@ -168,7 +172,8 @@ export async function readPipeline(
     cap: number;
     roles?: ReadonlySet<ColumnRole>;
     items?: readonly RecordField[];
-    timeZone?: string | null;
+    /** The brand, for its time zone and Quiet after, when the caller has it or needs neither (null). */
+    brand?: Pick<Tenant, "timeZone" | "ruleNumbers"> | null;
     extraPaths?: (rf: RaiseFields) => readonly string[];
     onRows?: (o: StageOption, rows: ReadonlyArray<Record<string, unknown>>, rf: RaiseFields) => void;
   },
@@ -178,8 +183,9 @@ export async function readPipeline(
   const rf = raiseFieldsOf(items);
   if (!rf.setUp || !rf.stage) return { setUp: false };
   const stage = rf.stage;
-  const timeZone = opts.timeZone !== undefined ? opts.timeZone : ((await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null))?.timeZone ?? null);
-  const today = todayFor(timeZone, deps.now?.() ?? new Date());
+  const brand = opts.brand !== undefined ? opts.brand : await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
+  const today = todayFor(brand?.timeZone, deps.now?.() ?? new Date());
+  const quietAfterDays = quietAfterOf(brand);
   const contacts = forTenant(ctx, deps.db).contacts;
   const select = [...new Set([...boardPaths(rf), ...(opts.extraPaths?.(rf) ?? [])])];
   const tagOf = (o: StageOption) => fieldTag(stage.field.key, o.optionId);
@@ -200,7 +206,7 @@ export async function readPipeline(
     rows.flatMap((r) => {
       if (seen.has(r.id)) return [];
       seen.add(r.id);
-      return [cardOf(r, rf, today, followUps)];
+      return [cardOf(r, rf, today, quietAfterDays, followUps)];
     });
   const live = stage.options.map((o, i) => ({ o, count: counts[i]! })).filter((x) => !x.o.archived);
   const liveRows = await Promise.all(live.map((x) => (x.count > 0 && wants(x.o.role) ? read(x.o) : Promise.resolve([] as PersonRow[]))));
@@ -221,6 +227,7 @@ export async function readPipeline(
     fields: rf,
     kind: boardKind(rf.kinds),
     today,
+    quietAfterDays,
     columns,
     totals: {
       people: columns.reduce((n, c) => n + c.count, 0),
@@ -259,7 +266,12 @@ export async function boardRequest(ctx: TenantContext, deps: BoardDeps = {}): Pr
     withFollowUps(deps, followUps),
   );
   if (!board.setUp) return { status: 200, body: { setUp: false } };
-  const oldNumbers = checksDrafts ? await oldNumberPeople(ctx, drafts, { db: deps.db }) : null;
+  const picksQuiet = ctx.role === "admin" && isInvestorQuietLearningEnabled();
+  const [oldNumbers, offer] = await Promise.all([
+    checksDrafts ? oldNumberPeople(ctx, drafts, { db: deps.db }) : null,
+    // The board shows without the offer when its answers can't be read.
+    picksQuiet ? quietOffer(ctx, board.quietAfterDays, deps.db).catch(() => null) : null,
+  ]);
   const rf = board.fields;
   const by = rf.byPreset;
   return {
@@ -271,7 +283,9 @@ export async function boardRequest(ctx: TenantContext, deps: BoardDeps = {}): Pr
       tab: NOUNS[board.kind].tab,
       noun: { one: NOUNS[board.kind].one, many: NOUNS[board.kind].many },
       today: board.today,
-      quietAfterDays: QUIET_AFTER_DAYS,
+      quietAfterDays: board.quietAfterDays,
+      // Admins pick the brand's own, and are offered a longer one (INVESTOR_QUIET_LEARNING_ENABLED).
+      ...(picksQuiet ? { quietChoices: QUIET_AFTER_CHOICES, quietOffer: offer } : {}),
       canMove: ctx.role === "admin",
       followUps,
       fields: {
@@ -348,10 +362,10 @@ export async function moveRequest(ctx: TenantContext, raw: unknown, deps: BoardD
   const by = { type: "member" as const, id: ctx.userId ?? null };
   const afterMove: AfterMove = deps.afterMove ?? ((c, id, changed) => clearFollowUpsAfterWrite(c, id, changed, by, { db: deps.db, now: deps.now?.() }));
   if (r.changed.length) await afterMove(ctx, personId, r.changed).catch(() => null);
-  const timeZone = (await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null))?.timeZone ?? null;
+  const brand = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const chips = withFollowUps(deps, isRaiseFollowupsEnabled()).openFollowUps;
   const followUps = chips ? await chips(ctx).catch(() => new Set<string>()) : new Set<string>();
   const now = (await forTenant(ctx, deps.db).contacts.getById(personId)) as unknown as PersonRow | null;
-  const card = cardOf(now ?? { id: personId, fields: r.values }, rf, todayFor(timeZone, deps.now?.() ?? new Date()), followUps);
+  const card = cardOf(now ?? { id: personId, fields: r.values }, rf, todayFor(brand?.timeZone, deps.now?.() ?? new Date()), quietAfterOf(brand), followUps);
   return { status: 200, body: { card } };
 }

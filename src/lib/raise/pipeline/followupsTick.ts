@@ -1,13 +1,14 @@
 import { readFieldList } from "@/lib/audience/fieldList";
 import { offsetMs } from "@/lib/lifecycle/sendWindow";
 import { listAllTenants } from "@/lib/tenant/registry";
+import { getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { RecordField } from "@/lib/types/recordField";
 import type { Tenant } from "@/lib/types/tenant";
 import { zoneOf } from "@/lib/views/evaluate";
 import { readPipeline, type ColumnRole } from "./board";
 import { raiseFieldsOf } from "./fields";
-import { isRaiseFollowupsEnabled } from "./flags";
+import { isInvestorQuietLearningEnabled, isRaiseFollowupsEnabled, quietAfterOf } from "./flags";
 import { personValues, proposeFollowUps, reconcileFollowUps } from "./followups";
 
 /**
@@ -61,6 +62,7 @@ export function isMorning(nowMs: number, timeZone: string | null | undefined): b
 
 export interface FollowUpsDeps {
   listTenants?: () => Promise<Tenant[]>;
+  loadTenant?: (id: string) => Promise<Tenant | null>;
   db?: FirestoreLike;
   /** A region's database (tests pass one per region). */
   regionDb?: (region: string) => FirestoreLike | undefined;
@@ -88,8 +90,8 @@ const wasSetUp = (items: readonly RecordField[]) => items.some((f) => f.object =
  */
 export async function followUpBrand(
   ctx: TenantContext,
-  timeZone: string | null | undefined,
-  opts: { nowMs: number; stop: () => boolean },
+  brand: Pick<Tenant, "timeZone" | "ruleNumbers">,
+  opts: { nowMs: number; stop: () => boolean; loadTenant?: (id: string) => Promise<Tenant | null> },
   db?: FirestoreLike,
 ): Promise<Omit<FollowUpsResult, "brands"> | null> {
   const list = await readFieldList(ctx, "person", db);
@@ -102,7 +104,7 @@ export async function followUpBrand(
     if (!gone.acted && !gone.cleared && !gone.expired) return null;
     return { proposed: 0, acted: gone.acted, cleared: gone.cleared, expired: gone.expired };
   }
-  const board = await readPipeline(ctx, { cap: LANE.COLUMN_READ, roles: READ_ROLES, items: list.items, timeZone: timeZone ?? null }, { db, now: () => now });
+  const board = await readPipeline(ctx, { cap: LANE.COLUMN_READ, roles: READ_ROLES, items: list.items, brand }, { db, now: () => now });
   if (!board.setUp) return null;
   // People as the board read them, by field id; anyone else is read by id.
   const ids = { stage: rf.stage.field.key, lastTouch: rf.byPreset["raise.last_touch"]?.key, nextStepDate: rf.byPreset["raise.next_step_date"]?.key };
@@ -117,6 +119,8 @@ export async function followUpBrand(
     ctx,
     {
       now,
+      // One that came up sooner than the brand's Quiet after is now is set aside too.
+      quiet: board,
       stop: opts.stop,
       // A card holds the board's fields as they are now, so a follow-up made from a field the board no
       // longer uses reads as moved on; someone not on a stage read here is read by id.
@@ -125,9 +129,12 @@ export async function followUpBrand(
     db,
   );
   let proposed = 0;
-  if (isMorning(opts.nowMs, timeZone)) {
+  if (isMorning(opts.nowMs, brand.timeZone)) {
     const due = cards.filter((c) => c.due.length);
-    const r = await proposeFollowUps(ctx, due, { fields: ids, now, openNow: kept.open, maxOpen: LANE.MAX_OPEN, maxNew: LANE.MAX_NEW, stop: opts.stop }, db);
+    // The brands were read when the run began. One whose Quiet after an admin changed since raises nothing now: what they just cleared would come straight back. The next run has the new number.
+    const changed = due.length > 0 && isInvestorQuietLearningEnabled() && quietAfterOf(await (opts.loadTenant ?? getTenantById)(ctx.tenantId)) !== board.quietAfterDays;
+    if (changed) return { proposed, acted: kept.acted, cleared: kept.cleared, expired: kept.expired };
+    const r = await proposeFollowUps(ctx, due, { fields: ids, quietAfterDays: board.quietAfterDays, now, openNow: kept.open, maxOpen: LANE.MAX_OPEN, maxNew: LANE.MAX_NEW, stop: opts.stop }, db);
     proposed = r.created;
   }
   return { proposed, acted: kept.acted, cleared: kept.cleared, expired: kept.expired };
@@ -162,7 +169,7 @@ export async function runRaiseFollowups(opts: { deadlineMs: number }, deps: Foll
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     const db = deps.regionDb?.(t.region) ?? deps.db;
     try {
-      const r = await followUpBrand(ctx, t.timeZone, { nowMs: clock(), stop }, db);
+      const r = await followUpBrand(ctx, t, { nowMs: clock(), stop, loadTenant: deps.loadTenant }, db);
       if (!r) continue;
       result.brands += 1;
       result.proposed += r.proposed;

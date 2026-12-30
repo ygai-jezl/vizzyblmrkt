@@ -208,7 +208,7 @@ One person joining one launch's waitlist: their address or phone, answers, refer
   - `signups`, BigQuery, in `extensions/fsbq-signups-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
   - `signups`, BigQuery, in `extensions/fsbq-signups-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
   - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. A voice chat's AI summary and topics, never what was said, as the people kind voice_chat, found by admins only (SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032).
-- Links: `idea` through campaignId; `person` through contacts.campaigns[].signupId
+- Links: `idea` through campaignId; `person` through contacts.campaigns[].signupId; `scheduled_post` through utm.content, when it is the post's linkTag (LINK_TAGS_ENABLED, read by src/lib/linkTags/names.ts); `broadcast` through utm.content, when it is the broadcast's linkTag; `launch_journey` through utm.content, a code made from the journey and its email step, kept nowhere else; `lifecycle_journey` through utm.content, a code made from the journey and its email step, kept nowhere else
 - Events: `signup.joined`, `signup.confirmed`, `signup.referred`, `signup.left`
 - States: `unverified`, `verified_active`, `offboarded`, `deleted`
 - Erase:
@@ -1277,14 +1277,14 @@ A one off email to a launch's waitlist, or an issue of the brand's newsletter, w
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `broadcasts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `broadcasts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `linkTag` is the code in its links' tags, only when at least one was tagged (LINK_TAGS_ENABLED); nothing about who got it.
 - Links: `idea` through campaignId; `workspace` through newsletterId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's broadcasts; an issue of the brand's newsletter has no launch and stays as the record of what the brand sent)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `broadcast`
 - Numbers: `sends`, `openRate`, `clickRate`, through `get_email_results`
-- Made by: `email_copy`, `edit_mode`, `email_hero` (see Learning)
+- Made by: `email_copy`, `edit_mode`, `email_hero`, `link_tag_pick` (see Learning)
 
 ### Scheduled post (`scheduled_post`)
 
@@ -1294,13 +1294,13 @@ A social post waiting to go out on one of the brand's accounts, and what happene
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `campaign_scheduled_posts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `campaign_scheduled_posts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `linkTag` is the code in its links' tags, only when it went out with at least one tagged (LINK_TAGS_ENABLED).
 - Links: `content_plan` through the plan it came from; `post_result` through its results
 - Erase: none. Kept as the record of what the brand published.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Its text is searched from its content plan as a post.
 - Numbers: none. Its numbers are post results.
-- Made by: `content_write`, `spintax_variant`, `auto_plug`, `carousel` (see Learning)
+- Made by: `content_write`, `spintax_variant`, `auto_plug`, `link_tag_pick`, `carousel` (see Learning)
 
 ### What posts and image votes taught (`post_learning`)
 
@@ -2307,6 +2307,7 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id.
   - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member.
   - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection.
   - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation.
@@ -2865,11 +2866,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-163 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 78 none.
+164 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 79 none.
 
-212 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 104 none.
+213 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 105 none.
 
-Not learning: 151 of 212 call sites, under gap and none lines.
+Not learning: 152 of 213 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3233,6 +3234,8 @@ No line says this yet.
   - `src/lib/distribute/spintax.ts`
 - `auto_plug` (rule, Auto plug comment). The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set.
   - `src/lib/distribute/autoPlug.ts`
+- `link_tag_pick` (rule, Links that get a tag). A link gets a tag when it goes to one of the brand's own pages and isn't made for one person, which its address says, so there is no taste in it.
+  - `src/lib/linkTags/tag.ts`
 - `next_action_order` (rule, Your next action order). When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers, and a brand does each step once and some only after others, so there is no habit in their order to learn.
   - `src/lib/onboarding/homeOrder.ts`
 - `built_with` (rule, App builder recognised). Which app builder made an app is a fact a person chooses on Connect a product or in the product's settings, or that its address or the builder itself says.

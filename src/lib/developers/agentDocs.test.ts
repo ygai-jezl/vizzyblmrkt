@@ -123,6 +123,18 @@ describe("docs as Markdown", () => {
     expect(md).not.toContain("/developers/events");
   });
 
+  it("says who joins a journey once it is live, as this environment does it", () => {
+    const ourselves = "; and when a journey goes live, or is turned on again after a pause, we enrol everyone still inside it ourselves (see test mode)";
+    const again = "Once the journey is live, or is turned on again after a pause, send the people who signed up meanwhile again.";
+    vi.stubEnv("LIFECYCLE_GO_LIVE_SWEEP", "true");
+    const on = pageMarkdown("users", ORIGIN)!;
+    expect([on.includes(`inside the window${ourselves}`), on.includes("We do the same when a live journey, or your product, is turned on again"), on.includes(again)]).toEqual([true, true, false]);
+    vi.stubEnv("LIFECYCLE_GO_LIVE_SWEEP", "false");
+    const off = pageMarkdown("users", ORIGIN)!;
+    expect([off.includes("inside the window (see test mode)"), off.includes("ourselves"), off.includes(again)]).toEqual([true, false, true]);
+    vi.unstubAllEnvs();
+  });
+
   it("documents API v2 with this environment's origin, every field and every response", () => {
     const md = pageMarkdown("users", ORIGIN)!;
     const origin = docsOrigin(); // code samples show this environment's origin

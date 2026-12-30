@@ -15,6 +15,7 @@ import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
 import type { PaletteChip } from "../brand-kit/emailStyleForm";
 import { CONDITION_FIELDS } from "@/lib/journey/conditions";
 import type { LaunchNewsletterView } from "@/lib/newsletter/launchEnd";
+import type { OnResume } from "@/lib/lifecycle/goLive";
 
 /**
  * Client-side model for the Lifecycle → Journeys screens: the API's response
@@ -82,8 +83,10 @@ export interface JourneyDetail {
   } | null;
   /** Waitlist journeys: people waiting while it's paused (or the launch archived). */
   held?: number;
-  /** A paused product journey that takes in people when it's resumed: whoever signed up in this many hours. Only sent then. */
-  resumeHours?: number;
+  /** With `held`: how many days after joining somebody leaves it, waiting or not. Only sent when it has a last day. */
+  stopDays?: number;
+  /** A paused, live journey for new users: who joins when it is resumed, and who leaves. Only sent then. */
+  resume?: OnResume;
   connection: {
     id: string;
     name: string;
@@ -321,6 +324,24 @@ export const ISSUE_TEXT: Record<string, string> = {
   date_start_unavailable: "Starting a journey when a date passes isn't switched on in this environment yet.",
   date_start_product_only: "Only a product journey can start when a date passes.",
 };
+
+const daysAgo = (days: number) => (days === 1 ? "a day ago" : `${days} days ago`);
+
+/** What a paused, live journey for new users says about resuming it: who joins, and who leaves. */
+export function onResumeText({ hours, perDay, stopDays }: OnResume): string {
+  const back = hours === 1 ? "hour" : hours && hours > 72 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`;
+  const joins = hours
+    ? `When you resume it, whoever signed up in the last ${back} can still join, up to ${perDay.toLocaleString("en-GB")} a day.`
+    : "Whoever signs up meanwhile doesn't join by themselves when you resume it.";
+  const stays = `People already in it carry on${stopDays ? `, or leave if they signed up more than ${daysAgo(stopDays)}` : ""}.`;
+  return `While this is paused, its emails wait and nobody new joins. ${joins} ${stays}`;
+}
+
+/** What a paused welcome journey says about the people waiting in it. Nobody waits over 90 days (WAITLIST_HOLD_MAX_AGE_DAYS). */
+export function heldText(held: number, stopDays?: number): string {
+  const waiting = `${held.toLocaleString("en-GB")} ${held === 1 ? "person is" : "people are"} waiting while this is paused.`;
+  return `${waiting} When you resume it they carry on, or leave if they ${stopDays ? `joined more than ${daysAgo(stopDays)}` : "have waited over 90 days"}.`;
+}
 
 /**
  * A date start in words: "Last active was 14 or more days ago". Null when the journey doesn't

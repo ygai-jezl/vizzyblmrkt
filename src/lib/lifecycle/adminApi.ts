@@ -52,7 +52,7 @@ import { brandHasWhatsNewBlock } from "@/lib/whatsNew/access";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { isOntologyPersonIdsEnabled } from "@/lib/ontology/flags";
 import { checkDatesNow, enrolOnDateByHand } from "./dateStart";
-import { takesInFrom } from "./goLive";
+import { onResume } from "./goLive";
 import { runEnrolmentNow, type RunnerDeps } from "./runner";
 import { keptForJourney, skillsForPieces } from "@/lib/brandSkills/writers/forPieces";
 import { NotSkillsSchema } from "@/lib/types/brandSkill";
@@ -193,6 +193,8 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
         ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt), idea: campaign.idea ?? null, ...(newsletter ? { newsletter } : {}) }
         : null,
       held,
+      // Past its last day somebody leaves, held or not.
+      ...(held && version?.settings.sendPolicy.hardStopDays ? { stopDays: version.settings.sendPolicy.hardStopDays } : {}),
       version: version ? { version: version.version, publishedAt: version.publishedAt, publishedBy: version.publishedBy ?? null } : null,
       issues: validateLifecycleDraft(journey.draft, NO_CATALOG, { audience: "waitlist" }).issues,
       sender: { verified: true, fromEmail: sender.fromEmail ?? null, fromName: sender.fromName ?? null },
@@ -227,12 +229,12 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
   const own = journeyStyleDetail(tenant);
   const whatsNewBlock = await brandHasWhatsNewBlock(ctx, async () => tenant);
   const others = siblings.filter((o) => o.id !== id && o.status !== "archived" && o.audience?.kind !== "waitlist");
-  const resumeHours = journey.status === "paused" && connection?.status === "active" ? takesInFrom(journey, version) : null;
+  const resume = journey.status === "paused" && connection?.status === "active" ? onResume(journey, version) : null;
   return ok({
     journey,
     audience: "product",
     launch: null,
-    ...(resumeHours ? { resumeHours } : {}),
+    ...(resume ? { resume } : {}),
     connection: connection
       ? {
           id: connection.id,

@@ -68,7 +68,8 @@ export default function TroubleshootingHelp({
         <li>Turn your journeys on again.</li>
         <li>
           Have your app send everyone once more. A journey for new users then takes in whoever signed up meanwhile, unless it is
-          longer ago than <strong>Ignore events older than (hours)</strong> in the journey&apos;s settings.
+          longer ago than <strong>Ignore events older than (hours)</strong> or <strong>Stop after (days)</strong> in the
+          journey&apos;s settings.
         </li>
       </Steps>
       <P>
@@ -249,8 +250,8 @@ export default function TroubleshootingHelp({
       <H2 id="nobody-joins">Nobody joins my journey</H2>
       <UL>
         <li>
-          <strong>Not published, or paused.</strong> Press <strong>Publish</strong>, or <strong>Resume</strong>. A live journey
-          for new users then takes in whoever signed up while it, or its product, was paused.
+          <strong>Not published, or paused.</strong> Press <strong>Publish</strong>, or <strong>Resume</strong>. While a live
+          journey for new users is paused, its page says whether people who sign up meanwhile join then.
         </li>
         <li>
           <strong>Test mode.</strong> Only listed test users join. Add them on the <strong>Delivery</strong> tab, or switch to
@@ -258,7 +259,8 @@ export default function TroubleshootingHelp({
         </li>
         <li>
           <strong>Signed up too long ago.</strong> It only takes people who signed up in the last 72 hours. Raise{" "}
-          <strong>Ignore events older than (hours)</strong> on its <strong>Settings</strong> tab, up to 720.
+          <strong>Ignore events older than (hours)</strong> on its <strong>Settings</strong> tab, up to 720, and{" "}
+          <strong>Stop after (days)</strong> too if that is shorter.
         </li>
         <li>
           <strong>Already been through it.</strong> Each person joins a sign-up journey once.

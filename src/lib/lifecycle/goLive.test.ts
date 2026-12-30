@@ -6,11 +6,12 @@ import { personIdForProductUser } from "@/lib/ontology/personRef";
 import { enrolmentDocId, enrolUser } from "./enrol";
 import { patchConnection } from "@/lib/connect/adminApi";
 import { getJourneyDetail } from "./adminApi";
-import { sweepGoLive } from "./goLive";
-import { setLifecycleJourneyStatus, updateLifecycleDelivery } from "./service";
+import { sweepGoLive, type OnResume } from "./goLive";
+import { publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus, updateLifecycleDelivery } from "./service";
 import { CONNECTION_ID, T0, ctx, publishOnboarding, seedUser, seedWorld, system } from "./testing/fixtures";
 
 const HOUR = 3600_000;
+const DAY = 24 * HOUR;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 beforeEach(() => {
@@ -27,12 +28,13 @@ function signUp(db: FakeFirestore, id: string, atMs = T0, over: Parameters<typeo
   return seedUser(db, id, { signedUpAt: iso(atMs), lastSeenAt: iso(atMs + 5 * 60_000), ...over });
 }
 
-async function setup(mode: DeliveryMode = "test", settings?: Partial<LifecycleSettings>) {
+async function setup(mode: DeliveryMode = "test", settings?: Partial<LifecycleSettings>, enrolmentsPerDay?: number) {
   const db = new FakeFirestore();
   seedWorld(db);
   const recent = signUp(db, "recent");
   const old = signUp(db, "old", T0 - 100 * HOUR); // outside the 72-hour window
-  const { journey, version } = await publishOnboarding(db, { mode, testUserIds: [], ...(settings ? { settings } : {}) });
+  const caps = enrolmentsPerDay ? { sendsPerDay: 200, enrolmentsPerDay } : undefined;
+  const { journey, version } = await publishOnboarding(db, { mode, testUserIds: [], ...(settings ? { settings } : {}), ...(caps ? { caps } : {}) });
   const repo = forTenant(system, db);
   const enrolled = async (u: { id: string }) => Boolean(await repo.lifecycleEnrolments.getById(enrolmentDocId(journey.id, u.id)));
   const sweep = (nowMs: number, pageSize?: number) => sweepGoLive(system, { db, now: () => nowMs, deadlineMs: nowMs + 60_000, pageSize });
@@ -116,8 +118,8 @@ describe("the go-live sweep (LIFECYCLE_GO_LIVE_SWEEP)", () => {
 describe("who signs up while a journey is paused", () => {
   const NOBODY = { journeys: 0, enrolled: 0 };
   /** A live journey that has looked for its first people already, as any that has run a while has. */
-  async function running(settings?: Partial<LifecycleSettings>) {
-    const w = await setup("live", settings);
+  async function running(settings?: Partial<LifecycleSettings>, enrolmentsPerDay?: number) {
+    const w = await setup("live", settings, enrolmentsPerDay);
     await w.sweep(T0 + HOUR);
     const turn = async (status: "active" | "paused", nowMs: number) =>
       expect(await setLifecycleJourneyStatus(ctx, w.journey.id, status, { db: w.db, nowMs })).toMatchObject({ ok: true });
@@ -137,6 +139,60 @@ describe("who signs up while a journey is paused", () => {
     // Their clock starts at the sign-up, as if it had never been paused, and it looks once.
     expect(await w.repo.lifecycleEnrolments.getById(enrolmentDocId(w.journey.id, mia.id))).toMatchObject({ anchorAt: iso(T0 + 10 * HOUR) });
     expect(await w.sweep(T0 + 81 * HOUR)).toEqual(NOBODY);
+  });
+
+  it("is left out past the days it runs for, however far back its settings reach, and can join once those are raised", async () => {
+    const trigger = { event: "user.signed_up", maxEventAgeHours: 720 };
+    const w = await running({ trigger });
+    await w.turn("paused", T0 + 2 * HOUR);
+    const [longAgo, mia] = [signUp(w.db, "long_ago", T0 + 3 * HOUR), signUp(w.db, "mia", T0 + 5 * DAY)];
+    await w.turn("active", T0 + 14 * DAY);
+    expect(await w.sweep(T0 + 14 * DAY)).toEqual({ journeys: 1, enrolled: 1 });
+    // She'd have left again at once with no email, and nobody enters twice.
+    expect([await w.enrolled(longAgo), await w.enrolled(mia)]).toEqual([false, true]);
+
+    await w.turn("paused", T0 + 14 * DAY + HOUR);
+    const { draft } = (await w.repo.lifecycleJourneys.getById(w.journey.id))!;
+    const longer = { ...draft, settings: { ...draft.settings, sendPolicy: { ...draft.settings.sendPolicy, hardStopDays: 30 } } };
+    expect((await saveLifecycleDraft(ctx, w.journey.id, longer, { db: w.db })).ok).toBe(true);
+    expect((await publishLifecycleJourney(ctx, w.journey.id, { db: w.db })).ok).toBe(true);
+    await w.turn("active", T0 + 15 * DAY);
+    await w.sweep(T0 + 15 * DAY);
+    expect(await w.enrolled(longAgo)).toBe(true);
+  });
+
+  it("joins it over as many days as it takes, when it takes so many people a day", async () => {
+    const w = await running(undefined, 3);
+    await w.turn("paused", T0 + 2 * HOUR);
+    const late = [1, 2, 3, 4, 5, 6].map((i) => signUp(w.db, `u${i}`, T0 + 24 * HOUR + i * 60_000));
+    const joined = async () => (await Promise.all(late.map(w.enrolled))).map(Number).join("");
+    await w.turn("active", T0 + 25 * HOUR);
+    expect(await w.sweep(T0 + 25 * HOUR)).toEqual({ journeys: 1, enrolled: 3 });
+    expect([await joined(), (await w.marker())?.status]).toEqual(["000111", "running"]);
+    // The rest of that day it looks at nobody.
+    const reads = w.db.collectionCalls("product_users");
+    expect(await w.sweep(T0 + 26 * HOUR)).toEqual(NOBODY);
+    expect(w.db.collectionCalls("product_users")).toBe(reads);
+
+    // The next day the rest join, and whoever has signed up since: over the line they were left out too.
+    const mia = signUp(w.db, "mia", T0 + 47 * HOUR);
+    expect(await w.sweep(T0 + 49 * HOUR)).toEqual({ journeys: 1, enrolled: 3 });
+    expect([await joined(), await w.enrolled(mia)]).toEqual(["011111", true]);
+    expect(await w.sweep(T0 + 73 * HOUR)).toEqual({ journeys: 1, enrolled: 1 });
+    expect([await joined(), await w.marker()]).toEqual(["111111", expect.objectContaining({ status: "done", cursor: null, enrolled: 7 })]);
+    expect(await w.sweep(T0 + 97 * HOUR)).toEqual(NOBODY);
+  });
+
+  it("waits for its own product alone: one that is paused holds up no other product's journeys", async () => {
+    const w = await running();
+    await w.turnProduct("paused");
+    w.db.seed("product_connections", "pcn_other", { ...w.db.raw("product_connections", CONNECTION_ID), keyId: "ygk_other", status: "active" });
+    const other = await publishOnboarding(w.db, { mode: "live", connectionId: "pcn_other" });
+    // Both have to look, whichever comes first.
+    await w.repo.lifecycleJourneys.update(w.journey.id, { goLiveSweep: null });
+    seedUser(w.db, "bo", { connectionId: "pcn_other", signedUpAt: iso(T0), lastSeenAt: iso(T0) });
+    expect(await w.sweep(T0 + 2 * HOUR)).toEqual({ journeys: 1, enrolled: 1 });
+    expect((await w.repo.lifecycleJourneys.getById(other.journey.id))?.goLiveSweep?.status).toBe("done");
   });
 
   it("joins it once a paused product is on again, and nobody joins before", async () => {
@@ -188,31 +244,34 @@ describe("who signs up while a journey is paused", () => {
     expect(await w.marker()).toEqual(looked);
   });
 
-  it("its page says how far back resuming it looks, only where that takes anybody in", async () => {
-    const hours = async (w: Awaited<ReturnType<typeof running>>) => ((await getJourneyDetail(ctx, w.journey.id, w.db)).body as { resumeHours?: number }).resumeHours;
-    const w = await running({ trigger: { event: "user.signed_up", maxEventAgeHours: 48 } });
-    expect(await hours(w)).toBeUndefined();
+  it("its page says what resuming it does, while it is paused and live, and starts when somebody signs up", async () => {
+    const says = async (w: Awaited<ReturnType<typeof running>>) => ((await getJourneyDetail(ctx, w.journey.id, w.db)).body as { resume?: OnResume }).resume;
+    const w = await running({ trigger: { event: "user.signed_up", maxEventAgeHours: 48 } }, 40);
+    expect(await says(w)).toBeUndefined();
     await w.turn("paused", T0 + 2 * HOUR);
-    expect(await hours(w)).toBe(48);
+    expect(await says(w)).toEqual({ hours: 48, perDay: 40, stopDays: 12 });
 
     await w.setMode("shadow", T0 + 3 * HOUR);
     await w.setMode("test", T0 + 3 * HOUR);
-    expect(await hours(w)).toBeUndefined();
+    expect(await says(w)).toBeUndefined();
     await w.setMode("live", T0 + 3 * HOUR);
     await w.turnProduct("paused");
-    expect(await hours(w)).toBeUndefined();
+    expect(await says(w)).toBeUndefined();
     await w.turnProduct("active");
+    // Where this copy doesn't look for them, it says so.
     process.env.LIFECYCLE_GO_LIVE_SWEEP = "false";
-    expect(await hours(w)).toBeUndefined();
+    expect(await says(w)).toEqual({ hours: null, perDay: 40, stopDays: 12 });
     process.env.LIFECYCLE_GO_LIVE_SWEEP = "true";
     process.env.LIFECYCLE_MODE_CEILING = "test";
-    expect(await hours(w)).toBeUndefined();
-    process.env.LIFECYCLE_MODE_CEILING = "live";
-    expect(await hours(w)).toBe(48);
+    expect(await says(w)).toBeUndefined();
 
+    process.env.LIFECYCLE_MODE_CEILING = "live";
+    const long = await running({ trigger: { event: "user.signed_up", maxEventAgeHours: 720 } });
+    await long.turn("paused", T0 + 2 * HOUR);
+    expect((await says(long))?.hours).toBe(12 * 24);
     const other = await running({ trigger: { event: "report.exported", maxEventAgeHours: 72 } });
     await other.turn("paused", T0 + 2 * HOUR);
-    expect(await hours(other)).toBeUndefined();
+    expect(await says(other)).toBeUndefined();
   });
 });
 

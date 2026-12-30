@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WAITLIST_HOLD_MAX_AGE_DAYS } from "@/lib/lifecycle/waitlist/enrol";
 import type { ContentPool } from "@/lib/types/lifecycle";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -117,11 +118,26 @@ describe("a paused journey", () => {
     return container.textContent;
   };
 
-  it("says who joins when it is resumed, where anybody does", async () => {
-    const joins = "When you resume it, everyone in it carries on, and anyone who signed up in the last";
-    expect(await paused({ resumeHours: 72 })).toContain(`While this is paused, its emails wait and nobody new joins. ${joins} 72 hours joins too.`);
-    expect(await paused({ resumeHours: 1 })).toContain(`${joins} hour joins too.`);
+  it("says who joins when it is resumed, and who leaves", async () => {
+    expect(await paused({ resume: { hours: 72, perDay: 1500, stopDays: 12 } })).toContain(
+      "While this is paused, its emails wait and nobody new joins. When you resume it, whoever signed up in the last 72 hours can still join, up to 1,500 a day. " +
+        "People already in it carry on, or leave if they signed up more than 12 days ago.",
+    );
+    expect(await paused({ resume: { hours: 1, perDay: 500, stopDays: 1 } })).toMatch(/in the last hour can still join, up to 500 a day\. .* more than a day ago\./);
+    expect(await paused({ resume: { hours: 288, perDay: 500, stopDays: null } })).toMatch(/in the last 12 days can still join, .* People already in it carry on\./);
+    expect(await paused({ resume: { hours: 100, perDay: 500, stopDays: 12 } })).toContain("in the last 100 hours can");
+    // Where this copy doesn't look for them (LIFECYCLE_GO_LIVE_SWEEP).
+    expect(await paused({ resume: { hours: null, perDay: 500, stopDays: 12 } })).toContain("nobody new joins. Whoever signs up meanwhile doesn't join by themselves when you resume it. People already in it");
     expect(await paused({})).not.toContain("nobody new joins");
+  });
+
+  it("says what becomes of the people waiting in a launch's welcome emails", async () => {
+    const waitlist = { audience: "waitlist", connection: null, launch: { id: "c1", name: "Kiln", archived: false } };
+    expect(await paused({ ...waitlist, held: 3 })).toContain(
+      `3 people are waiting while this is paused. When you resume it they carry on, or leave if they have waited over ${WAITLIST_HOLD_MAX_AGE_DAYS} days.`,
+    );
+    expect(await paused({ ...waitlist, held: 1, stopDays: 30 })).toContain("1 person is waiting while this is paused. When you resume it they carry on, or leave if they joined more than 30 days ago.");
+    expect(await paused({ ...waitlist, held: 0 })).not.toContain("waiting while");
   });
 });
 

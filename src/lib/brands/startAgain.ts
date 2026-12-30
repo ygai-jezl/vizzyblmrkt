@@ -349,7 +349,7 @@ export function heldBackWords(held: HeldBack, { cutShort = false }: { cutShort?:
     ...(journeys.length ? journeys : ["It has no running journeys to pause."]),
     ...(held.apps
       ? [
-          `What ${many ? `its ${held.apps.toLocaleString("en-GB")} apps` : "its app"} sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have ${many ? "each app" : "the app"} send every user's current state again, before anyone turns a journey on. Have ${many ? "each" : "it"} send them once more when the journeys are on, so whoever signed up meanwhile is taken in. A journey leaves out sign-ups older than its settings say, 72 hours unless changed, so after a longer stop raise "Ignore events older than (hours)" and publish it first.`,
+          `What ${many ? `its ${held.apps.toLocaleString("en-GB")} apps` : "its app"} sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have ${many ? "each app" : "the app"} send every user's current state again, before anyone turns a journey on. Have ${many ? "each" : "it"} send them once more when the journeys are on, so whoever signed up meanwhile is taken in. A journey leaves out sign-ups older than its settings say, 72 hours unless changed, so after a longer stop raise "Ignore events older than (hours)", and "Stop after (days)" too if that is shorter, and publish it first.`,
         ]
       : []),
   ];

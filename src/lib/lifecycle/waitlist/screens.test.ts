@@ -93,6 +93,26 @@ describe("the lifecycle admin API for a launch's welcome journey", () => {
     expect(list.journeys.map((j) => j.id)).not.toContain(journey.id);
   });
 
+  it("says how many wait while it is paused, and after how many days they leave when it has a last one", async () => {
+    const { db, journey, version } = await moved();
+    const says = async () => {
+      const { held, stopDays } = (await getJourneyDetail(ctx, journey.id, db)).body as { held: number; stopDays?: number };
+      return { held, stopDays };
+    };
+    const campaign = (await forTenant(system, db).campaigns.getById(CAMPAIGN_ID))!;
+    const lasts = async (hardStopDays: number | null) =>
+      forTenant(system, db).lifecycleVersions.update(version.id, { settings: { ...version.settings, sendPolicy: { ...version.settings.sendPolicy, hardStopDays } } });
+    await lasts(30);
+    expect(await says()).toEqual({ held: 0, stopDays: undefined });
+
+    expect((await setJourneyStatus(ctx, journey.id, { status: "paused" }, db)).status).toBe(200);
+    const paused = (await forTenant(system, db).lifecycleJourneys.getById(journey.id))!;
+    await enrolWaitlistSignup(system, { journey: paused, version, campaign, signup: seedSignup(db, "ada"), source: "trigger" }, { db, nowMs: T0 });
+    expect(await says()).toEqual({ held: 1, stopDays: 30 });
+    await lasts(null);
+    expect(await says()).toEqual({ held: 1, stopDays: undefined });
+  });
+
   it("lists the launch's people, runs and stops their enrolments, and reports results without a product goal", async () => {
     const { db, journey, version } = await moved();
     const campaign = (await forTenant(system, db).campaigns.getById(CAMPAIGN_ID))!;

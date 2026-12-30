@@ -4,7 +4,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import type { LifecycleJourney, LifecycleVersion } from "@/lib/types/lifecycle";
 import type { ProductConnection } from "@/lib/types/productConnection";
-import { aboutOf, enrolmentIdFor, enrolUser, versionDocId } from "./enrol";
+import { aboutOf, counterDocId, enrolmentIdFor, enrolUser, entryWindowHours, versionDocId } from "./enrol";
 import { enrolTargets } from "./entities";
 import { isLifecycleGoLiveSweepEnabled, lifecycleModeCeiling } from "./flags";
 import { lowestMode } from "./policy";
@@ -22,6 +22,9 @@ import { lowestMode } from "./policy";
  * Dropping below live clears the marker, so the next go-live sweeps again. So does
  * turning a journey on after a pause (./service.ts), or its product (lookAgain):
  * nobody goes in while either is paused.
+ *
+ * A journey takes so many people a day (its cap). With a day's full, the sweep goes on with the
+ * rest the next day, from the top, since people who signed up meanwhile are over that line too.
  */
 
 /** Users per page. A batch write gives at most 100 users the same `lastSeenAt`, so a page always gets past a tie. */
@@ -58,6 +61,8 @@ export async function sweepGoLive(
     // Nobody goes into a paused product's journeys, however they'd come (./enrol.ts). It looks once that is on again.
     const connection = await repo.productConnections.getById(journey.connectionId);
     if (connection?.status !== "active") continue;
+    const today = await repo.lifecycleCounters.getById(counterDocId(journey.id, deps.now()));
+    if ((today?.enrolments ?? 0) >= journey.caps.enrolmentsPerDay) continue;
     out.journeys += 1;
     out.enrolled += await sweepJourney(ctx, journey, version, connection, deps);
   }
@@ -71,14 +76,24 @@ export async function lookAgain(ctx: TenantContext, connectionId: string, db?: F
   await Promise.all(journeys.filter((j) => j.goLiveSweep).map((j) => repo.lifecycleJourneys.update(j.id, { goLiveSweep: null })));
 }
 
-/**
- * How many hours back a sign-up journey looks for people when it is turned on after a pause, for the
- * words on its page. Null for one that takes in nobody then: it starts on something else, or isn't live.
- */
-export function takesInFrom(journey: LifecycleJourney, version: LifecycleVersion | null): number | null {
-  const trigger = version?.settings.trigger;
-  if (!isLifecycleGoLiveSweepEnabled() || trigger?.event !== RESERVED_EVENTS.signedUp) return null;
-  return lowestMode(journey.deliveryMode, lifecycleModeCeiling()) === "live" ? trigger.maxEventAgeHours : null;
+/** What turning a paused journey for new users on again does. */
+export interface OnResume {
+  /** How many hours back it looks for who signed up meanwhile. Null where this copy doesn't look (LIFECYCLE_GO_LIVE_SWEEP). */
+  hours: number | null;
+  /** How many people it takes a day. */
+  perDay: number;
+  /** How many days after signing up somebody leaves it, emails left or not. */
+  stopDays: number | null;
+}
+
+/** That, for the words on its page. Null for a journey that starts on something else, or isn't live. */
+export function onResume(journey: LifecycleJourney, version: LifecycleVersion | null): OnResume | null {
+  if (version?.settings.trigger.event !== RESERVED_EVENTS.signedUp || lowestMode(journey.deliveryMode, lifecycleModeCeiling()) !== "live") return null;
+  return {
+    hours: isLifecycleGoLiveSweepEnabled() ? entryWindowHours(version.settings) : null,
+    perDay: journey.caps.enrolmentsPerDay,
+    stopDays: version.settings.sendPolicy.hardStopDays,
+  };
 }
 
 function done(journey: LifecycleJourney, enrolled: number, nowMs: number): NonNullable<LifecycleJourney["goLiveSweep"]> {
@@ -94,11 +109,17 @@ async function sweepJourney(
 ): Promise<number> {
   const repo = forTenant(ctx, deps.db);
   const pageSize = deps.pageSize ?? PAGE;
-  const windowMs = version.settings.trigger.maxEventAgeHours * 3600_000;
+  const windowMs = entryWindowHours(version.settings) * 3600_000;
   const windowStart = new Date(deps.now() - windowMs).toISOString();
   let cursor = journey.goLiveSweep?.cursor ?? null;
   let enrolled = journey.goLiveSweep?.enrolled ?? 0;
   let added = 0;
+  const note = (status: "running" | "done", from: string | null) =>
+    repo.lifecycleJourneys.update(journey.id, { goLiveSweep: { status, cursor: from, enrolled, updatedAt: new Date(deps.now()).toISOString() } });
+  const finish = () => {
+    if (added > 0) console.log(`[lifecycle] go-live sweep ${ctx.tenantId}/${journey.id}: enrolled ${added}`);
+    return added;
+  };
   while (deps.now() < deps.deadlineMs) {
     const where: WhereClause[] = [
       ["connectionId", "==", journey.connectionId],
@@ -117,6 +138,9 @@ async function sweepJourney(
         if (r.outcome === "enrolled") {
           enrolled += 1;
           added += 1;
+        } else if (r.outcome === "skipped" && r.reason === "enrolment_cap") {
+          await note("running", null);
+          return finish();
         }
       }
     }
@@ -124,12 +148,8 @@ async function sweepJourney(
     const last = page.at(-1)?.lastSeenAt ?? null;
     // Inclusive cursor: the page's last lastSeenAt is read again next time. Never stall on one value.
     cursor = finished || !last ? null : last === cursor ? new Date(Date.parse(last) - 1).toISOString() : last;
-    const updatedAt = new Date(deps.now()).toISOString();
-    await repo.lifecycleJourneys.update(journey.id, {
-      goLiveSweep: { status: finished ? "done" : "running", cursor, enrolled, updatedAt },
-    });
+    await note(finished ? "done" : "running", cursor);
     if (finished) break;
   }
-  if (added > 0) console.log(`[lifecycle] go-live sweep ${ctx.tenantId}/${journey.id}: enrolled ${added}`);
-  return added;
+  return finish();
 }

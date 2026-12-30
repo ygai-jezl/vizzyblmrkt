@@ -761,9 +761,9 @@ sense, and its journeys come back paused. If it has an app of its own connected,
 meanwhile was refused. Wait a minute, then have it send every user's current state again before anyone
 turns a journey on, and once more when the journeys are on, so whoever signed up meanwhile is taken in.
 A journey leaves out sign-ups older than its settings say, 72 hours unless changed. So after a longer
-stop, raise **Ignore events older than (hours)** on its Settings tab, up to 720, and publish it before
-turning it on. **Your figures** offers nothing of a month it was stopped in, since part of that month
-wasn't kept.
+stop, raise **Ignore events older than (hours)** on its Settings tab, up to 720, and **Stop after
+(days)** too if that is shorter, and publish it before turning it on. **Your figures** offers nothing
+of a month it was stopped in, since part of that month wasn't kept.
 
 ### Delete it
 

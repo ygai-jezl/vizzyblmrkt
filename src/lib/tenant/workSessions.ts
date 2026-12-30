@@ -579,9 +579,10 @@ function transcriptStartingAgain(t: WorkSession["transcript"]): WorkSession["tra
 }
 
 /** Delete every document of one organisation in one collection, a page at a time. */
-async function deleteAllWhere(col: () => CollectionLike, organisationId: string): Promise<number> {
+async function deleteAllWhere(col: () => CollectionLike, organisationId: string, still: () => Promise<void>): Promise<number> {
   let n = 0;
   for (;;) {
+    await still();
     const page = await col().where(ORG_FIELD, "==", organisationId).limit(PAGE).get();
     if (page.empty) break;
     // One by one: a page of long documents is more than a transaction takes (10 MiB).
@@ -594,12 +595,19 @@ async function deleteAllWhere(col: () => CollectionLike, organisationId: string)
 /**
  * Erase an organisation's sessions and notes in one region's database (eraseOrganisationWork, every
  * region). `parts` deletes a session's transcript parts, before each page of sessions goes, so a
- * failure leaves the records to find again and throws.
+ * failure leaves the records to find again and throws. `still` is asked before each page, and throws
+ * when the organisation's id isn't the caller's to clear any more.
  */
-export async function eraseWorkSessionsIn(store: FirestoreLike, organisationId: string, parts?: (sessionId: string) => Promise<unknown>): Promise<{ sessions: number; notes: number }> {
-  const notes = await deleteAllWhere(() => store.collection(WORK_SESSION_NOTES), organisationId);
+export async function eraseWorkSessionsIn(
+  store: FirestoreLike,
+  organisationId: string,
+  parts?: (sessionId: string) => Promise<unknown>,
+  still: () => Promise<void> = async () => {},
+): Promise<{ sessions: number; notes: number }> {
+  const notes = await deleteAllWhere(() => store.collection(WORK_SESSION_NOTES), organisationId, still);
   let sessions = 0;
   for (;;) {
+    await still();
     const page = await store.collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId).limit(PAGE).get();
     if (page.empty) break;
     if (parts) for (const d of page.docs) await parts(d.id);
@@ -728,7 +736,8 @@ async function moveSession(
  * organisation's Log ends them: once moved, no one there can reach the session to close it. Each
  * session then moves in its own transaction, from a fresh read (moveSession), so a link made in the
  * old organisation while the rows were written is kept, or ended too. Transcript parts stay where
- * they are: their names hold no organisation. Safe to run again.
+ * they are: their names hold no organisation. Safe to run again. `goOn` is asked before each piece of it,
+ * and throws when the move has had its time.
  */
 export async function repointBrandSessions(
   store: FirestoreLike,
@@ -737,6 +746,7 @@ export async function repointBrandSessions(
   toOrganisationId: string,
   arrived: ReadonlySet<string>,
   dropped: (streams: DroppedStream[]) => Promise<void> = async () => {},
+  goOn: () => void = () => {},
 ): Promise<{ sessions: number; notes: number }> {
   const its = (kept: CollectionLike) => kept.where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId);
   const sessions = await allPages(() => its(store.collection(WORK_SESSIONS)), Number.MAX_SAFE_INTEGER);
@@ -747,6 +757,7 @@ export async function repointBrandSessions(
     await dropped(leaving);
     const o = { brandId, from: fromOrganisationId, to: toOrganisationId, arrived, ended: new Set(leaving.map(streamKey)), dropped };
     for (let j = 0; j < page.length; j += MOVES_AT_ONCE) {
+      goOn();
       const done = await Promise.all(page.slice(j, j + MOVES_AT_ONCE).map((d) => moveSession(store, d.id, o)));
       moved += done.filter(Boolean).length;
     }
@@ -754,6 +765,7 @@ export async function repointBrandSessions(
   const itsNotes = its(store.collection(WORK_SESSION_NOTES));
   const notes = await allPages(() => itsNotes.select?.("brandId") ?? itsNotes, Number.MAX_SAFE_INTEGER);
   for (let i = 0; i < notes.length; i += PAGE) {
+    goOn();
     const page = notes.slice(i, i + PAGE);
     await store.runTransaction(async (txn) => {
       for (const d of page) txn.update(store.collection(WORK_SESSION_NOTES).doc(d.id), { [ORG_FIELD]: toOrganisationId });

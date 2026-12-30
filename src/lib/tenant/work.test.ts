@@ -31,6 +31,7 @@ import {
   reposOfWork,
   sendAfterTasks,
   whoseWorkIn,
+  WorkMoveCutShortError,
   brandWorkHome,
   WORK_LOG,
   WORK_LOG_LEAN_FIELDS,
@@ -45,7 +46,7 @@ import { readsFirst } from "./testing/readsFirst";
 import { flakyFirestore } from "./testing/flakyFirestore";
 import type { TenantContext } from "./types";
 import type { Region } from "@/lib/types/tenant";
-import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, PERSON, SAM, T0, T1 } from "@/lib/work/testing/fixtures";
+import { aTask, aWrite, taskId, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, PERSON, SAM, T0, T1 } from "@/lib/work/testing/fixtures";
 import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, WORK_LIMITS, WorkLogRowSchema, type WorkCheckRow } from "@/lib/work/types";
 import { retroEntry } from "@/lib/loops/retro/testing/entry";
 
@@ -545,6 +546,27 @@ describe("erasing an organisation's Work (an empty id taken up again)", () => {
     expect(control.raw(WORK_REFS, ORG)).toBeDefined();
   });
 
+  it("goes no further once the id isn't the caller's any more, and leaves the counter", async () => {
+    await createWorkTask(aTask(), aWrite(), stores);
+    await createWorkTask(aTask({ ref: 2, region: "eu", brandId: LUMEN_EU, addedFrom: LUMEN_EU }), aWrite(), stores);
+    await allocateWorkRefs(ORG, 2, control);
+    for (const region of ["eu", "us", "asia"] as const) (region === "eu" ? eu : region === "us" ? us : asia).seed("work_ship_paths", `ws_${region}`, { organisationId: ORG });
+    const lost = async () => Promise.reject(new Error("somebody else has it"));
+    // Lost before anything went, then just before the last thing in the last region.
+    await expect(eraseOrganisationWork(ORG, NINA, stores, lost)).rejects.toThrow("work_erase_failed:us,eu,asia");
+    expect([us, eu].map((db) => db.dump(WORK_TASKS).length + db.dump(WORK_LOG).length)).toEqual([2, 2]);
+    await expect(eraseOrganisationWork(ORG, NINA, stores, () => (asia.dump("work_ship_paths").length ? Promise.resolve() : lost()))).rejects.toThrow("work_erase_failed:asia");
+    expect([us, eu].flatMap((db) => [...db.dump(WORK_TASKS), ...db.dump(WORK_LOG)])).toEqual([]);
+    expect(control.raw(WORK_REFS, ORG)).toBeDefined();
+    // With nothing left it asks as often as for an organisation that has nothing, and the last time is for the counter.
+    let asked = 0;
+    await eraseOrganisationWork(OTHER_ORG, NINA, stores, async () => void (asked += 1));
+    const last = asked;
+    asked = 0;
+    await expect(eraseOrganisationWork(ORG, NINA, stores, () => ((asked += 1) === last ? lost() : Promise.resolve()))).rejects.toThrow("somebody else has it");
+    expect(control.raw(WORK_REFS, ORG)).toBeDefined();
+  });
+
   it("has nothing to erase in a region this copy never made a database in", async () => {
     await createWorkTask(aTask(), aWrite(), stores);
     await allocateWorkRefs(ORG, 1, control);
@@ -721,13 +743,47 @@ describe("a brand moving to another organisation", () => {
     expect([us.raw("work_plans", "wp_theirs"), us.raw(WORK_LOG, "wl_theirs")].map((x) => x?.organisationId)).toEqual([EARLIER, EARLIER]);
   });
 
-  it("leaves a row it wrote about a task that is another brand's by now, wherever that task is, and takes one about a task that is gone", async () => {
-    const row = (id: string, taskId: string | null) => us.seed(WORK_LOG, id, { organisationId: ORG, brandId: LUMEN_US, taskId });
+  it("sends what it wrote about a task that is somewhere else by now to where that is, with all else about it, and takes along what is about no task", async () => {
+    const THIRD = "org_ten_third";
+    const row = (id: string, about: string | null, brandId = LUMEN_US) => us.seed(WORK_LOG, id, { organisationId: ORG, brandId, taskId: about });
     us.seed(WORK_TASKS, "wt_theirs", { organisationId: OTHER_ORG, brandId: "ten_other", title: "Given to another brand, which has moved out since" });
-    us.seed(WORK_TASKS, "wt_whole", { organisationId: "org_ten_third", brandId: null, title: "The whole business's, elsewhere" });
+    us.seed(WORK_TASKS, "wt_whole", { organisationId: THIRD, brandId: null, title: "The whole business's, elsewhere" });
     for (const [id, about] of [["wl_1", "wt_theirs"], ["wl_2", "wt_whole"], ["wl_3", "wt_deleted"], ["wl_4", null]] as const) row(id, about);
-    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 2, plans: 0, sessions: 0 });
-    expect(["wl_1", "wl_2", "wl_3", "wl_4"].map((id) => us.raw(WORK_LOG, id)?.organisationId)).toEqual([ORG, ORG, OTHER_ORG, OTHER_ORG]);
+    row("wl_5", "wt_whole", "ten_other");
+    us.seed("work_plans", "wp_1", { organisationId: ORG, taskId: "wt_whole" });
+    // Another brand's about no task is nothing to do with this one.
+    row("wl_6", null, "ten_other");
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 5, plans: 1, sessions: 0 });
+    expect(["wl_1", "wl_2", "wl_3", "wl_4", "wl_5", "wl_6"].map((id) => us.raw(WORK_LOG, id)?.organisationId)).toEqual([OTHER_ORG, THIRD, OTHER_ORG, OTHER_ORG, THIRD, ORG]);
+    expect(us.raw("work_plans", "wp_1")).toMatchObject({ organisationId: THIRD });
+  });
+
+  it("moves what it finds a few hundred tasks at a time, so a run that is stopped leaves less for the next one", async () => {
+    // An earlier run took these along, and stopped before anything about them had moved.
+    for (let i = 0; i < 500; i++) {
+      const id = taskId();
+      us.seed(WORK_TASKS, id, { organisationId: OTHER_ORG, brandId: LUMEN_US });
+      us.seed(WORK_LOG, `wl_${id}`, { organisationId: ORG, brandId: LUMEN_US, taskId: id });
+      us.seed("work_plans", `wp_${id}`, { organisationId: ORG, taskId: id });
+    }
+    const left = (collection: string) => us.dump(collection).filter((r) => r.organisationId === ORG).length;
+    const run = (enough?: () => boolean) => repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1), enough);
+    await expect(run(() => left(WORK_LOG) < 500)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+    expect([left(WORK_LOG), left("work_plans")]).toEqual([260, 260]);
+    // Stopped among a lot's plans: its rows still say that some of it is left.
+    await expect(run(() => left("work_plans") < 200)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+    expect(left(WORK_LOG)).toBe(260);
+    expect(left("work_plans")).toBeLessThan(200);
+    expect(await run()).toMatchObject({ tasks: 0, rows: 260, sessions: 0 });
+    expect([left(WORK_LOG), left("work_plans")]).toEqual([0, 0]);
+  });
+
+  it("waits for the tasks that are on their way when one of them is refused, and starts no more", async () => {
+    const ids: string[] = [];
+    for (let ref = 1; ref <= 10; ref++) ids.push((await createWorkTask(aTask({ ref }), aWrite(), stores)).task.id);
+    await expect(repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, { ...stores, regionDb: by(eu, flaky(us, 1), asia) }, new Date(T1))).rejects.toThrow(/contention/);
+    // 8 at once: the first was refused, and the 7 beside it are there by the time that is said.
+    expect(ids.map((id) => us.raw(WORK_TASKS, id)?.organisationId)).toEqual([ORG, ...Array(7).fill(OTHER_ORG), ORG, ORG]);
   });
 
   it("knows a task that stays however many there are, so a row about the last of them stays too", async () => {
@@ -810,7 +866,9 @@ describe("a brand moving to another organisation", () => {
       at(us, "work_plans", "p1", ORG, { taskId: "t_moved" });
       us.onBeforeCommit = () => void us.cols.get(WORK_LOG)!.delete("r1");
       await expect(sendAfterTasks(ORG, stores)).rejects.toMatchObject({ code: 5 });
-      expect(await sendAfterTasks(ORG, stores)).toBe(2);
+      // Its plan had gone before its rows.
+      expect([us.raw(WORK_LOG, "r2"), us.raw("work_plans", "p1")].map((row) => row?.organisationId)).toEqual([ORG, THIRD]);
+      expect(await sendAfterTasks(ORG, stores)).toBe(1);
       expect([us.raw(WORK_LOG, "r2"), us.raw("work_plans", "p1")].map((row) => row?.organisationId)).toEqual([THIRD, THIRD]);
     });
   });

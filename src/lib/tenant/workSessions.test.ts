@@ -540,4 +540,17 @@ describe("with its organisation", () => {
     await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores, MOVED_AT);
     expect(us.dump(WORK_LOG).filter((x) => x.kind === "entry" && x.sessionId === sam.id)).toHaveLength(2);
   });
+
+  it("a brand move isn't stopped by a session that stays and doesn't read, or by a region that doesn't answer: those keep their links, and it says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const sams = (region: Region, n: number) => started({ keyId: SAM_KEY, brandId: LUMEN_EU, region, userId: "uid_sam", agentSessionId: agentId(n) }).then((s) => save(linkedTo(s, mine)));
+    const [odd, fine, away] = [await sams("eu", 2), await sams("eu", 3), await sams("asia", 4)];
+    eu.raw(WORK_SESSIONS, odd.id)!.state = "a state from a newer version";
+    const partly = { ...stores, regionDb: by(eu, us, failingFirestore(asia, { collections: [WORK_SESSIONS] })) };
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, partly, MOVED_AT)).toMatchObject({ tasks: 1 });
+    expect([eu.raw(WORK_SESSIONS, odd.id), eu.raw(WORK_SESSIONS, fine.id), asia.raw(WORK_SESSIONS, away.id)].map((s) => s?.taskIds)).toEqual([[mine.id], [], [mine.id]]);
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([`[work] ${odd.id} in eu keeps its links to tasks that left ${ORG}:`, `[work] every session in asia keeps its links to tasks that left ${ORG}:`]);
+    warn.mockRestore();
+  });
 });

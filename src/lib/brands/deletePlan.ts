@@ -163,6 +163,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "regional:ai_originals": ROWS,
   "regional:article_reviews": ROWS,
   "regional:article_versions": ROWS,
+  "regional:article_results": ROWS,
   "regional:refresh_records": ROWS,
   "regional:freshness_watch": ROWS,
   "regional:live_watch": ROWS,

@@ -1,3 +1,4 @@
+import { trimEndOf } from "@/lib/text/trimEndOf";
 import { OTHER_DATE_LINES } from "./labels";
 /**
  * Figures — the numbers a blog article states. An answer engine will only quote a
@@ -18,7 +19,7 @@ const CURRENCY_BEFORE = /[$€£¥]\s?$/;
 /** "2,300" → "2300"; "2.0" → "2"; "14.20" → "14.2". */
 export function normalizeFigure(raw: string): string {
   let s = raw.replace(/,/g, "");
-  if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
+  if (s.includes(".")) s = trimEndOf(s, "0").replace(/\.$/, "");
   return s.replace(/^0+(?=\d)/, "");
 }
 

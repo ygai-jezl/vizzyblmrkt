@@ -82,35 +82,24 @@ export function parseRobots(text: string): Group[] {
 
 /**
  * Does a rule's path match? Literal text from the start of the path, `*` for any run of
- * characters, a closing `$` for "and nothing after". Written as a plain scan, not a
- * regular expression: the pattern is a stranger's text, and a pattern full of stars must
- * cost what its length costs and no more.
+ * characters, a closing `$` for "and nothing after". Each piece between two stars is looked for
+ * once, from where the one before it ended, and never again: the pattern is a stranger's text, and
+ * a pattern full of stars must cost what its length costs and no more.
  */
 function matches(rule: string, path: string): boolean {
   const whole = rule.endsWith("$");
-  const pattern = whole ? rule.slice(0, -1) : `${rule}*`;
-  let p = 0;
-  let t = 0;
-  let star = -1;
-  let resume = 0;
-  while (t < path.length) {
-    if (p < pattern.length && pattern[p] === "*") {
-      star = p;
-      resume = t;
-      p += 1;
-    } else if (p < pattern.length && pattern[p] === path[t]) {
-      p += 1;
-      t += 1;
-    } else if (star !== -1) {
-      p = star + 1;
-      resume += 1;
-      t = resume;
-    } else {
-      return false;
-    }
+  const pieces = (whole ? rule.slice(0, -1) : rule).split("*");
+  const first = pieces[0]!;
+  if (!path.startsWith(first)) return false;
+  if (pieces.length === 1) return !whole || path.length === first.length;
+  let at = first.length;
+  for (const piece of pieces.slice(1, -1)) {
+    const found = path.indexOf(piece, at);
+    if (found === -1) return false;
+    at = found + piece.length;
   }
-  while (p < pattern.length && pattern[p] === "*") p += 1;
-  return p === pattern.length;
+  const last = pieces[pieces.length - 1]!;
+  return whole ? path.length - last.length >= at && path.endsWith(last) : path.indexOf(last, at) !== -1;
 }
 
 /** The rules a crawler follows: its own group's when it is named, else everyone's (`*`). */

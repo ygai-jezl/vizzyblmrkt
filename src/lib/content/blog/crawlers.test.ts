@@ -54,6 +54,25 @@ describe("which AI crawlers a robots.txt keeps out", () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
+  it("reads hundreds of long rules in the time their length takes", () => {
+    const rule = `/*${"a".repeat(590)}b`;
+    const robots = `User-agent: *\n${`Disallow: ${rule}\n`.repeat(330)}Disallow: /n/`;
+    const started = Date.now();
+    for (let i = 0; i < 20; i++) expect(allowedFor(robots, "yougrowbot", `/n/${"a".repeat(1990)}`)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("matches the pieces between stars in order, none of them twice", () => {
+    const allowed = (rule: string, path: string) => allowedFor(`User-agent: *\nDisallow: ${rule}`, "yougrowbot", path);
+    expect(allowed("/a*b*c", "/a1b2c3")).toBe(false);
+    expect(allowed("/a*b*c", "/a1c2b3")).toBe(true);
+    // One "ab" can't be both the middle and the end.
+    expect(allowed("/*ab*ab$", "/ab")).toBe(true);
+    expect(allowed("/*ab*ab$", "/abab")).toBe(false);
+    expect(allowed("/x*$", "/x/anything")).toBe(false);
+    expect(allowed("/x$", "/x/anything")).toBe(true);
+  });
+
   it("groups several names over one set of rules, and starts a new group after the rules", () => {
     const groups = parseRobots(["User-agent: a", "User-agent: b", "Crawl-delay: 5", "Disallow: /x", "User-agent: c", "Allow: /"].join("\n"));
     expect(groups).toEqual([

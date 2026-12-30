@@ -176,8 +176,11 @@ async function main() {
     await leaving(reusedId || !own ? ownId : null, true);
     const carried = reusedId ? (await tenantLib.listOrganisationConnections(reusedId)).filter((c) => c.status === "connected").length : 0;
     if (carried) say(`${reusedId} still holds ${count(carried, "connection")}: they would be disconnected first, so the brand never takes up a sign in.`);
-    const leftover = reusedId ? (await tenantLib.countWorkTasks(reusedId)).count : 0;
-    if (leftover) say(`${reusedId} still holds ${count(leftover, "Work task")}: they and their log would be erased first, so the brand never takes up another team's tasks.`);
+    const held = reusedId ? (await tenantLib.countWorkTasks(reusedId)).count : 0;
+    const back = reusedId && held ? await tenantLib.countWorkToGiveBack(reusedId) : 0;
+    if (back) say(`${reusedId} still holds ${count(back, "Work task")} of brands that are somewhere else now, which would go to where each brand is.`);
+    const leftover = Math.max(0, held - back);
+    if (leftover) say(`${reusedId} still holds ${count(leftover, "Work task")}${back ? " besides those" : ""}: they and their log would be erased first, so the brand never takes up another team's tasks.`);
     const blocked = guardChanges([changes], ALLOW);
     if (!APPLY) {
       if (blocked) say(`--apply would be refused: ${blocked}`);

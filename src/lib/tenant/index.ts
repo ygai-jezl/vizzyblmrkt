@@ -141,7 +141,7 @@ export {
   hasDrift,
 } from "./organisations";
 export type { AttachGuards, DriftBrand, EnsureOrganisationOptions, EnsureOrganisationResult, OrganisationConnectionChangeKind, OrganisationDrift, SetPlanResult } from "./organisations";
-export { bringWorkAlong, giveWorkBack, WORK_MOVE_RETRY_MS, type WorkBrought } from "./workMoves";
+export { bringWorkAlong, countWorkToGiveBack, giveWorkBack, WORK_MOVE_RETRY_MS, type WorkBrought } from "./workMoves";
 export { countLiveLaunches } from "./liveLaunches";
 export {
   appendPatternVersion,

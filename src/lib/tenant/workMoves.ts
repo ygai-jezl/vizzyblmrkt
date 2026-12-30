@@ -1,7 +1,7 @@
 import { getTenantById } from "./registry";
 import { settleWorkLeft } from "./organisations";
 import { brandWorkHome, countBrandWork, repointBrandWork, sendAfterTasks, whoseWorkIn, WorkMoveCutShortError, type WorkStores } from "./work";
-import type { WorkLeft } from "@/lib/types/tenant";
+import type { Region, WorkLeft } from "@/lib/types/tenant";
 
 /**
  * What a move leaves behind (ADR-0020, amendment). A brand's Work goes along when it moves to another
@@ -69,6 +69,17 @@ export async function bringWorkAlong(tenantId: string, by: string, stores: WorkS
   return { tasks, left: await settleWorkLeft(tenantId, { through, broughtTo: to, nextAt, now: now.toISOString() }, stores.controlDb), why };
 }
 
+/** Of these brands, the ones that are somewhere else than this organisation, and where each keeps its Work. */
+async function thoseElsewhere(ids: Iterable<string>, organisationId: string, stores: WorkStores): Promise<Array<{ tenantId: string; region: Region; to: string }>> {
+  const out: Array<{ tenantId: string; region: Region; to: string }> = [];
+  for (const id of ids) {
+    const brand = await getTenantById(id, stores.controlDb);
+    const to = brand && !brand.deletingAt ? await brandWorkHome(brand, stores.controlDb) : null;
+    if (brand && to && to !== organisationId) out.push({ tenantId: id, region: brand.region, to });
+  }
+  return out;
+}
+
 /**
  * Before what is kept under an organisation's id is erased, so the id can be taken up again: take what is
  * there for brands that are somewhere else to where each is. What a brand that was deleted left there is
@@ -77,9 +88,13 @@ export async function bringWorkAlong(tenantId: string, by: string, stores: WorkS
 export async function giveWorkBack(organisationId: string, by: string, stores: WorkStores = {}): Promise<void> {
   const { brands, organisations } = await whoseWorkIn(organisationId, stores);
   if (organisations.size) await sendAfterTasks(organisationId, stores);
-  for (const id of brands.keys()) {
-    const brand = await getTenantById(id, stores.controlDb);
-    const to = brand && !brand.deletingAt ? await brandWorkHome(brand, stores.controlDb) : null;
-    if (brand && to && to !== organisationId) await repointBrandWork({ tenantId: id, region: brand.region }, organisationId, to, by, stores);
-  }
+  for (const { to, ...brand } of await thoseElsewhere(brands.keys(), organisationId, stores)) await repointBrandWork(brand, organisationId, to, by, stores);
+}
+
+/** How many tasks giveWorkBack would take to where their brands are (move-brand's dry run). */
+export async function countWorkToGiveBack(organisationId: string, stores: WorkStores = {}): Promise<number> {
+  const { brands } = await whoseWorkIn(organisationId, stores);
+  let tasks = 0;
+  for (const brand of await thoseElsewhere(brands.keys(), organisationId, stores)) tasks += await countBrandWork(brand, organisationId, stores);
+  return tasks;
 }

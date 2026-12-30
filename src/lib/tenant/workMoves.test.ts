@@ -6,7 +6,7 @@ import { getTenantById } from "./registry";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { flakyFirestore } from "./testing/flakyFirestore";
 import { createWorkTask, WORK_LOG, WORK_TASKS, type WorkStores } from "./work";
-import { bringWorkAlong, giveWorkBack, WORK_MOVE_RETRY_MS } from "./workMoves";
+import { bringWorkAlong, countWorkToGiveBack, giveWorkBack, WORK_MOVE_RETRY_MS } from "./workMoves";
 
 // Harbour Tea (Europe) has left its own organisation for Harbour Group, and its Work didn't come along:
 // the move stopped right after it. Its control records are in the United States. Made-up brands.
@@ -140,8 +140,12 @@ describe("giveWorkBack", () => {
       await taskIn(HOME, 4, "ten_homeless"),
       await taskIn(HOME, 5, null),
     ];
+    // What a dry run says would go back, before anything does.
+    expect(await countWorkToGiveBack(HOME, stores)).toBe(1);
+    expect(whereIs(tea)).toBe(HOME);
     await giveWorkBack(HOME, "usr_maya", stores);
     expect([tea, gone, going, homeless, whole].map(whereIs)).toEqual([GROUP, HOME, HOME, HOME, HOME]);
+    expect(await countWorkToGiveBack(HOME, stores)).toBe(0);
     expect(rowsOf(tea).every((r) => r.organisationId === GROUP)).toBe(true);
   });
 

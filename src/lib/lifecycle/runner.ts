@@ -32,6 +32,7 @@ import { recordEmailEvent } from "@/lib/email/events";
 import { enrolmentSendMetadata } from "@/lib/email/mandrillWebhook";
 import { resolveFooterBrand } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
+import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import type { AiDraft } from "@/lib/types/lifecycle";
 import type { Translation } from "@/lib/types/translation";
 import { emailVersionFor, versionLanguage, type EmailVersion } from "@/lib/i18n/emailVersion";
@@ -143,6 +144,7 @@ export class RunCache {
   private readonly followers = new Map<string, Promise<Follower[]>>();
   private readonly translations = new Map<string, Promise<Translation | null>>();
   private readonly whatsNewSections = new Map<string, Promise<ApprovedSection | null>>();
+  private linkTagsP?: Promise<LinkTagging | null>;
   readonly healthNoted = new Set<string>();
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
@@ -194,6 +196,11 @@ export class RunCache {
    */
   whatsNew(connectionId: string, nowMs: number) {
     return this.memo(this.whatsNewSections, connectionId, () => approvedSectionFor(this.ctx, connectionId, { db: this.db, now: () => new Date(nowMs) }));
+  }
+  /** Tagging the brand's own links (LINK_TAGS_ENABLED), what it reads about the brand read once per tick. Null: the switch or its tick is off. */
+  linkTags(): Promise<LinkTagging | null> {
+    this.linkTagsP ??= this.tenant().then((t) => linkTagging(this.ctx, t, this.db));
+    return this.linkTagsP;
   }
 }
 
@@ -640,6 +647,20 @@ async function deliver(
   const section =
     isWhatsNewBlockEnabled() && (usesWhatsNewBlock(item) || usesWhatsNewBlock(readerVersion.item)) ? await s.cache.whatsNew(connection.id, s.nowMs) : null;
   const whatsNew = section ? { markdown: section.markdown } : null;
+  // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED). Only an email that
+  // really goes to the person: a test or a practice run would count as something that went out.
+  const nextStep = nextStepOf(context, steps, connection.linkDomains);
+  const tagging = mode === "live" ? await s.cache.linkTags() : null;
+  const tagger = await tagging?.tagger({ kind: "journey", id: journey.id, step: d.nodeId, title: journey.name }, [
+    ...[item, readerVersion.item].flatMap((v) => [v.body, v.layout ? JSON.stringify(v.layout) : null]),
+    ...steps.map((step) => step.url),
+    nextStep?.url,
+    whatsNew?.markdown,
+  ]);
+  // A step's address in the product's catalog is the same for everyone. One only its app sent could
+  // be made for this person (a link that signs them in), so it goes out exactly as it came.
+  const everyones = new Set(connection.catalog.onboardingSteps.map((step) => step.url));
+  const linkTags = tagger ? { html: tagger.html, step: (url: string) => (everyones.has(url) ? tagger.address(url) : url) } : null;
   const renderWith = (
     insight: ProductContext["insights"][number] | null,
     aiLine: string | null,
@@ -652,9 +673,10 @@ async function deliver(
       shadowFor: mode === "shadow" ? user.email : null,
       style,
       language: v.language,
+      links: linkTags,
     });
 
-  const standardInsight = pickInsight(context, usedInsightIds, nextStepOf(context, steps, connection.linkDomains)?.id ?? null);
+  const standardInsight = pickInsight(context, usedInsightIds, nextStep?.id ?? null);
   let standard = renderWith(standardInsight, null);
   // A translation that leaves a token without a value, or the subject empty, where the base doesn't:
   // the base goes out instead, so nobody misses the email for it.

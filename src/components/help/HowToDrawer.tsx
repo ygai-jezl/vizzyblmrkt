@@ -40,6 +40,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     personFirm: shell?.personFirm ?? false,
     consentCheck: shell?.consentCheck ?? false,
     consentWording: shell?.consentWording ?? false,
+    linkTags: shell?.linkTags ?? false,
     deckLooks: shell?.deckLooks ?? false,
     lookResults: shell?.lookResults ?? false,
     roomChat: shell?.roomChat ?? false,

@@ -1,6 +1,7 @@
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Signup } from "@/lib/types/signup";
+import { nameLinkCodes } from "@/lib/linkTags/names";
 import { computeBqBreakdowns } from "./bigquery";
 
 /**
@@ -13,6 +14,8 @@ import { computeBqBreakdowns } from "./bigquery";
 export interface CountRow {
   value: string;
   count: number;
+  /** What to show for `value`, when it is a code of ours: the name of what it stands for. */
+  label?: string;
 }
 
 export interface CampaignAnalytics {
@@ -183,12 +186,19 @@ export interface HybridCampaignAnalytics extends CampaignAnalytics {
  * breakdowns when the BigQuery pipeline is off, unconfigured, or errors — so the
  * dashboard renders identically to today until the flag is flipped in a
  * configured environment. `computeCampaignAnalytics` stays the Firestore seam.
+ * A tag YouGrow put on a link comes with the name of what the link was in
+ * (LINK_TAGS_ENABLED).
  */
 export async function computeHybridAnalytics(
   ctx: TenantContext,
   campaignId: string,
   db?: FirestoreLike,
 ): Promise<HybridCampaignAnalytics> {
+  const a = await hybridAnalytics(ctx, campaignId, db);
+  return { ...a, utm: { ...a.utm, content: await nameLinkCodes(ctx, a.utm.content, db) } };
+}
+
+async function hybridAnalytics(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<HybridCampaignAnalytics> {
   // 1. Lifecycle KPIs always from Firestore (exact + instant) for normal sizes.
   const fs = await computeCampaignAnalytics(ctx, campaignId, db);
   // 2. Heavy breakdowns + impressions from BigQuery; null on any off-ramp.

@@ -425,6 +425,27 @@ export async function setTenantTimeZone(
 }
 
 /**
+ * Tag the links in what I send (LINK_TAGS_ENABLED, src/lib/linkTags): the brand's own tick, with who
+ * set it (a user id) and when. False when the brand is gone.
+ */
+export async function setTenantLinkTags(
+  id: string,
+  input: { on: boolean; by?: string | null },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  const at = now.toISOString();
+  const by = input.by?.trim().slice(0, 128) || undefined;
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    tx.update(ref, { linkTags: { on: input.on, ...(by ? { by } : {}), at }, updatedAt: at });
+    return true;
+  });
+}
+
+/**
  * Set where a brand's questions are looked up on Google (BRAND_SIGNALS_ENABLED), or with `null`
  * go back to the default (United States, English). The caller checks the market is one we list.
  */

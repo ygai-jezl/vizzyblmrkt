@@ -12,6 +12,7 @@ import { uploadLinkedInImage } from "@/lib/social/linkedin/media";
 import { personUrn } from "@/lib/social/linkedin/oauth";
 import { readWorkspaceAsset } from "@/lib/workspace/assetStore";
 import { isSocialPublishEnabled, buildXThread, classifyPublishResult } from "./publishX";
+import { tagLinkedInPost, tagThread } from "./tagPost";
 import {
   AUTO_PLUG_DELAY_MS,
   AUTO_PLUG_POLL_INTERVAL_MS,
@@ -322,12 +323,14 @@ async function publishPost(
       });
       return "parked";
     }
-    const parts = buildXThread(post.threadParts, renderedVariant ?? post.body);
+    const copy = renderedVariant ?? post.body;
+    const { parts, record: tagPatch } = await tagThread(ctx, tenant, post, { copy, parts: buildXThread(post.threadParts, copy) }, db);
     const outcome = classifyPublishResult(await publishToX({ parts, accessToken }));
     if (outcome.kind === "published") {
       await repo.update(post.id, {
         status: "done",
         ...renderPatch,
+        ...tagPatch,
         publishedRef: { platform: "x", remoteId: outcome.remoteId, url: outcome.url, publishedAt: now },
         processedAt: now,
         lastError: null,
@@ -358,7 +361,7 @@ async function publishPost(
         status: "failed",
         ...renderPatch,
         ...(outcome.posted
-          ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now } }
+          ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now }, ...tagPatch }
           : {}),
         lastError: `x_publish:${outcome.reason}`,
         processedAt: now,
@@ -441,10 +444,11 @@ async function publishPost(
         else imageNote = `li_image:${up.reason}`;
       }
     }
+    const { text, record: tagPatch } = await tagLinkedInPost(ctx, tenant, post, renderedVariant ?? post.body, db);
     const outcome = classifyPublishResult(
       await postToLinkedIn({
         authorUrn,
-        text: renderedVariant ?? post.body,
+        text,
         accessToken,
         imageUrn,
         // Only meaningful when an image actually attached; harmless otherwise.
@@ -455,6 +459,7 @@ async function publishPost(
       await repo.update(post.id, {
         status: "done",
         ...renderPatch,
+        ...tagPatch,
         publishedRef: { platform: "linkedin", remoteId: outcome.remoteId, url: outcome.url, publishedAt: now, authorUrn },
         processedAt: now,
         // Surface a dropped-image note even on success so the operator can see the post
@@ -477,7 +482,7 @@ async function publishPost(
         status: "failed",
         ...renderPatch,
         ...(outcome.posted
-          ? { publishedRef: { platform: "linkedin_unconfirmed", publishedAt: now } }
+          ? { publishedRef: { platform: "linkedin_unconfirmed", publishedAt: now }, ...tagPatch }
           : {}),
         lastError: `li_publish:${outcome.reason}`,
         processedAt: now,
@@ -710,30 +715,39 @@ async function runAutoPlugComment(
   }
 
   // Fire: post the comment as a reply under the source tweet.
+  const comment = post.autoPlug.commentBody;
+  const { parts, record: tagPatch } = await tagThread(ctx, tenant, post, { copy: comment, parts: [comment] }, db);
   const outcome = classifyPublishResult(
     await publishToX({
-      parts: [post.autoPlug.commentBody],
+      parts,
       accessToken,
       replyToId: post.sourceRemoteId,
     }),
   );
+  // The comment's link carries its post's code, so the post has it too. Best effort: the job has it.
+  const recordOnPost = async () => {
+    if (tagPatch.linkTag) await repo.update(scheduledPostDedupeKey(post.workspaceId, post.contentPlanId, post.nodeId), tagPatch).catch(() => undefined);
+  };
   if (outcome.kind === "published") {
     await repo.update(post.id, {
       status: "done",
       autoPlug: { ...post.autoPlug, firedAt: now },
+      ...tagPatch,
       publishedRef: { platform: "x", remoteId: outcome.remoteId, url: outcome.url, publishedAt: now },
       processedAt: now,
       lastError: null,
     });
+    await recordOnPost();
     return "done";
   }
   if (outcome.kind === "park") {
     await repo.update(post.id, {
       status: "failed",
-      ...(outcome.posted ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now } } : {}),
+      ...(outcome.posted ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now }, ...tagPatch } : {}),
       lastError: `autoplug_publish:${outcome.reason}`,
       processedAt: now,
     });
+    if (outcome.posted) await recordOnPost();
     return "parked";
   }
   throw new Error(`autoplug_publish:${outcome.reason}`); // clean failure → worker retries

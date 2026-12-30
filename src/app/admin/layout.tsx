@@ -27,6 +27,7 @@ import { learningHelpProps } from "@/lib/help/learning";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
@@ -264,6 +265,7 @@ export default async function AdminLayout({
               personFirm={isPersonFirmPanelEnabled()}
               consentCheck={isConsentCheckEnabled()}
               consentWording={isConsentWordingEnabled()}
+              linkTags={isLinkTagsEnabled()}
               deckLooks={isRaiseDeckLooksEnabled()}
               lookResults={isRaiseLookResultsEnabled()}
               roomChat={isRoomChatEnabled()}

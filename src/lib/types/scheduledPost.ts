@@ -152,6 +152,9 @@ export const ScheduledPostSchema = z.object({
   scheduledBy: z.string().max(128).nullable().optional(),
   /** Set once at publish; the retry guard (mirrors EmailJob.emailSentAt). */
   publishedRef: PublishedRefSchema.nullable().optional(),
+  /** The code in its links' tags (LINK_TAGS_ENABLED), when it went out with at least one tagged:
+   *  whether what came from the post can be traced. An auto plug comment's is its post's. */
+  linkTag: z.string().max(40).optional().catch(undefined),
   lastError: z.string().nullable().optional(),
   createdAt: z.string(),
   processedAt: z.string().nullable().optional(),

@@ -950,6 +950,19 @@ export const TenantSchema = z.object({
   /** The numbers an admin accepted in place of YouGrow's own, from what the team did with its suggestions
    *  (Work task 53, src/lib/types/ruleNumbers.ts). Unset or damaged: YouGrow's own. */
   ruleNumbers: RuleNumbersSchema.optional().catch(undefined),
+  /**
+   * Tag the links in what I send (LINK_TAGS_ENABLED, src/lib/linkTags): while `on`, links to the
+   * brand's own pages in its posts, newsletters and journey emails go out with utm tags. Who set it
+   * last (a user id) and when. Unset or damaged reads as off, so nothing is tagged.
+   */
+  linkTags: z
+    .object({
+      on: z.boolean(),
+      by: z.string().max(128).optional(),
+      at: z.string().max(40).optional(),
+    })
+    .optional()
+    .catch(undefined),
   /** The next article autopilot's settings (CREATE_ARTICLE_AUTOPILOT_ENABLED, src/lib/autopilot).
    *  Unset: off. A damaged value reads as off. */
   autopilot: AutopilotSettingsSchema.optional().catch(undefined),

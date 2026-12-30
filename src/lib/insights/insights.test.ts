@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { insightsTiles } from "./tiles";
 import { liveProductConnections, loadInsightsOverview, loadSignupSources, loadWeeklySignups } from "./overview";
 import { loadEmailInsights } from "./email";
 import { loadJourneyInsights } from "./journeys";
+import { computeBqSignupSources } from "@/lib/analytics/bigquery";
+import { resetInsightsCache } from "./cache";
+
+vi.mock("@/lib/analytics/bigquery", async (original) => ({ ...(await original<typeof import("@/lib/analytics/bigquery")>()), computeBqSignupSources: vi.fn(async () => null) }));
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const NOW = new Date("2026-09-24T12:00:00.000Z");
@@ -70,6 +74,55 @@ describe("Insights loaders (Firestore fallbacks)", () => {
     expect(s).toMatchObject({ basis: "recent_signups", total: 4, sampled: false });
     expect(s.rows.map((r) => `${r.key}:${r.count}`)).toEqual(["linkedin:2", "referral:1", "direct:1"]);
     expect(s.contentCampaigns).toEqual([{ value: "dinner-carousel", count: 1 }]);
+  });
+
+  describe("signups by the link they came by (LINK_TAGS_ENABLED)", () => {
+    const tagged = () => {
+      const db = new FakeFirestore();
+      const utm = { source: "linkedin", campaign: "spring-classes", content: "yg-7k2m9qab" };
+      signup(db, "ours", daysAgo(1), { utm });
+      signup(db, "ours2", daysAgo(2), { utm });
+      signup(db, "theirs", daysAgo(3), { utm: { ...utm, content: "blue-button" } });
+      signup(db, "byHand", daysAgo(3), { utm: { source: "newsletter", campaign: "autumn-fair" } });
+      signup(db, "friend", daysAgo(3), { utm, referredBySignupToken: "t1" });
+      signup(db, "untagged", daysAgo(3), { utm: { source: "linkedin" } });
+      return db;
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("counts each post or email YouGrow tagged by its code, and other links by utm_campaign", async () => {
+      vi.stubEnv("LINK_TAGS_ENABLED", "true");
+      const s = await loadSignupSources(ctx, NOW, tagged());
+      expect(s.links).toEqual([{ value: "yg-7k2m9qab", count: 2 }, { value: "spring-classes", count: 1 }, { value: "autumn-fair", count: 1 }]);
+      expect(s.contentCampaigns).toEqual([{ value: "spring-classes", count: 3 }, { value: "autumn-fair", count: 1 }]);
+    });
+
+    it("is absent with the switch off, and nothing else differs but the name of the newsletter row", async () => {
+      vi.stubEnv("LINK_TAGS_ENABLED", "true");
+      const { links, ...on } = await loadSignupSources(ctx, NOW, tagged());
+      vi.stubEnv("LINK_TAGS_ENABLED", "");
+      const off = await loadSignupSources(ctx, NOW, tagged());
+      expect(links).toHaveLength(3);
+      expect(off.rows.find((r) => r.key === "newsletter")!.label).toBe("Newsletter");
+      expect(on.rows.find((r) => r.key === "newsletter")!.label).toBe("Newsletters and emails");
+      expect(off).toEqual({ ...on, rows: on.rows.map((r) => (r.key === "newsletter" ? { ...r, label: "Newsletter" } : r)) });
+      expect(off).not.toHaveProperty("links");
+    });
+
+    it("comes from BigQuery where that is on, asked for only while the switch is on", async () => {
+      const links = [{ value: "yg-7k2m9qab", count: 2 }];
+      const contentCampaigns = [{ value: "spring-classes", count: 3 }];
+      vi.mocked(computeBqSignupSources).mockImplementation(async (_ctx, { linkCodes }) => ({ classes: [{ value: "linkedin", count: 3 }], contentCampaigns, ...(linkCodes ? { links } : {}) }));
+      for (const on of [true, false]) {
+        resetInsightsCache();
+        vi.stubEnv("LINK_TAGS_ENABLED", on ? "true" : "");
+        const s = await loadSignupSources(ctx, NOW);
+        expect(s).toMatchObject({ basis: "bigquery", total: 3, contentCampaigns });
+        expect(s.links).toEqual(on ? links : undefined);
+        expect(vi.mocked(computeBqSignupSources).mock.lastCall![1]).toMatchObject({ days: 30, linkCodes: on });
+      }
+      resetInsightsCache();
+    });
   });
 
   it("samples a busy month from its newest 5,000 signups", async () => {

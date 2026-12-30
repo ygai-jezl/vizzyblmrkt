@@ -20,6 +20,8 @@ import { consentGate, noShadow, ShadowTally, signupGate } from "@/lib/email/cons
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
+import { launchJourneyName } from "@/lib/insights/names";
+import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import {
   resolveMailchimpConfig,
   createCampaign,
@@ -322,6 +324,8 @@ export async function processEmailJobs(
 interface JobLoops {
   stamps: LoopsRunCache;
   counts: CountBuffer;
+  /** The brand's link tags (LINK_TAGS_ENABLED): its apps and ideas are read once a run, not once an email. */
+  linkTags?: LinkTagging | null;
 }
 
 export interface TenantDrainResult {
@@ -506,11 +510,13 @@ async function processBroadcastJob(
     // tag is made (empty) when nobody carries it yet, and a lookup that fails throws so the job
     // retries: a broadcast never goes without the exclusion while the check is on.
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
+    const tags = await newsletterTags(ctx, tenant, b, db);
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,
       broadcastFooterValues(tenant, campaign),
       resolveEmailStyle(tenant),
+      tags.put,
     );
     // Tenant/campaign sender identity overrides the env defaults. NOTE: a
     // MailChimp Marketing campaign can only override the display name + reply-to;
@@ -531,7 +537,7 @@ async function processBroadcastJob(
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     }
     mcId = created.data.id;
-    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false });
+    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, ...tags.record() }, tags.drop());
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -575,6 +581,33 @@ async function stopExclusion(ctx: TenantContext, cfg: ResolvedMailchimpConfig): 
   const stopSegment = await ensureTagSegment(cfg, stopTag(ctx.tenantId));
   if (!stopSegment.ok || stopSegment.data == null) throw new Error(`stop_tag:${stopSegment.reason ?? "unreadable"}`);
   return stopSegment.data;
+}
+
+/**
+ * What tags the links to the brand's own pages in a newsletter (LINK_TAGS_ENABLED and the brand's
+ * tick), and the code to keep once it has tagged one. Off = nothing to put on. The compiler uses it
+ * before the footer goes in, so Mailchimp's unsubscribe, preferences and view in browser links are
+ * never touched. `drop`: a newsletter made again with no link tagged (the box unticked since the last
+ * try) loses the old code, which isn't in it.
+ */
+async function newsletterTags(
+  ctx: TenantContext,
+  tenant: Tenant | null,
+  b: Broadcast,
+  db?: FirestoreLike,
+): Promise<{ put?: (html: string) => string; record: () => Pick<Broadcast, "linkTag">; drop: () => { remove?: Array<"linkTag"> } }> {
+  const tagger = await linkTagging(ctx, tenant, db)?.tagger({ kind: "newsletter", id: b.id, title: b.subject }, [b.body]);
+  let used = false;
+  const put = (html: string) => {
+    const tagged = tagger!.html(html);
+    used ||= tagged !== html;
+    return tagged;
+  };
+  return {
+    ...(tagger ? { put } : {}),
+    record: () => (tagger && used ? { linkTag: tagger.code } : {}),
+    drop: () => (b.linkTag && !used ? { remove: ["linkTag"] } : {}),
+  };
 }
 
 /** Send a broadcast's Mailchimp campaign once, and mark it sent. */
@@ -631,11 +664,13 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
     const audience = await syncNewsletterTag(cfg.config, ctx.tenantId, lists);
     if (!audience.ok) throw new Error(audience.reason === "unreadable" ? "newsletter_audience:unreadable" : `newsletter_${audience.reason}`);
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
+    const tags = await newsletterTags(ctx, tenant, b, db);
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       { waitlistName: ws.name, productName: ws.name },
       broadcastFooterValues(tenant, null),
       resolveEmailStyle(tenant),
+      tags.put,
     );
     const sender = resolveSender(tenant, null);
     const created = await createCampaign(cfg.config, {
@@ -648,7 +683,7 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
     });
     if (!created.ok || !created.data?.id) throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     mcId = created.data.id;
-    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists });
+    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists, ...tags.record() }, tags.drop());
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -897,7 +932,11 @@ async function processJourneyStepJob(
     email: signup.email,
   });
   const footer = journeyFooterValues({ tenant, campaign, unsubscribeUrl: unsub.pageUrl });
-  const compiled = compileJourneyEmail(arm, { signup, campaign, rank, footer }, resolveEmailStyle(tenant));
+  // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED and its tick),
+  // before the footer goes in and before the person's own values do.
+  loops.linkTags ??= linkTagging(ctx, tenant, db);
+  const tagger = await loops.linkTags?.tagger({ kind: "journey", id: journey.id, step: node.id, title: launchJourneyName(campaign.waitlistName) }, [arm.body]);
+  const compiled = compileJourneyEmail(tagger ? { ...arm, body: tagger.body(arm.body) } : arm, { signup, campaign, rank, footer }, resolveEmailStyle(tenant));
 
   // Send once per job: if a prior attempt already dispatched (then failed during
   // the next-step enqueue), don't re-send — just continue to scheduling.

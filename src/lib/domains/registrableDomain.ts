@@ -26,11 +26,22 @@ export function registrableDomain(host: string): string | null {
   return getDomain(h);
 }
 
-/** True when two hosts share the same registrable domain (eTLD+1). */
-export function sameRegistrableDomain(a: string, b: string): boolean {
-  const ra = registrableDomain(a);
-  const rb = registrableDomain(b);
-  return ra !== null && ra === rb;
+/**
+ * The name one holder has to themselves, for asking whose a domain is (ownership.ts). Mostly the
+ * registrable domain. But some domains are shared out by whoever owns them: a name below uk.com or
+ * com.de is sold to anyone, and a site builder gives each customer one below its own. There it is the
+ * name below: fernhill.uk.com is its buyer's, nobody else on uk.com is them, and they can't publish a
+ * record for uk.com itself. Null for a shared domain on its own, and as registrableDomain is.
+ */
+export function heldDomain(host: string): string | null {
+  const h = normalizeHost(host);
+  return h ? getDomain(h, { allowPrivateDomains: true }) : null;
+}
+
+/** True when two hosts are the same holder's. */
+export function sameHolder(a: string, b: string): boolean {
+  const held = heldDomain(a);
+  return held !== null && held === heldDomain(b);
 }
 
 /**

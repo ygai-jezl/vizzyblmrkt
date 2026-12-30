@@ -25,6 +25,8 @@ export {
   getTenantsForUser,
   getTenantMembership,
   listAllTenants,
+  sendingDomainHeldElsewhere,
+  listDomainGrants,
 } from "./registry";
 export {
   REGION_CONFIGS,

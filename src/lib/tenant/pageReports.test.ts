@@ -155,6 +155,34 @@ describe("deciding on a report", () => {
     // Down already: the first take down stands.
     expect((await down(db))?.reportId).toBe(one.id);
   });
+
+  it("keeps the one report a page is down for when its idea's reports are erased, and only while it is down", async () => {
+    const { fake, db, one, other, state } = await two();
+    await decidePageReport(other, by("open", "taken_down"), db);
+    await movePageReportsFor("ten_A", "spring", by("open", "taken_down"), db);
+    expect(await deletePageReportsFor("ten_A", "spring", db)).toBe(1);
+    expect([await state(one), await state(other)]).toEqual([undefined, "taken_down"]);
+    await decidePageReport(other, by("taken_down", "restored"), db);
+    expect(await deletePageReportsFor("ten_A", "spring", db)).toBe(1);
+    expect(fake.dump("page_reports")).toEqual([]);
+  });
+
+  it("keeps the row to restore it from when the page is taken down while its idea's reports are being erased", async () => {
+    const alone = async () => {
+      const w = await two();
+      await w.db.collection("page_reports").doc(w.other.id).delete();
+      return w;
+    };
+    const kept = await alone();
+    kept.fake.onBeforeCommit = async () => void (await decidePageReport(kept.one, by("open", "taken_down"), kept.db));
+    expect(await deletePageReportsFor("ten_A", "spring", kept.db)).toBe(0);
+    expect([await kept.state(kept.one), (await down(kept.db))?.reportId]).toEqual(["taken_down", kept.one.id]);
+    // And none comes down for a report that went with its idea.
+    const gone = await alone();
+    gone.fake.onBeforeCommit = async () => void (await deletePageReportsFor("ten_A", "spring", gone.db));
+    expect(await decidePageReport(gone.one, by("open", "taken_down"), gone.db)).toBe(false);
+    expect(await down(gone.db)).toBeNull();
+  });
 });
 
 describe("page take downs", () => {

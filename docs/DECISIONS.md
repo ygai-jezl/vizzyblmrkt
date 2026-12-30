@@ -3316,7 +3316,8 @@ Decision, behind the same `GITHUB_APP_LINK_ENABLED` (no new switch):
   either path, and not for a brand with no connection, since it could reach repositories no
   brand's admin checked (`github_connection_read_failed`, `github_token_failed`). A Job
   without the app keeps the static fallback, as a self-hosted copy that clones with one token
-  does today.
+  does today. Since 2026-12-28 that fallback is for the copy's main brand alone: the app marks
+  that brand's runs with `USE_COPY_GIT_TOKEN`, and no other run gets the token.
 - **Past 500.** GitHub takes at most 500 `repository_ids` for one token, and the listing reads
   the first 500. The list keeps the first 500 GitHub lists and is marked `capped`; the rest are
   held back and the line adds "YouGrow reads at most 500 repositories from one GitHub

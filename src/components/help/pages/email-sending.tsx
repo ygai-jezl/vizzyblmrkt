@@ -66,6 +66,12 @@ export default function EmailSendingHelp({
           again.
         </li>
       </Steps>
+      <P>
+        Sometimes the list has one more record at the end, and the page says so. That&apos;s when the domain, or one above it,
+        was already in use here: by another brand, by whoever runs your YouGrow, or by you, if you took it off and added it
+        again. The record shows the domain is yours, so nobody else here can send as you. A domain that already says Verified
+        isn&apos;t asked for it.
+      </P>
 
       <H2 id="sender">Add your sender details</H2>
       <P>
@@ -200,6 +206,14 @@ export default function EmailSendingHelp({
         rows={[
           ["Verify a domain first", "The From address picker needs a verified domain. Finish the first set of steps."],
           ["That doesn't look like a valid domain (e.g. mail.yourbrand.com).", "Type the domain only, with no https:// and no slash."],
+          [
+            "One more record is needed to show this domain is yours.",
+            "Copy the last record in the list into your DNS provider, beside the others, then press Verify. You also see this when you take a domain off and add it again.",
+          ],
+          [
+            "We couldn't look it up just now. Press Verify to try again.",
+            "DNS didn't answer. Give it a few minutes first. Nothing you published is lost.",
+          ],
           ["Enter a valid Privacy Policy URL (https://…)", "Use the full address of your privacy policy, starting https://."],
           [
             "Live sending needs a From address on a verified sending domain.",

@@ -171,6 +171,8 @@ What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLI
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
   - `deletePageReportsFor` in `src/lib/tenant/pageReports.ts`, on removing the record
+  - Gap: the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too
+  - Gap: no path deletes a whole brand and everything it holds
 - Export: none. A visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept.
 - Search: none. Read only by the people who run the copy, on Page reports.
 - Numbers: none. Review counts the open ones for the people who run the copy; never a number for a brand.
@@ -186,8 +188,9 @@ An idea's page taken down by the people who run this copy after a report (SITES_
   - `page_takedowns`, control plane Firestore, in `src/lib/tenant/pageTakedowns.ts`. One document per idea (`<brand id>~<idea id>`); read by id, kept 30 seconds on each server; residency gap: every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region.
 - Links: `idea` through page_takedowns.tenantId and campaignId; `page_report` through page_takedowns.reportId
 - Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-  - `liftPageTakedown` in `src/lib/tenant/pageTakedowns.ts`, on removing the record
+  - `decidePageReport` in `src/lib/tenant/pageReports.ts`, on removing the record (the people who run this copy restore the page)
+  - Gap: it stays when its idea is deleted, or the brand could bring the page back by making the idea again
+  - Gap: no path deletes a whole brand and everything it holds
 - Export: none. A decision by the people who run the copy, with no one's personal data.
 - Search: none. A decision, never searched.
 - Numbers: none. No numbers an agent reads.
@@ -2613,6 +2616,12 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Page from an editor (`built_page`):
   - Erase: no path deletes a whole brand and everything it holds
   - Erase: the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it
+- Page report (`page_report`):
+  - Erase: the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too
+  - Erase: no path deletes a whole brand and everything it holds
+- Page take down (`page_takedown`):
+  - Erase: it stays when its idea is deleted, or the brand could bring the page back by making the idea again
+  - Erase: no path deletes a whole brand and everything it holds
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):

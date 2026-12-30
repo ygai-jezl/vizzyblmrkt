@@ -15,7 +15,6 @@ import { livePageStoreOf, type LivePageStores } from "./livePageStore";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
 import { deletePageReportsFor } from "./pageReports";
-import { getPageTakedown, liftPageTakedown } from "./pageTakedowns";
 import { eraseHistory } from "./ontologyEvents";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
@@ -160,6 +159,11 @@ export async function deleteLaunch(
     // Its page built in an editor (SITES_HOSTING_ENABLED): off its public address first, then the
     // files, so a failure leaves the record to find them by and the deletion can be tried again.
     if (await deleteBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;
+    // What visitors reported about its page (control plane). A page taken down stays down: the brand
+    // can make an idea with this id again. The report it came down for stays with it, since that is
+    // where the people who run the copy restore it from.
+    const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
+    if (pageReports) deleted.pageReports = pageReports;
     // What people said on its voice chats (ADR-0032): one document per launch, whatever any switch says.
     if (await repo.voiceThemes.getById(voiceThemesDocId(campaignId))) {
       await repo.voiceThemes.delete(voiceThemesDocId(campaignId));
@@ -184,19 +188,8 @@ export async function deleteLaunch(
     const history = await eraseHistory(ctx, { recordKey: `idea:${campaignId}` }, { db });
     if (history.events) deleted.events = history.events;
     if (history.agentActions) deleted.agentActions = history.agentActions;
-    // What visitors reported about its page, and a take down (control plane). A page that is down
-    // stays down, with its reports to restore it from, until its idea is gone: a deletion that fails
-    // on the way never puts it back.
-    const down = await getPageTakedown(ctx.tenantId, campaignId, db);
-    const eraseReports = async () => {
-      const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);
-      if (pageReports) deleted.pageReports = pageReports;
-    };
-    if (!down) await eraseReports();
     await repo.campaigns.delete(campaignId);
     deleted.campaigns = 1;
-    if (await liftPageTakedown(ctx.tenantId, campaignId, db)) deleted.pageTakedowns = 1;
-    if (down) await eraseReports();
     // Once more, for a page an editor saved while the rest was being deleted. A save that ends after
     // this finds the idea gone and takes itself away (src/lib/sites/built/drafts.ts).
     if (await clearLateBuiltPage(ctx, campaignId, opts, db)) deleted.builtPages = 1;

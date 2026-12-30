@@ -16,6 +16,7 @@ import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { builderOf } from "@/lib/connect/builders";
 import { proposedWords } from "@/lib/connect/builders/words";
 import { listRepoAnalyses, readMap } from "@/lib/connect/repoAnalysis";
+import type { Campaign } from "@/lib/types/campaign";
 import type { ContentPlan } from "@/lib/types/contentPlan";
 import type { Journey } from "@/lib/types/journey";
 import type { LifecycleJourney } from "@/lib/types/lifecycle";
@@ -524,13 +525,13 @@ export function agentJourneyItem(
 /** A launch's welcome journey with Vizzy-written emails that isn't turned on yet. */
 export function agentLaunchJourneyItem(
   j: Pick<Journey, "id" | "campaignId" | "status" | "graph">,
-  launchName: string | undefined,
+  launch: Pick<Campaign, "waitlistName" | "waitlistEngine"> | undefined,
 ): ReviewItem | null {
-  if (!launchJourneyListed(j)) return null;
+  if (!launchJourneyListed(j, launch)) return null;
   return {
     id: REVIEW_IDS.launchJourney(j.id),
     kind: "agent_draft",
-    title: `Welcome emails for ${launchName ?? unnamedLaunch()}`,
+    title: `Welcome emails for ${launch?.waitlistName ?? unnamedLaunch()}`,
     detail: "Drafted by Vizzy · not turned on",
     href: `/admin/launches/${j.campaignId}/journey`,
     action: "Open",
@@ -1414,7 +1415,7 @@ export async function loadReview(
   const latestRuns = await Promise.all(
     liveConnections.map((c) => soft("repo analyses", listRepoAnalyses(ctx, c.id, db), [] as RepoAnalysis[])),
   );
-  const launchNames = new Map(campaigns.map((c) => [c.id, c.waitlistName]));
+  const launches = new Map(campaigns.map((c) => [c.id, c]));
   const activeWorkspaces = workspaces.filter((w) => !w.archivedAt).map((w) => ({ id: w.id, name: w.name }));
   const workspaceNames = new Map(workspaces.map((w) => [w.id, w.name]));
 
@@ -1426,9 +1427,9 @@ export async function loadReview(
     ...turnedDown.map(turnedDownItem),
     ...connections.map(connectionItem),
     ...dataSources,
-    ...agentJourneys.map((j) => agentJourneyItem(j, j.audience?.kind === "waitlist" ? launchNames.get(j.audience.campaignId) : undefined)),
-    ...launchJourneys.map((j) => agentLaunchJourneyItem(j, launchNames.get(j.campaignId))),
-    ...agentWaves.map((w) => agentInviteWaveItem(w, launchNames.get(w.campaignId))),
+    ...agentJourneys.map((j) => agentJourneyItem(j, j.audience?.kind === "waitlist" ? launches.get(j.audience.campaignId)?.waitlistName : undefined)),
+    ...launchJourneys.map((j) => agentLaunchJourneyItem(j, launches.get(j.campaignId))),
+    ...agentWaves.map((w) => agentInviteWaveItem(w, launches.get(w.campaignId)?.waitlistName)),
     ...personSuggestions,
     ...work,
     ...pageReports,

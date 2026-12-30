@@ -227,8 +227,9 @@ async function reviewRowNow(ctx: TenantContext, draft: { kind: string; ref: stri
       return j && journeyListed(j) ? REVIEW_IDS.lifecycleJourney(draft.ref) : null;
     }
     case "launch_journey": {
-      const j = await forTenant(ctx, db).journeys.getById(draft.ref);
-      return j && launchJourneyListed(j) ? REVIEW_IDS.launchJourney(draft.ref) : null;
+      const repos = forTenant(ctx, db);
+      const j = await repos.journeys.getById(draft.ref);
+      return j && launchJourneyListed(j, await repos.campaigns.getById(j.campaignId)) ? REVIEW_IDS.launchJourney(draft.ref) : null;
     }
     case "content_plan": {
       // A plan's ref is its programme and its id (planRef).

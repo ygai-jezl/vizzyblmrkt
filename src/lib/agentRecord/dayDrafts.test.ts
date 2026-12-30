@@ -324,4 +324,14 @@ describe("one day of the agent record", () => {
       ]),
     );
   });
+
+  it("names Review's row for a launch's emails until the launch moves to the newer engine", async () => {
+    for (const [id, waitlistEngine] of [["stayed", "legacy"], ["moved", "lifecycle"]] as const) {
+      db.seed("campaigns", id, { tenantId: "ten_fern", waitlistName: id, waitlistEngine });
+      db.seed("journeys", `journey_${id}`, { tenantId: "ten_fern", campaignId: id, status: "draft", graph: { nodes: [{ id: "e1", type: "email", data: { agentMeta: { source: "agent3" } } }], edges: [] } });
+      await recordDraft(admin, { action: "launch_journey.draft", draft: { kind: "launch_journey", ref: `journey_${id}` }, launchId: id, href: "/x", label: id, fingerprint: "aaaaaaaaaaaaaaaa" }, { db, nowMs: at("2026-11-24T09:00:00.000Z") });
+    }
+    const rows = new Map((await tuesday()).drafts.map((d) => [d.draft!.ref, d.reviewId]));
+    expect(rows).toEqual(new Map([["journey_stayed", REVIEW_IDS.launchJourney("journey_stayed")], ["journey_moved", null]]));
+  });
 });

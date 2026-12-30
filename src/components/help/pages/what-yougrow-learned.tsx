@@ -25,6 +25,9 @@ import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
 import { isImagePicksLearningOn, isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isLinesTurnedDownOn } from "@/lib/lifecycle/flags";
+import { isRefreshReasonLearningEnabled } from "@/lib/brandMap/flags";
+import { isSignalCutoffLearningEnabled } from "@/lib/connectors/flags";
+import { isInvestorQuietLearningEnabled } from "@/lib/raise/pipeline/flags";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { chatDaysWords, isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -69,7 +72,10 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * no model (ADR-0054), has one section here, a line for each switch that is on: kinds of win
  * (WORK_KIND_LEARNING_ENABLED, `kindLearning`), image styles (IMAGE_PICKS_LEARNING_ENABLED,
  * `imagePicks`), notes taken out (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) and AI lines
- * (LIFECYCLE_PICKS_LEARNING_ENABLED, `linesTurnedDown`).
+ * (LIFECYCLE_PICKS_LEARNING_ENABLED, `linesTurnedDown`), and the fixed rules a brand may move (Work
+ * task 53): how big a number a suggestion needs (SIGNAL_CUTOFF_LEARNING_ENABLED, `signalCutoffs`),
+ * what makes an article due (REFRESH_REASON_LEARNING_ENABLED, `refreshReasons`) and when an investor is
+ * quiet (INVESTOR_QUIET_LEARNING_ENABLED, `quietAfter`).
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -88,6 +94,9 @@ interface Counted {
   styles: boolean;
   notes: boolean;
   lines: boolean;
+  cutoffs: boolean;
+  reasons: boolean;
+  quiet: boolean;
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -111,11 +120,14 @@ export default function WhatYouGrowLearnedHelp({
   imagePicks = isImagePicksLearningOn(),
   notesRemovedRest = isNotesRemovedRestOn(),
   linesTurnedDown = isLinesTurnedDownOn(),
+  signalCutoffs = isSignalCutoffLearningEnabled(),
+  refreshReasons = isRefreshReasonLearningEnabled(),
+  quietAfter = isInvestorQuietLearningEnabled(),
   draftsKept = isAiDraftsKeptEnabled(),
   picksKept = isPicksKeptEnabled(),
   resultsKept = isRuleResultsKeptEnabled(),
 }: HelpBodyProps = {}) {
-  const counted: Counted = { kinds: kindLearning, styles: imagePicks, notes: notesRemovedRest, lines: linesTurnedDown };
+  const counted: Counted = { kinds: kindLearning, styles: imagePicks, notes: notesRemovedRest, lines: linesTurnedDown, cutoffs: signalCutoffs, reasons: refreshReasons, quiet: quietAfter };
   if (!imageVersions && loops)
     return (
       <CountsOnly
@@ -502,9 +514,9 @@ function DecisionsLearned() {
   );
 }
 
-/** What is learned by counting what a team picks (Work task 54, ADR-0054): a line for each place it is on in, with its own numbers. */
-function PicksCounted({ kinds, styles, notes, lines }: Counted) {
-  if (!kinds && !styles && !notes && !lines) return null;
+/** What is learned by counting what a team picks (Work tasks 54 and 53, ADR-0054, ADR-0060): a line for each place it is on in, with its own numbers. */
+function PicksCounted({ kinds, styles, notes, lines, cutoffs, reasons, quiet }: Counted) {
+  if (!kinds && !styles && !notes && !lines && !cutoffs && !reasons && !quiet) return null;
   const { picks, days, same } = LOOP_RULES.picksFloor;
   const often = `${same} of the last ${picks}`;
   return (
@@ -543,8 +555,30 @@ function PicksCounted({ kinds, styles, notes, lines }: Counted) {
             an admin about that email, under <strong>{TURNED_DOWN_WORDS.section}</strong> (<Open href="/help/review-and-approvals#ai-lines">Approve AI lines</Open>).
           </li>
         ) : null}
+        {cutoffs ? (
+          <li>
+            <strong>How big a number a suggestion needs.</strong> Once your team has answered {LOOP_RULES.cutoffLooks.first} of one kind of
+            suggestion from your Search Console numbers, and every {LOOP_RULES.cutoffLooks.every} after that, YouGrow looks at which it
+            used and which it dismissed. When they point to another number, Review asks an admin (
+            <Open href="/help/review-and-approvals#numbers">Plan or dismiss what your numbers suggest</Open>).
+          </li>
+        ) : null}
+        {reasons ? (
+          <li>
+            <strong>What makes an article due a refresh.</strong> When {LOOP_RULES.reasonNothing.nothing} of the last{" "}
+            {LOOP_RULES.reasonNothing.of} articles due for the same reason needed no change, the Refresh clock on your brand map asks an
+            admin if that reason should only mean look soon (<Open href="/help/write-and-schedule#freshness">Article freshness</Open>).
+          </li>
+        ) : null}
+        {quiet ? (
+          <li>
+            <strong>When an investor has gone quiet.</strong> When {LOOP_RULES.quietDismissed.dismissed} of the last{" "}
+            {LOOP_RULES.quietDismissed.of} follow-ups for someone quiet were dismissed, your investor or funding board asks an admin about
+            waiting longer (<Open href="/help/investors-and-funding#quiet-after">Change when someone is quiet</Open>).
+          </li>
+        ) : null}
       </UL>
-      {styles || lines ? <P>A setting never changes by itself: an admin presses the button.</P> : null}
+      {styles || lines || cutoffs || reasons || quiet ? <P>A setting never changes by itself: an admin presses the button.</P> : null}
     </>
   );
 }
@@ -599,6 +633,9 @@ function PicksKept({ drafts, results, ticks, angles, counted }: { drafts: boolea
     counted.styles ? "the image styles your team picks" : null,
     counted.notes ? "the notes your team takes out" : null,
     counted.lines ? "the AI lines your team swaps or skips" : null,
+    counted.cutoffs ? "the Search Console suggestions your team uses or dismisses" : null,
+    counted.reasons ? "the articles due a refresh that needed no change" : null,
+    counted.quiet ? "the follow-ups for someone quiet that your team dismisses" : null,
   ].filter((t) => t !== null);
   return (
     <>

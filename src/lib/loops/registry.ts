@@ -463,17 +463,17 @@ export const LOOPS = {
   ),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
-  rising_search: gap(
-    "With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from those answers yet.",
-    PICKS_LATER,
+  rising_search: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many impressions a rising search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the search, and it changes only when an admin accepts.",
   ),
-  losing_page: gap(
-    "With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, and with results kept what an article got from Google after a refresh is kept too, but neither moves the fixed cut offs that flag one yet.",
-    PICKS_LATER,
+  losing_page: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many clicks a page must lose is offered as a higher number once your team dismissed 9 in 10 of the small losses and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the page, and it changes only when an admin accepts.",
   ),
-  within_reach: gap(
-    "With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but those answers don't move the fixed cut offs yet, and nothing checks whether an article then moved up.",
-    PICKS_LATER,
+  within_reach: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many impressions a question's search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; it changes only when an admin accepts, and nothing checks yet whether an article then moved up.",
   ),
 
   // ----- Rule decisions (RULE_DECISIONS above) -----
@@ -513,9 +513,9 @@ export const LOOPS = {
     PICKS_LATER,
   ),
   freshness_clock: own("refresh_record", "Each article gets a 20, 30 or 45 day clock in turn, and where article refresh is turned on, the refresh records show which clock gains clicks and a person accepts the clock it suggests."),
-  refresh_due: gap(
-    "With picks and results kept, what your team did about an article is kept beside why it was due, for falling clicks, an old figure, a competitor's new points and a newer source, but those reasons make one due for every brand alike and don't move from it yet.",
-    PICKS_LATER,
+  refresh_due: counted(
+    "REFRESH_REASON_LEARNING_ENABLED",
+    "When 8 of the last 10 articles due for falling clicks, an old figure, a competitor's new points or a newer source needed no change, admins are offered to move that reason to look soon, and can move it back; a dead link is always due now.",
   ),
   found_live: none("An article a person put up on their own site counts as approved by them, which is a fact to record, not a taste to learn."),
   competitor_coverage: none("The flags compare competitor articles from the last 90 days with the questions the brand has answered, drafted or planned on each subject, plain counts anyone can check, so there is no taste in them."),
@@ -558,9 +558,9 @@ export const LOOPS = {
     "WORK_KIND_LEARNING_ENABLED",
     "The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.",
   ),
-  investor_quiet: gap(
-    "With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, and with results kept too the newest 50 quiet ones are kept in order, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.",
-    PICKS_LATER,
+  investor_quiet: counted(
+    "INVESTOR_QUIET_LEARNING_ENABLED",
+    "When your team dismissed 8 of its last 10 follow-ups for someone quiet, the board offers admins the next Quiet after up, from 7 to 14, 21 or 30 days, and it changes only when one accepts or picks another; the answers are kept as days alone, never by investor.",
   ),
   three_alike: gap(
     "A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.",

@@ -221,6 +221,12 @@ describe("the learning registry", () => {
       "canvas.image_style": { switch: "IMAGE_PICKS_LEARNING_ENABLED", learner: "picks" },
       notes_rest: { switch: "NOTES_REMOVED_REST_ENABLED", learner: "picks" },
       lifecycle_lines: { switch: "LIFECYCLE_PICKS_LEARNING_ENABLED", learner: "picks" },
+      // The fixed rules a brand's admins may move, from the team's own answers (Work task 53, ADR-0060).
+      rising_search: { switch: "SIGNAL_CUTOFF_LEARNING_ENABLED", learner: "picks" },
+      losing_page: { switch: "SIGNAL_CUTOFF_LEARNING_ENABLED", learner: "picks" },
+      within_reach: { switch: "SIGNAL_CUTOFF_LEARNING_ENABLED", learner: "picks" },
+      refresh_due: { switch: "REFRESH_REASON_LEARNING_ENABLED", learner: "picks" },
+      investor_quiet: { switch: "INVESTOR_QUIET_LEARNING_ENABLED", learner: "picks" },
     });
     const learning = LINES.filter(([, d]) => "loop" in d).map(([k]) => k);
     expect(LINES.filter(([, d]) => decisionKind(d) === "learns")).toHaveLength(learning.length + byCounting.length);

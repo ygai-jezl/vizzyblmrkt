@@ -87,7 +87,7 @@ export function PasswordLogin({ selfServeSignup, founders, legal, onBrandStopped
   const [notice, setNotice] = useState<string | null>(null);
   // The code screen: the address the code went to, where "Start again" goes, when to offer another.
   const [codeEmail, setCodeEmail] = useState("");
-  // Whether one did go there: when it couldn't, the screen doesn't say it was sent.
+  // Whether this page had one sent there. An ask that was refused may be the first, or follow a code that has run out.
   const [codeSent, setCodeSent] = useState(false);
   const [codeFrom, setCodeFrom] = useState<"create" | "sign_in">("create");
   const [resendAt, setResendAt] = useState(0);
@@ -196,8 +196,7 @@ export function PasswordLogin({ selfServeSignup, founders, legal, onBrandStopped
       return finish(user, true);
     }
     setCodeEmail(user.email ?? email.trim());
-    // Refused as one too many: the last one is in their inbox, and still works.
-    setCodeSent(result.kind === "sent" || result.kind === "rate_limited");
+    setCodeSent(result.kind === "sent");
     setCodeFrom(from);
     setCode("");
     setCodesLocked(result.kind === "locked");

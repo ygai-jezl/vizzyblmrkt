@@ -321,6 +321,8 @@ describe("4. nobody else", () => {
     signIn();
     for (const none of [undefined, null, ""]) expect(await knock(none)).toBe("forbidden");
     expect(auth.setCustomUserClaims).not.toHaveBeenCalled();
+    // One look for a brand of theirs each time. Only a link can have made one since, and is worth a second.
+    expect(db.collectionCalls("signup_places")).toBe(3);
   });
 
   it("is ever put in the main brand", async () => {

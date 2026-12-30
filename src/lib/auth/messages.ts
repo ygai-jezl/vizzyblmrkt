@@ -129,8 +129,8 @@ export function recoverDoneMessage(email: string): string {
   return `Your sign-in email is back to ${email}.`;
 }
 
-/** "For alex@example.com" under "Choose a new password", once the reset link checks out. */
-export function resetForMessage(email: string): string {
+/** "For alex@example.com": whose new password it is, once the reset link checks out, or whose code when none could be sent. */
+export function forAddressMessage(email: string): string {
   return `For ${email}`;
 }
 

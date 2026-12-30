@@ -3,7 +3,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessDeniedMessage, type FoundersHere } from "@/lib/auth/accessDenied";
-import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage, forAddressMessage } from "@/lib/auth/messages";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { signedInAs, START_WORDS } from "@/lib/signupLinks/words";
 
@@ -57,6 +57,12 @@ const field = (label: string) => {
   const named = [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label));
   return document.getElementById(named?.htmlFor ?? "") as HTMLInputElement | HTMLSelectElement | null;
 };
+/** What is on the screen, without what only a screen reader is given. */
+function seen(): string {
+  const page = document.body.cloneNode(true) as HTMLElement;
+  page.querySelectorAll(".sr-only").forEach((el) => el.remove());
+  return page.textContent ?? "";
+}
 const said = () => [...document.querySelectorAll("[aria-live]")].map((el) => el.textContent).filter(Boolean);
 /** From here on, what a screen reader hears: words that change in a live region that was there already. */
 function listening() {
@@ -201,6 +207,7 @@ describe("the invitation", () => {
     await click(AUTH_LABELS.createAccount);
     expect(heading()).toBe(AUTH_LABELS.codeTitle);
     expect(text()).toContain(START_WORDS.linkUnreadable);
+    expect(text()).toContain(forAddressMessage("ada@example.com"));
     expect(text()).not.toContain(codeSentMessage("ada@example.com"));
     expect(text()).not.toContain(AUTH_MESSAGES.passwordUnavailable);
     await waitFor(31_000);
@@ -527,7 +534,7 @@ describe("Name your brand", () => {
     hear = listening();
     await click(START_WORDS.make);
     expect(heading()).toBe(START_WORDS.title);
-    expect(text()).toContain(START_WORDS.signedOut);
+    expect(seen()).toContain(START_WORDS.signedOut);
     expect(hear()).toEqual([START_WORDS.signedOut]);
     expect(document.activeElement).toBe(button(AUTH_LABELS.google));
     expect(sent("/api/start/brand")).toEqual([]);
@@ -609,33 +616,60 @@ describe("coming back by signing in, half way", () => {
     });
   }
 
-  it("still says where the last code went when it is too soon for another, links or none", async () => {
+  it.each(["links", "some", "none"] as const)("names the address and claims no code when the very first ask is one too many, and says who can help, with founders: %s", async (founders) => {
+    // The sixth in a minute from one office, or a server that can't count.
     code = () => answer(429, { error: "rate_limited" });
-    fb.signInWithEmailAndPassword.mockImplementation(async () => ({ user: (auth.currentUser = { ...ADA, emailVerified: false, providerData: [{ providerId: "password" }] }) }));
-    await back({ passwordSignin: true, founders: "none" });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    await back({ passwordSignin: true, founders });
+    await click(AUTH_LABELS.createLink);
+    // Only somebody with a link is told to open it, and only while there are links.
+    expect(text()).toContain(AUTH_MESSAGES.createListedOnly);
+    expect(text().includes(AUTH_MESSAGES.createListedOrLink)).toBe(founders === "links");
+    await type(AUTH_LABELS.name, "Ada");
     await type(AUTH_LABELS.email, "ada@example.com");
     await type(AUTH_LABELS.password, "correct horse battery");
-    await click(AUTH_LABELS.signIn);
+    await click(AUTH_LABELS.createAccount);
     expect(heading()).toBe(AUTH_LABELS.codeTitle);
+    expect(text()).toContain(forAddressMessage("ada@example.com"));
+    expect(text()).not.toContain(codeSentMessage("ada@example.com"));
+    expect(seen()).toContain(AUTH_MESSAGES.codeRateLimited);
+    expect(text().includes(AUTH_MESSAGES.codeHelpLinks)).toBe(founders === "links");
+    expect(text().includes(AUTH_MESSAGES.codeHelp)).toBe(founders !== "links");
+    // Once one has gone out it says so, and goes on saying so when the next ask is too soon.
+    await waitFor(31_000);
+    code = () => answer(200, { ok: true, resendAfter: 30 });
+    await click(AUTH_LABELS.resendCode);
+    await waitFor(31_000);
+    code = () => answer(429, { error: "rate_limited" });
+    await click(AUTH_LABELS.resendCode);
     expect(text()).toContain(codeSentMessage("ada@example.com"));
-    expect(text()).toContain(AUTH_MESSAGES.codeRateLimited);
-    expect(text()).toContain(AUTH_MESSAGES.codeHelp);
+    expect(seen()).toContain(AUTH_MESSAGES.codeRateLimited);
   });
 
-  it("goes there from the link that confirms an address too", async () => {
-    window.localStorage.setItem("vzb.signupLink", TOKEN);
+  /** The link that confirms an address, opened in a browser that is signed in with a password. */
+  async function confirm(says: () => Response, founders: FoundersHere) {
     vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/login/confirm#t=Zm9vYmFyYmF6cXV4cXV1eGNvcmdlZ3JhdWx0Z2FycGx5");
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/auth/session" ? NAME_IT() : answer(200, { ok: true }))));
-    const leave = vi.fn();
-    vi.stubGlobal("location", { ...window.location, hash: window.location.hash, assign: leave });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/auth/session" ? says() : answer(200, { ok: true }))));
+    vi.stubGlobal("location", { ...window.location, hash: window.location.hash, assign });
     fb.onAuthStateChanged.mockImplementation((_: unknown, heard: (u: unknown) => void) => {
       heard({ ...ADA, providerData: [{ providerId: "password" }] });
       return () => {};
     });
-    await open(createElement(ConfirmEmail, { enabled: true, founders: "links" }));
-    expect(leave.mock.calls).toEqual([[`/start/${TOKEN}`]]);
+    await open(createElement(ConfirmEmail, { enabled: true, founders }));
+  }
+
+  it("goes there from the link that confirms an address too", async () => {
+    window.localStorage.setItem("vzb.signupLink", TOKEN);
+    await confirm(NAME_IT, "links");
+    expect(assign.mock.calls).toEqual([[`/start/${TOKEN}`]]);
     expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it.each(["links", "some", "none"] as const)("tells somebody that link lets in nowhere what /login would, with founders: %s", async (founders) => {
+    await confirm(() => answer(403, { error: "access_denied" }), founders);
+    expect(seen()).toContain(accessDeniedMessage(founders));
+    expect(assign).not.toHaveBeenCalled();
   });
 });
 

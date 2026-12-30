@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { applyActionCode, checkActionCode, confirmPasswordReset, sendPasswordResetEmail, verifyPasswordResetCode } from "firebase/auth";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
-import { AUTH_LABELS, AUTH_MESSAGES, recoverDoneMessage, resetForMessage, resetSentMessage } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, forAddressMessage, recoverDoneMessage, resetSentMessage } from "@/lib/auth/messages";
 import { authErrorCode, authErrorMessage, newPasswordProblem, readResetLink, type ResetLink } from "@/lib/auth/passwordClient";
 import { AuthCard, LINK_CLASS, LiveRegion, Messages, PasswordField, PrimaryButton, PRIMARY_BUTTON_CLASS } from "./parts";
 
@@ -298,7 +298,7 @@ function ResetScreen({
   }
 
   return (
-    <AuthCard title={AUTH_LABELS.resetTitle} lead={resetForMessage(phase.email)}>
+    <AuthCard title={AUTH_LABELS.resetTitle} lead={forAddressMessage(phase.email)}>
       <form
         noValidate
         className="space-y-4"

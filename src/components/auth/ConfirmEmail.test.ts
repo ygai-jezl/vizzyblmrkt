@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
 import { START_WORDS } from "@/lib/signupLinks/words";
-import { WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
+import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 // Whether founders sign in here (src/lib/signupLinks/founders.test.ts).
@@ -120,9 +120,8 @@ describe("what the page does next", () => {
 
   it("with each of the door's answers, as on /login", () => {
     expect(mintPhase("ok", "none")).toEqual({ kind: "leaving" });
-    expect(mintPhase("forbidden", "none")).toMatchObject({ kind: "stopped", message: expect.stringContaining("Access denied") });
     // Where this copy has sign-up links it may be a founder, in another browser than the one they began in.
-    expect(mintPhase("forbidden", "links")).toMatchObject({ kind: "stopped", message: expect.stringContaining("If you were sent a sign-up link, open it again.") });
+    for (const founders of ["none", "some", "links"] as const) expect(mintPhase("forbidden", founders)).toEqual({ kind: "stopped", message: accessDeniedMessage(founders) });
     expect(mintPhase("not_set_up", "none")).toEqual({ kind: "stopped", message: WORKSPACE_NOT_SET_UP_MESSAGE });
     expect(mintPhase("google_only", "none")).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleOnly });
     expect(mintPhase("sign_in_again", "none")).toEqual({ kind: "sign_in_again" });

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { AUTH_LABELS, AUTH_MESSAGES, closedBrandWords, codeSentMessage, resendInMessage, sendLinkInMessage, type ClosedBrand } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, closedBrandWords, codeSentMessage, forAddressMessage, resendInMessage, sendLinkInMessage, type ClosedBrand } from "@/lib/auth/messages";
 import type { LegalHrefs } from "@/lib/legal/hrefs";
 import { START_WORDS } from "@/lib/signupLinks/words";
 import {
@@ -207,7 +207,7 @@ export function CreateView(props: {
 
 export function CodeView(props: {
   email: string;
-  /** No code has gone to that address yet: the error says why. */
+  /** No code went to that address from here: the error says why, and the screen only whose it is. */
   unsent?: boolean;
   code: string;
   onCode: (v: string) => void;
@@ -238,7 +238,7 @@ export function CodeView(props: {
   const locked = props.busy !== null;
   const linkOnly = props.codesLocked === true && props.onEmailLink !== undefined;
   return (
-    <AuthCard title={AUTH_LABELS.codeTitle} lead={linkOnly || props.unsent ? undefined : codeSentMessage(props.email)}>
+    <AuthCard title={AUTH_LABELS.codeTitle} lead={linkOnly ? undefined : props.unsent ? forAddressMessage(props.email) : codeSentMessage(props.email)}>
       {linkOnly ? (
         props.linkSent === true && props.resendIn > 0 ? (
           <p className="text-center text-sm text-neutral-500 dark:text-neutral-400">{sendLinkInMessage(props.resendIn)}</p>

@@ -9,7 +9,7 @@ import {
   EMAIL_LINK_EMAIL,
   linkSentMessage,
   resendInMessage,
-  resetForMessage,
+  forAddressMessage,
   resetSentMessage,
 } from "./messages";
 import {
@@ -402,7 +402,7 @@ describe("sign-in copy", () => {
     ...Object.values(AUTH_LABELS),
     codeSentMessage("alex@example.com"),
     resetSentMessage("alex@example.com"),
-    resetForMessage("alex@example.com"),
+    forAddressMessage("alex@example.com"),
     resendInMessage(28),
     linkSentMessage("alex@example.com"),
     ...Object.values(EMAIL_LINK_EMAIL).map((v) => (typeof v === "function" ? v(30) : v)),

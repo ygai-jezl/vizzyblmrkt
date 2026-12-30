@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signInNote } from "@/lib/auth/accessDenied";
-import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle, codeSentMessage, linkSentMessage, resendInMessage, resetSentMessage, sendLinkInMessage } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, brandStoppedTitle, codeSentMessage, forAddressMessage, linkSentMessage, resendInMessage, resetSentMessage, sendLinkInMessage } from "@/lib/auth/messages";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 // What the server knows of the session this browser had (src/lib/auth/session.stoppedHere.test.ts).
@@ -225,9 +225,10 @@ describe("the password screens", () => {
     expect(view).toContain(AUTH_MESSAGES.codeHelp);
     expect(view).toMatch(/<p[^>]*>That code isn't right/);
     expect(view).not.toContain("aria-live");
-    // Nothing was sent, and the error says why: not a word about a code that was.
+    // Nothing was sent, and the error says why: the address, to look at for a slip, and not a word about a code that was.
     const unsent = html(createElement(CodeView, { ...props, unsent: true, error: AUTH_MESSAGES.codeRateLimited }));
     expect(unsent).toContain(AUTH_MESSAGES.codeRateLimited);
+    expect(unsent).toContain(`>${forAddressMessage("alex@example.com")}<`);
     expect(unsent).not.toContain(codeSentMessage("alex@example.com"));
     expect(unsent).toContain("one-time-code");
     const ready = html(createElement(CodeView, { ...props, resendIn: 0, selfServeSignup: true }));

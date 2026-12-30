@@ -24,7 +24,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import { computeCoverage } from "./coverage";
 import { articleFreshness, assignClock, inNewArticleGrace, nextEvents } from "./freshness";
-import { nextDates } from "./dates";
+import { nextDates, utcDay } from "./dates";
 import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
 import { outlineArticle } from "./outline";
@@ -300,7 +300,11 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const due: FreshnessDueItem[] = [];
   // Every live article's page, whether this tick reaches it or not.
   const pages: FreshnessWatchDoc["pages"] = articles
-    .flatMap((a) => (a.key ? [{ key: a.key, planId: a.plan.id, workspaceId: a.plan.workspaceId }] : []))
+    .flatMap((a) => {
+      const dates = a.hub.blog?.dates;
+      const since = dates?.published ? { since: utcDay(dates.published.at) } : {};
+      return a.key ? [{ key: a.key, planId: a.plan.id, workspaceId: a.plan.workspaceId, ...since, updatedOn: dates?.updated?.source === "page" ? utcDay(dates.updated.at) : null }] : [];
+    })
     .slice(0, FRESHNESS_WATCH.MAX_PAGES);
 
   // A look its tick's time cut short goes on where it stopped, unless it began over a day ago.

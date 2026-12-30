@@ -56,7 +56,7 @@ export function dayText(d: { iso: string; text: string }, language = "en"): stri
 }
 
 /** The UTC day a stored date falls on, for comparing two dates. */
-const utcDay = (at: string): string => (isDayOnly(at) ? at : new Date(Date.parse(at)).toISOString().slice(0, 10));
+export const utcDay = (at: string): string => (isDayOnly(at) ? at : new Date(Date.parse(at)).toISOString().slice(0, 10));
 
 export interface DateInputs {
   /** The dates the live page carries, as read (unnormalised), when it was read. */

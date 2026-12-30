@@ -78,8 +78,8 @@ describe("what came of a refresh", () => {
     db.seed("freshness_watch", "fw_ten_A", {
       tenantId: "ten_A",
       pages: [
-        { key: "acme.example/blog/visibility", planId: "plan_1", workspaceId: "ws1" },
-        { key: "acme.example/blog/pricing", planId: "plan_2", workspaceId: "ws1" },
+        { key: "acme.example/blog/visibility", planId: "plan_1", workspaceId: "ws1", since: "2026-06-01", updatedOn: null },
+        { key: "acme.example/blog/pricing", planId: "plan_2", workspaceId: "ws1", since: "2026-06-01", updatedOn: null },
       ],
     });
     const deps = { db, now: () => NOW, connections: async () => [conn], dayDocs: async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) => days(from, to, each) };
@@ -91,6 +91,39 @@ describe("what came of a refresh", () => {
     expect((db.raw("refresh_records", "rr_rv_soon") as unknown as RefreshRecord).outcome).toBeNull();
     expect((db.raw("refresh_records", "rr_rv_links") as unknown as RefreshRecord).outcome).toBeNull();
     expect(await measureOutcomes(ctx, deps)).toBe(0);
+  });
+
+  it("counts beside a refresh only articles that were live the whole time", async () => {
+    const db = new FakeFirestore();
+    db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));
+    const page = (path: string, planId: string, since: string | undefined, updatedOn: string | null = null) => ({ key: `acme.example/blog/${path}`, planId, workspaceId: "ws1", ...(since ? { since } : {}), updatedOn });
+    db.seed("freshness_watch", "fw_ten_A", {
+      tenantId: "ten_A",
+      pages: [
+        page("visibility", "plan_1", "2026-06-01"),
+        page("pricing", "plan_2", "2026-06-01"),
+        // Went live between the two halves: its first clicks would make the refresh look worse.
+        page("new", "plan_3", "2026-11-20"),
+        // Changed by hand in those weeks, so it wasn't left alone.
+        page("edited", "plan_4", "2026-06-01", "2026-12-01"),
+        // Not known since when: left out until the next look says.
+        page("unknown", "plan_5", undefined),
+      ],
+    });
+    const dayDocs = async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) =>
+      days(from, to, (doc) =>
+        each({
+          ...doc,
+          rows: [
+            ...doc.rows.map((r) => (r.key === "/blog/pricing" ? { ...r, m: { searchClicks: 20, searchImpressions: 200 } } : r)),
+            ...["new", "edited", "unknown"].flatMap((p) => (doc.day! > "2026-11-25" ? [{ key: `/blog/${p}`, host: "www.acme.example", m: { searchClicks: 30, searchImpressions: 300 } }] : [])),
+          ],
+        }),
+      );
+    expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [conn], dayDocs })).toBe(1);
+    const out = (db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome!;
+    expect(out.control).toEqual({ before: 560, after: 560, pages: 1 });
+    expect(out.lift).toBe(0.5);
   });
 
   it("tries again the next day when the connections can't be read, and gets a real result", async () => {

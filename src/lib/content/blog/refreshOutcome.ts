@@ -5,7 +5,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PageWindow, RefreshRecord } from "@/lib/types/articleRefresh";
 import type { DataConnection } from "@/lib/types/dataConnection";
-import type { FreshnessWatchDoc } from "@/lib/types/freshness";
+import type { FreshnessPage } from "@/lib/types/freshness";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
 import { accountCovers, articlePageKey, freshnessWatchId, signalPageKey } from "./freshnessPages";
 import { listRecords, recordId } from "./refreshRecords";
@@ -13,8 +13,8 @@ import { listRecords, recordId } from "./refreshRecords";
 /**
  * What came of a refresh (BLOG_REFRESH_ENABLED): Search Console's clicks, impressions and position
  * for the article's page over the 28 days before the change was applied and the 28 days after,
- * beside the brand's other live articles that weren't refreshed in those 56 days (the control, so
- * a seasonal dip isn't blamed on a clock). Read from the daily page rows Search Console's
+ * beside the brand's other articles that were live and left alone all through those 56 days (the
+ * control, so a seasonal dip isn't blamed on a clock). Read from the daily page rows Search Console's
  * connection keeps for 90 days, once the 28 days after are final. Google's numbers stay inside the
  * brand: this writes them on the brand's own record only.
  */
@@ -72,7 +72,7 @@ export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}
   const due = records.filter((r) => r.decision?.outcome === "applied" && r.decision.real && !r.outcome && Date.parse(r.decision.at) <= ready);
   if (!due.length) return 0;
   let conns: DataConnection[];
-  let pages: FreshnessWatchDoc["pages"];
+  let pages: FreshnessPage[];
   try {
     conns = deps.connections ? await deps.connections(ctx) : [...(await planningConnections(ctx, { db: deps.db })).values()];
     pages = (await forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId)))?.pages ?? [];
@@ -129,18 +129,21 @@ async function measureOne(
   r: RefreshRecord,
   { conn, gen, key, from, split, to }: Reading,
   all: RefreshRecord[],
-  pages: ReadonlyArray<{ key: string; planId: string }>,
+  pages: readonly FreshnessPage[],
   at: string,
   deps: OutcomeDeps,
 ): Promise<NonNullable<RefreshRecord["outcome"]>> {
-  // The control: the brand's other live articles not refreshed in these 56 days.
+  // The control: the brand's other articles, live before these 56 days began and left alone through
+  // them. One that went live or changed in them brings clicks of its own, which would read as the
+  // refresh doing worse.
   const refreshed = new Set(
     all
       .filter((x) => x.decision?.outcome === "applied" && x.decision.real && x.observation.liveUrl && dayOf(Date.parse(x.decision.at)) >= from && dayOf(Date.parse(x.decision.at)) <= to)
       .map((x) => articlePageKey(x.observation.liveUrl!)),
   );
   refreshed.add(key);
-  const control = new Set(pages.map((p) => p.key).filter((k) => !refreshed.has(k)));
+  const leftAlone = (p: FreshnessPage) => Boolean(p.since && p.since < from) && !(p.updatedOn && p.updatedOn >= from && p.updatedOn <= to);
+  const control = new Set(pages.filter((p) => leftAlone(p) && !refreshed.has(p.key)).map((p) => p.key));
 
   const before = empty();
   const after = empty();

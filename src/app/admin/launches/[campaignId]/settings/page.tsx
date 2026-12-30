@@ -24,6 +24,7 @@ import { confirmWhy } from "@/lib/consent/confirmByRegion";
 import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { launchNewsletterOf } from "@/lib/newsletter/launch";
+import { leftInMailchimp } from "@/lib/mailchimp/sync";
 
 export const dynamic = "force-dynamic";
 
@@ -36,10 +37,11 @@ export default async function LaunchSettingsPage({
   const { campaignId } = await params;
   const campaign = await forTenant(ctx).campaigns.getById(campaignId);
   if (!campaign) notFound();
-  const [senderConfig, welcome, own] = await Promise.all([
+  const [senderConfig, welcome, own, tenant] = await Promise.all([
     getSenderConfig(ctx.tenantId),
     isNavV2Phase3Enabled() ? loadWelcomeJourney(ctx, campaign).catch(() => null) : null,
     ownWords(ctx),
+    getTenantById(ctx.tenantId),
   ]);
   const journeyPaused = welcome?.view.status === "paused";
   // How many people are waiting part-way through the paused journey, on both engines (engine move).
@@ -64,7 +66,7 @@ export default async function LaunchSettingsPage({
         initial={toCampaignSettings(campaign)}
         senderConfig={senderConfig}
         ownWords={own}
-        brandLanguages={isLanguageReadersEnabled() ? brandLanguages(await getTenantById(ctx.tenantId)) : undefined}
+        brandLanguages={isLanguageReadersEnabled() ? brandLanguages(tenant) : undefined}
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}
         confirmWhy={confirmWhy(ctx)}
@@ -86,6 +88,7 @@ export default async function LaunchSettingsPage({
           <DeleteLaunchSection
             campaignId={campaign.id}
             campaignName={campaign.waitlistName}
+            inMailchimp={leftInMailchimp(tenant, campaign.id)}
           />
         </>
       ) : null}

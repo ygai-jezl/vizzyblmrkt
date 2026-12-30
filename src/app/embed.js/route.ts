@@ -39,9 +39,14 @@ const LOADER = String.raw`(function () {
     return location.origin;
   }
   var ORIGIN = loaderOrigin();
-  // The address this page was opened at. A site made with React, Lovable or Base44 changes it on the way
-  // to the form without loading another page, and what the link somebody came by said goes with it.
-  var OPENED = location.search;
+  // The address this page was opened at, which the browser keeps. A site made with React, Lovable or Base44
+  // changes the address on the way to the form without loading another page, and what the link somebody
+  // came by said goes with it. Some sites add this script only there: in a browser that doesn't keep the
+  // address, it is the one from then on.
+  function openedAt() {
+    try { return performance.getEntriesByType('navigation')[0].name; } catch (e) { return ''; }
+  }
+  var OPENED = /^https?:/.test(openedAt()) ? openedAt() : location.href;
   var MOUNTED = 'vizzyblmounted';
 
   // One registry + ONE delegated message listener for ALL widgets — adding a
@@ -68,18 +73,39 @@ const LOADER = String.raw`(function () {
     }
   });
 
-  // What the page's address says now, else what it said when the page was opened.
+  // What the page's address says now, else what it said when the page was opened. Each is read after its ?
+  // and then behind its #: links made before the code went in front of it are still being shared.
   function fromPage(read) {
-    try { return read(new URLSearchParams(location.search)) || read(new URLSearchParams(OPENED)); } catch (e) { return null; }
+    var said = [location.href, OPENED];
+    for (var i = 0; i < said.length; i++) {
+      try {
+        var at = new URL(said[i]);
+        var found = read(new URLSearchParams(at.search)) || read(new URLSearchParams(at.hash.replace(/[#?]/g, '&')));
+        if (found) return found;
+      } catch (e) {}
+    }
+    return null;
+  }
+  // A friend's code, as every one of ours looks (src/lib/waitlist/referralCode.ts). A site has a ?ref= of its
+  // own, such as producthunt or nav, and a template left as it is says {{ page.ref }}: neither is a code.
+  function codeOf(value) {
+    value = (value || '').trim();
+    return /^[A-HJ-NP-Z2-9]{9}$/.test(value) ? value : null;
   }
   function friendIn(q) {
-    var code = q.get('ref');
-    return code && /^[A-Za-z0-9_-]{1,64}$/.test(code) ? code : null;
+    var all = q.getAll('ref');
+    for (var i = 0; i < all.length; i++) if (codeOf(all[i])) return codeOf(all[i]);
+    return null;
   }
+  // The tags, no longer than a sign-up takes, and never cut in the middle of a character: the frame's
+  // address can't be made from half of one.
   function tagsIn(q) {
     var found = [];
     var utm = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
-    for (var i = 0; i < utm.length; i++) if (q.get(utm[i])) found.push([utm[i], q.get(utm[i])]);
+    for (var i = 0; i < utm.length; i++) {
+      var tag = (q.get(utm[i]) || '').slice(0, 200).replace(/[\uD800-\uDBFF]$/, '');
+      if (tag) found.push([utm[i], tag]);
+    }
     return found.length ? found : null;
   }
 
@@ -94,7 +120,7 @@ const LOADER = String.raw`(function () {
     add('type', el.getAttribute('data-vizzybl-type'));
     add('mode', el.getAttribute('data-vizzybl-mode'));
     // A friend's code: the one the site set itself, else the one in the page's own address.
-    add('ref', el.getAttribute('data-vizzybl-ref') || fromPage(friendIn));
+    add('ref', codeOf(el.getAttribute('data-vizzybl-ref')) || fromPage(friendIn));
     add('buttonColor', el.getAttribute('data-vizzybl-button-color'));
     add('bgColor', el.getAttribute('data-vizzybl-bg-color'));
     add('fontColor', el.getAttribute('data-vizzybl-font-color'));
@@ -104,8 +130,9 @@ const LOADER = String.raw`(function () {
     // browser tells it only which site it is on (src/lib/widget/pageAround.ts).
     var tags = fromPage(tagsIn) || [];
     for (var u = 0; u < tags.length; u++) add(tags[u][0], tags[u][1]);
+    // Only a page with an address of its own: one the browser made itself (blob:, data:) has none.
     var page = location.origin + location.pathname;
-    if (/^https?:/.test(page) && page.length <= 500) add('page', page);
+    if (/^https?:/.test(location.href) && page.length <= 500) add('page', page);
     var query = qs.length ? ('?' + qs.join('&')) : '';
     return ORIGIN + '/embed/' + encodeURIComponent(campaign) + query;
   }

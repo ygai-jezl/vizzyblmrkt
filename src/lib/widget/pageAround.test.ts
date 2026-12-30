@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { sendVisitBeacon } from "@/lib/analytics/viewBeacon";
-import { pageAround } from "./pageAround";
+import { ViewBeaconSchema } from "@/lib/analytics/viewIngest";
+import { pageAround, siteBefore } from "./pageAround";
 
 // An embedded form on Fern Lane's own site, which is on another address than YouGrow. Made up.
 const PAGE = "https://fernlane.example/suppers/may";
@@ -54,6 +55,18 @@ it("leaves out what follows the question mark, whoever put it there and however 
   expect(pageAround()).toBe(PAGE);
 });
 
+it("is only the site for whoever comes to the hosted page, however much the browser says", () => {
+  framed(null, `${PAGE}?email=maya@example.com`);
+  expect(siteBefore()).toBe(SITE);
+  framed(null, "https://www.google.com/");
+  expect(siteBefore()).toBe("https://www.google.com/");
+  // An app has a name where a site has an address.
+  framed(null, "android-app://com.google.android.gm/");
+  expect(siteBefore()).toBe("android-app://com.google.android.gm/");
+  framed(null, "");
+  expect(siteBefore()).toBeUndefined();
+});
+
 it("goes with a visit to the embed, and a visit to the hosted page keeps where they came from", () => {
   const sent: Array<Record<string, unknown>> = [];
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0" });
@@ -66,4 +79,15 @@ it("goes with a visit to the embed, and a visit to the hosted page keeps where t
   framed(PAGE, "");
   sendVisitBeacon("spring", "hosted");
   expect(sent.map((s) => [s.kind, s.ref])).toEqual([["embed", PAGE], ["hosted", "https://www.google.com/"], ["hosted", undefined]]);
+});
+
+it("never loses a visit to a long address or a long tag", () => {
+  const sent: string[] = [];
+  vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0" });
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => (sent.push(String(init.body)), new Response(null, { status: 204 })));
+  window.history.replaceState({}, "", `/embed/spring?utm_source=facebook&utm_content=${"x".repeat(500)}`);
+  Object.defineProperty(document, "referrer", { value: `${SITE}${"a".repeat(3000)}`, configurable: true });
+  sendVisitBeacon("spring", "embed");
+  const taken = ViewBeaconSchema.safeParse(JSON.parse(sent[0]!));
+  expect(taken.data).toMatchObject({ campaignId: "spring", kind: "embed", utm: { source: "facebook", content: "x".repeat(200) } });
 });

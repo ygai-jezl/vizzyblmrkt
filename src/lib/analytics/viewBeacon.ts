@@ -1,4 +1,5 @@
-import { pageAround } from "@/lib/widget/pageAround";
+import { pageAround, siteBefore } from "@/lib/widget/pageAround";
+import { pageTags } from "@/lib/widget/pageTags";
 
 /**
  * Client-side widget-view beacon. Fires once per embedded-widget render to
@@ -40,20 +41,14 @@ function postBeacon(campaignId: string, extra: { kind?: "hosted" | "embed"; page
       // Tenant routing hint (shared-host); omitted on custom domains (undefined
       // is dropped by JSON.stringify → server falls back to origin resolution).
       t: sp.get("t") ?? undefined,
-      ref: (extra.kind === "hosted" ? document.referrer : pageAround()) || undefined,
+      ref: (extra.kind === "hosted" ? siteBefore() : pageAround())?.slice(0, 2000),
       // The client's own UA — App Hosting's edge rewrites the request User-Agent
       // header to "Google" at the origin, so the server can't read it from
       // headers. Sent here so the server can classify real browsers vs bots
       // (only the bucketed class is stored, never this raw string).
       ua: navigator.userAgent || undefined,
       ...extra,
-      utm: {
-        source: sp.get("utm_source") ?? undefined,
-        medium: sp.get("utm_medium") ?? undefined,
-        campaign: sp.get("utm_campaign") ?? undefined,
-        content: sp.get("utm_content") ?? undefined,
-        term: sp.get("utm_term") ?? undefined,
-      },
+      utm: pageTags(),
     });
     const url = "/api/track/view";
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {

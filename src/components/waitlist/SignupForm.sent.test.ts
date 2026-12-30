@@ -55,15 +55,33 @@ it("on the hosted page goes by the browser alone, whatever the address says", as
   expect(await joins({ at: `/waitlist/spring?page=${encodeURIComponent(PAGE)}`, referrer: "https://www.google.com/" })).toMatchObject({ referrerUrl: "https://www.google.com/" });
 });
 
+it("on the hosted page says only the site before it, though that site tells the whole address", async () => {
+  expect(await joins({ at: "/waitlist/spring", referrer: "https://fernlane.example/members/maya@example.com?token=1" })).toMatchObject({ referrerUrl: "https://fernlane.example/" });
+});
+
+it("sends no more of an address than a sign-up takes, so a long one never turns somebody away", async () => {
+  const long = `https://fernlane.example/${"a".repeat(3000)}`;
+  const { referrerUrl } = await joins({ at: "/embed/spring", referrer: long, embedded: true });
+  expect(referrerUrl).toBe(long.slice(0, 2000));
+});
+
+it("cuts a tag longer than a sign-up takes, never in the middle of a character", async () => {
+  const at = `/waitlist/spring?utm_source=facebook&utm_content=${"x".repeat(500)}&utm_term=${"y".repeat(199)}%F0%9F%8C%BF`;
+  expect((await joins({ at, referrer: "" })).utm).toEqual({ source: "facebook", content: "x".repeat(200), term: "y".repeat(199) });
+});
+
 it("says nothing of where they came from on the hosted page when the browser doesn't", async () => {
   expect(await joins({ at: `/waitlist/spring?page=${encodeURIComponent(PAGE)}`, referrer: "" })).not.toHaveProperty("referrerUrl");
 });
 
 it("sends the friend's code on the address", async () => {
-  expect(await joins({ at: "/waitlist/spring", referrer: "", ref: "k7m2p9qxa" })).toMatchObject({ referredBySignupToken: "k7m2p9qxa" });
+  expect(await joins({ at: "/waitlist/spring", referrer: "", ref: "K7M2P9QXA" })).toMatchObject({ referredBySignupToken: "K7M2P9QXA" });
 });
 
-it("lets a sign-up through when the address had something there that can't be a friend's code", async () => {
-  // Longer than the sign-up takes: sent, it would turn them away.
-  expect(await joins({ at: "/waitlist/spring", referrer: "", ref: "a".repeat(65) })).not.toHaveProperty("referredBySignupToken");
+it.each([
+  ["the site's own name for where they came from", "producthunt"],
+  // Sent, one this long would turn them away.
+  ["one longer than a sign-up takes", "a".repeat(65)],
+])("takes nobody's code for a friend's: %s", async (_what, ref) => {
+  expect(await joins({ at: "/waitlist/spring", referrer: "", ref })).not.toHaveProperty("referredBySignupToken");
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
@@ -96,6 +96,22 @@ describe("createSignup", () => {
     expect(signup.referralLink).toMatch(/^https:\/\/brand\.example\/join\?ref=/);
   });
 
+  it("puts the code where a page reads it, whatever else the Waitlist URL says, and changes nothing else of it", async () => {
+    const linkFor = async (waitlistUrlLocation: string) => {
+      const { signup } = await createSignup(ctx, campaign({ waitlistUrlLocation }), { email: "e@f.com" }, opts(new FakeFirestore()));
+      return signup.referralLink!.replace(signup.referralToken, "CODE");
+    };
+    expect(await linkFor("https://brand.example")).toBe("https://brand.example?ref=CODE");
+    expect(await linkFor("https://brand.example/join/")).toBe("https://brand.example/join/?ref=CODE");
+    expect(await linkFor("https://brand.example/?lang=en%20gb&x")).toBe("https://brand.example/?lang=en%20gb&x&ref=CODE");
+    // In front of a #, where a browser tells the page about it.
+    expect(await linkFor("https://brand.example/early-access#waitlist")).toBe("https://brand.example/early-access?ref=CODE#waitlist");
+    expect(await linkFor("https://brand.example/?plan=pro#/join?tab=1#x")).toBe("https://brand.example/?plan=pro&ref=CODE#/join?tab=1#x");
+    // In place of one the brand pasted with it.
+    expect(await linkFor("https://brand.example/?ref=producthunt&lang=en&ref")).toBe("https://brand.example/?lang=en&ref=CODE");
+    expect(await linkFor("https://brand.example/?preference=a&ref=b")).toBe("https://brand.example/?preference=a&ref=CODE");
+  });
+
   it("persists mapped answers with their optional flag", async () => {
     const db = new FakeFirestore();
     const c = campaign({
@@ -113,6 +129,53 @@ describe("createSignup", () => {
       { question_value: "Role?", optional: false, answer_value: "Eng" },
     ]);
   });
+
+  describe("the friend somebody came by", () => {
+    let joined = 0;
+    // Somebody new each time: whoever is on the list already keeps the friend they first came by.
+    const joinedBy = async (db: FakeFirestore, referredBySignupToken: string, over: Partial<Campaign> = {}, who: TenantContext = ctx) => {
+      const { alreadyJoined, signup } = await createSignup(who, campaign(over), { email: `sam${(joined += 1)}@example.com`, referredBySignupToken }, opts(db));
+      expect(alreadyJoined).toBe(false);
+      return signup.referredBySignupToken;
+    };
+
+    it("is kept when the code is somebody's in this launch", async () => {
+      const db = new FakeFirestore();
+      const { signup: maya } = await createSignup(ctx, campaign(), { email: "maya@example.com" }, opts(db));
+      expect(await joinedBy(db, maya.referralToken)).toBe(maya.referralToken);
+    });
+
+    it("is nobody when it isn't: the site's own ?ref=, another launch's code, another brand's", async () => {
+      const db = new FakeFirestore();
+      const { signup: maya } = await createSignup(ctx, campaign({ id: "autumn" }), { email: "maya@example.com" }, opts(db));
+      expect(await joinedBy(db, "producthunt")).toBeNull();
+      expect(await joinedBy(db, maya.referralToken)).toBeNull();
+      expect(await joinedBy(db, maya.referralToken, { id: "autumn", tenantId: "ten_B" }, { ...ctx, tenantId: "ten_B" })).toBeNull();
+    });
+
+    it("is kept when nobody could look, and the sign-up goes through", async () => {
+      const db = new FakeFirestore();
+      const open = db.collection.bind(db);
+      let asked = 0;
+      vi.spyOn(db, "collection").mockImplementation((name: string) => {
+        if (name === "signups" && (asked += 1) === 1) throw new Error("unavailable");
+        return open(name);
+      });
+      expect(await joinedBy(db, "K7M2P9QXA")).toBe("K7M2P9QXA");
+      expect(asked).toBeGreaterThan(1);
+    });
+
+    it("costs nobody else a read", async () => {
+      const db = new FakeFirestore();
+      const reads = vi.spyOn(db, "collection");
+      await createSignup(ctx, campaign(), { email: "maya@example.com" }, opts(db));
+      const without = reads.mock.calls.length;
+      reads.mockClear();
+      await createSignup(ctx, campaign(), { email: "sam@example.com", referredBySignupToken: "K7M2P9QXA" }, opts(db));
+      expect(reads.mock.calls.length).toBe(without + 1);
+    });
+  });
+
   it("site sign-ups start unconfirmed with a token, even when the launch doesn't ask for confirmation", async () => {
     const db = new FakeFirestore();
     const { signup } = await createSignup(ctx, campaign({ usesSignupVerification: false }), { email: "sam@example.com" }, {

@@ -56,6 +56,7 @@ const m = vi.hoisted(() => ({
   /** Their own unsubscribe from everything stands (F2). */
   stopped: false,
   readConsentInputs: vi.fn(),
+  creditReferral: vi.fn(),
   /** What people agree to, as the settings log holds it (F3). */
   wording: null as unknown,
 }));
@@ -65,7 +66,7 @@ vi.mock("@/lib/tenant", async (importOriginal) => {
     ...actual,
     resolveTenantForRequest: m.resolveTenantForRequest,
     forTenant: () => ({ campaigns: { getById: async () => m.campaign ?? CAMPAIGN }, signups: { delete: m.deleteSignup, update: m.updateSignup } }),
-    creditReferral: vi.fn(),
+    creditReferral: m.creditReferral,
     getTenantById: vi.fn(async () => m.tenant),
     readSetting: vi.fn(async () => m.wording),
   };
@@ -260,6 +261,20 @@ describe("POST /api/waitlist/[campaignId]/signup: where somebody came from", () 
   it("keeps the site alone when the brand can't be read", async () => {
     m.tenant = null;
     expect(await keptOf("https://fernlane.example/suppers/may")).toBe("https://fernlane.example/");
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: the friend somebody came by", () => {
+  it("credits the friend the sign-up kept, and nobody for a code it didn't", async () => {
+    const joined = (over: Record<string, unknown>) => m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ status: "verified_active", verificationToken: null, ...over }), totalSignups: 12 });
+    joined({ referredBySignupToken: "K7M2P9QXA" });
+    await post({ email: "maya@example.com", referredBySignupToken: "K7M2P9QXA" });
+    expect(m.creditReferral).toHaveBeenCalledTimes(1);
+    expect(m.creditReferral.mock.calls[0]!.slice(1, 4)).toEqual(["camp_1", "K7M2P9QXA", "ref_1"]);
+    m.creditReferral.mockClear();
+    joined({ referredBySignupToken: null });
+    await post({ email: "maya@example.com", referredBySignupToken: "producthunt" });
+    expect(m.creditReferral).not.toHaveBeenCalled();
   });
 });
 

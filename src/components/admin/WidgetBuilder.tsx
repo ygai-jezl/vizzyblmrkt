@@ -51,8 +51,16 @@ type Tab = "design" | "social";
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-/** Under the code to copy, before the attribute's name: a friend's link needs nothing set on the page. */
-const REFERRAL_WORDS = "Referral links work by themselves: the form reads the code after ?ref= in your page's address. To set it yourself, add";
+/** Under a sign-up form's code to copy: a friend's link opens the Waitlist URL, and needs nothing else set on the page. */
+function ReferralLine({ own }: { own: string }) {
+  return (
+    <p className="text-xs text-neutral-500">
+      Set your {own} Waitlist URL in Settings to the page with this form, and referral links work by themselves: the form reads the
+      code after ?ref= in the address. To set the code yourself, add{" "}
+      <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{EMBED_ATTR.ref}</code>.
+    </p>
+  );
+}
 /** Stable per-row id so React keys survive add/remove (no focus loss). */
 const uid = () => crypto.randomUUID();
 
@@ -675,9 +683,7 @@ function DesignTab({
         <code>{snippet}</code>
       </pre>
       <p className="text-xs text-neutral-500">{pasteLine}</p>
-      <p className="text-xs text-neutral-500">
-        {REFERRAL_WORDS} <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{EMBED_ATTR.ref}</code>.
-      </p>
+      {mode === "CHECK" ? null : <ReferralLine own={w.own} />}
     </section>
   ) : (
     <section className="space-y-2">
@@ -697,9 +703,9 @@ function DesignTab({
       </pre>
       <p className="text-xs text-neutral-500">
         Paste this where you want the widget to appear. The loader turns the div
-        into a self-resizing iframe. {REFERRAL_WORDS}{" "}
-        <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{EMBED_ATTR.ref}</code>.
+        into a self-resizing iframe.
       </p>
+      {mode === "CHECK" ? null : <ReferralLine own={w.own} />}
     </section>
   );
 

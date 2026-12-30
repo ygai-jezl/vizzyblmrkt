@@ -8,7 +8,9 @@ import {
   type SharePlatformId,
 } from "@/lib/waitlist/socialPlatforms";
 import { translate, type MessageCatalog } from "@/lib/i18n/messages";
-import { pageAround } from "@/lib/widget/pageAround";
+import { referralCodeOf } from "@/lib/waitlist/referralCode";
+import { pageAround, siteBefore } from "@/lib/widget/pageAround";
+import { pageTags } from "@/lib/widget/pageTags";
 import { SignupSuccess } from "./SignupSuccess";
 
 interface Question {
@@ -84,18 +86,6 @@ interface SuccessState {
   hideCounts: boolean;
 }
 
-/** Read the 5 standard UTM params from the current URL (undefined if none). */
-function readUtm(): Record<string, string> | undefined {
-  if (typeof window === "undefined") return undefined;
-  const p = new URLSearchParams(window.location.search);
-  const utm: Record<string, string> = {};
-  for (const k of ["source", "medium", "campaign", "content", "term"] as const) {
-    const v = p.get(`utm_${k}`);
-    if (v) utm[k] = v;
-  }
-  return Object.keys(utm).length ? utm : undefined;
-}
-
 export function SignupForm({
   campaignId,
   requiredContactDetail,
@@ -156,17 +146,18 @@ export function SignupForm({
     }
     if (showEmail && email.trim()) body.email = email.trim();
     if (showPhone && phone.trim()) body.phone = phone.trim();
-    // Another site's own `?ref=` can be anything: one that can't be a friend's code never stops a sign-up.
-    if (referredBySignupToken && /^[A-Za-z0-9_-]{1,64}$/.test(referredBySignupToken)) body.referredBySignupToken = referredBySignupToken;
+    // Another site's own `?ref=` can be anything: one that can't be a friend's code is nobody's, and never stops a sign-up.
+    const friend = referralCodeOf(referredBySignupToken);
+    if (friend) body.referredBySignupToken = friend;
     const answerList = shownQuestions
       .filter((q) => (answers[q.question_value] ?? "").length > 0)
       .map((q) => ({ question_value: q.question_value, answer_value: answers[q.question_value]! }));
     if (answerList.length) body.answers = answerList;
 
-    const utm = readUtm();
+    const utm = pageTags();
     if (utm) body.utm = utm;
-    // Where they came from, or for an embedded form the page it is on.
-    const from = embedded ? pageAround() : document.referrer;
+    // The site they came from, or for an embedded form the page it is on.
+    const from = embedded ? pageAround() : siteBefore();
     if (from) body.referrerUrl = from.slice(0, 2000);
     // The language this visitor is viewing the widget in (server re-validates).
     body.locale = locale;

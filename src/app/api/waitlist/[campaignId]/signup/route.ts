@@ -355,13 +355,13 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
   if (
     !result.alreadyJoined &&
     result.signup.status === "verified_active" &&
-    parsed.data.referredBySignupToken
+    result.signup.referredBySignupToken
   ) {
     try {
       await creditReferral(
         ctx,
         campaign.id,
-        parsed.data.referredBySignupToken,
+        result.signup.referredBySignupToken,
         result.signup.referralToken,
         campaign.spotsToMoveUponReferral,
       );
@@ -369,7 +369,7 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
       // Best-effort: never block the signup on referral attribution. Log so a
       // dropped credit is observable (transient Firestore/contention error).
       console.warn(
-        `referral credit failed for campaign=${campaign.id} referrer=${parsed.data.referredBySignupToken}:`,
+        `referral credit failed for campaign=${campaign.id} referrer=${result.signup.referredBySignupToken}:`,
         err,
       );
     }

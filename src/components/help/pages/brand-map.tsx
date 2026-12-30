@@ -587,8 +587,9 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
           {isBlogRefreshUiEnabled() ? (
             <P>
               Under <strong>Refresh clock</strong>, <strong>Which clock works</strong> shows each clock&apos;s refreshes: how
-              many changed nothing, how many changes were accepted, what a review cost, and the change in Google clicks 28 days
-              after, against your articles left alone. It says too early until a clock has 8 refreshes with results, and then
+              many changed nothing, how many changes were accepted, what a review cost, and the change in Google clicks over
+              the 28 days after your live page showed the refresh, against your articles that were live and left alone all that
+              time. It says too early until a clock has 8 refreshes with results, and then
               gives a range, never one number. Once all three have 8, it suggests the clock that gains the most clicks for what
               reviews cost; an admin can use it, and a tenth of new articles keep testing.
             </P>

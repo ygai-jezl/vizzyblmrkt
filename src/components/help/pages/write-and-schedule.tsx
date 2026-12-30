@@ -38,6 +38,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 
@@ -48,7 +49,8 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
  * says what is learned from the angles a team turns down or changes in the Create wizard, and with
  * notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
  * With Your figures (BRAND_FIGURES_ENABLED, `brandFigures`) it says how an article states a number the
- * brand approved, and what a check and a refresh review do with it.
+ * brand approved, and what a check and a refresh review do with it. With results kept
+ * (RULE_RESULTS_KEPT_ENABLED, Work task 53, `resultsKept`) it says what is kept of each article's results.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -57,6 +59,7 @@ export default function WriteAndScheduleHelp({
   notesRemovedRest = isNotesRemovedRestOn(),
   mailchimpConnect = isMailchimpConnectEnabled(),
   brandFigures = isBrandFiguresEnabled(),
+  resultsKept = isRuleResultsKeptEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -533,6 +536,27 @@ export default function WriteAndScheduleHelp({
             haven&apos;t seen. A drop in clicks is left for 28 days, so the next look has new numbers. A refresh review settles
             them the same way.
           </P>
+          {resultsKept ? (
+            <>
+              <H2 id="results">What each article got from Google</H2>
+              <P>
+                When Search Console is connected and shared with your team and with Vizzy, YouGrow adds up the clicks,
+                impressions and average position each live article got: days 1 to 28 after it went live, days 29 to 56, and
+                days 57 to 90. It starts again from the day your page shows a refresh. Each part is added up a few days after
+                it ends, once Google&apos;s numbers are final. Beside them it keeps whether the idea came from Next up, a
+                suggestion, the autopilot or a person.
+              </P>
+              <P>
+                Search Console&apos;s days are kept for 90 days, so for an article that is already live it adds up what is
+                still there. It says how many days it had, and on how many of them the page was left out because only the
+                busiest 500 are kept. A missing day is never counted as zero.
+              </P>
+              <P>
+                To see them, ask Vizzy &quot;what did our latest articles get from Google?&quot; They say what happened, not
+                why. They go when you delete the article, or when Search Console is disconnected or its property changed.
+              </P>
+            </>
+          ) : null}
         </>
       ) : null}
 

@@ -1849,6 +1849,7 @@ describe("Search", () => {
 });
 
 describe("What your numbers suggest (CONNECTOR_SIGNALS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
   const connected = (connectorsCollect: boolean, connectorSignals: boolean, connectorsChat = true) =>
     docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsChat, connectorsCollect, connectorSignals }), "https://app.example.com");
   const review = (connectorsCollect: boolean, connectorSignals: boolean) =>
@@ -1873,6 +1874,17 @@ describe("What your numbers suggest (CONNECTOR_SIGNALS_ENABLED)", () => {
     expect(dashesIn(line)).toEqual([]);
     expect(aiTellsIn(line)).toEqual([]);
     expect(page(false)).not.toContain("YouGrow keeps which they did");
+  });
+
+  it("says an article's totals outlive its days, and what deletes them, only while results are kept (RULE_RESULTS_KEPT_ENABLED)", () => {
+    const page = (resultsKept: boolean) =>
+      docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsCollect: true, connectorSignals: true, picksKept: true, resultsKept } as HelpBodyProps), "https://app.example.com");
+    for (const n of ["NEXT_PUBLIC_BLOG_DATES_ENABLED", "NEXT_PUBLIC_BLOG_FRESHNESS_ENABLED"]) vi.stubEnv(n, "true");
+    const on = page(true);
+    expect(on).toContain("YouGrow adds up what each live article got from Search Console before they do");
+    expect(on).toContain("Disconnect and Change property delete these too, and what your team did about articles that were losing clicks.");
+    expect(page(false)).toContain("Disconnect and Change property delete these too.");
+    expect(page(false)).not.toContain("adds up what each live article got");
   });
 
   it("lists What your numbers suggest in Review, with Plan an article and Dismiss, only while both are on", () => {
@@ -2371,6 +2383,39 @@ describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () =
       // An angle is kept as a draft, so without drafts kept there is none to say.
       for (const angle of ["angle in the Create wizard", "An angle your team didn't use"]) expect(page({ ...layout, draftsKept: false, picksKept: true })).not.toContain(angle);
       expect(page({ ...layout, draftsKept: true, picksKept: false })).not.toContain("What your team picks");
+    }
+  });
+});
+
+describe("What each article got from Google, and why it was due (RULE_RESULTS_KEPT_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const clean = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+
+  it("says what is added up, when, what a missing day is and what deletes it, only while it is kept", () => {
+    for (const n of ["NEXT_PUBLIC_BLOG_DATES_ENABLED", "NEXT_PUBLIC_BLOG_FRESHNESS_ENABLED"]) vi.stubEnv(n, "true");
+    const on = md("write-and-schedule", { resultsKept: true });
+    const from = on.indexOf("## What each article got from Google");
+    expect(from).toBeGreaterThan(-1);
+    const part = on.slice(from, on.indexOf("\n## ", from + 3));
+    for (const said of ["days 1 to 28 after it went live, days 29 to 56, and days 57 to 90", "from the day your page shows a refresh", "A missing day is never counted as zero", "They say what happened, not why", "when you delete the article, or when Search Console is disconnected"]) expect(part).toContain(said);
+    clean(part);
+    expect(md("write-and-schedule", { resultsKept: false })).not.toContain("What each article got from Google");
+  });
+
+  it("adds articles due a refresh and quiet follow-ups to what your team picks, in both layouts", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = md("what-yougrow-learned", { ...layout, picksKept: true, resultsKept: true });
+      for (const said of ["whether your team changed something or found nothing to change, by why it was due", "never which investor. For the newest 50 raised because they went quiet", "Search Console suggestions, articles due a refresh and investor follow-ups", "deletes the numbers kept from it, and what your team did about articles with fewer clicks."]) expect(on, JSON.stringify(layout)).toContain(said);
+      clean(on);
+      const off = md("what-yougrow-learned", { ...layout, picksKept: true, resultsKept: false });
+      expect(off).not.toContain("by why it was due");
+      expect(off).toContain("deletes the numbers kept from it.");
     }
   });
 });

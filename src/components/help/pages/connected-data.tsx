@@ -6,7 +6,8 @@ import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsColle
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
-import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
+import { isPicksKeptEnabled, isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
@@ -221,7 +222,8 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
  * line. `findInvestors` is whether admins find investors through a connected tool
  * (isConnectorInvestorsEnabled): the tools that do only that, and their marks, are on the page only
  * then. The How to drawer passes what the server said. `picksKept` is whether what your team did with
- * a suggestion is kept with its numbers (isPicksKeptEnabled); the drawer leaves that line out.
+ * a suggestion is kept with its numbers (isPicksKeptEnabled), and `resultsKept` whether what each
+ * article got from Google is added up before its days go (isRuleResultsKeptEnabled).
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -236,7 +238,8 @@ export default function ConnectedDataHelp({
   knowledgeDrive = isKnowledgeDriveEnabled(),
   findInvestors = isConnectorInvestorsEnabled(),
   picksKept = isPicksKeptEnabled(),
-}: HelpBodyProps & { picksKept?: boolean } = {}) {
+  resultsKept = isRuleResultsKeptEnabled(),
+}: HelpBodyProps = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
   // Disconnect words, each only while it is offered.
   const help = connectedDataHelp(allConnectors().filter((m) => findInvestors || !givesFirms(m)).map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
@@ -438,6 +441,13 @@ export default function ConnectedDataHelp({
           </P>
           <Pairs head={["Collected says", "What it means"]} rows={COLLECT_HELP.states.map(([words, meaning]) => [words, meaning])} />
           <P>{COLLECT_HELP.card}</P>
+          {resultsKept && isBlogFreshnessUiEnabled() ? (
+            <P>
+              Days leave after 90, so YouGrow adds up what each live article got from Search Console before they do, and keeps
+              the totals for as long as you keep the article. See{" "}
+              <Open href="/help/write-and-schedule#results">What each article got from Google</Open>.
+            </P>
+          ) : null}
           <P>{COLLECT_HELP.erase}</P>
           <P>
             {COLLECT_HELP.review} See <Open href="/help/review-and-approvals#what">Review and approvals</Open>.
@@ -493,7 +503,8 @@ export default function ConnectedDataHelp({
             <P>
               When your team plans an article from a suggestion, adds its question or dismisses it, YouGrow keeps which they did
               with its Search Console numbers, for up to {LOOP_RULES.picksDays} days after the last one, and never the search or
-              the page. Disconnect and Change property delete these too. See{" "}
+              the page. Disconnect and Change property delete these too
+              {resultsKept ? ", and what your team did about articles that were losing clicks" : null}. See{" "}
               <Open href="/help/what-yougrow-learned#picks-kept">What your team picks</Open>.
             </P>
           ) : null}

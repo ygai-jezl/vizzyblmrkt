@@ -139,6 +139,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     linesTurnedDown: learning?.linesTurnedDown ?? false,
     draftsKept: learning?.draftsKept ?? false,
     picksKept: learning?.picksKept ?? false,
+    resultsKept: learning?.resultsKept ?? false,
   };
 }
 

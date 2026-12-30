@@ -174,7 +174,7 @@ describe("the How to drawer's help bodies", () => {
     notesRemovedRest: "NOTES_REMOVED_REST_ENABLED",
     linesTurnedDown: "LIFECYCLE_PICKS_LEARNING_ENABLED",
   };
-  const all = (on: boolean) => Object.fromEntries([...Object.keys(LEARNING), "draftsKept", "picksKept"].map((k) => [k, on]));
+  const all = (on: boolean) => Object.fromEntries([...Object.keys(LEARNING), "draftsKept", "picksKept", "resultsKept"].map((k) => [k, on]));
 
   it("is told what this copy learns and keeps by the one object the layout gives the shell, each by its own switch", async () => {
     const { learningHelpProps } = await import("@/lib/help/learning");

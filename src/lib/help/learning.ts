@@ -3,7 +3,7 @@ import { isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isAngleLearningOn, isArticleLearningOn } from "@/lib/content/create/flags";
 import { isImagePicksLearningOn } from "@/lib/content/imageStyle/flags";
 import { isLinesTurnedDownOn } from "@/lib/lifecycle/flags";
-import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { isPicksKeptEnabled, isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import { isWorkDecisionLearningOn, isWorkDraftLearningOn, isWorkKindLearningOn } from "@/lib/work/flags";
@@ -29,5 +29,6 @@ export function learningHelpProps(): Required<LearningHelpProps> {
     linesTurnedDown: isLinesTurnedDownOn(),
     draftsKept: isAiDraftsKeptEnabled(),
     picksKept: isPicksKeptEnabled(),
+    resultsKept: isRuleResultsKeptEnabled(),
   };
 }

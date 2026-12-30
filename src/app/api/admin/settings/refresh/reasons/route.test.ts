@@ -84,6 +84,31 @@ describe("a reason that makes an article due", () => {
     await answers("losing_clicks", ["nothing"]);
     expect(await stateOf("losing_clicks")).toMatchObject({ offer: { hits: 10, of: 10 } });
   });
+
+  it("asks a brand with few articles again too, once 10 of the same ones came round again", async () => {
+    const round = async (from: number, to: number) => {
+      for (let i = from; i <= to; i++) await keepDueAnswer(A, `plan_same_${i}`, ["old_figure"], "nothing", { db });
+    };
+    for (const answer of ["keep", "soon"]) {
+      await round(1, 12);
+      expect(await stateOf("old_figure"), answer).toMatchObject({ offer: { hits: 10, of: 10 } });
+      expect((await post({ reason: "old_figure", answer })).status).toBe(200);
+      if (answer === "soon") expect((await post({ reason: "old_figure", answer: "now" })).status).toBe(200);
+      // One article over and over is one answer.
+      for (let i = 0; i < 12; i++) await round(1, 1);
+      await round(2, 9);
+      expect(await stateOf("old_figure"), answer).toMatchObject({ offer: null });
+      await round(10, 10);
+      expect(await stateOf("old_figure"), answer).toMatchObject({ offer: { hits: 10, of: 10 } });
+    }
+  });
+
+  it("is where it is for a member too, with what is offered left to admins", async () => {
+    await answers("old_figure", n(10, 0));
+    const member = ((await readRefresh({ ...A, role: "member" }, { db })).body as { reasons: RefreshReasonState[] }).reasons;
+    expect(member).toHaveLength(4);
+    expect(member.every((r) => r.offer === null)).toBe(true);
+  });
 });
 
 describe("/api/admin/settings/refresh/reasons", () => {

@@ -15,10 +15,10 @@ export interface ChangedCutoff {
 /**
  * On a Search Console connection's Manage card: the numbers an admin changed for its suggestions
  * (SIGNAL_CUTOFF_LEARNING_ENABLED, Work task 53), each with Put back. The brand has one of each,
- * whichever of its sites a suggestion is from.
+ * whichever of its sites a suggestion is from. `back` holds the ones put back since the page was
+ * drawn: the screen keeps them, as this card goes when another connection is picked.
  */
-export function ChangedCutoffs({ cutoffs }: { cutoffs: readonly ChangedCutoff[] }) {
-  const [back, setBack] = useState<ReadonlySet<DataSignalRule>>(new Set());
+export function ChangedCutoffs({ cutoffs, back, onBack }: { cutoffs: readonly ChangedCutoff[]; back: ReadonlySet<DataSignalRule>; onBack: (rule: DataSignalRule) => void }) {
   const [busy, setBusy] = useState<DataSignalRule | null>(null);
   const [error, setError] = useState<{ rule: DataSignalRule; text: string } | null>(null);
   if (!cutoffs.length) return null;
@@ -29,7 +29,7 @@ export function ChangedCutoffs({ cutoffs }: { cutoffs: readonly ChangedCutoff[] 
     const r = await api<{ message?: string }>("/api/admin/data-signals/cutoffs", { method: "DELETE", body: JSON.stringify({ rule, now }) });
     setBusy(null);
     if (!r.ok) return setError({ rule, text: r.data?.message ?? W.failed });
-    setBack((s) => new Set([...s, rule]));
+    onBack(rule);
   };
 
   return (

@@ -119,8 +119,14 @@ export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P
         if (how.onlyReplaces && (!before || before.picked === mine.picked)) return false;
         // A choice changed for the same thing is still one answer. Ones from before the count start it.
         const had = countOf(doc?.d, "n") ?? (isRuleResultsKeptEnabled() ? kept.length : null);
-        const n = had === null ? null : had + (before && pieceOf(mine) !== null ? 0 : 1);
-        setLoopDayTx(txn, ctx, id, { picks: withPick(place, kept, mine), ...besides(doc?.d, { n }) }, { ttlAt: picksTtlAt(now) }, deps.db);
+        const again = before && pieceOf(mine) !== null ? kept.indexOf(before) : -1;
+        const n = had === null ? null : had + (again < 0 ? 1 : 0);
+        // One given again since a no or a change is new to it, so it no longer counts among those before: they are the ones ahead of the newest n - mark.
+        const mark = (k: "nAtNo" | "nAtChange") => {
+          const m = countOf(doc?.d, k);
+          return m !== null && had !== null && again >= 0 && again < kept.length - (had - m) ? m - 1 : m;
+        };
+        setLoopDayTx(txn, ctx, id, { picks: withPick(place, kept, mine), ...besides(doc?.d, { n, nAtNo: mark("nAtNo"), nAtChange: mark("nAtChange") }) }, { ttlAt: picksTtlAt(now) }, deps.db);
         return true;
       },
       deps.db,

@@ -127,7 +127,7 @@ export const QUIET_WORDS = {
     `Quiet after ${plural(n, "day", "days")}, for your whole team.${cleared ? ` ${plural(cleared, "follow-up that came up sooner was", "follow-ups that came up sooner were")} cleared from Review.` : ""}`,
   /** The offer of the next number up, from the team's own answers. */
   asks: (o: { dismissed: number; of: number; to: number }) => `Your team dismissed ${o.dismissed} of the last ${o.of} follow-ups for someone quiet. Use ${plural(o.to, "day", "days")}?`,
-  use: (n: number) => `Use ${plural(n, "day", "days")}`,
+  take: (n: number) => `Use ${plural(n, "day", "days")}`,
   keep: (n: number) => `Keep ${plural(n, "day", "days")}`,
   kept: (n: number) => `Still ${plural(n, "day", "days")}. YouGrow won't ask again until your team has answered ${LOOP_RULES.offerRest} more.`,
   changed: "Someone changed this since the page was opened. The board now shows it as it is.",

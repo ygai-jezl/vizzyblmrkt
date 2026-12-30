@@ -64,16 +64,23 @@ describe("Review's offer", () => {
 
 describe("Connected", () => {
   it("says each changed number, and Put back sends the one shown", async () => {
-    await draw(createElement(ChangedCutoffs, { cutoffs: [{ rule: "losing_page", own: 20, now: 80 }] }));
+    const cutoffs = [{ rule: "losing_page" as const, own: 20, now: 80 }];
+    const onBack = vi.fn();
+    await draw(createElement(ChangedCutoffs, { cutoffs, back: new Set(), onBack }));
     expect(text()).toContain("Pages losing clicks are suggested from 80 clicks lost. YouGrow starts from 20.");
     await press("Put back");
     expect(calls).toEqual([{ url: "/api/admin/data-signals/cutoffs", method: "DELETE", body: { rule: "losing_page", now: 80 } }]);
+    expect(onBack).toHaveBeenCalledWith("losing_page");
+    // The screen keeps it, so it still says so after another connection was picked.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await draw(createElement(ChangedCutoffs, { cutoffs, back: new Set(["losing_page" as const]), onBack }));
     expect(text()).toContain("Pages losing clicks are suggested from 20 clicks lost again.");
     expect(container.querySelector("button")).toBeNull();
   });
 
   it("shows nothing when no number was changed", async () => {
-    await draw(createElement(ChangedCutoffs, { cutoffs: [] }));
+    await draw(createElement(ChangedCutoffs, { cutoffs: [], back: new Set(), onBack: vi.fn() }));
     expect(container.innerHTML).toBe("");
   });
 });

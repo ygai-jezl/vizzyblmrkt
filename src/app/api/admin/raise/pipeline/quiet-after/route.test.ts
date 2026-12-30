@@ -36,6 +36,7 @@ describe("PUT /api/admin/raise/pipeline/quiet-after", () => {
   it.each(["RAISE_PIPELINE_ENABLED", "INVESTOR_QUIET_LEARNING_ENABLED", "PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED"])("doesn't exist with %s off", async (k) => {
     vi.stubEnv(k, "false");
     expect((await put({ from: 14, to: 21 })).status).toBe(404);
+    expect(session.getAdminContext).not.toHaveBeenCalled();
     expect(saved()).toBeUndefined();
   });
 

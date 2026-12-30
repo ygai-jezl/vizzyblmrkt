@@ -2451,7 +2451,7 @@ describe("Fixed rules a brand may move (Work task 53)", () => {
 
   it("says who sets Quiet after, to what, and what a longer one clears, and says 14 days alone without it", () => {
     const board = added("investors-and-funding", "quietAfter", { raiseFollowUps: true });
-    for (const w of [`**${QUIET_WORDS.label}** to 7, 14, 21 or 30 days`, `${LOOP_RULES.quietDismissed.dismissed} of the last ${LOOP_RULES.quietDismissed.of} follow-ups`, `**${QUIET_WORDS.use(21)}**`, `**${QUIET_WORDS.keep(14)}**`, "clears the follow-ups in Review that came up sooner", "14 or more days ago, or as many as your Quiet after says, or"]) expect(board).toContain(w);
+    for (const w of [`**${QUIET_WORDS.label}** to 7, 14, 21 or 30 days`, `${LOOP_RULES.quietDismissed.dismissed} of the last ${LOOP_RULES.quietDismissed.of} follow-ups`, `**${QUIET_WORDS.take(21)}**`, `**${QUIET_WORDS.keep(14)}**`, "clears the follow-ups in Review that came up sooner", "14 or more days ago, or as many as your Quiet after says, or"]) expect(board).toContain(w);
     const off = md("investors-and-funding", { raiseFollowUps: true, quietAfter: false });
     expect(off).not.toContain(QUIET_WORDS.label);
     expect(off).toContain("someone in a stage in play has a Last touch 14 or more days ago, or");

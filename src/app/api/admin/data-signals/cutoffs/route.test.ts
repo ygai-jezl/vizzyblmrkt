@@ -139,7 +139,7 @@ describe("/api/admin/data-signals/cutoffs", () => {
 });
 
 describe("where the offer shows", () => {
-  const titles = async (ctx: TenantContext) => (await loadReview(ctx, { lifecycle: false, includeContent: false }, db)).items.filter((i) => i.cutoff).map((i) => ({ kind: i.kind, title: i.title, details: i.details, cutoff: i.cutoff }));
+  const titles = async (ctx: TenantContext) => (await loadReview(ctx, { lifecycle: false, includeContent: false }, db)).items.filter((i) => i.cutoff).map((i) => ({ kind: i.kind, title: i.title, details: i.details, href: i.href, cutoff: i.cutoff }));
 
   it("in Review for admins, with its counts, until it is answered", async () => {
     expect(await titles(A)).toEqual([
@@ -147,6 +147,8 @@ describe("where the offer shows", () => {
         kind: "data_signal",
         title: "Only suggest rising searches with 200 impressions or more?",
         details: ["Your team dismissed 14 of 15 below 200, and used 3 of 5 above it. YouGrow suggests them from 50 now. 1 in 5 of the smaller ones will still show, so this can change back."],
+        // Home links to it too: its own row in Review, the one place that can answer it.
+        href: "/admin/approvals#rv-cutoff-rising_search",
         cutoff: OFFER,
       },
     ]);

@@ -18,7 +18,7 @@ export const PUT = (req: Request) => answer(req, setQuietAfter);
 export const POST = (req: Request) => answer(req, keepQuietAfter);
 
 async function answer(req: Request, act: (ctx: TenantContext, raw: unknown) => Promise<ApiResult>): Promise<Response> {
-  const gate = await raiseAdmin(req, { mutate: true });
+  const gate = await raiseAdmin(req, { mutate: true, quietAfter: true });
   if (!gate.ok) return gate.response;
   const r = await act(gate.ctx, await req.json().catch(() => null));
   return NextResponse.json(r.body, { status: r.status, headers: { "cache-control": "no-store" } });

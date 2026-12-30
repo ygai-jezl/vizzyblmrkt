@@ -6,6 +6,7 @@ import { keepQuietAnswer, readQuietAnswers } from "@/lib/loops/picks/keep";
 import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { getTenantById, type TenantContext } from "@/lib/tenant";
 import type { AgentAction } from "@/lib/types/agentAction";
+import type { Tenant } from "@/lib/types/tenant";
 import { QUIET_AFTER_CHOICES } from "@/lib/types/ruleNumbers";
 import { agentRaisePipeline } from "./agentApi";
 import { boardRequest, moveRequest, type BoardCard } from "./board";
@@ -28,7 +29,7 @@ let who: Record<7 | 14 | 21 | 30, string>;
 const loadTenant = (id: string) => getTenantById(id, db);
 const deps = () => ({ db, controlDb: db, loadTenant, now: () => NOW, forget: () => {} });
 const set = (from: number, to: number, ctx: TenantContext = w.ctx) => setQuietAfter(ctx, { from, to }, deps());
-const tick = async (at = NOW) => followUpBrand(w.ctx, (await loadTenant("ten_a"))!, { nowMs: at.getTime(), stop: () => false }, db);
+const tick = async (at = NOW, brand?: Tenant) => followUpBrand(w.ctx, brand ?? (await loadTenant("ten_a"))!, { nowMs: at.getTime(), stop: () => false, loadTenant }, db);
 const openNow = async () => [...(await openFollowUpPeople(w.ctx, db, NOW))].sort();
 const followUps = () => db.dump("agent_actions").filter((a) => a.action === RAISE_FOLLOWUP_ACTION) as unknown as AgentAction[];
 const board = async (ctx: TenantContext = w.ctx) => (await boardRequest(ctx, deps())).body as { quietAfterDays: number; quietChoices?: number[]; quietOffer?: QuietOffer | null; totals: { quiet: number }; columns: Array<{ cards: BoardCard[] }> };
@@ -168,6 +169,17 @@ describe("a brand's own Quiet after", () => {
     expect(await openNow()).not.toContain(who[14]);
     await tick(new Date("2026-12-03T07:00:00.000Z"));
     expect(followUps().filter((a) => a.personId === who[14]).map((a) => a.state).sort()).toEqual(["declined", "proposed"]);
+  });
+
+  it("isn't undone by an hourly run that read the brand just before", async () => {
+    await tick();
+    const before = (await loadTenant("ten_a"))!;
+    await set(14, 21);
+    expect(await tick(NOW, before)).toMatchObject({ proposed: 0 });
+    expect(await openNow()).toEqual([who[21], who[30]].sort());
+    // With the number as it is, the same morning goes on raising.
+    await set(21, 7);
+    expect(await tick()).toMatchObject({ proposed: 2 });
   });
 
   it("clears them on the next hourly run when that didn't happen on saving", async () => {

@@ -1,6 +1,7 @@
 import { isBlogFreshnessEnabled } from "@/lib/brandMap/flags";
 import { cutoffOffer, type CutoffOffer } from "@/lib/loops/picks/cutoff";
 import { readKept, sayNo, startAgain, type PickDeps } from "@/lib/loops/picks/keep";
+import { reviewRowHref } from "@/lib/review/ids";
 import { forgetReviewCount, type ReviewItem } from "@/lib/review/summary";
 import { getTenantById, type TenantContext } from "@/lib/tenant";
 import { changeTenantRuleNumbers } from "@/lib/tenant/control";
@@ -53,7 +54,9 @@ export async function cutoffReviewItems(ctx: TenantContext, deps: CutoffDeps = {
   return (await signalCutoffs(ctx, deps)).flatMap(({ rule, offer }) => {
     if (!offer) return [];
     const details = offerLines(rule, offer, { refresh });
-    return [{ id: `cutoff:${rule}`, kind: "data_signal" as const, title: offerTitle(rule, offer), detail: details.join(" "), details, href: "/admin/account/connections/connected", action: "Open", cutoff: { rule, from: offer.from, to: offer.to } }];
+    // Home links to it too, and only its row in Review can answer it.
+    const id = `cutoff:${rule}`;
+    return [{ id, kind: "data_signal" as const, title: offerTitle(rule, offer), detail: details.join(" "), details, href: reviewRowHref(id), action: "Open", cutoff: { rule, from: offer.from, to: offer.to } }];
   });
 }
 

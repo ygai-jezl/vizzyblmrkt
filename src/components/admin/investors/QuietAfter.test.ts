@@ -71,6 +71,23 @@ describe("Quiet after", () => {
     expect(picker()!.value).toBe("30");
   });
 
+  it("changes it again from the new number before the board is loaded, and stays there when a card is moved", async () => {
+    const b = board({ quietOffer: { dismissed: 8, of: 10, to: 21 } });
+    await draw(b);
+    await pick(21);
+    await pick(14);
+    expect(sent.map((s) => s[2])).toEqual([{ from: 14, to: 21 }, { from: 21, to: 14 }]);
+    await pick(30);
+    // A moved card is a new board with the same choices: neither the old number nor the answered offer comes back.
+    await draw({ ...b });
+    expect(picker()!.value).toBe("30");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+    // One that couldn't be saved goes back to the last that was.
+    answer = { status: 503, body: { error: "not_saved", message: QUIET_WORDS.failed } };
+    await pick(7);
+    expect(picker()!.value).toBe("30");
+  });
+
   it("offers the next number up with its count, takes it, and keeps it as it is", async () => {
     const offered = () => board({ quietOffer: { dismissed: 8, of: 10, to: 21 } });
     const labels = () => [...container.querySelectorAll("button")].map((b) => b.textContent);

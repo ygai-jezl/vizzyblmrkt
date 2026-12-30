@@ -48,25 +48,25 @@ export const cutoffLadder = (own: number): number[] => [own, ...LOOP_RULES.cutof
  * is YouGrow's number and `now` the one in use.
  *
  * It looks after LOOP_RULES.cutoffLooks.first answers since the number last changed, then after
- * every ten more, at the answers there were then: the same offer shows until the next look.
+ * every ten more, at the answers there were then: the same offer shows until the next look. Answers
+ * from before that change say nothing, so a number an admin put back is never offered on them again.
  *
  * - Lower, tried first, as showing more is the safer mistake: the next one down, once enough of the
- *   suggestions still shown between the two were used since the change.
+ *   suggestions still shown between the two were used.
  * - Higher: the lowest one that nearly every answer below it was dismissed and enough from it up
- *   were used. Answers below the number in use are left out, so the ones that moved it once never
- *   move it again.
+ *   were used. Answers below the number in use are left out: only 1 in 5 of those is shown.
  */
 export function cutoffOffer(answers: readonly CutoffAnswer[], since: AnswersSince, own: number, now: number): CutoffOffer | null {
   const { cutoffLooks: looks, cutoffBelow, cutoffFrom } = LOOP_RULES;
   if (since.sinceChange < looks.first || !rested(since)) return null;
   const late = since.sinceChange % looks.every;
-  const seen = answers.slice(0, answers.length - late).slice(-looks.newest);
+  const seen = answers.slice(0, answers.length - late).slice(-Math.min(looks.newest, since.sinceChange - late));
   const enoughUsed = (a: readonly CutoffAnswer[]) => a.length >= cutoffFrom.answers && used(a) >= cutoffFrom.used * a.length;
   const ladder = cutoffLadder(own);
 
   const lower = ladder.filter((n) => n < now).at(-1);
   if (lower !== undefined) {
-    const between = seen.slice(-(since.sinceChange - late)).filter((a) => a.at >= lower && a.at < now);
+    const between = seen.filter((a) => a.at >= lower && a.at < now);
     if (enoughUsed(between)) return { from: now, to: lower, below: { of: between.length, dismissed: between.length - used(between) }, above: null };
   }
   const open = seen.filter((a) => a.at >= now);

@@ -27,7 +27,8 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - `REFRESH_REASON_LEARNING_ENABLED`: whether losing clicks, an old figure, a competitor's new points or a newer source makes an article due now or only worth a look soon. The Refresh clock asks when 8 of the last 10 articles due for one needed no change. A dead link is always due, since a reader meets it today.
 - `INVESTOR_QUIET_LEARNING_ENABLED`: when someone on the investor or funding board is quiet. It is a setting first, 7, 14, 21 or 30 days for the whole brand, because the board, Review, a person's page and Vizzy must agree on who is quiet. The board asks to use the next one up when 8 of the last 10 quiet follow-ups were dismissed.
 - Only answers since the number last changed count, or an offer would be made from answers to a rule that is no longer there. Keeping a number as it is hides the offer until 10 more answers.
-- What is accepted is worked out again on the server when the button is pressed, so an old page can't set a number nobody was offered.
+- What is accepted is worked out again on the server when the button is pressed, so an old page can't set a cut off or move a reason nobody was offered. Quiet after is a setting an admin may pick anyway, so there the server checks only that the number hasn't changed since the page was opened.
+- An article is one answer for each reason, its last one. When it comes round again after someone kept or moved the reason, that is a new answer, or a brand with few articles would never be asked again.
 - Follow-ups that a longer number makes too soon are cleared as nobody's answer: the team didn't dismiss them, the setting did.
 - An accepted number is the brand's own setting, so it stays when Google is disconnected. The answers it came from go, as promised.
 - With a switch off, every brand is back on YouGrow's own number, whatever it had accepted. Nothing stored is lost.

@@ -255,6 +255,29 @@ describe("how many answers a rule has had (RULE_RESULTS_KEPT_ENABLED)", () => {
     await expect(startAgain(hearth, "data_signals", "rising_search", { db: failingFirestore(db, { collections: [LOOP_DAYS] }) })).rejects.toThrow();
   });
 
+  it("counts an answer given again for the same thing once after a no or a change, and never twice", async () => {
+    const db = new FakeFirestore();
+    const about = (i: number) => keepPick(hearth, "refresh_due", "old_figure", { picked: "nothing", piece: pickHash(`plan_${i}`) }, { db, now: day(1) });
+    const kept = async () => (await readKept(hearth, "refresh_due", ["old_figure"], db))[0]!;
+    for (let i = 1; i <= 4; i++) await about(i);
+    await about(4);
+    expect(await kept()).toMatchObject({ answers: 4, sinceNo: 4, sinceChange: 4 });
+    await startAgain(hearth, "refresh_due", "old_figure", { db, now: day(2) });
+    await about(1);
+    await about(1);
+    expect(await kept()).toMatchObject({ answers: 4, sinceChange: 1 });
+    await sayNo(hearth, "refresh_due", "old_figure", { db, now: day(3) });
+    await about(1);
+    await about(5);
+    expect(await kept()).toMatchObject({ answers: 5, sinceNo: 2, sinceChange: 2 });
+    for (const i of [2, 3, 4, 5]) await about(i);
+    expect(await kept()).toMatchObject({ answers: 5, sinceNo: 5, sinceChange: 5 });
+    // Past what is kept, an article answered long ago is a new one again.
+    for (let i = 6; i <= 30; i++) await about(i);
+    await about(1);
+    expect(await kept()).toMatchObject({ answers: 31, sinceNo: 31, sinceChange: 31 });
+  });
+
   it("does the same for quiet investors' answers", async () => {
     const db = new FakeFirestore();
     const say = (days: number) => keepQuietAnswer(hearth, { days, pick: "dismissed" }, { db, now: day(1) });

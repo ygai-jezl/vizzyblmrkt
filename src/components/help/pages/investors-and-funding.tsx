@@ -174,7 +174,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
               </li>
               <li>
                 When your team dismissed {LOOP_RULES.quietDismissed.dismissed} of the last {LOOP_RULES.quietDismissed.of} follow-ups for
-                someone quiet, the board asks an admin to use the next number up. <strong>{QUIET_WORDS.use(21)}</strong> changes it.{" "}
+                someone quiet, the board asks an admin to use the next number up. <strong>{QUIET_WORDS.take(21)}</strong> changes it.{" "}
                 <strong>{QUIET_WORDS.keep(QUIET_AFTER_DAYS)}</strong> leaves it, and YouGrow won&apos;t ask again until your team has
                 answered {LOOP_RULES.offerRest} more.
               </li>
@@ -371,7 +371,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           </UL>
           <P>
             Each person gets one at most for each reason in each stage, and the same quiet spell or the same date never brings a second
-            while they stay in that stage. A row says how long they have been quiet, or that their next step date passed, and their stage,
+            while they stay in that stage{quietAfter ? <>, unless a longer {QUIET_WORDS.label} cleared the first</> : null}. A row says how long they have been quiet, or that their next step date passed, and their stage,
             never their name: <strong>{REVIEW_WORDS.open}</strong> goes to their page.
           </P>
           <UL>

@@ -55,13 +55,17 @@ describe("a number for a rule, from what a team did with its suggestions", () =>
     expect(offer(answers, OWN, { saidNo: "2027-01-10", sinceNo: 10 })).toMatchObject({ to: 100 });
   });
 
-  it("never goes up twice on the same answers", () => {
+  it("counts only answers since the number last changed, up or back", () => {
     const old = [...at(60, 30), ...at(120, 4), ...at(300, 4), ...at(900, 6, 5)];
     // Counting them all, 38 of 38 below 400 were dismissed. From 200 up it is only 4.
     expect(offer(old, 200, { sinceChange: 20 })).toBeNull();
     const fresh = [...old, ...at(300, 10), ...at(900, 4, 3)];
     expect(offer(fresh, 200, { sinceChange: 14 })).toBeNull();
-    expect(offer([...fresh, ...at(900, 6, 3)], 200, { sinceChange: 20 })).toMatchObject({ from: 200, to: 400, below: { of: 14, dismissed: 14 } });
+    expect(offer([...fresh, ...at(900, 6, 3)], 200, { sinceChange: 20 })).toMatchObject({ from: 200, to: 400, below: { of: 10, dismissed: 10 } });
+    // Put back to YouGrow's own: the answers that had moved it don't ask for it again.
+    const putBack = [...at(60, 22), ...at(300, 8, 5), ...at(60, 4, 2), ...at(300, 16, 8)];
+    expect(offer(putBack)).toMatchObject({ to: 100 });
+    expect(offer(putBack, OWN, { sinceChange: 20 })).toBeNull();
     // 8 times is the most there is.
     expect(offer([...at(500, 20), ...at(2000, 20, 20)], 400)).toBeNull();
   });

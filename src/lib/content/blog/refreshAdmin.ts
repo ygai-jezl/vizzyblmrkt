@@ -38,8 +38,8 @@ export async function readRefresh(ctx: TenantContext, deps: RefreshDeps = {}): P
   const watch = await forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId)).catch(() => null);
   // Which clock works (BLOG_REFRESH_ENABLED): the brand's refresh records, summed per clock.
   const readout = isBlogRefreshEnabled() ? clockReadout(await listRecords(ctx, deps).catch(() => [])) : null;
-  // Which reasons make an article due now, and what the team's answers offer (REFRESH_REASON_LEARNING_ENABLED).
-  const reasons = await refreshReasons(ctx, tenant, deps).catch(() => []);
+  // Which reasons make an article due now, and for an admin what the team's answers offer (REFRESH_REASON_LEARNING_ENABLED).
+  const reasons = (await refreshReasons(ctx, tenant, deps).catch(() => [])).map((r) => (ctx.role === "admin" ? r : { ...r, offer: null }));
   return {
     status: 200,
     body: {

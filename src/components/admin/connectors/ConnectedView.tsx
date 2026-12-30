@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ConnectionView } from "@/lib/connectors/service";
 import { FIND_WORDS } from "@/lib/raise/find/words";
+import type { DataSignalRule } from "@/lib/types/dataSignal";
 import { ChangedCutoffs, type ChangedCutoff } from "./ChangedCutoffs";
 import { connectedActions, revealManage, type ConnectedActions, type ConnectedNote } from "./connectedActions";
 import { BetaTag, ConnectorTile } from "./ConnectorTile";
@@ -112,6 +113,8 @@ export function ConnectedView({ connections: initial, isAdmin, uid, chat, collec
   const [stopping, setStopping] = useState<ConnectionView | null>(null);
   // Each row pick, counted, so the Manage card is brought into view after it is drawn.
   const [picks, setPicks] = useState(0);
+  // The suggestion numbers put back to YouGrow's own since the page was drawn.
+  const [cutoffsBack, setCutoffsBack] = useState<ReadonlySet<DataSignalRule>>(new Set());
   const manageRef = useRef<HTMLElement | null>(null);
 
   // A refresh from the server (router.refresh) brings the latest list; the selection stays.
@@ -230,7 +233,7 @@ export function ConnectedView({ connections: initial, isAdmin, uid, chat, collec
       {isAdmin ? (
         <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(300px,1fr))]">
           {selected ? (
-            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} findPath={findPath} cutoffs={cutoffs} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
+            <ManageCard c={selected} uid={uid} chat={chat} collect={collect} planning={planning} findPath={findPath} cutoffs={cutoffs} cutoffsBack={cutoffsBack} onCutoffBack={(rule) => setCutoffsBack((s) => new Set([...s, rule]))} now={now} busy={busy} actions={actions} onStopUsing={setStopping} cardRef={manageRef} />
           ) : live.length ? (
             <p className={NOTE_PLAIN}>{CONNECTED_COPY.chooseRow}</p>
           ) : null}
@@ -480,6 +483,8 @@ function ManageCard({
   planning,
   findPath,
   cutoffs,
+  cutoffsBack,
+  onCutoffBack,
   now,
   busy,
   actions,
@@ -494,6 +499,8 @@ function ManageCard({
   planning: boolean;
   findPath: string | null;
   cutoffs: readonly ChangedCutoff[];
+  cutoffsBack: ReadonlySet<DataSignalRule>;
+  onCutoffBack: (rule: DataSignalRule) => void;
   now: Date;
   busy: string | null;
   /** So a row pick on a narrow screen can bring the card into view. */
@@ -585,7 +592,7 @@ function ManageCard({
           ))}
         </div>
       ) : null}
-      {c.connectorId === "search-console" && acts ? <ChangedCutoffs cutoffs={cutoffs} /> : null}
+      {c.connectorId === "search-console" && acts ? <ChangedCutoffs cutoffs={cutoffs} back={cutoffsBack} onBack={onCutoffBack} /> : null}
       {files && c.connectorOn && c.status === "connected" ? <DriveFiles c={c} uid={uid} busy={busy} paused={paused} onSignInAgain={actions.reconnect} /> : null}
       {sa ? (
         <div className="space-y-1">

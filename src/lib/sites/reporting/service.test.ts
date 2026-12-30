@@ -76,7 +76,7 @@ describe("taking a page down, dismissing and restoring", () => {
     expect(done).toMatchObject({ ok: true, value: { state: "taken_down", decidedBy: "u_op" } });
     expect(await getPageTakedown("ten_A", "spring", db)).toMatchObject({ reportId: id, takenDownBy: "u_op", reason: "scam" });
     expect((await getPageReport((two.ok && two.value.id) || "", db))?.state).toBe("taken_down");
-    expect(await listPageReports("open", db)).toEqual([]);
+    expect((await listPageReports("open", db)).reports).toEqual([]);
     expect(await isTakenDown("ten_A", "spring", { db })).toBe(true);
   });
 
@@ -158,7 +158,7 @@ describe("a page taken down whose idea is deleted", () => {
     expect(await isTakenDown("ten_A", "spring", { db })).toBe(true);
     expect(await sendPageReport(A, "spring", { reason: "scam" }, deps)).toMatchObject({ ok: false, status: 410 });
     // One row to restore it from: the report it came down for. The brand's other reports went with the idea.
-    expect((await listPageReports("taken_down", db)).map((r) => r.id)).toEqual([id]);
+    expect((await listPageReports("taken_down", db)).reports.map((r) => r.id)).toEqual([id]);
     expect(await restoreTakenDownPage(OP, id, deps)).toMatchObject({ ok: true, value: { state: "restored" } });
     expect(await isTakenDown("ten_A", "spring", { db })).toBe(false);
     expect((await getPageReport(id, db))?.state).toBe("restored");

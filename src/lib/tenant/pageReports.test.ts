@@ -57,7 +57,7 @@ describe("page reports", () => {
     expect(a.id).not.toBe(b.id);
     expect(Object.keys(fake.raw("page_reports", a.id) as object).sort()).toEqual(["campaignId", "createdAt", "decidedAt", "decidedBy", "details", "id", "reason", "region", "state", "tenantId"]);
     expect(await getPageReport(a.id, db)).toMatchObject({ state: "open", reason: "spam", details: "Same post ten times." });
-    expect((await listPageReports("open", db)).map((r) => r.id)).toEqual([b.id, a.id]);
+    expect((await listPageReports("open", db)).reports.map((r) => r.id)).toEqual([b.id, a.id]);
   });
 
   it("lists one idea's reports for that brand only, records a decision, and erases them", async () => {
@@ -68,7 +68,7 @@ describe("page reports", () => {
     expect((await listPageReportsFor("ten_A", "spring", db)).map((r) => r.id)).toEqual([mine.id]);
     expect(await decidePageReport(mine, by("open", "dismissed"), db)).toBe(true);
     expect(await getPageReport(mine.id, db)).toMatchObject({ state: "dismissed", decidedBy: "u1" });
-    expect(await listPageReports("open", db)).toHaveLength(1);
+    expect((await listPageReports("open", db)).reports).toHaveLength(1);
     expect(await deletePageReportsFor("ten_A", "spring", db)).toBe(1);
     expect(await getPageReport(mine.id, db)).toBeNull();
     expect(await getPageReport(other.id, db)).not.toBeNull();
@@ -78,8 +78,12 @@ describe("page reports", () => {
     const fake = new FakeFirestore();
     const db = fake as unknown as FirestoreLike;
     const ids = await reportsAMinuteApart(db, PAGE_REPORTS_LISTED + 5);
-    const listed = await listPageReports("open", db);
-    expect(listed).toHaveLength(PAGE_REPORTS_LISTED);
+    const { reports: listed, more } = await listPageReports("open", db);
+    expect([listed.length, more]).toEqual([PAGE_REPORTS_LISTED, true]);
+    // Asked to go further down, it does.
+    const all = await listPageReports("open", db, PAGE_REPORTS_LISTED + 5);
+    expect(all.reports.map((r) => r.id)).toEqual([...ids].reverse());
+    expect(all.more).toBe(false);
     expect(listed[0]!.id).toBe(ids.at(-1));
     expect(listed.map((r) => r.id)).not.toContain(ids[4]);
     expect(listed.map((r) => r.createdAt)).toEqual([...listed.map((r) => r.createdAt)].sort().reverse());
@@ -90,10 +94,29 @@ describe("page reports", () => {
     const ids = await reportsAMinuteApart(fake as unknown as FirestoreLike, 3);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const building = Object.assign(new Error("9 FAILED_PRECONDITION: The query requires an index. That index is currently building."), { code: 9 });
-    expect((await listPageReports("open", orderFails(fake, building))).map((r) => r.id)).toEqual([...ids].reverse());
+    expect(await listPageReports("open", orderFails(fake, building))).toMatchObject({ reports: [...ids].reverse().map((id) => ({ id })), more: false });
+    // As far down as was asked for, and no further, and it still knows there are others.
+    expect(await listPageReports("open", orderFails(fake, building), 2)).toMatchObject({ reports: [{}, {}], more: true });
+    expect((await listPageReports("open", orderFails(fake, building), 2)).reports).toHaveLength(2);
+    // More than one read lists: it says so, and gives them all when asked to go that far.
+    await reportsAMinuteApart(fake as unknown as FirestoreLike, PAGE_REPORTS_LISTED);
+    expect((await listPageReports("open", orderFails(fake, building))).more).toBe(true);
+    expect((await listPageReports("open", orderFails(fake, building), PAGE_REPORTS_LISTED * 2)).reports).toHaveLength(PAGE_REPORTS_LISTED + 3);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("page_reports index is missing or building"));
     await expect(listPageReports("open", orderFails(fake, Object.assign(new Error("14 UNAVAILABLE"), { code: 14 })))).rejects.toThrow("UNAVAILABLE");
     warn.mockRestore();
+  });
+
+  it("still says there are older ones when one of the newest can't be read", async () => {
+    const fake = new FakeFirestore();
+    const db = fake as unknown as FirestoreLike;
+    const ids = await reportsAMinuteApart(db, 5);
+    fake.seed("page_reports", "prp_odd", { tenantId: "ten_A", campaignId: "spring", state: "open", createdAt: "2026-12-20T10:00:00Z" }); // no region
+    const first = await listPageReports("open", db, 3);
+    expect(first).toEqual({ reports: [...ids].reverse().slice(0, 3).map((id) => expect.objectContaining({ id })), more: true });
+    // The odd one is never shown, and asked to go all the way down, the list says that is the end.
+    const all = await listPageReports("open", db, 10);
+    expect([all.reports.map((r) => r.id), all.more]).toEqual([[...ids].reverse(), false]);
   });
 
   it("lists one state of an idea's reports, and erases every one of them past what one read returns", async () => {

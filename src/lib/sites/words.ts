@@ -737,6 +737,9 @@ export const PAGE_REPORT_WORDS = {
   down: "Taken down",
   none: "No reports to look at.",
   noneDown: "No pages taken down.",
+  older: "Show older reports",
+  /** The list goes on, and this is as far down as it is read. */
+  newestOnly: "Only the newest {n} are listed here.",
   view: "View the page",
   /** A page built in an editor, at its brand's own address. */
   viewHosted: "View it at the brand's address",
@@ -754,6 +757,8 @@ export const PAGE_REPORT_WORDS = {
   takenDownOn: "Taken down {when}",
   ideaGone: "This idea was deleted. If the brand makes it again, its page stays down until you restore it.",
   reviewOne: "1 page report to look at",
+  /** Past what a list reads at once, it isn't counted. */
+  reviewMore: "More than {n} page reports to look at",
   reviewMany: "{n} page reports to look at",
   reviewDetail: "From Report this page, across every brand in this copy",
   reasons: {

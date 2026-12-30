@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Settings › Page reports: the people who run the copy only, with the switch on.
 
-const m = vi.hoisted(() => ({ ctx: null as unknown, lists: vi.fn(async () => ({ open: [], down: [] })) }));
+const m = vi.hoisted(() => ({ ctx: null as unknown, lists: vi.fn(async () => ({ open: [], down: [], more: { open: false, down: false }, upTo: 300, next: 600 })) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "app.yougrow.test" }) }));
 vi.mock("next/navigation", () => ({
   notFound: () => {

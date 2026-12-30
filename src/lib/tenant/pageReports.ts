@@ -24,7 +24,7 @@ export type PageReportReason = (typeof PAGE_REPORT_REASONS)[number];
 export const PAGE_REPORT_STATES = ["open", "dismissed", "taken_down", "restored"] as const;
 export type PageReportState = (typeof PAGE_REPORT_STATES)[number];
 
-/** The most reports a list reads: a few hundred at most, sorted in code. */
+/** How many reports a list reads at once, sorted in code. */
 export const PAGE_REPORTS_LISTED = 300;
 
 export interface PageReportRecord {
@@ -81,26 +81,28 @@ export async function getPageReport(id: string, db: FirestoreLike = defaultDb())
 }
 
 /**
- * Reports in one state, the newest PAGE_REPORTS_LISTED, newest first. Firestore orders them, on the
- * index page_reports (state, createdAt desc), so past that many the list is still the newest and
- * not whichever the database returns first. While the index is missing or still building after a
- * deploy, the rows come unordered and are sorted here, as before.
+ * Reports in one state, newest first: the newest PAGE_REPORTS_LISTED, or `upTo`, and whether there are
+ * `more`. Firestore orders them, on the index page_reports (state, createdAt desc), so past that many the
+ * list is still the newest and not whichever the database returns first. While the index is missing or
+ * still building after a deploy, the rows come unordered and are sorted here, as before. One that can't
+ * be read is left out, and never hides that there are older ones.
  */
-export async function listPageReports(state: PageReportState, db: FirestoreLike = defaultDb()): Promise<PageReportRecord[]> {
+export async function listPageReports(state: PageReportState, db: FirestoreLike = defaultDb(), upTo = PAGE_REPORTS_LISTED): Promise<{ reports: PageReportRecord[]; more: boolean }> {
   const inState = db.collection(COLLECTION).where("state", "==", state);
   const snap = await inState
     .orderBy("createdAt", "desc")
-    .limit(PAGE_REPORTS_LISTED)
+    .limit(upTo + 1)
     .get()
     .catch((err: unknown) => {
       if (!isIndexNotReady(err)) throw err;
       console.warn(`[page-reports] ${state} reports read unordered: the page_reports index is missing or building`);
-      return inState.limit(PAGE_REPORTS_LISTED).get();
+      return inState.limit(upTo + 1).get();
     });
-  return snap.docs
+  const reports = snap.docs
     .map((d) => read(d.id, d.data()))
     .filter((r): r is PageReportRecord => r !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { reports: reports.slice(0, upTo), more: snap.docs.length > upTo };
 }
 
 /**

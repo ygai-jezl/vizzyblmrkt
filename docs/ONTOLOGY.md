@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-140 types: 122 built and 18 planned.
+141 types: 123 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -430,6 +430,22 @@ How each published post did: impressions, reactions, comments, shares and clicks
 - Search: none. Numbers; the post's text is searched as a post.
 - Numbers: `impressions`, `likes`, `comments`, `shares`, `reposts`, `quotes`, `bookmarks`, `clicks`, `engagementRate`, `linkedinEngagement`, `publishedAt`, `posts`, through `get_post_results`
 - Made by: `content_write`, `pattern_holdout` (see Learning)
+
+### Weeks of the one number (`result_week`)
+
+The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took or something its app does, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `result_weeks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each by an id made of its week and its number; written only through `src/lib/tenant/resultWeeks.ts`, where a kept row never changes.
+- Links: `scheduled_post` through the posts that went out that week, by id (many); `broadcast` through the newsletters sent that week, by id (many); `content_plan` through the articles that went live that week or brought some of the number, by id (many); `lifecycle_journey` through the journeys whose emails went out that week, by id (many); `data_connection` through number.connectionId, when the number is payments; `product` through number.connectionId, when the number is something an app does
+- Erase:
+  - `eraseResultWeeks` in `src/lib/tenant/resultWeeks.ts`, on removing the record (Disconnect deletes the weeks counted from that tool, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand)
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Numbers; the posts, newsletters and articles are searched as themselves.
+- Numbers: `waitlistSignups`, `paymentsTaken`, `conversions`, `cameFromIt`, `notTraced`, through `get_insights_summary`
 
 ### Trending topics (`trending_topic`)
 
@@ -2866,11 +2882,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-164 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 79 none.
+165 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 80 none.
 
-213 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 105 none.
+214 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 106 none.
 
-Not learning: 152 of 213 call sites, under gap and none lines.
+Not learning: 153 of 214 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3236,6 +3252,8 @@ No line says this yet.
   - `src/lib/distribute/autoPlug.ts`
 - `link_tag_pick` (rule, Links that get a tag). A link gets a tag when it goes to one of the brand's own pages and isn't made for one person, which its address says, so there is no taste in it.
   - `src/lib/linkTags/tag.ts`
+- `result_too_few` (rule, When a week has too few to judge by). Under 5 is too few to judge one post or email against another in any business, because two people more or less would change which looks best, so the line never moves with a brand's results.
+  - `src/lib/results/say.ts`
 - `next_action_order` (rule, Your next action order). When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers, and a brand does each step once and some only after others, so there is no habit in their order to learn.
   - `src/lib/onboarding/homeOrder.ts`
 - `built_with` (rule, App builder recognised). Which app builder made an app is a fact a person chooses on Connect a product or in the product's settings, or that its address or the builder itself says.

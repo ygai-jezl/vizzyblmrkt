@@ -126,6 +126,17 @@ describe("Settings › Sign-up links", () => {
     expect(focused()).toBe(row(FIVE.id));
   });
 
+  it("says a link was made when only the list couldn't be loaded after", async () => {
+    await open(NONE);
+    await click(W.newLink);
+    await type(W.name, "Friends");
+    change = () => answer(201, { id: FIVE.id });
+    after = () => answer(500);
+    await click(W.make);
+    expect(document.querySelector("form")).toBeNull();
+    expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.not_shown);
+  });
+
   it("makes one link however often it is pressed", async () => {
     let made!: (r: Response) => void;
     vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((r) => (made = r)) : Promise.resolve(after()))));
@@ -288,6 +299,16 @@ describe("Settings › Sign-up links", () => {
     expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.not_shown);
   });
 
+  it("says only that the press didn't work when it was refused and somebody else has stopped the brand", async () => {
+    await open();
+    await click(W.stop);
+    change = () => answer(503, { error: "failed" });
+    after = () => answer(200, STOPPED);
+    await inDialog(W.stop);
+    expect(row(FERN.id).textContent).toContain("Stopped today.");
+    expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.failed);
+  });
+
   it("offers nothing to finish for a brand that is being deleted, gone, or open again by the time it answers", async () => {
     for (const brands of [[{ ...FERN, state: "deleting" as const }, BIKES], [BIKES], [FERN, BIKES]]) {
       await open();
@@ -297,6 +318,8 @@ describe("Settings › Sign-up links", () => {
       await inDialog(W.stop);
       expect(text()).not.toContain("not everyone");
       expect(button(W.tryAgain)).toBeUndefined();
+      // The row says how it stands, where there still is one.
+      if (brands.length > 1) expect(focused()).toBe(row(FERN.id));
       await act(async () => root!.unmount());
       document.body.innerHTML = "";
     }

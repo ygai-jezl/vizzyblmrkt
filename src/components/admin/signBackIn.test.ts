@@ -121,8 +121,10 @@ async function open(brandId: string) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(SessionKeeper, { brandId, founder: false })));
+  await draw(brandId);
 }
+/** The layout, drawn for a brand: again after a switch in this tab. */
+const draw = (brandId: string) => act(async () => root!.render(createElement(SessionKeeper, { brandId, founder: false })));
 /** The session ends for good, and the page is covered. */
 async function expired() {
   browser.user = null;
@@ -232,6 +234,16 @@ describe("a page of another brand than their own, left open for as long as they 
       expect(await save()).toBe(TIDEWELL);
     }
     expect([covered(), await openHere()]).toEqual([false, TIDEWELL]);
+  });
+
+  it("goes by the brand the page is in now, after switches in this tab", async () => {
+    await atWorkInTidewell();
+    for (const [week, brand] of [[1, MAINSTAY.id], [2, TIDEWELL]] as const) {
+      await post("/api/admin/tenants/switch", { tenantId: brand });
+      await draw(brand);
+      vi.setSystemTime(START + week * 7 * DAY);
+      expect(await save()).toBe(brand);
+    }
   });
 
   it("leaves the brand they last picked alone while there is a session, whichever page asks", async () => {

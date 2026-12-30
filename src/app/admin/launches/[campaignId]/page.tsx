@@ -25,6 +25,7 @@ import { NO_THEMES_YET, themesForLaunch } from "@/lib/voiceInsights/themeRecords
 import { PageCard } from "@/components/admin/PageCard";
 import { isSitesPagesEnabled } from "@/lib/sites/flags";
 import { pageDaysOf, pageResults } from "@/lib/sites/pageResults";
+import { pagePath } from "@/lib/sites/pages/paths";
 
 export const dynamic = "force-dynamic";
 
@@ -97,7 +98,7 @@ export default async function LaunchOverviewPage({
         <Quick href={`${base}/analytics`}>Full analytics</Quick>
         <Quick href={`${base}/widget`}>Get embed widget</Quick>
         <Quick href={`${base}/settings`}>Edit settings</Quick>
-        <Quick href={`/waitlist/${campaignId}`}>Open hosted page ↗</Quick>
+        <Quick href={pagePath(ctx.tenantId, campaignId)}>Open hosted page ↗</Quick>
       </div>
     </div>
   );

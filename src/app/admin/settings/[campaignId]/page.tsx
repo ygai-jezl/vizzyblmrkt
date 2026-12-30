@@ -14,6 +14,7 @@ import { isNavV2Enabled } from "@/lib/nav/flags";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { confirmWhy } from "@/lib/consent/confirmByRegion";
 import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
+import { pagePath } from "@/lib/sites/pages/paths";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ export default async function CampaignSettingsPage({
             </>
           ) : (
             <>
-              hosted at <code className="text-neutral-600 dark:text-neutral-400">/waitlist/{campaign.id}</code>
+              hosted at <code className="text-neutral-600 dark:text-neutral-400">{pagePath(ctx.tenantId, campaign.id)}</code>
             </>
           )}
         </p>

@@ -105,10 +105,12 @@ export const SIGNUP_LINKS_ERRORS = {
   deleting: "Its deletion has begun, so it can't be started again.",
   /** Stopped, and this much is left to do. Try again does it. */
   people_left: "{name} is stopped, but not everyone could be signed out of it. A page they have open could go on for up to 5 days.",
+  /** Stopped, and the answer that says so was lost. */
+  people_unsure: "{name} is stopped, but we got no answer, so somebody may still be signed in to it. A page they have open could go on for up to 5 days.",
   pages_left: "{name} is stopped, but its pages may still show at its own address.",
   /** Started, and its hosted pages follow on their own. */
   pages_not_back: "{name} is open again, but its pages aren't back at its own address yet. YouGrow tries again once a day.",
-  not_started: "{name} couldn't be started. It is still stopped and nothing was sent. Try again.",
+  not_started: "{name} couldn't be started. It is still stopped and nothing was sent. Press Start again in a few minutes.",
   /** Done, and the list couldn't be read after. */
   not_shown: "That worked, but the list couldn't be loaded again. Reload the page to see it.",
   /** Nothing came back, or nothing that says whether it was done. */

@@ -7,8 +7,6 @@ import { Badge, Banner, Button, Field, inputClass, Section } from "./connect/ui"
 
 /** What somebody pressed, asked about first: ending a link, stopping a brand, starting it again. */
 type Ask = { action: "end" | "stop" | "start"; id: string };
-/** What went wrong, or what a Stop left to do, which Try again finishes. */
-type Problem = { text: string; again?: Ask };
 
 /** The row of a problem that is about none. */
 const PAGE = "page";
@@ -17,6 +15,9 @@ const NEW_LINK = "new-link";
 
 const named = (text: string, name: string) => text.replace("{name}", () => name);
 const errorWords = (code: unknown): string => (typeof code === "string" && Object.hasOwn(SIGNUP_LINKS_ERRORS, code) ? SIGNUP_LINKS_ERRORS[code as keyof typeof SIGNUP_LINKS_ERRORS] : SIGNUP_LINKS_ERRORS.failed);
+
+/** Whether a brand may still have something left of its Stop: not once it is open, being deleted or gone. */
+const mayBeUnfinished = (lists: SignupLinkLists, id: string) => lists.brands.some((brand) => brand.id === id && (brand.state === "stopped" || brand.state === "unread"));
 
 const ASKS = {
   end: { question: W.endConfirm, yes: W.end, busy: W.ending, danger: true },
@@ -36,7 +37,13 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
   const [adding, setAdding] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
-  const [problems, setProblems] = useState<Record<string, Problem>>({});
+  /** What went wrong with the last thing pressed. It goes once something else is. */
+  const [problem, setProblem] = useState<{ row: string; text: string } | null>(null);
+  /**
+   * What a Stop left to do, by brand, for Try again. It stays, whatever else is pressed and whatever
+   * fails, until a Stop says nothing is left or the brand isn't stopped any more.
+   */
+  const [unfinished, setUnfinished] = useState<Record<string, string>>({});
   const [answered, setAnswered] = useState<{ row: string } | null>(null);
 
   useEffect(() => {
@@ -44,51 +51,61 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
   }, [answered]);
 
   /** Sends one change and loads the lists again, also after a no: what was done can differ from what was answered. */
-  async function send(body: Record<string, unknown>, name: string): Promise<{ done: boolean; id?: string; left: boolean; problem: string | null }> {
+  async function send(body: Record<string, unknown>): Promise<{ done: boolean; id?: string; left: string | null; error: string; fresh: SignupLinkLists | null }> {
     setBusy(true);
     const res = await fetch("/api/admin/signup-links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     const out = (await res?.json().catch(() => null)) as { id?: string; error?: string; left?: string | null } | null;
     const fresh = await fetch("/api/admin/signup-links").then((r) => (r.ok ? (r.json() as Promise<SignupLinkLists>) : null)).catch(() => null);
     setBusy(false);
-    if (fresh) setLists(fresh);
-    const done = Boolean(res?.ok);
-    const code = done ? out?.left ?? (fresh ? null : "not_shown") : out?.error ?? "no_answer";
-    return { done, id: out?.id, left: Boolean(out?.left), problem: code && named(errorWords(code), name) };
+    return { done: Boolean(res?.ok), id: out?.id, left: out?.left ?? null, error: out?.error ?? "no_answer", fresh };
   }
 
-  /** What was said goes once something else is pressed, but for a Stop that isn't finished: that stays with its brand. */
-  const unfinished = () => Object.fromEntries(Object.entries(problems).filter(([id, { again }]) => again && lists.brands.some((brand) => brand.id === id && brand.state === "stopped")));
-  const say = (row: string, problem: Problem | null) => setProblems(({ [row]: _was, ...others }) => (problem ? { ...others, [row]: problem } : others));
+  /** The lists as they are now, and what this change says is left of a brand's Stop: null for nothing. */
+  function show(fresh: SignupLinkLists | null, left: Record<string, string | null> = {}) {
+    if (fresh) setLists(fresh);
+    setUnfinished((was) => Object.fromEntries(Object.entries({ ...was, ...left }).filter((entry): entry is [string, string] => entry[1] !== null && (!fresh || mayBeUnfinished(fresh, entry[0])))));
+  }
 
   function question(action: Ask["action"], id: string) {
-    setProblems(unfinished());
+    setProblem(null);
     setAsk({ action, id });
   }
 
   async function act(what: Ask) {
     const { name } = (what.action === "end" ? lists.links : lists.brands).find((row) => row.id === what.id) ?? { name: what.id };
-    const { left, problem: text } = await send(what.action === "end" ? { action: "end", linkId: what.id } : { action: what.action, brandId: what.id }, name);
+    const { done, left, error, fresh } = await send(what.action === "end" ? { action: "end", linkId: what.id } : { action: what.action, brandId: what.id });
+    const words = (code: string) => named(errorWords(code), name);
+    let note: string | null | undefined;
+    if (what.action === "stop") {
+      if (done) note = !fresh || mayBeUnfinished(fresh, what.id) ? left : null;
+      // Its answer was lost, and the brand is stopped now: nobody has said whether everyone is out.
+      else if (error === "no_answer" && !unfinished[what.id] && fresh?.brands.some((brand) => brand.id === what.id && brand.state === "stopped")) note = "people_unsure";
+    } else if (what.action === "start" && done) note = null;
+    // A start's pages follow on their own.
+    const wrong = note ? null : !done ? error : what.action === "start" && left ? left : fresh ? null : "not_shown";
+    show(fresh, note === undefined ? {} : { [what.id]: note && words(note) });
     setAsk(null);
-    // Stopping again finishes what it left. A start's pages follow on their own.
-    say(what.id, text ? { text, ...(left && what.action === "stop" ? { again: what } : {}) } : null);
-    if (!text) setAnswered({ row: what.id });
+    setProblem(wrong ? { row: what.id, text: words(wrong) } : null);
+    if (!note && !wrong) setAnswered({ row: what.id });
   }
 
   async function make(link: { name: string; places: number; days: number }) {
-    setProblems(unfinished());
-    const { done, id, problem: text } = await send({ action: "make", ...link }, link.name);
+    setProblem(null);
+    const { done, id, error, fresh } = await send({ action: "make", ...link });
+    show(fresh);
     if (done) setAdding(false);
-    if (text) say(PAGE, { text });
+    if (!done || !fresh) setProblem({ row: PAGE, text: errorWords(done ? "not_shown" : error) });
     else if (id) setAnswered({ row: id });
   }
 
-  /** With its question back in its place, which says Stopping… and has the focus meanwhile. */
-  function tryAgain(what: Ask) {
-    setAsk(what);
-    void act(what);
+  /** Stop, once more. With its question back in its place, which says Stopping… and has the focus meanwhile. */
+  function tryAgain(id: string) {
+    setProblem(null);
+    setAsk({ action: "stop", id });
+    void act({ action: "stop", id });
   }
 
-  /** Under a row: what was asked about it, or what went wrong with it. */
+  /** Under a row: what was asked about it, or what is left to do for it and what went wrong with it. */
   const under = (row: { id: string; name: string }) => {
     if (ask?.id === row.id) {
       return (
@@ -104,11 +121,12 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
         />
       );
     }
-    const problem = problems[row.id];
-    return problem ? <Trouble problem={problem} busy={busy} onAgain={tryAgain} /> : null;
+    const left = unfinished[row.id];
+    const wrong = problem?.row === row.id ? problem.text : undefined;
+    return left || wrong ? <Trouble left={left} wrong={wrong} busy={busy} onAgain={() => tryAgain(row.id)} /> : null;
   };
   /** About no row, or about one that has gone. */
-  const onTheirOwn = Object.entries(problems).filter(([id]) => ![...lists.links, ...lists.brands].some((row) => row.id === id));
+  const onItsOwn = problem && ![...lists.links, ...lists.brands].some((row) => row.id === problem.row) ? problem.text : undefined;
 
   return (
     <div className="space-y-6">
@@ -124,15 +142,13 @@ export function SignupLinks({ initial, everything }: { initial: SignupLinkLists;
           </Button>
         )}
       </div>
-      {onTheirOwn.map(([id, problem]) => (
-        <Trouble key={id} problem={problem} busy={busy} onAgain={tryAgain} />
-      ))}
+      {onItsOwn ? <Trouble wrong={onItsOwn} busy={busy} /> : null}
       {adding ? (
         <NewLink
           busy={busy}
           onCancel={() => {
             setAdding(false);
-            say(PAGE, null);
+            setProblem((was) => (was?.row === PAGE ? null : was));
             setAnswered({ row: NEW_LINK });
           }}
           onMake={(link) => void make(link)}
@@ -207,16 +223,19 @@ function Question({ action, name, busy, onYes, onCancel }: { action: Ask["action
   );
 }
 
-function Trouble({ problem, busy, onAgain }: { problem: Problem; busy: boolean; onAgain: (again: Ask) => void }) {
-  const { text, again } = problem;
+/** What a Stop left to do, with Try again, and then what went wrong with the last thing pressed. */
+function Trouble({ left, wrong, busy, onAgain }: { left?: string; wrong?: string; busy: boolean; onAgain?: () => void }) {
   return (
     <div ref={useFocus()} tabIndex={-1} className="space-y-2">
-      <Banner tone="err">{text}</Banner>
-      {again ? (
-        <Button disabled={busy} onClick={() => onAgain(again)}>
-          {W.tryAgain}
-        </Button>
+      {left ? (
+        <>
+          <Banner tone="err">{left}</Banner>
+          <Button disabled={busy} onClick={onAgain}>
+            {W.tryAgain}
+          </Button>
+        </>
       ) : null}
+      {wrong ? <Banner tone="err">{wrong}</Banner> : null}
     </div>
   );
 }

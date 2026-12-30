@@ -131,9 +131,10 @@ export default function SignupLinksHelp() {
       <Messages
         rows={[
           [signupLinksExample(SIGNUP_LINKS_ERRORS.people_left), <>The brand is closed already. Press <strong>{W.tryAgain}</strong> to sign out the people who are left. Gone from the page since? Press <strong>{W.start}</strong>, then <strong>{W.stop}</strong>.</>],
+          [signupLinksExample(SIGNUP_LINKS_ERRORS.people_unsure), <>Press <strong>{W.tryAgain}</strong>. It signs out whoever is left, or says nothing more when nobody is.</>],
           [signupLinksExample(SIGNUP_LINKS_ERRORS.pages_left), <>Press <strong>{W.tryAgain}</strong> to close them. YouGrow also closes them itself within a day.</>],
           [signupLinksExample(SIGNUP_LINKS_ERRORS.pages_not_back), "Nothing to do. Its people can work meanwhile, and the pages come back on their own."],
-          [signupLinksExample(SIGNUP_LINKS_ERRORS.not_started), <>What came due while it was stopped couldn&apos;t all be held back, so it stays closed rather than send something late. Press <strong>{W.start}</strong> once more in a few minutes.</>],
+          [signupLinksExample(SIGNUP_LINKS_ERRORS.not_started), <>What came due while it was stopped couldn&apos;t all be held back, so it stays closed rather than send something late. <strong>{W.tryAgain}</strong>, where it shows too, only finishes the Stop.</>],
           [SIGNUP_LINKS_ERRORS.main_brand_unknown, <>Put it in your settings file and roll out. <code>docs/self-host.md</code> says how to find the id, under &quot;Stop or delete a brand&quot;.</>],
           [SIGNUP_LINKS_ERRORS.deleting, "Somebody began to delete it from a terminal, and there is no way back from that."],
           [SIGNUP_LINKS_ERRORS.not_found, "Somebody else who runs this copy changed it meanwhile."],

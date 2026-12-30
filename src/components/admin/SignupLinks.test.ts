@@ -22,6 +22,9 @@ const FERN: SignupBrandRow = { id: "ten_fern", name: "Fern Lane Suppers", link: 
 const BIKES: SignupBrandRow = { id: "ten_bikes", name: "Tidewell Bike Repairs", link: "Harbour expo", state: "stopped", madeAt: "2027-01-06T10:00:00.000Z", openedAt: "2027-01-08T10:00:00.000Z", stoppedAt: "2027-01-09T10:00:00.000Z" };
 const LISTS: SignupLinkLists = { links: [FIVE], brands: [FERN, BIKES], more: { links: false, brands: false }, now: NOW };
 const NONE: SignupLinkLists = { ...LISTS, links: [], brands: [] };
+/** Fern Lane Suppers, stopped a moment ago. */
+const STOPPED: SignupLinkLists = { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] };
+const PEOPLE_LEFT = "Fern Lane Suppers is stopped, but not everyone could be signed out of it. A page they have open could go on for up to 5 days.";
 
 const answer = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
 /** What the next change answers, and the lists after it. */
@@ -50,6 +53,16 @@ async function open(lists: SignupLinkLists = LISTS, everything = false) {
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => root!.render(createElement(SignupLinks, { initial: lists, everything })));
+}
+
+/** Stop Fern Lane Suppers, which leaves somebody signed in. */
+async function stopHalfDone(lists: () => Response = () => answer(200, STOPPED)) {
+  await open();
+  await click(W.stop);
+  change = () => answer(200, { left: "people_left" });
+  after = lists;
+  await inDialog(W.stop);
+  expect(row(FERN.id).textContent).toContain(PEOPLE_LEFT);
 }
 
 beforeEach(() => {
@@ -151,6 +164,7 @@ describe("Settings › Sign-up links", () => {
     writeText.mockRejectedValue(new Error("NotAllowedError"));
     await click(W.copied);
     expect(text()).toContain(W.copyFailed);
+    expect(button(W.copied)).toBeUndefined();
     const shown = () => document.querySelector<HTMLInputElement>("input[readonly]");
     expect(shown()?.value).toBe(ADDRESS);
     // Read out with its label, and ready to copy. The same again when it is pressed again.
@@ -158,6 +172,12 @@ describe("Settings › Sign-up links", () => {
     button(W.copy)!.focus();
     await click(W.copy);
     expect(focused()).toBe(shown());
+    // Once it does copy, there is nothing left to copy by hand.
+    writeText.mockResolvedValue(undefined);
+    await click(W.copy);
+    expect(button(W.copied)).toBeTruthy();
+    expect(text()).not.toContain(W.copyFailed);
+    expect(shown()).toBeNull();
   });
 
   it("gives New link the focus back when the form is put away", async () => {
@@ -204,14 +224,10 @@ describe("Settings › Sign-up links", () => {
   });
 
   it("says who is left when a stop couldn't sign everyone out, and Try again finishes it", async () => {
-    await open();
-    await click(W.stop);
-    change = () => answer(200, { left: "people_left" });
-    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
-    await inDialog(W.stop);
+    await stopHalfDone();
     // Beside the brand it is about, and read out, with Try again next.
     expect(row(FERN.id).contains(focused())).toBe(true);
-    expect(focused()?.textContent).toBe(`Fern Lane Suppers is stopped, but not everyone could be signed out of it. A page they have open could go on for up to 5 days.${W.tryAgain}`);
+    expect(focused()?.textContent).toBe(`${PEOPLE_LEFT}${W.tryAgain}`);
     let done!: (r: Response) => void;
     vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((r) => (done = r)) : Promise.resolve(after()))));
     await click(W.tryAgain);
@@ -225,12 +241,69 @@ describe("Settings › Sign-up links", () => {
     expect(focused()).toBe(row(FERN.id));
   });
 
+  it.each([
+    ["its server's clock is off", () => answer(503, { error: "failed" }), SIGNUP_LINKS_ERRORS.failed],
+    ["their own session is over", () => answer(401, { error: "unauthorized" }), SIGNUP_LINKS_ERRORS.failed],
+    ["no answer comes", () => new Response("<html>", { status: 504 }), SIGNUP_LINKS_ERRORS.no_answer],
+  ])("keeps it, and says the try didn't work, when Try again fails: %s", async (_, refusal, words) => {
+    await stopHalfDone();
+    change = refusal;
+    await click(W.tryAgain);
+    expect(row(FERN.id).contains(focused())).toBe(true);
+    expect(focused()?.textContent).toBe(`${PEOPLE_LEFT}${W.tryAgain}${words}`);
+    // The next one gets through.
+    change = () => answer(200, { left: null });
+    await click(W.tryAgain);
+    expect(row(FERN.id).textContent).toBe("Fern Lane SuppersMade 4 Jan. Stopped today. Link: First five founders.Start again");
+  });
+
+  it("keeps it when starting the brand again fails: it is still stopped, with somebody in it", async () => {
+    await stopHalfDone();
+    change = () => answer(503, { error: "not_started" });
+    await click(W.start, "Fern Lane");
+    await inDialog(W.start);
+    expect(focused()?.textContent).toBe(`${PEOPLE_LEFT}${W.tryAgain}Fern Lane Suppers couldn't be started. It is still stopped and nothing was sent. Press Start again in a few minutes.`);
+  });
+
+  it("keeps it while the list can't be loaded, which still shows the brand as open", async () => {
+    await stopHalfDone(() => answer(500));
+    change = () => answer(200, { left: null });
+    await click(W.end);
+    await inDialog(W.end);
+    expect(row(FERN.id).textContent).toContain(PEOPLE_LEFT);
+    after = () => answer(200, STOPPED);
+    await click(W.end);
+    await inDialog(W.end);
+    expect(row(FERN.id).textContent).toContain("Stopped today.");
+    expect(row(FERN.id).textContent).toContain(PEOPLE_LEFT);
+    // A brand whose record can't be read just now is no brand that is open.
+    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "unread" }, BIKES] });
+    await click(W.end);
+    await inDialog(W.end);
+    expect(row(FERN.id).textContent).toContain(PEOPLE_LEFT);
+    // The Stop that finishes it takes it away, also with no list after it.
+    after = () => answer(500);
+    await click(W.tryAgain);
+    expect(text()).not.toContain(PEOPLE_LEFT);
+    expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.not_shown);
+  });
+
+  it("offers nothing to finish for a brand that is being deleted, gone, or open again by the time it answers", async () => {
+    for (const brands of [[{ ...FERN, state: "deleting" as const }, BIKES], [BIKES], [FERN, BIKES]]) {
+      await open();
+      await click(W.stop);
+      change = () => answer(200, { left: "people_left" });
+      after = () => answer(200, { ...LISTS, brands });
+      await inDialog(W.stop);
+      expect(text()).not.toContain("not everyone");
+      expect(button(W.tryAgain)).toBeUndefined();
+      await act(async () => root!.unmount());
+      document.body.innerHTML = "";
+    }
+  });
+
   it("keeps an unfinished stop with its brand whatever else is pressed, until it is started again", async () => {
-    await open();
-    await click(W.stop);
-    change = () => answer(200, { left: "people_left" });
-    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
-    await inDialog(W.stop);
+    await stopHalfDone();
     change = () => answer(200, { left: null });
     await click(W.end);
     await inDialog(W.end);
@@ -242,24 +315,21 @@ describe("Settings › Sign-up links", () => {
     await inDialog(W.cancel);
     expect(row(FERN.id).textContent).toContain("not everyone could be signed out of it.");
     expect(button(W.tryAgain, "Fern Lane")).toBeTruthy();
+    // Gone once it is open, whether or not the list could be loaded to show it.
     change = () => answer(200, { left: null });
-    after = () => answer(200, LISTS);
+    after = () => answer(500);
     await click(W.start, "Fern Lane");
     await inDialog(W.start);
     expect(text()).not.toContain("not everyone");
+    expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.not_shown);
   });
 
-  it("forgets it once somebody else has started the brand again", async () => {
-    await open();
-    await click(W.stop);
-    change = () => answer(200, { left: "people_left" });
-    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
-    await inDialog(W.stop);
+  it("forgets it once somebody else has started the brand again: Try again would close it without asking", async () => {
+    await stopHalfDone();
     change = () => answer(200, { left: null });
     after = () => answer(200, LISTS);
     await click(W.end);
     await inDialog(W.end);
-    await click(W.start, "Tidewell");
     expect(text()).not.toContain("not everyone");
     expect(button(W.tryAgain)).toBeUndefined();
   });
@@ -274,9 +344,20 @@ describe("Settings › Sign-up links", () => {
     await inDialog(W.stopping);
     await act(async () => void dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     expect(dialog()?.textContent).toContain(W.stopping);
-    await act(async () => done(answer(200, { left: null })));
+    await act(async () => done(answer(200, { left: "people_left" })));
     expect(sent()).toEqual([{ action: "stop", brandId: "ten_fern" }]);
     expect(dialog()).toBeNull();
+  });
+
+  it("nor can Try again, on one brand while another is being changed", async () => {
+    await stopHalfDone();
+    let done!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>((r) => (done = r)) : Promise.resolve(after()))));
+    await click(W.start, "Tidewell");
+    await inDialog(W.start);
+    expect(button(W.tryAgain, "Fern Lane")?.disabled).toBe(true);
+    await act(async () => done(answer(200, { left: null })));
+    expect(button(W.tryAgain, "Fern Lane")?.disabled).toBe(false);
   });
 
   it("starts a brand again, and says when its pages follow later, with nothing to press", async () => {
@@ -292,7 +373,7 @@ describe("Settings › Sign-up links", () => {
   });
 
   it.each([
-    ["a brand that couldn't be started", () => answer(503, { error: "not_started" }), "Tidewell Bike Repairs couldn't be started. It is still stopped and nothing was sent. Try again."],
+    ["a brand that couldn't be started", () => answer(503, { error: "not_started" }), "Tidewell Bike Repairs couldn't be started. It is still stopped and nothing was sent. Press Start again in a few minutes."],
     ["one that is being deleted", () => answer(409, { error: "deleting" }), SIGNUP_LINKS_ERRORS.deleting],
     ["a server that broke", () => new Response("<html>", { status: 500 }), SIGNUP_LINKS_ERRORS.no_answer],
     ["no connection", () => { throw new TypeError("offline"); }, SIGNUP_LINKS_ERRORS.no_answer],
@@ -314,13 +395,25 @@ describe("Settings › Sign-up links", () => {
 
   it("shows how it stands when the answer was lost on the way", async () => {
     await open();
+    // Nothing says it stopped: the brand is still open.
     await click(W.stop);
     change = () => { throw new TypeError("connection reset"); };
-    after = () => answer(200, { ...LISTS, brands: [{ ...FERN, state: "stopped", stoppedAt: NOW }, BIKES] });
+    await inDialog(W.stop);
+    expect(row(FERN.id).textContent).toContain("Last opened today.");
+    expect(focused()?.textContent).toBe(SIGNUP_LINKS_ERRORS.no_answer);
+    // It did stop. Whether everyone is out of it nobody said, so it says that, and Try again asks.
+    await click(W.stop);
+    after = () => answer(200, STOPPED);
     await inDialog(W.stop);
     expect(row(FERN.id).textContent).toContain("Stopped today.");
-    expect(text()).toContain(SIGNUP_LINKS_ERRORS.no_answer);
+    expect(focused()?.textContent).toBe(`Fern Lane Suppers is stopped, but we got no answer, so somebody may still be signed in to it. A page they have open could go on for up to 5 days.${W.tryAgain}`);
+    change = () => answer(200, { left: null });
+    await click(W.tryAgain);
+    expect(sent().at(-1)).toEqual({ action: "stop", brandId: "ten_fern" });
+    expect(focused()).toBe(row(FERN.id));
+    expect(button(W.tryAgain)).toBeUndefined();
     // A link that may have been made is there to see before anybody makes another.
+    change = () => { throw new TypeError("connection reset"); };
     await click(W.newLink);
     await type(W.name, "Friends");
     after = () => answer(200, { ...LISTS, links: [{ ...FIVE, id: "sul_new", name: "Friends" }, FIVE] });

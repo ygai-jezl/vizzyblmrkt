@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // The door's answers map to status codes and bodies; sign out everywhere revokes, then clears.
 const session = vi.hoisted(() => ({
   ensureAdminAccess: vi.fn(),
-  createSession: vi.fn(async () => {}),
+  createSession: vi.fn(async () => ({ startedOver: false })),
   destroySession: vi.fn(async () => {}),
   getHomeAdminContext: vi.fn(),
   revokeAllSessions: vi.fn(async (_uid: string) => {}),
@@ -89,6 +89,12 @@ describe("POST /api/auth/session", () => {
     session.switchedBrandClosed.mockRejectedValueOnce(new Error("registry down"));
     const res = await POST(post({ idToken: "t" }));
     expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+  });
+
+  it("says when there was nothing here to renew, for a page left open in another brand than their own", async () => {
+    session.ensureAdminAccess.mockResolvedValue("ready");
+    session.createSession.mockResolvedValueOnce({ startedOver: true });
+    expect(await (await POST(post({ idToken: "t" }))).json()).toEqual({ ok: true, startedOver: true });
   });
 
   it("asks a newcomer with a sign-up link for their brand's name, with no session yet", async () => {

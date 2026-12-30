@@ -12,7 +12,8 @@ import { getClientAuth } from "./firebaseClient";
  *
  * Two layers use these helpers (wired up by SessionKeeper in the admin shell):
  *  - PROACTIVE: re-mint whenever the last mint is older than REMINT_AFTER_MS,
- *    so an active operator's session slides and never hits the 5-day cliff.
+ *    so an active operator's session slides and never hits the 5-day cliff,
+ *    and neither does the brand they switched to, which goes with it.
  *  - REACTIVE: a fetch interceptor catches a 401 from an admin API, re-mints
  *    silently, and replays the rejected call — a stale tab self-heals without
  *    losing canvas state. Only when the silent path fails (no persisted user,
@@ -164,21 +165,24 @@ export async function mintSession(user: User, late?: AbortSignal): Promise<MintR
   return (await mint(user, late)).result;
 }
 
-/** `brandClosed`: they are signed in, and the brand this browser had switched to was stopped or deleted. */
-async function mint(user: User, late?: AbortSignal): Promise<{ result: MintResult; brandClosed?: boolean }> {
+/**
+ * `brandClosed`: they are signed in, and the brand this browser had switched to was stopped or deleted.
+ * `startedOver`: this browser had no session left, nor a brand switched to, so they are in their own.
+ */
+async function mint(user: User, late?: AbortSignal): Promise<{ result: MintResult; brandClosed?: boolean; startedOver?: boolean }> {
   let r = await postIdToken(await user.getIdToken(), late);
   if (r.needsRefresh) r = await postIdToken(await user.getIdToken(true), late);
   if (r.ok) {
     stampSessionMinted();
     forgetSignupLink();
-    return { result: "ok", brandClosed: r.brandClosed };
+    return { result: "ok", brandClosed: r.brandClosed, startedOver: r.startedOver };
   }
   return { result: r.nameYourBrand ? "name_your_brand" : refusalOf(r) };
 }
 
 /** Open a brand of theirs in this browser: the answer's status, or 0 when none came, and the brand's name when it is stopped. */
-export async function openBrand(tenantId: string): Promise<{ status: number; brand?: string }> {
-  const res = await fetch("/api/admin/tenants/switch", {
+export async function openBrand(tenantId: string, ask: typeof fetch = fetch): Promise<{ status: number; brand?: string }> {
+  const res = await ask("/api/admin/tenants/switch", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ tenantId }),
@@ -207,8 +211,8 @@ export async function signBackInTo(tenantId: string, user: User): Promise<MintRe
  * one this browser had switched to, which another tab may have picked. "brand_stopped" is for /login to
  * say, with the brand's name.
  */
-async function openPageBrand(tenantId: string, brandClosed: boolean): Promise<"ok" | "brand_stopped" | "other_brand" | "error"> {
-  const { status, brand } = await openBrand(tenantId);
+async function openPageBrand(tenantId: string, brandClosed: boolean, ask?: typeof fetch): Promise<"ok" | "brand_stopped" | "other_brand" | "error"> {
+  const { status, brand } = await openBrand(tenantId, ask);
   if (status === 200) return "ok";
   // The one it had switched to is stopped or deleted, and nothing is answered in it: /login reads that
   // from the switch, and takes them to their own without signing in again.
@@ -291,7 +295,7 @@ export function mustSignOut(result: MintResult | "other_brand"): boolean {
 async function postIdToken(
   idToken: string,
   late?: AbortSignal,
-): Promise<{ ok: boolean; brandClosed: boolean; needsRefresh: boolean; nameYourBrand: boolean; status: number; error?: string; brand?: string }> {
+): Promise<{ ok: boolean; brandClosed: boolean; startedOver: boolean; needsRefresh: boolean; nameYourBrand: boolean; status: number; error?: string; brand?: string }> {
   const signupLink = rememberedSignupLink();
   const res = await fetch("/api/auth/session", {
     method: "POST",
@@ -302,6 +306,7 @@ async function postIdToken(
   const body = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
     brandClosed?: boolean;
+    startedOver?: boolean;
     needsRefresh?: boolean;
     nameYourBrand?: boolean;
     error?: unknown;
@@ -310,6 +315,7 @@ async function postIdToken(
   return {
     ok: body.ok === true,
     brandClosed: body.brandClosed === true,
+    startedOver: body.startedOver === true,
     needsRefresh: body.needsRefresh === true,
     nameYourBrand: body.nameYourBrand === true,
     status: res.status,
@@ -332,13 +338,28 @@ export function goToStoppedPage(): void {
   window.location.assign("/login");
 }
 
+/** The brand the page on screen is in, or null outside the admin portal. */
+let pageBrand: string | null = null;
+
+/** Said by the admin layout as it is drawn, for a session that starts over under the page (silentRefresh). */
+export function setPageBrand(tenantId: string | null): void {
+  pageBrand = tenantId;
+}
+
+/**
+ * The browser's own fetch, once the page's is wrapped (installSessionFetchInterceptor), for what a renewal
+ * asks itself. A 401 there waits for the renewal under way, so by the page's it would wait for itself.
+ */
+let plainFetch: typeof fetch | null = null;
+
 let inflightRefresh: Promise<boolean> | null = null;
 
 /**
  * Silently re-mint the session cookie from the persisted Google user.
  * Single-flight: concurrent 401s (or a 401 racing the proactive timer) share
- * one mint. Resolves false when there is no persisted user or the mint was
- * rejected — the caller decides whether to surface a re-auth prompt.
+ * one mint. Resolves false when there is no persisted user, the mint was
+ * rejected, or the page's own brand couldn't be opened again — the caller
+ * decides whether to surface a re-auth prompt.
  */
 export function refreshSession(): Promise<boolean> {
   inflightRefresh ??= silentRefresh().finally(() => {
@@ -354,13 +375,21 @@ async function silentRefresh(): Promise<boolean> {
     if (!auth.currentUser) await auth.authStateReady();
     const user = auth.currentUser;
     if (!user) return false;
-    const { result, brandClosed } = await mint(user);
+    const { result, brandClosed, startedOver } = await mint(user);
     // The door removed this account, or moved it to a renamed Google address (which revoked this
     // sign-in): the persisted sign-in can't be used again, so drop it.
     if (mustSignOut(result)) await signOut(auth).catch(() => undefined);
+    let opened: MintResult | "other_brand" = result;
+    // Left open for longer than a session lasts, with the switch to its brand gone too: what the page
+    // saves next would go to their own. Only then, since another tab may have switched since.
+    if (result === "ok" && startedOver && pageBrand) {
+      opened = await openPageBrand(pageBrand, false, plainFetch ?? undefined);
+      // It can't be, and they are signed in to nothing now: said at once, not at the next thing they press.
+      if (opened === "other_brand" || opened === "error") window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    }
     // Their brand was stopped while this page was open, or the one they had switched to was closed.
-    if (result === "brand_stopped" || brandClosed) goToStoppedPage();
-    return result === "ok" && !brandClosed;
+    if (opened === "brand_stopped" || brandClosed) goToStoppedPage();
+    return opened === "ok" && !brandClosed;
   } catch {
     return false; // missing client config / network failure — not silently healable
   }
@@ -427,6 +456,7 @@ export function installSessionFetchInterceptor(): void {
   if (typeof window === "undefined" || window.__vzbSessionFetchInstalled) return;
   window.__vzbSessionFetchInstalled = true;
   const origFetch = window.fetch.bind(window);
+  plainFetch = origFetch;
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const res = await origFetch(input, init);
     if (res.status !== 401) return res;

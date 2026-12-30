@@ -43,7 +43,9 @@ export const dynamic = "force-dynamic";
  *    client must force-refresh its ID token and POST again
  *  - 200 { ok: true } + Set-Cookie once the token carries the tenant/role claims. With
  *    `brandClosed: true` when the brand this browser had switched to was stopped or deleted: they are
- *    signed in, and /login says so and takes them to their own
+ *    signed in, and /login says so and takes them to their own. With `startedOver: true` when there
+ *    was no session to renew here and no brand chosen: they are in their own brand, so a page left
+ *    open in another has to open that again before it saves anything
  */
 export async function POST(req: Request) {
   const elsewhere = sameOriginGuard(req);
@@ -64,10 +66,10 @@ export async function POST(req: Request) {
       case "needs_refresh":
         return NextResponse.json({ needsRefresh: true });
       case "ready": {
-        await createSession(body.idToken);
+        const { startedOver } = await createSession(body.idToken);
         // A page left open in a brand that closed asks here for a new session, and would ask for ever.
         const closed = await switchedBrandClosed().catch(() => false);
-        return NextResponse.json({ ok: true, ...(closed ? { brandClosed: true } : {}) });
+        return NextResponse.json({ ok: true, ...(closed ? { brandClosed: true } : {}), ...(startedOver ? { startedOver: true } : {}) });
       }
       default:
         return doorRefusal(access);

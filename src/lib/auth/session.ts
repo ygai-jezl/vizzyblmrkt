@@ -476,12 +476,19 @@ function dropCookie(jar: CookieJar, c: AdminCookie): void {
 }
 
 /**
- * Exchange a freshly-minted ID token for a long-lived session cookie. A brand a Sign in again
- * kept (destroySession) stays only when the same account signs back in; anyone else, or a token
- * whose account can't be read, starts at home.
+ * Exchange a freshly-minted ID token for a long-lived session cookie. The brand chosen gets the same
+ * life again: a page renews its session for as long as it is open, and a switch that ran out by itself
+ * meant that a page of that brand was answered from their own, and saved there. A brand a Sign in again
+ * kept (destroySession) stays only when the same account signs back in; anyone else, or a token whose
+ * account can't be read, starts at home.
+ *
+ * `startedOver`: there was neither a session nor a brand chosen here, so a page left open for longer
+ * than both last has to open its own again.
  */
-export async function createSession(idToken: string): Promise<void> {
+export async function createSession(idToken: string): Promise<{ startedOver: boolean }> {
   const jar = await cookies();
+  let active = readCookie(jar, ACTIVE_TENANT_COOKIE);
+  const startedOver = !active && !readCookie(jar, SESSION_COOKIE);
   const keptFor = readCookie(jar, BRAND_KEPT_FOR_COOKIE);
   if (keptFor !== undefined) {
     const uid = await adminAuth()
@@ -491,15 +498,18 @@ export async function createSession(idToken: string): Promise<void> {
       // Not the account that kept it: drop both now, which is safe even if this sign in fails.
       dropCookie(jar, ACTIVE_TENANT_COOKIE);
       dropCookie(jar, BRAND_KEPT_FOR_COOKIE);
+      active = undefined;
     }
   }
   const cookie = await adminAuth().createSessionCookie(idToken, {
     expiresIn: SESSION_TTL_MS,
   });
   writeCookie(jar, SESSION_COOKIE, cookie);
+  if (active) writeCookie(jar, ACTIVE_TENANT_COOKIE, active);
   // The same account is signed in again: the brand is theirs now. Only now, so a sign in that
   // failed above still ties the kept brand to its account for the next try.
   if (keptFor !== undefined) dropCookie(jar, BRAND_KEPT_FOR_COOKIE);
+  return { startedOver };
 }
 
 /**

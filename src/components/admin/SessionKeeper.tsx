@@ -14,6 +14,7 @@ import {
   refreshSession,
   REMINT_AFTER_MS,
   SESSION_EXPIRED_EVENT,
+  setPageBrand,
   signBackInTo,
 } from "@/lib/auth/clientSession";
 
@@ -36,6 +37,12 @@ export function SessionKeeper({ brandId, founder }: { brandId: string; founder: 
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // First, so the check below knows it.
+  useEffect(() => {
+    setPageBrand(brandId);
+    return () => setPageBrand(null);
+  }, [brandId]);
 
   useEffect(() => {
     installSessionFetchInterceptor();

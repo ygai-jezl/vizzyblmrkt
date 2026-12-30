@@ -80,10 +80,11 @@ export async function deleteWorkspace(
   // 5. Its articles, on the brand's own figures they state (none unless it approved any).
   await forgetWorkspaceArticles(ctx, workspaceId);
 
-  // 6. What Google showed for its articles (none unless RULE_RESULTS_KEPT_ENABLED kept any).
-  await forTenant(ctx).articleResults.deleteWhere([["workspaceId", "==", workspaceId]]);
-
-  // 7. The workspace doc.
+  // 6. The workspace doc.
   await forTenant(ctx).workspaces.delete(workspaceId);
+
+  // 7. What Google showed for its articles (none unless RULE_RESULTS_KEPT_ENABLED kept any), last:
+  // the daily look adds none once the workspace is gone (articleResults.ts).
+  await forTenant(ctx).articleResults.deleteWhere([["workspaceId", "==", workspaceId]]).catch(() => 0);
   return true;
 }

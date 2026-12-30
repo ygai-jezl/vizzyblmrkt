@@ -316,15 +316,18 @@ export async function advanceReview(ctx: TenantContext, planId: string, opts: { 
       result = { error: "step_failed" };
     }
   }
-  let after = await finishStep(ctx, review, step, result, spent, deps);
-  const clearsNow = await clears();
-  if (after && (clearsNow === null || clearsNow !== clearsBefore)) after = (await repoOf(ctx, deps).claim(reviewId(planId), refreshReviewWithout)) ?? after;
+  const after = await finishStep(ctx, review, step, result, spent, deps);
   // Finished: what it proposed, and (for nothing or a failure) the decision, on its record.
   if (after && !after.active && after.reviewId === review.reviewId) {
     if (after.state === "ready" || after.state === "nothing") await recordProposals(ctx, after, deps);
     if (after.state === "nothing" || after.state === "failed") await recordDecision(ctx, after, { outcome: after.state, accepted: 0, real: false, byUid: null }, deps);
   }
-  return after;
+  if (!after) return null;
+  // Last, so a failure here loses nothing above. A search with its words gone says the erase passed
+  // while this step held them, though its count had moved on before the step began.
+  const clearsNow = await clears();
+  const erased = clearsNow === null || clearsNow !== clearsBefore || after.evidence.some((e) => e.kind === "page_search" && !e.text);
+  return (erased && (await repoOf(ctx, deps).claim(reviewId(planId), refreshReviewWithout))) || after;
 }
 
 async function finishStep(

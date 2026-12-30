@@ -164,12 +164,15 @@ export async function eraseConnectionData(
   // Articles' results and past refreshes after it: one being added up now looks at the count of erases that step moved on.
   if (searchConsole) await eraseArticleResults(ctx, connectionId, gens, { db: opts.db });
   const deadlineMs = opts.lastTry ? Number.POSITIVE_INFINITY : opts.deadlineMs;
-  const refreshes = searchConsole ? await clearSearchConsoleRefreshes(ctx, connectionId, gens, { db: opts.db, deadlineMs }) : null;
+  const pastRefreshes = () => clearSearchConsoleRefreshes(ctx, connectionId, gens, { db: opts.db, deadlineMs });
+  let refreshes = searchConsole ? await pastRefreshes() : null;
   const search = await eraseSearchText(ctx, connectionId, searchConsole, opts);
   const articles =
     searchConsole && (search !== "failed" || opts.lastTry)
       ? await clearSearchConsoleArticles(ctx, { db: opts.db, deadlineMs })
       : null;
+  // Once more: a review started since its first pass copied the reasons its article still had then.
+  if (articles?.finished && refreshes?.finished) refreshes = await pastRefreshes();
   // After the reasons are off the articles and reviews, so a Checked pressed meanwhile leaves no answer behind.
   if (searchConsole) await forgetPicks(ctx, "refresh_due", ["losing_clicks"], opts.db);
   const freshness: EraseCounts["freshness"] = !searchConsole ? "skipped" : due?.failed || !refreshes?.finished || !articles?.finished ? "unfinished" : "cleared";

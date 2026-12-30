@@ -11,7 +11,7 @@ import type { DataConnection } from "@/lib/types/dataConnection";
 import type { FreshnessPage } from "@/lib/types/freshness";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
 import { eraseArticleResults } from "./freshnessErase";
-import { accountReads, freshnessWatchId, samePage, signalPageKey } from "./freshnessPages";
+import { freshnessWatchId, readersOf, samePage, signalPageKey } from "./freshnessPages";
 import { pageChange } from "./refreshOutcome";
 import { changedCopy, listRecords } from "./refreshRecords";
 
@@ -24,7 +24,7 @@ import { changedCopy, listRecords } from "./refreshRecords";
  *   hold and says how many days that was. Every day's rows are read once, for all the articles.
  * - A day that wasn't collected is counted as missing, never as zero, and so is one whose rows were
  *   cut before the article's page. A page in no row of any day read isn't known either: the property
- *   may not be the one that reads it.
+ *   may not be the one that reads it, so another one's days are tried first.
  * - A part is written once. A second run the same day reads what is stored and writes nothing.
  * - A result is one connection's for good. While that one can't be read it waits, and another's
  *   numbers never take its place: the days its first parts were added up from may be gone.
@@ -34,7 +34,7 @@ import { changedCopy, listRecords } from "./refreshRecords";
  */
 
 export const ARTICLE_RESULTS = {
-  /** Parts added up in one look, the ones whose days go first at the front: the rest wait a day. */
+  /** Parts added up in one look, about, the ones whose days go first at the front: the rest wait a day. */
   PARTS_PER_LOOK: 100,
   /** Results read at once: every article the watch knows, live and refreshed several times. */
   MAX_READ: 2000,
@@ -145,29 +145,39 @@ export async function addArticleResults(ctx: TenantContext, deps: ResultsDeps = 
   const stored = new Map((await repo.articleResults.find({ limit: ARTICLE_RESULTS.MAX_READ })).map((r) => [r.id, r] as const));
   const readable = new Set(conns.map((c) => sourceKey(c.id, c.collect?.gen)));
   await eraseEnded(ctx, [...stored.values()].filter((r) => !readable.has(sourceKey(r.connectionId, r.gen))), deps);
-  // A domain property reads every address of the site; one address's may read none of an article's.
-  const sources = conns.flatMap((c) => sourceOf(c) ?? []).sort((a, b) => Number(isDomain(b)) - Number(isDomain(a)));
-  if (!pages.length || !sources.length || late()) return 0;
+  const sources = new Map(conns.flatMap((c) => sourceOf(c) ?? []).map((s) => [s.conn, s] as const));
+  if (!pages.length || !sources.size || late()) return 0;
 
   const starts = await startsOf(ctx, pages, deps);
-  const work: Array<{ source: Source; task: Task; kept: ArticleResult | null }> = [];
+  const due: Array<{ start: Start; kept: ArticleResult | null; tries: Array<{ source: Source; tasks: Task[] }>; toCome: boolean }> = [];
   const changed = new Map<string, string | null>();
   for (const s of starts) {
     const kept = stored.get(s.id) ?? null;
     // The day it began stays the one its first part was counted from.
     const start = kept ? { ...s, startDay: kept.startDay } : s;
     changed.set(s.id, earliest(kept?.changedOn, changedAfter(start, starts, pages)));
-    const reads = sources.filter((x) => accountReads(x.conn.account, s.key));
-    const source = kept ? reads.find((x) => kept.connectionId === x.conn.id && kept.gen === x.gen) : reads[0];
-    if (source) for (const task of partsReady(start, kept, source)) work.push({ source, task, kept });
+    const readers = readersOf(conns, s.key).flatMap((c) => sources.get(c) ?? []);
+    const able = kept ? readers.filter((x) => kept.connectionId === x.conn.id && kept.gen === x.gen) : readers;
+    const tries = able.flatMap((source) => {
+      const tasks = partsReady(start, kept, source);
+      return tasks.length ? [{ source, tasks }] : [];
+    });
+    if (tries.length) due.push({ start, kept, tries, toCome: tries.length < able.length });
   }
-  // The parts whose days go first, then the ones whose last day does.
-  work.sort((a, b) => a.task.from.localeCompare(b.task.from) || a.task.to.localeCompare(b.task.to));
-  const now = work.slice(0, ARTICLE_RESULTS.PARTS_PER_LOOK);
+  // The ones whose days go first, then the ones whose last day does.
+  const edge = (d: (typeof due)[number], k: "from" | "to") => d.tries.flatMap((t) => t.tasks.map((x) => x[k])).sort()[0]!;
+  due.sort((a, b) => edge(a, "from").localeCompare(edge(b, "from")) || edge(a, "to").localeCompare(edge(b, "to")));
+  let taken = 0;
+  const now = due.filter((d) => {
+    const room = taken < ARTICLE_RESULTS.PARTS_PER_LOOK;
+    if (room) taken += d.tries.reduce((n, t) => n + t.tasks.length, 0);
+    return room;
+  });
 
   const found = new Map<Source, Set<string>>();
-  for (const source of new Set(now.map((w) => w.source))) {
-    const tasks = now.filter((w) => w.source === source).map((w) => w.task);
+  const tried = now.flatMap((d) => d.tries);
+  for (const source of new Set(tried.map((t) => t.source))) {
+    const tasks = tried.filter((t) => t.source === source).flatMap((t) => t.tasks);
     const byPage = new Map<string, Task[]>();
     for (const t of tasks) byPage.set(samePage(t.start.key), [...(byPage.get(samePage(t.start.key)) ?? []), t]);
     const from = tasks.map((t) => t.from).sort()[0]!;
@@ -178,35 +188,35 @@ export async function addArticleResults(ctx: TenantContext, deps: ResultsDeps = 
   }
 
   let written = 0;
-  for (const id of new Set(now.map((w) => w.task.start.id))) {
+  for (const { start: { key, id, ...start }, kept, tries, toCome } of now) {
     if (late()) break;
-    const mine = now.filter((w) => w.task.start.id === id);
-    const { source, task, kept } = mine[0]!;
-    const known = found.get(source)!.has(samePage(task.start.key)) || RESULT_PART_KEYS.some((k) => typeof kept?.[k]?.clicks === "number");
-    const parts = Object.fromEntries(mine.map((w) => [w.task.part, partOf(w.task, known)])) as Partial<Record<ResultPartKey, ArticleResultPart>>;
+    const inRows = tries.find((t) => found.get(t.source)!.has(samePage(key)));
+    // The first result stays one connection's: not one that never saw the page while another is still to come.
+    if (!inRows && toCome) continue;
+    const { source, tasks } = inRows ?? tries[0]!;
+    const known = Boolean(inRows) || RESULT_PART_KEYS.some((k) => typeof kept?.[k]?.clicks === "number");
+    const parts = Object.fromEntries(tasks.map((t) => [t.part, partOf(t, known)])) as Partial<Record<ResultPartKey, ArticleResultPart>>;
     const more = (cur: ArticleResult) => (cur.connectionId === source.conn.id && cur.gen === source.gen ? { ...onlyNew(cur, parts), changedOn: changed.get(id) ?? null, updatedAt: at } : null);
     if (kept) {
       // Never made again: one that has gone went with its article.
       if (await repo.articleResults.claim(id, more)) written += 1;
       continue;
     }
-    const { key: _key, id: _id, ...start } = task.start;
-    void _key;
-    void _id;
-    const article = () => getContentPlan(ctx, start.workspaceId, start.planId, deps.db);
+    // Its programme too: deleting one leaves its articles behind.
+    const article = async () => ((await repo.workspaces.getById(start.workspaceId)) ? getContentPlan(ctx, start.workspaceId, start.planId, deps.db) : null);
     const plan = await article();
     // Deleted since the look: nothing to keep a result for.
     if (!plan) continue;
     const whole = { ...start, cameFrom: plan.cameFrom ?? null, connectionId: source.conn.id, gen: source.gen, changedOn: changed.get(id) ?? null, d28: null, d56: null, d90: null, ...parts, createdAt: at, updatedAt: at };
     await repo.articleResults.upsert(id, () => whole, more);
     if (await article()) written += 1;
-    else await repo.articleResults.delete(id);
+    else await repo.articleResults.deleteUnless(id, () => false);
   }
   // A page that changed again after its parts were added up says so, whatever else is due.
   for (const [id, changedOn] of changed) {
     const kept = stored.get(id);
     if (late()) break;
-    if (!kept || !changedOn || kept.changedOn === changedOn || now.some((w) => w.task.start.id === id)) continue;
+    if (!kept || !changedOn || kept.changedOn === changedOn || now.some((d) => d.start.id === id)) continue;
     await repo.articleResults.claim(id, (cur) => (cur.changedOn === changedOn ? null : { changedOn, updatedAt: at }));
     written += 1;
   }
@@ -218,12 +228,11 @@ export async function addArticleResults(ctx: TenantContext, deps: ResultsDeps = 
     (d) => (d?.searchConsoleClears ?? 0) !== clears,
     () => true,
   );
-  if (moved) await eraseEnded(ctx, now.map((w) => ({ connectionId: w.source.conn.id, gen: w.source.gen })), deps);
+  if (moved) await eraseEnded(ctx, tried.map(({ source }) => ({ connectionId: source.conn.id, gen: source.gen })), deps);
   return written;
 }
 
 const sourceKey = (connectionId: string, gen: number | null | undefined) => `${connectionId} ${gen ?? 0}`;
-const isDomain = (s: Source) => s.conn.account.trim().toLowerCase().startsWith("sc-domain:");
 
 /**
  * Take away the results of each of these connections that ended, or that reads another site now.

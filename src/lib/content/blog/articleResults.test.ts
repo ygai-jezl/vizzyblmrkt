@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eraseConnectionData } from "@/lib/connectors/erase";
 import { addDays } from "@/lib/connectors/period";
 import { LAST_DAY, seedSearchConsole, writeDays } from "@/lib/connectors/testing/signals";
-import { changeDataConnection } from "@/lib/tenant";
+import { changeDataConnection, forTenant } from "@/lib/tenant";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -38,6 +38,7 @@ const page = (name: string, since: string, updatedOn: string | null = null): Fre
 function brand(db: FakeFirestore, pages: FreshnessPage[], cameFrom?: string) {
   db.seed("freshness_watch", `fw_${F.tenantId}`, { tenantId: F.tenantId, pages, due: [], counts: { fresh: 0, soon: 0, due: 0 }, byClock: {}, nextAt: "", updatedAt: "" });
   for (const p of pages) {
+    db.seed("workspaces", p.workspaceId, { tenantId: F.tenantId, name: "Plant care" });
     db.seed(`workspaces/${p.workspaceId}/content_plans`, p.planId, { ...samplePlan({ id: p.planId, tenantId: F.tenantId, workspaceId: p.workspaceId }), ...(cameFrom ? { cameFrom } : {}) });
   }
 }
@@ -210,6 +211,42 @@ describe("what an article got from Google", () => {
     expect(result(db, "ares_plan_moss_live")!.connectionId).toBe(CONN);
   });
 
+  it("takes the connection that has the page, when the one that reads the whole site was paused long ago", async () => {
+    const db = new FakeFirestore();
+    await seedSearchConsole(F, db, CONN, { collect: { ...freshCollect(null, 0), lastDay: "2026-08-25", finalThrough: "2026-08-25", backfilledTo: "2026-05-28", filled: true } });
+    await seedSearchConsole(F, db, OTHER, { account: "https://fernhill.example/" });
+    await writeDays(F, db, OTHER, "page", 90, () => [row("/care/fig", 2, 40, 8)]);
+    brand(db, [page("fig", "2026-09-10")]);
+    expect(await addArticleResults(F, { db, now })).toBe(1);
+    expect(result(db, "ares_plan_fig_live")).toMatchObject({ connectionId: OTHER, d28: { clicks: 56, days: 28 } });
+  });
+
+  it("isn't one connection's that never saw its page while another that reads it has the page, or is still to come", async () => {
+    const db = new FakeFirestore();
+    // Google lists the site's pages with no www, so the property for www has none of them.
+    await seedSearchConsole(F, db, CONN, { account: "https://www.fernhill.example/" });
+    await writeDays(F, db, CONN, "page", 90, () => [row("/care/fern", 9, 90, 1, "www.fernhill.example")]);
+    const filling = { ...freshCollect(null, 0), lastDay: LAST_DAY, finalThrough: LAST_DAY, backfilledTo: "2026-11-01", filled: false };
+    await seedSearchConsole(F, db, OTHER, { account: "https://fernhill.example/", collect: filling });
+    brand(db, [page("fig", "2026-09-10")]);
+    expect(await addArticleResults(F, { db, now })).toBe(0);
+    expect(result(db, "ares_plan_fig_live")).toBeUndefined();
+    await writeDays(F, db, OTHER, "page", 90, () => [row("/care/fig", 2, 40, 8)]);
+    await changeDataConnection(F, OTHER, () => ({ patch: { collect: { ...filling, backfilledTo: addDays(LAST_DAY, -89), filled: true } }, activity: [] }), db);
+    expect(await addArticleResults(F, { db, now })).toBe(1);
+    expect(result(db, "ares_plan_fig_live")).toMatchObject({ connectionId: OTHER, d28: { clicks: 56, days: 28 } });
+  });
+
+  it("isn't held up by a connection that never collected a day, and says not known when none has the page", async () => {
+    const db = new FakeFirestore();
+    await seedSearchConsole(F, db, CONN, { account: "http://fernhill.example/", collect: freshCollect(null, 0) });
+    await seedSearchConsole(F, db, OTHER, { account: "https://fernhill.example/" });
+    await writeDays(F, db, OTHER, "page", 90, () => [row("/care/fern", 9, 90, 1)]);
+    brand(db, [page("fig", "2026-09-10")]);
+    expect(await addArticleResults(F, { db, now })).toBe(1);
+    expect(result(db, "ares_plan_fig_live")).toMatchObject({ connectionId: OTHER, d28: { clicks: null, days: 28 } });
+  });
+
   it("waits while the 90 days are still being filled in, and for a page no connection reads", async () => {
     const db = new FakeFirestore();
     await seedSearchConsole(F, db, CONN, { collect: { ...freshCollect(null, 0), lastDay: LAST_DAY, finalThrough: LAST_DAY, backfilledTo: "2026-09-10", filled: false } });
@@ -269,18 +306,20 @@ describe("an article's results go with what they came from", () => {
     expect(result(db, "ares_theirs")).toBeDefined();
   });
 
-  /** A store where `then` runs just before the first result is written: an erase that passes meanwhile. */
-  const overtaken = (db: FakeFirestore, then: () => Promise<unknown>): FirestoreLike => {
+  /** A store where `then` runs just before the first result is written, or just after: an erase that passes meanwhile. */
+  const overtaken = (db: FakeFirestore, then: () => Promise<unknown>, when: "before" | "after" = "before"): FirestoreLike => {
     let ran = false;
     return new Proxy(db, {
       get(target, key) {
         if (key === "runTransaction") {
           return async (fn: unknown) => {
-            if (!ran) {
-              ran = true;
-              await then();
-            }
-            return (target.runTransaction as (f: unknown) => Promise<unknown>).call(target, fn);
+            const write = () => (target.runTransaction as (f: unknown) => Promise<unknown>).call(target, fn);
+            if (ran) return write();
+            ran = true;
+            if (when === "before") await then();
+            const r = await write();
+            if (when === "after") await then();
+            return r;
           };
         }
         const v = Reflect.get(target, key, target) as unknown;
@@ -353,6 +392,22 @@ describe("an article's results go with what they came from", () => {
     expect(await addArticleResults(F, { db, now })).toBe(1);
     await days(LAST_DAY);
     await addArticleResults(F, { db: overtaken(db, () => deleteContentPlan(F, "ws_care", "plan_fig", db)), now });
+    expect(db.dump("article_results")).toEqual([]);
+  });
+
+  it("don't stop the other articles' when one goes, results and all, just as its own are written", async () => {
+    const db = await seeded();
+    await writeDays(F, db, CONN, "page", 90, () => [row("/care/fig", 2, 40, 8), row("/care/moss", 3, 30, 5)]);
+    brand(db, [page("fig", "2026-08-30"), page("moss", "2026-08-31")]);
+    expect(await addArticleResults(F, { db: overtaken(db, () => deleteContentPlan(F, "ws_care", "plan_fig", db), "after"), now })).toBe(1);
+    expect(db.dump("article_results").map((r) => r.planId)).toEqual(["plan_moss"]);
+  });
+
+  it("stay gone when the whole programme is deleted while they are being added up", async () => {
+    const db = await seeded();
+    await addArticleResults(F, { db: overtaken(db, () => forTenant(F, db).workspaces.delete("ws_care")), now });
+    // Its articles are left behind, so they say nothing.
+    expect(db.raw("workspaces/ws_care/content_plans", "plan_fig")).toBeDefined();
     expect(db.dump("article_results")).toEqual([]);
   });
 });

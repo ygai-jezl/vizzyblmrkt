@@ -78,8 +78,26 @@ export async function recordDecision(
     .catch(() => null);
 }
 
-/** A refresh that changed the article's words, so its live page should change too. */
-export const changedCopy = (r: RefreshRecord): r is RefreshRecord & { decision: NonNullable<RefreshRecord["decision"]> } => r.decision?.outcome === "applied" && r.decision.real;
+/** A refresh that changed the article's words, so its live page should change too: not one Restore undid before it did. */
+export const changedCopy = (r: RefreshRecord): r is RefreshRecord & { decision: NonNullable<RefreshRecord["decision"]> } => r.decision?.outcome === "applied" && r.decision.real && !r.undone;
+
+/**
+ * Restore put back a version kept at `keptAt`. A refresh applied since, whose page never showed it,
+ * is undone: a date that page gets later is another change's. One applied before that copy was kept
+ * is in it, so it counts again.
+ */
+export async function noteRestored(ctx: TenantContext, planId: string, keptAt: string, deps: RecordDeps = {}): Promise<void> {
+  const repo = repoOf(ctx, deps);
+  try {
+    for (const r of await repo.find({ where: [["planId", "==", planId]], limit: 200 })) {
+      if (r.decision?.outcome !== "applied" || !r.decision.real || r.page?.newOn) continue;
+      const undone = r.decision.at >= keptAt;
+      if (undone !== Boolean(r.undone)) await repo.claim(r.id, (cur) => (cur.page?.newOn ? null : { undone }));
+    }
+  } catch (err) {
+    console.warn(`[refresh] ${ctx.tenantId}/${planId} what Restore undid wasn't kept:`, err instanceof Error ? err.message.slice(0, 160) : "error");
+  }
+}
 
 /** Its result, unless it was measured the old way: from the day of Apply, beside articles that weren't live throughout. */
 export const resultOf = (r: Pick<RefreshRecord, "outcome">): RefreshRecord["outcome"] => (r.outcome?.way === 2 ? r.outcome : null);

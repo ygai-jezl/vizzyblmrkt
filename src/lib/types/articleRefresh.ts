@@ -255,6 +255,8 @@ export interface RefreshRecord {
    * and the first day it showed the new. Missing until a look has read the page since the change.
    */
   page?: { oldOn: string | null; newOn: string | null };
+  /** Restore took the change out before the live page showed it, so it has no result. */
+  undone?: boolean;
   /** Search Console's 28 days before and after the live page changed, beside the brand's articles left alone. */
   outcome: {
     /** False: nothing read its page, or the days it needs were gone by the time they could be. */

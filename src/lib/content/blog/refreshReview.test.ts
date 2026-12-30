@@ -266,6 +266,40 @@ describe("the review's steps", () => {
     expect(onSearch).toMatchObject({ text: "", detail: "" });
     expect(review(late).proposals.filter((p) => p.evidenceIds.includes(onSearch.id)).map((p) => p.why)).toEqual([""]);
     expect(review(late).proposals.find((p) => p.kind === "newer_figure")!.why).toBe("Newer survey");
+    // An erase whose count moved on before the step began, and that reached the review while it ran.
+    const early = watched();
+    const f = deps(early, { generate: async () => (await clearSearchConsoleRefreshes(ctx, "dcn_1", "all", { db: early }), changes()) });
+    await startReview(ctx, { plan: seed(early), by: "person" }, f);
+    for (let i = 0; i < 4; i += 1) await advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, f);
+    expect(review(early).step).toBe("propose");
+    await clearSearchConsoleDue(ctx, { db: early, now: NOW });
+    expect(await advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, f)).toMatchObject({ state: "ready" });
+    expect(review(early).proposals.filter((p) => p.evidenceIds.includes(onSearch.id)).map((p) => p.why)).toEqual([""]);
+  });
+
+  it("keeps what it proposed on its record though taking a search back out fails", async () => {
+    const db = new FakeFirestore();
+    db.seed("freshness_watch", "fw_ten_A", { tenantId: "ten_A", pages: [], due: [], nextAt: NOW.toISOString() });
+    const d = deps(db);
+    await startReview(ctx, { plan: seed(db), by: "person" }, d);
+    for (let i = 0; i < 4; i += 1) await advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, d);
+    // The step's own claim, its save and the record go through; the next write doesn't.
+    let writes = 0;
+    const flaky = new Proxy(db, {
+      get(target, key) {
+        if (key === "runTransaction") return async (fn: unknown) => {
+          if ((writes += 1) > 3) throw new Error("UNAVAILABLE");
+          return (target.runTransaction as (f: unknown) => Promise<unknown>).call(target, fn);
+        };
+        const v = Reflect.get(target, key, target) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const erasing = deps(flaky, { generate: async () => (await clearSearchConsoleDue(ctx, { db, now: NOW }), changes()) });
+    await expect(advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, erasing)).rejects.toThrow("UNAVAILABLE");
+    const review = db.raw("article_reviews", "ar_plan_1") as unknown as ArticleReviewDoc;
+    expect(review.state).toBe("ready");
+    expect(db.raw("refresh_records", `rr_${review.reviewId}`)).toMatchObject({ proposal: { count: review.proposals.length }, observation: { liveUrl: live.url } });
   });
 
   it("says what it couldn't read, and tries a failed step again before giving up", async () => {
@@ -554,6 +588,12 @@ describe("what a person did about why an article was due (RULE_RESULTS_KEPT_ENAB
     db.seed("article_reviews", r!.id, { ...(db.raw("article_reviews", r!.id) as object), proposals: [], byHand: ["fig_1"] });
     expect(await dismissReview(ctx, { workspaceId: "ws1", planId: "plan_1" }, { db, now: () => NOW })).toMatchObject({ ok: true });
     expect(await answers(db)).toEqual([]);
+    // Nor when they take only a link's fix beside one.
+    const links = new FakeFirestore();
+    const with_ = await due(links);
+    links.seed("article_reviews", with_!.id, { ...(links.raw("article_reviews", with_!.id) as object), byHand: ["fig_1"] });
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db: links, now: () => NOW })).toMatchObject({ ok: true, real: false });
+    expect(await answers(links)).toEqual([]);
   });
 
   it("keeps nothing needed when a person dismisses every change, and no answer when YouGrow found nothing", async () => {

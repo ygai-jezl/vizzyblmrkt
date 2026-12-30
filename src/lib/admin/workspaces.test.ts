@@ -30,12 +30,12 @@ beforeEach(() => {
 });
 
 describe("deleting a programme", () => {
-  it("forgets its plans' approved examples, its articles on the brand's figures and what Google showed for them, before the programme goes", async () => {
+  it("forgets its plans' approved examples, its articles on the brand's figures and what Google showed for them, those last so a daily look going on adds none back", async () => {
     expect(await deleteWorkspace(ctx, "ws1")).toBe(true);
     expect(examples.forgetWorkspaceExamples).toHaveBeenCalledWith(ctx, "ws1");
     expect(figures.forgetWorkspaceArticles).toHaveBeenCalledWith(ctx, "ws1");
     expect(articleResults.deleteWhere).toHaveBeenCalledWith([["workspaceId", "==", "ws1"]]);
-    expect(order).toEqual(["examples", "figures", "results", "workspace"]);
+    expect(order).toEqual(["examples", "figures", "workspace", "results"]);
   });
 
   it("forgets nothing for a programme that isn't there", async () => {

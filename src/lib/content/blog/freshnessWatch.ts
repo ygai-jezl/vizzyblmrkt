@@ -30,6 +30,7 @@ import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
 import { changeShows } from "./live";
 import { outlineArticle } from "./outline";
+import { clearRefreshesLeftBehind } from "./freshnessErase";
 import { notePageSeen } from "./refreshRecords";
 import { readVersions } from "./versions";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
@@ -618,6 +619,7 @@ export async function runFreshness(opts: { deadlineMs: number }, deps: Freshness
       if (isBlogRefreshEnabled() && !doc.lookStartedAt) {
         const { measureOutcomes } = await import("./refreshOutcome");
         await measureOutcomes(ctx, { db: deps.db, now: deps.now }).catch(() => 0);
+        await clearRefreshesLeftBehind(ctx, { db: deps.db, deadlineMs: opts.deadlineMs }).catch(() => 0);
       }
       // What each article got from Google, added up before its daily rows go (RULE_RESULTS_KEPT_ENABLED).
       if (isRuleResultsKeptEnabled() && !doc.lookStartedAt) {

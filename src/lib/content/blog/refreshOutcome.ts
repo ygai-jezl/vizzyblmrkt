@@ -7,7 +7,7 @@ import type { PageWindow, RefreshRecord } from "@/lib/types/articleRefresh";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { FreshnessPage } from "@/lib/types/freshness";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
-import { accountReads, articlePageKey, freshnessWatchId, samePage, signalPageKey } from "./freshnessPages";
+import { articlePageKey, freshnessWatchId, readersOf, samePage, signalPageKey } from "./freshnessPages";
 import { changedCopy, listRecords, recordId, resultOf } from "./refreshRecords";
 
 /**
@@ -61,9 +61,10 @@ const noSearchConsole = (at: string): NonNullable<RefreshRecord["outcome"]> => (
  *
  * What can't be read today is tried again tomorrow, and nothing is stored: the connections or the
  * brand's articles didn't answer, no connection reads the page just now, or some of its days aren't
- * collected yet, as when a new site has only just been connected. A refresh is said to have no
- * Search Console only once the days before it are gone, so one bad day never costs it its result.
- * One whose live page never showed the change has none.
+ * collected yet, as when a new site has only just been connected. When several connections read its
+ * page, the first whose days are in and hold the page gives the result. A refresh is said to have
+ * no Search Console only once the days before it are gone, so one bad day never costs it its
+ * result. One whose live page never showed the change has none.
  *
  * A result stored the old way (resultOf) is measured again, once, while its days are still kept.
  * The day each refresh's page showed it is kept first (keepPageChanges), due or not.
@@ -102,7 +103,7 @@ export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}
     if (plan === "wait") continue;
     // Only a result reads 56 days of rows, so only those count against the day's cap.
     if (plan !== "none" && (read += 1) > OUTCOME.PER_BRAND_PER_DAY) break;
-    const outcome = plan === "none" ? noSearchConsole(at) : await measureOne(ctx, r, plan, records, pages, at, deps).catch(() => null);
+    const outcome = plan === "none" ? noSearchConsole(at) : await measure(ctx, r, plan, records, pages, at, deps).catch(() => null);
     if (!outcome) continue;
     const done = await repo.claim(recordId(r.reviewId), (cur) => (resultOf(cur) ? null : { outcome })).catch(() => null);
     if (!done) continue;
@@ -123,7 +124,13 @@ export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}
   return measured;
 }
 
-/** What to read for a refresh's result. */
+/** What to read for a refresh's result: every connection whose days are in, and whether one still to come may know the page better. */
+interface Plan {
+  readings: [Reading, ...Reading[]];
+  toCome: boolean;
+}
+
+/** One connection's days to read. */
 interface Reading {
   conn: DataConnection;
   gen: number;
@@ -170,7 +177,7 @@ async function keepPageChanges(ctx: TenantContext, records: RefreshRecord[], pag
 }
 
 /** What to read for a refresh's result, "wait" to try again tomorrow, or "none": nothing reads its page, and the days before it are gone. Pure. */
-function planOf(r: RefreshRecord, conns: readonly DataConnection[], all: readonly RefreshRecord[], pages: readonly FreshnessPage[], now: Date): Reading | "wait" | "none" {
+function planOf(r: RefreshRecord, conns: readonly DataConnection[], all: readonly RefreshRecord[], pages: readonly FreshnessPage[], now: Date): Plan | "wait" | "none" {
   const change = pageChange(r, all, pages);
   if (!change) return "wait";
   const from = addDays(change.oldOn, -OUTCOME.WINDOW_DAYS);
@@ -179,14 +186,31 @@ function planOf(r: RefreshRecord, conns: readonly DataConnection[], all: readonl
   if (from < dayOf(now.getTime() - OUTCOME.KEPT_DAYS * DAY_MS)) return "none";
   const key = r.observation.liveUrl ? articlePageKey(r.observation.liveUrl) : null;
   if (!key) return "none";
-  const conn = conns.find((c) => c.account && accountReads(c.account, key));
-  const collect = conn?.collect;
-  if (!conn || !collect || collect.gen === undefined || collect.gen === null) return "wait";
-  // Every day has to be in, the first as well as the last: a site connected again, or a new one,
-  // starts with none and fills in from the newest.
-  if (!collect.lastDay || collect.lastDay < to) return "wait";
-  if (!collect.filled && (!collect.backfilledTo || collect.backfilledTo > from)) return "wait";
-  return { conn, gen: collect.gen, key, from, ...change, to };
+  // One that has collected nothing may never: it holds up no other's.
+  const readers = readersOf(conns, key).filter((c) => c.collect?.lastDay);
+  const [first, ...rest] = readers.flatMap((conn): Reading[] => {
+    const { gen, lastDay, filled, backfilledTo } = conn.collect!;
+    if (gen === undefined || gen === null) return [];
+    // Every day has to be in, the first as well as the last: a site connected again, or a new one,
+    // starts with none and fills in from the newest.
+    const allIn = lastDay! >= to && (filled || Boolean(backfilledTo && backfilledTo <= from));
+    return allIn ? [{ conn, gen, key, from, ...change, to }] : [];
+  });
+  return first ? { readings: [first, ...rest], toCome: readers.length > rest.length + 1 } : "wait";
+}
+
+/**
+ * The first connection's result that has the page in its days. When none has it, the first one's,
+ * which says no one saw it; or null, to wait, while another that reads the page is still to come.
+ */
+async function measure(ctx: TenantContext, r: RefreshRecord, { readings, toCome }: Plan, all: RefreshRecord[], pages: readonly FreshnessPage[], at: string, deps: OutcomeDeps): Promise<NonNullable<RefreshRecord["outcome"]> | null> {
+  let unseen: NonNullable<RefreshRecord["outcome"]> | null = null;
+  for (const reading of readings) {
+    const { found, outcome } = await measureOne(ctx, r, reading, all, pages, at, deps);
+    if (found) return outcome;
+    unseen ??= outcome;
+  }
+  return toCome ? null : unseen;
 }
 
 async function measureOne(
@@ -197,7 +221,7 @@ async function measureOne(
   pages: readonly FreshnessPage[],
   at: string,
   deps: OutcomeDeps,
-): Promise<NonNullable<RefreshRecord["outcome"]>> {
+): Promise<{ found: boolean; outcome: NonNullable<RefreshRecord["outcome"]> }> {
   // The control: the brand's other articles, live before these days began and left alone through
   // them. One that went live or changed in them brings clicks of its own, which would read as the
   // refresh doing worse.
@@ -215,6 +239,7 @@ async function measureOne(
   const before = empty();
   const after = empty();
   const ctrl = { before: 0, after: 0, seen: new Set<string>() };
+  let found = false;
   const each = (doc: MetricSnapshot) => {
     // Days its page may have been either copy count on neither side.
     if (!doc.day || (doc.day >= oldOn && doc.day <= newOn)) return;
@@ -223,6 +248,7 @@ async function measureOne(
       const k = samePage(signalPageKey(row.host, conn.account, row.key));
       const clicks = Number(row.m.searchClicks ?? 0);
       if (k === mine) {
+        found = true;
         const s = late ? after : before;
         const imp = Number(row.m.searchImpressions ?? 0);
         s.clicks += clicks;
@@ -239,13 +265,16 @@ async function measureOne(
   else await readDayDocs(ctx, { id: conn.id, gen }, SEARCH_STREAM, "page", from, to, { db: deps.db, each });
 
   return {
-    searchConsole: true,
-    before: windowOf(before),
-    after: windowOf(after),
-    control: { before: ctrl.before, after: ctrl.after, pages: ctrl.seen.size },
-    lift: liftOf(before.clicks, after.clicks, ctrl.before, ctrl.after),
-    measuredAt: at,
-    way: 2,
-    from: { connectionId: conn.id, gen },
+    found,
+    outcome: {
+      searchConsole: true,
+      before: windowOf(before),
+      after: windowOf(after),
+      control: { before: ctrl.before, after: ctrl.after, pages: ctrl.seen.size },
+      lift: liftOf(before.clicks, after.clicks, ctrl.before, ctrl.after),
+      measuredAt: at,
+      way: 2,
+      from: { connectionId: conn.id, gen },
+    },
   };
 }

@@ -2403,7 +2403,7 @@ describe("What each article got from Google, and why it was due (RULE_RESULTS_KE
     const from = on.indexOf("## What each article got from Google");
     expect(from).toBeGreaterThan(-1);
     const part = on.slice(from, on.indexOf("\n## ", from + 3));
-    for (const said of ["days 1 to 28 after it went live, days 29 to 56, and days 57 to 90", "from the day your page shows a refresh", "A missing day is never counted as zero", "They say what happened, not why", "when you delete the article, or when Search Console is disconnected"]) expect(part).toContain(said);
+    for (const said of ["days 1 to 28 after it went live, days 29 to 56, and days 57 to 90", "from the day your page shows a refresh", "A missing day is never counted as zero", "They say what happened, not why", "its numbers show as not known", "when you delete the article or its programme, or when Search Console is disconnected"]) expect(part).toContain(said);
     clean(part);
     expect(md("write-and-schedule", { resultsKept: false })).not.toContain("What each article got from Google");
   });

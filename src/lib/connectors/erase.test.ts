@@ -405,6 +405,23 @@ describe("Search Console's figures in article freshness", () => {
     expect(db.raw("loop_days", id)).toBeUndefined();
   });
 
+  it("leave a review started while the erase ran, from an article that still showed them", async () => {
+    await seed();
+    await eraseConnectionData(A, ID, "all", {
+      by: "system",
+      now: NOW,
+      db,
+      searchIndex: (ctx) => {
+        // Between the past refreshes and the articles.
+        seedPastRefresh(A, db, "rv_late", { from: null });
+        return searchIndex(ctx);
+      },
+    });
+    const kept = JSON.stringify([...db.dump("refresh_records"), ...db.dump("article_reviews")]);
+    expect(kept).toContain("rv_late");
+    for (const n of PAST_NUMBERS) expect(kept, n).not.toContain(n);
+  });
+
   it("leave past refreshes too, and stay pending while that fails", async () => {
     await seed();
     seedPastRefresh(A, db, "rv_one", { from: { connectionId: ID, gen: 0 } });

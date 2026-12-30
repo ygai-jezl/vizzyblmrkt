@@ -480,8 +480,9 @@ export async function applyReview(
   if (questions) await syncPlanPageSoftly(ctx, { workspaceId: plan.workspaceId, planId: plan.id }, { db: deps.db });
   await recordDecision(ctx, review, { outcome: "applied", accepted: applied.length, real, byUid: ctx.userId ?? null }, deps);
   // Links alone aren't a change to what the article says: that is an answer only when a real one was
-  // turned down beside them, and one a person ticked that no longer fits is no answer.
-  const turnedDown = !skipped.some((p) => p.real) && review.proposals.some((p) => p.real && !applied.includes(p));
+  // turned down beside them, and one a person ticked that no longer fits is no answer. Nor is it with
+  // a figure to change by hand: they may well have changed that, as with Done (dismissReview).
+  const turnedDown = !review.byHand?.length && !skipped.some((p) => p.real) && review.proposals.some((p) => p.real && !applied.includes(p));
   if (real || turnedDown) await keepDueAnswer(ctx, plan.id, review.why.due, real ? "changed" : "nothing", deps);
   return { ok: true, node: updated, applied: applied.length, skipped: skipped.length, real, review: after, brief };
 }

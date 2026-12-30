@@ -75,6 +75,12 @@ export function accountReads(account: string, key: string): boolean {
   }
 }
 
+/** The connections whose property reads this page, a domain's first: it reads every address of the site, one address's may read none of the article's. */
+export const readersOf = <T extends { account: string }>(conns: readonly T[], key: string): T[] => {
+  const isDomain = (c: T) => Number(c.account.trim().toLowerCase().startsWith("sc-domain:"));
+  return conns.filter((c) => c.account && accountReads(c.account, key)).sort((a, b) => isDomain(b) - isDomain(a));
+};
+
 /** A page's key with no slash at its end: a site may answer at either, and Search Console names the one it sends people to. */
 export const samePage = (key: string): string => key.replace(/\/+$/, "");
 

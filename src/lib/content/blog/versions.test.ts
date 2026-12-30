@@ -82,6 +82,25 @@ describe("an article's versions", () => {
     expect(stored(db)).toMatchObject({ body: "Second copy.", blog: { metaTitle: "Second title", dates: { updated: { source: "change" } } } });
   });
 
+  it("undoes a refresh whose page never showed it, and counts it again when its copy comes back", async () => {
+    const db = new FakeFirestore();
+    const plan = seed(db);
+    const applied = now();
+    await saveVersion(ctx, { plan, node: plan.graph.nodes[0], reason: "apply" }, { db, now: () => applied });
+    const record = (id: string, over: object = {}) =>
+      db.seed("refresh_records", `rr_${id}`, { tenantId: "ten_A", reviewId: id, planId: "plan_1", decision: { outcome: "applied", accepted: 1, real: true, at: applied.toISOString(), byUid: "u1" }, ...over });
+    const undone = (id: string) => (db.raw("refresh_records", `rr_${id}`) as { undone?: boolean }).undone;
+    record("waiting", { page: { oldOn: "2026-11-25", newOn: null } });
+    // Its page already showed this one, and this other one came before that copy was kept.
+    record("shown", { page: { oldOn: null, newOn: "2026-11-25" } });
+    record("before", { decision: { outcome: "applied", accepted: 1, real: true, at: "2026-11-20T10:00:00.000Z", byUid: "u1" } });
+    await restoreVersion(ctx, { plan: seed(db, "Second copy."), nodeId: "hub", n: 1 }, { db, now });
+    expect([undone("waiting"), undone("shown"), undone("before")]).toEqual([true, undefined, undefined]);
+    await restoreVersion(ctx, { plan: db.raw(PLANS, "plan_1") as ContentPlan, nodeId: "hub", n: 2 }, { db, now });
+    expect(stored(db).body).toBe("Second copy.");
+    expect(undone("waiting")).toBe(false);
+  });
+
   it("counts the copy a person turned away from as undone when YouGrow made it (learning loops step 5)", async () => {
     vi.stubEnv("LOOPS_ENABLED", "true");
     const db = new FakeFirestore();

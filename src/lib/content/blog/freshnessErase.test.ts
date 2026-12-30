@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { forTenant } from "@/lib/tenant";
+import { seedSearchConsole } from "@/lib/connectors/testing/signals";
+import { changeDataConnection, forTenant } from "@/lib/tenant";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -7,7 +8,7 @@ import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { ArticleReviewDoc, RefreshRecord } from "@/lib/types/articleRefresh";
 import { nextUpDocId } from "@/lib/types/autopilot";
 import { BlogArticleMetaSchema, type ContentPlan } from "@/lib/types/contentPlan";
-import { clearSearchConsoleArticles, clearSearchConsoleReasons, clearSearchConsoleRefreshes, FRESHNESS_CLEAR } from "./freshnessErase";
+import { clearRefreshesLeftBehind, clearSearchConsoleArticles, clearSearchConsoleReasons, clearSearchConsoleRefreshes, FRESHNESS_CLEAR } from "./freshnessErase";
 import { freshnessWatchId, LIVE_ARTICLES, liveArticles } from "./freshnessPages";
 import { evidenceLine } from "./refreshWords";
 import { FRESH, FRESH_REASONS, PAST_NUMBERS, seedFreshArticle, seedPastRefresh } from "./testing/freshness";
@@ -160,6 +161,21 @@ describe("clearing what past refreshes kept from Search Console", () => {
     expect(record(db, "rv_now").outcome).not.toBeNull();
     expect(record(db, "rv_then").outcome).toBeNull();
     expect([record(db, "rv_theirs"), db.raw("article_reviews", "ar_rv_theirs")]).toEqual(theirs);
+  });
+
+  it("leaves none behind for a brand whose Search Console ended before erases reached them, and only for that one", async () => {
+    const db = new FakeFirestore();
+    const ID = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    await seedSearchConsole(H, db, ID);
+    seedPastRefresh(H, db, "rv_one", { from: { connectionId: ID, gen: 0 } });
+    seedPastRefresh(H, db, "rv_two", { from: null });
+    const before = all(db);
+    expect(await clearRefreshesLeftBehind(H, { db })).toBe(0);
+    await expect(clearRefreshesLeftBehind(H, { db: failingFirestore(db, { collections: ["data_connections"] }) })).rejects.toThrow();
+    expect(all(db)).toBe(before);
+    await changeDataConnection(H, ID, () => ({ patch: { status: "disconnected" }, activity: [] }), db);
+    expect(await clearRefreshesLeftBehind(H, { db })).toBe(4);
+    for (const n of PAST_NUMBERS) expect(all(db), n).not.toContain(n);
   });
 
   it("reaches every one past a page, stops before the deadline, and says when it failed", async () => {

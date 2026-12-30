@@ -203,6 +203,14 @@ describe("what came of a refresh", () => {
     });
   });
 
+  it("gives none to a refresh Restore undid before its page showed it, though the page's date moves later", async () => {
+    const db = new FakeFirestore();
+    db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due", page: { oldOn: "2026-11-25", newOn: null }, undone: true }));
+    db.seed("freshness_watch", "fw_ten_A", { tenantId: "ten_A", pages: [{ key: "acme.example/blog/visibility", planId: "plan_1", workspaceId: "ws1", since: "2026-01-01", updatedOn: "2026-11-28" }], due: [] });
+    expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [conn], dayDocs: async (_c, _k, from, to, each) => days(from, to, each) })).toBe(0);
+    expect(db.raw("refresh_records", "rr_rv_due")).toMatchObject({ page: { oldOn: "2026-11-25", newOn: null }, outcome: null });
+  });
+
   it("measures a result stored the old way again, once, while its days are kept, and lets go of one whose days are gone", async () => {
     const db = new FakeFirestore();
     const old = { searchConsole: true, before: { clicks: 100, impressions: 1000, position: 9 }, after: { clicks: 90, impressions: 1000, position: 9 }, control: { before: 50, after: 90, pages: 2 }, lift: -0.5, measuredAt: "2026-12-26T06:00:00.000Z" };
@@ -285,6 +293,26 @@ describe("what came of a refresh", () => {
     expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [shop], dayDocs })).toBe(0);
     expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [shop, conn], dayDocs })).toBe(1);
     expect((db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome).toMatchObject({ before: { clicks: 280 }, after: { clicks: 420 }, from: { connectionId: "dcn_1" } });
+  });
+
+  it("takes the connection whose days are in and hold the page, and waits for one still to come rather than call it nothing", async () => {
+    const other = (over: object) => ({ ...conn, id: "dcn_2", account: "https://www.acme.example/", collect: { ...collect, ...over } }) as unknown as DataConnection;
+    const behind = { ...conn, collect: { ...collect, lastDay: "2026-09-25" } } as unknown as DataConnection;
+    // The page is in the days of dcn_2 alone.
+    const dayDocs = async (_c: TenantContext, k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) =>
+      days(from, to, (doc) => each(k.id === "dcn_2" ? doc : { ...doc, rows: doc.rows.slice(1) }));
+    const measured = async (connections: DataConnection[]) => {
+      const db = new FakeFirestore();
+      db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));
+      await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => connections, dayDocs });
+      return (db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome;
+    };
+    const theirs = { before: { clicks: 280 }, after: { clicks: 420 }, from: { connectionId: "dcn_2" } };
+    expect(await measured([behind, other({})])).toMatchObject(theirs);
+    expect(await measured([conn, other({})])).toMatchObject(theirs);
+    expect(await measured([conn, other({ lastDay: "2026-12-01" })])).toBeNull();
+    // One that never collected a day holds nothing up.
+    expect(await measured([conn, other({ lastDay: null })])).toMatchObject({ before: { clicks: 0 }, lift: null, from: { connectionId: "dcn_1" } });
   });
 
   it("says there was no Search Console only once no property could still read the 28 days before", async () => {

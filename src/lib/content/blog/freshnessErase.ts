@@ -1,3 +1,4 @@
+import { searchConsoleManifest } from "@/lib/connectors/manifests/searchConsole";
 import { dropSearchConsolePicks } from "@/lib/connectors/signals/planning";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -172,12 +173,13 @@ const withoutSaid = <T extends { reasons: string[]; due?: RefreshDueReason[] }>(
 
 /**
  * A past refresh without what this connection gave it: its result, unless it says it came from
- * another connection or a site this erase leaves, and the reasons said in Search Console's
- * numbers. What the review proposed and what a person decided stay. Null when it has none. Pure.
+ * another connection or a site this erase leaves (`connectionId` null: every connection's), and
+ * the reasons said in Search Console's numbers. What the review proposed and what a person decided
+ * stay. Null when it has none. Pure.
  */
-export function refreshRecordWithout(r: RefreshRecord, connectionId: string, gens: "all" | readonly number[]): Partial<RefreshRecord> | null {
+export function refreshRecordWithout(r: RefreshRecord, connectionId: string | null, gens: "all" | readonly number[]): Partial<RefreshRecord> | null {
   const from = r.outcome?.from;
-  const theirs = Boolean(r.outcome?.before) && (!from || (from.connectionId === connectionId && (gens === "all" || gens.includes(from.gen))));
+  const theirs = Boolean(r.outcome?.before) && (!from || connectionId === null || (from.connectionId === connectionId && (gens === "all" || gens.includes(from.gen))));
   const said = r.observation.reasons.some(saidFromSearchConsole) || Boolean(r.observation.due?.includes("losing_clicks"));
   if (!theirs && !said) return null;
   return {
@@ -210,7 +212,7 @@ export function refreshReviewWithout(r: ArticleReviewDoc): Partial<ArticleReview
  */
 export async function clearSearchConsoleRefreshes(
   ctx: TenantContext,
-  connectionId: string,
+  connectionId: string | null,
   gens: "all" | readonly number[],
   deps: { db?: FirestoreLike; deadlineMs?: number } = {},
 ): Promise<ClearedRefreshes> {
@@ -247,6 +249,17 @@ export async function clearSearchConsoleRefreshes(
     warnOnce(ctx, "past refreshes");
   }
   return out;
+}
+
+/**
+ * After a finished daily look: a brand with no Search Console connected any more keeps none of its
+ * numbers on a past refresh. An erase takes them already; this is for the ones that ended before
+ * erases reached past refreshes. Throws when the connections can't be read, and clears nothing.
+ */
+export async function clearRefreshesLeftBehind(ctx: TenantContext, deps: { db?: FirestoreLike; deadlineMs?: number } = {}): Promise<number> {
+  const connected = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: 50 });
+  if (connected.some((c) => c.connectorId === searchConsoleManifest.id)) return 0;
+  return (await clearSearchConsoleRefreshes(ctx, null, "all", deps)).refreshes;
 }
 
 /**

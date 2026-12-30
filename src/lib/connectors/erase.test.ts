@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import type { SearchStore } from "@/lib/search/types";
 import { freshnessWatchId } from "@/lib/content/blog/freshnessPages";
-import { FRESH, seedFreshArticle } from "@/lib/content/blog/testing/freshness";
+import { FRESH, PAST_NUMBERS, seedFreshArticle, seedPastRefresh } from "@/lib/content/blog/testing/freshness";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
@@ -387,6 +387,21 @@ describe("Search Console's figures in article freshness", () => {
     expect(kindsOf((await card()).reasons)).toEqual(["dead_link"]);
     expect((await load()).collect?.erasePending).toBeNull();
     expect(kinds()).toEqual(["connected", "disconnected", "erased:all"]);
+  });
+
+  it("leave past refreshes too, and stay pending while that fails", async () => {
+    await seed();
+    seedPastRefresh(A, db, "rv_one", { from: { connectionId: ID, gen: 0 } });
+    const kept = () => JSON.stringify([...db.dump("refresh_records"), ...db.dump("article_reviews")]);
+    await pendingAll();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down = failingFirestore(db, { collections: ["refresh_records"] });
+    expect(await eraseConnectionData(A, ID, "all", { by: "system", now: NOW, db: down, searchIndex })).toMatchObject({ freshness: "unfinished" });
+    expect((await load()).collect?.erasePending).toBe("all");
+    warn.mockRestore();
+    expect(await lane()).toMatchObject({ erased: 1 });
+    for (const n of PAST_NUMBERS) expect(kept(), n).not.toContain(n);
+    expect((await load()).collect?.erasePending).toBeNull();
   });
 
   it("leave on Change property, as the old site's", async () => {

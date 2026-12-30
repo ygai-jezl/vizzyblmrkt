@@ -1494,13 +1494,13 @@ describe("Connected data", () => {
     const text = collected(true);
     expect(text).toContain("## Collected numbers");
     expect(text).toContain("keeps them 90 days in your brand's region");
-    expect(text).toContain("Collected once a day and kept 90 days in your brand's region; Disconnect deletes them. Search Console finishes a day 2 to 3 days later. Each day keeps the top 500 pages and the top 500 searches.");
+    expect(text).toContain("Collected once a day and kept 90 days in your brand's region. An article's own totals stay with it. Disconnect deletes them all. Search Console finishes a day 2 to 3 days later. Each day keeps the top 500 pages and the top 500 searches.");
     expect(text).toContain("Each day keeps the zone's totals. Visits by people reach back about 31 days, and older days count all traffic.");
     expect(text).toMatch(/^\| Filling 90 days: 34 of 90 \|/m);
     expect(text).toContain("Disconnect deletes everything YouGrow collected for a connection, at once, whatever any switch says.");
     // What else goes for Search Console, in the product's own words: the Freshness card, Review's list and Next up.
     expect(text).toContain(COLLECT_HELP.erase);
-    expect(COLLECT_HELP.erase).toContain("For Search Console, both also take its figures off article Freshness cards and out of Articles due a refresh, and drop the Next up picks that weighed them.");
+    expect(COLLECT_HELP.erase).toContain("For Search Console, both also take its figures off article Freshness cards, past refreshes and Articles due a refresh, and drop the Next up picks that weighed them.");
     expect(text).toContain("Data sources that need you");
     const off = collected(false);
     expect(off).not.toContain("Collected numbers");

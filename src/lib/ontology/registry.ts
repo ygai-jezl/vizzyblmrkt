@@ -2200,7 +2200,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [regional("article_reviews")],
     links: [{ to: "content_plan", via: "planId", many: false }],
     events: [],
-    erase: { paths: [brandPath("deleteContentPlan", WORKSPACE_CONTENT)] },
+    erase: {
+      paths: [
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property blank the searches it found in Search Console and the reasons said in its numbers; what it proposed stays"),
+      ],
+    },
     export: { none: NOT_PERSONAL },
     search: { none: "working state; the article is searched as itself" },
     numbers: { meanings: ["changesProposed", "reviewsLeftThisMonth"], tool: "review_article" },
@@ -2217,7 +2222,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [regional("refresh_records")],
     links: [{ to: "content_plan", via: "planId", many: false }],
     events: [],
-    erase: { none: "counts, dates and the article's address only, no copy and no person; kept for the clock readout" },
+    erase: {
+      paths: [
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property take out Search Console's clicks before and after and the reasons said in its numbers; what a person decided stays, with no copy and no person, for the clock readout"),
+      ],
+    },
     export: { none: NOT_PERSONAL },
     search: { none: "numbers, read through the clock readout" },
     numbers: {

@@ -1,4 +1,4 @@
-import { clearSearchConsoleArticles, clearSearchConsoleDue } from "@/lib/content/blog/freshnessErase";
+import { clearSearchConsoleArticles, clearSearchConsoleDue, clearSearchConsoleRefreshes } from "@/lib/content/blog/freshnessErase";
 import { forgetPicks } from "@/lib/loops/picks/keep";
 import { removeFromIndex } from "@/lib/search/indexer";
 import type { SearchStore } from "@/lib/search/types";
@@ -33,8 +33,9 @@ import { eraseSnapshots } from "./snapshots";
  * for a Search Console connection, the numbers kept beside what people did with such suggestions
  * (all of the brand's, as a kept choice doesn't say which site; src/lib/loops/picks/keep.ts), and
  * the figures article freshness copied from its numbers (the "losing clicks" and "within reach"
- * reasons on the brand's due list and on every article, and Next up picks that weighed Search
- * Console; src/lib/content/blog/freshnessErase.ts); and a Search Console connection's searches in brand search (ADR-0013), removed with indexing forced on, so they
+ * reasons on the brand's due list and on every article, Next up picks that weighed Search Console,
+ * and on past refreshes their clicks before and after, those reasons and the searches they found;
+ * src/lib/content/blog/freshnessErase.ts); and a Search Console connection's searches in brand search (ADR-0013), removed with indexing forced on, so they
  * leave whatever SEARCH_INDEX_ENABLED or CONNECTORS_SEARCH_TEXT_ENABLED says. A failed removal, or
  * an article step that failed or ran out of time, leaves the erase pending for the lane. Each erase
  * records one `erased` activity row, kept in the log only, never on the record's recent list.
@@ -55,7 +56,7 @@ export interface EraseCounts {
    */
   search: "removed" | "failed" | "skipped";
   /**
-   * Search Console's figures in article freshness: taken out; not all yet (a step failed, it ran out
+   * Search Console's figures in article freshness and past refreshes: taken out; not all yet (a step failed, it ran out
    * of time, or the searches couldn't be removed first), so the erase stays pending; or skipped for
    * a connection that puts none there.
    */
@@ -157,14 +158,17 @@ export async function eraseConnectionData(
   const { signals, declined, withdrawn } = await eraseSuggestions(ctx, connectionId, gens, { db: opts.db, now: opts.now });
   if (searchConsole) await forgetPicks(ctx, "data_signals", DATA_SIGNAL_RULES, opts.db);
   // The due list and Next up first (two documents), so Review, Next up and Vizzy stop at once.
-  // Both steps never throw: a failure is logged there and keeps the erase pending here.
+  // These steps never throw: a failure is logged there and keeps the erase pending here.
   const due = searchConsole ? await clearSearchConsoleDue(ctx, { db: opts.db, now: opts.now }) : null;
+  // Past refreshes after it: a result being measured now looks at the count of erases that step moved on.
+  const deadlineMs = opts.lastTry ? Number.POSITIVE_INFINITY : opts.deadlineMs;
+  const refreshes = searchConsole ? await clearSearchConsoleRefreshes(ctx, connectionId, gens, { db: opts.db, deadlineMs }) : null;
   const search = await eraseSearchText(ctx, connectionId, searchConsole, opts);
   const articles =
     searchConsole && (search !== "failed" || opts.lastTry)
-      ? await clearSearchConsoleArticles(ctx, { db: opts.db, deadlineMs: opts.lastTry ? Number.POSITIVE_INFINITY : opts.deadlineMs })
+      ? await clearSearchConsoleArticles(ctx, { db: opts.db, deadlineMs })
       : null;
-  const freshness: EraseCounts["freshness"] = !searchConsole ? "skipped" : due?.failed || !articles?.finished ? "unfinished" : "cleared";
+  const freshness: EraseCounts["freshness"] = !searchConsole ? "skipped" : due?.failed || !refreshes?.finished || !articles?.finished ? "unfinished" : "cleared";
   if (search === "failed" || freshness === "unfinished") return { snapshots, signals, declined, withdrawn, search, freshness };
   const at = (opts.now ?? new Date()).toISOString();
   const record = opts.record !== false;

@@ -78,11 +78,15 @@ export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}
     // The oldest first: its days are the next to go.
     .sort((a, b) => a.decision.at.localeCompare(b.decision.at));
   if (!due.length) return 0;
+  const watch = () => forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId));
   let conns: DataConnection[];
   let pages: FreshnessPage[];
+  let clears: number;
   try {
+    const doc = await watch();
+    pages = doc?.pages ?? [];
+    clears = doc?.searchConsoleClears ?? 0;
     conns = deps.connections ? await deps.connections(ctx) : [...(await planningConnections(ctx, { db: deps.db })).values()];
-    pages = (await forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId)))?.pages ?? [];
   } catch (err) {
     console.warn(`[refresh] results for ${ctx.tenantId} wait for tomorrow:`, err instanceof Error ? err.message.slice(0, 160) : "error");
     return 0;
@@ -98,7 +102,20 @@ export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}
     const outcome = plan === "none" ? noSearchConsole(at) : await measureOne(ctx, r, plan, records, pages, at, deps).catch(() => null);
     if (!outcome) continue;
     const done = await repo.claim(recordId(r.reviewId), (cur) => (resultOf(cur) ? null : { outcome })).catch(() => null);
-    if (done) measured += 1;
+    if (!done) continue;
+    // An erase that began since moves this count on before it clears the records (freshnessErase.ts),
+    // so what was read before it is taken back here when the erase may already have passed.
+    const erased = outcome.from
+      ? await watch().then(
+          (d) => (d?.searchConsoleClears ?? 0) !== clears,
+          () => true,
+        )
+      : false;
+    if (erased) {
+      await repo.claim(recordId(r.reviewId), (cur) => (cur.outcome?.measuredAt === at ? { outcome: null } : null));
+      return measured;
+    }
+    measured += 1;
   }
   return measured;
 }
@@ -207,5 +224,6 @@ async function measureOne(
     lift: liftOf(before.clicks, after.clicks, ctrl.before, ctrl.after),
     measuredAt: at,
     way: 2,
+    from: { connectionId: conn.id, gen },
   };
 }

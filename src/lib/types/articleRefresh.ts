@@ -262,5 +262,7 @@ export interface RefreshRecord {
      * for nothing until it is.
      */
     way?: 2;
+    /** The Search Console connection its clicks came from, and the site it read then, so Disconnect takes them away. */
+    from?: { connectionId: string; gen: number };
   } | null;
 }

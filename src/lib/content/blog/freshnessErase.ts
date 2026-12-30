@@ -3,7 +3,8 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { pageContentPlans, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import type { BlogArticleFreshness } from "@/lib/types/contentPlan";
-import { freshnessWatchId, fromSearchConsole, withoutSearchConsole } from "./freshnessPages";
+import type { ArticleReviewDoc, RefreshRecord } from "@/lib/types/articleRefresh";
+import { freshnessWatchId, fromSearchConsole, saidFromSearchConsole, withoutSearchConsole } from "./freshnessPages";
 import { settledFromSearchConsole, settledWithoutSearchConsole } from "./settled";
 
 /**
@@ -17,9 +18,10 @@ import { settledFromSearchConsole, settledWithoutSearchConsole } from "./settled
  * the watch is due again at once: its next look puts back what the connections still readable
  * show (BLOG_FRESHNESS_ENABLED). Next up picks that weighed Search Console go too.
  *
- * Two steps, so the erase can put the quick one first: the due list and Next up (two documents),
- * then every article the brand has, archived plans and programmes included, whatever the watch
- * itself looks at. The second reads every plan a page at a time within a deadline; when it runs
+ * Three steps, so the erase can put the quick ones first: the due list and Next up (two documents);
+ * what past refreshes kept (the clicks before and after, the reasons and searches they were
+ * reviewed for); then every article the brand has, archived plans and programmes included, whatever
+ * the watch itself looks at. The last reads every plan a page at a time within a deadline; when it runs
  * out of time, or a step fails, the erase stays pending and the lane's next try goes on from the
  * start (an article already cleared costs a read, never a write).
  */
@@ -52,6 +54,13 @@ export interface ClearedArticles {
 }
 
 export type ClearedReasons = ClearedDue & ClearedArticles;
+
+export interface ClearedRefreshes {
+  /** Refresh records and reviews that had Search Console's numbers or searches taken out. */
+  refreshes: number;
+  failed: boolean;
+  finished: boolean;
+}
 
 /** An article's record with a reason in Search Console's words, or the day a check settled one. */
 const holdsSearchConsole = (f: BlogArticleFreshness | undefined): boolean => Boolean(f && (fromSearchConsole(f.reasons) || settledFromSearchConsole(f.settled)));
@@ -154,7 +163,85 @@ export async function clearSearchConsoleArticles(ctx: TenantContext, deps: { db?
   return out;
 }
 
-/** Both steps, the quick one first. */
+/**
+ * A past refresh without what this connection gave it: its result, unless it says it came from
+ * another connection or a site this erase leaves, and the reasons said in Search Console's
+ * numbers. What the review proposed and what a person decided stay. Null when it has none. Pure.
+ */
+export function refreshRecordWithout(r: RefreshRecord, connectionId: string, gens: "all" | readonly number[]): Partial<RefreshRecord> | null {
+  const from = r.outcome?.from;
+  const theirs = Boolean(r.outcome?.before) && (!from || (from.connectionId === connectionId && (gens === "all" || gens.includes(from.gen))));
+  const said = r.observation.reasons.some(saidFromSearchConsole);
+  if (!theirs && !said) return null;
+  return {
+    ...(theirs ? { outcome: null } : {}),
+    ...(said ? { observation: { ...r.observation, reasons: r.observation.reasons.filter((x) => !saidFromSearchConsole(x)) } } : {}),
+  };
+}
+
+/** The same for a review: those reasons, the searches it found on the page, and why a change stands on one. Pure. */
+export function refreshReviewWithout(r: ArticleReviewDoc): Partial<ArticleReviewDoc> | null {
+  const searches = new Set(r.evidence.filter((e) => e.kind === "page_search" && (e.text || e.detail)).map((e) => e.id));
+  const said = r.why.reasons.some(saidFromSearchConsole);
+  if (!searches.size && !said) return null;
+  return {
+    ...(said ? { why: { ...r.why, reasons: r.why.reasons.filter((x) => !saidFromSearchConsole(x)) } } : {}),
+    ...(searches.size
+      ? {
+          evidence: r.evidence.map((e) => (searches.has(e.id) ? { ...e, text: "", detail: "" } : e)),
+          proposals: r.proposals.map((p) => (p.evidenceIds.some((id) => searches.has(id)) ? { ...p, why: "" } : p)),
+        }
+      : {}),
+  };
+}
+
+/**
+ * What past refreshes kept from this connection, for one brand: every record and every review, a
+ * page at a time. A result measured before it said where it came from goes too. Idempotent,
+ * whatever any switch says, stops before the deadline like the article step, and never throws.
+ */
+export async function clearSearchConsoleRefreshes(
+  ctx: TenantContext,
+  connectionId: string,
+  gens: "all" | readonly number[],
+  deps: { db?: FirestoreLike; deadlineMs?: number } = {},
+): Promise<ClearedRefreshes> {
+  const out: ClearedRefreshes = { refreshes: 0, failed: false, finished: false };
+  const stopAt = (deps.deadlineMs ?? Date.now() + FRESHNESS_CLEAR.BUDGET_MS) - FRESHNESS_CLEAR.MIN_LEFT_MS;
+  const repo = forTenant(ctx, deps.db);
+  const every = async <T extends { id: string }>(read: (after: string | null) => Promise<T[]>, clear: (row: T) => Promise<unknown> | null): Promise<boolean> => {
+    for (let after: string | null = null; ; ) {
+      if (Date.now() > stopAt) return false;
+      const rows: T[] = await read(after);
+      for (const row of rows) {
+        const writing = clear(row);
+        if (!writing) continue;
+        if (await writing) out.refreshes += 1;
+        if (Date.now() > stopAt) return false;
+      }
+      if (rows.length < FRESHNESS_CLEAR.PAGE) return true;
+      after = rows[rows.length - 1]!.id;
+    }
+  };
+  const page = (after: string | null) => ({ orderBy: [["__name__", "asc"] as [string, "asc"]], ...(after ? { startAfter: [after] } : {}), limit: FRESHNESS_CLEAR.PAGE });
+  try {
+    out.finished =
+      (await every(
+        (after) => repo.refreshRecords.find(page(after)),
+        (r) => (refreshRecordWithout(r, connectionId, gens) ? repo.refreshRecords.claim(r.id, (cur) => refreshRecordWithout(cur, connectionId, gens)) : null),
+      )) &&
+      (await every(
+        (after) => repo.articleReviews.find(page(after)),
+        (r) => (refreshReviewWithout(r) ? repo.articleReviews.claim(r.id, refreshReviewWithout) : null),
+      ));
+  } catch {
+    out.failed = true;
+    warnOnce(ctx, "past refreshes");
+  }
+  return out;
+}
+
+/** The due list and every article, the quick one first. */
 export async function clearSearchConsoleReasons(ctx: TenantContext, deps: { db?: FirestoreLike; now?: Date; deadlineMs?: number } = {}): Promise<ClearedReasons> {
   const due = await clearSearchConsoleDue(ctx, deps);
   const articles = await clearSearchConsoleArticles(ctx, deps);

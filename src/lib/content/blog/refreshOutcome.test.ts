@@ -198,6 +198,23 @@ describe("what came of a refresh", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it("says which connection its clicks came from, and keeps none read while they were being erased", async () => {
+    const db = new FakeFirestore();
+    db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));
+    db.seed("freshness_watch", "fw_ten_A", { tenantId: "ten_A", pages: [], searchConsoleClears: 1 });
+    const outcome = () => (db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome;
+    const erased = async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) => {
+      days(from, to, each);
+      // Someone presses Disconnect while its rows are read.
+      db.seed("freshness_watch", "fw_ten_A", { tenantId: "ten_A", pages: [], searchConsoleClears: 2 });
+    };
+    expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [conn], dayDocs: erased })).toBe(0);
+    expect(outcome()).toBeNull();
+    const dayDocs = async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) => days(from, to, each);
+    expect(await measureOutcomes(ctx, { db, now: () => NOW, connections: async () => [conn], dayDocs })).toBe(1);
+    expect(outcome()?.from).toEqual({ connectionId: "dcn_1", gen: 1 });
+  });
+
   it("tries again the next day when the connections can't be read, and gets a real result", async () => {
     const db = new FakeFirestore();
     db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));

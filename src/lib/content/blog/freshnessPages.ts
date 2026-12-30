@@ -19,6 +19,10 @@ export const SEARCH_CONSOLE_REASONS: ReadonlySet<FreshnessReasonKind> = new Set<
 export const fromSearchConsole = (reasons: readonly FreshnessReason[] | undefined) => (reasons ?? []).some((r) => SEARCH_CONSOLE_REASONS.has(r.kind));
 export const withoutSearchConsole = (reasons: readonly FreshnessReason[]) => reasons.filter((r) => !SEARCH_CONSOLE_REASONS.has(r.kind));
 
+/** A reason kept as its words alone (a refresh review's, and its record's), told by how those two are said. */
+const SEARCH_CONSOLE_WORDS = /^Search Console: |\bclicks in the \d+ days to .+, down from /;
+export const saidFromSearchConsole = (reason: string) => SEARCH_CONSOLE_WORDS.test(reason);
+
 /** A Search Console host or a site address as a bare host: no scheme, "sc-domain:", "www." or path. */
 export function bareHost(host: string): string {
   return host

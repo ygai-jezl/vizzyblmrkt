@@ -5,10 +5,11 @@ import type { KitSettings } from "./kit";
 
 /**
  * The served parts on a site made with React, Lovable or Base44, where a link changes the address
- * without loading another page. The tag on the link somebody came by is only on the first address, so
- * the parts keep it for as long as that page is open.
+ * without loading another page. The tag and the friend's code on the link somebody came by are only on
+ * the first address, so the parts keep both for as long as that page is open.
  */
-const TAGGED = "?utm_source=linkedin&utm_medium=social&utm_campaign=glaze&utm_content=yg-7k2m9qab";
+const TAGGED = "?utm_source=linkedin&utm_medium=social&utm_campaign=glaze&utm_content=yg-7k2m9qab&ref=K7M2P9QXA";
+const FRIEND = "K7M2P9QXA";
 const CAME_BY = { source: "linkedin", medium: "social", campaign: "glaze", content: "yg-7k2m9qab" };
 const settings: KitSettings = {
   launch: "spring", name: "Spring list", closed: false, hideCounts: true, count: null, contact: "EMAIL", names: false, questions: [],
@@ -46,18 +47,27 @@ beforeEach(() => {
   sent = [];
 });
 
-it("send the tag from the address somebody signs up at", async () => {
-  expect(await joinsAt()).toMatchObject({ utm: CAME_BY, pageUrl: `${window.location.origin}/` });
+it("send the tag and the friend's code from the address somebody signs up at", async () => {
+  expect(await joinsAt()).toMatchObject({ utm: CAME_BY, referredBySignupToken: FRIEND, pageUrl: `${window.location.origin}/` });
 });
 
-it("still send it once somebody has gone on inside the page, with the page they are on now", async () => {
-  expect(await joinsAt("/prices")).toMatchObject({ utm: CAME_BY, pageUrl: `${window.location.origin}/prices` });
+it("still send both once somebody has gone on inside the page, with the page they are on now", async () => {
+  expect(await joinsAt("/prices")).toMatchObject({ utm: CAME_BY, referredBySignupToken: FRIEND, pageUrl: `${window.location.origin}/prices` });
 });
 
-it("still send it when they look round and come back", async () => {
-  expect(await joinsAt("/prices", "/about", "/")).toMatchObject({ utm: CAME_BY, pageUrl: `${window.location.origin}/` });
+it("still send both when they look round and come back", async () => {
+  expect(await joinsAt("/prices", "/about", "/")).toMatchObject({ utm: CAME_BY, referredBySignupToken: FRIEND, pageUrl: `${window.location.origin}/` });
 });
 
-it("send the tag of the address they are at now, when it has one of its own", async () => {
-  expect((await joinsAt("/join?utm_source=flyer&utm_campaign=spring-fair")).utm).toEqual({ source: "flyer", campaign: "spring-fair" });
+it("send the tag or the code of the address they are at now, when it has one of its own", async () => {
+  const flyer = await joinsAt("/join?utm_source=flyer&utm_campaign=spring-fair");
+  expect([flyer.utm, flyer.referredBySignupToken]).toEqual([{ source: "flyer", campaign: "spring-fair" }, FRIEND]);
+  sent = [];
+  expect(await joinsAt("/join?ref=ABC234DEF")).toMatchObject({ utm: CAME_BY, referredBySignupToken: "ABC234DEF" });
+});
+
+it("never take the site's own ref for a friend's code", async () => {
+  expect((await joinsAt("/join?ref=nav")).referredBySignupToken).toBe(FRIEND);
+  sent = [];
+  expect((await joinsAt("/join?ref=nav&ref=ABC234DEF")).referredBySignupToken).toBe("ABC234DEF");
 });

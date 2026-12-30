@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   attachBrandToOrganisation,
+  dropOrganisationHold,
   getOrganisation,
   getTenantById,
   getTenantsForUser,
@@ -10,6 +11,8 @@ import {
   moveBrandToNewOrganisation,
   repointBrandWork,
   reusableOrganisationId,
+  WorkMoveCutShortError,
+  WorkStaysError,
   type BrandMoveRefusal,
 } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -265,8 +268,9 @@ const WORK_MOVE_MS = 20_000;
  * After a brand left an organisation: take its Work tasks to the one it joined (first, before
  * anything that could clear the one it left), end its parts from the one it left, and disconnect
  * that one's connections when it is left with no brands. Taking the Work along is tried again
- * when it stops partway, since each run carries on from what is left (repointBrandWork). What is left
- * after that goes along with the scheduled run (`comingLater`), as the move's note says.
+ * when it fails partway, since each run carries on from what is left (repointBrandWork), but not once
+ * its time is up. What is left after that goes along with the scheduled run (`comingLater`), as the
+ * move's note says.
  */
 async function afterLeaving(
   brand: Tenant,
@@ -286,9 +290,10 @@ async function afterLeaving(
       await repointBrandWork({ tenantId: brand.id, region: brand.region }, fromOrganisationId, toOrganisationId, by, workStoresOf(deps), undefined, () => Date.now() > stopAt);
       break;
     } catch (err) {
-      if (attempt < WORK_MOVE_TRIES) continue;
+      if (attempt < WORK_MOVE_TRIES && !(err instanceof WorkMoveCutShortError)) continue;
       comingLater = true;
       warn(`moving ${brand.id}'s Work from ${fromOrganisationId} to ${toOrganisationId} stopped partway; the scheduled run takes the rest along`, err);
+      break;
     }
   }
   try {
@@ -355,9 +360,10 @@ export const MoveOutParamSchema = z.string().min(1).max(128);
 /**
  * Move a brand out of the owner's organisation into one of its own, on the same plan, with the owner
  * as its only owner (never the old owners of an id taken up again): they own this organisation and
- * have a real admin row for the brand (mayMoveBrand). An empty org_<tenantId> it would take up has
- * its connections disconnected first, in every region, and the move refuses to take up any other
- * (pick 21). Then the brand's parts from this organisation end. Its connections stay where they are
+ * have a real admin row for the brand (mayMoveBrand). An empty org_<tenantId> it would take up is
+ * cleared first, one move at a time, and the move refuses to take up any other (pick 21). While some
+ * of the Work kept under that id is somebody's and can't be taken to them, it isn't taken up either:
+ * the brand gets a new one. Then the brand's parts from this organisation end. Its connections stay where they are
  * kept and keep serving the brands left, in any region, even when they were connected from this
  * brand (pick 2).
  */
@@ -370,16 +376,24 @@ export async function moveBrandOut(owner: OrganisationOwner, tenantId: string, d
   // Only a brand of this organisation, as its owners see it here.
   if (from.id !== owner.organisation.id) return refuse(404, "not_found");
   if (from.brandIds.length < 2) return refuse(409, "alone", BRANDS_COPY.alone);
-  let takeUp: string | null;
+  let takeUp: string | null = null;
+  let hold: string | undefined;
   try {
-    takeUp = await reusableOrganisationId(tenantId, control);
-    if (takeUp) await clearOrganisationIdForReuse(takeUp, by, deps);
+    const empty = await reusableOrganisationId(tenantId, control);
+    const cleared = empty ? await clearOrganisationIdForReuse(empty, by, deps) : null;
+    if (empty && !cleared) return refuse(409, "moving", BRANDS_COPY.moving);
+    if (cleared) [takeUp, hold] = [empty, cleared.hold];
   } catch (err) {
-    // Never take an id up while it may still carry a sign in.
+    // Never take an id up while it may still carry a sign in, or somebody's Work.
     warn(`clearing an organisation id for ${tenantId} failed`, err);
-    return refuse(503, "busy", BRANDS_COPY.busy);
+    if (!(err instanceof WorkStaysError)) return refuse(503, "busy", BRANDS_COPY.busy);
   }
-  const res = await moveBrandToNewOrganisation(tenantId, { plan: from.plan, actor: by, ownerIds: [by], expectFrom: from.id, takeUp }, control);
+  let res: Awaited<ReturnType<typeof moveBrandToNewOrganisation>> = null;
+  try {
+    res = await moveBrandToNewOrganisation(tenantId, { plan: from.plan, actor: by, ownerIds: [by], expectFrom: from.id, takeUp, hold }, control);
+  } finally {
+    if (takeUp && hold && !res?.moved) await dropOrganisationHold(takeUp, hold, control).catch(() => {});
+  }
   if (!res) return refuse(404, "not_found");
   if (res.changed || res.going) return refuse(409, "changed", BRANDS_COPY.changed);
   if (!res.moved) return refuse(409, "alone", BRANDS_COPY.alone);

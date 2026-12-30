@@ -76,6 +76,21 @@ describe("the scheduled run that finishes brand moves", () => {
   it("goes on when one brand's own record doesn't read", async () => {
     db.raw("tenants", "ten_tea")!.region = "mars";
     expect(await run(MOVED + 10 * MIN)).toEqual({ brands: 3, tasks: 2, left: 1 });
-    expect(String(warn.mock.calls[0]![0])).toBe("[work-moves] ten_tea couldn't be looked through:");
+    expect(String(warn.mock.calls[0]![0])).toBe("[work-moves] ten_tea couldn't be looked through, and is tried again in half an hour:");
+    expect(await run(MOVED + 39 * MIN)).toMatchObject({ brands: 0 });
+    // Tried again every half an hour, until its record reads.
+    expect(await run(MOVED + 40 * MIN)).toMatchObject({ brands: 1, left: 1 });
+    db.raw("tenants", "ten_tea")!.region = "us";
+    expect(await run(MOVED + 70 * MIN)).toEqual({ brands: 1, tasks: 1, left: 0 });
+  });
+
+  it("never lets brands that can't be looked through keep the ones after them waiting", async () => {
+    const damaged = { from: [{ organisationId: 5 }], nextAt: new Date(MOVED).toISOString() };
+    for (let i = 0; i < WORK_MOVES.BRANDS; i++) {
+      const odd = i % 3 === 0 ? { region: "mars" } : i % 3 === 1 ? { workLeft: damaged } : { status: "suspended", stoppedAt: new Date(MOVED).toISOString(), deletingAt: new Date(MOVED).toISOString() };
+      db.seed("tenants", `ten_odd${i}`, { ...db.raw("tenants", "ten_tea")!, workLeft: { ...damaged, from: [{ organisationId: "org_gone", at: damaged.nextAt }] }, ...odd });
+    }
+    expect(await run(MOVED + 10 * MIN)).toMatchObject({ brands: WORK_MOVES.BRANDS, tasks: 0 });
+    expect(await run(MOVED + 12 * MIN)).toEqual({ brands: 3, tasks: 3, left: 0 });
   });
 });

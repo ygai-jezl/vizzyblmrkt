@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { allocateWorkRefs, changeOrganisationConnection, createWorkTask, forTenant, getOrganisationConnection, listOrganisationConnections, peekWorkRefs, type SourceRef, type TenantContext } from "@/lib/tenant";
+import { allocateWorkRefs, changeOrganisationConnection, createWorkTask, dropOrganisationHold, forTenant, getOrganisationConnection, holdOrganisationId, listOrganisationConnections, peekWorkRefs, type SourceRef, type TenantContext } from "@/lib/tenant";
 import { aTask, aWrite } from "@/lib/work/testing/fixtures";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { readRetroLane, setRetroHome } from "@/lib/tenant/loopLane";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { Region, Tenant } from "@/lib/types/tenant";
 import { LANE, runConnectorsLane } from "./collect/tick";
-import { clearOrganisationIdForReuse, disconnectEmptiedOrganisation, disconnectOrganisationConnection, endBrandParts, partHousekeeping, sweepOrganisationConnections, sweepStart } from "./organisation";
+import { clearOrganisation, clearOrganisationIdForReuse, disconnectEmptiedOrganisation, disconnectOrganisationConnection, endBrandParts, partHousekeeping, sweepOrganisationConnections, sweepStart } from "./organisation";
 import { checkPart, PartCache } from "./sources";
 import { ACCESS_SLOT, REFRESH_SLOT } from "./tokenKeeper";
 import { openConnectorSecret, sealConnectorSecret } from "./vault";
@@ -217,26 +217,73 @@ describe("moves never leave a sign in behind", () => {
     };
     // What another brand left there can't be told from the rest.
     await expect(clearOrganisationIdForReuse(ORG, "script:ops", without("work_tasks"))).rejects.toThrow(/work_tasks failed/);
+    // Nobody waits for one that came to nothing.
+    expect(w.us.raw("organisations", ORG)).not.toHaveProperty("clearing");
     // Only the erase looks at how its repos ship.
     await expect(clearOrganisationIdForReuse(ORG, "script:ops", without("work_ship_paths"))).rejects.toThrow(/work_erase_failed/);
+    expect(w.us.raw("organisations", ORG)).not.toHaveProperty("clearing");
+  });
+
+  it("clears an id for one taker at a time: a second gets nothing, and changes nothing", async () => {
+    const stores = { regionDb: w.regionDb, controlDb: w.us };
+    const { task } = await createWorkTask(aTask({ organisationId: ORG, brandId: null, addedFrom: EU_BRAND.tenantId, region: "eu" }), aWrite(), stores);
+    everyoneLeft();
+    const hold = (await holdOrganisationId(ORG, w.us))!;
+    expect(await clearOrganisationIdForReuse(ORG, "script:ops", deps())).toBeNull();
+    expect(await orgRecord()).toMatchObject({ status: "connected" });
+    expect(w.eu.raw("work_tasks", task.id)).toBeDefined();
+    await dropOrganisationHold(ORG, hold, w.us);
+    const cleared = await clearOrganisationIdForReuse(ORG, "script:ops", deps());
+    expect(cleared).toEqual({ hold: expect.any(String), disconnected: 1 });
+    expect(w.eu.raw("work_tasks", task.id)).toBeUndefined();
+    // Whoever cleared it holds it still, to take it up with.
+    expect(w.us.raw("organisations", ORG)).toMatchObject({ clearing: { hold: cleared!.hold } });
+  });
+
+  it("stops before it erases anything of somebody who has taken the id up meanwhile", async () => {
+    const stores = { regionDb: w.regionDb, controlDb: w.us };
+    everyoneLeft();
+    // Its hold ran out while it was at work, and a new owner took the id up and brought their Work.
+    const { task } = await createWorkTask(aTask({ organisationId: ORG, brandId: null, addedFrom: "ten_new", region: "eu" }), aWrite(), stores);
+    const late = (r: Region) => {
+      seedOrganisation(w, ORG, ["ten_new"], ["usr_new"]);
+      return w.regionDb(r);
+    };
+    await expect(clearOrganisationIdForReuse(ORG, "script:ops", deps({ regionDb: late }))).rejects.toThrow(/work_erase_failed/);
+    expect(w.eu.raw("work_tasks", task.id)).toBeDefined();
+  });
+
+  it("asks once more before it clears the retro's home", async () => {
+    const home = { organisationId: ORG, brandId: US_BRAND.tenantId, setBy: "usr_priya", setAt: "2026-11-01T09:00:00.000Z" };
+    await setRetroHome(home, w.us);
+    let asked = 0;
+    await clearOrganisation("org_ten_nothing_there", "script:ops", deps(), async () => void (asked += 1));
+    const last = asked;
+    asked = 0;
+    const lost = async () => {
+      if ((asked += 1) === last) throw new Error("somebody else has it");
+    };
+    await expect(clearOrganisation(ORG, "script:ops", deps(), lost)).rejects.toThrow("somebody else has it");
+    expect((await readRetroLane(w.us)).home).toMatchObject({ organisationId: ORG });
   });
 
   it("clears the weekly retro's home when it names the id taken up, and leaves another organisation's", async () => {
     const home = { organisationId: ORG, brandId: US_BRAND.tenantId, setBy: "usr_priya", setAt: "2026-11-01T09:00:00.000Z" };
     await setRetroHome(home, w.us);
     everyoneLeft();
-    await clearOrganisationIdForReuse(ORG, "script:ops", deps());
+    const { hold } = (await clearOrganisationIdForReuse(ORG, "script:ops", deps()))!;
     const doc = await readRetroLane(w.us);
     expect(doc.home).toBeUndefined();
     expect(doc.homeLost?.reason).toBe("brand_moved");
     await setRetroHome({ ...home, organisationId: OTHER_ORG }, w.us);
-    await clearOrganisationIdForReuse(ORG, "script:ops", deps());
+    await dropOrganisationHold(ORG, hold, w.us);
+    expect(await clearOrganisationIdForReuse(ORG, "script:ops", deps())).not.toBeNull();
     expect((await readRetroLane(w.us)).home?.organisationId).toBe(OTHER_ORG);
   });
 
   it("an emptied organisation taken up again has no live connection and no secret that opens", async () => {
     everyoneLeft();
-    expect(await clearOrganisationIdForReuse(ORG, "script:ops", deps())).toBe(1);
+    expect(await clearOrganisationIdForReuse(ORG, "script:ops", deps())).toMatchObject({ disconnected: 1 });
     const c = (await orgRecord())!;
     expect(c.status).toBe("disconnected");
     expect(c.secrets).toEqual({});

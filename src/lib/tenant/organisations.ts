@@ -163,12 +163,13 @@ export async function organisationMembership(id: string, db: FirestoreLike = def
 }
 
 /**
- * Whether any brand's own record says it is in this organisation, whatever the organisation lists. A move
- * writes both together, so when the list is empty and a brand still names it, the organisation's record
- * is damaged: that brand's Work and connections are kept under it all the same. A read error throws.
+ * Whether any brand's own record, but for one, says it is in this organisation, whatever the organisation
+ * lists. A move writes both together, so when a brand names one that has an empty list, or no record,
+ * that record is damaged or lost: the brand's Work and connections are kept under its id all the same. A
+ * read error throws.
  */
-async function isNamedByABrand(id: string, db: FirestoreLike): Promise<boolean> {
-  return (await db.collection(TENANTS).where("organisationId", "==", id).limit(1).get()).docs.length > 0;
+export async function isNamedByABrand(id: string, db: FirestoreLike = defaultDb(), butFor?: string): Promise<boolean> {
+  return (await db.collection(TENANTS).where("organisationId", "==", id).limit(2).get()).docs.some((d) => d.id !== butFor);
 }
 
 /**
@@ -177,6 +178,54 @@ async function isNamedByABrand(id: string, db: FirestoreLike): Promise<boolean> 
  */
 export async function organisationIsEmpty(id: string, db: FirestoreLike = defaultDb()): Promise<boolean> {
   return (await organisationMembership(id, db)).brandIds.length === 0 && !(await isNamedByABrand(id, db));
+}
+
+/**
+ * How long an empty organisation's id is held for whoever is clearing it: longer than a request lasts. After
+ * that somebody else may have it, as the one who had it may be gone.
+ */
+export const HOLD_MS = 10 * 60_000;
+
+const clearingOf = (snap: DocSnapLike) => OrganisationSchema.shape.clearing.parse(snap.data()?.clearing) ?? null;
+
+/**
+ * Whether an empty organisation can't be taken up by this caller: with the hold it cleared it under, once
+ * somebody else has one since; with none, while anybody has.
+ */
+function isHeldFrom(snap: DocSnapLike, hold: string | undefined): boolean {
+  const clearing = clearingOf(snap);
+  return hold ? clearing?.hold !== hold : clearing !== null && Date.parse(clearing.until) > Date.now();
+}
+
+/**
+ * Hold an empty organisation's id while what is kept under it is cleared, so that it can be taken up again.
+ * Two at once would both find it empty, and the second would then erase what the first had just brought
+ * there. Answers the hold, to clear it and to take it up with, or null when it isn't free: a brand is in
+ * it, it goes with one that is being deleted, or somebody else is clearing it.
+ */
+export async function holdOrganisationId(id: string, db: FirestoreLike = defaultDb()): Promise<string | null> {
+  if (await isNamedByABrand(id, db)) return null;
+  const ref = db.collection(ORGANISATIONS).doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists || idsOf(snap.data()?.brandIds).length || snap.data()?.closingFor || isHeldFrom(snap, undefined)) return null;
+    const hold = randomUUID();
+    tx.update(ref, { clearing: { hold, until: new Date(Date.now() + HOLD_MS).toISOString() } });
+    return hold;
+  });
+}
+
+/** Whether this is still the hold on an organisation's id: not once somebody else has one, or has taken it up. */
+export async function hasOrganisationHold(id: string, hold: string, db: FirestoreLike = defaultDb()): Promise<boolean> {
+  return clearingOf(await db.collection(ORGANISATIONS).doc(id).get())?.hold === hold;
+}
+
+/** Give up a hold that comes to nothing, so the next one to ask needn't wait for it to run out. */
+export async function dropOrganisationHold(id: string, hold: string, db: FirestoreLike = defaultDb()): Promise<void> {
+  const ref = db.collection(ORGANISATIONS).doc(id);
+  await db.runTransaction(async (tx) => {
+    if (clearingOf(await tx.get(ref))?.hold === hold) tx.update(ref, { clearing: FieldValue.delete() });
+  });
 }
 
 /** The organisations a person is an owner of, each with all its owners, as stored. */
@@ -201,6 +250,8 @@ export interface EnsureOrganisationOptions {
   name?: string;
   /** Recorded on the change rows. Defaults to createdBy (the backfill passes `backfill:<label>`). */
   actor?: string;
+  /** The hold its empty org_<tenantId> was cleared under, when it has one to take up again (holdOrganisationId). */
+  hold?: string;
 }
 
 export type EnsureOrganisationResult = {
@@ -213,9 +264,10 @@ export type EnsureOrganisationResult = {
  * - a brand that already has an organisation is left where it is (exists), so a retry never
  *   moves a brand;
  * - an org_<tenantId> that already lists the brand is only relinked (exists);
- * - an empty org_<tenantId>, left behind by a move, is reused on `plan`;
+ * - an empty org_<tenantId>, left behind by a move, is reused on `plan`, unless somebody else is
+ *   clearing it just now, or took over from the caller while it did (conflict);
  * - an org_<tenantId> that lists other brands, or that another brand's record names, is left alone
- *   (conflict, for --check to report).
+ *   (conflict). move-brand --to new gives the brand another.
  */
 export async function ensureBrandOrganisation(
   tenantId: string,
@@ -253,7 +305,7 @@ export async function ensureBrandOrganisation(
         logChange(tx, db, { organisationId: orgId, kind: "brand.joined", tenantId, actor, at: now });
         return { status: "exists", organisationId: orgId };
       }
-      if (brandIds.length > 0 || named) return { status: "conflict", organisationId: orgId };
+      if (brandIds.length > 0 || named || isHeldFrom(orgSnap, opts.hold)) return { status: "conflict", organisationId: orgId };
       // Empty, left behind by a move: reuse it.
       const reusedOwners = opts.ownerIds ? ownerIds : (current?.ownerIds ?? []);
       const reused: Organisation = {
@@ -327,14 +379,15 @@ export interface AttachGuards {
  * target plan's brands allowance) the move is refused as full when the target already has that
  * many; the check is inside the transaction, so two moves can't both pass it. The guards are
  * checked there too (AttachGuards). A brand that is being deleted, and an organisation that is going
- * with one, are refused ("going").
+ * with one, are refused ("going"), and so is an empty one that somebody is clearing ("held"): what
+ * the brand brought there would be erased.
  */
 export async function attachBrandToOrganisation(
   tenantId: string,
   organisationId: string,
   opts: { actor: string; maxBrands?: number | null } & AttachGuards,
   db: FirestoreLike = defaultDb(),
-): Promise<"moved" | "already" | "missing" | "full" | "changed" | "narrower" | "going"> {
+): Promise<"moved" | "already" | "missing" | "full" | "changed" | "narrower" | "going" | "held"> {
   const brandRef = db.collection(TENANTS).doc(tenantId);
   const targetRef = db.collection(ORGANISATIONS).doc(organisationId);
   return db.runTransaction(async (tx) => {
@@ -343,6 +396,7 @@ export async function attachBrandToOrganisation(
     const target = organisationOf(targetSnap);
     if (!brandSnap.exists || !target) return "missing";
     if (isGoing(brandSnap, targetSnap)) return "going";
+    if (!target.brandIds.length && isHeldFrom(targetSnap, undefined)) return "held";
     const fromId = organisationIdOf(brandSnap);
     const fromRef = fromId && fromId !== organisationId ? db.collection(ORGANISATIONS).doc(fromId) : null;
     const fromSnap = fromRef ? await tx.get(fromRef) : null;
@@ -415,6 +469,17 @@ export async function settleWorkLeft(
   });
 }
 
+/**
+ * Look through what a brand left later, whatever its note says. For one that can't be looked through now, by
+ * its own record or its note, or that is being deleted: it mustn't stay due and keep the others waiting.
+ */
+export async function putOffWorkLeft(tenantId: string, nextAt: string, db: FirestoreLike = defaultDb()): Promise<void> {
+  const ref = db.collection(TENANTS).doc(tenantId);
+  await db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).data()?.workLeft) tx.update(ref, { "workLeft.nextAt": nextAt });
+  });
+}
+
 /** The brands whose Work is due to be looked for in an organisation they left, the longest due first. */
 export async function listBrandsWithWorkLeft(now: Date, limit: number, db: FirestoreLike = defaultDb()): Promise<string[]> {
   const snap = await db.collection(TENANTS).where("workLeft.nextAt", "<=", now.toISOString()).orderBy("workLeft.nextAt").limit(limit).get();
@@ -428,32 +493,36 @@ function randomSuffix(): string {
 
 /**
  * The organisation id a brand's organisation of its own would take up again: its org_<tenantId>,
- * when that exists and nobody is in it (a move left it empty). Null when there is none to take up, and
- * when any brand's record still names it, this one's own too: what is kept under it is that brand's.
+ * when that exists and nobody is in it (a move left it empty). Null when there is none to take up, when
+ * it is going with a brand that is being deleted, and when any brand's record still names it, this one's
+ * own too: what is kept under it is that brand's.
  * Before anything takes one up (Move out, move-brand --to new, the backfill, a new brand), the
- * caller disconnects every organisation connection still kept under it, in every region, so a
- * later claimant of the id never inherits a sign in (Connectors 3 pick 21), and passes the id as
- * moveBrandToNewOrganisation's `takeUp`. A read error throws.
+ * caller clears it (clearOrganisationIdForReuse in src/lib/connectors/organisation.ts), so a later
+ * claimant of the id never inherits a sign in (Connectors 3 pick 21), and passes the id as
+ * moveBrandToNewOrganisation's `takeUp`, with the `hold` it was cleared under. A read error throws.
  */
 export async function reusableOrganisationId(tenantId: string, db: FirestoreLike = defaultDb()): Promise<string | null> {
   const id = organisationIdFor(tenantId);
-  const { exists, brandIds } = await organisationMembership(id, db);
-  return exists && brandIds.length === 0 && !(await isNamedByABrand(id, db)) ? id : null;
+  const snap = await db.collection(ORGANISATIONS).doc(id).get();
+  const isEmpty = snap.exists && !idsOf(snap.data()?.brandIds).length && !snap.data()?.closingFor;
+  return isEmpty && !(await isNamedByABrand(id, db)) ? id : null;
 }
 
 /**
  * Split a brand back out into an organisation of its own, on `plan` (undoing a combine). The new
  * organisation is org_<tenantId> when that is absent or empty, else org_<tenantId>_<6 characters>.
+ * One that another brand's record names isn't free, whatever its own record says, or if it has lost it.
  * The organisation it leaves is kept. A brand already alone in its organisation stays put
  * (moved: false). Null when there is no such brand.
  *
  * Move out (Connectors 3 group 4) also passes:
  * - `expectFrom`: the organisation the brand must still be in, whose owners the caller checked; a
  *   brand moved meanwhile is left where it is (moved: false, changed: true);
- * - `takeUp`: the one existing empty organisation it may take up again, the one whose connections
- *   the caller has just disconnected (reusableOrganisationId), or null for none: any other
- *   existing organisation is passed over for a new id, so a move never takes up an id that may
- *   still carry a sign in.
+ * - `takeUp`: the one existing empty organisation it may take up again, the one the caller has just
+ *   cleared (reusableOrganisationId), or null for none: any other existing organisation is passed
+ *   over for a new id, so a move never takes up an id that may still carry a sign in;
+ * - `hold`: the hold `takeUp` was cleared under (holdOrganisationId). When somebody else has one by
+ *   now, that one is passed over too.
  *
  * A brand that is being deleted stays where it is (moved: false, going: true), but when Delete a brand
  * itself takes it out of an organisation it shares (`toDelete`): then `takeUp` is the one of its own
@@ -462,12 +531,15 @@ export async function reusableOrganisationId(tenantId: string, db: FirestoreLike
  */
 export async function moveBrandToNewOrganisation(
   tenantId: string,
-  opts: { plan: PlanId; actor: string; ownerIds?: string[]; expectFrom?: string; takeUp?: string | null; toDelete?: true },
+  opts: { plan: PlanId; actor: string; ownerIds?: string[]; expectFrom?: string; takeUp?: string | null; hold?: string; toDelete?: true },
   db: FirestoreLike = defaultDb(),
 ): Promise<{ organisationId: string; moved: boolean; changed?: true; going?: true } | null> {
   const plan = checkPlan(opts.plan);
   const ownerIds = cleanOwners(opts.ownerIds);
   const brandRef = db.collection(TENANTS).doc(tenantId);
+  const first = opts.takeUp ?? organisationIdFor(tenantId);
+  // Read before the transaction, which reads only documents: whoever joins it meanwhile is on its list by then.
+  const isAnothers = await isNamedByABrand(first, db, tenantId);
   return db.runTransaction(async (tx) => {
     const brandSnap = await tx.get(brandRef);
     if (!brandSnap.exists) return null;
@@ -480,10 +552,11 @@ export async function moveBrandToNewOrganisation(
     if (fromId && fromBrands.length === 1 && fromBrands[0] === tenantId) return { organisationId: fromId, moved: false };
 
     // Find the target, reading every candidate before any write. An existing one is taken up only
-    // when it is empty and, with `takeUp` given, is the one the caller cleared.
+    // when it is empty and, with `takeUp` given, is the one the caller cleared, and still holds.
     const goesWithAnother = (snap: DocSnapLike) => Boolean(snap.data()?.closingFor) && !(opts.toDelete && snap.data()?.closingFor === tenantId);
-    const taken = (snap: DocSnapLike) => snap.exists && (idsOf(snap.data()?.brandIds).length > 0 || goesWithAnother(snap) || (opts.takeUp !== undefined && snap.id !== opts.takeUp));
-    let targetRef: DocRefLike = db.collection(ORGANISATIONS).doc(opts.takeUp ?? organisationIdFor(tenantId));
+    const isntCleared = (snap: DocSnapLike) => (opts.takeUp !== undefined && snap.id !== opts.takeUp) || (!opts.toDelete && isHeldFrom(snap, opts.hold));
+    const taken = (snap: DocSnapLike) => (snap.id === first && isAnothers) || (snap.exists && (idsOf(snap.data()?.brandIds).length > 0 || goesWithAnother(snap) || isntCleared(snap)));
+    let targetRef: DocRefLike = db.collection(ORGANISATIONS).doc(first);
     let targetSnap = await tx.get(targetRef);
     for (let tries = 0; taken(targetSnap); tries += 1) {
       if (tries >= 5) throw new Error(`no free organisation id for ${tenantId}`);

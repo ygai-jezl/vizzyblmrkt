@@ -2,7 +2,7 @@ import { agentLocation, deleteAgentSession, getAccessToken, listBrandChats } fro
 import { deleteBrandMemory, listBrandMemories, memoryBankId } from "@/lib/agents/memoryBank";
 import { brandViewsStore, type BrandViewsStore } from "@/lib/analytics/brandViews";
 import { accountsOfBrand, rehomeAccount, type NextHome } from "@/lib/auth/brandAccounts";
-import { clearOrganisationIdForReuse } from "@/lib/connectors/organisation";
+import { clearOrganisation } from "@/lib/connectors/organisation";
 import { organisationPurgeLines, purgeConnections, purgeLines, purgeOrganisations } from "@/lib/connectors/purge";
 import { brandTag, copyTag, deleteShareAccount, identitiesProject, isShareAccessConfigured, listShareAccounts, orgTag, type ShareAccount, type ShareDeps } from "@/lib/connectors/shareAccess";
 import { normalizeHost } from "@/lib/domains/registrableDomain";
@@ -546,7 +546,7 @@ const organisation: Step = {
         if (addressesUnread(report) || report.removed.some((x) => x.partsLeft || x.addressDeleted === false) || report.orphans.some((x) => x.deleted === false)) {
           throw new SomeLeftError("organisation_connections_left", `Not all its organisation connected could be ended:\n${organisationPurgeLines(report).join("\n")}`);
         }
-        await clearOrganisationIdForReuse(id, run.actor, run.stores);
+        await clearOrganisation(id, run.actor, run.stores);
         for (const place of ORGANISATION_ROWS) await organisationRows(id).deleteAll(rowsPlace(place).collection);
       }
     });

@@ -2,11 +2,14 @@ import { clearRetroHome } from "@/lib/tenant/loopLane";
 import {
   changeOrganisationConnection,
   disconnectOrganisationConnectionRecord,
+  dropOrganisationHold,
   endPart,
   eraseOrganisationWork,
   forTenant,
   getOrganisationConnection,
   giveWorkBack,
+  hasOrganisationHold,
+  holdOrganisationId,
   isRateLimited,
   listOrganisationConnections,
   organisationIsEmpty,
@@ -17,6 +20,7 @@ import {
   REPAIR_AFTER_MS,
   type BrandRef,
   type SourceRef,
+  type StillMine,
   type TenantContext,
   type TranscriptStores,
   type WorkStores,
@@ -269,22 +273,46 @@ export function workStoresOf(deps: OrganisationActionDeps): WorkStores {
 }
 
 /**
- * Before an empty organisation id is taken up again (move-brand --to new, Move out, the backfill,
- * a new brand), disconnect every connected connection kept under it in any region, so the new
- * owners never inherit a sign in or an address, and erase the Work left under it (its tasks, its
- * log and its task counter, in every region; ADR-0020), so they never inherit a task either. First,
- * what a move that stopped part way left there for a brand that is somewhere else now goes to where
- * that brand is (giveWorkBack). The weekly retro's home (learning loops step 6) is cleared too when
- * it names that id, so the retro never writes into the new owners' Work. Whatever any switch says. A
- * region that can't be read or erased throws, so the id is not taken up. Returns how many
- * connections were disconnected.
+ * Clear what is kept under an organisation's id: disconnect every connected connection under it in any
+ * region, so nobody who has the id later inherits a sign in or an address, and erase the Work left under
+ * it (its tasks, its log and its task counter, in every region; ADR-0020), so they never inherit a task
+ * either. First, what a move that stopped part way left there for a brand that is somewhere else now goes
+ * to where that brand is, and while some of it can't, nothing is erased (giveWorkBack, WorkStaysError).
+ * The weekly retro's home (learning loops step 6) is cleared too when it names that id, so the retro never
+ * writes into the new owners' Work. Whatever any switch says. A region that can't be read or erased
+ * throws. `still` throws when the id isn't the caller's any more. Returns how many connections were
+ * disconnected. The deletion of a brand calls it for an organisation nobody can join; anyone else goes
+ * through clearOrganisationIdForReuse.
  */
-export async function clearOrganisationIdForReuse(organisationId: string, by: string, deps: OrganisationActionDeps = {}): Promise<number> {
+export async function clearOrganisation(organisationId: string, by: string, deps: OrganisationActionDeps = {}, still?: StillMine): Promise<number> {
   const n = await disconnectEveryConnection(organisationId, by, deps);
   await giveWorkBack(organisationId, by, workStoresOf(deps));
-  await eraseOrganisationWork(organisationId, by, workStoresOf(deps));
+  await eraseOrganisationWork(organisationId, by, workStoresOf(deps), still);
+  await still?.();
   await clearRetroHome("brand_moved", (deps.now ?? new Date()).toISOString(), workStoresOf(deps).controlDb, { organisationId });
   return n;
+}
+
+/**
+ * Before an empty organisation id is taken up again (move-brand --to new, Move out, the backfill,
+ * a new brand), clear it, one taker at a time: a second would erase what the first had just brought
+ * there. Answers how many connections were disconnected and the hold to take the id up with
+ * (moveBrandToNewOrganisation, ensureBrandOrganisation), or null when somebody else is clearing it just
+ * now, or is in it by now. It throws when the id can't be cleared, so it is not taken up.
+ */
+export async function clearOrganisationIdForReuse(organisationId: string, by: string, deps: OrganisationActionDeps = {}): Promise<{ hold: string; disconnected: number } | null> {
+  const db = deps.controlDb ?? deps.db;
+  const hold = await holdOrganisationId(organisationId, db);
+  if (!hold) return null;
+  const still = async () => {
+    if (!(await hasOrganisationHold(organisationId, hold, db))) throw new Error(`somebody else has taken ${organisationId} meanwhile`);
+  };
+  try {
+    return { hold, disconnected: await clearOrganisation(organisationId, by, deps, still) };
+  } catch (err) {
+    await dropOrganisationHold(organisationId, hold, db).catch(() => {});
+    throw err;
+  }
 }
 
 // --- Housekeeping --------------------------------------------------------------------------------

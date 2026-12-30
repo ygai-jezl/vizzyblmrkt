@@ -138,11 +138,17 @@ async function startOrganisation(tenantId: string, userId: string): Promise<void
     // An empty org_<id> taken up again never carries a sign in (Connectors 3): its connections go
     // first. Read raw, as ensureBrandOrganisation decides, so one that doesn't parse is cleared too.
     const reused = await reusableOrganisationId(tenantId);
-    if (reused) await clearOrganisationIdForReuse(reused, userId);
+    const cleared = reused ? await clearOrganisationIdForReuse(reused, userId) : null;
+    if (reused && !cleared) {
+      // Another request is giving it that one just now, as when the form is sent twice.
+      console.error("[admin/tenants] organisation_link_failed", { code: "held" });
+      return;
+    }
     const res = await ensureBrandOrganisation(tenantId, {
       plan: newOrganisationPlan(),
       createdBy: userId,
       ownerIds: [userId],
+      ...(cleared ? { hold: cleared.hold } : {}),
     });
     if (res.status === "conflict" || res.status === "missing_brand") {
       console.error("[admin/tenants] organisation_link_failed", { code: res.status });

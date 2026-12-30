@@ -5500,8 +5500,13 @@ accepted those departures on 26 Nov):
     id up again erased it. Now the move's own transaction notes on the brand's record which
     organisation it left (`workLeft`), and a job on the lifecycle tick (`src/lib/work/moves.ts`)
     looks through each once, 5 minutes on, after a move that went well too, since a page that was
-    open may have written there. The owner is told when some is still on its way. Before an id is
-    taken up again, what is there for a brand that is somewhere else goes to that brand first.
+    open may have written there. The owner is told when some is still on its way. A task's plans and
+    its rows of the Log go where the task is, moved with it a few at a time, so a run that stops
+    leaves none behind that no later run would look for. Before an id is taken up again, what is
+    there for a brand that is somewhere else goes to that brand first. While some of it can't, or
+    another brand's record names the id, the id is left as it is and the brand gets a new one. One
+    taker at a time clears an id: the organisation says who and until when (`clearing`, 10 minutes),
+    because a second would erase what the first had just brought there.
 13. **Registry lines.** Ontology types `work_task` and `work_log` (home organisation, personal
     team, search none), the rule lines `work_check_due` (none), `work_ready` and
     `work_measure_kind` (gaps, revisit 2027-05-01), `vizzy_chat` moved from none to a gap, and the

@@ -93,7 +93,9 @@ export default function OrganisationBrandsHelp({ sharing = isConnectorsSharingEn
       </UL>
       <P>
         Moving a brand never removes anyone from its team, or anything it made. Its tasks in Work go with it. Tasks for the
-        whole business stay with the organisation it leaves.
+        whole business stay with the organisation it leaves. When that leaves it with no brands, nobody can open those tasks
+        any more, and they are deleted if the brand is moved out again later. To keep one, add it as a new task before you
+        bring the brand in.
       </P>
 
       <H2 id="check">Check it worked</H2>
@@ -110,7 +112,8 @@ export default function OrganisationBrandsHelp({ sharing = isConnectorsSharingEn
           [BRANDS_COPY.alone, "Nothing to move: the brand has an organisation of its own already."],
           [BRANDS_COPY.changed, "Someone moved the brand meanwhile. Reload the page and look again."],
           [BRANDS_COPY.busy, "Nothing changed. Try again in a minute."],
-          [WORK_COMING_LATER, "The brand has moved. YouGrow is still taking some of its tasks in Work along, and there is nothing for you to do."],
+          [BRANDS_COPY.moving, "Someone else is moving the brand, or you pressed twice. Reload the page in a few minutes to see where it is now."],
+          [WORK_COMING_LATER, "The brand has moved, and YouGrow takes the rest of its tasks in Work along by itself. If some are still missing a few hours later, ask whoever runs your copy of YouGrow."],
         ]}
       />
 

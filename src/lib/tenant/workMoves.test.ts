@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { aTask, aWrite, T1 } from "@/lib/work/testing/fixtures";
+import { aSession } from "@/lib/work/testing/sessions";
 import type { Region } from "@/lib/types/tenant";
 import { attachBrandToOrganisation, moveBrandToNewOrganisation, ORGANISATIONS } from "./organisations";
 import { getTenantById } from "./registry";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { flakyFirestore } from "./testing/flakyFirestore";
-import { createWorkTask, WORK_LOG, WORK_TASKS, type WorkStores } from "./work";
-import { bringWorkAlong, countWorkToGiveBack, giveWorkBack, WORK_MOVE_RETRY_MS } from "./workMoves";
+import { createWorkTask, WORK_LOG, WORK_PLANS, WORK_TASKS, type WorkStores } from "./work";
+import { WORK_SESSIONS } from "./workSessions";
+import { bringWorkAlong, countWorkToGiveBack, giveWorkBack, WORK_MOVE_RETRY_MS, WorkStaysError } from "./workMoves";
 
 // Harbour Tea (Europe) has left its own organisation for Harbour Group, and its Work didn't come along:
 // the move stopped right after it. Its control records are in the United States. Made-up brands.
@@ -29,6 +31,10 @@ const taskIn = async (organisationId: string, ref: number, brandId: string | nul
   (await createWorkTask(aTask({ organisationId, brandId, addedFrom: brandId ?? TEA, region: "eu", ref, title: `Task ${ref}` }), aWrite(), stores)).task.id;
 const whereIs = (id: string) => eu.raw(WORK_TASKS, id)?.organisationId;
 const rowsOf = (id: string) => eu.dump(WORK_LOG).filter((r) => r.taskId === id);
+/** The organisations the Log rows and plans about a task are kept under, each once. */
+const aboutIs = (id: string) => [...new Set([...rowsOf(id), ...eu.dump(WORK_PLANS).filter((p) => p.taskId === id)].map((r) => r.organisationId))];
+/** Put a task where a move that stopped just after it would have left it. */
+const onlyTheTask = (id: string, organisationId: string, over: Record<string, unknown> = {}) => void Object.assign(eu.raw(WORK_TASKS, id)!, { organisationId, ...over });
 const note = async (id = TEA) => (await getTenantById(id, us))?.workLeft;
 
 beforeEach(async () => {
@@ -58,6 +64,41 @@ describe("bringWorkAlong", () => {
     expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 0, left: [], why: null });
   });
 
+  it("has a session keep its link to a task that got further than it did, when two moves stopped part way", async () => {
+    const one = await taskIn(HOME, 1);
+    const { id, ...session } = aSession({ organisationId: HOME, brandId: TEA, region: "eu", keyId: `wk_${"mayalaptop".padEnd(20, "a")}`, taskIds: [one], linkedAny: true });
+    eu.seed(WORK_SESSIONS, id, session as unknown as Record<string, unknown>);
+    onlyTheTask(one, GROUP);
+    await attachBrandToOrganisation(TEA, THIRD, { actor: "usr_maya" }, us);
+    expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 1, left: [], why: null });
+    expect(eu.raw(WORK_SESSIONS, id)).toMatchObject({ organisationId: THIRD, taskIds: [one] });
+    expect([whereIs(one), ...aboutIs(one)]).toEqual([THIRD, THIRD]);
+  });
+
+  it("sends the history of a task after it when somebody gave it to another brand before the look", async () => {
+    const one = await taskIn(HOME, 1);
+    onlyTheTask(one, GROUP, { brandId: "ten_harbour" });
+    expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 0, left: [], why: null });
+    expect(aboutIs(one)).toEqual([GROUP]);
+  });
+
+  it("ends with everything where the brand is when it goes back while its Work is on its way", async () => {
+    const ids = [await taskIn(HOME, 1), await taskIn(HOME, 2)];
+    eu.onBeforeCommit = async () => void (await attachBrandToOrganisation(TEA, HOME, { actor: "usr_maya" }, us));
+    expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toMatchObject({ left: [GROUP] });
+    expect(ids.map(whereIs)).toEqual([GROUP, GROUP]);
+    expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 2, left: [], why: null });
+    expect(ids.flatMap((id) => [whereIs(id), ...aboutIs(id)])).toEqual([HOME, HOME, HOME, HOME]);
+  });
+
+  it("has nothing to look for in the organisation the brand is in, if its note names that one", async () => {
+    const one = await taskIn(GROUP, 7);
+    Object.assign(us.raw("tenants", TEA)!, { workLeft: { from: [{ organisationId: GROUP, at: T1 }], nextAt: T1 } });
+    expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 0, left: [], why: null });
+    expect(whereIs(one)).toBe(GROUP);
+    expect(us.raw("tenants", TEA)).not.toHaveProperty("workLeft");
+  });
+
   it("looks through every organisation it left before, and a stopped brand's goes along too", async () => {
     const one = await taskIn(HOME, 1);
     const two = await taskIn(GROUP, 7);
@@ -80,15 +121,16 @@ describe("bringWorkAlong", () => {
   });
 
   it("stops when its time is up, keeps what it did, and is due again at once", async () => {
-    const ids = [await taskIn(HOME, 1), await taskIn(HOME, 2), await taskIn(HOME, 3)];
-    // Asked before the numbers are taken and before each task: enough after the first one.
-    let asked = 0;
-    const r = await bringWorkAlong(TEA, "system", stores, { now: NOW, enough: () => (asked += 1) > 2 });
+    const ids: string[] = [];
+    for (let ref = 1; ref <= 10; ref++) ids.push(await taskIn(HOME, ref));
+    const moved = () => ids.map(whereIs).filter((o) => o === GROUP).length;
+    // Enough once the first 8 have gone, which go together.
+    const r = await bringWorkAlong(TEA, "system", stores, { now: NOW, enough: () => moved() > 0 });
     expect(r).toEqual({ tasks: 0, left: [HOME], why: null });
-    expect(ids.map(whereIs).filter((o) => o === GROUP)).toHaveLength(1);
+    expect(moved()).toBe(8);
     expect((await note())!.nextAt).toBe(NOW.toISOString());
     expect(await bringWorkAlong(TEA, "system", stores, { now: NOW, enough: () => false })).toEqual({ tasks: 2, left: [], why: null });
-    expect(ids.map(whereIs)).toEqual([GROUP, GROUP, GROUP]);
+    expect(moved()).toBe(10);
   });
 
   it("carries on with the next organisation when one doesn't work, and only that one stays on the note", async () => {
@@ -116,10 +158,11 @@ describe("bringWorkAlong", () => {
 
   it("leaves a brand that is being deleted alone, and one in no organisation until it has one", async () => {
     const one = await taskIn(HOME, 1);
-    const before = await note();
+    const before = (await note())!;
     Object.assign(us.raw("tenants", TEA)!, { status: "suspended", stoppedAt: T1, deletingAt: T1 });
     expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 0, left: [HOME], why: null });
-    expect(await note()).toEqual(before);
+    // Not due again at once, so it never keeps another brand waiting.
+    expect(await note()).toEqual({ ...before, nextAt: LATER });
     brand(TEA, { workLeft: before });
     expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 0, left: [HOME], why: "it is in no organisation" });
     expect(await note()).toEqual({ ...before, nextAt: LATER });
@@ -129,24 +172,62 @@ describe("bringWorkAlong", () => {
 });
 
 describe("giveWorkBack", () => {
-  it("takes what is there for a brand that is somewhere else to that brand, and leaves the rest to be erased", async () => {
+  it("takes what is there for a brand that is somewhere else to that brand, and leaves what is nobody's to be erased", async () => {
     brand("ten_going", { organisationId: THIRD, status: "suspended", stoppedAt: T1, deletingAt: T1 });
-    brand("ten_homeless");
-    organisation("org_ten_homeless", []);
-    const [tea, gone, going, homeless, whole] = [
-      await taskIn(HOME, 1),
-      await taskIn(HOME, 2, "ten_gone"),
-      await taskIn(HOME, 3, "ten_going"),
-      await taskIn(HOME, 4, "ten_homeless"),
-      await taskIn(HOME, 5, null),
-    ];
+    const [tea, gone, going, whole] = [await taskIn(HOME, 1), await taskIn(HOME, 2, "ten_gone"), await taskIn(HOME, 3, "ten_going"), await taskIn(HOME, 4, null)];
     // What a dry run says would go back, before anything does.
-    expect(await countWorkToGiveBack(HOME, stores)).toBe(1);
+    expect(await countWorkToGiveBack(HOME, stores)).toEqual({ tasks: 1, stays: [] });
     expect(whereIs(tea)).toBe(HOME);
     await giveWorkBack(HOME, "usr_maya", stores);
-    expect([tea, gone, going, homeless, whole].map(whereIs)).toEqual([GROUP, HOME, HOME, HOME, HOME]);
-    expect(await countWorkToGiveBack(HOME, stores)).toBe(0);
-    expect(rowsOf(tea).every((r) => r.organisationId === GROUP)).toBe(true);
+    expect([tea, gone, going, whole].map(whereIs)).toEqual([GROUP, HOME, HOME, HOME]);
+    expect(await countWorkToGiveBack(HOME, stores)).toEqual({ tasks: 0, stays: [] });
+    expect(aboutIs(tea)).toEqual([GROUP]);
+  });
+
+  it("sends what is about a task to where the task is, when the brand has gone on from there", async () => {
+    // The move to Harbour Group stopped after the task, and the brand is in a third one by now.
+    const one = await taskIn(HOME, 1);
+    eu.seed(WORK_PLANS, "wp_1", { organisationId: HOME, taskId: one });
+    onlyTheTask(one, GROUP);
+    await attachBrandToOrganisation(TEA, THIRD, { actor: "usr_maya" }, us);
+    await giveWorkBack(HOME, "usr_maya", stores);
+    expect([whereIs(one), ...aboutIs(one)]).toEqual([GROUP, GROUP]);
+    await bringWorkAlong(TEA, "system", stores, { now: NOW });
+    expect([whereIs(one), ...aboutIs(one)]).toEqual([THIRD, THIRD]);
+  });
+
+  const refused = async () => {
+    const err = await giveWorkBack(HOME, "usr_maya", stores).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WorkStaysError);
+    return err as WorkStaysError;
+  };
+
+  it("throws while a task this version can't read is there, which no move can take", async () => {
+    const one = await taskIn(HOME, 1);
+    eu.seed(WORK_TASKS, "wt_unreadable", { ...eu.raw(WORK_TASKS, one)!, stage: "a stage from a newer version" });
+    expect(await countWorkToGiveBack(HOME, stores)).toEqual({ tasks: 1, stays: [TEA] });
+    expect((await refused()).whose).toEqual([TEA]);
+    // What could go has gone.
+    expect([one, "wt_unreadable"].map(whereIs)).toEqual([GROUP, HOME]);
+  });
+
+  it("throws for a brand that is in no organisation, until it is in one", async () => {
+    brand("ten_homeless");
+    organisation("org_ten_homeless", []);
+    const theirs = await taskIn(HOME, 1, "ten_homeless");
+    expect(await countWorkToGiveBack(HOME, stores)).toEqual({ tasks: 0, stays: ["ten_homeless"] });
+    expect(await refused()).toMatchObject({ organisationId: HOME, whose: ["ten_homeless"], message: "some of the Work of ten_homeless is in org_ten_harbour-tea and can't be taken to where it belongs" });
+    brand("ten_homeless", { organisationId: "org_ten_homeless" });
+    await giveWorkBack(HOME, "usr_maya", stores);
+    expect(whereIs(theirs)).toBe("org_ten_homeless");
+  });
+
+  it("throws for what is this id's own brand's, when it lost its organisation and left its Work there", async () => {
+    const one = await taskIn(HOME, 1);
+    brand(TEA);
+    expect(await countWorkToGiveBack(HOME, stores)).toEqual({ tasks: 0, stays: [TEA] });
+    expect((await refused()).whose).toEqual([TEA]);
+    expect(whereIs(one)).toBe(HOME);
   });
 
   it("lets a brand take its first organisation up again with nothing of its own lost", async () => {

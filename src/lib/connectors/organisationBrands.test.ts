@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { allocateWorkRefs, attachBrandToOrganisation, createWorkTask, forTenant, getOrganisationConnection } from "@/lib/tenant";
+import { allocateWorkRefs, attachBrandToOrganisation, createWorkTask, forTenant, getOrganisationConnection, holdOrganisationId } from "@/lib/tenant";
 import { finishWorkMoves } from "@/lib/work/moves";
 import { aTask, aWrite } from "@/lib/work/testing/fixtures";
 import { timestampFirestore } from "@/lib/tenant/testing/timestampFirestore";
@@ -187,7 +187,7 @@ describe("Bring in", () => {
       const eu = failingFirestore(w.eu, { collections: ["work_plans"] });
       return { ...deps(), regionDb: (r: Region) => (r === "eu" ? eu : w.regionDb(r)) };
     };
-    const LATER = " Some of its Work is still on its way, and should all be there within the hour.";
+    const LATER = " Some of its Work is still on its way. It follows by itself, usually within the hour.";
     const scheduledRun = (minutes: number) => {
       const at = Date.now() + minutes * 60_000;
       return finishWorkMoves({ deadlineMs: at + 20_000 }, { stores: deps(), clock: () => at });
@@ -213,20 +213,23 @@ describe("Bring in", () => {
 
     it("stops after 20 seconds with a lot of it, ends the brand's parts all the same, and the scheduled run goes on", async () => {
       vi.stubEnv("WORK_ENABLED", "true");
-      const ids = [await cafeTask(1), await cafeTask(2), await cafeTask(3), await cafeTask(4)];
+      const ids: string[] = [];
+      for (let ref = 1; ref <= 10; ref++) ids.push(await cafeTask(ref));
       const cafeSource = await seedSource(w, { id: OCN_CAFE, organisationId: "org_ten_cafe", connectedFromTenantId: "ten_cafe" });
       await seedPart(w, cafeSource, CAFE, { useId: USE_CAFE, account: "0123456789abcdef0123456789abcd09" });
+      // 8 seconds go by each time the clock is read: enough for the first 8 tasks, which go together.
       const real = Date.now.bind(Date);
       let ahead = 0;
-      const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + (ahead += 5_000));
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + (ahead += 8_000));
+      const looked = w.eu.collectionCalls("work_tasks");
       const r = await bringBrandIn(owner, "ten_cafe", deps());
       clock.mockRestore();
       expect(r).toMatchObject({ ok: true, value: { message: `Fernhill Cafe joined Fernhill Group.${LATER}`, ended: 1, disconnected: 1 } });
-      const there = ids.map(whereIs).filter((o) => o === ORG).length;
-      expect(there).toBeGreaterThan(0);
-      expect(there).toBeLessThan(4);
+      expect(ids.map(whereIs).filter((o) => o === ORG)).toHaveLength(8);
+      // It isn't tried again once its time is up: its tasks were listed once, and each that went was opened twice.
+      expect(w.eu.collectionCalls("work_tasks") - looked).toBe(1 + 2 * 8);
       await scheduledRun(60);
-      expect(ids.map(whereIs)).toEqual([ORG, ORG, ORG, ORG]);
+      expect(ids.map(whereIs)).toEqual(Array(10).fill(ORG));
     });
 
     it("finishes a move whose server stopped right after it", async () => {
@@ -338,6 +341,43 @@ describe("Move out", () => {
     const broken = { ...deps(), regionDb: (r: Region) => (r === "asia" ? ({ collection: () => { throw new Error("unavailable"); } } as never) : w.regionDb(r)) };
     expect(await moveBrandOut(owner, US_BRAND.tenantId, broken)).toMatchObject({ ok: false, status: 503, error: "busy" });
     expect(w.us.raw("tenants", US_BRAND.tenantId)).toMatchObject({ organisationId: ORG });
+  });
+
+  describe("while the id it would take up again isn't free to take", () => {
+    const FIRST = "org_ten_fernhill-us";
+    const leftThere = async (over: Record<string, unknown>) => {
+      const { task } = await createWorkTask(aTask({ organisationId: FIRST, brandId: US_BRAND.tenantId, addedFrom: US_BRAND.tenantId, region: "us", ref: 1 }), aWrite(), { regionDb: w.regionDb, controlDb: w.us });
+      Object.assign(w.us.raw("work_tasks", task.id)!, over);
+      return task.id;
+    };
+    beforeEach(() => seedOrg(FIRST, "Old Fernhill US", "pro", [], ["usr_old"]));
+
+    it("gives the brand a new one when some of the Work there can't be taken to it, and leaves that where it is", async () => {
+      const [fine, unreadable] = [await leftThere({}), await leftThere({ stage: "a stage from a newer version" })];
+      const r = await moveBrandOut(owner, US_BRAND.tenantId, deps());
+      expect(r.ok && r.value.organisationId).toMatch(/^org_ten_fernhill-us_[a-z0-9]{6}$/);
+      expect(w.us.raw("work_tasks", unreadable)).toMatchObject({ organisationId: FIRST });
+      expect(w.us.raw("work_tasks", fine)).toMatchObject({ organisationId: r.ok && r.value.organisationId });
+      expect(w.us.raw("organisations", FIRST)).toMatchObject({ brandIds: [], ownerIds: ["usr_old"] });
+      expect(w.us.raw("organisations", FIRST)).not.toHaveProperty("clearing");
+    });
+
+    it("refuses while somebody else is at it, with nothing moved", async () => {
+      const task = await leftThere({});
+      await holdOrganisationId(FIRST, w.us);
+      expect(await moveBrandOut(owner, US_BRAND.tenantId, deps())).toEqual({ ok: false, status: 409, error: "moving", message: "That brand is being moved already. Reload the page in a few minutes." });
+      expect(w.us.raw("tenants", US_BRAND.tenantId)).toMatchObject({ organisationId: ORG });
+      expect(w.us.raw("work_tasks", task)).toMatchObject({ organisationId: FIRST });
+    });
+
+    it("lets go of it when the brand turns out to have moved meanwhile", async () => {
+      const meanwhile = (r: Region) => {
+        w.us.raw("tenants", US_BRAND.tenantId)!.organisationId = "org_ten_otto";
+        return w.regionDb(r);
+      };
+      expect(await moveBrandOut(owner, US_BRAND.tenantId, { ...deps(), regionDb: meanwhile })).toMatchObject({ ok: false, status: 409, error: "changed" });
+      expect(w.us.raw("organisations", FIRST)).not.toHaveProperty("clearing");
+    });
   });
 
   it("refuses the brand Priya reaches only as her home brand, naming why", async () => {

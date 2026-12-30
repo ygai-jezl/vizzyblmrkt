@@ -32,10 +32,11 @@
  * the organisation it joins, each taking a new number there; whole business tasks stay with the
  * organisation it leaves. A brand with no organisation keeps its Work under org_<tenantId>, and it
  * moves from there the same way. An empty org_<tenantId> taken up again (--to new) has its
- * leftover Work erased first, once what another brand left there has gone to where that brand is.
- * The dry run says how many tasks would move, and when the organisation it joins would hold more
+ * leftover Work erased first, whole business tasks too, once what another brand left there has gone
+ * to where that brand is. While some of that can't go, it is left as it is and the brand gets another
+ * id. The dry run says how many tasks would move, and when the organisation it joins would hold more
  * than Work reads at once (5,000). When taking its Work along stops part way, the scheduled run
- * takes the rest within the hour (PLANS_ENABLED), or run the same command again with --apply.
+ * takes the rest (PLANS_ENABLED), or run the same command again with --apply.
  *
  * Export the deployment's own GRANTED_ONLY_FEATURES and FEATURE_MONTHLY_LIMITS first: the dry run
  * reads them from this shell, and prints what it read.
@@ -95,8 +96,9 @@ async function main() {
   // What the move ends: the brand's parts from the organisation it leaves, and that organisation's
   // connections when it is left with no brands.
   const brandRef = { tenantId: brand.id, region: brand.region };
-  // Where its Work is kept: its organisation's id, or org_<tenantId> for a brand on its own.
-  const workFrom = from ? from.id : await tenantLib.brandWorkHome(brand);
+  // Where its Work is kept: its organisation's id, or org_<tenantId> for a brand on its own, whether or
+  // not there is a record with that id.
+  const workFrom = from ? from.id : ((await tenantLib.brandWorkHome(brand)) ?? tenantLib.organisationIdFor(brand.id));
   const { WORK_LIMITS } = await import("@/lib/work/types");
   // `joinsEmpty`: a new organisation, or an id taken up again once its leftover Work is erased.
   const leaving = async (toOrganisationId: string | null, joinsEmpty = false) => {
@@ -165,22 +167,28 @@ async function main() {
       return;
     }
     // Read raw, as the move decides: an empty org_<id> that doesn't parse is taken up (and cleared) too.
-    // One this brand is still in, though its list reads empty, never is: its Work is kept there.
-    const reusedId = await tenantLib.reusableOrganisationId(tenantId);
+    // One this brand is still in, though its list reads empty, never is: its Work is kept there. Nor is
+    // one with Work in it that is somebody's and can't be taken to them, or that another brand names.
+    const emptyId = await tenantLib.reusableOrganisationId(tenantId);
+    const back = emptyId ? await tenantLib.countWorkToGiveBack(emptyId) : { tasks: 0, stays: [] };
+    const reusedId = back.stays.length ? null : emptyId;
     const ownId = tenantLib.organisationIdFor(tenantId);
-    const own = (await tenantLib.organisationMembership(ownId)).exists;
-    const targetId = reusedId || !own ? ownId : `${ownId}_<6 characters>`;
+    const isFree = !(await tenantLib.organisationMembership(ownId)).exists && !(await tenantLib.isNamedByABrand(ownId, undefined, tenantId));
+    const targetId = reusedId || isFree ? ownId : `${ownId}_<6 characters>`;
     say(`Would move it to a new organisation of its own, ${targetId}, on ${planById(plan)!.name}.`);
     const changes = showChanges(plan);
     if (from) say(`${from.id} is kept, with ${count(from.brandIds.filter((id) => id !== tenantId).length, "brand")}.`);
-    await leaving(reusedId || !own ? ownId : null, true);
+    if (emptyId && !reusedId) {
+      say(`${emptyId} is left as it is: it still has some of the Work of ${back.stays.join(", ")}, which has nowhere to go or can't be read by this version of the code.`);
+    }
+    await leaving(reusedId || isFree ? ownId : null, true);
     const carried = reusedId ? (await tenantLib.listOrganisationConnections(reusedId)).filter((c) => c.status === "connected").length : 0;
     if (carried) say(`${reusedId} still holds ${count(carried, "connection")}: they would be disconnected first, so the brand never takes up a sign in.`);
     const held = reusedId ? (await tenantLib.countWorkTasks(reusedId)).count : 0;
-    const back = reusedId && held ? await tenantLib.countWorkToGiveBack(reusedId) : 0;
-    if (back) say(`${reusedId} still holds ${count(back, "Work task")} of brands that are somewhere else now, which would go to where each brand is.`);
-    const leftover = Math.max(0, held - back);
-    if (leftover) say(`${reusedId} still holds ${count(leftover, "Work task")}${back ? " besides those" : ""}: they and their log would be erased first, so the brand never takes up another team's tasks.`);
+    const goBack = reusedId ? back.tasks : 0;
+    if (goBack) say(`${reusedId} still holds ${count(goBack, "Work task")} of brands that are somewhere else now, which would go to where each brand is.`);
+    const leftover = Math.max(0, held - goBack);
+    if (leftover) say(`${reusedId} still holds ${count(leftover, "Work task")}${goBack ? " besides those" : ""}: they and their log would be erased first, so the brand never takes up another team's tasks.`);
     const blocked = guardChanges([changes], ALLOW);
     if (!APPLY) {
       if (blocked) say(`--apply would be refused: ${blocked}`);
@@ -188,9 +196,10 @@ async function main() {
       return;
     }
     if (blocked) refuse(TOOL, blocked);
-    if (reusedId) await orgConnections.clearOrganisationIdForReuse(reusedId, actor!);
+    const cleared = reusedId ? await orgConnections.clearOrganisationIdForReuse(reusedId, actor!) : null;
+    if (reusedId && !cleared) refuse(TOOL, `${reusedId} is being taken up by another move just now: nothing changed. Run this again in a few minutes.`);
     // takeUp: only the id just cleared may be taken up again; any other existing one is passed over.
-    const res = await tenantLib.moveBrandToNewOrganisation(tenantId, { plan, actor: actor!, takeUp: reusedId });
+    const res = await tenantLib.moveBrandToNewOrganisation(tenantId, { plan, actor: actor!, takeUp: reusedId, hold: cleared?.hold });
     if (!res) refuse(TOOL, `${tenantId} went missing.`);
     if (res.going) refuse(TOOL, `${tenantId} is ${going} Nothing changed.`);
     say(res.moved ? `done: ${tenantId} is in ${res.organisationId} on ${planById(plan)!.name}.` : `${tenantId} is on its own in ${res.organisationId} already; nothing changed.`);
@@ -229,6 +238,7 @@ async function main() {
   if (res === "full") refuse(TOOL, `${target.id} filled up meanwhile: nothing changed.`);
   if (res === "missing") refuse(TOOL, "The brand or the organisation went missing: nothing changed.");
   if (res === "going") refuse(TOOL, "The brand, or one in that organisation, is being deleted: nothing changed.");
+  if (res === "held") refuse(TOOL, `${target.id} is empty, and is being taken up by another move just now: nothing changed. Run this again in a few minutes.`);
   say(res === "already" ? `${tenantId} is in ${target.id} already; nothing changed.` : `done: ${tenantId} is in ${target.id} on ${targetPlan.name}.`);
   if (res === "moved" && (!from || from.id !== target.id)) await afterMove(target.id);
 }

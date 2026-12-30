@@ -1,4 +1,4 @@
-import { bringWorkAlong, listBrandsWithWorkLeft, type WorkStores } from "@/lib/tenant";
+import { bringWorkAlong, listBrandsWithWorkLeft, putOffWorkLeft, WORK_MOVE_RETRY_MS, type WorkStores } from "@/lib/tenant";
 
 /**
  * The scheduled run that finishes what a brand's move left behind (src/lib/tenant/workMoves.ts), run by
@@ -37,9 +37,11 @@ export async function finishWorkMoves({ deadlineMs }: { deadlineMs: number }, de
       if (left.length) out.left += 1;
       if (tasks) console.info(`[work-moves] ${tasks} of ${id}'s tasks taken along, left behind by a move that stopped part way`);
       if (why) console.warn(`[work-moves] ${id} still has Work in ${left.join(", ")}, looked for again in half an hour: ${why}`);
+      else if (left.length && enough()) console.info(`[work-moves] ${id} isn't through yet, and the next run carries on: ${left.join(", ")}`);
     } catch (err) {
       out.left += 1;
-      console.warn(`[work-moves] ${id} couldn't be looked through:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+      console.warn(`[work-moves] ${id} couldn't be looked through, and is tried again in half an hour:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+      await putOffWorkLeft(id, new Date(clock() + WORK_MOVE_RETRY_MS).toISOString(), deps.stores?.controlDb).catch(() => {});
     }
   }
   return out;

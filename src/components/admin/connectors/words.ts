@@ -1551,6 +1551,7 @@ export const BRANDS_COPY = {
   notOwnerThere: "Moves need you as an owner of the organisation the brand is in now. Ask one of its owners.",
   alone: "This brand is the only one in its organisation, so it has one of its own already.",
   busy: "That didn't go through. Nothing moved. Try again in a minute.",
+  moving: "That brand is being moved already. Reload the page in a few minutes.",
   failed: "The Brands section didn't load. Reload the page in a minute.",
   help: "Help: Brands in your organisation",
 } as const;
@@ -1630,7 +1631,7 @@ export function moveRefusalWords(brand: string, why: "home_only" | "not_admin", 
 }
 
 /** Some of the brand's Work couldn't be taken along yet: the scheduled run does it (src/lib/work/moves.ts). */
-export const WORK_COMING_LATER = "Some of its Work is still on its way, and should all be there within the hour.";
+export const WORK_COMING_LATER = "Some of its Work is still on its way. It follows by itself, usually within the hour.";
 const andLater = (comingLater: boolean) => (comingLater ? ` ${WORK_COMING_LATER}` : "");
 export const bringInDoneWords = (brand: string, org: string, comingLater = false) => `${brand} joined ${org}.${andLater(comingLater)}`;
 export const moveOutDoneWords = (brand: string, plan: string, comingLater = false) => `${brand} has an organisation of its own now, on ${plan}, with you as its only owner.${andLater(comingLater)}`;

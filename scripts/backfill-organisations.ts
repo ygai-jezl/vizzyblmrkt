@@ -224,20 +224,20 @@ async function main() {
 
   const results: Record<string, string[]> = { created: [], exists: [], conflict: [], missing_brand: [], failed: [] };
   const { clearOrganisationIdForReuse } = await import("@/lib/connectors/organisation");
+  const giveAnother = (id: string) => `Give it one with scripts/move-brand.ts --tenant ${id} --to new --plan ${plan}.`;
   for (const brand of open) {
     try {
       // An empty org_<id> taken up again never carries a sign in (Connectors 3): its connections go
       // first. Read raw again now, so one emptied since the dry run is cleared too.
       const reused = await tenantLib.reusableOrganisationId(brand.id);
-      if (reused) {
-        const cleared = await clearOrganisationIdForReuse(reused, actor!);
-        if (cleared) console.log(`  ${brand.id}: ${count(cleared, "connection")} left on ${tenantLib.organisationIdFor(brand.id)} disconnected first`);
-      }
-      const res = await tenantLib.ensureBrandOrganisation(brand.id, { plan, createdBy: "backfill", actor: actor! });
+      const cleared = reused ? await clearOrganisationIdForReuse(reused, actor!) : null;
+      if (reused && !cleared) throw new Error(`${reused} is being taken up by somebody else just now: run this again in a few minutes`);
+      if (cleared?.disconnected) console.log(`  ${brand.id}: ${count(cleared.disconnected, "connection")} left on ${reused} disconnected first`);
+      const res = await tenantLib.ensureBrandOrganisation(brand.id, { plan, createdBy: "backfill", actor: actor!, hold: cleared?.hold });
       results[res.status]!.push(brand.id);
     } catch (err) {
       results.failed!.push(brand.id);
-      console.log(`  ${brand.id}: failed (${err instanceof Error ? err.message : "unknown error"})`);
+      console.log(`  ${brand.id}: failed (${err instanceof Error ? err.message : "unknown error"})${err instanceof tenantLib.WorkStaysError ? ` ${giveAnother(brand.id)}` : ""}`);
     }
   }
   say(`done: ${results.created!.length} given an organisation, ${results.exists!.length} had one, ${results.conflict!.length} conflicts, ${results.missing_brand!.length} missing, ${results.failed!.length} failed.`);

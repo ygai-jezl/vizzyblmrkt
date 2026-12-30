@@ -789,7 +789,8 @@ export default function WriteAndScheduleHelp({
             </li>
             <li>
               Press <strong>{THIS_WEEK_WORDS.sendNow}</strong>, or pick a time under <strong>{THIS_WEEK_WORDS.scheduleLabel}</strong>{" "}
-              and press <strong>{THIS_WEEK_WORDS.schedule}</strong>.
+              and press <strong>{THIS_WEEK_WORDS.schedule}</strong>. Read any warning above the button first, such as
+              Mailchimp not being connected.
             </li>
           </Steps>
           <P>
@@ -968,8 +969,8 @@ export default function WriteAndScheduleHelp({
                       [
                         broadcastErrorText("mailchimp_config:not_connected"),
                         <>
-                          Nothing went out. An admin connects it (<Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>), then
-                          someone sends the issue again.
+                          Nothing goes out until an admin connects it (<Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>). Then
+                          send the issue.
                         </>,
                       ],
                       [broadcastErrorText("stop_catch_up:unreadable"), "Mailchimp was busy or down. Send again in a few minutes. Nothing went out."],
@@ -990,6 +991,10 @@ export default function WriteAndScheduleHelp({
                   `Follow the link under the list, click the End step, choose "${LAUNCH_WORDS.subscribeTo("Acme weekly")}" and press Publish. People who already finished the journey aren't added.`,
                 ],
                 [SETTINGS_WORDS.notFilling.neither, "Do both: change the End step and press Publish, then turn the welcome emails on."],
+                [
+                  "New people don't reach this sign-up list",
+                  `On ${THIS_WEEK_WORDS.tab}, ${THIS_WEEK_WORDS.seeWhy} opens the newsletter's Settings, where the line under that list says why and links to its welcome emails.`,
+                ],
                 [broadcastErrorText("newsletter_no_lists"), `Open the newsletter's Settings, tick lists under ${SETTINGS_WORDS.whoTitle} and press ${SETTINGS_WORDS.save}.`],
                 [broadcastErrorText("newsletter_nobody"), `Nobody on those lists has reached their ${w.one}'s weekly newsletter step yet. Tick another list, or send once people join.`],
                 [broadcastErrorText("newsletter_missing"), "Someone archived the newsletter. Make it again or pick a programme on Content, then write the issue there."],

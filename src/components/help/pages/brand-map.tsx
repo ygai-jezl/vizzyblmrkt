@@ -122,10 +122,10 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
         <>
           <H2 id="no-website">With no website</H2>
           <P>
-            Research reads the pages you made in YouGrow in its place, up to five, the ones you changed last first. It reads what
-            visitors see on a published page, and the draft of one you haven&apos;t published. It leaves out a draft Vizzy wrote
-            until you publish it, and a page with only a name on it. So say what you make and who it&apos;s for on your page
-            first: a sentence or two is enough to start from.
+            With no Primary domain set, and none of your site&apos;s pages in a programme&apos;s knowledge, research reads the pages you
+            made in YouGrow in their place, up to five, the ones you changed last first. It reads what visitors see on a published
+            page. It reads the draft of a page you haven&apos;t published, or published with only a name on it, unless Vizzy wrote that
+            draft. So say what you make and who it&apos;s for on your page first: a sentence or two is enough to start from.
           </P>
           <P>
             Home pages and profile links need a website, so research suggests none until you add yours. Then research again.
@@ -754,8 +754,8 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
           ...(ideaStart
             ? ([
                 [
-                  "Your account has no website, so research read the pages you made here instead. Home pages and profile links need a website.",
-                  "Nothing is wrong. Once you have a website, set it as your Primary domain in Settings › Sending and research again.",
+                  "Your account has no website domain, so research read the pages you made here instead. Home pages and profile links need a website: if you have one, set it in Settings.",
+                  "No website? Nothing is wrong. Once you have one, set it as your Primary domain in Settings › Sending and research again.",
                 ],
               ] as Array<[string, string]>)
             : []),

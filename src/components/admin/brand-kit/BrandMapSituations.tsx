@@ -7,6 +7,7 @@ import type { SituationRead } from "@/lib/brandMap/situations";
 import { api, errorText } from "@/components/admin/connect/api";
 import { Banner, Button, inputClass } from "@/components/admin/connect/ui";
 import { Dot, STATE_LABEL, WriteNext } from "./BrandMapCoverage";
+import { researchWords } from "./brandMapForm";
 import { smallLabel } from "./BrandMapParts";
 import { useMapMove } from "./brandMapMove";
 import { BrandMapFindSituations } from "./BrandMapFindSituations";
@@ -59,6 +60,7 @@ export function BrandMapSituations({
   canAsk = false,
   brandName,
   programmes,
+  readsPagesHere = false,
 }: {
   canEdit: boolean;
   /** Research can run here (its switch, and a model). */
@@ -69,7 +71,10 @@ export function BrandMapSituations({
   canAsk?: boolean;
   brandName: string;
   programmes: Array<{ id: string; name: string }> | null;
+  /** We know the brand has no website: research reads the pages it made here (IDEA_START_ENABLED). */
+  readsPagesHere?: boolean;
 }) {
+  const { yours } = researchWords(readsPagesHere);
   const { round } = useMapMove();
   const [finding, setFinding] = useState(false);
   const [list, setList] = useState<BrandMapSituation[] | null>(null);
@@ -210,7 +215,7 @@ export function BrandMapSituations({
         ) : null}
       </div>
       {note ? <Banner tone={note.tone}>{note.text}</Banner> : null}
-      {finding ? <BrandMapFindSituations brandName={brandName} onChanged={() => void load()} onClose={() => setFinding(false)} /> : null}
+      {finding ? <BrandMapFindSituations brandName={brandName} yours={yours} onChanged={() => void load()} onClose={() => setFinding(false)} /> : null}
       {adding ? (
         <SituationForm
           busy={busy}
@@ -280,6 +285,7 @@ export function BrandMapSituations({
             <SituationDetail
               key={`${open.situation.id}:${open.situation.rev}`}
               read={open}
+              yours={yours}
               canEdit={canEdit}
               busy={busy}
               programmes={programmes}
@@ -336,6 +342,7 @@ function SituationCard({ s, open, onOpen, children }: { s: BrandMapSituation; op
 
 function SituationDetail({
   read,
+  yours,
   canEdit,
   busy,
   programmes,
@@ -345,6 +352,8 @@ function SituationDetail({
   onGone,
 }: {
   read: SituationRead;
+  /** What the brand's own pages are called: "your site", or "your pages" with no website. */
+  yours: string;
   canEdit: boolean;
   busy: boolean;
   programmes: Array<{ id: string; name: string }> | null;
@@ -409,7 +418,7 @@ function SituationDetail({
       ) : null}
       {!s.backed ? (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-          Not backed by your site or knowledge. Research found people in it, but nothing of yours speaks to it yet.
+          Not backed by {yours} or knowledge. Research found people in it, but nothing of yours speaks to it yet.
         </p>
       ) : null}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -527,7 +536,7 @@ function SituationDetail({
                 ) : (
                   b.label
                 )}
-                <span className="text-xs text-neutral-500"> · {b.kind === "page" ? "your site" : "your knowledge"}</span>
+                <span className="text-xs text-neutral-500"> · {b.kind === "knowledge" ? "your knowledge" : b.url ? "your site" : "your page"}</span>
               </li>
             ))}
           </ul>

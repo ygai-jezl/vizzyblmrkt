@@ -37,10 +37,12 @@ describe("the Brand map editor's helpers", () => {
     expect(researchWords(false)).toEqual({
       before: "We read your site and your knowledge, search how people talk about your category, and draft the map for you to check. It takes about a minute.",
       drafted: "Drafted from your website and a web search. Review, edit, then save. Nothing is used until you do.",
+      yours: "your site",
     });
     const here = researchWords(true);
     expect(here.before).toContain("We read the pages you made here and your knowledge");
     expect(here.drafted).toContain("Drafted from what you have here and a web search.");
+    expect(here.yours).toBe("your pages");
     expect(`${here.before} ${here.drafted}`).not.toMatch(/\bsite\b|website/);
   });
 

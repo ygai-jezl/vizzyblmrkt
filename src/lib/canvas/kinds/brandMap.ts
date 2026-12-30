@@ -244,7 +244,7 @@ async function researchSituations(
       filed: r.found.length,
       waiting: proposals,
       summary: r.found.length
-        ? `Research proposed ${plural(r.found.length, "buying situation")}${unbacked ? ` (${unbacked} not backed by your site or knowledge)` : ""}: ${r.found
+        ? `Research proposed ${plural(r.found.length, "buying situation")}${unbacked ? ` (${unbacked} not backed by ${r.yours} or knowledge)` : ""}: ${r.found
             .slice(0, 5)
             .map((s) => `“${s.text}”`)
             .join("; ")}${r.found.length > 5 ? `; and ${r.found.length - 5} more` : ""}. Nothing on the map has changed: an admin adds the ones that fit on Brand › Brand map › Buying situations.`

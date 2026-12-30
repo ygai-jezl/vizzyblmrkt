@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { requireAdminContext } from "@/lib/auth/session";
+import { hasNoWebsite } from "@/lib/signupLinks/noWebsite";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
 import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
@@ -85,6 +85,7 @@ export default async function BrandMapPage({ searchParams }: { searchParams?: Pr
   const coverage = pagesOn && !scale && map && isMapSaved(map) ? computeCoverage(map, pages) : null;
   const programmes = writeNextOn ? workspaces.filter((w) => !w.archivedAt).map((w) => ({ id: w.id, name: w.name })) : null;
   const root = tenant?.rootDomain?.trim();
+  const readsPagesHere = hasNoWebsite(tenant);
   // Competitors: the ones watched, for Monitor and Monitoring on the alternatives.
   const competitors =
     isCompetitorsEnabled() && (await brandCanUse(ctx, "competitors").catch(() => false))
@@ -136,7 +137,7 @@ export default async function BrandMapPage({ searchParams }: { searchParams?: Pr
           scale={scale}
           recordsDecided={Boolean(map?.recordsDecidedAt)}
           competitors={competitors}
-          readsPagesHere={!root && isIdeaStartEnabled()}
+          readsPagesHere={readsPagesHere}
         />
       }
       editorLabel={scale ? "Who you are" : undefined}
@@ -156,6 +157,7 @@ export default async function BrandMapPage({ searchParams }: { searchParams?: Pr
                           canAsk={askOn && isGeminiConfigured()}
                           brandName={map?.identity.name || tenant?.tenantName?.trim() || ""}
                           programmes={programmes}
+                          readsPagesHere={readsPagesHere}
                         />
                       ),
                     },

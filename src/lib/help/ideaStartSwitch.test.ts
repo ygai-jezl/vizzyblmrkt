@@ -49,7 +49,9 @@ describe("the help on starting with an idea", { timeout: 30_000 }, () => {
     expect(md("make-a-page")).toContain("or with the sentence you typed as you [started your brand]");
     const map = md("brand-map");
     expect(map).toContain("## With no website");
-    expect(map).toContain("Your account has no website, so research read the pages you made here instead.");
+    expect(map).toContain("Your account has no website domain, so research read the pages you made here instead.");
+    // The same pages as research reads (src/lib/brandMap/madeHere.ts).
+    expect(map).toContain("It reads the draft of a page you haven't published, or published with only a name on it, unless Vizzy wrote that draft.");
     expect(map).toContain("No website? Say what you make on your page.");
     const hub = md(HUB);
     expect(hub).toContain("never gets it. The idea made from your sentence as you named your brand doesn't count.");

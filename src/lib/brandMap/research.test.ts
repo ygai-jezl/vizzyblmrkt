@@ -3,6 +3,7 @@ import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { describeChange, fold } from "./changes";
 import { checkProposal, parseMapProposal, proposeBrandMap, type ProposalContext } from "./research";
 import { getTenantById } from "@/lib/tenant";
+import type { SuggestionInput } from "./store";
 
 vi.mock("@/lib/tenant", () => ({
   getTenantById: vi.fn(async () => ({ id: "ten_acme", tenantName: "Acme", rootDomain: "acme.example", allowedOrigins: [], brandVoice: { summary: "Plain and direct." } })),
@@ -248,9 +249,14 @@ describe("research for a brand with no website (IDEA_START_ENABLED)", () => {
     "SUBJECT: Eating with strangers",
     "NAME: Friday suppers | product |",
     "NAME: Marmalade club | product |",
+    "NAME: One long table | use_case |",
     "NAME: Neighbours | audience |",
+    "NAME: Rival suppers | alternative |",
     "HOME: Eating with strangers | 1",
   ].join("\n");
+  /** What each thing found says it came from. */
+  const reasons = (items: SuggestionInput[]) =>
+    Object.fromEntries(items.map(({ change: c, reason }) => [c.type === "add_name" ? c.name : c.type === "set_identity" ? c.field : c.type, reason]));
   const madeHere = vi.fn(async () => [{ title: "Fern Lane Suppers", text: SUPPERS }]);
   const fetchHome = vi.fn(async () => null);
   const nothingElse = {
@@ -275,14 +281,59 @@ describe("research for a brand with no website (IDEA_START_ENABLED)", () => {
     expect(madeHere).toHaveBeenCalledWith(ctx, "Fern Lane Suppers", undefined);
     expect(fetchHome).not.toHaveBeenCalled();
     expect(grounded.mock.calls[0]![0]).toContain(`Fern Lane Suppers\n${SUPPERS}`);
-    expect(r.notes).toEqual(["Your account has no website, so research read the pages you made here instead. Home pages and profile links need a website."]);
-    // What it says each came from is the page, and a product still has to be named on it.
-    const reasons = r.items.map((i) => [i.change.type === "add_name" ? i.change.name : i.change.type === "set_identity" ? i.change.field : i.change.type, i.reason]);
-    expect(reasons).toContainEqual(["statement", "From your page"]);
-    expect(reasons).toContainEqual(["Friday suppers", "Named on your page"]);
-    expect(reasons).toContainEqual(["Neighbours", "From your page and search"]);
-    expect(reasons.map((x) => x[0])).not.toContain("Marmalade club");
-    expect(r.items.some((i) => i.change.type === "set_home" || i.reason?.includes("your site"))).toBe(false);
+    expect(r.notes).toEqual([
+      "Your account has no website domain, so research read the pages you made here instead. Home pages and profile links need a website: if you have one, set it in Settings.",
+    ]);
+    // What it says each came from is the page where the page says it, and a product still has to be named on it.
+    expect(reasons(r.items)).toEqual({
+      name: "Your account's name",
+      statement: "From your page",
+      category: "How buyers name your category",
+      add_subject: "A subject buyers ask about",
+      "Friday suppers": "Named on your page",
+      "One long table": "From your page and search",
+      Neighbours: "Found by research",
+      "Rival suppers": "An alternative buyers compare",
+    });
+  });
+
+  it("gives a page as the source only of what it says, beside the brand's knowledge", async () => {
+    on();
+    noWebsite();
+    const two = async () => [...(await madeHere()), { title: "Marmalade", text: "Seville oranges, one jar at a time." }];
+    const grounded = vi.fn(async (_prompt: string) => ({ text: `${FOUND}\nNAME: Allotment holders | audience |`, model: "m", sources: [], supports: [] }));
+    const knowledge = { retrieve: (async () => ({ formatted: "Marmalade club: a jar a month by post. Allotment holders give us their fruit.", chunks: [] })) as never };
+    const r = await proposeBrandMap(ctx, { current: BrandMapDecidedSchema.parse({}) }, { ...nothingElse, ...knowledge, madeHere: two, grounded: grounded as never });
+    if (!r.ok) throw new Error(r.error);
+    expect(reasons(r.items)).toMatchObject({
+      statement: "From your pages and knowledge",
+      "Friday suppers": "Named on your page",
+      "Marmalade club": "Named in your material",
+      "One long table": "From your page and search",
+      "Allotment holders": "From your material and search",
+      Neighbours: "Found by research",
+    });
+  });
+
+  it("reads a site that is in a programme's knowledge as the brand's website, as before", async () => {
+    const run = async () => {
+      vi.mocked(getTenantById).mockResolvedValueOnce({ id: "ten_fern_lane", tenantName: "Fern Lane Suppers", rootDomain: null, allowedOrigins: ["https://fernlane.example"] } as never);
+      const grounded = vi.fn(async (_prompt: string) => ({ text: FOUND, model: "m", sources: [], supports: [] }));
+      const r = await proposeBrandMap(ctx, { current: BrandMapDecidedSchema.parse({}) }, {
+        ...nothingElse,
+        madeHere,
+        grounded: grounded as never,
+        retrieve: (async () => ({ formatted: "Marmalade club: a jar a month by post.", chunks: [] })) as never,
+        sitePages: async () => ({ pages: [{ url: "https://fernlane.example/strangers", title: "Eating with strangers" }], repoPaths: [] }),
+      });
+      if (!r.ok) throw new Error(r.error);
+      return { prompt: grounded.mock.calls[0]![0], notes: r.notes, items: r.items };
+    };
+    const before = await run();
+    expect(before.notes).toEqual(["Your account has no website domain, so no home pages or profile links were found. Set it in Settings."]);
+    expect(reasons(before.items)).toMatchObject({ statement: "From your site", "Marmalade club": "Named on your site", set_home: "A page on your site" });
+    on();
+    expect(await run()).toEqual(before);
   });
 
   it("still says there's nothing to read when its pages say nothing, or can't be read", async () => {

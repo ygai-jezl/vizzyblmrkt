@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-139 types: 121 built and 18 planned.
+140 types: 122 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -300,7 +300,7 @@ Spine step 2. What happened, credited to an idea where there is one.
 
 ### Email send (`email_send`)
 
-One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes.
+One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes. A journey email also keeps the hour it went and the product's insight it carried, by id, with RULE_RESULTS_KEPT_ENABLED on.
 
 - Status: built
 - Home: the brand's region
@@ -320,7 +320,7 @@ One email sent to one person, and everything that happened to it: delivery, open
   - `exportPerson` in `src/lib/audience/personExport.ts`, on a product user's erase or export
 - Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
 - Numbers: `sends`, `delivered`, `people`, `deliveryRate`, `uniqueOpens`, `uniqueClicks`, `openRate`, `clickRate`, `totalOpens`, `totalClicks`, `hardBounces`, `softBounces`, `deferrals`, `complaints`, `unsubscribes`, through `get_email_results`
-- Made by: `send_time`, `ab_split`, `lifecycle_lines` (see Learning)
+- Made by: `send_time`, `ab_split`, `lifecycle_lines`, `insight_pick` (see Learning)
 
 ### Email event (`email_event`)
 
@@ -857,7 +857,7 @@ An email journey on the lifecycle engine, for a product's users or a launch's wa
 
 ### Journey enrolment (`enrolment`)
 
-One person's way through one journey: where they are, what they were sent and when they left.
+One person's way through one journey: where they are, what they were sent and when they left, with each email's hour and insight while RULE_RESULTS_KEPT_ENABLED is on.
 
 - Status: built
 - Home: the brand's region
@@ -1459,7 +1459,7 @@ The brand's strategy, one record per brand, approved by a person: who it's for (
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. One short record per brand, read whole by the writer, research, Next up and Vizzy.
 - Numbers: `focusQuestions`, `focusLiveArticles`, `foundTimes`, `theirArticles`, `theirNewArticles`, `competitorArticles`, `namingArticles`, `focusArticlesLive`, `focusArticlesNew`, `focusTheirArticles`, `focusSearchClicks`, `focusSearchImpressions`, `focusVisits`, `focusKeyActions`, `focusAiCitations`, `siteVisits`, `roadmapDue`, `roadmapDone`, `starsKept`, `starsRemoved`, `claimsEdited`, `picksSkipped`, `checksActed`, `checksDismissed`, `roadmapBehind`, `monthsStalled`, `swapTheirArticles`, `swapResult`, `swapOpenQuestions`, `monthsWithoutProof`, `focusResultNow`, `focusResultBefore`, `restResultNow`, `restResultBefore`, through `get_brand_strategy`
-- Made by: `brand_strategy`, `competitor_find`, `competitor_claim_match`, `strategy_check`, `strategy_month`, `strategy_suggest` (see Learning)
+- Made by: `brand_strategy`, `competitor_find`, `strategy_check`, `strategy_month`, `strategy_suggest` (see Learning)
 
 ### Content strategy (`content_strategy`)
 
@@ -1678,6 +1678,7 @@ A live blog article's current or last refresh review: what it found (sources, re
 - Links: `content_plan` through planId
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
+  - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect and Change property blank the searches it found in Search Console and the reasons said in its numbers; what it proposed stays)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Working state; the article is searched as itself.
 - Numbers: `changesProposed`, `reviewsLeftThisMonth`, through `review_article`
@@ -1693,11 +1694,29 @@ One per refresh review of a live blog article: why it ran (its clock and reasons
 - Stores:
   - `refresh_records`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
 - Links: `content_plan` through planId
-- Erase: none. Counts, dates and the article's address only, no copy and no person; kept for the clock readout.
+- Erase:
+  - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect and Change property take out Search Console's clicks before and after and the reasons said in its numbers; what a person decided stays, with no copy and no person, for the clock readout)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Numbers, read through the clock readout.
 - Numbers: `refreshes`, `nothingShare`, `proposedAvg`, `acceptedAvg`, `costCentsAvg`, `clickLift`, `resultsNeeded`, `withResults`, `clicksPerDollar`, through `list_articles_due`
 - Made by: `blog_refresh`, `freshness_clock` (see Learning)
+
+### Article result (`article_result`)
+
+What a live blog article got from Google in the 90 days after it began, in three parts (days 1 to 28, 29 to 56 and 57 to 90): one from the day it went live, and one from the day its page showed each refresh. Added up from Search Console's daily rows before they go, with where the article came from. Numbers and ids only; nothing learns from them yet.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `article_results`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+- Links: `content_plan` through planId
+- Erase:
+  - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
+  - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect and Change property delete every result added up from that Search Console connection, or from its old site)
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Numbers; the article is searched as itself.
+- Numbers: `searchClicks`, `searchImpressions`, `searchPosition`, `daysCollected`, `daysPageCut`, through `list_articles_due`
 
 ## Company
 
@@ -2231,15 +2250,15 @@ Which inputs one Vizzy answer or one article draft used, by id only: the keys th
 
 ### What people pick over a suggestion (`kept_pick`)
 
-The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).
+The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; what was done about an article due a refresh, by why it was due; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days, with the newest 50 quiet ones in order as days and an answer only. Ids from fixed lists, numbers, days and a short hash of the task, image, article or journey email a choice was for, so its newest choice replaces its last, how many choices there have been, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `lp:` documents only, one per place and situation under the one map `d`, written through forTenant.
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after the day of its last choice, and the investor follow-up counts at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on.
-- Erase: none. Ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts).
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after the day of its last choice, and the investor follow-ups at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on, and the articles due, the counts of choices and the follow-ups in order only with RULE_RESULTS_KEPT_ENABLED too.
+- Erase: none. Ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console, and what was done about articles losing clicks, also go when a site's collected data is erased (src/lib/connectors/erase.ts).
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Ids and counts, not text.
 - Numbers: none. Raw choices for the counting learner (src/lib/loops/picks/rule.ts); its count shows in words beside the suggestion it moves.
@@ -2835,11 +2854,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-164 kinds: 16 learn, 0 fleet only, 27 own, 45 gap and 76 none.
+163 kinds: 16 learn, 0 fleet only, 27 own, 42 gap and 78 none.
 
-213 call sites: 19 learn, 0 fleet only, 37 own, 55 gap and 102 none.
+212 call sites: 19 learn, 0 fleet only, 37 own, 52 gap and 104 none.
 
-Not learning: 157 of 213 call sites, under gap and none lines.
+Not learning: 156 of 212 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2971,12 +2990,8 @@ No line says this yet.
 
 ### Gap
 
-- `next_action_order` (rule, Your next action order), look again by 2027-02-26. When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.
-  - `src/lib/onboarding/homeOrder.ts`
 - `blog_outline` (AI purpose, Planning articles), look again by 2027-03-25. A person's changes to an article's outline are kept on its brief, and the finished article keeps its format, but the next outline learns from neither those changes nor how each format did yet.
   - `src/lib/content/blog/articleOutline.ts`
-- `spintax_variant` (rule, Recurring post variant), look again by 2027-03-31. A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.
-  - `src/lib/distribute/spintax.ts`
 - `blog_research` (AI purpose, Blog research), look again by 2027-05-01. With drafts kept, research keeps the sources it found, and approval marks each one kept, cut, removed on the brief or never used, but the next research does not learn from those marks yet.
   - `src/lib/content/blog/research.ts`
 - `autopilot_research` (AI purpose, Autopilot research), look again by 2027-05-01. With drafts kept, the autopilot's research keeps its sources, and approval marks which ones your team kept or cut in the article, but it does not learn which sources fit from them yet.
@@ -2994,30 +3009,10 @@ No line says this yet.
   - `src/lib/canvas/kinds/journey.ts`
   - `src/lib/canvas/kinds/lifecycle.ts`
   - `src/lib/lifecycle/adminApi.ts`
-- `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
-  - `src/lib/publishers/match.ts`
 - `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.
   - `src/lib/canvas/kinds/journey.ts`
 - `canvas.lifecycle` (canvas), look again by 2027-05-01. With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is counted, and with drafts kept what they changed is kept beside it, but the next draft does not learn from it yet.
   - `src/lib/canvas/kinds/lifecycle.ts`
-- `send_time` (rule, Send time), look again by 2027-05-01. Product journeys send in a weekday morning window unless a person changes it, waitlist journeys send at any time, and opens by hour never move either.
-  - `src/lib/lifecycle/sendWindow.ts`
-- `journey_shape` (rule, Journey template shape), look again by 2027-05-01. The templates start from default email counts and days between emails that a person or Vizzy can change, and how earlier journeys did never moves those defaults.
-  - `src/lib/lifecycle/architect.ts`
-- `insight_pick` (rule, Insight an email features), look again by 2027-05-01. Each email features the product's highest weighted insight not used yet, and whether emails with that insight got clicks never changes the pick.
-  - `src/lib/lifecycle/recipientContext.ts`
-- `ai_answer_match` (rule, AI answers prompt matched), look again by 2027-05-01. A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and the picks your team skips never change which prompt is matched.
-  - `src/lib/connectors/signals/aiAnswers.ts`
-- `slot_merge` (rule, Questions merged into slots), look again by 2027-05-01. Questions close in meaning are merged into one article at a fixed closeness, and the closeness cut off never moves, though the slots your team splits or joins are kept on the plan.
-  - `src/lib/contentStrategy/slots.ts`
-- `refresh_share` (rule, Refresh share of Next up), look again by 2027-05-01. At most one of Next up's three picks is a refresh unless the brand sets another number, and whether refreshes or new articles won more clicks never moves it.
-  - `src/lib/nextUp/pick.ts`
-- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early, a competitor's new article that covers 2 or more points yours doesn't and a newer source the press led to among them, never changes with what your team marks checked.
-  - `src/lib/content/blog/freshnessWatch.ts`
-- `competitor_claim_match` (rule, Claims competitors now make), look again by 2027-05-01. A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.
-  - `src/lib/competitors/profile.ts`
-- `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-05-01. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and nothing a person does on the brief moves either cut off yet.
-  - `src/lib/competitors/points.ts`
 - `three_alike` (rule, Three funds passed for one reason), look again by 2027-05-01. A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.
   - `src/lib/raise/said/threeAlike.ts`
 - `find_order` (rule, Order found investors are shown in), look again by 2027-05-01. Firms a connected tool finds are shown in the tool's own order, ten or so a search, and which ones a founder ticks, or later moves along the board, never changes the order they come in.
@@ -3059,17 +3054,35 @@ No line says this yet.
   - `src/lib/loops/retro/measure.ts`
 - `skill_pick` (AI purpose, Choosing a skill for a draft), look again by 2027-06-24. Not for this keeps a skill off that piece for good, and each draft keeps which skill it was written with beside what your team changed, but the next pick does not learn from either yet.
   - `src/lib/brandSkills/writers/pick.ts`
-- `rising_search` (connector rule), look again by 2027-06-24. With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from them yet.
+- `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-06-24. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and there is no way to say a match is wrong yet, so nothing corrects one or moves the cut off.
+  - `src/lib/publishers/match.ts`
+- `rising_search` (connector rule), look again by 2027-06-24. With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from those answers yet.
   - `src/lib/connectors/signals/detect.ts`
-- `losing_page` (connector rule), look again by 2027-06-24. With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, but neither those nor whether a refresh won clicks back moves the fixed cut offs that flag one yet.
+- `losing_page` (connector rule), look again by 2027-06-24. With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, and with results kept what an article got from Google after a refresh is kept too, but neither moves the fixed cut offs that flag one yet.
   - `src/lib/connectors/signals/detect.ts`
-- `within_reach` (connector rule), look again by 2027-06-24. With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but neither those nor whether an article moved it up changes the fixed cut offs yet.
+- `within_reach` (connector rule), look again by 2027-06-24. With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but those answers don't move the fixed cut offs yet, and nothing checks whether an article then moved up.
   - `src/lib/connectors/signals/detect.ts`
+- `send_time` (rule, Send time), look again by 2027-06-24. Product journeys send in one weekday morning window unless a person changes it, so opens can't say whether another hour does better, and though each email's hour is kept with results kept, nobody is sent at another hour to compare yet.
+  - `src/lib/lifecycle/sendWindow.ts`
+- `journey_shape` (rule, Journey template shape), look again by 2027-06-24. The templates start from default email counts and days between emails that a person or Vizzy can change, and moving those defaults needs some people left out of a journey to compare with, which YouGrow doesn't do yet.
+  - `src/lib/lifecycle/architect.ts`
+- `insight_pick` (rule, Insight an email features), look again by 2027-06-24. Each email features the product's highest weighted insight not used yet, and though which one is kept with the email with results kept, nobody is sent a different one to compare, so clicks never change the pick yet.
+  - `src/lib/lifecycle/recipientContext.ts`
+- `ai_answer_match` (rule, AI answers prompt matched), look again by 2027-06-24. A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and there is no way to say a match is wrong yet, so nothing corrects one or moves the cut off.
+  - `src/lib/connectors/signals/aiAnswers.ts`
+- `slot_merge` (rule, Questions merged into slots), look again by 2027-06-24. Questions close in meaning are merged into one article at a fixed closeness, and the slots your team splits or joins are kept on the plan without how close their questions were, so the cut off can't move from them yet.
+  - `src/lib/contentStrategy/slots.ts`
+- `refresh_share` (rule, Refresh share of Next up), look again by 2027-06-24. At most one of Next up's three picks is a refresh unless the brand sets another number, and though what each article got from Google after it went live or was refreshed is kept with results kept, nothing sets refreshes against new articles yet.
+  - `src/lib/nextUp/pick.ts`
+- `refresh_due` (rule, Refresh due), look again by 2027-06-24. With picks and results kept, what your team did about an article is kept beside why it was due, for falling clicks, an old figure, a competitor's new points and a newer source, but those reasons make one due for every brand alike and don't move from it yet.
+  - `src/lib/content/blog/freshnessWatch.ts`
+- `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-06-24. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and there is no way to say a point was matched wrongly yet, so neither cut off moves.
+  - `src/lib/competitors/points.ts`
 - `strategy_check` (rule, Weekly strategy check), look again by 2027-06-24. The weekly strategy check keeps each row your team acted on with Propose or dismissed, but with one row a week at most and 30 quiet days after a no there are too few to move how many new articles or names make a row.
   - `src/lib/brandStrategy/checkRules.ts`
 - `work_ready` (rule, Ready to start), look again by 2027-06-24. With picks kept, Start keeps which of the ready tasks shown your team began and the order they were shown in, but that order never changes from those choices yet.
   - `src/lib/work/service.ts`
-- `investor_quiet` (rule, Investor follow-ups), look again by 2027-06-24. With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.
+- `investor_quiet` (rule, Investor follow-ups), look again by 2027-06-24. With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, and with results kept too the newest 50 quiet ones are kept in order, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.
   - `src/lib/raise/pipeline/due.ts`
 
 ### None
@@ -3205,8 +3218,12 @@ No line says this yet.
   - `src/lib/distribute/feedback/patterns.ts`
 - `waitlist_rank` (rule, Waitlist order). The waitlist order is the rule promised to people who signed up: referrals, any bonus for finishing the voice chat and a teammate's Move up, then sign up time, so it must never shift on its own.
   - `src/lib/waitlist/scoring.ts`
+- `spintax_variant` (rule, Post wording used). A post goes out once, with one of the wordings a person wrote for it picked at random, so no two of them are ever tried on the same post and there is nothing to compare.
+  - `src/lib/distribute/spintax.ts`
 - `auto_plug` (rule, Auto plug comment). The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set.
   - `src/lib/distribute/autoPlug.ts`
+- `next_action_order` (rule, Your next action order). When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers, and a brand does each step once and some only after others, so there is no habit in their order to learn.
+  - `src/lib/onboarding/homeOrder.ts`
 - `built_with` (rule, App builder recognised). Which app builder made an app is a fact a person chooses on Connect a product or in the product's settings, or that its address or the builder itself says.
   - `src/lib/connect/builtWith.ts`
 - `sidebar_fit` (rule, Sidebar sections that wait). A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept.

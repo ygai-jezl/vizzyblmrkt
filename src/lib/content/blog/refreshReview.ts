@@ -13,6 +13,7 @@ import { readBrandMap } from "@/lib/brandMap/store";
 import { readLiveFor } from "@/lib/connectors/service";
 import { searchConsoleManifest } from "@/lib/connectors/manifests/searchConsole";
 import { planningConnections } from "@/lib/connectors/signals/review";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { aiUsage } from "@/lib/plans/meter";
 import { forTenant } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
@@ -35,6 +36,7 @@ import { outlineArticle } from "./outline";
 import { fetchSourcePage, researchBlogBrief, type FetchedPage } from "./research";
 import { matchSeen } from "./seen";
 import { recordDecision, recordProposals, recordStart } from "./refreshRecords";
+import { dueReasons } from "./refreshDue";
 import { reviewId } from "./refreshHold";
 import { freshnessReasons } from "./theirNewPoints";
 import { citedBy, citedKey, isDated, isNewerSource, maxYearAt, ownYear } from "./newerSources";
@@ -199,11 +201,14 @@ export async function startReview(
   const now = nowOf(deps);
   const at = now.toISOString();
   const f = node.blog.freshness;
+  const reasons = freshnessReasons(f, { theirs: await theirPointsOnFor(ctx, deps), press: await pressRefreshOnFor(ctx, deps) });
+  const due = isRuleResultsKeptEnabled() ? dueReasons(reasons) : [];
   const why: ArticleReviewDoc["why"] = {
     state: f?.state ?? null,
     clockDays: f?.clockDays ?? null,
     arm: f?.arm ?? null,
-    reasons: freshnessReasons(f, { theirs: await theirPointsOnFor(ctx, deps), press: await pressRefreshOnFor(ctx, deps) }).map((r) => r.detail).slice(0, 8),
+    reasons: reasons.map((r) => r.detail).slice(0, 8),
+    ...(due.length ? { due } : {}),
     dueAt: f?.dueAt ?? null,
     waitedDays: f && f.state === "due" ? Math.max(0, Math.floor((now.getTime() - Date.parse(f.dueAt)) / 86_400_000)) : null,
     ...(args.question ? { question: { id: args.question.id, text: args.question.text.slice(0, 300) } } : {}),

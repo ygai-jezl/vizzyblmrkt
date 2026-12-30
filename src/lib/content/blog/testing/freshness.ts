@@ -111,7 +111,7 @@ export async function seedFreshArticle(ctx: TenantContext, db: FakeFirestore, no
 }
 
 /** Every one of Search Console's numbers and searches a past refresh below holds, as they are written. */
-export const PAST_NUMBERS = ["4127", "5381", "6419", "7253", "1,900", "41 clicks", "fiddle leaf fig light", "2,310 impressions"];
+export const PAST_NUMBERS = ["4127", "5381", "6419", "7253", "1,900", "41 clicks", "fiddle leaf fig light", "2,310 impressions", "losing_clicks"];
 
 /** A refresh of the article above, measured and applied, with its review: Search Console's numbers and a search in both. */
 export function seedPastRefresh(ctx: TenantContext, db: FakeFirestore, id: string, over: { from: NonNullable<RefreshRecord["outcome"]>["from"] | null }): void {
@@ -125,7 +125,7 @@ export function seedPastRefresh(ctx: TenantContext, db: FakeFirestore, id: strin
     month: "2026-10",
     startedAt: "2026-10-20T09:00:00.000Z",
     by: "person",
-    observation: { clockDays: 20, arm: "test", state: "due", reasons, dueAt: null, waitedDays: 2, liveUrl: FRESH.url },
+    observation: { clockDays: 20, arm: "test", state: "due", reasons, due: ["losing_clicks", "old_figure"], dueAt: null, waitedDays: 2, liveUrl: FRESH.url },
     proposal: { count: 2, kinds: { answer_search: 1, dead_source: 1 }, at },
     decision: { outcome: "applied", accepted: 2, real: true, at, byUid: "u_1" },
     cost: { searches: 4, tokens: 20_000, cents: 10.4 },
@@ -148,7 +148,7 @@ export function seedPastRefresh(ctx: TenantContext, db: FakeFirestore, id: strin
     workspaceId: FRESH.workspaceId,
     reviewId: id,
     state: "ready",
-    why: { state: "due", clockDays: 20, arm: "test", reasons, dueAt: null, waitedDays: 2 },
+    why: { state: "due", clockDays: 20, arm: "test", reasons, due: ["losing_clicks", "old_figure"], dueAt: null, waitedDays: 2 },
     evidence: [
       { id: "e1", kind: "page_search", text: "fiddle leaf fig light", url: null, year: null, detail: "2,310 impressions, 12 clicks, position 11.4 in 28 days, and the page doesn't answer it" },
       { id: "e2", kind: "dead_link", text: "This link no longer opens (the site answers that the page is gone).", url: "https://gone.example.net/watering-chart", year: null, detail: "" },

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { NO_USAGE } from "@/lib/agents/gemini";
@@ -443,6 +444,64 @@ describe("Apply", () => {
     const next = await runAll(deps(db));
     expect(next!.reviewId).not.toBe(r!.reviewId);
     expect(next).toMatchObject({ state: "nothing", proposals: [] });
+  });
+});
+
+describe("what a person did about why an article was due (RULE_RESULTS_KEPT_ENABLED)", () => {
+  const FIGURE = "Its figure is from 2024, and a newer one is out";
+  const reasons = [
+    { kind: "losing_clicks" as const, detail: "41 clicks in the 28 days to 20 Nov, down from 96 in the 28 days before.", hard: true },
+    { kind: "old_figure" as const, detail: FIGURE, hard: true },
+    { kind: "dead_link" as const, detail: "1 link no longer opens", hard: true },
+  ];
+  beforeEach(() => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+  });
+  async function due(db: FakeFirestore, over: Partial<ReviewDeps> = {}) {
+    seed(db);
+    const plan = db.raw(PLANS, "plan_1") as ContentPlan;
+    const hub = plan.graph.nodes[0]!;
+    hub.blog = { ...hub.blog!, freshness: { ...freshness, reasons } };
+    db.seed(PLANS, "plan_1", plan as unknown as Record<string, unknown>);
+    await startReview(ctx, { plan, by: "person" }, { ...deps(db), ...over });
+    return runAll({ ...deps(db), ...over });
+  }
+  const answered = async (db: FakeFirestore) => (await forTenant(ctx, db).loopDays.find()).filter((d) => d.id.includes(":refresh_due:"));
+  const answers = async (db: FakeFirestore) => (await answered(db)).map((d) => [d.id.split(":").at(-1), (d.d as { picks: Array<{ picked: string }> }).picks.map((p) => p.picked)]).sort();
+
+  it("keeps changed under each reason it was due for, once a person applies something", async () => {
+    const db = new FakeFirestore();
+    const r = await due(db);
+    expect(r!.why.due).toEqual(["losing_clicks", "old_figure"]);
+    expect((db.raw("refresh_records", `rr_${r!.reviewId}`) as unknown as RefreshRecord).observation.due).toEqual(["losing_clicks", "old_figure"]);
+    expect(await answers(db)).toEqual([]);
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW })).toMatchObject({ ok: true });
+    expect(await answers(db)).toEqual([["losing_clicks", ["changed"]], ["old_figure", ["changed"]]]);
+    // Names from a fixed list, a hash and a day: no address, no words, and nobody.
+    const kept = JSON.stringify(await answered(db));
+    for (const w of ["plan_1", "acme.example", "41", "2024", "u1", r!.reviewId]) expect(kept).not.toContain(w);
+  });
+
+  it("keeps nothing needed when a person dismisses every change, and no answer when YouGrow found nothing", async () => {
+    const db = new FakeFirestore();
+    await due(db);
+    await dismissReview(ctx, { workspaceId: "ws1", planId: "plan_1" }, { db, now: () => NOW });
+    expect(await answers(db)).toEqual([["losing_clicks", ["nothing"]], ["old_figure", ["nothing"]]]);
+
+    const quiet = new FakeFirestore();
+    const none = await due(quiet, { steps: { propose: async () => ({ proposals: [], finish: "nothing" as const }) } });
+    expect(none!.active).toBe(false);
+    expect(await answers(quiet)).toEqual([]);
+  });
+
+  it("keeps none of it with the switch off", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "");
+    const db = new FakeFirestore();
+    const r = await due(db);
+    expect(r!.why).not.toHaveProperty("due");
+    await dismissReview(ctx, { workspaceId: "ws1", planId: "plan_1" }, { db, now: () => NOW });
+    expect(await answers(db)).toEqual([]);
   });
 });
 

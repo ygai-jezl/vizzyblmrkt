@@ -1,4 +1,4 @@
-import type { BlogArticleDates, BlogArticleMeta } from "./contentPlan";
+import type { BlogArticleDates, BlogArticleMeta, FreshnessReasonKind } from "./contentPlan";
 
 /**
  * Article refresh (BLOG_REFRESH_ENABLED): an article's earlier versions, its review, and the record
@@ -154,6 +154,13 @@ export interface ReviewProposal {
   source: { url: string; title: string; publisher: string; year: number | null; fact: string } | null;
 }
 
+/**
+ * The reasons that make an article due by themselves and that a team may find it can leave a while:
+ * what a person did about each is kept (RULE_RESULTS_KEPT_ENABLED). A dead link is never one of them.
+ */
+export const REFRESH_DUE_REASONS = ["losing_clicks", "old_figure", "their_new_points", "newer_source"] as const satisfies readonly FreshnessReasonKind[];
+export type RefreshDueReason = (typeof REFRESH_DUE_REASONS)[number];
+
 export interface ArticleReviewDoc {
   id: string;
   tenantId: string;
@@ -185,6 +192,8 @@ export interface ArticleReviewDoc {
     reasons: string[];
     dueAt: string | null;
     waitedDays: number | null;
+    /** Which of REFRESH_DUE_REASONS it was due for, by name (RULE_RESULTS_KEPT_ENABLED). */
+    due?: RefreshDueReason[];
     /** The brand map question it was started for (Next up's "Add to that article"), when it was. */
     question?: { id: string; text: string } | null;
   };
@@ -233,6 +242,7 @@ export interface RefreshRecord {
     arm: "test" | "fixed" | null;
     state: "fresh" | "soon" | "due" | null;
     reasons: string[];
+    due?: RefreshDueReason[];
     dueAt: string | null;
     waitedDays: number | null;
     liveUrl: string | null;

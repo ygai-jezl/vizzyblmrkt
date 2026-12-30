@@ -18,6 +18,7 @@ import { articleFigures, figureSet, wordsOf } from "./figures";
 import { articleFreshness, nextEvents } from "./freshness";
 import { inlineLinks } from "./markdown";
 import { leaveDueList, markChecked } from "./refreshAdmin";
+import { keepDueAnswer } from "./refreshDue";
 import { reviewId } from "./refreshHold";
 import { readReview, type StepFn, type StepResult } from "./refreshReview";
 import { saveVersion } from "./versions";
@@ -476,6 +477,7 @@ export async function applyReview(
   // brand map now, whether or not the check runs.
   if (questions) await syncPlanPageSoftly(ctx, { workspaceId: plan.workspaceId, planId: plan.id }, { db: deps.db });
   await recordDecision(ctx, review, { outcome: "applied", accepted: applied.length, real, byUid: ctx.userId ?? null }, deps);
+  await keepDueAnswer(ctx, plan.id, review.why.due, "changed", deps);
   return { ok: true, node: updated, applied: applied.length, skipped: skipped.length, real, review: after, brief };
 }
 
@@ -519,12 +521,13 @@ export async function dismissReview(
     )
     .catch(() => null);
   if (!review) return { ok: false, status: 409, error: "not_ready" };
-  const checked = await markChecked(ctx, { workspaceId: args.workspaceId, planId: args.planId, nodeId: review.nodeId }, deps).catch(() => null);
+  const checked = await markChecked(ctx, { workspaceId: args.workspaceId, planId: args.planId, nodeId: review.nodeId }, deps, "review").catch(() => null);
   await recordDecision(ctx, review, { outcome: "dismissed", accepted: 0, real: false, byUid: ctx.userId ?? null }, deps);
+  await keepDueAnswer(ctx, args.planId, review.why.due, "nothing", deps);
   return { ok: true, review, node: checked?.ok ? checked.node : null };
 }
 
 /** A review that found nothing worth changing counts as a check: the clock starts again, Updated stays. */
 export async function checkedByReview(ctx: TenantContext, review: ArticleReviewDoc, deps: ApplyDeps = {}): Promise<void> {
-  await markChecked(ctx, { workspaceId: review.workspaceId, planId: review.planId, nodeId: review.nodeId }, deps).catch(() => null);
+  await markChecked(ctx, { workspaceId: review.workspaceId, planId: review.planId, nodeId: review.nodeId }, deps, "review").catch(() => null);
 }

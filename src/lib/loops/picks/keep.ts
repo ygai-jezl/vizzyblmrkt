@@ -38,6 +38,7 @@ const KEEP: Record<PickPlace, number> = {
   image_style_suggestion: LOOP_RULES.picksKept,
   lifecycle_lines: LOOP_RULES.picksKept,
   data_signals: LOOP_RULES.signalPicksKept,
+  refresh_due: LOOP_RULES.picksKept,
 };
 
 /** The first 12 hex of a hash of these ids: a piece's name, or a journey email's, that says nothing by itself. */

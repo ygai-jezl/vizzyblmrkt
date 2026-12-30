@@ -3,7 +3,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { pageContentPlans, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import type { BlogArticleFreshness } from "@/lib/types/contentPlan";
-import type { ArticleReviewDoc, RefreshRecord } from "@/lib/types/articleRefresh";
+import type { ArticleReviewDoc, RefreshDueReason, RefreshRecord } from "@/lib/types/articleRefresh";
 import { freshnessWatchId, fromSearchConsole, saidFromSearchConsole, withoutSearchConsole } from "./freshnessPages";
 import { settledFromSearchConsole, settledWithoutSearchConsole } from "./settled";
 
@@ -163,6 +163,13 @@ export async function clearSearchConsoleArticles(ctx: TenantContext, deps: { db?
   return out;
 }
 
+/** Why it ran, without what Search Console said: the reasons in its numbers, and that it was losing clicks. */
+const withoutSaid = <T extends { reasons: string[]; due?: RefreshDueReason[] }>(why: T): T => ({
+  ...why,
+  reasons: why.reasons.filter((x) => !saidFromSearchConsole(x)),
+  ...(why.due ? { due: why.due.filter((k) => k !== "losing_clicks") } : {}),
+});
+
 /**
  * A past refresh without what this connection gave it: its result, unless it says it came from
  * another connection or a site this erase leaves, and the reasons said in Search Console's
@@ -171,21 +178,21 @@ export async function clearSearchConsoleArticles(ctx: TenantContext, deps: { db?
 export function refreshRecordWithout(r: RefreshRecord, connectionId: string, gens: "all" | readonly number[]): Partial<RefreshRecord> | null {
   const from = r.outcome?.from;
   const theirs = Boolean(r.outcome?.before) && (!from || (from.connectionId === connectionId && (gens === "all" || gens.includes(from.gen))));
-  const said = r.observation.reasons.some(saidFromSearchConsole);
+  const said = r.observation.reasons.some(saidFromSearchConsole) || Boolean(r.observation.due?.includes("losing_clicks"));
   if (!theirs && !said) return null;
   return {
     ...(theirs ? { outcome: null } : {}),
-    ...(said ? { observation: { ...r.observation, reasons: r.observation.reasons.filter((x) => !saidFromSearchConsole(x)) } } : {}),
+    ...(said ? { observation: withoutSaid(r.observation) } : {}),
   };
 }
 
 /** The same for a review: those reasons, the searches it found on the page, and why a change stands on one. Pure. */
 export function refreshReviewWithout(r: ArticleReviewDoc): Partial<ArticleReviewDoc> | null {
   const searches = new Set(r.evidence.filter((e) => e.kind === "page_search" && (e.text || e.detail)).map((e) => e.id));
-  const said = r.why.reasons.some(saidFromSearchConsole);
+  const said = r.why.reasons.some(saidFromSearchConsole) || Boolean(r.why.due?.includes("losing_clicks"));
   if (!searches.size && !said) return null;
   return {
-    ...(said ? { why: { ...r.why, reasons: r.why.reasons.filter((x) => !saidFromSearchConsole(x)) } } : {}),
+    ...(said ? { why: withoutSaid(r.why) } : {}),
     ...(searches.size
       ? {
           evidence: r.evidence.map((e) => (searches.has(e.id) ? { ...e, text: "", detail: "" } : e)),

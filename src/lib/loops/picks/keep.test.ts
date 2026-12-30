@@ -29,6 +29,7 @@ const FITS: { [P in PickPlace]: { situation: string; pick: Record<string, unknow
   image_style_suggestion: { situation: "brand", pick: { offered: { default: "line_art", channels: { x: "data_story" } }, picked: "dismissed" } },
   lifecycle_lines: { situation: pickHash("lcj_1", "itm_1"), pick: { picked: "swapped" } },
   data_signals: { situation: "rising_search", pick: { picked: "planned", numbers: { searchImpressions: 90, searchClicks: 4 }, before: { searchImpressions: 30 } } },
+  refresh_due: { situation: "old_figure", pick: { picked: "nothing", piece: task(1) } },
 };
 const PLACES = Object.keys(PICK_PLACES) as PickPlace[];
 

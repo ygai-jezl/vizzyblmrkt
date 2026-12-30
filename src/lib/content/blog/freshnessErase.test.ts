@@ -140,7 +140,7 @@ describe("clearing what past refreshes kept from Search Console", () => {
     expect(await clearSearchConsoleRefreshes(H, "dcn_1", "all", { db })).toEqual({ refreshes: 4, failed: false, finished: true });
     for (const n of PAST_NUMBERS) expect(all(db), n).not.toContain(n);
     const after = record(db, "rv_one");
-    expect(after).toEqual({ ...before, outcome: null, observation: { ...before.observation, reasons: ["1 link no longer opens"] } });
+    expect(after).toEqual({ ...before, outcome: null, observation: { ...before.observation, reasons: ["1 link no longer opens"], due: ["old_figure"] } });
     const review = db.raw("article_reviews", "ar_rv_one") as unknown as ArticleReviewDoc;
     expect(review.proposals).toMatchObject([{ id: "p1", new: "## How much light does it need?\n\nBright, but not direct.", why: "" }, { id: "p2", why: "The page it links to is gone" }]);
     expect(review.evidence.map(evidenceLine)).toEqual(["A search from Search Console, taken out with its connection", "gone.example.net no longer opens"]);

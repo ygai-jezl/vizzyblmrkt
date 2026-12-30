@@ -5,6 +5,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { BlogArticleMetaSchema } from "@/lib/types/contentPlan";
 import type { Tenant } from "@/lib/types/tenant";
+import { readKept, readPicks } from "@/lib/loops/picks/keep";
 import { freshnessWatchId, sweepBrand } from "./freshnessWatch";
 import { markChecked, readRefresh, saveRefresh } from "./refreshAdmin";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
@@ -64,6 +65,29 @@ describe("Checked, nothing to change", () => {
     expect(blog.dates).toEqual({ published: { at: "2026-10-01", source: "page" } });
     const watch = await forTenant(ADMIN, db).freshnessWatch.getById(freshnessWatchId("ten_A"));
     expect(watch).toMatchObject({ due: [], counts: { fresh: 1, soon: 0, due: 0 } });
+  });
+
+  it("is a person's answer to why it was due, one an article, and nobody's when a review checked it", async () => {
+    for (const s of ["PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED"]) vi.stubEnv(s, "true");
+    const db = world();
+    const args = { workspaceId: "ws1", planId: "plan_1", nodeId: "hub" };
+    const by: TenantContext = { ...ADMIN, userId: "u_1" };
+    const kept = async () => (await readPicks(ADMIN, "refresh_due", ["losing_clicks", "old_figure"], db)).map((p) => p.map((x) => x.picked));
+    const raise = async (now: Date) => {
+      await sweepBrand(ADMIN, {}, { db, now: () => now, rand: () => 0, ...none, losingPages: async () => new Map([["acme.example/blog/visibility", "41 clicks in the 28 days to 20 Nov, down from 96 in the 28 days before."]]) });
+      db.seed("freshness_watch", freshnessWatchId("ten_A"), { ...(db.raw("freshness_watch", freshnessWatchId("ten_A")) as object), nextAt: "" });
+    };
+    await raise(NOW);
+    await markChecked(by, args, { db, now: () => NOW }, "review");
+    expect(await kept()).toEqual([[], []]);
+    const later = new Date("2026-12-24T12:00:00.000Z");
+    await raise(later);
+    expect((await markChecked(by, args, { db, now: () => later })).ok).toBe(true);
+    expect(await kept()).toEqual([["nothing"], []]);
+    const after = new Date("2027-01-24T12:00:00.000Z");
+    await raise(after);
+    await markChecked(by, args, { db, now: () => after });
+    expect(await readKept(ADMIN, "refresh_due", ["losing_clicks"], db)).toEqual([{ picks: [{ picked: "nothing", piece: expect.any(String), on: "2027-01-24" }], saidNo: null, answers: 1, sinceNo: 1 }]);
   });
 
   it("needs a live article with a clock, and is off with its switch off", async () => {

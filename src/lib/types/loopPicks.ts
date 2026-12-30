@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { KIND_RULES, MEASURE_KINDS } from "@/lib/work/types";
+import { REFRESH_DUE_REASONS } from "./articleRefresh";
 import { DATA_SIGNAL_RULES } from "./dataSignal";
 import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
 
@@ -36,6 +37,10 @@ export type LinePick = (typeof LINE_PICKS)[number];
 
 const StyleSet = z.object({ default: ImageStyleIdSchema.nullable(), channels: z.partialRecord(z.enum(IMAGE_STYLE_CHANNELS), ImageStyleIdSchema) }).strict();
 
+/** What came of an article that was due: a person changed something, or found nothing to change. */
+export const REFRESH_DUE_PICKS = ["changed", "nothing"] as const;
+export type RefreshDuePick = (typeof REFRESH_DUE_PICKS)[number];
+
 /** Each place: the situations it is kept by, and the one shape a choice there takes. */
 export const PICK_PLACES = {
   /** The kind of win a person set, beside the one Work's rule suggested, by the rule that suggested it. */
@@ -65,6 +70,11 @@ export const PICK_PLACES = {
   data_signals: {
     situation: z.enum(DATA_SIGNAL_RULES),
     entry: z.object({ picked: z.enum(["planned", "kept", "dismissed"]), numbers: Numbers, before: Numbers.nullable(), on: PickDay }).strict(),
+  },
+  /** What a person did about a live article that was due a refresh, by each reason it was due for: one answer an article. */
+  refresh_due: {
+    situation: z.enum(REFRESH_DUE_REASONS),
+    entry: z.object({ picked: z.enum(REFRESH_DUE_PICKS), piece: Piece, on: PickDay }).strict(),
   },
 } as const;
 

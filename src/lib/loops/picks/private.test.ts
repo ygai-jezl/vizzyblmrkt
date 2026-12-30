@@ -18,7 +18,7 @@ import { LOOP_DAYS } from "@/lib/tenant/loops";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { keptPickDocs } from "@/lib/tenant/testing/keptPicks";
-import { readPicks } from "./keep";
+import { keepPick, pickHash, readPicks } from "./keep";
 
 // The two places nearest people's data (PICKS_KEPT_ENABLED, Work task 54): a search someone typed
 // into Google, and an investor. What a person decided is kept with its numbers, and nothing kept
@@ -85,11 +85,13 @@ describe("a suggestion from collected numbers", () => {
     await seedSearchConsole(A, db, CONN);
     await dismissSignal(A, (await seedSuggestion(A, db, CONN, "rising")).signalId, { db, now: NOW });
     db.seed(LOOP_DAYS, "lp:ten_b:data_signals:rising_search", { tenantId: "ten_b", d: { picks: [] } });
-    expect(await kept()).toHaveLength(2);
+    // What was answered about articles losing clicks came from its numbers too; an old figure didn't.
+    for (const reason of ["losing_clicks", "old_figure"] as const) await keepPick(A, "refresh_due", reason, { picked: "nothing", piece: pickHash("refresh_due", "plan_1") }, { db, now: NOW });
+    expect(await kept()).toHaveLength(4);
     vi.stubEnv("PICKS_KEPT_ENABLED", "");
     const index = new MemorySearchIndex();
     await eraseConnectionData(A, CONN, "all", { by: "u_admin", now: NOW, db, searchIndex: (ctx) => index.storeFor(ctx) });
-    expect((await kept()).map((d) => d.id)).toEqual(["lp:ten_b:data_signals:rising_search"]);
+    expect((await kept()).map((d) => d.id).sort()).toEqual(["lp:ten_a:refresh_due:old_figure", "lp:ten_b:data_signals:rising_search"]);
   });
 
   it("stays to be erased when the numbers can't be deleted, and goes on the lane's next run", async () => {

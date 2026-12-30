@@ -81,6 +81,9 @@ export async function recordDecision(
 /** A refresh that changed the article's words, so its live page should change too. */
 export const changedCopy = (r: RefreshRecord): r is RefreshRecord & { decision: NonNullable<RefreshRecord["decision"]> } => r.decision?.outcome === "applied" && r.decision.real;
 
+/** Its result, unless it was measured the old way: from the day of Apply, beside articles that weren't live throughout. */
+export const resultOf = (r: Pick<RefreshRecord, "outcome">): RefreshRecord["outcome"] => (r.outcome?.way === 2 ? r.outcome : null);
+
 /**
  * What a look at the live page showed on `day`: the newest refresh's copy, or still the old one.
  * The first day it showed the new copy is written once; the last day it showed the old moves on

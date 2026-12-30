@@ -8,7 +8,7 @@ import type { DataConnection } from "@/lib/types/dataConnection";
 import type { FreshnessPage } from "@/lib/types/freshness";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
 import { accountCovers, articlePageKey, freshnessWatchId, signalPageKey } from "./freshnessPages";
-import { changedCopy, listRecords, recordId } from "./refreshRecords";
+import { changedCopy, listRecords, recordId, resultOf } from "./refreshRecords";
 
 /**
  * What came of a refresh (BLOG_REFRESH_ENABLED): Search Console's clicks, impressions and position
@@ -54,7 +54,7 @@ export function liftOf(before: number, after: number, controlBefore: number, con
   return Math.round(((after / before) / (controlAfter / controlBefore) - 1) * 1000) / 1000;
 }
 
-const noSearchConsole = (at: string): NonNullable<RefreshRecord["outcome"]> => ({ searchConsole: false, before: null, after: null, control: null, lift: null, measuredAt: at });
+const noSearchConsole = (at: string): NonNullable<RefreshRecord["outcome"]> => ({ searchConsole: false, before: null, after: null, control: null, lift: null, measuredAt: at, way: 2 });
 
 /**
  * Measure the brand's refreshes whose 28 days after are now final. Returns how many it measured.
@@ -63,6 +63,8 @@ const noSearchConsole = (at: string): NonNullable<RefreshRecord["outcome"]> => (
  * brand's articles didn't answer, no connection reads the page just now, or its last days aren't
  * collected yet. A refresh is said to have no Search Console only once the days before it are gone,
  * so one bad day never costs it its result. One whose live page never showed the change has none.
+ *
+ * A result stored the old way (resultOf) is measured again, once, while its days are still kept.
  */
 export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}): Promise<number> {
   const now = (deps.now ?? (() => new Date()))();
@@ -70,7 +72,11 @@ export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}
   // No page can have shown a change for 28 days before the change itself is that old.
   const ready = now.getTime() - (OUTCOME.WINDOW_DAYS + OUTCOME.LAG_DAYS) * DAY_MS;
   const records = await listRecords(ctx, deps).catch(() => [] as RefreshRecord[]);
-  const due = records.filter((r) => changedCopy(r) && !r.outcome && Date.parse(r.decision.at) <= ready);
+  const due = records
+    .filter(changedCopy)
+    .filter((r) => !resultOf(r) && Date.parse(r.decision.at) <= ready)
+    // The oldest first: its days are the next to go.
+    .sort((a, b) => a.decision.at.localeCompare(b.decision.at));
   if (!due.length) return 0;
   let conns: DataConnection[];
   let pages: FreshnessPage[];
@@ -91,7 +97,7 @@ export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}
     if (plan !== "none" && (read += 1) > OUTCOME.PER_BRAND_PER_DAY) break;
     const outcome = plan === "none" ? noSearchConsole(at) : await measureOne(ctx, r, plan, records, pages, at, deps).catch(() => null);
     if (!outcome) continue;
-    const done = await repo.claim(recordId(r.reviewId), (cur) => (cur.outcome ? null : { outcome })).catch(() => null);
+    const done = await repo.claim(recordId(r.reviewId), (cur) => (resultOf(cur) ? null : { outcome })).catch(() => null);
     if (done) measured += 1;
   }
   return measured;
@@ -200,5 +206,6 @@ async function measureOne(
     control: { before: ctrl.before, after: ctrl.after, pages: ctrl.seen.size },
     lift: liftOf(before.clicks, after.clicks, ctrl.before, ctrl.after),
     measuredAt: at,
+    way: 2,
   };
 }

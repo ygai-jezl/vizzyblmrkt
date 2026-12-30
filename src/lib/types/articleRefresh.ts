@@ -247,6 +247,7 @@ export interface RefreshRecord {
   page?: { oldOn: string | null; newOn: string | null };
   /** Search Console's 28 days before and after the live page changed, beside the brand's articles left alone. */
   outcome: {
+    /** False: nothing read its page, or the days it needs were gone by the time they could be. */
     searchConsole: boolean;
     before: PageWindow | null;
     after: PageWindow | null;
@@ -255,5 +256,11 @@ export interface RefreshRecord {
     /** Clicks after against before, beside the control's change: 0.12 = 12% better. Null: can't say. */
     lift: number | null;
     measuredAt: string;
+    /**
+     * How it was measured. 2 counts from the day the live page changed, beside only articles live
+     * and left alone the whole time. Missing: before that, so it is measured again, and counts
+     * for nothing until it is.
+     */
+    way?: 2;
   } | null;
 }

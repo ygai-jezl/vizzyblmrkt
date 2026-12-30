@@ -178,6 +178,26 @@ describe("what came of a refresh", () => {
     });
   });
 
+  it("measures a result stored the old way again, once, while its days are kept, and lets go of one whose days are gone", async () => {
+    const db = new FakeFirestore();
+    const old = { searchConsole: true, before: { clicks: 100, impressions: 1000, position: 9 }, after: { clicks: 90, impressions: 1000, position: 9 }, control: { before: 50, after: 90, pages: 2 }, lift: -0.5, measuredAt: "2026-12-26T06:00:00.000Z" };
+    db.seed("refresh_records", "rr_rv_kept", rec({ reviewId: "rv_kept", outcome: old }));
+    db.seed("refresh_records", "rr_rv_none", rec({ reviewId: "rv_none", planId: "plan_4", outcome: { ...old, searchConsole: false, before: null, after: null, control: null, lift: null } }));
+    db.seed("refresh_records", "rr_rv_gone", rec({ reviewId: "rv_gone", planId: "plan_3", decision: { outcome: "applied", accepted: 2, real: true, at: "2026-10-10T10:00:00.000Z", byUid: "u1" }, page: { oldOn: null, newOn: "2026-10-10" }, outcome: old }));
+    const read = vi.fn(async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) => days(from, to, each));
+    const deps = { db, now: () => NOW, connections: async () => [conn], dayDocs: read };
+    const outcomeOf = (id: string) => (db.raw("refresh_records", id) as unknown as RefreshRecord).outcome;
+    // Until then it counts for nothing.
+    expect(clockReadout([db.raw("refresh_records", "rr_rv_kept") as unknown as RefreshRecord]).clocks.find((c) => c.clockDays === 30)).toMatchObject({ refreshes: 1, withResults: 0 });
+    expect(await measureOutcomes(ctx, deps)).toBe(3);
+    expect(outcomeOf("rr_rv_kept")).toMatchObject({ way: 2, before: { clicks: 280 }, after: { clicks: 420 } });
+    expect(outcomeOf("rr_rv_none")).toMatchObject({ way: 2, searchConsole: true, before: { clicks: 280 } });
+    expect(outcomeOf("rr_rv_gone")).toMatchObject({ way: 2, searchConsole: false, before: null, lift: null });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(await measureOutcomes(ctx, deps)).toBe(0);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("tries again the next day when the connections can't be read, and gets a real result", async () => {
     const db = new FakeFirestore();
     db.seed("refresh_records", "rr_rv_due", rec({ reviewId: "rv_due" }));
@@ -223,7 +243,7 @@ describe("which clock works", () => {
       record({
         reviewId: `rv_${clockDays}_${i}`,
         observation: { ...record({ reviewId: "x" }).observation, clockDays },
-        outcome: { searchConsole: true, before: { clicks: 100, impressions: 1000, position: 8 }, after: null, control: null, lift, measuredAt: NOW.toISOString() },
+        outcome: { searchConsole: true, before: { clicks: 100, impressions: 1000, position: 8 }, after: null, control: null, lift, measuredAt: NOW.toISOString(), way: 2 },
       }),
     ),
     ...Array.from({ length: nothing }, (_, i) =>

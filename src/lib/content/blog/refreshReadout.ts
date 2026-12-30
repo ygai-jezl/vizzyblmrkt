@@ -1,5 +1,6 @@
 import type { RefreshRecord } from "@/lib/types/articleRefresh";
 import { FRESHNESS_CLOCKS, type FreshnessClock } from "@/lib/types/contentPlan";
+import { resultOf } from "./refreshRecords";
 
 /**
  * "Which clock works" (BLOG_REFRESH_ENABLED): the brand's refresh records summed up per clock. Too
@@ -54,7 +55,7 @@ export function clockReadout(records: RefreshRecord[]): Readout {
   const clocks = FRESHNESS_CLOCKS.map((clockDays): ClockReadout => {
     const mine = decided.filter((r) => r.observation.clockDays === clockDays);
     const nothing = mine.filter((r) => r.decision!.outcome === "nothing" || r.decision!.outcome === "dismissed").length;
-    const results = mine.filter((r) => r.decision!.outcome === "applied" && r.outcome?.searchConsole && r.outcome.lift !== null);
+    const results = mine.filter((r) => r.decision!.outcome === "applied" && resultOf(r)?.searchConsole && resultOf(r)!.lift !== null);
     const lifts = results.map((r) => r.outcome!.lift!);
     const enough = lifts.length >= READOUT.MIN_RESULTS;
     let clickLift: ClockReadout["clickLift"] = null;

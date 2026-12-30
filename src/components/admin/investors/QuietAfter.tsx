@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QUIET_WORDS as W } from "@/lib/raise/pipeline/words";
 import { keepQuietAfter, quietErrorText, saveQuietAfter, type BoardAnswer } from "./investorsApi";
 
@@ -17,6 +17,11 @@ export function QuietAfter({ board, onChanged }: { board: BoardAnswer; onChanged
   const [picked, setPicked] = useState<{ on: BoardAnswer["quietChoices"]; days: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; error: boolean } | null>(null);
+  // The board on screen when a save is answered, as an earlier load can land while it is on its way.
+  const shown = useRef(board.quietChoices);
+  useEffect(() => {
+    shown.current = board.quietChoices;
+  }, [board.quietChoices]);
   if (!board.quietChoices) return null;
   const answered = picked?.on === board.quietChoices;
   const now = picked && answered ? picked.days : board.quietAfterDays;
@@ -27,7 +32,7 @@ export function QuietAfter({ board, onChanged }: { board: BoardAnswer; onChanged
     setSaid(null);
     const r = await act(now, to);
     setBusy(false);
-    if (!r.ok) setPicked(picked);
+    setPicked(r.ok ? { on: shown.current, days } : picked);
     setSaid(r.ok ? { text: done(r.data.cleared ?? 0), error: false } : { text: quietErrorText(r.data), error: true });
     if (r.ok || r.data.error === "changed") onChanged();
   };
@@ -58,12 +63,14 @@ export function QuietAfter({ board, onChanged }: { board: BoardAnswer; onChanged
       {offer ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-neutral-700 dark:text-neutral-300">
           <span>{W.asks(offer)}</span>
-          <button type="button" className={BUTTON} disabled={busy} onClick={() => void save(offer.to)}>
-            {W.take(offer.to)}
-          </button>
-          <button type="button" className={BUTTON} disabled={busy} onClick={() => void keep(offer.to)}>
-            {W.keep(board.quietAfterDays)}
-          </button>
+          <span className="flex flex-wrap gap-2">
+            <button type="button" className={BUTTON} disabled={busy} onClick={() => void save(offer.to)}>
+              {W.take(offer.to)}
+            </button>
+            <button type="button" className={BUTTON} disabled={busy} onClick={() => void keep(offer.to)}>
+              {W.keep(board.quietAfterDays)}
+            </button>
+          </span>
         </div>
       ) : null}
       {said ? (

@@ -88,6 +88,24 @@ describe("Quiet after", () => {
     expect(picker()!.value).toBe("30");
   });
 
+  it("shows the newest pick when an earlier load lands while it is being saved", async () => {
+    await draw(board());
+    await pick(21);
+    let land = () => {};
+    vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => new Promise((done) => {
+      sent.push([url, init.method, JSON.parse(String(init.body))]);
+      land = () => done(new Response(JSON.stringify({ ok: true, cleared: 0 }), { status: 200, headers: { "content-type": "application/json" } }));
+    })));
+    await pick(30);
+    await draw(board({ quietAfterDays: 21 }));
+    await act(async () => land());
+    expect(text()).toContain("Quiet after 30 days");
+    expect(picker()!.value).toBe("30");
+    await pick(7);
+    expect(sent.at(-1)![2]).toEqual({ from: 30, to: 7 });
+    await act(async () => land());
+  });
+
   it("offers the next number up with its count, takes it, and keeps it as it is", async () => {
     const offered = () => board({ quietOffer: { dismissed: 8, of: 10, to: 21 } });
     const labels = () => [...container.querySelectorAll("button")].map((b) => b.textContent);

@@ -1,6 +1,7 @@
 import type { CutoffOffer } from "@/lib/loops/picks/cutoff";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import type { DataSignalRule } from "@/lib/types/dataSignal";
+import { OWN_CUTOFF } from "./rules";
 
 /**
  * The words of Review's offer to change how big a number a suggestion from Search Console needs, and
@@ -18,7 +19,8 @@ export const CUTOFF_WORDS = {
   take: (to: number) => `Use ${n(to)}`,
   keep: (from: number) => `Keep ${n(from)}`,
   using: "Saving…",
-  used: (rule: DataSignalRule, to: number) => `Done. YouGrow suggests ${THING[rule]} from ${n(to)} ${UNIT[rule]} now. Connected has it, if you change your mind.`,
+  /** Connected lists the numbers that aren't YouGrow's own, so it has nothing to put back for one that is. */
+  used: (rule: DataSignalRule, to: number) => `Done. YouGrow suggests ${THING[rule]} from ${n(to)} ${UNIT[rule]} now.${to === OWN_CUTOFF[rule] ? "" : " Connected has it, if you change your mind."}`,
   kept: `Kept as it is. YouGrow won't ask again until your team has answered ${LOOP_RULES.offerRest} more.`,
   /** The heading on Connected, and its button. */
   heading: "Numbers you changed",
@@ -26,6 +28,8 @@ export const CUTOFF_WORDS = {
   putBack: (rule: DataSignalRule, own: number) => `${Thing(rule)} are suggested from ${n(own)} ${UNIT[rule]} again.`,
   /** The offer changed or went while the page was open. */
   changed: "That offer isn't there any more. Refresh the page to see what is waiting.",
+  /** The same for Put back, where there is no offer. */
+  changedBack: "That number changed since this page was opened. Refresh the page to see it.",
   failed: "Couldn't save that. Try again.",
 } as const;
 

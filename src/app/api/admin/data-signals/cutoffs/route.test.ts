@@ -122,7 +122,8 @@ describe("/api/admin/data-signals/cutoffs", () => {
   it("Put back is YouGrow's own number again, once, and only from the number shown", async () => {
     expect((await del({ rule: "rising_search", now: 200 })).status).toBe(409);
     await post({ ...OFFER, answer: "use" });
-    expect((await del({ rule: "rising_search", now: 400 })).status).toBe(409);
+    const moved = await del({ rule: "rising_search", now: 400 });
+    expect([moved.status, await moved.json()]).toEqual([409, { error: "changed", message: "That number changed since this page was opened. Refresh the page to see it." }]);
     expect((await del({ rule: "rising_search", now: 200 })).status).toBe(200);
     expect(await changedCutoffs(A, { db })).toEqual([]);
     // The answers are still there, but the count starts again: the same offer doesn't come straight back.

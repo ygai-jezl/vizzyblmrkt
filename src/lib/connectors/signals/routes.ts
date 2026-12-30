@@ -70,8 +70,8 @@ const Seen = z.number().int().min(1).max(1_000_000);
 const AnswerBody = z.object({ rule: z.enum(DATA_SIGNAL_RULES), from: Seen, to: Seen, answer: z.enum(["use", "keep"]) }).strict();
 const BackBody = z.object({ rule: z.enum(DATA_SIGNAL_RULES), now: Seen }).strict();
 
-/** The gate of both, then the body, then what is asked. */
-async function cutoff<T>(req: Request, body: z.ZodType<T>, act: (ctx: Parameters<typeof planFromSignal>[0], b: T) => Promise<CutoffAnswered>): Promise<Response> {
+/** The gate of both, then the body, then what is asked. `changed` is what it says when that had moved. */
+async function cutoff<T>(req: Request, body: z.ZodType<T>, changed: string, act: (ctx: Parameters<typeof planFromSignal>[0], b: T) => Promise<CutoffAnswered>): Promise<Response> {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   if (!isSignalCutoffLearningEnabled()) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -82,12 +82,12 @@ async function cutoff<T>(req: Request, body: z.ZodType<T>, act: (ctx: Parameters
   const headers = { "cache-control": "no-store" };
   try {
     const r = await act(admin.ctx, parsed.data);
-    return r.ok ? NextResponse.json({ ok: true }, { headers }) : NextResponse.json({ error: r.error, message: CUTOFF_WORDS.changed }, { status: 409, headers });
+    return r.ok ? NextResponse.json({ ok: true }, { headers }) : NextResponse.json({ error: r.error, message: changed }, { status: 409, headers });
   } catch (err) {
     console.warn("[connectors] answering a cut off failed:", err instanceof Error ? err.name : "error");
     return NextResponse.json({ error: "not_saved", message: CUTOFF_WORDS.failed }, { status: 503, headers });
   }
 }
 
-export const answerCutoffRoute = (req: Request): Promise<Response> => cutoff(req, AnswerBody, (ctx, { answer, ...seen }) => (answer === "use" ? takeCutoff(ctx, seen) : keepCutoff(ctx, seen)));
-export const cutoffBackRoute = (req: Request): Promise<Response> => cutoff(req, BackBody, (ctx, seen) => putCutoffBack(ctx, seen));
+export const answerCutoffRoute = (req: Request): Promise<Response> => cutoff(req, AnswerBody, CUTOFF_WORDS.changed, (ctx, { answer, ...seen }) => (answer === "use" ? takeCutoff(ctx, seen) : keepCutoff(ctx, seen)));
+export const cutoffBackRoute = (req: Request): Promise<Response> => cutoff(req, BackBody, CUTOFF_WORDS.changedBack, (ctx, seen) => putCutoffBack(ctx, seen));

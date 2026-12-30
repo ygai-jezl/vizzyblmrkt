@@ -158,31 +158,6 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         Admins drag a card onto another column, or pick a stage from the card&apos;s <strong>{BOARD_WORDS.moveTo}</strong> menu, which works
         with a keyboard and on a phone. It changes their Stage, just as changing it on their page does. Members read the board only.
       </P>
-      {quietAfter ? (
-        <>
-          <H2 id="quiet-after">Change when someone is quiet</H2>
-          <P>
-            At the top of the board, an admin sets <strong>{QUIET_WORDS.label}</strong> to {QUIET_AFTER_CHOICES.slice(0, -1).join(", ")} or{" "}
-            {QUIET_AFTER_CHOICES.at(-1)} days. It is one number for your whole team: the board, the follow-ups in Review, each
-            person&apos;s page and Vizzy all go by it.
-          </P>
-          {raiseFollowUps ? (
-            <UL>
-              <li>
-                A longer one clears the follow-ups in Review that came up sooner. They come back once those people have been quiet for
-                that long. A shorter one brings new ones the next morning.
-              </li>
-              <li>
-                When your team dismissed {LOOP_RULES.quietDismissed.dismissed} of the last {LOOP_RULES.quietDismissed.of} follow-ups for
-                someone quiet, the board asks an admin to use the next number up. <strong>{QUIET_WORDS.take(21)}</strong> changes it.{" "}
-                <strong>{QUIET_WORDS.keep(QUIET_AFTER_DAYS)}</strong> leaves it, and YouGrow won&apos;t ask again until your team has
-                answered {LOOP_RULES.offerRest} more.
-              </li>
-              <li>It never changes by itself, and only answers since it last changed count.</li>
-            </UL>
-          ) : null}
-        </>
-      ) : null}
       {staleIntros ? (
         <P>
           When a deck&apos;s numbers change, admins see who has an intro draft that still says an old one: &quot;{INTRO_WORDS.oldNumbersBoard(2)}&quot;
@@ -216,6 +191,32 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           to a stage in use.
         </li>
       </UL>
+
+      {quietAfter ? (
+        <>
+          <H2 id="quiet-after">Change when someone is quiet</H2>
+          <P>
+            At the top of the board, an admin sets <strong>{QUIET_WORDS.label}</strong> to {QUIET_AFTER_CHOICES.slice(0, -1).join(", ")} or{" "}
+            {QUIET_AFTER_CHOICES.at(-1)} days. It is one number for your whole team: the board, the follow-ups in Review, each
+            person&apos;s page and Vizzy all go by it.
+          </P>
+          {raiseFollowUps ? (
+            <UL>
+              <li>
+                A longer one clears the follow-ups in Review that came up sooner. They come back once those people have been quiet for
+                that long. A shorter one brings new ones the next morning.
+              </li>
+              <li>
+                When your team dismissed {LOOP_RULES.quietDismissed.dismissed} of the last {LOOP_RULES.quietDismissed.of} follow-ups for
+                someone quiet, the board asks an admin to use the next number up. <strong>{QUIET_WORDS.take(21)}</strong> changes it.{" "}
+                <strong>{QUIET_WORDS.keep(QUIET_AFTER_DAYS)}</strong> leaves it, and YouGrow won&apos;t ask again until your team has
+                answered {LOOP_RULES.offerRest} more.
+              </li>
+              <li>It never changes by itself, and only answers since it last changed count.</li>
+            </UL>
+          ) : null}
+        </>
+      ) : null}
 
       {find ? (
         <>

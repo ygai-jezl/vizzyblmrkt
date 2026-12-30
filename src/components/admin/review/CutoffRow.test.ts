@@ -88,6 +88,11 @@ describe("Connected", () => {
 describe("the words", () => {
   const lower = { from: 200, to: 100, below: { of: 6, dismissed: 2 }, above: null };
 
+  it("send nobody to Connected for YouGrow's own number, which isn't listed there", () => {
+    expect(CUTOFF_WORDS.used("rising_search", 50)).toBe("Done. YouGrow suggests rising searches from 50 impressions now.");
+    expect(CUTOFF_WORDS.used("rising_search", 100)).toContain("Connected has it");
+  });
+
   it("say what a lower number follows from, and what a page's number does to refreshes", () => {
     expect(offerTitle("rising_search", lower)).toBe("Suggest rising searches from 100 impressions again?");
     expect(offerLines("rising_search", lower)).toEqual(["Your team used 4 of the 6 smaller ones it was still shown. YouGrow suggests them from 200 now."]);
@@ -99,6 +104,6 @@ describe("the words", () => {
 
   it("are plain, with no dashes", () => {
     const all = DATA_SIGNAL_RULES.flatMap((r) => [offerTitle(r, OFFER), offerTitle(r, lower), ...offerLines(r, OFFER, { refresh: true }), ...offerLines(r, lower, { refresh: true }), cutoffLine({ rule: r, own: 50, now: 200 }), CUTOFF_WORDS.used(r, 200), CUTOFF_WORDS.putBack(r, 50)]);
-    for (const line of [...all, CUTOFF_WORDS.kept, CUTOFF_WORDS.changed, CUTOFF_WORDS.failed]) expect(line).not.toMatch(/[\u2013\u2014]| - /);
+    for (const line of [...all, CUTOFF_WORDS.kept, CUTOFF_WORDS.changed, CUTOFF_WORDS.changedBack, CUTOFF_WORDS.failed]) expect(line).not.toMatch(/[\u2013\u2014]| - /);
   });
 });

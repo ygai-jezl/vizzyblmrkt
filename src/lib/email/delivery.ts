@@ -6,6 +6,7 @@ import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Region, Tenant } from "@/lib/types/tenant";
 import type { EmailJob } from "@/lib/types/emailJob";
 import type { Journey, JourneyGraph, JourneyNode } from "@/lib/types/journey";
+import { takeSecondLooks } from "@/lib/domains/look";
 import { sendEmail } from "@/lib/email";
 import { resolveSender } from "@/lib/email/sender";
 import { countSendUnrecorded, sendMetadata, transactionalTag } from "@/lib/email/sends";
@@ -344,7 +345,8 @@ export interface TenantDrainResult {
 /**
  * Fan the delivery worker out over EVERY tenant, across all regional databases
  * (US/EU/Asia). The scheduled (Cloud Scheduler) worker calls this: a single cron
- * has no one tenant context, so it must drain each tenant's queue in turn. One
+ * has no one tenant context, so it must drain each tenant's queue in turn, once it
+ * has taken the second looks that are due at the brands' sending domains. One
  * tenant's failure (e.g. an unprovisioned region, or a transient read error) is
  * logged and skipped so it can never stall the others.
  */
@@ -357,6 +359,8 @@ export async function processEmailJobsForAllTenants(
       limit: number,
       opts?: DrainOptions,
     ) => Promise<{ processed: number; done: number; failed: number }>;
+    /** Look again at the domains the email provider stopped calling verified. Injectable for tests. */
+    secondLooks?: (tenants: readonly Tenant[], nowMs: number) => Promise<void>;
     /** Refresh broadcast open/click stats from MailChimp. Injectable for tests. */
     syncStats?: (ctx: TenantContext) => Promise<unknown>;
     /** Wall-clock budget for the whole run, in ms. Injectable for tests. */
@@ -374,6 +378,8 @@ export async function processEmailJobsForAllTenants(
   const clock = deps.now ?? Date.now;
   const deadlineAt = clock() + (deps.budgetMs ?? RUN_BUDGET_MS);
   const tenants = await listTenants();
+  // First, so what this run sends goes by their answers.
+  await (deps.secondLooks ?? takeSecondLooks)(tenants, clock());
   let processed = 0;
   let done = 0;
   let failed = 0;

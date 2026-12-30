@@ -76,6 +76,11 @@ export default function EmailSendingHelp({
         again. The record shows the domain is yours, so nobody else here can send as you. A domain that already says Verified
         isn&apos;t asked for it.
       </P>
+      <P>
+        A domain that says Verified doesn&apos;t change after one look that finds a record missing. The page says we
+        couldn&apos;t confirm it, and we look again by ourselves a few minutes later. Only when the record is still
+        missing does the domain go back to Pending.
+      </P>
 
       <H2 id="sender">Add your sender details</H2>
       <P>

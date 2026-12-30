@@ -215,11 +215,19 @@ describe("one domain, two brands", () => {
     expect(from("ten_first")).toBe(`hello@${DOMAIN}`);
   });
 
-  it("nor when the provider says pending for a while: it stops counting until the provider says verified again", async () => {
+  it("nor when the provider says pending for a while: it stops counting once a second look agrees, until the provider says verified again", async () => {
     seed("ten_first", savedBefore());
     await add("ten_second");
     world.provider = "pending"; // the first answer since this rule came
-    await check("ten_first");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await check("ten_first");
+      expect(from("ten_first")).toBe(`hello@${DOMAIN}`); // one look can go wrong
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      await check("ten_first");
+    } finally {
+      vi.useRealTimers();
+    }
     expect(mine("ten_first").status).toBe("pending");
     expect(from("ten_first")).toBeUndefined();
     world.provider = "verified";

@@ -22,8 +22,9 @@ import { PAGE_SOURCES, pageSource, type PageSource } from "./sources";
  *   spam, removed sign-ups and sign-ups from the brand's own form through a site key, whose visits
  *   can't be counted. A sign-up's page is the page it came from (the parts keep it); one without a
  *   page came from the hosted page, unless its referrer is a page on the idea's list, which is how
- *   an embed's sign-up names its page. Its source comes from its utm tags and referrer, by the same
- *   rules as a visit's (src/lib/sites/sources.ts).
+ *   an embed's sign-up names its page, or another page of a site on it, which goes under other. Its
+ *   source comes from its utm tags and referrer, by the same rules as a visit's
+ *   (src/lib/sites/sources.ts).
  */
 
 export const PAGE_DAYS = [7, 30] as const;
@@ -82,8 +83,11 @@ interface SignupFacts {
   isSpam?: boolean;
 }
 
+/** The sites with a page on the list. */
+const sitesOf = (listed: ReadonlyMap<string, string>): ReadonlySet<string> => new Set([...listed.values()].map((url) => new URL(url).origin));
+
 /** The page and source of one sign-up, or null when the card leaves it out. */
-export function signupFacts(s: SignupFacts, listed: ReadonlyMap<string, string>, appHost: string | null): { page: string; source: PageSource } | null {
+export function signupFacts(s: SignupFacts, listed: ReadonlyMap<string, string>, appHost: string | null, sites = sitesOf(listed)): { page: string; source: PageSource } | null {
   if (s.isSpam || s.joinedVia === "site" || (s.status !== "verified_active" && s.status !== "unverified")) return null;
   const utmSource = s.utm?.source ?? null;
   const utmMedium = s.utm?.medium ?? null;
@@ -91,6 +95,9 @@ export function signupFacts(s: SignupFacts, listed: ReadonlyMap<string, string>,
   if (own) return { page: pageKeyOf(own), source: pageSource({ referrerHost: referrerHost(s.referrerUrl), utmSource, utmMedium, pageHost: hostOf(own) }) };
   const around = normalizePageUrl(s.referrerUrl);
   if (around && listed.has(pageKeyOf(around))) return { page: pageKeyOf(around), source: pageSource({ utmSource, utmMedium }) };
+  // Any other page of such a site: the embed on it, whose visits count under other, so its sign-ups do too.
+  // For someone who came from there to the hosted page, a browser says only the site.
+  if (around && new URL(around).pathname !== "/" && sites.has(new URL(around).origin)) return { page: "other", source: pageSource({ utmSource, utmMedium }) };
   return { page: "hosted", source: pageSource({ referrerHost: referrerHost(s.referrerUrl), utmSource, utmMedium, pageHost: appHost }) };
 }
 
@@ -130,8 +137,9 @@ export async function pageResults(
   const signupsBySource = new Map<string, number>();
   let totalSignups = 0;
   const appHost = platformHost();
+  const sites = sitesOf(listed);
   for (const s of signups) {
-    const facts = signupFacts(s, listed, appHost);
+    const facts = signupFacts(s, listed, appHost, sites);
     if (!facts) continue;
     totalSignups += 1;
     add(signupsByPage, facts.page, 1);

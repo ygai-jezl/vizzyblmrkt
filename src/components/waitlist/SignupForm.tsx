@@ -8,6 +8,7 @@ import {
   type SharePlatformId,
 } from "@/lib/waitlist/socialPlatforms";
 import { translate, type MessageCatalog } from "@/lib/i18n/messages";
+import { pageAround } from "@/lib/widget/pageAround";
 import { SignupSuccess } from "./SignupSuccess";
 
 interface Question {
@@ -155,7 +156,8 @@ export function SignupForm({
     }
     if (showEmail && email.trim()) body.email = email.trim();
     if (showPhone && phone.trim()) body.phone = phone.trim();
-    if (referredBySignupToken) body.referredBySignupToken = referredBySignupToken;
+    // Another site's own `?ref=` can be anything: one that can't be a friend's code never stops a sign-up.
+    if (referredBySignupToken && /^[A-Za-z0-9_-]{1,64}$/.test(referredBySignupToken)) body.referredBySignupToken = referredBySignupToken;
     const answerList = shownQuestions
       .filter((q) => (answers[q.question_value] ?? "").length > 0)
       .map((q) => ({ question_value: q.question_value, answer_value: answers[q.question_value]! }));
@@ -163,9 +165,9 @@ export function SignupForm({
 
     const utm = readUtm();
     if (utm) body.utm = utm;
-    if (typeof document !== "undefined" && document.referrer) {
-      body.referrerUrl = document.referrer;
-    }
+    // Where they came from, or for an embedded form the page it is on.
+    const from = embedded ? pageAround() : document.referrer;
+    if (from) body.referrerUrl = from.slice(0, 2000);
     // The language this visitor is viewing the widget in (server re-validates).
     body.locale = locale;
     // The version of the words they saw, and the offers box's only when they ticked it.

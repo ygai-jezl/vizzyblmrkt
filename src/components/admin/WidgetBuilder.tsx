@@ -9,7 +9,7 @@ import {
   type WidgetMode,
   type WidgetType,
 } from "@/lib/widget/types";
-import { buildEmbedSnippet } from "@/lib/widget/snippet";
+import { buildEmbedSnippet, EMBED_ATTR } from "@/lib/widget/snippet";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import {
   buildPreviewUrl,
@@ -51,6 +51,8 @@ type Tab = "design" | "social";
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+/** Under the code to copy, before the attribute's name: a friend's link needs nothing set on the page. */
+const REFERRAL_WORDS = "Referral links work by themselves: the form reads the code after ?ref= in your page's address. To set it yourself, add";
 /** Stable per-row id so React keys survive add/remove (no focus loss). */
 const uid = () => crypto.randomUUID();
 
@@ -674,7 +676,7 @@ function DesignTab({
       </pre>
       <p className="text-xs text-neutral-500">{pasteLine}</p>
       <p className="text-xs text-neutral-500">
-        Add <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">data-vizzybl-ref</code> to pass a referral token through.
+        {REFERRAL_WORDS} <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{EMBED_ATTR.ref}</code>.
       </p>
     </section>
   ) : (
@@ -695,11 +697,8 @@ function DesignTab({
       </pre>
       <p className="text-xs text-neutral-500">
         Paste this where you want the widget to appear. The loader turns the div
-        into a self-resizing iframe. Add{" "}
-        <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">
-          data-vizzybl-ref
-        </code>{" "}
-        to pass a referral token through.
+        into a self-resizing iframe. {REFERRAL_WORDS}{" "}
+        <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{EMBED_ATTR.ref}</code>.
       </p>
     </section>
   );

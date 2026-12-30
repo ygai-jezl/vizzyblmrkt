@@ -39,6 +39,9 @@ const LOADER = String.raw`(function () {
     return location.origin;
   }
   var ORIGIN = loaderOrigin();
+  // The address this page was opened at. A site made with React, Lovable or Base44 changes it on the way
+  // to the form without loading another page, and what the link somebody came by said goes with it.
+  var OPENED = location.search;
   var MOUNTED = 'vizzyblmounted';
 
   // One registry + ONE delegated message listener for ALL widgets — adding a
@@ -65,6 +68,21 @@ const LOADER = String.raw`(function () {
     }
   });
 
+  // What the page's address says now, else what it said when the page was opened.
+  function fromPage(read) {
+    try { return read(new URLSearchParams(location.search)) || read(new URLSearchParams(OPENED)); } catch (e) { return null; }
+  }
+  function friendIn(q) {
+    var code = q.get('ref');
+    return code && /^[A-Za-z0-9_-]{1,64}$/.test(code) ? code : null;
+  }
+  function tagsIn(q) {
+    var found = [];
+    var utm = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+    for (var i = 0; i < utm.length; i++) if (q.get(utm[i])) found.push([utm[i], q.get(utm[i])]);
+    return found.length ? found : null;
+  }
+
   function buildSrc(el) {
     var campaign = el.getAttribute('data-vizzybl-campaign');
     if (!campaign) return null;
@@ -75,20 +93,19 @@ const LOADER = String.raw`(function () {
     add('t', el.getAttribute('data-vizzybl-tenant'));
     add('type', el.getAttribute('data-vizzybl-type'));
     add('mode', el.getAttribute('data-vizzybl-mode'));
-    add('ref', el.getAttribute('data-vizzybl-ref'));
+    // A friend's code: the one the site set itself, else the one in the page's own address.
+    add('ref', el.getAttribute('data-vizzybl-ref') || fromPage(friendIn));
     add('buttonColor', el.getAttribute('data-vizzybl-button-color'));
     add('bgColor', el.getAttribute('data-vizzybl-bg-color'));
     add('fontColor', el.getAttribute('data-vizzybl-font-color'));
     // The host page's language goes first in the widget's own choice (PAGE_LANGUAGES_ENABLED).
     add('lng', el.getAttribute('data-vizzybl-lang'));
-    // Pass the HOST page's UTM params through to the iframe so the view beacon
-    // (which runs INSIDE the same-origin frame and can't read the parent's URL)
-    // can attribute impressions to the campaign that drove the visit.
-    try {
-      var host = new URLSearchParams(location.search);
-      var utm = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
-      for (var u = 0; u < utm.length; u++) add(utm[u], host.get(utm[u]));
-    } catch (e) {}
+    // The page's own tags, and its address without its query: the frame can't read either, and the
+    // browser tells it only which site it is on (src/lib/widget/pageAround.ts).
+    var tags = fromPage(tagsIn) || [];
+    for (var u = 0; u < tags.length; u++) add(tags[u][0], tags[u][1]);
+    var page = location.origin + location.pathname;
+    if (/^https?:/.test(page) && page.length <= 500) add('page', page);
     var query = qs.length ? ('?' + qs.join('&')) : '';
     return ORIGIN + '/embed/' + encodeURIComponent(campaign) + query;
   }

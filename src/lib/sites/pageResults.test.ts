@@ -73,6 +73,22 @@ describe("pageResults", () => {
     expect((await pageResults(CTX, "spring", 30, { db, nowMs: NOW })).totals.pageVisits).toBe(5);
   });
 
+  it("files the embed's sign-ups with its visits on a site with more pages than the list holds, never under the hosted page", async () => {
+    const fake = new FakeFirestore();
+    fake.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
+    const db = fake as unknown as FirestoreLike;
+    await recordSeen(CTX, "spring", PAGE, { db, nowMs: NOW });
+    await visits(db, 2, "hosted", "search");
+    await visits(db, 4, "other", "direct");
+    for (const article of ["ferns", "moss"]) signup(fake, { referrerUrl: `https://fernhill.example/journal/${article}` });
+    signup(fake, { referrerUrl: EMBED_PAGE });
+    expect((await pageResults(CTX, "spring", 7, { db, nowMs: NOW })).pages).toEqual([
+      // The one the browser says came from the site, and nothing more: they read a page there and went on to the hosted one.
+      { kind: "hosted", url: null, pageVisits: 2, pageSignups: 1, pageSignupRate: 0.5 },
+      { kind: "other", url: null, pageVisits: 4, pageSignups: 2, pageSignupRate: 0.5 },
+    ]);
+  });
+
   it("shows a connected page with no visits yet, and an idea with nothing as no rate", async () => {
     const db = new FakeFirestore() as unknown as FirestoreLike;
     await connectPage(CTX, "spring", PAGE, "not_seen", { db, nowMs: NOW });
@@ -139,6 +155,13 @@ describe("signupFacts", () => {
     expect(signupFacts({ status: "unverified", referrerUrl: EMBED_PAGE, utm: { source: "newsletter" } }, listed, null)).toEqual({ page: pageKeyOf(EMBED_PAGE), source: "email" });
     expect(signupFacts({ status: "unverified", referrerUrl: "https://elsewhere.example/" }, listed, null)).toEqual({ page: "hosted", source: "other" });
     expect(signupFacts({ status: "unverified", referrerUrl: "https://app.example/admin" }, listed, "app.example")).toEqual({ page: "hosted", source: "direct" });
+  });
+
+  it("files one from another page of a site on the list under other, by its tags alone", () => {
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://fernhill.example/journal/ferns" }, listed, null)).toEqual({ page: "other", source: "direct" });
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://fernhill.example/journal/ferns", utm: { source: "linkedin" } }, listed, null)).toEqual({ page: "other", source: "social" });
+    // Another site's page, however much of its address the browser says, sent them to the hosted page.
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://elsewhere.example/a/post" }, listed, null)).toEqual({ page: "hosted", source: "other" });
   });
 });
 

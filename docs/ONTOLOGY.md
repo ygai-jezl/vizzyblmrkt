@@ -2303,6 +2303,7 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
 - Stores:
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased.
   - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member.
   - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection.
   - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation.
@@ -2855,11 +2856,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-163 kinds: 16 learn, 0 fleet only, 27 own, 42 gap and 78 none.
+163 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 78 none.
 
-212 call sites: 19 learn, 0 fleet only, 37 own, 52 gap and 104 none.
+212 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 104 none.
 
-Not learning: 156 of 212 call sites, under gap and none lines.
+Not learning: 151 of 212 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2909,12 +2910,22 @@ Not learning: 156 of 212 call sites, under gap and none lines.
   - `src/lib/loops/remake.ts`
 - `canvas.image_style` (canvas), behind `IMAGE_PICKS_LEARNING_ENABLED`: learns by counting what people pick. Before Vizzy suggests a style it reads the one your team keeps picking for each channel and the ones an admin dismissed, and it doesn't suggest a dismissed one again unless someone asks for it.
   - `src/lib/canvas/kinds/imageStyle.ts`
+- `rising_search` (connector rule), behind `SIGNAL_CUTOFF_LEARNING_ENABLED`: learns by counting what people pick. How many impressions a rising search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the search, and it changes only when an admin accepts.
+  - `src/lib/connectors/signals/detect.ts`
+- `losing_page` (connector rule), behind `SIGNAL_CUTOFF_LEARNING_ENABLED`: learns by counting what people pick. How many clicks a page must lose is offered as a higher number once your team dismissed 9 in 10 of the small losses and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the page, and it changes only when an admin accepts.
+  - `src/lib/connectors/signals/detect.ts`
+- `within_reach` (connector rule), behind `SIGNAL_CUTOFF_LEARNING_ENABLED`: learns by counting what people pick. How many impressions a question's search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; it changes only when an admin accepts, and nothing checks yet whether an article then moved up.
+  - `src/lib/connectors/signals/detect.ts`
 - `notes_rest` (rule, Notes rest), behind `NOTES_REMOVED_REST_ENABLED`: learns by counting what people pick. A note your team took out of 2 articles since it was last used rests, and goes into no other article by itself until someone uses it again.
   - `src/lib/brandNotes/rest.ts`
+- `refresh_due` (rule, Refresh due), behind `REFRESH_REASON_LEARNING_ENABLED`: learns by counting what people pick. When 8 of the last 10 articles due for falling clicks, an old figure, a competitor's new points or a newer source needed no change, admins are offered to move that reason to look soon, and can move it back; a dead link is always due now.
+  - `src/lib/content/blog/freshnessWatch.ts`
 - `image_style_pick` (rule, Image style used), behind `IMAGE_PICKS_LEARNING_ENABLED`: learns by counting what people pick. The style your team picked 4 of the last 5 times it chose one for a channel, and on at least 3 different days, is offered on Image style as that channel's own, and an admin decides.
   - `src/lib/content/imageStyle/resolve.ts`
 - `work_measure_kind` (rule, Suggested kind of win), behind `WORK_KIND_LEARNING_ENABLED`: learns by counting what people pick. The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.
   - `src/lib/work/measureKind.ts`
+- `investor_quiet` (rule, Investor follow-ups), behind `INVESTOR_QUIET_LEARNING_ENABLED`: learns by counting what people pick. When your team dismissed 8 of its last 10 follow-ups for someone quiet, the board offers admins the next Quiet after up, from 7 to 14, 21 or 30 days, and it changes only when one accepts or picks another; the answers are kept as days alone, never by investor.
+  - `src/lib/raise/pipeline/due.ts`
 - `whats_new_pulls` (rule, Pull requests What's new writes about), behind `WHATS_NEW_PICKS_LEARNING_ENABLED`: learns from edits in `whats_new.pulls`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/whatsNew/picks.ts`
 
@@ -3057,12 +3068,6 @@ No line says this yet.
   - `src/lib/brandSkills/writers/pick.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-06-24. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and there is no way to say a match is wrong yet, so nothing corrects one or moves the cut off.
   - `src/lib/publishers/match.ts`
-- `rising_search` (connector rule), look again by 2027-06-24. With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from those answers yet.
-  - `src/lib/connectors/signals/detect.ts`
-- `losing_page` (connector rule), look again by 2027-06-24. With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, and with results kept what an article got from Google after a refresh is kept too, but neither moves the fixed cut offs that flag one yet.
-  - `src/lib/connectors/signals/detect.ts`
-- `within_reach` (connector rule), look again by 2027-06-24. With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but those answers don't move the fixed cut offs yet, and nothing checks whether an article then moved up.
-  - `src/lib/connectors/signals/detect.ts`
 - `send_time` (rule, Send time), look again by 2027-06-24. Product journeys send in one weekday morning window unless a person changes it and a waitlist's emails go as each step comes due, so opens can't say whether another hour does better: each email's hour is kept with results kept, and nobody is sent at another one to compare yet.
   - `src/lib/lifecycle/sendWindow.ts`
 - `journey_shape` (rule, Journey template shape), look again by 2027-06-24. The templates start from default email counts and days between emails that a person or Vizzy can change, and moving those defaults needs some people left out of a journey to compare with, which YouGrow doesn't do yet.
@@ -3075,16 +3080,12 @@ No line says this yet.
   - `src/lib/contentStrategy/slots.ts`
 - `refresh_share` (rule, Refresh share of Next up), look again by 2027-06-24. At most one of Next up's three picks is a refresh unless the brand sets another number, and though what each article got from Google after it went live or was refreshed is kept with results kept, nothing sets refreshes against new articles yet.
   - `src/lib/nextUp/pick.ts`
-- `refresh_due` (rule, Refresh due), look again by 2027-06-24. With picks and results kept, what your team did about an article is kept beside why it was due, for falling clicks, an old figure, a competitor's new points and a newer source, but those reasons make one due for every brand alike and don't move from it yet.
-  - `src/lib/content/blog/freshnessWatch.ts`
 - `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-06-24. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and there is no way to say a point was matched wrongly yet, so neither cut off moves.
   - `src/lib/competitors/points.ts`
 - `strategy_check` (rule, Weekly strategy check), look again by 2027-06-24. The weekly strategy check keeps each row your team acted on with Propose or dismissed, but with one row a week at most and 30 quiet days after a no there are too few to move how many new articles or names make a row.
   - `src/lib/brandStrategy/checkRules.ts`
 - `work_ready` (rule, Ready to start), look again by 2027-06-24. With picks kept, Start keeps which of the ready tasks shown your team began and the order they were shown in, but that order never changes from those choices yet.
   - `src/lib/work/service.ts`
-- `investor_quiet` (rule, Investor follow-ups), look again by 2027-06-24. With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, and with results kept too the newest 50 quiet ones are kept in order, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.
-  - `src/lib/raise/pipeline/due.ts`
 
 ### None
 

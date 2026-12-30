@@ -16,7 +16,11 @@ export type ResultPartKey = keyof typeof RESULT_PARTS;
 export const RESULT_PART_KEYS = Object.keys(RESULT_PARTS) as ResultPartKey[];
 
 export interface ArticleResultPart {
-  /** Null when none of its days was collected: not known, which isn't zero. */
+  /**
+   * Null when that isn't known, which isn't zero: every day it had was cut before its page, or its
+   * page was in none of the days read. With days collected and none cut (`days` over `daysCut`), and
+   * a number in a later part, the page is read and Google showed it to nobody in this one.
+   */
   clicks: number | null;
   impressions: number | null;
   /** Average position, weighted by impressions; null with none. */
@@ -38,7 +42,7 @@ export type ArticleResult = {
   startDay: string;
   /** Where the article came from; null when that isn't known. */
   cameFrom: CameFrom | null;
-  /** The Search Console connection its numbers are from, and the site it read then: they go with it. */
+  /** The Search Console connection its numbers are from, and the site it read then: always that one's, and they go with it. */
   connectionId: string;
   gen: number;
   /** The first day after it began that its page changed again: from then its numbers are of both. */

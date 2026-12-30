@@ -41,7 +41,7 @@ export const NEWER_SOURCE_NOTE =
 
 /** What the note adds once articles have results (RULE_RESULTS_KEPT_ENABLED). */
 export const RESULTS_NOTE =
-  " articleResults has what Google showed for an article's page after it went live or was refreshed, newest first. A day that wasn't collected is missing from its numbers, not zero. " +
+  " articleResults has what Google showed for an article's page after it went live or was refreshed, newest first. A day that wasn't collected is missing from its numbers, not zero, and a part with no number isn't known: never say zero for it. " +
   "They say what happened, not why: other things change in those weeks too, so never say a refresh or where an idea came from caused a number.";
 
 /** The note, with what each reason worked out when read adds while it is on: newer sources' only for a brand with both its grants. */

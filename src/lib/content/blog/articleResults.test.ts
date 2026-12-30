@@ -12,7 +12,9 @@ import type { ArticleResult } from "@/lib/types/articleResult";
 import { freshCollect } from "@/lib/types/dataConnection";
 import type { FreshnessPage } from "@/lib/types/freshness";
 import type { SnapshotRow } from "@/lib/types/metricSnapshot";
+import { planningConnections } from "@/lib/connectors/signals/review";
 import { addArticleResults } from "./articleResults";
+import { measureOutcomes } from "./refreshOutcome";
 import { samplePlan } from "./testing/samplePlan";
 
 vi.mock("@/lib/tenant/searchIndex", () => ({
@@ -133,6 +135,31 @@ describe("what an article got from Google", () => {
     expect(result(db, "ares_plan_fig_live")!.d28).toEqual({ clicks: null, impressions: null, position: null, days: 28, daysCut: 28 });
   });
 
+  it("says not known when no day it read has the page, and zero once a later part finds it", async () => {
+    const db = new FakeFirestore();
+    // The property reads one address of the site, and the article is at another.
+    await seedSearchConsole(F, db, CONN, { account: "https://fernhill.example/" });
+    await writeDays(F, db, CONN, "page", 90, (day) => [row("/care/fern", 9, 90, 1), ...(day >= "2026-10-20" ? [row("/care/moss", 1, 10, 5)] : [])]);
+    brand(db, [page("fig", "2026-08-30"), page("moss", "2026-08-30")]);
+    await addArticleResults(F, { db, now });
+    const nothing = { clicks: null, impressions: null, position: null, days: 28, daysCut: 0 };
+    expect(result(db, "ares_plan_fig_live")).toMatchObject({ d28: nothing, d56: nothing });
+    // Google showed this one to nobody in its first 28 days, which is a real zero.
+    expect(result(db, "ares_plan_moss_live")).toMatchObject({ d28: { clicks: 0, impressions: 0, position: null, days: 28 }, d56: { clicks: 6, days: 28 } });
+  });
+
+  it("finds a page Search Console names with a slash at its end, and asks no property for another part of the site", async () => {
+    const db = new FakeFirestore();
+    await seedSearchConsole(F, db, CONN, { account: "https://fernhill.example/shop/" });
+    await writeDays(F, db, CONN, "page", 90, () => [row("/shop/pots", 5, 50, 3)]);
+    brand(db, [page("fig", "2026-08-30")]);
+    expect(await addArticleResults(F, { db, now })).toBe(0);
+    await seedSearchConsole(F, db, OTHER);
+    await writeDays(F, db, OTHER, "page", 90, () => [row("/care/fig/", 2, 40, 8)]);
+    expect(await addArticleResults(F, { db, now })).toBe(1);
+    expect(result(db, "ares_plan_fig_live")).toMatchObject({ connectionId: OTHER, d28: { clicks: 56, days: 28 } });
+  });
+
   it("starts again from the day the page showed a refresh, and says when the first one's page changed", async () => {
     const db = new FakeFirestore();
     await seedSearchConsole(F, db, CONN);
@@ -147,6 +174,40 @@ describe("what an article got from Google", () => {
     expect(await addArticleResults(F, { db, now })).toBe(1);
     expect(result(db, "ares_plan_fig_live")!.changedOn).toBe("2026-10-10");
     expect(result(db, "ares_plan_fig_rv1")!.changedOn).toBe("2026-11-19");
+  });
+
+  it("goes on with a refresh's later parts after another one, though only a live check saw its page change", async () => {
+    const db = new FakeFirestore();
+    await seedSearchConsole(F, db, CONN);
+    await writeDays(F, db, CONN, "page", 90, () => [row("/care/fig", 2, 40, 8)]);
+    vi.stubEnv("BLOG_REFRESH_ENABLED", "true");
+    brand(db, [page("fig", "2026-05-01", "2026-09-02")]);
+    db.seed("refresh_records", "rr_rv1", { ...refreshed("plan_fig", "rv1", "2026-09-01"), page: null });
+    // The look the day after keeps the day, as runFreshness does before it adds anything up.
+    await measureOutcomes(F, { db, now: () => new Date("2026-09-03T06:00:00.000Z") });
+    db.seed("refresh_records", "rr_rv2", refreshed("plan_fig", "rv2", "2026-09-22"));
+    await addArticleResults(F, { db, now });
+    expect(result(db, "ares_plan_fig_rv1")).toMatchObject({ startDay: "2026-09-02", changedOn: "2026-09-22", d28: { clicks: 56 }, d56: { clicks: 56 } });
+    expect(result(db, "ares_plan_fig_rv2")).toMatchObject({ startDay: "2026-09-22", d28: { clicks: 56 } });
+  });
+
+  it("stays one connection's while that one can't be read, though another reads the page too", async () => {
+    const db = new FakeFirestore();
+    await seedSearchConsole(F, db, CONN);
+    await writeDays(F, db, CONN, "page", 90, () => [row("/care/fig", 2, 40, 8)]);
+    brand(db, [page("fig", "2026-08-30")]);
+    await addArticleResults(F, { db, now });
+    const before = JSON.stringify(result(db, "ares_plan_fig_live"));
+    await seedSearchConsole(F, db, OTHER, { account: "https://fernhill.example/" });
+    await writeDays(F, db, OTHER, "page", 90, () => [row("/care/fig", 7, 70, 2)]);
+    const all = await planningConnections(F, { db });
+    // Not shared with planning for a day, or a part whose read failed.
+    expect(await addArticleResults(F, { db, now, connections: async () => [all.get(OTHER)!] })).toBe(0);
+    expect(JSON.stringify(result(db, "ares_plan_fig_live"))).toBe(before);
+    // One that reads the whole site comes first for a new article.
+    brand(db, [page("fig", "2026-08-30"), page("moss", "2026-08-30")]);
+    await addArticleResults(F, { db, now, connections: async () => [all.get(OTHER)!, all.get(CONN)!] });
+    expect(result(db, "ares_plan_moss_live")!.connectionId).toBe(CONN);
   });
 
   it("waits while the 90 days are still being filled in, and for a page no connection reads", async () => {
@@ -238,6 +299,33 @@ describe("an article's results go with what they came from", () => {
     expect(result(db, "ares_plan_fig_live")).toBeUndefined();
   });
 
+  it("takes them away at the next look when nothing could say whether a Disconnect had passed, and only then", async () => {
+    const db = await seeded();
+    db.seed("article_results", "ares_plan_old_live", { ...kept, tenantId: F.tenantId, connectionId: CONN, gen: 0, d28: { clicks: 900, impressions: 9000, position: 2, days: 28, daysCut: 0 } });
+    // Once something is written, neither the watch nor the connection can be read.
+    let wrote = false;
+    const down = failingFirestore(db, { collections: ["freshness_watch", "data_connections"] });
+    const flaky = new Proxy(db, {
+      get(target, key) {
+        if (key === "runTransaction") return async (fn: unknown) => {
+          const r = await (target.runTransaction as (f: unknown) => Promise<unknown>).call(target, fn);
+          wrote = true;
+          return r;
+        };
+        const from = wrote ? down : target;
+        const v = Reflect.get(from, key) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(from) : v;
+      },
+    }) as unknown as FirestoreLike;
+    expect(await addArticleResults(F, { db: flaky, now })).toBe(1);
+    expect(result(db, "ares_plan_old_live")!.d28!.clicks).toBe(900);
+    expect(result(db, "ares_plan_fig_live")).toBeDefined();
+    // It had: its record says so, and nothing it gave stays.
+    await changeDataConnection(F, CONN, () => ({ patch: { status: "disconnected" }, activity: [] }), db);
+    expect(await addArticleResults(F, { db, now })).toBe(0);
+    expect(db.dump("article_results")).toEqual([]);
+  });
+
   it("keeps them when it was another connection that ended", async () => {
     const db = await seeded();
     await seedSearchConsole(F, db, OTHER, { account: "sc-domain:other.example" });
@@ -253,5 +341,18 @@ describe("an article's results go with what they came from", () => {
     await deleteContentPlan(F, "ws_care", "plan_fig", db);
     expect(result(db, "ares_plan_fig_live")).toBeUndefined();
     expect(result(db, "ares_other")).toBeDefined();
+  });
+
+  it("stay gone when the article is deleted while they are being added up", async () => {
+    const fresh = await seeded();
+    await addArticleResults(F, { db: overtaken(fresh, () => deleteContentPlan(F, "ws_care", "plan_fig", fresh)), now });
+    expect(fresh.dump("article_results")).toEqual([]);
+    const db = await seeded();
+    const days = (last: string) => changeDataConnection(F, CONN, (cur) => ({ patch: { collect: { ...cur.collect!, lastDay: last, finalThrough: last, backfilledTo: addDays(last, -89) } }, activity: [] }), db);
+    await days("2026-10-01");
+    expect(await addArticleResults(F, { db, now })).toBe(1);
+    await days(LAST_DAY);
+    await addArticleResults(F, { db: overtaken(db, () => deleteContentPlan(F, "ws_care", "plan_fig", db)), now });
+    expect(db.dump("article_results")).toEqual([]);
   });
 });

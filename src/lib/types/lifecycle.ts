@@ -468,8 +468,9 @@ export const LifecycleJourneySchema = z.object({
    * Product sign-up journeys (LIFECYCLE_GO_LIVE_SWEEP): enrolling the people who
    * signed up inside the window once the journey can first email everyone (its
    * mode or the environment's ceiling rose to live). Resumable: the cursor is the
-   * `lastSeenAt` reached. Cleared when it drops below live, so the next go-live
-   * sweeps again, and when it is turned on after a pause, its own or its product's.
+   * `lastSeenAt` reached, and `from` how far back it looks, set as it begins. Cleared
+   * when it drops below live, so the next go-live sweeps again, and when it is turned
+   * on after a pause, its own or its product's. A sign-up that meets a full day begins it again.
    */
   goLiveSweep: z
     .object({
@@ -477,6 +478,7 @@ export const LifecycleJourneySchema = z.object({
       cursor: z.string().nullable(),
       enrolled: z.number().int().nonnegative(),
       updatedAt: z.string(),
+      from: z.string().optional(),
     })
     .nullable()
     .optional(),

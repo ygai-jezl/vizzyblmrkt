@@ -83,8 +83,8 @@ export interface JourneyDetail {
   } | null;
   /** Waitlist journeys: people waiting while it's paused (or the launch archived). */
   held?: number;
-  /** With `held`: how many days after joining somebody leaves it, waiting or not. Only sent when it has a last day. */
-  stopDays?: number;
+  /** With `held`: some of them may leave on a last day, waiting or not, by the version they are on. Only sent when true. */
+  mayEnd?: boolean;
   /** A paused, live journey for new users: who joins when it is resumed, and who leaves. Only sent then. */
   resume?: OnResume;
   connection: {
@@ -325,22 +325,22 @@ export const ISSUE_TEXT: Record<string, string> = {
   date_start_product_only: "Only a product journey can start when a date passes.",
 };
 
-const daysAgo = (days: number) => (days === 1 ? "a day ago" : `${days} days ago`);
+/** Each person leaves by the version they are on, so no number of days here is true for all of them. */
+const PAST_THEIR_DAYS = "are past the last day it had when they joined";
 
 /** What a paused, live journey for new users says about resuming it: who joins, and who leaves. */
-export function onResumeText({ hours, perDay, stopDays }: OnResume): string {
+export function onResumeText({ hours, perDay }: OnResume): string {
   const back = hours === 1 ? "hour" : hours && hours > 72 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`;
   const joins = hours
     ? `When you resume it, whoever signed up in the last ${back} can still join, up to ${perDay.toLocaleString("en-GB")} a day.`
     : "Whoever signs up meanwhile doesn't join by themselves when you resume it.";
-  const stays = `People already in it carry on${stopDays ? `, or leave if they signed up more than ${daysAgo(stopDays)}` : ""}.`;
-  return `While this is paused, its emails wait and nobody new joins. ${joins} ${stays}`;
+  return `While this is paused, its emails wait and nobody new joins. ${joins} People already in it carry on, or leave if they ${PAST_THEIR_DAYS}.`;
 }
 
 /** What a paused welcome journey says about the people waiting in it. Nobody waits over 90 days (WAITLIST_HOLD_MAX_AGE_DAYS). */
-export function heldText(held: number, stopDays?: number): string {
+export function heldText(held: number, mayEnd?: boolean): string {
   const waiting = `${held.toLocaleString("en-GB")} ${held === 1 ? "person is" : "people are"} waiting while this is paused.`;
-  return `${waiting} When you resume it they carry on, or leave if they ${stopDays ? `joined more than ${daysAgo(stopDays)}` : "have waited over 90 days"}.`;
+  return `${waiting} When you resume it they carry on, or leave if they ${mayEnd ? `${PAST_THEIR_DAYS}, or ` : ""}have waited over 90 days.`;
 }
 
 /**

@@ -709,7 +709,8 @@ await yg.users.batch(users.map((u) => ({ userId: u.id, ...stateOf(u), updatedAt:
         <P>
           When the journey goes live, or this YouGrow starts sending for real, we enrol everyone whose <C>signedUpAt</C> is
           still inside the journey&apos;s window. We do the same when a live journey, or your product, is turned on again after
-          a pause. You don&apos;t resend anyone, and nobody outside the window gets a late welcome.
+          a pause. Past the journey&apos;s daily limit, people join the next day. You don&apos;t resend anyone, and nobody outside
+          the window gets a late welcome.
         </P>
       ) : (
         <P>

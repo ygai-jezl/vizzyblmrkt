@@ -193,8 +193,8 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
         ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt), idea: campaign.idea ?? null, ...(newsletter ? { newsletter } : {}) }
         : null,
       held,
-      // Past its last day somebody leaves, held or not.
-      ...(held && version?.settings.sendPolicy.hardStopDays ? { stopDays: version.settings.sendPolicy.hardStopDays } : {}),
+      // Past the last day of the version they're on somebody leaves, held or not: this one's, or an earlier one's.
+      ...(held && version && (version.version > 1 || version.settings.sendPolicy.hardStopDays !== null) ? { mayEnd: true } : {}),
       version: version ? { version: version.version, publishedAt: version.publishedAt, publishedBy: version.publishedBy ?? null } : null,
       issues: validateLifecycleDraft(journey.draft, NO_CATALOG, { audience: "waitlist" }).issues,
       sender: { verified: true, fromEmail: sender.fromEmail ?? null, fromName: sender.fromName ?? null },

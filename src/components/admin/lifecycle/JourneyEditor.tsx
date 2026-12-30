@@ -417,7 +417,7 @@ export function JourneyEditor({
           </div>
         </div>
       ) : null}
-      {waitlist && journey.status === "paused" && detail.held ? <Banner tone="info">{heldText(detail.held, detail.stopDays)}</Banner> : null}
+      {waitlist && journey.status === "paused" && detail.held ? <Banner tone="info">{heldText(detail.held, detail.mayEnd)}</Banner> : null}
       {journey.status === "paused" && detail.resume ? <Banner tone="info">{onResumeText(detail.resume)}</Banner> : null}
       {waitlist && launch?.archived ? <Banner tone="info">This {w.one} is archived, so nothing is sent until it&rsquo;s restored.</Banner> : null}
       {staleFromChat ? (

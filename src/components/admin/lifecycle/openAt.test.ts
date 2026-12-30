@@ -119,15 +119,15 @@ describe("a paused journey", () => {
   };
 
   it("says who joins when it is resumed, and who leaves", async () => {
-    expect(await paused({ resume: { hours: 72, perDay: 1500, stopDays: 12 } })).toContain(
+    expect(await paused({ resume: { hours: 72, perDay: 1500 } })).toContain(
       "While this is paused, its emails wait and nobody new joins. When you resume it, whoever signed up in the last 72 hours can still join, up to 1,500 a day. " +
-        "People already in it carry on, or leave if they signed up more than 12 days ago.",
+        "People already in it carry on, or leave if they are past the last day it had when they joined.",
     );
-    expect(await paused({ resume: { hours: 1, perDay: 500, stopDays: 1 } })).toMatch(/in the last hour can still join, up to 500 a day\. .* more than a day ago\./);
-    expect(await paused({ resume: { hours: 288, perDay: 500, stopDays: null } })).toMatch(/in the last 12 days can still join, .* People already in it carry on\./);
-    expect(await paused({ resume: { hours: 100, perDay: 500, stopDays: 12 } })).toContain("in the last 100 hours can");
+    expect(await paused({ resume: { hours: 1, perDay: 500 } })).toContain("in the last hour can still join, up to 500 a day.");
+    expect(await paused({ resume: { hours: 288, perDay: 500 } })).toContain("in the last 12 days can still join");
+    expect(await paused({ resume: { hours: 100, perDay: 500 } })).toContain("in the last 100 hours can");
     // Where this copy doesn't look for them (LIFECYCLE_GO_LIVE_SWEEP).
-    expect(await paused({ resume: { hours: null, perDay: 500, stopDays: 12 } })).toContain("nobody new joins. Whoever signs up meanwhile doesn't join by themselves when you resume it. People already in it");
+    expect(await paused({ resume: { hours: null, perDay: 500 } })).toContain("nobody new joins. Whoever signs up meanwhile doesn't join by themselves when you resume it. People already in it");
     expect(await paused({})).not.toContain("nobody new joins");
   });
 
@@ -136,7 +136,9 @@ describe("a paused journey", () => {
     expect(await paused({ ...waitlist, held: 3 })).toContain(
       `3 people are waiting while this is paused. When you resume it they carry on, or leave if they have waited over ${WAITLIST_HOLD_MAX_AGE_DAYS} days.`,
     );
-    expect(await paused({ ...waitlist, held: 1, stopDays: 30 })).toContain("1 person is waiting while this is paused. When you resume it they carry on, or leave if they joined more than 30 days ago.");
+    expect(await paused({ ...waitlist, held: 1, mayEnd: true })).toContain(
+      "1 person is waiting while this is paused. When you resume it they carry on, or leave if they are past the last day it had when they joined, or have waited over 90 days.",
+    );
     expect(await paused({ ...waitlist, held: 0 })).not.toContain("waiting while");
   });
 });

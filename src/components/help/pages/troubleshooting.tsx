@@ -260,7 +260,8 @@ export default function TroubleshootingHelp({
         <li>
           <strong>Signed up too long ago.</strong> It only takes people who signed up in the last 72 hours. Raise{" "}
           <strong>Ignore events older than (hours)</strong> on its <strong>Settings</strong> tab, up to 720, and{" "}
-          <strong>Stop after (days)</strong> too if that is shorter.
+          <strong>Stop after (days)</strong> too if that is shorter. For people who have signed up already, publish that and
+          press <strong>Pause</strong>: its page then says who can still join when you press <strong>Resume</strong>.
         </li>
         <li>
           <strong>Already been through it.</strong> Each person joins a sign-up journey once.

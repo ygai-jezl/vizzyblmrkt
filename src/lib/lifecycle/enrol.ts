@@ -130,6 +130,7 @@ export async function enrolUser(
   const counter = await repo.lifecycleCounters.getById(counterId);
   if ((counter?.enrolments ?? 0) >= journey.caps.enrolmentsPerDay) {
     console.warn(`[lifecycle] enrolment cap reached: ${ctx.tenantId}/${journey.id}`);
+    if (a.source === "trigger") await lookTomorrow(ctx, { journey, version }, { db: deps.db, nowMs });
     return { outcome: "skipped", reason: "enrolment_cap" };
   }
 
@@ -214,6 +215,22 @@ export const DEFAULT_SIGNUP_WINDOW_HOURS = 72;
  */
 export function entryWindowHours({ trigger, sendPolicy }: Pick<LifecycleSettings, "trigger" | "sendPolicy">): number {
   return sendPolicy.hardStopDays === null ? trigger.maxEventAgeHours : Math.min(trigger.maxEventAgeHours, sendPolicy.hardStopDays * 24);
+}
+
+/** The earliest sign-up a journey still takes somebody for now. */
+export function lookFrom(version: Pick<LifecycleVersion, "settings">, nowMs: number): string {
+  return new Date(nowMs - entryWindowHours(version.settings) * 3600_000).toISOString();
+}
+
+/**
+ * Somebody signed up on a day a journey had taken in as many people as it may. With the look for people who
+ * signed up (./goLive.ts) over, it begins again, so that they join the next day without their product having to
+ * send them again. One that is still going on, or hasn't begun, reaches them as it is.
+ */
+export async function lookTomorrow(ctx: TenantContext, { journey, version }: { journey: Pick<LifecycleJourney, "id">; version: LifecycleVersion }, deps: { db?: FirestoreLike; nowMs: number }): Promise<void> {
+  if (!isLifecycleGoLiveSweepEnabled() || version.settings.trigger.event !== RESERVED_EVENTS.signedUp) return;
+  const updatedAt = new Date(deps.nowMs).toISOString();
+  await forTenant(ctx, deps.db).lifecycleJourneys.claim(journey.id, ({ goLiveSweep: s }) => (s?.status === "done" ? { goLiveSweep: { ...s, status: "running", cursor: null, updatedAt, from: lookFrom(version, deps.nowMs) } } : null));
 }
 
 /**

@@ -69,6 +69,14 @@ describe("the help on starting with an idea", { timeout: 30_000 }, () => {
     }
   });
 
+  it("links Start your brand only while that page is served", async () => {
+    // The page on sign-up links comes and goes with it.
+    const others = PAGES.filter((slug) => slug !== "start-your-brand" && slug !== "signup-links");
+    const linked = (md: (slug: string) => string) => others.filter((slug) => md(slug).includes("/help/start-your-brand"));
+    expect(linked(await load(true))).toContain("make-a-page");
+    expect(linked(await load(true, { SIGNUP_LINKS_ENABLED: "" }))).toEqual([]);
+  });
+
   it("needs the page editor, as the question does", async () => {
     const md = await load(true, { SITES_EDITOR_ENABLED: "" });
     expect(md("start-your-brand")).not.toContain(START_WORDS.idea);

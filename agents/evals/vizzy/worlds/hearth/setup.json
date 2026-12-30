@@ -433,6 +433,12 @@
             "url": "https://app.example.test/help/write-and-schedule"
           },
           {
+            "page": "see-what-moved",
+            "title": "See what moved",
+            "summary": "Pick the one number you want more of, and see each week how it moved, what you sent and what came from it.",
+            "url": "https://app.example.test/help/see-what-moved"
+          },
+          {
             "page": "what-yougrow-learned",
             "title": "What YouGrow learned",
             "summary": "See the look each image style learned from your votes, how each new look is checked, and how to undo, pause or forget it.",

@@ -1,6 +1,6 @@
 import { robotsSitemaps } from "@/lib/content/blog/crawlers";
 import { feedLinkFromHtml, parseFeed, type FeedItem } from "@/lib/competitors/feed";
-import { fetchFeed, fetchSitemapFile, isWebPage, mayFetch, robotsFor, type FetchDeps, type Robots } from "@/lib/competitors/fetch";
+import { fetchFeed, fetchSitemapFile, hadEnough, isWebPage, mayFetch, newSiteCost, readFetched, robotsFor, type Fetched, type FetchDeps, type FetchedText, type Robots } from "@/lib/competitors/fetch";
 import { asHttps, onSite, parseSitemap } from "@/lib/competitors/sitemap";
 import type { PublisherFeedKind } from "@/lib/types/publisher";
 import { isNewsSitemap, parseNewsSitemap } from "./newsSitemap";
@@ -58,7 +58,7 @@ export type FindResult =
   | { kind: "blocked" }
   /** Time ran out: carry on later (this never counts as a failure). */
   | { kind: "later" }
-  /** Their robots.txt couldn't be read: worth trying again later, and counted. */
+  /** Their robots.txt couldn't be read, or a file that may be their feed takes too long to: worth trying again later, and counted. */
   | { kind: "unreachable" }
   | { kind: "none" };
 
@@ -171,13 +171,16 @@ async function findNewsSitemap(
  * Find the feed for an address, within `stopBy`. Each address is read only where its own host's
  * robots.txt allows (a feed often sits on another host of the site), and an http feed link is read
  * as https. "later" when time ran out, "unreachable" when the address's robots.txt couldn't be read
- * (the caller tries again), "turned_away" when their bot screen answered for the address itself (or
- * for robots.txt) and nothing else listed posts, "blocked" when robots.txt keeps us from the page
- * and nothing allowed listed posts, "none" when every place was read and none lists posts.
+ * or its files held the server too long (the caller tries again, and counts it), "turned_away" when
+ * their bot screen answered for the address itself (or for robots.txt) and nothing else listed posts,
+ * "blocked" when robots.txt keeps us from the page and nothing allowed listed posts, "none" when every
+ * place was read and none lists posts.
  */
 export async function findFeed(address: string, site: string, stopBy: number, given: FindDeps = {}): Promise<FindResult> {
-  const deps: FindDeps = { ...given, slow: { files: 0 } };
+  const deps: FindDeps = { ...given, cost: newSiteCost() };
   const clock = deps.clock ?? Date.now;
+  /** Out of time. Uncounted, unless reading their files took it: that would happen again every time. */
+  const outOfTime = (): FindResult => ({ kind: hadEnough(deps) ? "unreachable" : "later" });
   const origin = new URL(address).origin;
   const robots = await robotsFor(origin, deps);
   if (robots.turnedAway) return { kind: "turned_away" };
@@ -204,34 +207,40 @@ export async function findFeed(address: string, site: string, stopBy: number, gi
   }
 
   const tried = new Set<string>([address]);
-  const tryOne = async (url: string): Promise<Extract<FindResult, { kind: "found" }> | null> => {
-    tried.add(url);
-    const got = await fetchFeed(url, (f) => postsIn(f.text, f.url, site), deps);
-    return got.ok && got.value ? { kind: "found", feedUrl: onSite(got.url, site) ? got.url : url, ...got.value } : null;
-  };
+  const readPosts = (f: FetchedText) => postsIn(f.text, f.url, site);
+  const foundAt = (url: string, got: Fetched<ReturnType<typeof readPosts>>): FindResult | null =>
+    got.ok && got.value ? { kind: "found", feedUrl: onSite(got.url, site) ? got.url : url, ...got.value } : null;
 
   // The feeds the page links to, one under the section first, each by its own host's robots.txt.
   for (const link of rankFeedLinks(links.map(asHttps), address).slice(0, PAGE_LINKS)) {
     if (tried.has(link)) continue;
-    if (stopBy - clock() < FETCH_MS) return { kind: "later" };
+    if (stopBy - clock() < FETCH_MS) return outOfTime();
     if (!(await allowed(link))) continue;
-    const found = await tryOne(link);
+    tried.add(link);
+    const found = foundAt(link, await fetchFeed(link, readPosts, deps));
     if (found) return found;
   }
 
-  // The usual addresses, side by side; the first in order that lists posts wins.
+  // The usual addresses, fetched side by side and read in order; the first that lists posts wins.
   const common = commonFeedUrls(address).filter((u) => !tried.has(u) && mayFetch(robots, u));
   if (common.length) {
-    if (stopBy - clock() < FETCH_MS) return { kind: "later" };
-    const results = await Promise.all(common.map(tryOne));
-    const found = results.find((r) => r !== null);
-    if (found) return found;
+    if (stopBy - clock() < FETCH_MS) return outOfTime();
+    const files = await Promise.all(common.map((u) => fetchFeed(u, (f) => f, deps)));
+    for (const [i, file] of files.entries()) {
+      if (!file.ok) continue;
+      // They are all here, so only files that hold the server can take the time that is left.
+      if (hadEnough(deps) && clock() >= stopBy) return outOfTime();
+      const found = foundAt(common[i]!, readFetched(file.value, readPosts, deps));
+      if (found) return found;
+    }
   }
 
   // A news sitemap with each post's title.
-  if (stopBy - clock() < FETCH_MS) return { kind: "later" };
+  if (stopBy - clock() < FETCH_MS) return outOfTime();
   const news = await findNewsSitemap(robots, allowed, site, stopBy, deps);
   if (news) return news;
   if (turnedAway) return { kind: "turned_away" };
-  return mayFetch(robots, address) ? { kind: "none" } : { kind: "blocked" };
+  if (!mayFetch(robots, address)) return { kind: "blocked" };
+  // One we had to stop reading may be the very feed: we can't say there is none.
+  return { kind: hadEnough(deps) ? "unreachable" : "none" };
 }

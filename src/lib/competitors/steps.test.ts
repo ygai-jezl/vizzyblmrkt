@@ -347,15 +347,75 @@ describe("files made so badly that reading them would hold the server for minute
     }
   });
 
-  it("asks a site for no more once two of its files are like that", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const files = Array.from({ length: 12 }, (_, i) => `${W}/part-${i}.xml`);
-    web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex>${files.map((f) => `<sitemap><loc>${f}</loc></sitemap>`).join("")}</sitemapindex>` });
-    for (const f of files) web.set(f, { body: `<urlset>${"<url>".repeat(40_000)}` });
+  /** A sitemap file that can't be read in time, no two the same. */
+  const bad = (n: number) => ({ body: `<urlset>${"<url>".repeat(40_000 + n)}` });
+  const index = (...files: string[]) => ({ body: `<sitemapindex>${files.map((f) => `<sitemap><loc>${W}${f}</loc></sitemap>`).join("")}</sitemapindex>` });
+  const again = (c: Competitor) => advanceCompetitor(ctx, c.id, far(), deps).then((x) => x!);
+
+  it("a run ends at a file like that, and the next carries on after it, so no good file is passed over", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    web.set(`${W}/sitemap_index.xml`, index("/bad-1.xml", "/bad-2.xml", "/page-sitemap.xml", "/post-sitemap.xml.gz"));
+    web.set(`${W}/bad-1.xml`, bad(1));
+    web.set(`${W}/bad-2.xml`, bad(2));
     limit.ms = 100;
-    await watched();
-    expect(files.filter((f) => fetched.includes(f))).toEqual(files.slice(0, 2));
-    expect(warn.mock.calls.filter((c) => String(c[0]).includes("takes too long to read"))).toHaveLength(2);
+    let c = await watched();
+    const left = () => c.read!.queue.map((q) => q.url.replace(W, ""));
+    expect(c.status).toBe("reading");
+    expect(left()).toEqual(["/bad-2.xml", "/page-sitemap.xml", "/post-sitemap.xml.gz"]);
+    c = await again(c);
+    expect(c.status).toBe("reading");
+    expect(left()).toEqual(["/page-sitemap.xml", "/post-sitemap.xml.gz"]);
+    c = await again(c);
+    expect(c).toMatchObject({ status: "watching", problem: null, sitemap: { pages: 8 } });
+    expect(fetched.filter((u) => /bad-\d/.test(u))).toEqual([`${W}/bad-1.xml`, `${W}/bad-2.xml`]);
+  });
+
+  it("a run ends too once files that are each read in time have held the server that long together", async () => {
+    const files = Array.from({ length: 6 }, (_, i) => `/part-${i}.xml`);
+    web.set(`${W}/sitemap_index.xml`, index(...files));
+    files.forEach((f, i) => web.set(`${W}${f}`, { body: urlset([`/treatments/${i}`]) }));
+    // Every file takes a second to read.
+    let at = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (at += 1_000));
+    let c = await watched();
+    // Finding it, the index itself and the first of its files.
+    expect(c).toMatchObject({ status: "reading", read: { lines: 1 } });
+    expect(c.read!.queue).toHaveLength(5);
+    c = await again(c);
+    expect(c.read!.queue).toHaveLength(2);
+    c = await again(c);
+    expect(c.sitemap).toMatchObject({ pages: 6, truncated: false });
+  });
+
+  it("a sitemap like that in robots.txt doesn't hide a good one at the usual address, or one a search finds later", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const good = web.get(`${W}/page-sitemap.xml`)!;
+    web.set(`${W}/sitemap_index.xml`, bad(1));
+    web.set(`${W}/sitemap.xml`, good);
+    limit.ms = 100;
+    let c = await again(await watched());
+    expect(c).toMatchObject({ status: "watching", sitemap: { foundBy: "common", files: [`${W}/sitemap.xml`], pages: 5 } });
+
+    db = new FakeFirestore();
+    deps = { ...deps, db, grounded: vi.fn(async () => ({ text: `SITEMAP: ${W}/hidden/map.xml\nNEWS: NONE` })) };
+    web.set(`${W}/sitemap.xml`, bad(2));
+    web.set(`${W}/hidden/map.xml`, good);
+    c = await watched();
+    expect(c).toMatchObject({ status: "finding", stage: "search", problem: null });
+    c = await again(c);
+    expect(c.sitemap).toMatchObject({ foundBy: "search", files: [`${W}/hidden/map.xml`], pages: 5 });
+  });
+
+  it("with a feed and a news page both like that, the week's posts still come from their sitemap file", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const c = await watched();
+    web.set(`${W}/news/feed/`, { body: `<rss>${"<item>".repeat(150_000)}`, type: "application/rss+xml" });
+    web.set(`${W}/news`, { body: "<link ".repeat(150_000), type: "text/html" });
+    web.set(`${W}/post-sitemap.xml.gz`, { body: urlset(["/news/a", "2026-10-01"], ["/news/b", "2026-10-20"], ["/news/c", "2026-11-02"], ["/news/d", "2026-11-14"]) });
+    await due(c, "nextPostsCheckAt");
+    limit.ms = 100;
+    expect(await again(c)).toMatchObject({ failures: 0, problem: null });
+    expect((await listChanges(ctx, c.id, { db })).flatMap((ch) => ch.posts.map((p) => p.title))).toEqual(["A new clinic in Leeds"]);
   });
 });
 

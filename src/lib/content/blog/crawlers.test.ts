@@ -62,6 +62,22 @@ describe("which AI crawlers a robots.txt keeps out", () => {
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
+  it("looks for no more than 250 letters after a star, where JavaScript's own search stops being quick", () => {
+    const robots = `User-agent: *\n${`Disallow: /*${"a".repeat(40)}b${"a".repeat(260)}\n`.repeat(640)}`;
+    const started = Date.now();
+    for (let i = 0; i < 50; i++) expect(allowedFor(robots, "yougrowbot", `/n/news-${i}-${"a".repeat(1_970)}`)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // The rest of a rule is still read: before the first star, after a piece like that, and up to its end.
+    const long = "b".repeat(300);
+    const allowed = (rule: string, path: string) => allowedFor(`User-agent: *\nDisallow: ${rule}`, "yougrowbot", path);
+    expect(allowed(`/${long}`, `/${long}/x`)).toBe(false);
+    expect(allowed(`/${long}`, `/${long.slice(1)}/x`)).toBe(true);
+    expect(allowed(`/*${long}*/x`, `/shop/${long}/x`)).toBe(false);
+    expect(allowed(`/*${long}*/x`, `/shop/${long}/y`)).toBe(true);
+    expect(allowed(`/*${long}$`, `/shop/${long}`)).toBe(false);
+    expect(allowed(`/*${long}$`, `/shop/${long.slice(1)}`)).toBe(true);
+  });
+
   it("matches the pieces between stars in order, none of them twice", () => {
     const allowed = (rule: string, path: string) => allowedFor(`User-agent: *\nDisallow: ${rule}`, "yougrowbot", path);
     expect(allowed("/a*b*c", "/a1b2c3")).toBe(false);

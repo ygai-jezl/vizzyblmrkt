@@ -24,7 +24,7 @@ import {
 import { labelSite, plainAnalysis, searchForSite, summarisePosts, summariseSiteChange, type AnalyseDeps } from "./analyse";
 import { diffBaselines, worthReanalysing } from "./diff";
 import { feedLinkFromHtml, isPostOf, listingCards, parseFeed, type FeedItem, type ListingCard } from "./feed";
-import { fetchFeed, fetchHtml, fetchSitemapFile, isWebPage, mayFetch, readFetched, robotsFor, ROBOTS_TOKEN, type FetchDeps, type FetchedText } from "./fetch";
+import { fetchFeed, fetchHtml, fetchSitemapFile, hadEnough, isWebPage, mayFetch, newSiteCost, readFetched, robotsFor, ROBOTS_TOKEN, type FetchDeps, type FetchedText } from "./fetch";
 import { isCompetitorsGoogleReaderEnabled } from "./flags";
 import {
   GOOGLE_POSTS_MAX,
@@ -180,13 +180,15 @@ export async function advanceCompetitor(ctx: TenantContext, id: string, deadline
   });
   if (!claimed) return repo.getById(id);
   let c = claimed;
-  const slow = { files: 0 };
+  const cost = newSiteCost();
   try {
     for (let guard = 0; guard < 40; guard += 1) {
       const step = nextStep(c, clock());
       if (!step || deadlineMs - clock() < needs(step)) break;
+      // Their files have held the server long enough: every step is saved, so the next run carries on from here.
+      if (hadEnough({ cost })) break;
       const used = new Set<StepPurpose>();
-      const patch = await runStep(step, c, ctx, deadlineMs, { ...deps, used, slow });
+      const patch = await runStep(step, c, ctx, deadlineMs, { ...deps, used, cost });
       if (!patch) break;
       // AI credits: a competitor counts as added once, when its setup first reaches watching (its
       // analysis, sitemap and first read done). Setup that needs a person costs nothing until then.

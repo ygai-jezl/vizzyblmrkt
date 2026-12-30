@@ -1,7 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
-import { fetchFeed, fetchHtml, fetchSitemapFile, isChallenge, isWebPage, mayFetch, robotsFor, type FetchDeps, type FetchedText } from "./fetch";
+import { fetchFeed, fetchHtml, fetchSitemapFile, hadEnough, isChallenge, isWebPage, mayFetch, newSiteCost, robotsFor, type FetchDeps, type FetchedText } from "./fetch";
 
 /** The time limit a test asks for; the real one when it asks for none. */
 const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
@@ -90,25 +90,39 @@ describe("fetching for Competitors", () => {
       ]);
     });
 
-    it("fetches and reads no more for a caller that counts, once two files took too long", async () => {
-      vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const stuck = (f: FetchedText) => f.text.replace(/<[^>]+>/g, "");
-      const asked = vi.fn(async () => new Response("<".repeat(100_000), { headers: { "content-type": "text/html" } }));
-      const deps: FetchDeps = { fetch: asked as unknown as FetchDeps["fetch"], slow: { files: 0 } };
+    it("for a caller that adds up what one site costs: stops a file once however many addresses it answers at, and still reads every other", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const stuck = (f: FetchedText) => f.text.replace(/<[^>]+>/g, "").length;
+      const pages: Record<string, string> = { a: "<".repeat(100_000), b: "<".repeat(100_000), c: "<".repeat(100_001), d: "<p>Hello</p>" };
+      const deps: FetchDeps = { fetch: (async (url: string) => new Response(pages[url.at(-1)!], { headers: { "content-type": "text/html" } })) as unknown as FetchDeps["fetch"], cost: newSiteCost() };
       limit.ms = 50;
-      // Side by side: all four are fetched before the first is read, and only two are read.
-      expect(await Promise.all([1, 2, 3, 4].map((n) => fetchHtml(`https://a.example/${n}`, stuck, deps)))).toEqual(Array(4).fill({ ok: false, reason: "too_slow" }));
-      expect(deps.slow).toEqual({ files: 2 });
-      asked.mockClear();
-      expect(await fetchHtml("https://a.example/5", words, deps)).toEqual({ ok: false, reason: "too_slow" });
-      expect(asked).not.toHaveBeenCalled();
-      // A file its reader fails on doesn't count: that costs no time.
-      const fails = () => {
-        throw new RangeError("deep");
+      expect(await fetchHtml("https://a.example/d", stuck, deps)).toMatchObject({ ok: true, value: 5 });
+      expect(hadEnough(deps)).toBe(false);
+      const got = await Promise.all(["a", "b", "c", "d"].map((p) => fetchHtml(`https://a.example/${p}`, stuck, deps)));
+      expect(got.map((g) => (g.ok ? g.value : g.reason))).toEqual(["too_slow", "too_slow", "too_slow", 5]);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(hadEnough(deps)).toBe(true);
+    });
+
+    it("knows when files that are each read in time have together held the server as long as one may", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const deps: FetchDeps = { ...answer("<p>", 200, "text/html"), cost: newSiteCost() };
+      let at = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => at);
+      const takes = (ms: number) => () => {
+        at += ms;
       };
-      const fresh: FetchDeps = { ...deps, slow: { files: 0 } };
-      for (let i = 0; i < 3; i++) expect(await fetchHtml("https://a.example/6", fails, fresh)).toEqual({ ok: false, reason: "failed" });
-      expect(fresh.slow).toEqual({ files: 0 });
+      await fetchHtml("https://a.example/1", takes(1_400), deps);
+      // One its reader fails on has held the server too.
+      await fetchHtml("https://a.example/2", () => takes(1_500)() ?? (null as unknown as { x: { y: 1 } }).x.y, deps);
+      // Waiting for an answer holds nothing.
+      at += 60_000;
+      expect(hadEnough(deps)).toBe(false);
+      await fetchHtml("https://a.example/3", takes(100), deps);
+      expect(deps.cost!.heldMs).toBe(3_000);
+      expect(hadEnough(deps)).toBe(true);
+      // Nobody adding up: never.
+      expect(hadEnough(answer("<p>"))).toBe(false);
     });
 
     it("knows a web page by its server's word or its first tag", () => {

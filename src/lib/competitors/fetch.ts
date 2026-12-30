@@ -1,7 +1,7 @@
 import { constants, gunzipSync } from "node:zlib";
 import { platformOrigin } from "@/lib/platform/origin";
 import { readBytesUpTo, safeFetch } from "@/lib/security/ssrf";
-import { TooSlowError, withinTime } from "@/lib/security/timeLimit";
+import { HOLD_LIMIT_MS, TooSlowError, withinTime } from "@/lib/security/timeLimit";
 import { allowedFor } from "@/lib/content/blog/crawlers";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
 
@@ -32,13 +32,25 @@ export interface FetchDeps {
   agent?: string;
   /** A smaller cap for sitemap files than COMPETITOR_LIMITS.MAX_SITEMAP_BYTES. */
   maxSitemapBytes?: number;
-  /** How many files took too long to read so far, kept by a caller that reads several from one site: after SLOW_FILES_MOST it gets no more from it. */
-  slow?: { files: number };
+  /** What one site's files have cost in this run, kept by a caller that reads several (newSiteCost). */
+  cost?: SiteCost;
 }
 
-/** Each file that takes too long holds the server for the whole time limit, and one site can name dozens. */
-const SLOW_FILES_MOST = 2;
-const hadEnough = (deps: FetchDeps): boolean => deps.slow !== undefined && deps.slow.files >= SLOW_FILES_MOST;
+/** What reading one site's files has cost in a run. Each may take the whole time limit, and one site can name dozens. */
+export interface SiteCost {
+  /** How long reading them has held the server, in milliseconds. */
+  heldMs: number;
+  /** The text of each that took too long. One file often answers at several addresses, and it is stopped only once. */
+  tooSlow: Set<string>;
+}
+
+export const newSiteCost = (): SiteCost => ({ heldMs: 0, tooSlow: new Set() });
+
+/**
+ * One site has held the server long enough for this run. Its other files are never passed over for
+ * that, which would lose good ones: the caller stops where it can carry on from the next time.
+ */
+export const hadEnough = ({ cost }: FetchDeps): boolean => cost !== undefined && (cost.tooSlow.size > 0 || cost.heldMs >= HOLD_LIMIT_MS);
 
 /**
  * Why a fetch failed. "turned_away": the site answered, but not to us: a refusal (401, 403, 429,
@@ -117,7 +129,6 @@ async function fetchBytes(
   deps: FetchDeps,
   timeoutMs = 8000,
 ): Promise<{ ok: true; url: string; bytes: Buffer; truncated: boolean; contentType: string } | { ok: false; reason: FetchFailure }> {
-  if (hadEnough(deps)) return { ok: false, reason: "too_slow" };
   try {
     const res = await (deps.fetch ?? safeFetch)(url, { headers: { "User-Agent": deps.agent ?? userAgent(), Accept: accept } }, { timeoutMs, maxRedirects: 3 });
     const at = res.url || url;
@@ -152,16 +163,18 @@ async function fetchBytes(
  * What `read` makes of a file, within the time limit. A reader that fails is a file we couldn't
  * read. Also for reading a fetched file a second way, when only some of them need it.
  */
-export function readFetched<T>(file: FetchedText, read: Reader<T>, deps: FetchDeps = {}): Fetched<T> {
-  // Asked again here: files fetched side by side are all here before the first is read.
-  if (hadEnough(deps)) return { ok: false, reason: "too_slow" };
+export function readFetched<T>(file: FetchedText, read: Reader<T>, { cost }: FetchDeps = {}): Fetched<T> {
+  if (cost?.tooSlow.has(file.text)) return { ok: false, reason: "too_slow" };
+  const began = performance.now();
   try {
     return { ok: true, url: file.url, truncated: file.truncated, value: withinTime(() => read(file)) };
   } catch (err) {
     const slow = err instanceof TooSlowError;
-    if (slow && deps.slow) deps.slow.files += 1;
+    if (slow) cost?.tooSlow.add(file.text);
     logFailure(file.url, slow ? "a file that takes too long to read" : `a file we can't read (${err instanceof Error ? err.name : "error"})`);
     return { ok: false, reason: slow ? "too_slow" : "failed" };
+  } finally {
+    if (cost) cost.heldMs += performance.now() - began;
   }
 }
 

@@ -245,20 +245,23 @@ describe("the live watch lane", () => {
     expect((await watchDoc(db))!.lastError).toBe("no_sitemap");
   });
 
-  it("asks for no more sitemap files once two would hold the server for minutes, and still finds nothing wrong with the site", async () => {
+  it("ends a pass at a sitemap file that would hold the server for minutes, and finds the article in the files after it next time", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const db = new FakeFirestore();
     seed(db, draft());
-    const parts = Array.from({ length: 8 }, (_, i) => `${SITE}/part-${i}.xml`);
     const s = standardSite();
-    s.files[`${SITE}/sitemap_index.xml`] = { body: `<sitemapindex>${parts.map((p) => `<sitemap><loc>${p}</loc></sitemap>`).join("")}</sitemapindex>`, type: "application/xml" };
-    for (const p of parts) s.files[p] = { body: `<urlset>${"<url>".repeat(40_000)}`, type: "application/xml" };
+    const files = ["bad-1", "bad-2", "post-sitemap"].map((f) => `${SITE}/${f}.xml`);
+    s.files[`${SITE}/sitemap_index.xml`] = { body: `<sitemapindex>${files.map((p, i) => `<sitemap><loc>${p}</loc><lastmod>2026-11-2${3 - i}</lastmod></sitemap>`).join("")}</sitemapindex>`, type: "application/xml" };
+    for (const [i, p] of files.slice(0, 2).entries()) s.files[p] = { body: `<urlset>${"<url>".repeat(40_000 + i)}`, type: "application/xml" };
     limit.ms = 100;
-    await run(db, { fetch: s.fetch });
+    for (const pass of [0, 1, 2]) {
+      const r = await run(db, { fetch: s.fetch }, T0 + pass * LIVE_WATCH.SOON_MS);
+      expect(files.filter((p) => s.opened.includes(p))).toEqual(files.slice(0, pass + 1));
+      expect(r).toMatchObject({ brands: 1, found: pass === 2 ? 1 : 0 });
+    }
     limit.ms = undefined;
     vi.restoreAllMocks();
-    expect(parts.filter((p) => s.opened.includes(p))).toEqual(parts.slice(0, 2));
-    expect((await watchDoc(db))?.lastError).toBeNull();
+    expect(await hub(db)).toMatchObject({ status: "approved", blog: { live: { url: `${SITE}/blog/${SLUG}` } } });
   });
 
   it("keeps out of pages the brand's robots.txt keeps us out of", async () => {

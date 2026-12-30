@@ -48,6 +48,8 @@ interface Group {
 /** Rules past this are not read: a robots.txt is someone else's text, and may be endless. */
 const MAX_RULES = 2000;
 const MAX_PATTERN = 600;
+/** Letters of one piece of a rule, after a star, that are looked for. Past 250, JavaScript's own search can go over the same address again and again. */
+const MAX_PIECE = 250;
 
 /** The groups of a robots.txt: one or more User-agent lines, then the rules for them. */
 export function parseRobots(text: string): Group[] {
@@ -93,13 +95,14 @@ function matches(rule: string, path: string): boolean {
   if (!path.startsWith(first)) return false;
   if (pieces.length === 1) return !whole || path.length === first.length;
   let at = first.length;
-  for (const piece of pieces.slice(1, -1)) {
+  const last = whole ? pieces.pop()! : "";
+  for (const each of pieces.slice(1)) {
+    const piece = each.slice(0, MAX_PIECE);
     const found = path.indexOf(piece, at);
     if (found === -1) return false;
     at = found + piece.length;
   }
-  const last = pieces[pieces.length - 1]!;
-  return whole ? path.length - last.length >= at && path.endsWith(last) : path.indexOf(last, at) !== -1;
+  return !whole || (path.length - last.length >= at && path.endsWith(last));
 }
 
 /** The rules a crawler follows: its own group's when it is named, else everyone's (`*`). */

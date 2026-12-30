@@ -21,7 +21,8 @@ export function MarketIntelView({
   leaderboard,
   trends,
 }: {
-  leaderboard: HashtagLeaderboardEntry[];
+  /** Null when the brand's posts couldn't be read: it says so, never that there are none yet. */
+  leaderboard: HashtagLeaderboardEntry[] | null;
   trends: TrendingTopic[];
 }) {
   return (
@@ -38,7 +39,11 @@ export function MarketIntelView({
           <Hash size={16} className="text-neutral-500" /> Hashtag leaderboard
           <span className="text-xs font-normal text-neutral-400">your top-performing posts by hashtag</span>
         </div>
-        {leaderboard.length === 0 ? (
+        {leaderboard === null ? (
+          <div role="alert" className="rounded-lg border border-dashed border-neutral-200 p-6 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+            Your posts&apos; numbers couldn&apos;t be read just now. Reload the page to try again.
+          </div>
+        ) : leaderboard.length === 0 ? (
           <div className="rounded-lg border border-dashed border-neutral-200 p-6 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
             No hashtag performance yet. Once your published posts settle, your best posts per hashtag
             surface here.

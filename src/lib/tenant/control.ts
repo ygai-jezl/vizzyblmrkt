@@ -147,11 +147,11 @@ const STOPS_KEPT_DAYS = 180;
 /**
  * Stop a brand or start it again on its record, with one row on its organisation's change log in the
  * same transaction: asked twice, it changes nothing and logs nothing. A brand with no organisation
- * logs under the id it would start in. One marked `suspended` by hand has no `stoppedAt`, so nobody
- * knows since when: its `stops` say since its first day, whether it is stopped here as well, which
- * writes one, or started again. One whose deletion has begun is never started again ("deleting"): part of it may be
- * gone. This is only the record. src/lib/brands/stop.ts is what people use: it refuses the main brand
- * and signs people out.
+ * logs under the id it would start in. Its `stops` keep each stop that has ended, and a change made by
+ * hand counts for as long as it can have lasted: one marked `suspended` with no `stoppedAt` was stopped
+ * since its first day, and one marked `active` with its `stoppedAt` left there was until it is stopped
+ * here. One whose deletion has begun is never started again ("deleting"): part of it may be gone. This is
+ * only the record. src/lib/brands/stop.ts is what people use: it refuses the main brand and signs people out.
  */
 export async function setBrandStopped(
   id: string,
@@ -169,7 +169,7 @@ export async function setBrandStopped(
     const at = new Date().toISOString();
     const oldest = new Date(Date.parse(at) - STOPS_KEPT_DAYS * DAY_MS).toISOString();
     const stops = [...(TenantSchema.shape.stops.parse(brand.stops) ?? []).filter((s) => s.to > oldest), { from: brand.stoppedAt ?? brand.createdAt, to: at }];
-    if (change.stopped) tx.update(ref, { status: "suspended", stoppedAt: at, ...(isStopped ? { stops } : {}), updatedAt: at });
+    if (change.stopped) tx.update(ref, { status: "suspended", stoppedAt: at, ...(isStopped || brand.stoppedAt ? { stops } : {}), updatedAt: at });
     else tx.update(ref, { status: "active", stoppedAt: FieldValue.delete(), stops, updatedAt: at });
     logChange(tx, db, { organisationId: organisationIdOf(snap) ?? organisationIdFor(id), kind: change.stopped ? "brand.stopped" : "brand.started", tenantId: id, actor: change.actor, at });
     return "changed";

@@ -211,6 +211,14 @@ describe("Stop", () => {
     await startBrand("ten_harbour", BY);
     expect(brand("ten_harbour").stops).toEqual([byHand, { from: "2026-12-28T10:00:00.000Z", to: "2026-12-29T10:00:00.000Z" }]);
   });
+
+  it("counts a stop that somebody ended by hand until it is stopped again, since nobody knows when that was", async () => {
+    await stop();
+    Object.assign(brand(), { status: "active" });
+    vi.setSystemTime(Date.parse("2027-01-20T10:00:00Z"));
+    await expect(stop()).resolves.toMatchObject({ ok: true, changed: true });
+    expect(brand()).toMatchObject({ status: "suspended", stoppedAt: "2027-01-20T10:00:00.000Z", stops: [{ from: "2026-12-28T10:00:00.000Z", to: "2027-01-20T10:00:00.000Z" }] });
+  });
 });
 
 describe("Start again", () => {

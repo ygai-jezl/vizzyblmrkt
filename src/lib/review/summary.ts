@@ -65,7 +65,9 @@ import { BUSINESS_FACT_ACTION, businessFactReviewItem } from "@/lib/onboarding/f
 import { canPaste } from "@/lib/crm/paste/flags";
 import { pasteBatchItems } from "@/lib/crm/paste/review";
 import { readFieldList } from "@/lib/audience/fieldList";
-import { isConnectorsCollectEnabled, isConnectorSignalsEnabled } from "@/lib/connectors/flags";
+import { isConnectorsCollectEnabled, isConnectorSignalsEnabled, isSignalCutoffLearningEnabled } from "@/lib/connectors/flags";
+import type { DataSignalRule } from "@/lib/types/dataSignal";
+import { cutoffReviewItems } from "@/lib/connectors/signals/cutoffs";
 import { signalReviewItems } from "@/lib/connectors/signals/review";
 import { voiceChatSources } from "@/lib/voiceInsights/source";
 import { dayWords } from "@/lib/connectors/period";
@@ -165,6 +167,8 @@ export interface ReviewItem {
   markSeen?: { competitorId: string };
   /** A suggestion from collected numbers: Plan an article and Dismiss instead of the link (admins only). */
   signal?: { id: string };
+  /** An offer to change how big a number those suggestions need (SIGNAL_CUTOFF_LEARNING_ENABLED): Use and Keep instead of the link (admins only). */
+  cutoff?: { rule: DataSignalRule; from: number; to: number };
   /** The detail as lines, each shown in full (a suggestion's numbers). */
   details?: string[];
   /** A Go back card for a learned image look: Go back and Keep this look instead of the link (admins only). */
@@ -1388,6 +1392,8 @@ export async function loadReview(
   const dataSources = isConnectorsCollectEnabled() && ctx.role === "admin" ? await soft("data sources", dataSourceItems(ctx, { db }), [] as ReviewItem[]) : [];
   // What collected numbers suggest: admins only, while signals are on, from planning connections.
   const numberSuggestions = isConnectorSignalsEnabled() && ctx.role === "admin" ? await soft("number suggestions", signalReviewItems(ctx, { db }), [] as ReviewItem[]) : [];
+  // And how big a number they need, when the team's own answers point to another: first in the same section.
+  const cutoffOffers = isSignalCutoffLearningEnabled() && ctx.role === "admin" ? await soft("suggestion cut offs", cutoffReviewItems(ctx, { db }), [] as ReviewItem[]) : [];
   // Go back cards for learned image looks (IMAGE_STYLE_VERSIONS_ENABLED): admins act, members see them.
   const learned = isImageStyleVersionsOn() ? await soft("learned looks", learnedReviewItems(ctx, { db }), [] as ReviewItem[]) : [];
   // Journey emails whose AI lines the team keeps turning down (LIFECYCLE_PICKS_LEARNING_ENABLED): admins only, who decide the lines and change the journey.
@@ -1439,6 +1445,7 @@ export async function loadReview(
     strategyCheckItem(strategyCheck),
     strategySuggestItem(strategySuggestion),
     ...nextArticleItems(autopilotRuns, Date.now(), writtenElsewhere),
+    ...cutoffOffers,
     ...numberSuggestions,
     ...refreshItems(dueArticles, readyArticles),
     ...(opts.includeContent ? await loadContentHubItems(ctx, activeWorkspaces) : []),

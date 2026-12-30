@@ -15,6 +15,7 @@ import { DismissMoveButton } from "../lists/DismissMoveButton";
 import { ThreeAlikeButtons } from "../investors/ThreeAlikeButtons";
 import { RoomQuestionButtons, RoomThreeButtons } from "../raise-room/RoomQuestionReviewButtons";
 import { SignalRow } from "./SignalActions";
+import { CutoffRow } from "./CutoffRow";
 import { GoBackRow } from "./GoBackRow";
 import { WorkRow } from "./WorkRows";
 import { forTenant } from "@/lib/tenant";
@@ -93,6 +94,8 @@ export async function ReviewHub() {
                     <WorkRow key={item.id} item={{ ...item, work: item.work }} />
                   ) : item.goBack && ctx.role === "admin" ? (
                     <GoBackRow key={item.id} item={{ ...item, goBack: item.goBack }} />
+                  ) : item.cutoff && ctx.role === "admin" ? (
+                    <CutoffRow key={item.id} item={{ ...item, cutoff: item.cutoff }} />
                   ) : item.signal && ctx.role === "admin" ? (
                     <SignalRow key={item.id} item={{ ...item, signal: item.signal }} programmes={programmes} programmeWord={programmeWord().one} />
                   ) : (

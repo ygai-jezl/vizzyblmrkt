@@ -1713,6 +1713,7 @@ What a live blog article got from Google in the 90 days after it began, in three
 - Links: `content_plan` through planId
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
+  - `deleteWorkspace` in `src/lib/admin/workspaces.ts`, on removing the record
   - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect and Change property delete every result added up from that Search Console connection, or from its old site)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Numbers; the article is searched as itself.
@@ -3062,7 +3063,7 @@ No line says this yet.
   - `src/lib/connectors/signals/detect.ts`
 - `within_reach` (connector rule), look again by 2027-06-24. With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but those answers don't move the fixed cut offs yet, and nothing checks whether an article then moved up.
   - `src/lib/connectors/signals/detect.ts`
-- `send_time` (rule, Send time), look again by 2027-06-24. Product journeys send in one weekday morning window unless a person changes it, so opens can't say whether another hour does better, and though each email's hour is kept with results kept, nobody is sent at another hour to compare yet.
+- `send_time` (rule, Send time), look again by 2027-06-24. Product journeys send in one weekday morning window unless a person changes it and a waitlist's emails go as each step comes due, so opens can't say whether another hour does better: each email's hour is kept with results kept, and nobody is sent at another one to compare yet.
   - `src/lib/lifecycle/sendWindow.ts`
 - `journey_shape` (rule, Journey template shape), look again by 2027-06-24. The templates start from default email counts and days between emails that a person or Vizzy can change, and moving those defaults needs some people left out of a journey to compare with, which YouGrow doesn't do yet.
   - `src/lib/lifecycle/architect.ts`

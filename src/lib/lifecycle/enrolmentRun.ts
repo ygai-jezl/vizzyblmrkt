@@ -175,6 +175,8 @@ export type DeliverResult =
       line?: string;
       /** Whether it asked for opens and clicks. */
       tracked?: { opens: boolean; clicks: boolean };
+      /** The hour it went, in its send window's zone (RULE_RESULTS_KEPT_ENABLED): kept with its insight. */
+      hour?: number;
     }
   | { kind: "skipped"; reason: string }
   | { kind: "hold"; untilMs: number; event: string; detail?: string }
@@ -325,6 +327,7 @@ export async function runWalkLoop(run: EnrolmentRun, first: WalkResult, h: WalkL
           ...(r.subject ? { subject: r.subject.slice(0, 200) } : {}),
           ...(r.line ? { line: r.line.slice(0, 400) } : {}),
           ...(r.tracked ? { tracked: r.tracked } : {}),
+          ...(r.hour === undefined ? {} : { hour: r.hour, ...(r.insightId ? { insightId: r.insightId } : {}) }),
         });
         if (r.insightId) usedInsightIds.push(r.insightId);
         lastSentAt = iso(r.atMs);

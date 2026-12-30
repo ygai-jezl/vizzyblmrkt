@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { CountBuffer } from "@/lib/loops/count";
 import { rootOf, withRoot } from "@/lib/loops/made";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
 import type { Made } from "@/lib/types/loopStamp";
 import { claimLifecycleSend, forTenant, getTenantById, listAllTenants, type TenantContext } from "@/lib/tenant";
@@ -39,7 +40,7 @@ import { normalizeLocale, DEFAULT_LOCALE } from "@/lib/i18n/locale";
 import { translationIdOf } from "@/lib/types/translation";
 import { decideNext, type Decision, type WalkResult, type WalkState } from "./planner";
 import { nextNodeId } from "./graph";
-import { nextWindowAt } from "./sendWindow";
+import { localHour, nextWindowAt } from "./sendWindow";
 import { renderLifecycleEmail, usesWhatsNewBlock, type RenderedEmail } from "./render";
 import { approvedSectionFor, type ApprovedSection } from "@/lib/whatsNew/newsletter";
 import { buildRecipientContext, buildRenderValues, nextStepOf, pickInsight, safeChecklist } from "./recipientContext";
@@ -756,6 +757,8 @@ async function deliver(
   // What made the email (LOOPS_ENABLED, learning loops step 5): YouGrow picked when it went, in
   // the journey's window, and its AI line, when one went out, is its root. Read once per run.
   const made = withRoot(await s.cache.stamps.stamp(ctx, "send_time"), useAi ? rootOf(lineMade) : undefined);
+  // The hour it goes, kept with its insight on the enrolment and on its send record (RULE_RESULTS_KEPT_ENABLED).
+  const hour = isRuleResultsKeptEnabled() ? localHour(atMs, s.tz) : undefined;
   // The send record and its short {t, s}, for an email that doesn't name its enrolment.
   const sent =
     mode === "shadow" || recorded
@@ -773,7 +776,7 @@ async function deliver(
             connectionId: connection.id,
           },
           "lifecycle",
-          { db: deps.db, personId, made },
+          { db: deps.db, personId, made, ...(hour === undefined ? {} : { chose: { hour, insightId } }) },
         );
 
   const result = await (deps.send ?? sendEmail)({
@@ -848,11 +851,12 @@ async function deliver(
       insightId,
       atMs,
       version,
+      hour,
       ...wentOut,
     };
   }
   if (result.ambiguous) {
-    return { kind: "sent", status: "unknown", reason: note(fallbackNote, result.reason ?? "ambiguous"), insightId, atMs, version, ...wentOut };
+    return { kind: "sent", status: "unknown", reason: note(fallbackNote, result.reason ?? "ambiguous"), insightId, atMs, version, hour, ...wentOut };
   }
 
   // A definite failure: nothing went out, so give the day's slot back and put

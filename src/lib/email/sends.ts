@@ -65,6 +65,9 @@ function unrecordedOf(made: Made, why: SendUnrecorded): SendUnrecorded | null {
  * `personId` (ONTOLOGY_PERSON_IDS_ENABLED) goes on a new record only: never into the metadata,
  * which Mandrill drops whole past 250 bytes, and never onto a record that was already there.
  *
+ * `chose` (RULE_RESULTS_KEPT_ENABLED) is the hour it goes and the insight it carries: on the record
+ * only, and put right on one a failed try already left there.
+ *
  * `made` (learning loops step 5, decision 19) is required: what made the email, its stamp or why
  * it has none, kept on a new record with LOOPS_ENABLED on and never in the metadata. This counts
  * nothing, as it runs before the send: it says in `unrecorded` whether a stamp went without a
@@ -80,6 +83,7 @@ export async function sendMetadata(
     now?: () => Date;
     personId?: ContactPersonId | null;
     made: Made;
+    chose?: Pick<EmailSend, "hour" | "insightId">;
   },
 ): Promise<SendMetadata> {
   if (!isEmailSendRecordsEnabled()) return { metadata: long, unrecorded: unrecordedOf(deps.made, "records_off") };
@@ -91,8 +95,8 @@ export async function sendMetadata(
   try {
     await forTenant({ ...ctx, source: "system" }, deps.db).emailSends.upsert(
       id,
-      () => ({ engine, ...a, ...personStamp(deps.personId), mandrillMessageId: null, ...(made ? { made } : {}), createdAt: now, updatedAt: now }) as never,
-      () => null,
+      () => ({ engine, ...a, ...personStamp(deps.personId), mandrillMessageId: null, ...(made ? { made } : {}), ...deps.chose, createdAt: now, updatedAt: now }) as never,
+      () => (deps.chose ? { ...deps.chose, updatedAt: now } : null),
     );
     return { metadata: { t: ctx.tenantId, s: id }, unrecorded: null };
   } catch (err) {

@@ -8,6 +8,7 @@ import {
   ensureBrandOrganisation,
   getOrganisation,
   hasDrift,
+  listBrandsWithWorkLeft,
   listOrganisations,
   makeOrganisationToLeaveFor,
   moveBrandToNewOrganisation,
@@ -21,6 +22,7 @@ import {
   setOrganisationName,
   setOrganisationOwners,
   setOrganisationPlan,
+  settleWorkLeft,
 } from "./organisations";
 import { getTenantById } from "./registry";
 import { OrganisationChangeSchema, OrganisationSchema } from "@/lib/types/organisation";
@@ -572,6 +574,102 @@ describe("organisations", () => {
       expect(await moveBrandToNewOrganisation("ten_A", { plan: "free", actor: "script:ops" }, db)).toEqual({ organisationId: "org_ten_A", moved: false });
       expect(db.dump(ORGANISATION_CHANGES)).toHaveLength(0);
       expect(await moveBrandToNewOrganisation("ten_nope", { plan: "free", actor: "script:ops" }, db)).toBeNull();
+    });
+  });
+
+  describe("the note a move puts on a brand's record of what it left (workLeft)", () => {
+    const at = (minute: number) => `2026-11-20T10:${String(minute).padStart(2, "0")}:00.000Z`;
+    const noteOf = async (db: FakeFirestore, id = "ten_A") => (await getTenantById(id, db))!.workLeft;
+    function world(over: Record<string, unknown> = {}) {
+      const db = new FakeFirestore();
+      db.seed("tenants", "ten_A", brand({ organisationId: "org_ten_A", orgPlan: "ultra", ...over }));
+      db.seed(ORGANISATIONS, "org_group", org("org_group", { brandIds: ["ten_B"] }));
+      db.seed(ORGANISATIONS, "org_other", org("org_other", { brandIds: ["ten_C"] }));
+      vi.useFakeTimers({ now: new Date(at(0)) });
+      return db;
+    }
+    function withItsOwn() {
+      const db = world();
+      db.seed(ORGANISATIONS, "org_ten_A", org("org_ten_A", { brandIds: ["ten_A"] }));
+      return db;
+    }
+
+    it("names the organisation it left, and says to look there 5 minutes on", async () => {
+      const db = withItsOwn();
+      expect(await attachBrandToOrganisation("ten_A", "org_group", { actor: "usr_owner" }, db)).toBe("moved");
+      expect(await noteOf(db)).toEqual({ from: [{ organisationId: "org_ten_A", at: at(0) }], nextAt: at(5) });
+    });
+
+    it("names the id a brand with no organisation kept its Work under, but not when it joins that one", async () => {
+      const db = world({ organisationId: undefined });
+      expect(await attachBrandToOrganisation("ten_A", "org_group", { actor: "script:ops" }, db)).toBe("moved");
+      expect((await noteOf(db))!.from).toEqual([{ organisationId: "org_ten_A", at: at(0) }]);
+
+      const own = world({ organisationId: undefined });
+      own.seed(ORGANISATIONS, "org_ten_A", org("org_ten_A"));
+      expect(await attachBrandToOrganisation("ten_A", "org_ten_A", { actor: "script:ops" }, own)).toBe("moved");
+      expect(own.raw("tenants", "ten_A")).not.toHaveProperty("workLeft");
+    });
+
+    it("keeps an earlier one that wasn't looked through yet, and drops the one the brand is back in", async () => {
+      const db = withItsOwn();
+      await attachBrandToOrganisation("ten_A", "org_group", { actor: "usr_owner" }, db);
+      vi.setSystemTime(new Date(at(1)));
+      await attachBrandToOrganisation("ten_A", "org_other", { actor: "usr_owner" }, db);
+      const [own, group] = [{ organisationId: "org_ten_A", at: at(0) }, { organisationId: "org_group", at: at(1) }];
+      expect(await noteOf(db)).toEqual({ from: [own, group], nextAt: at(6) });
+      vi.setSystemTime(new Date(at(2)));
+      expect(await moveBrandToNewOrganisation("ten_A", { plan: "ultra", actor: "usr_owner", takeUp: "org_ten_A" }, db)).toEqual({ organisationId: "org_ten_A", moved: true });
+      expect(await noteOf(db)).toEqual({ from: [group, { organisationId: "org_other", at: at(2) }], nextAt: at(7) });
+    });
+
+    it("isn't written when the brand stays where it is, or is being deleted", async () => {
+      const db = world({ organisationId: "org_group" });
+      // Only its organisation's list lacked it.
+      expect(await attachBrandToOrganisation("ten_A", "org_group", { actor: "script:ops" }, db)).toBe("moved");
+      expect(await attachBrandToOrganisation("ten_A", "org_group", { actor: "script:ops" }, db)).toBe("already");
+      expect(db.raw("tenants", "ten_A")).not.toHaveProperty("workLeft");
+      Object.assign(db.raw("tenants", "ten_A")!, { status: "suspended", stoppedAt: T0, deletingAt: at(0) });
+      const home = await makeOrganisationToLeaveFor("ten_A", "script:ops", db);
+      expect(await moveBrandToNewOrganisation("ten_A", { plan: "free", actor: "script:ops", takeUp: home, toDelete: true }, db)).toEqual({ organisationId: home, moved: true });
+      expect(db.raw("tenants", "ten_A")).not.toHaveProperty("workLeft");
+    });
+
+    describe("once they were looked through", () => {
+      const own = { organisationId: "org_ten_A", at: at(0) };
+      const group = { organisationId: "org_group", at: at(1) };
+      const settled = (db: FakeFirestore, o: Partial<Parameters<typeof settleWorkLeft>[1]>) => settleWorkLeft("ten_A", { through: [], broughtTo: "org_other", nextAt: at(40), now: at(10), ...o }, db);
+      const noted = (over: Record<string, unknown> = {}) => world({ organisationId: "org_other", workLeft: { from: [own, group], nextAt: at(6) }, ...over });
+
+      it("takes those off, and then the note itself", async () => {
+        const db = noted();
+        expect(await settled(db, { through: [own] })).toEqual(["org_group"]);
+        expect(await noteOf(db)).toEqual({ from: [group], nextAt: at(40) });
+        expect(await settled(db, { through: [group] })).toEqual([]);
+        expect(db.raw("tenants", "ten_A")).not.toHaveProperty("workLeft");
+        expect(await settled(db, { through: [group] })).toEqual([]);
+        expect(await settleWorkLeft("ten_nope", { through: [], broughtTo: null, nextAt: at(40), now: at(10) }, db)).toEqual([]);
+      });
+
+      it("keeps one the brand left again since, and adds where its Work was just brought when it moved on meanwhile", async () => {
+        const db = noted();
+        expect(await settled(db, { through: [{ ...own, at: "2026-11-01T00:00:00.000Z" }] })).toEqual(["org_ten_A", "org_group"]);
+        // Its Work came into org_third while the brand was leaving that.
+        expect(await settled(db, { through: [own, group], broughtTo: "org_third" })).toEqual(["org_third"]);
+        expect(await noteOf(db)).toEqual({ from: [{ organisationId: "org_third", at: at(10) }], nextAt: at(15) });
+        // The move noted that one itself.
+        expect(await settled(db, { broughtTo: "org_third" })).toEqual(["org_third"]);
+        // A brand in no organisation was brought nowhere.
+        expect(await settled(db, { broughtTo: null })).toEqual(["org_third"]);
+      });
+
+      it("finds the brands that are due, the longest due first, and no other", async () => {
+        const db = noted();
+        for (const [id, nextAt] of [["ten_1", at(9)], ["ten_2", at(3)], ["ten_3", at(11)]]) db.seed("tenants", id!, brand({ workLeft: { from: [own], nextAt } }));
+        db.seed("tenants", "ten_none", brand());
+        expect(await listBrandsWithWorkLeft(new Date(at(10)), 20, db)).toEqual(["ten_2", "ten_A", "ten_1"]);
+        expect(await listBrandsWithWorkLeft(new Date(at(10)), 2, db)).toEqual(["ten_2", "ten_A"]);
+      });
     });
   });
 

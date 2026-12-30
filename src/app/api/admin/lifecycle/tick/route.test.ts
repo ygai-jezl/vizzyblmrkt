@@ -80,6 +80,8 @@ const shipPath = vi.hoisted(() => ({
 vi.mock("@/lib/work/shipPath/run", () => (loaded.add("ship-path"), shipPath));
 const resultWeeks = vi.hoisted(() => ({ RESULT_WEEKS_BUDGET_MS: 40_000, runResultWeeks: vi.fn(async () => ({ brands: 2, kept: 1, waiting: 1, failed: 0 })) }));
 vi.mock("@/lib/results/tick", () => (loaded.add("result-weeks"), resultWeeks));
+const workMoves = vi.hoisted(() => ({ finishWorkMoves: vi.fn(async (_opts: { deadlineMs: number }) => ({ brands: 0, tasks: 0, left: 0 })) }));
+vi.mock("@/lib/work/moves", () => (loaded.add("work-moves"), workMoves));
 const sourceRepo = vi.hoisted(() => ({ readSourceRepo: vi.fn() }));
 vi.mock("@/lib/work/delivery/sourceRepo", () => (loaded.add("source-repo"), sourceRepo));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
@@ -356,6 +358,7 @@ describe("each job's code loads only when its switch is on", () => {
     ["delivery", "@/lib/work/delivery/lane", delivery],
     ["ship-path", "@/lib/work/shipPath/run", shipPath],
     ["result-weeks", "@/lib/results/tick", resultWeeks],
+    ["work-moves", "@/lib/work/moves", workMoves],
   ];
 
   /**
@@ -710,6 +713,29 @@ describe("each job's code loads only when its switch is on", () => {
     post = await freshRoute();
     await post(machine());
     expect([...loaded]).toEqual(["ship-path"]);
+  });
+
+  it("finishes brand moves with only PLANS_ENABLED on, Work's switch or not, and never on an admin's own call", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    let post = await freshRoute();
+    const before = Date.now();
+    expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });
+    expect([...loaded]).toEqual(["work-moves"]);
+    const [{ deadlineMs }] = workMoves.finishWorkMoves.mock.calls[0]!;
+    expect(deadlineMs - before).toBeLessThanOrEqual(20_000 + 50);
+
+    // Its counts, once a brand had something left behind; a failure never fails the call.
+    workMoves.finishWorkMoves.mockResolvedValueOnce({ brands: 1, tasks: 3, left: 0 });
+    expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants", workMoves: { brands: 1, tasks: 3, left: 0 } });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    workMoves.finishWorkMoves.mockRejectedValueOnce(new Error("boom"));
+    expect((await post(machine())).status).toBe(200);
+    expect(warn.mock.calls.map(([line]) => String(line))).toEqual(["[work-moves] tick failed: boom"]);
+
+    session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", role: "admin" });
+    post = await freshRoute();
+    expect((await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }))).status).toBe(404);
+    expect([...loaded]).toEqual([]);
   });
 
   it("loads only the connected data lane with only CONNECTORS_ENABLED on", async () => {

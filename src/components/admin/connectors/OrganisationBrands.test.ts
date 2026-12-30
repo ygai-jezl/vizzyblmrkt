@@ -180,6 +180,8 @@ describe("the words", () => {
     clean(W.moveRefusalWords("Harbour Blooms", "not_admin", "in"));
     clean(W.bringInDoneWords("Fernhill Cafe", "Fernhill Group"));
     clean(W.moveOutDoneWords("Fernhill US", "Ultra"));
+    clean(W.bringInDoneWords("Fernhill Cafe", "Fernhill Group", true));
+    clean(W.moveOutDoneWords("Fernhill US", "Ultra", true));
     clean(W.moveOutTextWords(screen().brands[0]!, "Fernhill Group", "Ultra", screen().brands));
     expect(W.fullWords("Fernhill Group", 1, "Free")).toBe("Fernhill Group already has the 1 brand Free allows. Bringing in another needs a plan change first.");
   });

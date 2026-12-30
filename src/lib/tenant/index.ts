@@ -126,6 +126,8 @@ export {
   makeOrganisationToLeaveFor,
   moveBrandToNewOrganisation,
   reusableOrganisationId,
+  WORK_LOOK_AFTER_MS,
+  listBrandsWithWorkLeft,
   setOrganisationPlan,
   setOrganisationName,
   setOrganisationWorkTranscripts,
@@ -139,6 +141,7 @@ export {
   hasDrift,
 } from "./organisations";
 export type { AttachGuards, DriftBrand, EnsureOrganisationOptions, EnsureOrganisationResult, OrganisationConnectionChangeKind, OrganisationDrift, SetPlanResult } from "./organisations";
+export { bringWorkAlong, giveWorkBack, WORK_MOVE_RETRY_MS, type WorkBrought } from "./workMoves";
 export { countLiveLaunches } from "./liveLaunches";
 export {
   appendPatternVersion,

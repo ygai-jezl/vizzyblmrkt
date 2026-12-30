@@ -179,7 +179,7 @@ describe("moves never leave a sign in behind", () => {
   it("keeps the Work of an organisation a move empties, and erases it, in every region, when the id is taken up again", async () => {
     const stores = { regionDb: w.regionDb, controlDb: w.us };
     const wholeBusiness = await createWorkTask(aTask({ organisationId: ORG, brandId: null, addedFrom: EU_BRAND.tenantId, region: "eu", ref: 1 }), aWrite(), stores);
-    const usTask = await createWorkTask(aTask({ organisationId: ORG, brandId: US_BRAND.tenantId, addedFrom: US_BRAND.tenantId, region: "us", ref: 2 }), aWrite(), stores);
+    const usTask = await createWorkTask(aTask({ organisationId: ORG, brandId: "ten_gone", addedFrom: "ten_gone", region: "us", ref: 2 }), aWrite(), stores);
     const theirs = await createWorkTask(aTask({ organisationId: OTHER_ORG, brandId: null, addedFrom: US_BRAND.tenantId, region: "us", ref: 1 }), aWrite(), stores);
     await allocateWorkRefs(ORG, 2, w.us);
     everyoneLeft();
@@ -196,12 +196,29 @@ describe("moves never leave a sign in behind", () => {
     expect(w.us.raw("work_tasks", theirs.task.id)).toBeDefined();
   });
 
-  it("refuses to take an id up while a region's Work can't be erased", async () => {
+  it("takes what a move that stopped part way left there to where its brand is now, before anything is erased", async () => {
+    const stores = { regionDb: w.regionDb, controlDb: w.us };
+    const left = await createWorkTask(aTask({ organisationId: ORG, brandId: US_BRAND.tenantId, addedFrom: US_BRAND.tenantId, region: "us", ref: 2 }), aWrite(), stores);
+    const wholeBusiness = await createWorkTask(aTask({ organisationId: ORG, brandId: null, addedFrom: US_BRAND.tenantId, region: "us", ref: 3 }), aWrite(), stores);
+    everyoneLeft();
+    await clearOrganisationIdForReuse(ORG, "script:ops", deps());
+    expect(w.us.raw("work_tasks", left.task.id)).toMatchObject({ organisationId: OTHER_ORG, brandId: US_BRAND.tenantId });
+    expect(w.us.dump("work_log").filter((r) => r.taskId === left.task.id).every((r) => r.organisationId === OTHER_ORG)).toBe(true);
+    expect(w.us.raw("work_tasks", wholeBusiness.task.id)).toBeUndefined();
+  });
+
+  it("refuses to take an id up while a region's Work can't be read or erased", async () => {
     const stores = { regionDb: w.regionDb, controlDb: w.us };
     await createWorkTask(aTask({ organisationId: ORG, brandId: null, addedFrom: EU_BRAND.tenantId, region: "eu" }), aWrite(), stores);
     everyoneLeft();
-    const euDown = failingFirestore(w.eu, { collections: ["work_tasks"] });
-    await expect(clearOrganisationIdForReuse(ORG, "script:ops", deps({ regionDb: (r: Region) => (r === "eu" ? euDown : w.regionDb(r)) }))).rejects.toThrow(/work_erase_failed/);
+    const without = (collection: string) => {
+      const euDown = failingFirestore(w.eu, { collections: [collection] });
+      return deps({ regionDb: (r: Region) => (r === "eu" ? euDown : w.regionDb(r)) });
+    };
+    // What another brand left there can't be told from the rest.
+    await expect(clearOrganisationIdForReuse(ORG, "script:ops", without("work_tasks"))).rejects.toThrow(/work_tasks failed/);
+    // Only the erase looks at how its repos ship.
+    await expect(clearOrganisationIdForReuse(ORG, "script:ops", without("work_ship_paths"))).rejects.toThrow(/work_erase_failed/);
   });
 
   it("clears the weekly retro's home when it names the id taken up, and leaves another organisation's", async () => {

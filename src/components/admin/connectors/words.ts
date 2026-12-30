@@ -1629,5 +1629,8 @@ export function moveRefusalWords(brand: string, why: "home_only" | "not_admin", 
     : `${needs}. Ask an admin of ${brand} to make you one, or ask whoever runs YouGrow to move it for you.`;
 }
 
-export const bringInDoneWords = (brand: string, org: string) => `${brand} joined ${org}.`;
-export const moveOutDoneWords = (brand: string, plan: string) => `${brand} has an organisation of its own now, on ${plan}, with you as its only owner.`;
+/** Some of the brand's Work couldn't be taken along yet: the scheduled run does it (src/lib/work/moves.ts). */
+export const WORK_COMING_LATER = "Some of its Work is still on its way, and should all be there within the hour.";
+const andLater = (comingLater: boolean) => (comingLater ? ` ${WORK_COMING_LATER}` : "");
+export const bringInDoneWords = (brand: string, org: string, comingLater = false) => `${brand} joined ${org}.${andLater(comingLater)}`;
+export const moveOutDoneWords = (brand: string, plan: string, comingLater = false) => `${brand} has an organisation of its own now, on ${plan}, with you as its only owner.${andLater(comingLater)}`;

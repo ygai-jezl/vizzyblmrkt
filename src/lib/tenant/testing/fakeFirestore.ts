@@ -141,17 +141,12 @@ class FakeQuery implements QueryLike {
     protected fields?: string[],
   ) {}
 
-  /** A field's value for ordering and cursors; "__name__" is the document id, as in Firestore. */
+  /** A field's value for filters, ordering and cursors: the document id for "__name__", else the field at its path, as in Firestore. */
   private static valueOf(r: Row, field: string): unknown {
-    return field === "__name__" ? r.id : r.data[field];
-  }
-
-  /** A filter's value: the document id for "__name__", else the field at its path. */
-  private static filterValue(r: Row, field: string): unknown {
     return field === "__name__" ? r.id : FakeQuery.atPath(r.data, field);
   }
 
-  /** A filter's field: a dotted name is a path into nested maps, as Firestore reads it. */
+  /** A field by name: a dotted one is a path into nested maps, as Firestore reads it. */
   private static atPath(data: Doc, field: string): unknown {
     if (field in data || !field.includes(".")) return data[field];
     let v: unknown = data;
@@ -224,7 +219,7 @@ class FakeQuery implements QueryLike {
       data,
     }));
     for (const [field, op, value] of this.filters) {
-      rows = rows.filter((r) => matchOp(FakeQuery.filterValue(r, field), op, value));
+      rows = rows.filter((r) => matchOp(FakeQuery.valueOf(r, field), op, value));
     }
     // Real Firestore excludes any document missing an ordered field.
     for (const [field] of this.orders) {

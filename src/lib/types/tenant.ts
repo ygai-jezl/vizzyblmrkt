@@ -777,6 +777,16 @@ export const EmailStyleSuggestionSchema = z.object({
 });
 export type EmailStyleSuggestion = z.infer<typeof EmailStyleSuggestionSchema>;
 
+/**
+ * The organisations a brand left whose Work for it still has to be looked through (src/lib/tenant/workMoves.ts):
+ * each with when it left, and when the scheduled run looks next. Written in the move's own transaction.
+ */
+export const WorkLeftSchema = z.object({
+  from: z.array(z.object({ organisationId: z.string().min(1).max(160), at: z.string().max(40) })).min(1),
+  nextAt: z.string().max(40),
+});
+export type WorkLeft = z.infer<typeof WorkLeftSchema>;
+
 export const TenantSchema = z.object({
   id: z.string(),
   tenantName: z.string(),
@@ -820,6 +830,8 @@ export const TenantSchema = z.object({
    * Unset or damaged means no plan, which means open (src/lib/plans/catalog.ts activePlanOf).
    */
   orgPlan: PlanIdSchema.optional().catch(undefined),
+  /** What a move may have left behind. Gone once the scheduled run has looked. Damaged reads as none. */
+  workLeft: WorkLeftSchema.optional().catch(undefined),
   /** Firebase Auth UID of the primary creator. */
   ownerId: z.string(),
   /** Per-tenant MailChimp / email-provider config + BYO feature gate. */

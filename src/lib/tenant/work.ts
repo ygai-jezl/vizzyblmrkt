@@ -1590,6 +1590,8 @@ function moveWho(by: string): WorkWho {
 
 /** How many moved tasks have their rows read at once. */
 const ROW_READS_AT_ONCE = 8;
+/** How many numbers a move takes at once for the tasks it brings. */
+const NUMBERS_AT_ONCE = 50;
 
 /** The task a Log row or a plan is about, if any. */
 const aboutOf = (row: { data: Record<string, unknown> }): string | null => (typeof row.data.taskId === "string" ? row.data.taskId : null);
@@ -1607,9 +1609,24 @@ async function tasksNow(store: FirestoreLike, ids: Iterable<string | null>): Pro
   return out;
 }
 
+/** A move of a brand's Work was told to stop before it was done. What it moved stays moved, and running it again carries on. */
+export class WorkMoveCutShortError extends Error {
+  constructor() {
+    super("work_move_cut_short");
+    this.name = "WorkMoveCutShortError";
+  }
+}
+
+/** Whether a move has had its time: asked before each piece of it. */
+type Enough = () => boolean;
+const carryOn = (enough: Enough | undefined): void => {
+  if (enough?.()) throw new WorkMoveCutShortError();
+};
+
 /** Put Log rows under another organisation, a page at a time. The numbers one listed were the other organisation's. */
-async function moveRows(store: FirestoreLike, ids: readonly string[], organisationId: string): Promise<void> {
+async function moveRows(store: FirestoreLike, ids: readonly string[], organisationId: string, enough?: Enough): Promise<void> {
   for (let i = 0; i < ids.length; i += PAGE) {
+    carryOn(enough);
     const page = ids.slice(i, i + PAGE);
     await store.runTransaction(async (txn) => {
       for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: organisationId, shown: FieldValue.delete() });
@@ -1618,8 +1635,9 @@ async function moveRows(store: FirestoreLike, ids: readonly string[], organisati
 }
 
 /** Put plan versions under another organisation, one by one: a page of long ones is more than a transaction takes (10 MiB). */
-async function movePlans(store: FirestoreLike, ids: readonly string[], organisationId: string): Promise<void> {
+async function movePlans(store: FirestoreLike, ids: readonly string[], organisationId: string, enough?: Enough): Promise<void> {
   for (let i = 0; i < ids.length; i += ROW_READS_AT_ONCE) {
+    carryOn(enough);
     await Promise.all(ids.slice(i, i + ROW_READS_AT_ONCE).map((id) => store.collection(WORK_PLANS).doc(id).update({ [ORG_FIELD]: organisationId })));
   }
 }
@@ -1645,10 +1663,12 @@ async function strayedFrom(store: FirestoreLike, taskIds: readonly string[], org
  * with the organisation, and so do their rows, even those filed under the brand before a change of
  * brand. Equality reads only, each to its end. Whatever WORK_ENABLED says.
  *
- * Safe to run again after it stopped partway (a transaction refused, a passing error): each step
- * reads what is still under the organisation it left. Tasks moved by an earlier run are found in
- * the organisation it joined, by brand, and what is kept about them anywhere else, here or in one
- * it left before, moves then. A second run with nothing left to move moves nothing.
+ * Safe to run again after it stopped partway (a transaction refused, a passing error, or `enough`
+ * saying its time is up, which throws WorkMoveCutShortError): each step reads what is still under
+ * the organisation it left. Tasks moved by an earlier run are found in the organisation it joined,
+ * by brand, and what is kept about them anywhere else, here or in one it left before, moves then.
+ * A second run with nothing left to move moves nothing. The move's note on the brand's record has
+ * the scheduled run do that (./workMoves.ts).
  *
  * Coding sessions never keep a workstream in flight that no one can reach: a session that stays
  * (made with another brand's key) loses its links to the tasks that moved, and a session that
@@ -1662,6 +1682,7 @@ export async function repointBrandWork(
   by: string,
   stores: WorkStores = {},
   now: Date = new Date(),
+  enough?: Enough,
 ): Promise<{ tasks: number; rows: number; plans: number; sessions: number }> {
   if (!fromOrganisationId || !toOrganisationId || fromOrganisationId === toOrganisationId) return { tasks: 0, rows: 0, plans: 0, sessions: 0 };
   if (!toOrganisationId.startsWith("org_")) invalid("toOrganisationId");
@@ -1672,11 +1693,13 @@ export async function repointBrandWork(
   const { rows: tasks } = tasksOf(fromOrganisationId, docs);
   tasks.sort((a, b) => a.ref - b.ref);
   let moved = 0;
-  // A new number each, as many at a time as can be taken.
-  for (let from = 0; from < tasks.length; from += WORK_LIMITS.tasks) {
-    const some = tasks.slice(from, from + WORK_LIMITS.tasks);
+  // A new number each, a few at a time: a run that stops leaves a small gap in them.
+  for (let from = 0; from < tasks.length; from += NUMBERS_AT_ONCE) {
+    carryOn(enough);
+    const some = tasks.slice(from, from + NUMBERS_AT_ONCE);
     const first = await allocateWorkRefs(toOrganisationId, some.length, stores.controlDb, now);
     for (const [i, t] of some.entries()) {
+      carryOn(enough);
       const ref = first + i;
       const done = await store.runTransaction(async (txn) => {
         const snap = await txn.get(taskRef(store, t.id));
@@ -1714,8 +1737,9 @@ export async function repointBrandWork(
   const goes = (about: string | null) => about === null || (!staying.has(about) && (!elsewhere.has(about) || elsewhere.get(about)!.brandId === brand.tenantId));
   const strayed = await strayedFrom(store, [...arrived], toOrganisationId);
   const rows = [...new Set([...its.filter((d) => goes(aboutOf(d))).map((d) => d.id), ...strayed.rows])];
-  await moveRows(store, rows, toOrganisationId);
-  await movePlans(store, strayed.plans, toOrganisationId);
+  await moveRows(store, rows, toOrganisationId, enough);
+  await movePlans(store, strayed.plans, toOrganisationId, enough);
+  carryOn(enough);
   // The coding sessions made with a key in the brand, and their notes, keeping links only to the
   // tasks that moved. Their open workstreams on tasks that stayed end in the organisation they leave.
   const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived, (dropped) => endStreams(fromOrganisationId, dropped, write, stores));

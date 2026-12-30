@@ -21,6 +21,7 @@ import { MAX_ORGANISATION_BRANDS, type Organisation, type PlanId } from "@/lib/t
 import type { OrganisationConnection } from "@/lib/types/organisationConnection";
 import type { Tenant } from "@/lib/types/tenant";
 import { bringInDoneWords, BRANDS_COPY, fullWords, moveOutDoneWords, moveRefusalWords, narrowerWords } from "@/components/admin/connectors/words";
+import { isWorkEnabled } from "@/lib/work/flags";
 import { isConnectorsSharingEnabled } from "./flags";
 import { clearOrganisationIdForReuse, disconnectEmptiedOrganisation, endBrandParts, workStoresOf, type OrganisationActionDeps } from "./organisation";
 import { regionName } from "./organisationConnect";
@@ -44,7 +45,8 @@ import { storesOf } from "./sources";
  *   (picks 10 and 21). A failure there is left to the lane's housekeeping and sweep, and every
  *   part already reads nothing (partLive) from the moment the brand moved.
  * - Every move takes the brand's Work tasks along to the organisation it joins (ADR-0020), first,
- *   whatever WORK_ENABLED says; whole business tasks stay with the organisation it left.
+ *   whatever WORK_ENABLED says; whole business tasks stay with the organisation it left. What it can't
+ *   take along now, the scheduled run does, and the owner is told (src/lib/tenant/workMoves.ts).
  * - Names of brands and organisations reach only someone who owns both sides. Nobody's name or
  *   email crosses brands.
  */
@@ -255,28 +257,38 @@ export function moveRefused<T>(check: { why: BrandMoveRefusal; brand?: Tenant },
   return refuse(403, check.why, moveRefusalWords(check.brand?.tenantName ?? "this brand", check.why, move));
 }
 
-/** How many times a move tries to take the brand's Work along: each try picks up where the last stopped. */
+/** How many times a move tries to take the brand's Work along, and for how long: each try picks up where the last stopped. */
 const WORK_MOVE_TRIES = 3;
+const WORK_MOVE_MS = 20_000;
 
 /**
  * After a brand left an organisation: take its Work tasks to the one it joined (first, before
  * anything that could clear the one it left), end its parts from the one it left, and disconnect
  * that one's connections when it is left with no brands. Taking the Work along is tried again
- * when it stops partway, since each run carries on from what is left (repointBrandWork).
+ * when it stops partway, since each run carries on from what is left (repointBrandWork). What is left
+ * after that goes along with the scheduled run (`comingLater`), as the move's note says.
  */
-async function afterLeaving(brand: Tenant, fromOrganisationId: string, toOrganisationId: string, by: string, deps: OrganisationBrandsDeps): Promise<{ ended: number; disconnected: number }> {
+async function afterLeaving(
+  brand: Tenant,
+  fromOrganisationId: string,
+  toOrganisationId: string,
+  by: string,
+  deps: OrganisationBrandsDeps,
+): Promise<{ comingLater: boolean; done: { ended: number; disconnected: number } }> {
   const out = { ended: 0, disconnected: 0 };
+  let comingLater = false;
   // AI credits: the organisation it left keeps the month's counts so far (best effort, logged inside).
   const regionDb = storesOf(deps).regionDb;
   await splitMonthAtMove({ tenantId: brand.id, region: brand.region }, fromOrganisationId, regionDb ? { db: regionDb(brand.region) } : {});
+  const stopAt = Date.now() + WORK_MOVE_MS;
   for (let attempt = 1; attempt <= WORK_MOVE_TRIES; attempt++) {
     try {
-      await repointBrandWork({ tenantId: brand.id, region: brand.region }, fromOrganisationId, toOrganisationId, by, workStoresOf(deps));
+      await repointBrandWork({ tenantId: brand.id, region: brand.region }, fromOrganisationId, toOrganisationId, by, workStoresOf(deps), undefined, () => Date.now() > stopAt);
       break;
     } catch (err) {
-      if (attempt === WORK_MOVE_TRIES) {
-        warn(`moving ${brand.id}'s Work from ${fromOrganisationId} to ${toOrganisationId} stopped partway ${WORK_MOVE_TRIES} times; what didn't move is still under ${fromOrganisationId}, and repointBrandWork picks it up when run again`, err);
-      }
+      if (attempt < WORK_MOVE_TRIES) continue;
+      comingLater = true;
+      warn(`moving ${brand.id}'s Work from ${fromOrganisationId} to ${toOrganisationId} stopped partway; the scheduled run takes the rest along`, err);
     }
   }
   try {
@@ -289,7 +301,8 @@ async function afterLeaving(brand: Tenant, fromOrganisationId: string, toOrganis
   } catch (err) {
     warn(`disconnecting the connections of ${fromOrganisationId} failed; the lane's sweep does it`, err);
   }
-  return out;
+  // Said only where people have Work: the rest have none that could be on its way.
+  return { comingLater: comingLater && isWorkEnabled(), done: out };
 }
 
 export interface MoveDone {
@@ -330,8 +343,8 @@ export async function bringBrandIn(owner: OrganisationOwner, tenantId: string, d
   if (res === "narrower") return refuse(409, "narrower", narrowerWords(brand.tenantName, planName(from.plan), planName(target.plan), narrowerOf(brand, target.plan) ?? "features"));
   if (res === "already") return refuse(409, "already", BRANDS_COPY.already);
   if (res !== "moved") return refuse(409, "changed", BRANDS_COPY.changed);
-  const after = await afterLeaving(brand, from.id, target.id, owner.person.userId, deps);
-  return { ok: true, status: 200, value: { message: bringInDoneWords(brand.tenantName, target.name), organisationId: target.id, ...after } };
+  const { comingLater, done } = await afterLeaving(brand, from.id, target.id, owner.person.userId, deps);
+  return { ok: true, status: 200, value: { message: bringInDoneWords(brand.tenantName, target.name, comingLater), organisationId: target.id, ...done } };
 }
 
 // --- Move out --------------------------------------------------------------------------------------
@@ -370,6 +383,6 @@ export async function moveBrandOut(owner: OrganisationOwner, tenantId: string, d
   if (!res) return refuse(404, "not_found");
   if (res.changed || res.going) return refuse(409, "changed", BRANDS_COPY.changed);
   if (!res.moved) return refuse(409, "alone", BRANDS_COPY.alone);
-  const after = await afterLeaving(brand, from.id, res.organisationId, by, deps);
-  return { ok: true, status: 200, value: { message: moveOutDoneWords(brand.tenantName, planName(from.plan)), organisationId: res.organisationId, ...after } };
+  const { comingLater, done } = await afterLeaving(brand, from.id, res.organisationId, by, deps);
+  return { ok: true, status: 200, value: { message: moveOutDoneWords(brand.tenantName, planName(from.plan), comingLater), organisationId: res.organisationId, ...done } };
 }

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { allocateWorkRefs, createWorkTask, forTenant, getOrganisationConnection } from "@/lib/tenant";
+import { allocateWorkRefs, attachBrandToOrganisation, createWorkTask, forTenant, getOrganisationConnection } from "@/lib/tenant";
+import { finishWorkMoves } from "@/lib/work/moves";
 import { aTask, aWrite } from "@/lib/work/testing/fixtures";
 import { timestampFirestore } from "@/lib/tenant/testing/timestampFirestore";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { flakyFirestore } from "@/lib/tenant/testing/flakyFirestore";
 import type { Region } from "@/lib/types/tenant";
 import { sealConnectorSecret } from "./vault";
@@ -174,6 +176,77 @@ describe("Bring in", () => {
     const left = (Object.values(w.eu.dump("work_log")) as Array<Record<string, unknown>>).filter((x) => x.taskId === one.task.id || x.taskId === two.task.id);
     expect(left.length).toBeGreaterThan(0);
     expect(left.every((x) => x.organisationId === ORG)).toBe(true);
+  });
+
+  describe("when its Work can't all be taken along at once", () => {
+    const cafeTask = async (ref: number) =>
+      (await createWorkTask(aTask({ organisationId: "org_ten_cafe", brandId: "ten_cafe", addedFrom: "ten_cafe", region: "eu", ref, title: `Task ${ref}` }), aWrite(), { regionDb: w.regionDb, controlDb: w.us })).task.id;
+    const whereIs = (id: string) => w.eu.raw("work_tasks", id)?.organisationId;
+    /** Europe answers, but for the plans kept in Work. */
+    const withoutPlans = () => {
+      const eu = failingFirestore(w.eu, { collections: ["work_plans"] });
+      return { ...deps(), regionDb: (r: Region) => (r === "eu" ? eu : w.regionDb(r)) };
+    };
+    const LATER = " Some of its Work is still on its way, and should all be there within the hour.";
+    const scheduledRun = (minutes: number) => {
+      const at = Date.now() + minutes * 60_000;
+      return finishWorkMoves({ deadlineMs: at + 20_000 }, { stores: deps(), clock: () => at });
+    };
+
+    it("tells the owner, and the scheduled run takes the rest along", async () => {
+      vi.stubEnv("WORK_ENABLED", "true");
+      const one = await cafeTask(1);
+      expect(await bringBrandIn(owner, "ten_cafe", withoutPlans())).toMatchObject({ ok: true, value: { message: `Fernhill Cafe joined Fernhill Group.${LATER}` } });
+      const history = () => new Set(w.eu.dump("work_log").filter((r) => r.taskId === one).map((r) => r.organisationId));
+      expect(history()).toContain("org_ten_cafe");
+      expect(await scheduledRun(6)).toMatchObject({ brands: 1, left: 0 });
+      expect(whereIs(one)).toBe(ORG);
+      expect([...history()]).toEqual([ORG]);
+    });
+
+    it("says nothing about Work where Work is off, and takes it along all the same", async () => {
+      const one = await cafeTask(1);
+      expect(await bringBrandIn(owner, "ten_cafe", withoutPlans())).toMatchObject({ ok: true, value: { message: "Fernhill Cafe joined Fernhill Group." } });
+      expect(await scheduledRun(6)).toMatchObject({ brands: 1, left: 0 });
+      expect(whereIs(one)).toBe(ORG);
+    });
+
+    it("stops after 20 seconds with a lot of it, ends the brand's parts all the same, and the scheduled run goes on", async () => {
+      vi.stubEnv("WORK_ENABLED", "true");
+      const ids = [await cafeTask(1), await cafeTask(2), await cafeTask(3), await cafeTask(4)];
+      const cafeSource = await seedSource(w, { id: OCN_CAFE, organisationId: "org_ten_cafe", connectedFromTenantId: "ten_cafe" });
+      await seedPart(w, cafeSource, CAFE, { useId: USE_CAFE, account: "0123456789abcdef0123456789abcd09" });
+      const real = Date.now.bind(Date);
+      let ahead = 0;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + (ahead += 5_000));
+      const r = await bringBrandIn(owner, "ten_cafe", deps());
+      clock.mockRestore();
+      expect(r).toMatchObject({ ok: true, value: { message: `Fernhill Cafe joined Fernhill Group.${LATER}`, ended: 1, disconnected: 1 } });
+      const there = ids.map(whereIs).filter((o) => o === ORG).length;
+      expect(there).toBeGreaterThan(0);
+      expect(there).toBeLessThan(4);
+      await scheduledRun(60);
+      expect(ids.map(whereIs)).toEqual([ORG, ORG, ORG, ORG]);
+    });
+
+    it("finishes a move whose server stopped right after it", async () => {
+      const one = await cafeTask(1);
+      expect(await attachBrandToOrganisation("ten_cafe", ORG, { actor: "usr_priya" }, w.us)).toBe("moved");
+      expect(whereIs(one)).toBe("org_ten_cafe");
+      expect(await scheduledRun(6)).toEqual({ brands: 1, tasks: 1, left: 0 });
+      expect(whereIs(one)).toBe(ORG);
+    });
+
+    it("loses none of it when the brand is moved out again before that", async () => {
+      const one = await cafeTask(1);
+      await attachBrandToOrganisation("ten_cafe", ORG, { actor: "usr_priya" }, w.us);
+      const again = await organisationOwnerOf(owner.ctx, owner.person, { controlDb: w.us });
+      if (!again.ok) throw new Error(again.why);
+      // Its first organisation is taken up again, which clears what was left there.
+      expect(await moveBrandOut(again.owner, "ten_cafe", deps())).toMatchObject({ ok: true, value: { organisationId: "org_ten_cafe" } });
+      expect(whereIs(one)).toBe("org_ten_cafe");
+      expect(w.eu.dump("work_log").filter((r) => r.taskId === one).every((r) => r.organisationId === "org_ten_cafe")).toBe(true);
+    });
   });
 
   it("refuses a narrower plan, with nothing moved", async () => {

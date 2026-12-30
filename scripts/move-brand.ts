@@ -32,8 +32,10 @@
  * the organisation it joins, each taking a new number there; whole business tasks stay with the
  * organisation it leaves. A brand with no organisation keeps its Work under org_<tenantId>, and it
  * moves from there the same way. An empty org_<tenantId> taken up again (--to new) has its
- * leftover Work erased first. The dry run says how many tasks would move, and when the
- * organisation it joins would hold more than Work reads at once (5,000).
+ * leftover Work erased first, once what another brand left there has gone to where that brand is.
+ * The dry run says how many tasks would move, and when the organisation it joins would hold more
+ * than Work reads at once (5,000). When taking its Work along stops part way, the scheduled run
+ * takes the rest within the hour (PLANS_ENABLED), or run the same command again with --apply.
  *
  * Export the deployment's own GRANTED_ONLY_FEATURES and FEATURE_MONTHLY_LIMITS first: the dry run
  * reads them from this shell, and prints what it read.
@@ -113,6 +115,18 @@ async function main() {
       say(`${toOrganisationId} would then hold ${count(there + tasks, "Work task")}, more than the ${WORK_LIMITS.tasks.toLocaleString("en-GB")} Work reads at once: its list would say some are missing until done or dropped ones are deleted.`);
     }
   };
+  // A move of it before this one that stopped part way, and which the scheduled run hasn't finished.
+  const finishEarlier = async () => {
+    const left = (brand.workLeft?.from ?? []).map((x) => x.organisationId);
+    if (!left.length) return false;
+    if (!APPLY) {
+      say(`Some of its Work may still be in ${left.join(", ")}, which it left: --apply takes it along.`);
+      return true;
+    }
+    const { tasks, left: still, why } = await tenantLib.bringWorkAlong(tenantId, actor!);
+    say(`Looked through ${left.join(", ")}, which it left: ${count(tasks, "Work task")} taken along.${still.length ? ` Not all of it could be: ${why ?? "it moved again meanwhile"}. The scheduled run looks again.` : ""}`);
+    return true;
+  };
   const afterMove = async (toOrganisationId: string) => {
     // AI credits first, as the in-app move does: the organisation it left keeps the month's counts
     // so far (best effort, logged, never throws). A re-run finds the brand moved and never comes
@@ -123,8 +137,12 @@ async function main() {
     }
     // Then Work: nothing after it may clear the organisation it left before its tasks move.
     if (workFrom && workFrom !== toOrganisationId) {
-      const work = await tenantLib.repointBrandWork(brandRef, workFrom, toOrganisationId, actor!);
-      if (work.tasks) say(`${count(work.tasks, "Work task")} moved to ${toOrganisationId}.`);
+      try {
+        const work = await tenantLib.repointBrandWork(brandRef, workFrom, toOrganisationId, actor!);
+        if (work.tasks) say(`${count(work.tasks, "Work task")} moved to ${toOrganisationId}.`);
+      } catch (err) {
+        say(`Taking its Work along stopped part way (${err instanceof Error ? err.message : err}). Run the same command again to take the rest, or leave it to the scheduled run.`);
+      }
     }
     if (!from) return;
     const ended = await orgConnections.endBrandParts(brandRef, { fromOrganisationId: from.id, by: actor! });
@@ -143,7 +161,7 @@ async function main() {
     const plan = PlanIdSchema.safeParse(args.get("plan")).data ?? refuse(TOOL, `--plan takes one of: ${PLAN_IDS.join(", ")}.`);
     if (from && from.brandIds.length === 1 && from.brandIds[0] === tenantId) {
       say(`It is on its own in ${from.id} already. Change its plan with scripts/set-plan.ts --organisation ${from.id} --plan ${plan}.`);
-      say("nothing to change");
+      if (!(await finishEarlier())) say("nothing to change");
       return;
     }
     // Read raw, as the move decides: an empty org_<id> that doesn't parse is taken up (and cleared) too.
@@ -182,7 +200,7 @@ async function main() {
   if (target.closingFor) refuse(TOOL, `${target.id} goes with ${target.closingFor}, which is ${going}`);
   if (brand.organisationId === target.id && target.brandIds.includes(tenantId)) {
     say(`It is in ${target.id} already.`);
-    say("nothing to change");
+    if (!(await finishEarlier())) say("nothing to change");
     return;
   }
   const targetPlan = planById(target.plan)!;

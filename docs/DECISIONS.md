@@ -5495,7 +5495,13 @@ accepted those departures on 26 Nov):
     moved tasks new refs from the target's counter with a change row, and a brand on its own
     brings what it kept under `org_<tenantId>`. The repoint carries on from where a stopped run
     left off, and a move tries it again before warning. An organisation a move takes past 5,000
-    tasks keeps them all; the list names the region it can't show in full.
+    tasks keeps them all; the list names the region it can't show in full. Amended 30 Dec 2026: a
+    move used to leave the rest behind when its tries failed, or its server stopped, and taking the
+    id up again erased it. Now the move's own transaction notes on the brand's record which
+    organisation it left (`workLeft`), and a job on the lifecycle tick (`src/lib/work/moves.ts`)
+    looks through each once, 5 minutes on, after a move that went well too, since a page that was
+    open may have written there. The owner is told when some is still on its way. Before an id is
+    taken up again, what is there for a brand that is somewhere else goes to that brand first.
 13. **Registry lines.** Ontology types `work_task` and `work_log` (home organisation, personal
     team, search none), the rule lines `work_check_due` (none), `work_ready` and
     `work_measure_kind` (gaps, revisit 2027-05-01), `vizzy_chat` moved from none to a gap, and the

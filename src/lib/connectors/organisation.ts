@@ -6,6 +6,7 @@ import {
   eraseOrganisationWork,
   forTenant,
   getOrganisationConnection,
+  giveWorkBack,
   isRateLimited,
   listOrganisationConnections,
   organisationIsEmpty,
@@ -271,13 +272,16 @@ export function workStoresOf(deps: OrganisationActionDeps): WorkStores {
  * Before an empty organisation id is taken up again (move-brand --to new, Move out, the backfill,
  * a new brand), disconnect every connected connection kept under it in any region, so the new
  * owners never inherit a sign in or an address, and erase the Work left under it (its tasks, its
- * log and its task counter, in every region; ADR-0020), so they never inherit a task either. The
- * weekly retro's home (learning loops step 6) is cleared too when it names that id, so the retro
- * never writes into the new owners' Work. Whatever any switch says. A region that can't be read or
- * erased throws, so the id is not taken up. Returns how many connections were disconnected.
+ * log and its task counter, in every region; ADR-0020), so they never inherit a task either. First,
+ * what a move that stopped part way left there for a brand that is somewhere else now goes to where
+ * that brand is (giveWorkBack). The weekly retro's home (learning loops step 6) is cleared too when
+ * it names that id, so the retro never writes into the new owners' Work. Whatever any switch says. A
+ * region that can't be read or erased throws, so the id is not taken up. Returns how many
+ * connections were disconnected.
  */
 export async function clearOrganisationIdForReuse(organisationId: string, by: string, deps: OrganisationActionDeps = {}): Promise<number> {
   const n = await disconnectEveryConnection(organisationId, by, deps);
+  await giveWorkBack(organisationId, by, workStoresOf(deps));
   await eraseOrganisationWork(organisationId, by, workStoresOf(deps));
   await clearRetroHome("brand_moved", (deps.now ?? new Date()).toISOString(), workStoresOf(deps).controlDb, { organisationId });
   return n;

@@ -16,7 +16,7 @@ import {
   type OrganisationChange,
   type PlanId,
 } from "@/lib/types/organisation";
-import { TenantSchema, type Tenant } from "@/lib/types/tenant";
+import { TenantSchema, WorkLeftSchema, type Tenant, type WorkLeft } from "@/lib/types/tenant";
 import { isAiCreditsEnabled } from "@/lib/plans/flags";
 
 /**
@@ -369,10 +369,56 @@ export async function attachBrandToOrganisation(
       logChange(tx, db, { organisationId: fromId!, kind: "brand.left", tenantId, to: organisationId, actor: opts.actor, at: now });
     }
     tx.update(targetRef, { brandIds: [...others, tenantId], updatedAt: now });
-    tx.update(brandRef, { organisationId, orgPlan: target.plan, updatedAt: now });
+    tx.update(brandRef, { organisationId, orgPlan: target.plan, ...noteWorkLeft(brandSnap, fromId ?? organisationIdFor(tenantId), organisationId, now), updatedAt: now });
     logChange(tx, db, { organisationId, kind: "brand.joined", tenantId, ...(fromId && fromId !== organisationId ? { from: fromId } : {}), actor: opts.actor, at: now });
     return "moved";
   });
+}
+
+/** How long after a move the scheduled run looks through what the brand left. The move's own try is over by then. */
+export const WORK_LOOK_AFTER_MS = 5 * 60_000;
+
+const lookAgain = (now: string) => new Date(Date.parse(now) + WORK_LOOK_AFTER_MS).toISOString();
+const workLeftOf = (snap: DocSnapLike): WorkLeft | null => WorkLeftSchema.safeParse(snap.data()?.workLeft).data ?? null;
+
+/**
+ * A move's note on the brand's own record of the organisation it left: some of its Work may still be there
+ * when the move ends, or stops part way (./workMoves.ts). In the move's transaction, so no move lacks one.
+ */
+function noteWorkLeft(brandSnap: DocSnapLike, left: string, joined: string, now: string): { workLeft?: WorkLeft } {
+  if (left === joined) return {};
+  const others = (workLeftOf(brandSnap)?.from ?? []).filter((x) => x.organisationId !== left && x.organisationId !== joined);
+  return { workLeft: { from: [...others, { organisationId: left, at: now }], nextAt: lookAgain(now) } };
+}
+
+/**
+ * Take off a brand's note the organisations that were looked through, each only as it was noted then, and
+ * say when to look next. When the brand has moved again meanwhile, the one its Work was just brought to
+ * goes on the note: some may have come in after the brand left it. Answers what is still to be looked through.
+ */
+export async function settleWorkLeft(
+  tenantId: string,
+  o: { through: WorkLeft["from"]; broughtTo: string | null; nextAt: string; now: string },
+  db: FirestoreLike = defaultDb(),
+): Promise<string[]> {
+  const ref = db.collection(TENANTS).doc(tenantId);
+  const looked = new Set(o.through.map((x) => `${x.organisationId} ${x.at}`));
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const note = workLeftOf(snap);
+    if (!note) return [];
+    const from = note.from.filter((x) => !looked.has(`${x.organisationId} ${x.at}`));
+    const movedOn = o.broughtTo !== null && organisationIdOf(snap) !== o.broughtTo;
+    if (movedOn && !from.some((x) => x.organisationId === o.broughtTo)) from.push({ organisationId: o.broughtTo!, at: o.now });
+    tx.update(ref, { workLeft: from.length ? { from, nextAt: movedOn ? lookAgain(o.now) : o.nextAt } : FieldValue.delete() });
+    return from.map((x) => x.organisationId);
+  });
+}
+
+/** The brands whose Work is due to be looked for in an organisation they left, the longest due first. */
+export async function listBrandsWithWorkLeft(now: Date, limit: number, db: FirestoreLike = defaultDb()): Promise<string[]> {
+  const snap = await db.collection(TENANTS).where("workLeft.nextAt", "<=", now.toISOString()).orderBy("workLeft.nextAt").limit(limit).get();
+  return snap.docs.map((d) => d.id);
 }
 
 function randomSuffix(): string {
@@ -479,7 +525,9 @@ export async function moveBrandToNewOrganisation(
       tx.create(targetRef, stored(org));
       logChange(tx, db, { organisationId: targetRef.id, kind: "organisation.created", to: plan, actor: opts.actor, at: now });
     }
-    tx.update(brandRef, { organisationId: targetRef.id, orgPlan: plan, updatedAt: now });
+    // Not for a brand that is being deleted: its Work is there already.
+    const note = opts.toDelete ? {} : noteWorkLeft(brandSnap, fromId ?? organisationIdFor(tenantId), targetRef.id, now);
+    tx.update(brandRef, { organisationId: targetRef.id, orgPlan: plan, ...note, updatedAt: now });
     logChange(tx, db, { organisationId: targetRef.id, kind: "brand.joined", tenantId, ...(fromId ? { from: fromId } : {}), actor: opts.actor, at: now });
     return { organisationId: targetRef.id, moved: true };
   });

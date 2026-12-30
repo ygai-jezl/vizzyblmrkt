@@ -539,9 +539,11 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
     const without = { steps: [CARD.steps[0], CARD.steps[2]], note: "" };
     const { r } = await offered(without);
     expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.open_page", "page.welcome_email", "page.share_waitlist"]);
-    // Another card than this one has it neither at the top nor in what Vizzy is told comes first.
+    // Another card than this one has it neither at the top nor in what Vizzy is told comes first. The
+    // page isn't published, so the step was set aside and not done.
     clock += 60_000;
     const other = await offered(without);
+    expect(other.r.record!.outcomes.map((o) => [o.title, o.state])).toContainEqual(["Publish your page", "ignored"]);
     expect(other.r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
     expect(other.prompt).toContain("written but not published");
     expect(other.prompt).not.toContain("comes first");
@@ -573,11 +575,21 @@ describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
   });
 
   it("writes another card when they add an idea, since its buttons open the newest one", async () => {
-    const first = await offered();
-    const state = () => ({ tenant: first.r.state.tenant, signals: { ...first.r.state.signals, firstLaunchId: "pantry", activeLaunches: 2 } });
+    page(1);
+    const first = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    const { tenant, signals } = first.r.state;
+    expect((await homeNextAction(A, { tenant, signals }, deps())).stale).toBe(false);
     db.seed("campaigns", "pantry", { tenantId: "ten_A", waitlistName: "Fern Lane Pantry", createdAt: "2026-11-26T10:00:00.000Z", archivedAt: null });
-    page(null, SENTENCE, "pantry");
-    expect((await homeNextAction(A, state(), deps())).stale).toBe(true);
+    page(1, SENTENCE, "pantry");
+    expect((await homeNextAction(A, { tenant, signals: { ...signals, firstLaunchId: "pantry", activeLaunches: 2 } }, deps())).stale).toBe(true);
+  });
+
+  it("writes another card once their page says something, since publishing it then comes first", async () => {
+    page(null, "");
+    const { tenant, signals } = (await offered()).r.state;
+    expect((await homeNextAction(A, { tenant, signals }, deps())).stale).toBe(false);
+    page(null);
+    expect((await homeNextAction(A, { tenant, signals }, deps())).stale).toBe(true);
   });
 
   it("takes nothing about a website from a brand that was made another way and has no Primary domain", async () => {
